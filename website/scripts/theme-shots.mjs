@@ -3,7 +3,7 @@
  * Screenshots a handful of real pages in both colour variants, so a theme
  * change can be looked at rather than reasoned about.
  *
- * Not a test — it asserts nothing. `docs-smoke.mjs` is the one with
+ * Not a test - it asserts nothing. `docs-smoke.mjs` is the one with
  * assertions in it. This exists because a stylesheet that builds cleanly and
  * passes every contrast check can still look wrong, and the only way to find
  * that out is to look.
@@ -24,7 +24,7 @@ const OUT = process.argv[3] ?? "/tmp/theme-shots";
 
 const PAGES = [
   // `/` is the configurator (docs/configurator.mdx has slug `/`), which is
-  // also the densest custom UI on the site — so it is both the landing shot
+  // also the densest custom UI on the site - so it is both the landing shot
   // and the one that tells you whether the theme reached the components.
   ["configurator", "/"],
   ["landing", "/landing"],
@@ -83,7 +83,7 @@ for (const variant of ["light", "dark"]) {
       //
       // `:visible` matters as much. Platform-gated blocks stay in the DOM
       // under a `hidden` ancestor, so the first match is often one that
-      // cannot be scrolled to — which hangs rather than fails.
+      // cannot be scrolled to - which hangs rather than fails.
       for (const [label, selector] of [
         ["code", ".theme-code-block:has(.token.keyword):visible"],
         ["admonition", ".theme-admonition:visible"],

@@ -236,14 +236,14 @@ test.describe("ETag conditional revalidation", () => {
 
       // First: network fetch
       await cache.get(url, { strategy: "cache-first" });
-      // Second: cache-first with valid entry — should NOT hit network
+      // Second: cache-first with valid entry - should NOT hit network
       await cache.get(url, { strategy: "cache-first" });
     }, tag);
 
     const log = await getLog(page);
     const requests = log.filter((r) => r.url.includes(tag));
 
-    // Only 1 origin hit — second was served from cache
+    // Only 1 origin hit - second was served from cache
     expect(requests.length).toBe(1);
   });
 });

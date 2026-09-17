@@ -94,7 +94,7 @@ function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry
 
 // ─── Granular write-back (tier 1) ────────────────────────────
 
-describe("MetadataStore — granular write-back", () => {
+describe("MetadataStore - granular write-back", () => {
   it("persists only the entries that changed (not a whole blob)", async () => {
     const adapter = new GranularMemoryIndexAdapter();
     const putSpy = vi.spyOn(adapter, "putEntry");
@@ -144,7 +144,7 @@ describe("MetadataStore — granular write-back", () => {
 
 // ─── Blob write-back (tier 0) ────────────────────────────────
 
-describe("MetadataStore — blob write-back", () => {
+describe("MetadataStore - blob write-back", () => {
   it("rewrites the whole index blob and never calls granular methods", async () => {
     const adapter = new MemoryIndexAdapter();
     const blobSpy = vi.spyOn(adapter, "setBlob");
@@ -158,7 +158,7 @@ describe("MetadataStore — blob write-back", () => {
 
 // ─── Coalesced cadence (design §9.6) ─────────────────────────
 
-describe("MetadataStore — coalesced write-back", () => {
+describe("MetadataStore - coalesced write-back", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -219,7 +219,7 @@ describe("MetadataStore — coalesced write-back", () => {
 
 // ─── Lifecycle flush ─────────────────────────────────────────
 
-describe("MetadataStore — dispose", () => {
+describe("MetadataStore - dispose", () => {
   it("flushes pending changes on dispose and then no-ops", async () => {
     const adapter = new MemoryIndexAdapter();
     const spy = vi.spyOn(adapter, "setBlob");
@@ -238,7 +238,7 @@ describe("MetadataStore — dispose", () => {
 
 // ─── `through` mode gating ───────────────────────────────────
 
-describe("MetadataStore — through mode", () => {
+describe("MetadataStore - through mode", () => {
   it("write-through is immediate on a granular backend", async () => {
     const adapter = new GranularMemoryIndexAdapter();
     const putSpy = vi.spyOn(adapter, "putEntry");
@@ -263,7 +263,7 @@ describe("MetadataStore — through mode", () => {
 
 // ─── End-to-end: namespaced granular adapter ─────────────────
 
-describe("createMediaCache — granular index adapter", () => {
+describe("createMediaCache - granular index adapter", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 

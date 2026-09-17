@@ -1,21 +1,21 @@
 /**
- * The platform/version registry — single source of truth for the docs site's
+ * The platform/version registry - single source of truth for the docs site's
  * two content dimensions.
  *
  * Taxonomy (3 levels):
- *   family   — web | hybrid | native (top level; ALSO selectable as an
+ *   family   - web | hybrid | native (top level; ALSO selectable as an
  *              "All Web/Hybrid/Native" superset view)
- *   platform — what the user typically picks in the navbar dropdown
- *   core     — js | cpp (derived; hybrid platforms carry both)
+ *   platform - what the user typically picks in the navbar dropdown
+ *   core     - js | cpp (derived; hybrid platforms carry both)
  *
  * Content can target ANY granularity. A `<PlatformSection platforms={...}>`
  * matches when its target list intersects the selected platform's expanded
- * attribute set `{platform, family, ...cores}` — so `cpp` matches iOS,
+ * attribute set `{platform, family, ...cores}` - so `cpp` matches iOS,
  * Android, Flutter, desktop C++ AND React Native / Ionic (their native side
  * runs the C++ core), while `native` matches only the native family.
  *
  * Versions attach to PUBLISHABLE PACKAGES, not platforms (see versions.env at
- * the repo root — the native lockstep is split into its real packages here so
+ * the repo root - the native lockstep is split into its real packages here so
  * each can drift independently). The user only chooses versions of a
  * platform's TOP-LEVEL package(s); each release pins its dependency versions
  * (shown read-only in the dropdown's expandable dep tree). `<Version
@@ -24,7 +24,7 @@
  * release's dependency tree.
  *
  * Platforms and the shape of the taxonomy are hand-maintained. The current
- * version of each package is not — it comes from versions.env via
+ * version of each package is not - it comes from versions.env via
  * `versions.generated.ts`.
  */
 
@@ -39,14 +39,14 @@ export interface PlatformDef {
   family: Family;
   cores: Core[];
   /**
-   * The TOP-LEVEL installable packages for this platform — the only ones the
+   * The TOP-LEVEL installable packages for this platform - the only ones the
    * user actually picks a version of. Usually one (React Native →
    * `media-cache-react-native`); Flutter has two independent installables.
    * The FIRST is the primary package: it drives the Version navbar label and
    * is the default comparison target for `<Version>` gates.
    *
    * Everything else (the JS core a hybrid bridge pins, the native SDKs it
-   * wraps) is NOT listed here — those are dependencies, and their versions
+   * wraps) is NOT listed here - those are dependencies, and their versions
    * are determined by the top package's release (see PackageRelease
    * .dependencies), shown read-only in the dropdown's expandable dep list.
    */
@@ -57,7 +57,7 @@ export interface PackageRelease {
   version: string;
   /**
    * pkgId -> exact dependency version this release ships with. Users have no
-   * choice here — installing the top package pins these. Trees can nest
+   * choice here - installing the top package pins these. Trees can nest
    * (media-cache-react-native → MediaCacheKit → CMediaCache).
    */
   dependencies?: Record<string, string>;
@@ -81,7 +81,7 @@ export const FAMILIES: Array<{ id: Family; label: string }> = [
  * Every publishable package, newest release first.
  *
  * The newest entry always comes from `CURRENT_VERSIONS`, which
- * `scripts/gen-web-versions.mjs` derives from versions.env — the same file
+ * `scripts/gen-web-versions.mjs` derives from versions.env - the same file
  * `bump_versions.sh` propagates to Package.swift, the podspecs, build.gradle
  * and the pubspecs. That is deliberate: the dropdown drives which API reference
  * route a reader lands on, so offering a version nobody generated docs for
@@ -90,7 +90,7 @@ export const FAMILIES: Array<{ id: Family; label: string }> = [
  *
  * Nothing has shipped a second release yet, so every list is currently one
  * entry long. When one does, add the superseded release BELOW the current one
- * by hand — including the dependency versions it pinned. That is history, and
+ * by hand - including the dependency versions it pinned. That is history, and
  * versions.env only knows about today.
  *
  * Dependency versions are pinned per release: installing
@@ -160,7 +160,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media-cache-android",
     label: "dev.mediacache:media-cache",
     registry: "Maven Central",
-    // The AAR embeds the C++ core directly — no published dependency.
+    // The AAR embeds the C++ core directly - no published dependency.
     releases: [{ version: CURRENT_VERSIONS["media-cache-android"] }],
   },
   media_cache: {
@@ -175,8 +175,8 @@ export const PACKAGES: Record<string, PackageDef> = {
     registry: "pub.dev",
     releases: [
       {
-        // Already at 2.x: the fork split into a federated plugin — app-facing
-        // package plus per-OS implementation packages — before first publish.
+        // Already at 2.x: the fork split into a federated plugin - app-facing
+        // package plus per-OS implementation packages - before first publish.
         version: CURRENT_VERSIONS.media_cache_video_player,
         dependencies: {
           media_cache_video_player_android:
@@ -219,16 +219,16 @@ export const PLATFORMS: PlatformDef[] = [
   { id: "preact", label: "Preact", family: "web", cores: ["js"], packages: ["media-cache"] },
   { id: "vanilla", label: "Vanilla JS", family: "web", cores: ["js"], packages: ["media-cache"] },
   // ── Native, and the C++ core leads it ──
-  // NOTE: id is "desktop", NOT "cpp" — "cpp" is the CORE id, and platform ids
+  // NOTE: id is "desktop", NOT "cpp" - "cpp" is the CORE id, and platform ids
   // must not collide with core/family ids (targeting "cpp" means "everything
   // running the C++ core", which includes hybrid platforms).
   //
   // Declared first among the native targets because this order is what the
   // navbar's Native group and the platform tab strip both read, and the C++
-  // core is what the rest of the group binds to — iOS, Android and Flutter are
+  // core is what the rest of the group binds to - iOS, Android and Flutter are
   // facades over it, so it reads as the baseline followed by its bindings.
   { id: "desktop", label: "C++ / Desktop", family: "native", cores: ["cpp"], packages: ["libmediacache"] },
-  // ── Hybrid (JS core on web, C++ core on native) — ONE top package whose
+  // ── Hybrid (JS core on web, C++ core on native) - ONE top package whose
   //    releases pin the JS core AND the native SDKs it wraps. ──
   { id: "react-native", label: "React Native", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-react-native"] },
   { id: "ionic", label: "Ionic / Capacitor", family: "hybrid", cores: ["js", "cpp"], packages: ["media-cache-capacitor"] },
@@ -242,7 +242,7 @@ export const PLATFORMS: PlatformDef[] = [
     id: "flutter", label: "Flutter", family: "native", cores: ["cpp"],
     packages: ["media_cache", "media_cache_video_player"],
   },
-  // Desktop app shell — grouped with the native targets in the picker even
+  // Desktop app shell - grouped with the native targets in the picker even
   // though it runs the JS core (renderer = Chromium, main = Node). Last in
   // the group for that reason: everything above it is a C++-core target.
   { id: "electron", label: "Electron", family: "native", cores: ["js"], packages: ["media-cache"] },
@@ -252,7 +252,7 @@ export const DEFAULT_PLATFORM_ID = "react";
 
 /**
  * What the navbar dropdown can select: a single platform, OR a whole family
- * ("All Web" / "All Hybrid" / "All Native" — superset view). A family
+ * ("All Web" / "All Hybrid" / "All Native" - superset view). A family
  * selection matches every target any of its member platforms would match,
  * and its top packages are the union of the members' top packages.
  */
@@ -301,7 +301,7 @@ export function getPlatform(id: string | null | undefined): SelectionDef | undef
 
 /**
  * An ad-hoc multi-selection (navbar checkboxes): any mix of platform and
- * family ids. Behaves like a family selection — attrs, cores, and top
+ * family ids. Behaves like a family selection - attrs, cores, and top
  * packages are the UNION of the members', so content relevant to ANY checked
  * platform is visible. Returns undefined when no id resolves.
  */
@@ -328,7 +328,7 @@ export function multiSelection(ids: string[]): SelectionDef | undefined {
   };
 }
 
-/** The platform-facing package — navbar label + default `<Version>` target. */
+/** The platform-facing package - navbar label + default `<Version>` target. */
 export function primaryPackage(platform: SelectionDef): string {
   return platform.packages[0];
 }
@@ -411,7 +411,7 @@ export function dependencyTree(pkgId: string, version: string): DepNode[] {
 }
 
 /**
- * The version of `targetPkgId` that `topPkgId@topVersion` resolves to —
+ * The version of `targetPkgId` that `topPkgId@topVersion` resolves to -
  * the top package itself, or a (transitive) pinned dependency. Undefined
  * when the package isn't in the tree at all.
  */

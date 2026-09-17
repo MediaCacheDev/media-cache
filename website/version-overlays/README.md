@@ -18,15 +18,15 @@ One JSON file per gated fragment:
 }
 ```
 
-- `page` — generated file path without extension (see `docs-map.json`).
-- `anchor` — the heading's page-local anchor; the fragment spans from that
+- `page` - generated file path without extension (see `docs-map.json`).
+- `anchor` - the heading's page-local anchor; the fragment spans from that
   heading to the next heading of the same or higher level.
-- `since` — first version the current README text applies to; the archived
+- `since` - first version the current README text applies to; the archived
   text renders for older selections.
-- `pkg` — optional package pin; defaults to the selected platform's primary
+- `pkg` - optional package pin; defaults to the selected platform's primary
   package.
 - Delete the overlay to retire the old variant once the version drops out of
   support.
 
-Gate only behavior/breaking changes — plain doc improvements apply to all
+Gate only behavior/breaking changes - plain doc improvements apply to all
 versions and need no overlay. Most releases produce none.

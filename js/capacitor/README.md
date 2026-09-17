@@ -1,6 +1,6 @@
 # media-cache-capacitor
 
-Capacitor plugin for **MediaCache** — cross-platform streaming media cache powered by the libmediacache C++ core.
+Capacitor plugin for **MediaCache** - cross-platform streaming media cache powered by the libmediacache C++ core.
 
 Provides a unified TypeScript API that works across **Web**, **Android**, and **iOS**:
 
@@ -83,7 +83,7 @@ const { ranges } = await MediaCache.getBufferedRanges({
 // Clean up
 await MediaCache.destroyStreamingSession({ cacheId, sessionId });
 
-// Feed warming — register the entry + warm just the head, then forget the
+// Feed warming - register the entry + warm just the head, then forget the
 // session. A later session/player for the same key resumes from the cached head.
 await MediaCache.prefetchStream({
   cacheId,
@@ -100,17 +100,17 @@ await MediaCache.prefetchStream({
 ### Video: `<media-cache-player>` (two tiers)
 
 The packaged player is the `<media-cache-player>` web component. It has two
-tiers, selected via the `playback-mode` attribute — mirroring React Native's
+tiers, selected via the `playback-mode` attribute - mirroring React Native's
 `<CachedVideo>` / `<StreamingVideo>` and Flutter's `CachedVideoPlayerController`:
 
 **Both tiers play through the native overlay player** (ExoPlayer / AVPlayer)
-hole-punched behind/above the WebView — not an in-WebView `<video>` — for
+hole-punched behind/above the WebView - not an in-WebView `<video>` - for
 performance and correct z-stacking. The only difference is what feeds the
 native player:
 
 | `playback-mode` | Tier | What happens |
 |---|---|---|
-| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `MediaCacheDataSource` / resource loader — plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
+| `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `MediaCacheDataSource` / resource loader - plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
 | `"download"` | download-then-play | Runs `cache.get()` to fully download the file first, then hands the finished local file to the **same native overlay player** with no cache data source / resource loader in the playback path. Decoupled → instant/exact seek. On web (no native layer), the embedded `<video>` plays the local blob directly. |
 
 > Prefer a plain WebView `<video>` instead? Call `MediaCache.get(...)` yourself
@@ -136,7 +136,7 @@ native player:
 ></media-cache-player>
 
 <!-- streaming with full per-request cache options (ttl/tags/headers/priority/
-     retry/pinned) — makes the streamed video a first-class cache entry.
+     retry/pinned) - makes the streamed video a first-class cache entry.
      stream-options is a JSON string; resolve signed URLs in JS. -->
 <media-cache-player
   url="https://cdn.example.com/hero.mp4"
@@ -164,14 +164,14 @@ el.addEventListener('player-error', (e) => console.error(e.detail.error));
 For direct control (the component wraps these for both tiers):
 
 ```typescript
-// Streaming tier — cache feeds the native player.
+// Streaming tier - cache feeds the native player.
 const { playerId } = await MediaCache.createPlayer({
   cacheId,
   url: 'https://cdn.example.com/hero.mp4',
   options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
 });
 
-// Download tier — fully fetch first, then play the local file natively.
+// Download tier - fully fetch first, then play the local file natively.
 const media = await MediaCache.get({ cacheId, url: 'https://cdn.example.com/hero.mp4' });
 const { playerId: dlPlayerId } = await MediaCache.createPlayer({
   cacheId,
@@ -195,13 +195,13 @@ await MediaCache.destroyPlayer({ playerId });
 ### Cache Operations
 - `get(cacheId, url, options?)` → `CachedMedia`
 - `has(cacheId, key)` → `{ value: boolean }`
-- `release(cacheId, key)` — free the resources backing a resolved `src`.
+- `release(cacheId, key)` - free the resources backing a resolved `src`.
   **Web-only effect**: in a PWA without a Service Worker, `get()` returns a
   `blob:` URL that pins the payload in memory until revoked; `release()`
   revokes every blob URL minted for the key. On iOS/Android (`file://` src)
   and in SW mode it's a no-op, so call it unconditionally when the consuming
   element is done (the `watchMedia` watcher calls it from `destroy()`).
-  Caveat: the scope is per `(cacheId, key)` — releasing revokes blob URLs for
+  Caveat: the scope is per `(cacheId, key)` - releasing revokes blob URLs for
   *all* live consumers of that key (already-decoded `<img>`s keep displaying;
   new loads need a fresh `get()`). `destroy(cacheId)` sweeps all of them.
 - `invalidate(cacheId, key)`
@@ -218,13 +218,13 @@ await MediaCache.destroyPlayer({ playerId });
 - `cancelDownload(cacheId, key)`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` — `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `videoEvictionMode`, `chunkSizeBytes`. Signed-URL resolution runs in JS (pass the resolved url).
+- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` - `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `videoEvictionMode`, `chunkSizeBytes`. Signed-URL resolution runs in JS (pass the resolved url).
 - `destroyStreamingSession(cacheId, sessionId)`
 - `requestRange(cacheId, sessionId, start, end)`
 - `sessionPlayerIdle(cacheId, sessionId)`
 - `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
-- `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` — registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
-- `setVideoEvictionMode(cacheId, key, mode)` → `{ value: boolean }` — switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
+- `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` - registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
+- `setVideoEvictionMode(cacheId, key, mode)` → `{ value: boolean }` - switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
 
 ### Video shape
 
@@ -237,12 +237,12 @@ Leaving them out is not the same as passing `'whole'`. Asking for `'chunk'`
 eviction without naming a storage mode promotes storage to `'chunk'` so the
 request can be honoured; asking for it against an explicit `videoStorageMode:
 'whole'` is refused with a warning and falls back to whole-video eviction.
-HLS/DASH parents are always chunk-stored — `videoStorageMode` does not apply to
-them — but their eviction mode is still a choice.
+HLS/DASH parents are always chunk-stored - `videoStorageMode` does not apply to
+them - but their eviction mode is still a choice.
 
 ### Video player
-- `<media-cache-player>` web component — `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `video-eviction-mode` (`"whole"` | `"chunk"`) attributes.
-- Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` — `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
+- `<media-cache-player>` web component - `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `video-eviction-mode` (`"whole"` | `"chunk"`) attributes.
+- Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` - `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
 - `playerPlay(playerId)` / `playerPause(playerId)`
 - `playerSeek(playerId, positionMs)`
 - `playerSetFullscreen(playerId, fullscreen)`

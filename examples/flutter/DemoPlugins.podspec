@@ -7,11 +7,11 @@ Pod::Spec.new do |s|
     `ios/DemoPlugins/`) into the test-app-flutter iOS binary so the four
     demo plugin factories (xor-encrypt / hook-counter / key-prefix /
     evict-veto) auto-register at process launch. Also ships a minimal
-    Flutter MethodChannel handler — `dev.mediacache.demo.flutter/plugin_counters`
-    — that lets integration_test query and reset the per-hook counters
+    Flutter MethodChannel handler - `dev.mediacache.demo.flutter/plugin_counters`
+    - that lets integration_test query and reset the per-hook counters
     from Dart.
 
-    Only consumed by the test app — never shipped to end users.
+    Only consumed by the test app - never shipped to end users.
   DESC
   s.homepage     = "https://github.com/MediaCacheDev/media-cache"
   s.license      = "MIT"
@@ -32,7 +32,7 @@ Pod::Spec.new do |s|
   s.dependency "media_cache"
   s.dependency "MediaCacheKit"
 
-  # Matches MediaCacheKit / CMediaCache linkage — see their podspecs.
+  # Matches MediaCacheKit / CMediaCache linkage - see their podspecs.
   s.static_framework = true
 
   s.pod_target_xcconfig = {

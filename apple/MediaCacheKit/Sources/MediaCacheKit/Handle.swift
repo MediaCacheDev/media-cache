@@ -7,7 +7,7 @@ import Combine
 /// Lifecycle status of a `Handle`. Mirrors the JS `HandleStatus` union so
 /// dashboards / Inspector overlays render identically across SDKs.
 public enum HandleStatus: String, Sendable {
-    /// Initial state — no work has started yet (vanishingly brief; the
+    /// Initial state - no work has started yet (vanishingly brief; the
     /// fetch task starts in the same RunLoop tick as `Handle` creation).
     case idle
     /// The download is in flight (cache miss, or `.networkFirst` /
@@ -25,19 +25,19 @@ public enum HandleStatus: String, Sendable {
     case error
 }
 
-/// Snapshot of a `Handle`'s observable state — delivered to `onChange`
+/// Snapshot of a `Handle`'s observable state - delivered to `onChange`
 /// listeners and through `Handle.statePublisher`. All fields except
 /// `status` are `nil` until the fetch resolves.
 ///
 /// Mirrors `HandleState` in the JS / TS facade so cross-platform UI
 /// helpers can render the same fields without per-platform branching.
 public struct HandleState: Sendable {
-    /// Playable URL — `file://` path on disk for the cached entry, or
+    /// Playable URL - `file://` path on disk for the cached entry, or
     /// `nil` until the fetch resolves. Equivalent to `entry?.src`.
     public let src: String?
     /// Resolved cache entry. `nil` until the fetch resolves.
     public let entry: CachedMedia?
-    /// Lifecycle phase — see `HandleStatus`.
+    /// Lifecycle phase - see `HandleStatus`.
     public let status: HandleStatus
     /// `true` while the fetch is in flight (or SWR revalidation is in flight).
     public let loading: Bool
@@ -63,7 +63,7 @@ public struct HandleState: Sendable {
 /// shape to the JS `HandleSubscribeOptions` so the configurator can emit
 /// matching snippets across stacks.
 ///
-/// All fields are advisory — events are still gated by the producer-side
+/// All fields are advisory - events are still gated by the producer-side
 /// `hasListenersFor` check. `everyMs` and `deltaPercent` / `deltaBytes`
 /// are OR-ed: an event passes when ANY of the configured rules elapse.
 /// Terminal events (`downloadCompleted` / `downloadFailed` /
@@ -105,7 +105,7 @@ public struct SubscribeOptions: Sendable {
 // MARK: - Handle
 
 /// Per-item handle returned by ``MediaCache/get(_:)`` and friends.
-/// Mirrors the JS `DownloadHandle` shape — bundles the resolved cache
+/// Mirrors the JS `DownloadHandle` shape - bundles the resolved cache
 /// key with an awaitable result and a per-key event surface so callers
 /// don't juggle key strings or filter cache-level event streams.
 ///
@@ -135,18 +135,18 @@ public struct SubscribeOptions: Sendable {
 /// | `handle.once(type, opts?)` | `handle.once(type, timeoutMs:)` |
 /// | `handle.cancel()` | `handle.cancel()` |
 /// | `handle.setPriority(p)` | `handle.setPriority(p)` |
-/// | `handle.bind(target, attr?)` | n/a — DOM-only |
-/// | `handle.version` | n/a — DOM cache-bust fragment |
+/// | `handle.bind(target, attr?)` | n/a - DOM-only |
+/// | `handle.version` | n/a - DOM cache-bust fragment |
 ///
 /// `Handle` is a reference type so observers see live state mutations.
-/// It is `@unchecked Sendable` — internal mutable state is guarded by
+/// It is `@unchecked Sendable` - internal mutable state is guarded by
 /// an `os_unfair_lock`.
 public final class Handle: @unchecked Sendable {
     /// The request URL the handle was created for.
     public let url: String
     /// Resolved cache key. Stable across retries and revalidations of
     /// the same `(url, options)` pair. Available synchronously the
-    /// moment the handle is created — same value reported by
+    /// moment the handle is created - same value reported by
     /// ``CachedMedia/key`` once resolved, and by every `CacheEvent.key`
     /// scoped to this download.
     public let key: String
@@ -198,7 +198,7 @@ public final class Handle: @unchecked Sendable {
         )
 
         // Snapshot of internal mutable state used by the fetch task.
-        // Capturing `cache` strongly is intentional — the task must not
+        // Capturing `cache` strongly is intentional - the task must not
         // outlive the cache, but it's fine for the cache to outlive a
         // single handle.
         let url = url
@@ -218,7 +218,7 @@ public final class Handle: @unchecked Sendable {
 
     deinit {
         disposeSubscriptions()
-        // Don't cancel the task here — `Handle` may be released while the
+        // Don't cancel the task here - `Handle` may be released while the
         // download is still useful to the cache (other consumers can
         // still observe `cache.events.onForKey(...)`). Explicit
         // cancellation is opt-in via `cancel()`.
@@ -236,7 +236,7 @@ public final class Handle: @unchecked Sendable {
     /// Convenience accessor for `state.error`.
     public var error: Error? { state.error }
 
-    /// Combine publisher for state changes — fires on every `HandleState`
+    /// Combine publisher for state changes - fires on every `HandleState`
     /// transition. Always emits the current value to new subscribers.
     public var statePublisher: AnyPublisher<HandleState, Never> {
         stateSubject.eraseToAnyPublisher()
@@ -244,7 +244,7 @@ public final class Handle: @unchecked Sendable {
 
     // MARK: Awaitable result
 
-    /// Awaitable result — the JS-equivalent of `await handle`. Resolves
+    /// Awaitable result - the JS-equivalent of `await handle`. Resolves
     /// to the resolved entry. Throws when the strategy cannot produce a
     /// result: ``MediaCacheError/getFailed(message:)`` for a failed download
     /// with nothing servable cached, ``MediaCacheError/cacheOnlyMiss(key:message:)``
@@ -257,13 +257,13 @@ public final class Handle: @unchecked Sendable {
         get async throws { try await task.value }
     }
 
-    /// Convenience: `try await handle.entry` — alias for ``value``,
+    /// Convenience: `try await handle.entry` - alias for ``value``,
     /// matches the JS `handle.entry` field name.
     public var entry: CachedMedia? {
         get async throws { try await task.value }
     }
 
-    /// Convenience: `try await handle.src` — playable URL only. `nil`
+    /// Convenience: `try await handle.src` - playable URL only. `nil`
     /// when the handle resolves to no entry (soft miss). A `.cacheOnly`
     /// miss throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` instead.
     public var src: String? {
@@ -277,7 +277,7 @@ public final class Handle: @unchecked Sendable {
     /// throws `CancellationError`.
     ///
     /// This handle is cancelled either way, immediately. The *download* stops only
-    /// if no other caller is still waiting on it — several `get`s for one key
+    /// if no other caller is still waiting on it - several `get`s for one key
     /// share a single transfer, so closing one screen must not abandon the same
     /// asset for the rest of the UI. Use ``MediaCache/cancelDownload(_:)`` to stop
     /// a download regardless of who is waiting.
@@ -295,10 +295,10 @@ public final class Handle: @unchecked Sendable {
     // MARK: Subscriptions
 
     /// Subscribe to events for this handle's key only. Backed by the
-    /// emitter's per-key index — emit fan-out is O(1), no key
+    /// emitter's per-key index - emit fan-out is O(1), no key
     /// comparison runs on the hot path.
     ///
-    /// `options` controls throttling — see ``SubscribeOptions``.
+    /// `options` controls throttling - see ``SubscribeOptions``.
     /// Returns a cancellation closure; calling it more than once is a
     /// no-op.
     @discardableResult
@@ -312,7 +312,7 @@ public final class Handle: @unchecked Sendable {
         let offEvent = cache.onForKey(eventType, key: key, handler: throttled)
         // Retune the per-key native producer to this subscriber's requested
         // rate (progress events only; no-op otherwise). `throttled` still
-        // filters this view — the producer just emits at the finest rate any
+        // filters this view - the producer just emits at the finest rate any
         // live observer of the key wants, and relaxes when they leave (§10).
         let offCadence = cache.registerProgressCadence(eventType, key: key, everyMs: options.everyMs)
         return {
@@ -364,13 +364,13 @@ public final class Handle: @unchecked Sendable {
         return { cancellable.cancel() }
     }
 
-    /// Producer-side gate — `true` when at least one cache-level OR
+    /// Producer-side gate - `true` when at least one cache-level OR
     /// per-key listener is registered for `eventType` on this key.
     public func hasListeners(_ eventType: EventType) -> Bool {
         cache.hasListeners(forKey: key, eventType: eventType)
     }
 
-    // MARK: Private — state bindings
+    // MARK: Private - state bindings
 
     private func attachStateBindings() {
         // Subscribe to the lifecycle events that drive HandleState.
@@ -382,7 +382,7 @@ public final class Handle: @unchecked Sendable {
         let completed = cache.onForKey(.downloadCompleted, key: key) { [weak self] _ in
             // `entry`/`src` are populated by `forwardTaskCompletionToState`
             // when the task itself resolves, so we don't double-set them
-            // here — just mark the lifecycle phase.
+            // here - just mark the lifecycle phase.
             self?.update { $0.status = .cached; $0.loading = false; $0.error = nil }
         }
         let failed = cache.onForKey(.downloadFailed, key: key) { [weak self] _ in
@@ -480,7 +480,7 @@ public final class Handle: @unchecked Sendable {
         }
     }
 
-    // MARK: Private — throttling
+    // MARK: Private - throttling
 
     private func makeThrottled(
         handler: @escaping @Sendable (CacheEvent) -> Void,
@@ -494,7 +494,7 @@ public final class Handle: @unchecked Sendable {
                                      eventType: eventType)
     }
 
-    // MARK: Private — blocking native bridge
+    // MARK: Private - blocking native bridge
 
     /// Run the synchronous `MCNativeCache.get(...)` call off the calling thread and
     /// surface the result through a continuation. Honours task cancellation.
@@ -539,7 +539,7 @@ public final class Handle: @unchecked Sendable {
 // MARK: - Internal Handle factory used by MediaCache.get()
 
 extension MediaCache {
-    /// Internal Handle factory — public by virtue of being on
+    /// Internal Handle factory - public by virtue of being on
     /// `MediaCache`, but the recommended entry point is
     /// ``MediaCache/get(_:options:)``.
     internal func makeHandle(url: String, options: GetOptions) -> Handle {

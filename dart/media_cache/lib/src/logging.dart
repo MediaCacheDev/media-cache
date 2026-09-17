@@ -5,8 +5,8 @@ import 'log_vocabulary.dart';
 /// Where MediaCache's diagnostics go. See docs/logging-and-error-handling-design.md.
 ///
 /// A library does not own the host's output, so nothing is written anywhere the
-/// app has not asked for. Install one of these and every record — from the Dart
-/// SDK *and* from the C++ core underneath it — arrives in one stream as
+/// app has not asked for. Install one of these and every record - from the Dart
+/// SDK *and* from the C++ core underneath it - arrives in one stream as
 /// structured fields rather than a formatted sentence.
 ///
 /// ```dart
@@ -19,13 +19,13 @@ import 'log_vocabulary.dart';
 ///
 /// [level] is already filtered against the configured level, so there is no
 /// need to check it again. [event] is a stable, low-cardinality name from
-/// [LogEvents] such as `download.failed` — safe to group and alert on.
+/// [LogEvents] such as `download.failed` - safe to group and alert on.
 /// [context] holds structured fields keyed by [LogFields] names; URLs are
 /// already redacted unless the cache was configured otherwise.
 ///
 /// Unlike the Kotlin and Swift sinks, this one is always called on the isolate
-/// that owns the cache — records forwarded from native threads are hopped onto
-/// the event loop first — so it needs no thread-safety of its own. It should
+/// that owns the cache - records forwarded from native threads are hopped onto
+/// the event loop first - so it needs no thread-safety of its own. It should
 /// still return promptly: a slow sink delays the isolate, not just the log.
 typedef MediaCacheLogger = void Function(
   LogLevel level,
@@ -122,7 +122,7 @@ class Log {
         redactUrls: redactUrls,
       );
 
-  /// A logger that adds [fields] to every record — a session id, a cache key.
+  /// A logger that adds [fields] to every record - a session id, a cache key.
   Log withFields(Map<String, Object?> fields) => Log(
         _sink,
         _threshold,
@@ -158,7 +158,7 @@ class Log {
 
   /// Hands a record to the sink. Also the entry point for records forwarded
   /// from native, which arrive already levelled and already redacted by the
-  /// core — running them through the same door keeps bound fields and
+  /// core - running them through the same door keeps bound fields and
   /// sink-failure handling identical whichever half produced them.
   void deliver(LogLevel level, String event, Map<String, Object?> context) {
     final merged = _bound.isEmpty ? context : {..._bound, ...context};

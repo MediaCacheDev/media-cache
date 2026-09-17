@@ -91,7 +91,7 @@ function hlsFetch() {
   );
 }
 
-describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () => {
+describe("Capacitor web - prefetchStream + warmVideoSection (canonical)", () => {
   let plugin: MediaCacheWeb;
   let storage: MemoryStorageAdapter;
   let cacheId: string;
@@ -114,7 +114,7 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     vi.unstubAllGlobals();
   });
 
-  it("warmVideoSection({ url }) — canonical, no storeId, returns member tallies", async () => {
+  it("warmVideoSection({ url }) - canonical, no storeId, returns member tallies", async () => {
     const res = await plugin.warmVideoSection({
       cacheId,
       url: MASTER,
@@ -129,7 +129,7 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     expect(fetchSpy.seen).not.toContain(`${HLS_BASE}seg1.m4s`);
   });
 
-  it("warmVideoSection({ url, bitrate: 'lowest' }) — selects the low rendition", async () => {
+  it("warmVideoSection({ url, bitrate: 'lowest' }) - selects the low rendition", async () => {
     const res = await plugin.warmVideoSection({
       cacheId,
       url: MASTER,
@@ -141,7 +141,7 @@ describe("Capacitor web — prefetchStream + warmVideoSection (canonical)", () =
     expect(fetchSpy.seen).toContain(`${HLS_BASE}low.m3u8`);
   });
 
-  it("prefetchStream({ url, options }) — canonical, resolves and warms head", async () => {
+  it("prefetchStream({ url, options }) - canonical, resolves and warms head", async () => {
     await expect(
       plugin.prefetchStream({
         cacheId,

@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Pure-JVM tests for [VideoMemberRequest] — the manifest/segment/key
+ * Pure-JVM tests for [VideoMemberRequest] - the manifest/segment/key
  * classification and `DataSpec`-range → member-range mapping used by
  * [VideoMemberDataSource]. No NativeBridge / Android framework needed
  * (`C.LENGTH_UNSET` is an inlined `-1` compile-time constant).

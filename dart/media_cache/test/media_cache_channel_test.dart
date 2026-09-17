@@ -106,7 +106,7 @@ void main() {
       ));
 
       final createCall = log.firstWhere((c) => c.method == 'create');
-      // The native side applies the precedence — path beats name — so Dart
+      // The native side applies the precedence - path beats name - so Dart
       // must send both rather than deciding here.
       expect(createCall.arguments['basePath'], '/data/somewhere/else');
       expect(createCall.arguments['location'], 'documents');
@@ -460,7 +460,7 @@ void main() {
       expect(m.hitRate, 0.8);
       expect(m.bandwidthSavedPercent, 75.0);
       // Both native halves send these two; this type declared neither, so
-      // they were decoded and discarded. Non-zero on purpose — the fields
+      // they were decoded and discarded. Non-zero on purpose - the fields
       // default to 0, so a payload of zeros would pass without the parse.
       expect(m.totalRetries, 7);
       expect(m.queuedDownloads, 2);
@@ -900,7 +900,7 @@ void main() {
   // one branch of the cross-SDK `MediaCache.put` contract through
   // the Flutter MethodChannel. The native side (handlePut in the
   // Kotlin / ObjC++ plugins) is mocked out via the binary messenger
-  // — we only assert the wire shape Dart sends and the parsing of
+  // - we only assert the wire shape Dart sends and the parsing of
   // the returned key string.
 
   group('put()', () {
@@ -919,7 +919,7 @@ void main() {
       final call = log.firstWhere((c) => c.method == 'put');
       expect(call.arguments['url'], 'https://cdn.example.com/asset.bin');
       // Uint8List crosses the platform channel as the standard codec's
-      // typed-data variant — the framework hands it back as a Uint8List
+      // typed-data variant - the framework hands it back as a Uint8List
       // on the receiving end (no base64). We only need to verify the
       // bytes round-trip with the same length / contents here.
       final sent = call.arguments['data'];
@@ -943,7 +943,7 @@ void main() {
 
       expect(key, 'put-keyless');
       final call = log.firstWhere((c) => c.method == 'put');
-      // `url` must be sent as null — Dart standard codec preserves this
+      // `url` must be sent as null - Dart standard codec preserves this
       // and the native plugins use the null/empty check to flag the
       // entry as non-refetchable.
       expect(call.arguments['url'], isNull);
@@ -1067,7 +1067,7 @@ void main() {
       expect(call.arguments['tags'], ['t1']);
       expect(call.arguments['headerKeys'], ['X-A']);
       expect(call.arguments['headerValues'], ['1']);
-      // Bytes MUST NOT cross the channel — the whole point of putFromPath
+      // Bytes MUST NOT cross the channel - the whole point of putFromPath
       // is to skip the JS/Dart-buffer round trip.
       expect(call.arguments.containsKey('data'), isFalse);
     });
@@ -1122,7 +1122,7 @@ void main() {
   });
 
   // ═══════════════════════════════════════════════════════════════
-  // TTL — 0 is a value, null is an absence
+  // TTL - 0 is a value, null is an absence
   //
   // The channel has no `undefined`, so null becomes -1 on the wire. A TTL of
   // 0 therefore has to arrive as 0: it means "expire immediately", which is

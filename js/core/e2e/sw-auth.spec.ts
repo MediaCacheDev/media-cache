@@ -4,8 +4,8 @@ import { test, expect, type Page } from "@playwright/test";
  * Integration tests: authenticated caching through the full SW pipeline.
  *
  * The test server exposes:
- * - /cdn/auth/* — requires `Authorization: Bearer test-token-abc123` → 401 otherwise
- * - /cdn/cookie/* — requires `Cookie: sid=e2e-session-xyz` → 403 otherwise
+ * - /cdn/auth/* - requires `Authorization: Bearer test-token-abc123` → 401 otherwise
+ * - /cdn/cookie/* - requires `Cookie: sid=e2e-session-xyz` → 403 otherwise
  *
  * These tests verify that MediaCache correctly forwards custom headers and
  * credentials through all layers (strategy → fetch → SW bypass → origin).

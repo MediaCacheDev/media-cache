@@ -7,19 +7,19 @@
 # local CocoaPods spec repo). After this runs, test apps can install
 # `media-cache`, `media-cache-react-native`, `media-cache-capacitor` by
 # **name** (with version specifiers), exactly like a public consumer
-# would — instead of pointing at relative `*.tgz` paths.
+# would - instead of pointing at relative `*.tgz` paths.
 #
 # Same-version republish (default ON)
 # ───────────────────────────────────
 # Local-publish ALWAYS unpublishes the existing version first, then
 # republishes. This is what you want during dev: edit code, run
-# `make publish-local-npm`, see the new code in your test app — no
-# version bump required. (The public publish flow is the opposite —
+# `make publish-local-npm`, see the new code in your test app - no
+# version bump required. (The public publish flow is the opposite -
 # `npm publish` to npmjs.org refuses same-version overwrites by design,
 # and we don't want to fight that.)
 #
-# Whether that version is on the registry is decided by asking the registry —
-# `GET /<pkg>/<version>`, 200 or 404 — and not by running `npm unpublish` and
+# Whether that version is on the registry is decided by asking the registry -
+# `GET /<pkg>/<version>`, 200 or 404 - and not by running `npm unpublish` and
 # reading a failure as absence. Those are different things, and conflating them
 # used to print "not present (first publish)" over an authentication error,
 # which sends you looking in the wrong place entirely. It also avoids handing
@@ -31,14 +31,14 @@
 # is not something to discover afterwards from a test app resolving last week's
 # tarball.
 #
-# Pass `--no-force` to skip the unpublish step (rare — useful for
+# Pass `--no-force` to skip the unpublish step (rare - useful for
 # verifying that publish_npm.sh's "version already exists" idempotent
 # branch actually runs in the local mirror flow, exercising the same
 # code path a public re-run would).
 #
 # How it works
 # ────────────
-#  1. `scripts/verdaccio_daemon.sh ensure` — boots Verdaccio if not
+#  1. `scripts/verdaccio_daemon.sh ensure` - boots Verdaccio if not
 #     already running. Idempotent.
 #  2. Unpublish each version (default; --no-force opts out).
 #  3. Delegates to `scripts/publish_npm.sh --registry <verdaccio-url>`.
@@ -55,8 +55,8 @@
 #
 # Usage
 # ─────
-#   scripts/publish_local_npm.sh                # republish all (default — unpublish first)
-#   scripts/publish_local_npm.sh --no-force     # additive (skip unpublish — only publishes if version is fresh)
+#   scripts/publish_local_npm.sh                # republish all (default - unpublish first)
+#   scripts/publish_local_npm.sh --no-force     # additive (skip unpublish - only publishes if version is fresh)
 #   scripts/publish_local_npm.sh --skip media-cache    # partial
 #   scripts/publish_local_npm.sh --tag dev      # publish under `dev` dist-tag
 #
@@ -112,7 +112,7 @@ done
 # ── Ensure Verdaccio is up ────────────────────────────────────────────
 #
 # Booting Verdaccio also puts a token at $VERDACCIO_NPMRC that the registry has
-# just been asked to confirm it accepts — presence alone was not enough, since a
+# just been asked to confirm it accepts - presence alone was not enough, since a
 # token stops working when the storage secret is regenerated and nothing about
 # the file admits it. See verdaccio_daemon.sh::token_is_valid. npm refuses to
 # publish without an _authToken even where Verdaccio allows anonymous writes.
@@ -147,7 +147,7 @@ skip_pkg() {
 }
 
 # 0 if $REGISTRY_URL is serving this exact version, 1 if it is not there, and a
-# hard exit for any other answer — an unreachable registry or a refused read is
+# hard exit for any other answer - an unreachable registry or a refused read is
 # not the same as an absent version and must not be rounded down to one.
 #
 # `/` is percent-encoded so a scoped name (@scope/pkg) addresses the right
@@ -208,7 +208,7 @@ if [ "$FORCE" -eq 1 ]; then
     fi
 
     if ! version_on_registry "$pkg" "$ver"; then
-      echo "    ↪️  $pkg@$ver not on the registry — nothing to unpublish"
+      echo "    ↪️  $pkg@$ver not on the registry - nothing to unpublish"
       return 0
     fi
 
@@ -225,7 +225,7 @@ if [ "$FORCE" -eq 1 ]; then
       echo "" >&2
       if printf '%s' "$out" | grep -qE 'E401|ENEEDAUTH|EAUTHUNKNOWN|Unable to authenticate'; then
         # Credentials were not accepted. Surprising here, because `ensure`
-        # confirmed them seconds ago — so say what would explain it rather than
+        # confirmed them seconds ago - so say what would explain it rather than
         # sending you to re-mint a token that was just validated.
         echo "❌  $REGISTRY_URL would not accept our credentials to unpublish $pkg@$ver." >&2
         echo "" >&2
@@ -238,7 +238,7 @@ if [ "$FORCE" -eq 1 ]; then
         echo "    Own login:    npm login --registry $REGISTRY_URL" >&2
       elif printf '%s' "$out" | grep -qE 'E403|Forbidden|EPERM'; then
         # Authenticated, and not allowed. That is a config question.
-        echo "❌  $REGISTRY_URL refused to unpublish $pkg@$ver — authenticated, not permitted." >&2
+        echo "❌  $REGISTRY_URL refused to unpublish $pkg@$ver - authenticated, not permitted." >&2
         echo "" >&2
         echo "    Check which pattern $pkg matches in tools/verdaccio.config.yaml and" >&2
         echo "    what that pattern grants for \`unpublish\`. Our own three packages" >&2
@@ -284,7 +284,7 @@ echo ""
 
 # `--registry` redirects publish + the wait_for_npm_index polling to Verdaccio.
 # publish_npm.sh gates on `npm whoami` and, for a custom registry, only warns
-# when it fails — a sensible default for a registry that might allow anonymous
+# when it fails - a sensible default for a registry that might allow anonymous
 # writes, and the reason a stale token used to slip past this point unremarked.
 # By here the token has been confirmed, so that branch reports the username.
 # `${PASSTHROUGH[@]+"${PASSTHROUGH[@]}"}` is the bash-`set -u`-safe way

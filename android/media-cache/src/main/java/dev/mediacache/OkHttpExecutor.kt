@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class OkHttpExecutor @JvmOverloads constructor(
     /**
-     * Whether the app's cookie store is attached to these requests — see
+     * Whether the app's cookie store is attached to these requests - see
      * `CookieJars.kt`. On by default, which matches `URLSession` on Apple
      * platforms and React Native's own networking here. Turn it off for a cache
      * that should never present ambient credentials.
@@ -37,7 +37,7 @@ class OkHttpExecutor @JvmOverloads constructor(
     /**
      * The store these requests draw on, resolved once. Held separately from the
      * client because [loadCookies] and [storeCookies] hand it to callers whose
-     * own HTTP client has no way of reaching it — Flutter's `dart:io`
+     * own HTTP client has no way of reaching it - Flutter's `dart:io`
      * `HttpClient`, most of all, which keeps cookies in the Dart VM and would
      * otherwise leave a logged-in app unauthenticated here.
      *
@@ -61,15 +61,15 @@ class OkHttpExecutor @JvmOverloads constructor(
     /**
      * For requests that carry a `Cookie` header of their own.
      *
-     * OkHttp resolves the collision in the jar's favour — it *replaces* the
-     * header with whatever the store has for that URL — which would quietly
+     * OkHttp resolves the collision in the jar's favour - it *replaces* the
+     * header with whatever the store has for that URL - which would quietly
      * discard a session the caller passed deliberately. A caller who names the
      * cookie has made the decision, so those requests run on a client with no
      * jar at all: nothing is substituted on the way out, and nothing is learned
      * from the response on the way back.
      *
      * `newBuilder()` shares the connection pool and the dispatcher, so this is
-     * the same client in every respect that matters — including [cancel],
+     * the same client in every respect that matters - including [cancel],
      * which sweeps the dispatcher both of them are on.
      */
     private val clientWithoutJar: OkHttpClient by lazy {
@@ -108,7 +108,7 @@ class OkHttpExecutor @JvmOverloads constructor(
     /**
      * Teaches the store the `Set-Cookie` lines an HTTP response carried, as if
      * this executor had made the request itself. Values that don't parse
-     * against [url] are dropped rather than failing the batch — a response can
+     * against [url] are dropped rather than failing the batch - a response can
      * legitimately carry a cookie scoped to a domain this URL isn't in.
      */
     fun storeCookies(url: String, setCookieHeaders: List<String>) {
@@ -150,7 +150,7 @@ class OkHttpExecutor @JvmOverloads constructor(
     //
     // Why not just scan `client.dispatcher.{queued,running}Calls()`? A
     // *synchronous* OkHttp Call is removed from the Dispatcher's running list
-    // the instant `execute()` returns the response headers — i.e. before the
+    // the instant `execute()` returns the response headers - i.e. before the
     // body is drained (streaming) or read (`body.bytes()`). So the Dispatcher
     // scan can only see the connect/header phase; a Call parked reading a
     // delayed body is invisible to it and would park until the 60s readTimeout.
@@ -183,14 +183,14 @@ class OkHttpExecutor @JvmOverloads constructor(
         }
     }
 
-    @Suppress("unused") // Called from JNI — opens HTTP connection, returns metadata without reading body
+    @Suppress("unused") // Called from JNI - opens HTTP connection, returns metadata without reading body
     fun openStream(url: String, method: String, headers: Map<String, String>): Array<Any?> {
         val callId = nextCallId.getAndIncrement()
         val call = clientFor(headers).newCall(buildRequest(url, method, headers))
         val holder = Holder(call, url)
         // Register BEFORE execute() so a cancel arriving while we're parked
         // waiting for response headers (e.g. a server-side pre-header delay)
-        // can still abort this Call — it isn't in the Dispatcher's running
+        // can still abort this Call - it isn't in the Dispatcher's running
         // list yet from our perspective, and won't be there at all once the
         // body starts streaming.
         inFlight[callId] = holder
@@ -214,7 +214,7 @@ class OkHttpExecutor @JvmOverloads constructor(
         }
     }
 
-    @Suppress("unused") // Called from JNI — reads next chunk from an open stream
+    @Suppress("unused") // Called from JNI - reads next chunk from an open stream
     fun readChunk(streamId: Long, maxBytes: Int): ByteArray {
         val holder = streams[streamId]?.let { inFlight[it] } ?: return ByteArray(0)
         // A cancel may have landed between chunks; bail before parking on read.
@@ -244,7 +244,7 @@ class OkHttpExecutor @JvmOverloads constructor(
         }
     }
 
-    @Suppress("unused") // Called from JNI — closes an open stream
+    @Suppress("unused") // Called from JNI - closes an open stream
     fun closeStream(streamId: Long) {
         val callId = streams.remove(streamId) ?: return
         val holder = inFlight.remove(callId)
@@ -256,8 +256,8 @@ class OkHttpExecutor @JvmOverloads constructor(
     @Suppress("unused") // Called from JNI
     fun cancel(url: String) {
         // Primary path: cancel the retained Call(s) for this URL directly. This
-        // works in every phase — waiting for headers inside execute(), or
-        // parked in a streaming body read — because we own the Call reference
+        // works in every phase - waiting for headers inside execute(), or
+        // parked in a streaming body read - because we own the Call reference
         // regardless of where OkHttp's Dispatcher thinks it is.
         for (holder in inFlight.values) {
             if (holder.url == url) {

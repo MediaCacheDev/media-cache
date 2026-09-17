@@ -15,14 +15,14 @@ enum CachedVideoPlayerState { idle, initializing, ready, playing, paused, ended,
 /// Mirrors the cross-platform two-tier split (React Native `<CachedVideo>` vs
 /// `<StreamingVideo>`; Capacitor `<media-cache-player playback-mode>`):
 ///
-/// * [streaming] — stream-while-cache. The native player reads through the
+/// * [streaming] - stream-while-cache. The native player reads through the
 ///   cache `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS),
 ///   downloading ranges on demand while playing. This is the existing default.
-/// * [download] — download-then-play (simple tier). `cache.get()` fully
+/// * [download] - download-then-play (simple tier). `cache.get()` fully
 ///   downloads the file first, then the **stock** player plays the finished
 ///   local file with no cache data source / resource loader in the playback
 ///   path. Truest decoupling → instant/exact seek, no streaming machinery.
-/// * [file] — play an already-resolved local file directly (no cache fetch).
+/// * [file] - play an already-resolved local file directly (no cache fetch).
 enum CachedVideoPlaybackTier { streaming, download, file }
 
 class CachedVideoPlayerValue {
@@ -91,7 +91,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// [VideoShape.chunk] (reclaim individual chunks under disk pressure) or
   /// [VideoShape.whole] (evict the video as one unit). `null` inherits the
   /// cache-level `videoEvictionMode`, and stays distinct from an explicit
-  /// [VideoShape.whole] — only the latter refuses a chunk-eviction request.
+  /// [VideoShape.whole] - only the latter refuses a chunk-eviction request.
   /// Ignored by the other tiers.
   final VideoShape? videoEvictionMode;
 
@@ -118,7 +118,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   VideoPlayerPlatform get _platform => VideoPlayerPlatform.instance;
 
-  /// Streaming tier (stream-while-cache) — the default, backwards-compatible
+  /// Streaming tier (stream-while-cache) - the default, backwards-compatible
   /// behaviour. The native player reads through the cache data source /
   /// resource loader, downloading ranges on demand while playing.
   CachedVideoPlayerController({
@@ -133,7 +133,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
 
   /// Download-then-play (simple tier). Fully downloads [url] into the cache via
   /// `cache.get()`, then plays the finished local file with the **stock**
-  /// player — no `MediaCacheDataSource` / resource-loader in the playback path.
+  /// player - no `MediaCacheDataSource` / resource-loader in the playback path.
   ///
   /// Mirrors React Native's `<CachedVideo>` and Capacitor's
   /// `<media-cache-player playback-mode="download">`. Routing the download
@@ -148,7 +148,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
         format = null,
         tier = CachedVideoPlaybackTier.download;
 
-  /// Play an already-resolved local file directly — no cache fetch, no cache
+  /// Play an already-resolved local file directly - no cache fetch, no cache
   /// data source. Pass a filesystem path or `file://` URI (e.g. a previously
   /// resolved `CachedMedia.src`). Useful when you've already run `cache.get()`
   /// yourself and just want the decoupled plain-file player.
@@ -176,7 +176,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
   /// options, so the native side takes the narrow (downloadMode + strategy)
   /// path. Wire keys mirror the `media_cache` MethodChannel `get()`
   /// payload so the same field semantics apply. `resolveSignedUrl` is omitted
-  /// (a callback can't cross the player boundary — resolve the URL in Dart and
+  /// (a callback can't cross the player boundary - resolve the URL in Dart and
   /// pass the resolved `url` for signed streaming).
   static String? _serializeStreamOptions(
     GetOptions? opts,
@@ -266,7 +266,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
         final int cacheStrategyInt = cacheStrategy?.value ?? 0;
         // Serialize the full per-request option bundle so the native cache
         // session honours TTL / tags / authed headers / priority / retry /
-        // pinned on its range fetches — making the streamed video a first-class
+        // pinned on its range fetches - making the streamed video a first-class
         // cache entry, matching the imperative `createStreamingSession` path.
         final String? streamOptionsJson =
             _serializeStreamOptions(getOptions, format, videoEvictionMode);
@@ -306,7 +306,7 @@ class CachedVideoPlayerController extends ChangeNotifier {
           return;
         }
         // Drop any cache config left pending by a previous (streaming) player
-        // so we hit the stock plain-file branch (cachePtr null) — decoupled
+        // so we hit the stock plain-file branch (cachePtr null) - decoupled
         // from the cache during playback.
         _clearPendingCacheConfig();
         playUri = _toPlayableUri(src);

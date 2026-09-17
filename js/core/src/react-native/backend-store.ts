@@ -59,7 +59,7 @@ const ALWAYS_ON_BACKEND_EVENTS: BackendEventType[] = (
 ).filter((t) => t !== "downloadProgress");
 
 /**
- * High-frequency backend events the store subscribes to lazily —
+ * High-frequency backend events the store subscribes to lazily -
  * only while at least one consumer (`subscribe()` / `subscribeKey()`)
  * is interested. Saves the per-event Map mutation, snapshot rebuild,
  * and React-tree fan-out when no UI is observing progress; some
@@ -150,7 +150,7 @@ function updateDownloads(
     case "mediaRequested":
       // Initialise as `pending` before the bridge confirms the
       // download has actually started. Some plugins emit
-      // `mediaRequested`; others go straight to `downloadStarted` —
+      // `mediaRequested`; others go straight to `downloadStarted` -
       // the next branch handles both paths idempotently.
       if (!downloads.has(key)) {
         downloads.set(key, {
@@ -297,7 +297,7 @@ const EMPTY_METRICS: CacheMetrics = {
  * Entry reads take one of two transports, chosen once at construction:
  *  - **JSI fast path** (`globalThis.__mc_index` installed): the whole
  *    index, per-event entry refreshes, and the aggregated stats/metrics
- *    counters are read **synchronously** from the canonical C++ core — zero
+ *    counters are read **synchronously** from the canonical C++ core - zero
  *    bridge round-trips, including on the per-event metrics refresh. This is
  *    the Tier 3 zero-copy sharing path (`rn-jsi-index-sharing-plan.md`).
  *  - **Bridge fallback** (default): an initial async `list()` hydrates the
@@ -329,12 +329,12 @@ export function createBackendCacheStore(
   // Resolved lazily per read rather than once at construction: JSI install
   // is eager on iOS but LAZY on Android (it only fires on the first body
   // read / put). A store created before that first trigger must still pick
-  // the fast path up once it lands — so we re-probe `globalThis.__mc_index`
+  // the fast path up once it lands - so we re-probe `globalThis.__mc_index`
   // on every access. `getBoundIndex` is a cheap global lookup.
   const resolveIndex = (): BoundIndex | null => getBoundIndex(backend.cacheInstanceId, log);
 
   const listeners = new Set<() => void>();
-  // Per-key listener buckets — populated by `subscribeKey()`. Each event
+  // Per-key listener buckets - populated by `subscribeKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
   // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -442,7 +442,7 @@ export function createBackendCacheStore(
           frozenEntries, snapshot.lastEvent, snapshot,
         );
         // Metrics refresh affects the snapshot's `metrics` slice, not
-        // any keyed row — only wake whole-snapshot consumers.
+        // any keyed row - only wake whole-snapshot consumers.
         notifyGlobal();
       } catch (err) {
         // Metrics silently stop updating: the numbers on screen freeze at their
@@ -505,7 +505,7 @@ export function createBackendCacheStore(
         // Fetch fresh metadata for the newly-finalized entry.
         //
         // `cacheStored` is the canonical "entry is now finalized in the
-        // index" signal — the C++ core emits it immediately after
+        // index" signal - the C++ core emits it immediately after
         // `index.put()` with the final byte count. `downloadCompleted`
         // is *not* guaranteed to land after that put: on iOS it can
         // arrive first, so a refresh keyed only off `downloadCompleted`
@@ -518,7 +518,7 @@ export function createBackendCacheStore(
 
       case "entryRevalidated":
         // SWR background revalidation produced fresh bytes (200) or refreshed
-        // TTL (304). Either way, the on-disk entry has changed under us — pull
+        // TTL (304). Either way, the on-disk entry has changed under us - pull
         // fresh metadata so consumers (e.g. useCachedEntry) re-render against
         // the new size / etag / expiresAt.
         if (backendEvent.key) {
@@ -532,7 +532,7 @@ export function createBackendCacheStore(
         // invalidated entry is gone from the index (refreshEntry → getEntry
         // returns null → the row is dropped from the snapshot), while an
         // expired entry's metadata (stale flag / expiresAt) has changed
-        // under us — either way re-read so consumers stop rendering a stale
+        // under us - either way re-read so consumers stop rendering a stale
         // row. Keyless bulk invalidations surface separately as
         // `cacheCleared`, so a missing key here is a safe no-op.
         if (backendEvent.key) refreshEntry(backendEvent.key);
@@ -552,7 +552,7 @@ export function createBackendCacheStore(
 
       case "cacheHit":
       case "cacheMiss":
-        // Update lastAccessedAt — fetch fresh entry
+        // Update lastAccessedAt - fetch fresh entry
         if (backendEvent.key) {
           refreshEntry(backendEvent.key);
         }
@@ -568,7 +568,7 @@ export function createBackendCacheStore(
     snapshot = buildSnapshot(lastMetrics, queue, downloads, frozenEntries, cacheEvent, snapshot);
     // Synchronous fan-out for the immediate snapshot update. Event
     // types that schedule an async `refreshEntry()` above will fire a
-    // second `notifyForKey(key)` once fresh metadata lands — both
+    // second `notifyForKey(key)` once fresh metadata lands - both
     // wakes are intentional.
     notifyForEvent(cacheEventType, backendEvent.key ?? null);
 
@@ -631,7 +631,7 @@ export function createBackendCacheStore(
         snapshot = buildSnapshot(lastMetrics, queue, downloads, frozenEntries, null, snapshot);
         // Initial load populates entries (and metrics). Globals always
         // wake; per-key listeners only wake if hydration actually
-        // produced rows — otherwise we'd spuriously fire every keyed
+        // produced rows - otherwise we'd spuriously fire every keyed
         // listener (e.g. one registered for a yet-to-be-cached URL).
         if (allEntries.length > 0) {
           notifyAll();
@@ -679,7 +679,7 @@ export function createBackendCacheStore(
     const inflight = inFlightResolves.get(key);
     if (inflight) return null;
     if (existing?.complete && existing.src !== null) {
-      // Mirror the signed-URL refresh logic that lives in `backend.get` —
+      // Mirror the signed-URL refresh logic that lives in `backend.get` -
       // serve from cache without going to the network if still valid.
       if (
         !existing.signedUrlExpiresAt ||
@@ -697,13 +697,13 @@ export function createBackendCacheStore(
       notifyForKey(key);
     }
 
-    // Delegate to the backend — same code path the user would call directly
+    // Delegate to the backend - same code path the user would call directly
     // via `backend.get()` / `cache.get()`. The store passively observes the
     // stream of events that fall out (downloadStarted / downloadProgress /
     // downloadCompleted / cacheStored / etc.) and updates `downloads[key]`
     // and `entries[key]` accordingly. We only patch `entries[key].src` /
     // `.error` here because the bridge result carries the concrete local
-    // file URI for this key — the event stream alone doesn't.
+    // file URI for this key - the event stream alone doesn't.
     const handle = backend.get(urlOrKey, {
       strategy: options?.strategy,
       priority: options?.priority,

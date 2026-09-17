@@ -1,8 +1,8 @@
 /**
- * Native implementation of CachedVideo — the simple tier (download-then-play).
+ * Native implementation of CachedVideo - the simple tier (download-then-play).
  *
  * Approach 1: the whole file is downloaded on the JS side via the native cache's
- * `backend.get()` (a first-class cache entry — TTL / tags / pinned / eviction
+ * `backend.get()` (a first-class cache entry - TTL / tags / pinned / eviction
  * parity), which returns a complete local `file://` URI. That URI is then handed
  * to the native `CachedVideoView` in `playbackMode="file"`, where it plays
  * through a plain ExoPlayer / AVPlayer with NO cache data source / resource
@@ -45,7 +45,7 @@ import { CacheBackendContext } from './backend-context';
 export interface CachedVideoSource {
   key: string;
   url: string;
-  /** Retained for API symmetry with `<StreamingVideo>`; ignored here — the
+  /** Retained for API symmetry with `<StreamingVideo>`; ignored here - the
    * simple tier always downloads the full file before playback. */
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
@@ -63,7 +63,7 @@ export interface CachedVideoHandle {
 export interface CachedVideoProps extends VideoPlaybackProps {
   source: CachedVideoSource;
   /**
-   * Full passthrough of `get()` options for the underlying download —
+   * Full passthrough of `get()` options for the underlying download -
    * `retry`, `strategy`, `ttl`, `tags`, `priority`, `pinned`, `headers`,
    * `resolveSignedUrl`, `ignoreServerHeaders`, `includeQueryString`, …
    * Merged over the convenience fields on `source` (an explicit
@@ -128,7 +128,7 @@ interface NativeProps {
   ) => void;
 }
 
-// Shared single registration (see ./NativeCachedVideoView) — re-cast to the
+// Shared single registration (see ./NativeCachedVideoView) - re-cast to the
 // props this component uses. Registering the view name twice throws
 // "Tried to register two views with the same name CachedVideoView".
 const NativeCachedVideoView =
@@ -137,7 +137,7 @@ const NativeCachedVideoView =
 // The context object is shared with `media-cache/react-native` through a
 // global, so a `<CacheProvider>` mounted from either package is visible here.
 // This used to be a `require()` of the core in a try/catch, which Metro
-// resolves at build time — see ./backend-context.ts.
+// resolves at build time - see ./backend-context.ts.
 const BackendContext = CacheBackendContext;
 
 function resolveBackend(provider: any): any {
@@ -175,7 +175,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     const [localSrc, setLocalSrc] = useState<string | null>(null);
-    // `totalSize` is a synchronous getter; the native lookup is async — cache
+    // `totalSize` is a synchronous getter; the native lookup is async - cache
     // the last known value and refresh it on load / on demand.
     const totalSizeRef = useRef(0);
 
@@ -267,7 +267,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     }, [source.key, source.url, source.cacheStrategy, options, provider]);
 
     // Cache (download) progress: the simple tier caches on the JS side via
-    // `backend.get()`, so there's no native cache-write stream to listen to —
+    // `backend.get()`, so there's no native cache-write stream to listen to -
     // forward per-key `downloadProgress` instead, synthesizing the single
     // contiguous byte range that download-then-play produces.
     useEffect(() => {

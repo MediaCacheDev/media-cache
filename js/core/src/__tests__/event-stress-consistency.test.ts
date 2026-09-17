@@ -1,12 +1,12 @@
 /**
- * Event stress / JS-snapshot consistency — JS-core parity for TEST_MATRIX §P1.5f.
+ * Event stress / JS-snapshot consistency - JS-core parity for TEST_MATRIX §P1.5f.
  *
  * Framework bridges (RN, Capacitor) are the high-risk places for event
  * fan-out / drop bugs because each JS subscriber wires through native code.
  * The JS core has no bridge, so the same class of bug cannot exist here by
  * construction. Still, we keep a parity stress test that exercises the same
- * shape of workload — mixed downloads + cache hits under high concurrency
- * with multiple subscribers — and asserts that:
+ * shape of workload - mixed downloads + cache hits under high concurrency
+ * with multiple subscribers - and asserts that:
  *
  *   1. Each real cache event reaches every JS subscriber exactly once
  *      (no duplicates even with M parallel on() subscriptions per type).
@@ -43,7 +43,7 @@ function createMockFetcher() {
   });
 }
 
-describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
+describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
   let cache: MediaCache;
@@ -61,7 +61,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
 
     // Each recorder represents an independent JS subscriber. With the current
     // emitter design every real cache event fans out to exactly one call per
-    // subscriber — not M× per emitter hit, not fewer on drops.
+    // subscriber - not M× per emitter hit, not fewer on drops.
     const recorders: Record<string, Array<Array<{ type: string; key: string }>>> = {
       downloadStarted: Array.from({ length: M }, () => []),
       downloadCompleted: Array.from({ length: M }, () => []),
@@ -98,7 +98,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
       // `cacheMiss`) fire for every `cache.get()` call, even when multiple
       // gets for the same key race. Only the underlying fetch+store work
       // (and its download-lifecycle events) is coalesced across parallel
-      // callers — which on a warm cache is a no-op anyway. So K-1 parallel
+      // callers - which on a warm cache is a no-op anyway. So K-1 parallel
       // re-gets on a fully-cached key must emit K-1 `cacheHit`.
       const phase2 = await Promise.all(
         urls.flatMap((u) =>
@@ -108,7 +108,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
       const phase2Misses = phase2.filter((r) => !r.fromCache).length;
 
       // Events are synchronous, so by the time awaits complete everything
-      // must have been dispatched — no need to sleep/deadline.
+      // must have been dispatched - no need to sleep/deadline.
 
       // 1. Exact counts per subscriber per type.
       for (const bucket of recorders.downloadStarted) {
@@ -131,7 +131,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
         for (const u of urls) expect(keys.has(u)).toBe(true);
       }
 
-      // 3. Per-key ordering (take bucket[0] as the witness — all M buckets
+      // 3. Per-key ordering (take bucket[0] as the witness - all M buckets
       // observed the same stream so any one is representative).
       const w = [
         ...recorders.downloadStarted[0].map((e) => ({ ...e })),
@@ -158,7 +158,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
       }
       // Verify for each URL: first 'started' < first 'completed' < first 'hit'.
       // (We don't rely on global insertion order across types because Phase 1
-      // and Phase 2 are distinct awaited groups — what matters is that the
+      // and Phase 2 are distinct awaited groups - what matters is that the
       // per-key transitions are well-formed inside each phase.)
       for (const u of urls) {
         const startedIdx = recorders.downloadStarted[0].findIndex(
@@ -265,7 +265,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
   });
 
   it("surviving on()/off() churn under burst load: no duplicates, no drops", async () => {
-    // Weaker but broader variant — subscribers come and go mid-burst.
+    // Weaker but broader variant - subscribers come and go mid-burst.
     const N = 20;
     const received: Array<{ type: string; key: string }> = [];
     const urls = Array.from(
@@ -281,7 +281,7 @@ describe("Event stress — JS-core parity (TEST_MATRIX §P1.5f)", () => {
     const gets = urls.map((u) => cache.get(u));
 
     // Interleave a few transient subscribers that add/remove while events
-    // are being emitted — make sure the primary subscriber isn't perturbed.
+    // are being emitted - make sure the primary subscriber isn't perturbed.
     for (let i = 0; i < 5; i++) {
       const tmp = cache.on("downloadCompleted", () => void 0);
       tmp();

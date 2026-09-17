@@ -23,7 +23,7 @@ export interface CachedMediaState {
   error: Error | null;
   status: HandleStatus | "idle";
   /**
-   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * Resolved cache entry - same shape as the JS-core {@link CachedMedia}
    * (with `data()` / `text()` / `json()` body-reader methods). `null` while
    * loading, after an error, or when the request was cancelled.
    *
@@ -119,7 +119,7 @@ export function createCachedMediaStore(
         if (subscribers.size === 0) {
           unsubHandle?.();
           handle.cancel();
-          // Last subscriber gone — revoke the handle's blob URL (non-SW
+          // Last subscriber gone - revoke the handle's blob URL (non-SW
           // web mode) so the bytes can be freed. No-op otherwise.
           handle.release();
         }

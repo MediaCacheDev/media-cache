@@ -1,5 +1,5 @@
 /**
- * Tier-3 query pushdown (tier3-query-pushdown-design.md) — a query-capable
+ * Tier-3 query pushdown (tier3-query-pushdown-design.md) - a query-capable
  * index adapter ranks eviction candidates with its own backend query instead
  * of the core materializing + sorting every entry in memory.
  *
@@ -33,7 +33,7 @@ import type { CacheEntry, StorageAdapter } from "../types.js";
 // ─── Fakes ───────────────────────────────────────────────────
 
 /**
- * Tier-1 + tier-3 index adapter over an in-process map — ranks like a real
+ * Tier-1 + tier-3 index adapter over an in-process map - ranks like a real
  * SQL backend would: WHERE pinned = 0 ORDER BY <field> LIMIT <count>.
  */
 class QueryIndexAdapter implements IndexAdapter {
@@ -178,7 +178,7 @@ function setup(
 
 // ─── The query path ──────────────────────────────────────────
 
-describe("tier-3 pushdown — happy path", () => {
+describe("tier-3 pushdown - happy path", () => {
   it("eligible cache ranks via the backend, not the in-memory sort", async () => {
     const { adapter, metadata, manager } = setup(["a", "b", "c", "d", "e"]);
     const inMemory = vi.spyOn(metadata, "getEvictionCandidates");
@@ -215,7 +215,7 @@ describe("tier-3 pushdown — happy path", () => {
     };
 
     const { metadata } = setup(["a", "b"], { adapter, maxSizeBytes: 1000 });
-    // Entries were set() (dirty) and never flushed — the query must see them.
+    // Entries were set() (dirty) and never flushed - the query must see them.
     const result = await metadata.getEvictionCandidatesViaQuery(2);
 
     expect(result?.map((e) => e.key)).toEqual(["a", "b"]);
@@ -240,7 +240,7 @@ describe("tier-3 pushdown — happy path", () => {
 
 // ─── Post-filtering (non-pushable state) ─────────────────────
 
-describe("tier-3 pushdown — host-side re-checks", () => {
+describe("tier-3 pushdown - host-side re-checks", () => {
   it("skips keys the backend returned that no longer exist (raced delete)", async () => {
     const adapter = new QueryIndexAdapter();
     adapter.injectKeys = ["ghost-key"];
@@ -281,7 +281,7 @@ describe("tier-3 pushdown — host-side re-checks", () => {
 
 // ─── Fallback matrix ─────────────────────────────────────────
 
-describe("tier-3 pushdown — fallbacks", () => {
+describe("tier-3 pushdown - fallbacks", () => {
   it("chunk-granularity parent present → adapter never queried", async () => {
     const { adapter, metadata, manager } = setup(["a", "b", "c"], {
       entryOverrides: (k) =>

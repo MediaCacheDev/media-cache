@@ -4,7 +4,7 @@
 #
 # The registries are shared. Verdaccio proxies npmjs and keeps every upstream
 # tarball it has served under the same storage directory as the packages we
-# publish, so hundreds of @babel, @expo and the rest live there — as does
+# publish, so hundreds of @babel, @expo and the rest live there - as does
 # anything else you have chosen to host locally. Deleting that directory to
 # republish media-cache throws away a lot that is nothing to do with us: a slow
 # cold npm install is the mild consequence, a locally-hosted package of yours
@@ -21,7 +21,7 @@
 #                                 not own. So the file is edited: our names come
 #                                 out of `list`, the secret stays.
 #
-# unpub gets the same treatment — matching tarballs only, and a MongoDB
+# unpub gets the same treatment - matching tarballs only, and a MongoDB
 # deleteMany over our names rather than dropping the packages collection.
 #
 #   scripts/clean_local_registries.sh              # remove ours
@@ -59,7 +59,7 @@ for dir in js/core js/react-native js/capacitor; do
   NPM_PACKAGES+=("$(node -p "require('./$dir/package.json').name")")
 done
 
-# Every publishable Dart package under dart/ — the pub half of the same release.
+# Every publishable Dart package under dart/ - the pub half of the same release.
 PUB_PACKAGES=()
 for manifest in dart/*/pubspec.yaml; do
   [ -f "$manifest" ] || continue
@@ -80,7 +80,7 @@ PUB_PACKAGES+=(
 echo "🧹  Clearing this repo's packages from the local registries"
 echo "    npm: ${NPM_PACKAGES[*]}"
 echo "    pub: ${PUB_PACKAGES[*]}"
-if [ "$DRY_RUN" = "1" ]; then echo "    (dry run — nothing will be removed)"; fi
+if [ "$DRY_RUN" = "1" ]; then echo "    (dry run - nothing will be removed)"; fi
 echo
 
 run() {
@@ -106,12 +106,12 @@ if [ "$UNPUB_WAS_UP" = "1" ]; then run ./scripts/unpub_daemon.sh stop; fi
 
 # A registry started by hand rather than by `make verdaccio-start` has no PID
 # file, so `status` reports it down and `stop` cannot reach it. The clean-up below
-# still does its work — Verdaccio reads packages from storage per request — but the
+# still does its work - Verdaccio reads packages from storage per request - but the
 # live instance may write our names back into `list` from memory on its next
 # publish, so it is worth saying so rather than looking like it worked cleanly.
 if [ "$VERDACCIO_WAS_UP" = "0" ] &&
    curl -sf -o /dev/null --max-time 2 "http://localhost:${VERDACCIO_PORT:-4873}/-/ping" 2>/dev/null; then
-  echo "  ⚠️   Something is serving port ${VERDACCIO_PORT:-4873} without a PID file — not started by"
+  echo "  ⚠️   Something is serving port ${VERDACCIO_PORT:-4873} without a PID file - not started by"
   echo "      \`make verdaccio-start\`, so it cannot be stopped here. Stop it yourself if a"
   echo "      stale name in .verdaccio-db.json's list would bother you."
   echo
@@ -152,7 +152,7 @@ fi
 # ── unpub: our tarballs and our metadata documents ────────────────────
 #
 # Both halves live in scripts/lib/unpub_local.sh, shared with the force-mode
-# removal in publish_local_pub.sh — the two want the same operation over
+# removal in publish_local_pub.sh - the two want the same operation over
 # different sets of names.
 MONGO_URI="${MONGO_URI:-mongodb://localhost:27017/dart_pub}"
 # shellcheck source=lib/unpub_local.sh
@@ -180,7 +180,7 @@ else
   fi
 
   if ! unpub_delete_names "$MONGO_URI" "${PUB_PACKAGES[@]}"; then
-    echo "  ⚠️   No MongoDB client found (mongosh, mongo, mongoimport) — pub metadata left as it was."
+    echo "  ⚠️   No MongoDB client found (mongosh, mongo, mongoimport) - pub metadata left as it was."
     echo "      Install:  brew install mongosh"
     echo "      Without it, republishing at the same version can still resolve stale metadata."
   fi
@@ -192,7 +192,7 @@ if [ "$UNPUB_WAS_UP" = "1" ]; then run ./scripts/unpub_daemon.sh start; fi
 
 echo
 if [ "$DRY_RUN" = "1" ]; then
-  echo "✅  Dry run complete — nothing was removed."
+  echo "✅  Dry run complete - nothing was removed."
 else
   echo "✅  Ours are gone. The upstream cache, the accounts, the tokens and anything else hosted here are untouched."
 fi

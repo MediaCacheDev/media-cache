@@ -1,4 +1,4 @@
-# V2.1 — download-then-play: get() fully downloads, then playback runs off the
+# V2.1 - download-then-play: get() fully downloads, then playback runs off the
 # local file (0 media requests during play).
 appId: ${APP_ID}
 ---

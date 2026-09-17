@@ -10,12 +10,12 @@
  * with dead navigation.
  *
  * Static hosts hide this by 301-ing the bare form to the slashed one, so it
- * surfaces on the dev server and nowhere else — the worst place for it to be
+ * surfaces on the dev server and nowhere else - the worst place for it to be
  * found, since it looks like the docs themselves are broken.
  *
  * A `<base href>` on each directory index fixes it for good: relative URLs then
  * resolve against the declared base however the URL was spelled. DocC output is
- * left alone — `--hosting-base-path` already makes it absolute.
+ * left alone - `--hosting-base-path` already makes it absolute.
  *
  * Only directory indexes need treating. Every other page is addressed by a real
  * filename, which a browser cannot mistake for a directory.
@@ -45,7 +45,7 @@ export function anchorRelativeArchive(dir, prefix) {
     // this is safe to run over output that may or may not be freshly generated.
     if (/<base\s/i.test(html)) continue;
     const anchored = html.replace(/<head([^>]*)>/i, `<head$1><base href="${prefix}/">`);
-    if (anchored === html) continue; // no <head> — not a page we can anchor
+    if (anchored === html) continue; // no <head> - not a page we can anchor
     fs.writeFileSync(full, anchored);
     patched += 1;
   }

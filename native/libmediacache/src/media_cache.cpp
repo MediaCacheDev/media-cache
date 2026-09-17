@@ -25,7 +25,7 @@ namespace {
  * Streamed writes bypass the inline enforcement that `get()`/`put()` run, so a
  * long download would otherwise balloon past the budget until the next
  * get/put or background sweep. This is purely an enforcement *cadence* and has
- * nothing to do with how a video is chunked — it previously borrowed
+ * nothing to do with how a video is chunked - it previously borrowed
  * `chunkSizeBytes`, which meant retuning the chunk unit silently retuned how
  * often the budget was checked.
  */
@@ -254,10 +254,10 @@ static std::string urlExtension(const std::string& url) {
 }
 
 // Resolve filename for a cache entry given:
-//   1. Explicit `opts.filename` — wins.
-//   2. Per-call `opts.naming` — `"uuid"` mints a UUID with the URL's
+//   1. Explicit `opts.filename` - wins.
+//   2. Per-call `opts.naming` - `"uuid"` mints a UUID with the URL's
 //      extension; `"original"` / `"custom"` (no filename) fall through.
-//   3. Cache-config `defaultNaming` — same semantics, fallback when
+//   3. Cache-config `defaultNaming` - same semantics, fallback when
 //      per-call `naming` is empty.
 //   4. URL basename.
 //
@@ -275,8 +275,8 @@ static std::string resolveFilenameForPut(const std::string& url,
 }
 
 MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
-    // Logging comes up before anything else so that the rest of construction —
-    // which can reject a config or downgrade an option — has somewhere to
+    // Logging comes up before anything else so that the rest of construction -
+    // which can reject a config or downgrade an option - has somewhere to
     // report it.
     logTarget_ = std::make_shared<log::LogTarget>();
     logTarget_->setLevel(config.logLevel);
@@ -305,7 +305,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     events_->setLog(log_);
 
     // Resolve the host-swappable backends (design §11.5): an explicit C++ object
-    // wins, otherwise a type name goes to the factory registry — and the default
+    // wins, otherwise a type name goes to the factory registry - and the default
     // is a type name like any other, not a branch to a privileged class.
     // `basePath` is injected into the factory scalar config so a factory backend
     // can root its own files.
@@ -338,7 +338,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
     index_ = std::make_unique<CacheIndex>(std::move(indexAdapter));
     // Wire the write cadence + cross-realm coherence (design §9.6 /
-    // index-persistence doc §5). `shared` implies read-through — every native
+    // index-persistence doc §5). `shared` implies read-through - every native
     // adapter is granular, so both are O(1) per key.
     index_->setPersistConfig(config.indexPersistence);
     {
@@ -376,7 +376,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
         config.retryPolicy, config.connectivity.get());
     // Lets the DownloadManager fan per-chunk progress out to the
-    // EventEmitter — gated on `hasListenersFor` so it's a single hash
+    // EventEmitter - gated on `hasListenersFor` so it's a single hash
     // lookup when no SDK listener is attached (the common case).
     downloads_->setLog(log_);
     downloads_->setEventEmitter(events_.get());
@@ -393,7 +393,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         ecfg.idleCacheDecay = config.idleCacheDecay;
         ecfg.storagePressure = config.storagePressure;
         // Cross-realm `shared` rule (persistence doc §5.7): a secondary holder
-        // never runs local periodic sweeps — one designated holder owns
+        // never runs local periodic sweeps - one designated holder owns
         // eviction (it configures readThrough WITHOUT shared). Storage-
         // pressure eviction follows the same single-owner rule.
         if (config.indexCoherence.shared) {
@@ -422,7 +422,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     }
 
     // Startup catch-up: run sweeps before markActive() resets the idle budget
-    // (skipped for a shared secondary holder — the eviction owner sweeps).
+    // (skipped for a shared secondary holder - the eviction owner sweeps).
     if (!config.indexCoherence.shared) {
         eviction_->runBackgroundSweep();
     }
@@ -446,7 +446,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         strategy_->setResolveSignedUrl(config.resolveSignedUrl);
     }
 
-    // Plugin registry — shared by strategy and eviction. The registry is
+    // Plugin registry - shared by strategy and eviction. The registry is
     // owned by MediaCache; engines hold non-owning pointers. See
     // `cache_plugin.h` for the 6-hook surface and factory registration
     // pattern used by hybrid SDKs.
@@ -466,7 +466,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // Phase 2 must not reclaim a directory a download is still filling. It can
     // only ask that of the DownloadManager, which is why this is a callback rather
     // than a constructor argument: the sync engine knows the index and the store,
-    // not the queue. `downloads_` brackets `sync_` on both ends — constructed
+    // not the queue. `downloads_` brackets `sync_` on both ends - constructed
     // above, and stopped below only after the sync worker has been joined.
     sync_->setInFlightKeysProvider(
         [this]() { return downloads_ ? downloads_->inFlightKeys() : std::vector<std::string>{}; });
@@ -499,8 +499,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         // put() run after storing, so a long download could balloon past the
         // budget until the next get/put or background sweep. Enforce here too,
         // coalesced to once per kStreamEnforceIntervalBytes of new bytes (the
-        // write callback fires per HTTP chunk). The active download — and any
-        // other in-flight key — is protected from eviction by the predicate
+        // write callback fires per HTTP chunk). The active download - and any
+        // other in-flight key - is protected from eviction by the predicate
         // wired below.
         if (streamBytesSinceEnforce_.fetch_add(static_cast<int64_t>(length)) +
                 static_cast<int64_t>(length) >= kStreamEnforceIntervalBytes) {
@@ -616,7 +616,7 @@ MediaCache::OpGuard::~OpGuard() {
 }
 
 MediaCache::~MediaCache() {
-    // Barrier 1 — synchronous binding calls. A host may free this cache from
+    // Barrier 1 - synchronous binding calls. A host may free this cache from
     // one thread while another of its threads/queues is still inside a
     // blocking public call (get/put/read/warm/...). Cancel in-flight
     // downloads first so any leader parked on a fetch returns promptly, then
@@ -627,9 +627,9 @@ MediaCache::~MediaCache() {
         std::unique_lock<std::mutex> lk(opsMutex_);
         opsCv_.wait(lk, [this] { return inflightOps_ == 0; });
     }
-    // Barrier 2 — detached prefetch (`getAsync`) worker threads.
+    // Barrier 2 - detached prefetch (`getAsync`) worker threads.
     strategy_->stopAsync();
-    // Barrier 3 — detached adaptive prefetch warms; their member stores
+    // Barrier 3 - detached adaptive prefetch warms; their member stores
     // reference subsystems (composite_/store_/http) destroyed after this body.
     {
         std::unique_lock<std::mutex> lk(warmMutex_);
@@ -784,7 +784,7 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
     if (!filename.empty()) store_->setFilename(key, filename);
 
     // Write the bytes as a single range starting at offset 0. Mark the file
-    // as a complete blob — no more ranges expected.
+    // as a complete blob - no more ranges expected.
     store_->writeRange(key, 0, data, size);
 
     finaliseStoredEntry(key, urlOrEmpty, static_cast<int64_t>(size), opts,
@@ -805,7 +805,7 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
     //   opts.filename > naming-driven (uuid + url-extension) > srcPath basename.
     // Note this differs from put(bytes) only in the final fallback: source
     // basename rather than URL basename, preserving the "I downloaded
-    // foo.mp4 — keep that name" UX when neither URL nor explicit name is
+    // foo.mp4 - keep that name" UX when neither URL nor explicit name is
     // supplied.
     std::string filename;
     if (!opts.filename.empty()) {
@@ -838,7 +838,7 @@ bool MediaCache::has(const std::string& urlOrKey) {
     OpGuard _op(*this);
     // A resolved key is checked first: it is the cheaper answer, and for a
     // default-derived key the two are the same string anyway. Only when that
-    // misses is the input treated as a URL — which is what callers who never
+    // misses is the input treated as a URL - which is what callers who never
     // set a custom cacheKey naturally reach for, and what the web engine has
     // always accepted.
     if (hasRealEntry(urlOrKey)) return true;
@@ -851,7 +851,7 @@ bool MediaCache::hasRealEntry(const std::string& key) const {
     if (!entry.has_value()) return false;
     // Incompleteness deliberately does not disqualify: `has()` means "is there
     // an entry", and a video with one range cached answers true on both cores.
-    // A provisional row is different — it is coverage the index is holding on
+    // A provisional row is different - it is coverage the index is holding on
     // behalf of a transfer that never produced an entry, and on the web there is
     // no such thing, so reporting it would be native-only noise.
     return !isProvisionalEntry(*entry);
@@ -930,7 +930,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     //
     // NOTE: this is a resolve-once-at-creation step. Mid-stream re-signing on a
     // 403 (for streams that outlive the signature) is not yet wired through the
-    // per-range download path — tracked as a follow-up; the web path likewise
+    // per-range download path - tracked as a follow-up; the web path likewise
     // does a single re-resolve.
     std::string resolvedUrl = url;
     int64_t signedUrlExpiresAt = 0;
@@ -965,7 +965,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // Make the streamed video a first-class cache entry: apply the same
     // per-request option bundle `cache.get()`/`put()` apply, so streamed video
     // honours TTL expiry, `invalidateByTag`, authed range fetches, pinning,
-    // per-session priority, etc. — not just key/url. (Strategy is carried
+    // per-session priority, etc. - not just key/url. (Strategy is carried
     // separately on StreamingConfig and consumed by the session itself.)
     {
         auto entry = index_->get(key);
@@ -979,7 +979,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             }
 
             // tags / pinned / priority / credentials / requestHeaders / retry /
-            // strategy — shared with the get()/put() replay bundle.
+            // strategy - shared with the get()/put() replay bundle.
             applyRequestDefaultsToEntry(*entry, opts);
 
             // Persist the resolved signed URL + its expiry so a later get()/
@@ -991,7 +991,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
 
             // Video shape: item-over-cache for both knobs, resolved together
             // because chunk eviction only reclaims disk over chunked storage.
-            // Settled here, before the first range write — there is no
+            // Settled here, before the first range write - there is no
             // migration of bytes already on disk.
             const ResolvedVideoShape shape =
                 resolveVideoShape(config_, config.videoStorageMode,
@@ -1024,7 +1024,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // Fetch-ahead window: per-session override (positive prefetchWindowMs) wins;
     // otherwise inherit the cache-level VideoPrefetchDefaults.bufferAheadMs
     // (itself defaulting to 10000ms). Mirrors the prefetchBytes/Seconds and
-    // storage/eviction fallbacks — without this the cache-level default is
+    // storage/eviction fallbacks - without this the cache-level default is
     // silently ignored. Resolved before construction so the session stores the
     // effective value (StreamingSession reads config_.prefetchWindowMs directly).
     if (config.prefetchWindowMs <= 0) {
@@ -1037,7 +1037,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
     // Hand the session the size a previous session already discovered. Without
     // it a warm session starts at "unknown" and cannot tell that the key is
-    // fully cached until it has probed the network — so an offline replay
+    // fully cached until it has probed the network - so an offline replay
     // reported a miss, and reached out to confirm what was already on disk.
     if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
         session->seedTotalSize(existing->totalSize);
@@ -1056,7 +1056,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // per-session prefetch overrides the cache-level `VideoPrefetchDefaults`;
     // explicit bytes win over seconds. The session resolves seconds→bytes itself
     // (probe + parse moov), since duration metadata isn't known at creation. The
-    // caller decides how/when to drive the warm — see callers below.
+    // caller decides how/when to drive the warm - see callers below.
     outPrefetchBytes = config.prefetchBytes > 0
         ? config.prefetchBytes
         : config_.videoPrefetch.prefetchBytes;
@@ -1315,7 +1315,7 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     auto store = std::make_unique<VideoMemberStore>(*composite_, *store_,
                                                     config_.http, config);
     store->setLog(log_);
-    // Stamp the parent entry's request defaults when its first member lands —
+    // Stamp the parent entry's request defaults when its first member lands -
     // the native mirror of the web composite `onParent` hook. Capture a copy of
     // the config so the lambda owns the values independent of the store.
     store->setOnParentEstablished(
@@ -1366,11 +1366,11 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     opts.includeQueryString = config.includeQueryString ? 1 : 0;
     opts.headers = config.headers;
 
-    // TTL: per-call > cache default (only when no expiry set yet) — mirrors
+    // TTL: per-call > cache default (only when no expiry set yet) - mirrors
     // makeStreamingSession, 0 included. The ttlIsSet guards already exclude
     // absent, so plain arithmetic is right: a TTL of 0 lands on `now`, which
-    // reads as expired. Note 0 means the opposite as an *expiresAt* — that is
-    // the sentinel for no expiry — and conflating the two let a manifest cached
+    // reads as expired. Note 0 means the opposite as an *expiresAt* - that is
+    // the sentinel for no expiry - and conflating the two let a manifest cached
     // under `defaultTTL: 0` outlive the revalidation it was meant to force.
     if (ttlIsSet(config.ttl)) {
         entry->expiresAt = now + config.ttl * 1000;
@@ -1385,12 +1385,12 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
         entry->chunkType = config.format.empty() ? "composite" : config.format;
     }
 
-    // What eviction reclaims (design §6.4) — item over cache, defaulting to the
+    // What eviction reclaims (design §6.4) - item over cache, defaulting to the
     // whole video like every other entry. Storage shape is not part of the
     // resolution here: adaptive members are already separate objects, so the
     // parent is inherently chunk-stored and `Chunk` eviction is always
     // available (it drops individual segments via the packed chunk table).
-    // Only set once — the first member registers the parent.
+    // Only set once - the first member registers the parent.
     if (entry->evictionGranularity.empty()) {
         const ResolvedVideoShape shape = resolveVideoShape(
             config_, VideoShape::Chunk, config.videoEvictionMode, 0);
@@ -1419,7 +1419,7 @@ void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
                                             const CoverageChange& change) {
     if (parentKey.empty()) return;
     auto entry = index_->get(parentKey);
-    if (!entry.has_value()) return;  // parent not registered yet — seeded later
+    if (!entry.has_value()) return;  // parent not registered yet - seeded later
     int64_t bytes = store_->getCachedBytes(parentKey);
 
     // Maintain the packed chunk table incrementally (design §6): a write upserts
@@ -1494,7 +1494,7 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
         : 0.0;
     ev.fromBytes = fromBytes;
     ev.rangeLength = rangeLength;
-    // Attach the full merged range set only when a subscriber asked for it — the
+    // Attach the full merged range set only when a subscriber asked for it - the
     // scalars + delta above are always cheap; the range list is the only
     // variable-cost part (grows with seek fragmentation), so we build it lazily.
     if (events_->keyWantsRanges(key)) {
@@ -1540,7 +1540,7 @@ WarmKind detectKindFromUrl(const std::string& url) {
     if (endsWith(".mpd")) return WarmKind::Dash;
     return WarmKind::Unknown;
 }
-// Pick a variant index by bandwidth per the selector — the native mirror of the
+// Pick a variant index by bandwidth per the selector - the native mirror of the
 // JS `selectVariantIndex` (highest / lowest / highest-at-or-below-cap, falling
 // back to lowest when nothing is under the cap). Assumes a non-empty list.
 size_t selectVariantByBandwidth(const std::vector<int64_t>& bandwidths,
@@ -1583,12 +1583,12 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
 
     // Mirror the streaming session's entry policy onto the member store so the
     // warmed parent lands under the same key with the same TTL/tags/pin/… the
-    // player's dataSourceFactory resolves — otherwise warm and playback would
+    // player's dataSourceFactory resolves - otherwise warm and playback would
     // diverge.
     const GetOptions& req = config.requestOptions;
     VideoMemberStoreConfig vmsCfg;
     vmsCfg.strategy = config.cacheStrategy;
-    // Explicit cacheKey (options.cacheKey — the same knob get() uses) drives the
+    // Explicit cacheKey (options.cacheKey - the same knob get() uses) drives the
     // composite parent identity so distinct manifest URLs can share one video
     // entry; the URL is still used for fetches. Empty → store derives the parent
     // key from the manifest URL via normalizeUrl (legacy warm/playback parity).
@@ -1605,7 +1605,7 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     vmsCfg.credentials = req.credentials;
     vmsCfg.ignoreServerHeadersTri = req.ignoreServerHeadersTri;
     vmsCfg.version = req.version;
-    // Adaptive parents are always chunk-stored — members are separate objects
+    // Adaptive parents are always chunk-stored - members are separate objects
     // at manifest-defined sizes, so the storage shape is not a caller choice
     // here and `videoStorageMode` is deliberately ignored. Only what eviction
     // reclaims is still up to the caller. Member offsets are packed rather than

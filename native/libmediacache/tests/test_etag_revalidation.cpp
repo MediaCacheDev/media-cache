@@ -259,7 +259,7 @@ TEST_F(ETagRevalidationTest, ETagMismatch_FullRedownload) {
     // Seed with old ETag
     populateCache(url, oldData, nowMs() - 5000, "\"old-etag\"");
 
-    // Server has new ETag — will NOT match If-None-Match, returns 200
+    // Server has new ETag - will NOT match If-None-Match, returns 200
     setMockResponseWithETag(url, newData, "\"new-etag\"");
 
     GetResult result = engine->get(url);
@@ -356,7 +356,7 @@ TEST_F(ETagRevalidationTest, SWR_200_NewBody_UpdatesCache) {
 
     populateCache(url, v1Data, nowMs() - 1000, "\"etag-v1\"");
 
-    // Server has new ETag — If-None-Match won't match, returns 200 with new body
+    // Server has new ETag - If-None-Match won't match, returns 200 with new body
     setMockResponseWithETag(url, v2Data, "\"etag-v2\"", "max-age=3600");
 
     GetOptions swrOpts;

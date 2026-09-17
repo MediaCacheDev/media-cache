@@ -1,5 +1,5 @@
 /**
- * Capacitor Web runtime — Playwright e2e.
+ * Capacitor Web runtime - Playwright e2e.
  *
  * Drives the same `testRegistry` ops that Maestro drives on iOS / Android,
  * but in a real Chromium browser to exercise `MediaCacheWeb` (the
@@ -9,10 +9,10 @@
  * fixtures and assertions run on all three platforms. Each op writes its
  * structured result to `data-testid="result"` (used by Maestro) **and**
  * is returned from `window.__mctest.runAndWait(id)` (used by Playwright)
- * — same fn, two readers.
+ * - same fn, two readers.
  *
  * The web build hits the deterministic test server on `http://localhost:4567`
- * (CORS open). No service-worker fetch interception is set up here — the
+ * (CORS open). No service-worker fetch interception is set up here - the
  * MediaCache JS engine fetches via `globalThis.fetch` and stores blobs in
  * Cache API / OPFS; that's the path under test.
  */
@@ -58,24 +58,24 @@ async function run(page: Page, opId: string): Promise<TestResult> {
   );
 }
 
-test.describe('Capacitor Web — basic ops', () => {
+test.describe('Capacitor Web - basic ops', () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
   });
 
-  test('get (miss) — first fetch is not from cache', async ({ page }) => {
+  test('get (miss) - first fetch is not from cache', async ({ page }) => {
     const r = await run(page, 'get-miss');
     expect(r.ok, r.error).toBe(true);
     expect((r.data as { fromCache: boolean }).fromCache).toBe(false);
   });
 
-  test('get (hit) — second fetch is from cache', async ({ page }) => {
+  test('get (hit) - second fetch is from cache', async ({ page }) => {
     const r = await run(page, 'get-hit');
     expect(r.ok, r.error).toBe(true);
     expect((r.data as { fromCache: boolean }).fromCache).toBe(true);
   });
 
-  test('has — true after get, false after clear', async ({ page }) => {
+  test('has - true after get, false after clear', async ({ page }) => {
     const tr = await run(page, 'has-true');
     expect(tr.ok, tr.error).toBe(true);
 
@@ -93,7 +93,7 @@ test.describe('Capacitor Web — basic ops', () => {
     expect(r.ok, r.error).toBe(true);
   });
 
-  test('prefetch warms a batch — every URL becomes a cache hit', async ({ page }) => {
+  test('prefetch warms a batch - every URL becomes a cache hit', async ({ page }) => {
     const r = await run(page, 'prefetch-batch');
     expect(r.ok, r.error).toBe(true);
     const d = r.data as { has: boolean[]; fromCache: boolean };
@@ -136,7 +136,7 @@ test.describe('Capacitor Web — basic ops', () => {
   });
 });
 
-test.describe('Capacitor Web — GetOptions', () => {
+test.describe('Capacitor Web - GetOptions', () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
   });
@@ -154,7 +154,7 @@ test.describe('Capacitor Web — GetOptions', () => {
   });
 });
 
-test.describe('Capacitor Web — Handle (cache.getLive)', () => {
+test.describe('Capacitor Web - Handle (cache.getLive)', () => {
   // Cross-platform parity for the unified Handle surface introduced
   // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op below is also exercised
   // on iOS Swift (`HandleTests.swift`), Android Kotlin
@@ -206,7 +206,7 @@ test.describe('Capacitor Web — Handle (cache.getLive)', () => {
     const d = r.data as { initialStatus: string; afterStatus: string };
     expect(d.initialStatus).toBe('loading');
     // Either `cancelled` (race won) or `cached` (download beat the
-    // cancel call on fast loopback). Both are valid — what we're
+    // cancel call on fast loopback). Both are valid - what we're
     // asserting is that cancel() updates synchronous state.
     expect(['cancelled', 'cached']).toContain(d.afterStatus);
   });
@@ -233,7 +233,7 @@ test.describe('Capacitor Web — Handle (cache.getLive)', () => {
 
   test('handle.on cadence: fine everyMs retunes the producer', async ({ page }) => {
     // Real web coverage now that `MediaCacheWeb.setProgressCadence` forwards
-    // the resolved interval into the JS core emitter — a fine `everyMs`
+    // the resolved interval into the JS core emitter - a fine `everyMs`
     // sibling retunes the JS download producer and the raw sibling sees the
     // extra ticks, exactly as the native `setProgressCadence` bridge does on
     // iOS / Android (driven under Maestro).
@@ -245,7 +245,7 @@ test.describe('Capacitor Web — Handle (cache.getLive)', () => {
   });
 });
 
-test.describe('Capacitor Web — index persistence & coherence', () => {
+test.describe('Capacitor Web - index persistence & coherence', () => {
   // Same op-ids Maestro drives natively (89/90-index-*.yaml). On web the two
   // "realms" are two JS-core instances over one IndexedDB-backed granular
   // index (derived via `createIndexAdapter()`), so through-writes, explicit
@@ -282,7 +282,7 @@ test.describe('Capacitor Web — index persistence & coherence', () => {
  * The describes above make claims about specific fields, which is worth the
  * verbosity for the handful of ops whose interesting part is *what* they
  * returned. For everything else the op already encodes its own assertions and
- * reports `ok`, so restating them here would only duplicate them — the value
+ * reports `ok`, so restating them here would only duplicate them - the value
  * of this table is breadth: it is what makes "web runs the same ops as iOS and
  * Android" a checked statement rather than an intention.
  */
@@ -323,7 +323,7 @@ const PORTABLE_OPS: ReadonlyArray<{
       'swr-stale-revalidate-200',
       'swr-too-stale',
       // Reactive re-emit on a background revalidation that returned new bytes.
-      // The JS core used to announce only the 304 — the no-change case — so
+      // The JS core used to announce only the 304 - the no-change case - so
       // this stayed still through the one update it exists to catch.
       'watchmedia-revalidation',
     ],
@@ -419,7 +419,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ],
   },
   {
-    group: 'video — progressive',
+    group: 'video - progressive',
     slow: true,
     ids: [
       'video-stream-cold',
@@ -437,10 +437,10 @@ const PORTABLE_OPS: ReadonlyArray<{
   },
   {
     // Routed through `cache.stream()` like every other format, with hls.js and
-    // dash.js handed in by the app via `setAdaptiveLibs()` — the libraries are
+    // dash.js handed in by the app via `setAdaptiveLibs()` - the libraries are
     // the app's dependency, not the plugin's, so a native-only build does not
     // pay for them.
-    group: 'video — adaptive (HLS/DASH)',
+    group: 'video - adaptive (HLS/DASH)',
     slow: true,
     ids: [
       'video-hls-cold-members',
@@ -471,11 +471,11 @@ const PORTABLE_OPS: ReadonlyArray<{
   },
   {
     // The app logs in through `CapacitorHttp` and then asks the cache for a
-    // gated URL — on web that is the browser's own jar rather than the
+    // gated URL - on web that is the browser's own jar rather than the
     // WebView store copied into `HTTPCookieStorage`. Cross-origin by
     // construction here (dev server and test server are different ports), so
     // `cookie-session-shared` passes only while `cookies` reaches the request
-    // as a credentials mode — which the shim used to ignore entirely.
+    // as a credentials mode - which the shim used to ignore entirely.
     // `cookie-session-off` is the weaker half on web: cross-origin omits
     // cookies with or without the opt-out, so what it adds here is that
     // opting out is not an error. The mode itself is asserted on the wire in
@@ -501,7 +501,7 @@ const PORTABLE_OPS: ReadonlyArray<{
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
-  test.describe(`Capacitor Web — ${group}`, () => {
+  test.describe(`Capacitor Web - ${group}`, () => {
     test.beforeEach(async ({ page }) => {
       if (slow) test.slow();
       await gotoApp(page);
@@ -522,7 +522,7 @@ for (const { group, slow, ids } of PORTABLE_OPS) {
  * Written down rather than re-derived: without this, the only way to find out
  * why an op is missing from the tables above is to run it and read the
  * failure. The test below keeps the list honest by asserting each id still
- * exists — a rename in the registry fails here instead of quietly shrinking
+ * exists - a rename in the registry fails here instead of quietly shrinking
  * web coverage.
  *
  * Every entry is a platform limit. There are no open defects in this list.
@@ -531,7 +531,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   // The eviction-policy registry is still C++-only: a policy is selected by
   // type name against a native factory, and the demo policies live in
   // `demo_eviction_policies.cpp`. (The plugin ops that used to sit here run on
-  // web now — see the group above.)
+  // web now - see the group above.)
   ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
   ['policy-priority-prefix', 'asserts on the DemoPluginCounters native module'],
   ['policy-evict-none', 'asserts on the DemoPluginCounters native module'],
@@ -540,7 +540,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ['sqlite-storage', 'native SQLite index/storage plugin; no web counterpart'],
   ['sqlite-both', 'native SQLite index/storage plugin; no web counterpart'],
   // `putFromPath` rejects on web with an error that says to pass the bytes
-  // instead — browsers have no on-disk path to rename or copy from.
+  // instead - browsers have no on-disk path to rename or copy from.
   ['put-from-file-copy', 'no real-FS path on web; putFromPath throws'],
   ['put-from-file-move', 'no real-FS path on web; putFromPath throws'],
   // `Cookie` is a forbidden header name: fetch drops it silently, so the
@@ -582,7 +582,7 @@ const COVERED_ELSEWHERE: readonly string[] = [
   'index-coherence-readthrough',
 ];
 
-test.describe('Capacitor Web — unsupported-op inventory', () => {
+test.describe('Capacitor Web - unsupported-op inventory', () => {
   test('every op excluded from web is still registered', async ({ page }) => {
     await gotoApp(page);
     const registered = new Set(
@@ -593,7 +593,7 @@ test.describe('Capacitor Web — unsupported-op inventory', () => {
     ).map(([id]) => id);
     expect(
       missing,
-      'ops listed as web-unsupported no longer exist in the registry — ' +
+      'ops listed as web-unsupported no longer exist in the registry - ' +
         'they were renamed or removed, so this exclusion list is stale',
     ).toEqual([]);
   });
@@ -611,12 +611,12 @@ test.describe('Capacitor Web — unsupported-op inventory', () => {
     expect(
       registered.filter((id) => !accounted.has(id)),
       'new ops were added to the registry without deciding whether they run ' +
-        'on web — add them to a PORTABLE_OPS group or to WEB_UNSUPPORTED_OPS',
+        'on web - add them to a PORTABLE_OPS group or to WEB_UNSUPPORTED_OPS',
     ).toEqual([]);
   });
 });
 
-test.describe('Capacitor Web — registry sanity', () => {
+test.describe('Capacitor Web - registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);
     const ids = await page.evaluate(() => window.__mctest.list());

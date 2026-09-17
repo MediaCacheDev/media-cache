@@ -5,22 +5,22 @@ import type { MediaCachePlugin, StreamingSessionOptions, VideoShape, VideoPlayba
 const PLAYER_TAG = 'media-cache-player';
 
 /**
- * `<media-cache-player>` — inline video player web component with two tiers.
+ * `<media-cache-player>` - inline video player web component with two tiers.
  *
  * Two playback tiers, selected via the `playback-mode` attribute (mirrors React
  * Native's `<CachedVideo>` / `<StreamingVideo>` split and Flutter's
  * `CachedVideoPlayerController` tiers):
  *
- * - `playback-mode="stream"` (default) — **stream-while-cache**. On native
+ * - `playback-mode="stream"` (default) - **stream-while-cache**. On native
  *   (iOS/Android) the component positions a native AVPlayer / ExoPlayer overlay
  *   at the exact screen coordinates of this element and keeps it in sync with
  *   scrolling and resizing, feeding it from the cache `MediaCacheDataSource` /
  *   resource loader. On web, `cache.stream()` drives an embedded `<video>`
  *   (MSE feed or Service-Worker serve-and-fill).
- * - `playback-mode="download"` — **download-then-play** (simple tier). Runs
+ * - `playback-mode="download"` - **download-then-play** (simple tier). Runs
  *   `cache.get()` to fully download the file first, then plays the finished
  *   local file through the **same native overlay player** (reusing the
- *   hole-punch stacking) — just with no cache data source / resource loader in
+ *   hole-punch stacking) - just with no cache data source / resource loader in
  *   the playback path. The player is native (not a WebView `<video>`) for
  *   performance and correct z-stacking on both tiers. On web there is no native
  *   layer, so the embedded `<video>` plays the local blob directly. Consumers
@@ -191,7 +191,7 @@ export class MediaCachePlayerElement extends HTMLElement {
 
     // Download-then-play (simple tier): fully download the file via get()
     // first, then hand the resolved local file to the SAME native overlay
-    // player (reusing the hole-punch stacking) — but with no cache data source
+    // player (reusing the hole-punch stacking) - but with no cache data source
     // / resource loader in the playback path. The native player (not a WebView
     // <video>) plays it for performance + correct z-stacking. Consumers who
     // want a plain WebView <video> can do `MediaCache.get()` + their own
@@ -223,7 +223,7 @@ export class MediaCachePlayerElement extends HTMLElement {
     // bundle. `downloadMode` and the `cache-strategy` shorthand seed it; the
     // parsed `stream-options` attribute wins (so `strategy` from there overrides
     // the shorthand), and the dedicated `video-eviction-mode` attribute wins
-    // last. Only attached for the streaming tier — the download tier plays the
+    // last. Only attached for the streaming tier - the download tier plays the
     // already-resolved local file.
     const streamOptions: StreamingSessionOptions = {
       downloadMode,
@@ -355,7 +355,7 @@ export class MediaCachePlayerElement extends HTMLElement {
   /**
    * Compute the visible clip rect by intersecting the bounding rects of all
    * clipping ancestors (any element with overflow hidden/scroll/auto).
-   * This is framework-agnostic — it works with Ionic headers, tab bars,
+   * This is framework-agnostic - it works with Ionic headers, tab bars,
    * carousels, side panels, or any container that clips its children.
    */
   private _getClipRect(): { clipTop?: number; clipBottom?: number; clipLeft?: number; clipRight?: number } | null {
@@ -430,7 +430,7 @@ export class MediaCachePlayerElement extends HTMLElement {
   }
 
   /**
-   * Throttled bounds sender — coalesces rapid scroll/resize events
+   * Throttled bounds sender - coalesces rapid scroll/resize events
    * into one native call per animation frame.
    */
   private _scheduleBoundsUpdate = (): void => {
@@ -472,7 +472,7 @@ export class MediaCachePlayerElement extends HTMLElement {
 
     this._scrollHandler = this._scheduleBoundsUpdate;
 
-    // Ionic uses a shadow-DOM scroll container — enable scrollEvents on
+    // Ionic uses a shadow-DOM scroll container - enable scrollEvents on
     // ion-content then listen for the custom ionScroll event.
     const ionContent = this.closest('ion-content');
     if (ionContent) {

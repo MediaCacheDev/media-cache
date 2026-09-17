@@ -1,12 +1,12 @@
 // End-to-end tests for the EXAMPLE SQLite adapters in test-app-ios.
 //
-// SQLite is NOT bundled in MediaCacheKit (design §11.4) — the "sqlite" storage +
+// SQLite is NOT bundled in MediaCacheKit (design §11.4) - the "sqlite" storage +
 // index backend ships only as the copy-paste example at
 // `tester-plugins/sqlite_adapters_example.cpp`, compiled into the `DemoPlugins`
 // SwiftPM target here alongside a fetched SQLite amalgamation (sqlite3.c). The
 // example's `__attribute__((constructor))` registers the "sqlite" factories at
 // dyld load, and `CacheConfig.indexAdapterType` / `storageAdapterType` select
-// them — exactly how a downstream app would drop in its own backend.
+// them - exactly how a downstream app would drop in its own backend.
 //
 // Sibling to DemoPluginsE2ETests / DemoEvictionPoliciesE2ETests: MediaCacheKit
 // consumed purely as a SwiftPM package, the example compiled in from the shared
@@ -79,7 +79,7 @@ final class SqliteAdapterE2ETests: XCTestCase {
             "the example index adapter roots its db at <basePath>/index.sqlite")
     }
 
-    /// The SQLite index record must survive a cold reopen — the §9.6
+    /// The SQLite index record must survive a cold reopen - the §9.6
     /// one-row-per-entry persistence path. (Byte-range coverage isn't re-served
     /// here: `put()` deliberately doesn't persist coverage; that's the
     /// `get()`/StrategyEngine path.)

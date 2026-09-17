@@ -20,7 +20,7 @@ prepare_react_native_project!
 # CMediaCache + MediaCacheKit (pointing at the locally-built
 # xcframework zips in dist/). media-cache-react-native.podspec
 # declares `s.dependency 'MediaCacheKit'` and CocoaPods resolves
-# it transitively through this repo — exactly mirroring what a
+# it transitively through this repo - exactly mirroring what a
 # downstream user sees once the SDK is published to trunk.
 #
 # Trunk is declared second for everything else (React, Expo,
@@ -37,11 +37,11 @@ target 'MediaCacheDemo' do
   # the four demo CachePlugin factories end-to-end (see e2e/plugins.test.ts).
   #
   # IMPORTANT: declared AFTER `use_expo_modules!` and INSIDE the target
-  # block — order matters. `use_expo_modules!` calls Expo autolinking's
+  # block - order matters. `use_expo_modules!` calls Expo autolinking's
   # `use_modular_headers_for_dependencies` on ExpoModulesCore's deps,
   # which flips React-Core to modular-headers for this target. If
   # DemoPlugins (which transitively depends on React-Core) is declared
-  # BEFORE that happens — or at root-level, outside the target — then
+  # BEFORE that happens - or at root-level, outside the target - then
   # CocoaPods sees two conflicting requests for React-Core (non-modular
   # from DemoPlugins, modular from ExpoModulesCore) and splits it into
   # two pod targets: `React-Core-<hash>` (modular) + `React-Core.common`

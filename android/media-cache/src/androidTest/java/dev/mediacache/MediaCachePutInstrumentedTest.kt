@@ -144,7 +144,7 @@ class MediaCachePutInstrumentedTest {
     // ─── putFile (file-path put) ──────────────────────────────────────────
     //
     // Same option-persistence + key-resolution semantics as `put`, but the
-    // bytes never enter user space — the JNI shim either renames or copies
+    // bytes never enter user space - the JNI shim either renames or copies
     // the source file directly into the cache's storage tree.
 
     private fun makeSourceFile(name: String, contents: String): File {

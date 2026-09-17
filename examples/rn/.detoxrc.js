@@ -58,8 +58,8 @@ module.exports = {
   // Device names default to what a dev machine has installed, but read the
   // same environment variables the Makefile uses (`AVD_NAME`,
   // `IOS_SIMULATOR`). Detox picks its device from this file rather than from
-  // the make invocation, so without this a CI runner overriding those — its
-  // AVD and simulator names differ from a local machine's — would still send
+  // the make invocation, so without this a CI runner overriding those - its
+  // AVD and simulator names differ from a local machine's - would still send
   // Detox looking for a Pixel_9_Pro that does not exist there.
   devices: {
     simulator: {

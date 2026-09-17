@@ -10,7 +10,7 @@
 
 namespace fs = std::filesystem;
 
-// Exercises the mc_video_member_* C-API — the per-video Layer-2 surface wrapping
+// Exercises the mc_video_member_* C-API - the per-video Layer-2 surface wrapping
 // the C++ VideoMemberStore. The C-API harness has no HTTP client, so the network
 // path (fetchThrough miss) is covered by the C++ test (test_video_member_store);
 // here we validate the C marshalling: ids, read/write, cache-gated fetch, the
@@ -225,7 +225,7 @@ TEST_F(VideoMemberCapiTest, SignUrlResolvesReusesAndForceRefreshes) {
     EXPECT_STREQ(url, "signed://https://cdn/seg.ts?n=1");
     EXPECT_EQ(st.calls, 1);
 
-    // Reused while unexpired — resolver not called again.
+    // Reused while unexpired - resolver not called again.
     mc_video_member_sign_url(vms, "https://cdn/seg.ts", 0, url, sizeof(url));
     EXPECT_STREQ(url, "signed://https://cdn/seg.ts?n=1");
     EXPECT_EQ(st.calls, 1);
@@ -307,7 +307,7 @@ TEST_F(VideoMemberCapiTest, MembersPersistAcrossReload) {
 //
 // The initialisers exist because a zero-filled struct would otherwise ask for
 // "expire immediately" on every TTL field. Once a caller starts from them, a 0
-// they set themselves has to survive the trip to the parent entry — that is
+// they set themselves has to survive the trip to the parent entry - that is
 // what makes the next read revalidate the manifest.
 
 TEST_F(VideoMemberCapiTest, InitialisersLeaveTtlsUnset) {

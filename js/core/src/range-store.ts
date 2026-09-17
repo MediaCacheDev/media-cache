@@ -18,26 +18,26 @@ export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
 /**
  * Unified range manifest persisted at `${key}:rangemap`.
  *
- * One source of truth for a partially-cached resource — replaces the old
+ * One source of truth for a partially-cached resource - replaces the old
  * split between a ranges-only `:rangemap` array and the `.meta` sidecar:
  *
- * - `ranges`      — merged byte coverage (what {@link RangeMap} holds).
- * - `mode`        — physical on-disk shape (`chunked` | `segmented` | `sparse`).
+ * - `ranges`      - merged byte coverage (what {@link RangeMap} holds).
+ * - `mode`        - physical on-disk shape (`chunked` | `segmented` | `sparse`).
  *   The manifest is **self-describing**: a reader (including the off-thread
  *   Service Worker) dispatches on this, never on how it was configured.
- * - `fragments`   — `chunked` mode: the individually-stored fragment blobs
+ * - `fragments`   - `chunked` mode: the individually-stored fragment blobs
  *   (`${key}:range:${fromBytes}-${toBytes}`). Lets reads locate the backing blobs
  *   directly from the manifest instead of a per-read `listKeys()` scan.
- * - `segments`    — `segmented` mode: the segment indices that hold data
+ * - `segments`    - `segmented` mode: the segment indices that hold data
  *   (blobs live at `${key}:seg:${n}`). `segmentSize` records the unit.
- * - `totalSize` / `contentType` — folded in from the old `.meta` sidecar so
+ * - `totalSize` / `contentType` - folded in from the old `.meta` sidecar so
  *   an off-thread reader serves `206 Partial Content` from one manifest read.
- * - `signedUrl` / `signedUrlExpiresAt` — the last-resolved real fetch URL for a
+ * - `signedUrl` / `signedUrlExpiresAt` - the last-resolved real fetch URL for a
  *   key whose `src` is decoupled from the origin (signed/URL-less streams). The
  *   page resolves it once (warm/probe) and persists it here so a controlling
  *   Service Worker can reuse it for serve-and-fill without its own resolver,
  *   re-resolving only on expiry/403. Absent for plain (URL-keyed) streams.
- * - `resolverScope` — how that URL was resolved (`item` = a per-call
+ * - `resolverScope` - how that URL was resolved (`item` = a per-call
  *   `resolveSignedUrl`; `cache` = the cache-level resolver). Lets the SW route a
  *   refresh to the matching resolver tier.
  */
@@ -54,7 +54,7 @@ export interface RangeManifest {
   resolverScope?: "item" | "cache";
 }
 
-/** Persistable manifest meta — folded into the manifest by {@link RangeStore.setMeta}. */
+/** Persistable manifest meta - folded into the manifest by {@link RangeStore.setMeta}. */
 export interface RangeManifestMeta {
   totalSize?: number;
   contentType?: string;
@@ -133,7 +133,7 @@ export class RangeStore {
 
   /**
    * The mode this store lays down a **new** resource in, after capability
-   * resolution — it may differ from the requested one (e.g. `sparse` →
+   * resolution - it may differ from the requested one (e.g. `sparse` →
    * `chunked` on a non-random-access adapter).
    *
    * It does not decide how an *existing* resource is written. Both reads and
@@ -156,7 +156,7 @@ export class RangeStore {
    * its playback window while an explicit `requestRange` fills the rest, and
    * off the main thread the Service Worker fills gaps of its own. Unserialised,
    * two of them load the same manifest, each adds its own range, and the later
-   * save wins — dropping a range whose bytes are sitting on disk. Nothing
+   * save wins - dropping a range whose bytes are sitting on disk. Nothing
    * detects that: the next session reads the coverage map, believes the range
    * was never fetched, and downloads it again.
    *
@@ -328,9 +328,9 @@ export class RangeStore {
    * Delete a single range [fromBytes, toBytes) for a resource and update the manifest.
    * Used by eviction to remove individual video chunks/segments.
    *
-   * - `chunked`   — deletes the exact `key:range:fromBytes-toBytes` blob.
-   * - `segmented` — deletes every segment file wholly inside [fromBytes, toBytes).
-   * - `sparse`    — no physical sub-range delete (single file); coverage is
+   * - `chunked`   - deletes the exact `key:range:fromBytes-toBytes` blob.
+   * - `segmented` - deletes every segment file wholly inside [fromBytes, toBytes).
+   * - `sparse`    - no physical sub-range delete (single file); coverage is
    *   dropped from the manifest only. Sparse eviction is whole-file via
    *   {@link deleteAll}.
    */
@@ -575,7 +575,7 @@ export class RangeStore {
     return data;
   }
 
-  /** Physical file key for sparse mode — the single data file at `key`. */
+  /** Physical file key for sparse mode - the single data file at `key`. */
   private sparseKey(key: string): string {
     return key;
   }

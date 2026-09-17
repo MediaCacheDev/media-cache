@@ -33,7 +33,7 @@ interface Choice {
   importLine?: string;
   /**
    * The line this choice contributes to the config object. A function when the
-   * line has to read another control — the Node adapter's `directory` is the
+   * line has to read another control - the Node adapter's `directory` is the
    * Base path field, and hardcoding it there would drop what the user typed.
    */
   configEntry?: string | ((ctx: ConfigContext) => string);
@@ -150,8 +150,8 @@ function isWebOnly(ctx: ConfigContext): boolean {
 
 /**
  * Whether the stack has anywhere to put a cache root. The JS core has no
- * `basePath` option — it never touches a filesystem itself, so the directory
- * is the storage adapter's business — which leaves the field meaningless on a
+ * `basePath` option - it never touches a filesystem itself, so the directory
+ * is the storage adapter's business - which leaves the field meaningless on a
  * web-only build. The exception is Node, where it becomes the required
  * `directory` of `FilesystemStorageAdapter`.
  *
@@ -178,9 +178,9 @@ function usesWebJsCore(ctx: ConfigContext): boolean {
  * Blob Util) implement the optional `StorageAdapter.downloadToStorage()`
  * fast path: the engine hands the URL to the adapter, which downloads
  * straight to disk in native code (RNFS.downloadFile / Expo downloadAsync /
- * blob-util .config({path}).fetch) — the bytes never enter the JS heap or
+ * blob-util .config({path}).fetch) - the bytes never enter the JS heap or
  * cross the bridge. Skipping these adapters, or configuring a custom
- * fetcher (`request:` — axios etc.), forces the standard fetch path where
+ * fetcher (`request:` - axios etc.), forces the standard fetch path where
  * every downloaded byte crosses the bridge into JS and back out to storage.
  */
 function rnJsOnMobile(ctx: ConfigContext): boolean {
@@ -278,7 +278,7 @@ const PLATFORMS: { id: string; label: string; icon: string; group: string; descr
   { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "media-cache-android + ExoPlayer" },
   // Grouped with the native targets, not the hybrid ones: unlike RN and
   // Ionic there is no web build to fall back to, so every Flutter target
-  // runs the C++ core. `isHybrid()` still counts it — that predicate is
+  // runs the C++ core. `isHybrid()` still counts it - that predicate is
   // about per-target backend pickers, not about this display grouping.
   { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Native", description: "Dart on iOS + Android via FFI/channels (no web target)" },
   { id: "desktop-cpp", label: "Desktop C++", icon: "\uD83D\uDDA5\uFE0F", group: "Native", description: "libmediacache C++17" },
@@ -321,7 +321,7 @@ const JS_FEATURES: FeatureSection[] = [
         id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2",
         showWhen: (ctx) => ctx.platform === "vanilla",
         importLine: 'import { FilesystemStorageAdapter } from "media-cache/node";',
-        // `directory` is required and has no default — the adapter refuses to
+        // `directory` is required and has no default - the adapter refuses to
         // pick one because every candidate is wrong for somebody. So this is
         // where the Base path field lands on Node: the JS core itself has no
         // path option at all.
@@ -620,7 +620,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
     label: "Video & Streaming Add-ons",
     icon: "\uD83C\uDFAC",
     mode: "many",
-    description: "Progressive stream-while-cache is built in (cache.stream() — see the Usage snippet). Pick add-ons only for adaptive (HLS/DASH) sources; cache.stream() is format-aware and drives the peer lib for you.",
+    description: "Progressive stream-while-cache is built in (cache.stream() - see the Usage snippet). Pick add-ons only for adaptive (HLS/DASH) sources; cache.stream() is format-aware and drives the peer lib for you.",
     choices: [
       { id: "hls", label: "HLS (hls.js)", icon: "\uD83D\uDCFA", importLine: 'import Hls from "hls.js";', packages: ["hls.js"], setupCode: '// HLS through the cache: cache.stream() sniffs .m3u8 and drives hls.js.\n// Manifest + segments land in ONE composite cache entry.\nconst hls = cache.stream("https://cdn.example.com/movie/master.m3u8", {\n  hlsLib: Hls,          // peer lib - the cache wires it to the <video>\n  bitrate: "2500k",     // caps ABR + warms the \u22642.5 Mbps rendition\n});', description: "hls.js peer integration - .m3u8 handled by cache.stream({ hlsLib })" },
       { id: "dash", label: "DASH (dash.js)", icon: "\uD83D\uDCFA", importLine: 'import dashjs from "dashjs";', packages: ["dashjs"], setupCode: '// DASH through the cache: cache.stream() sniffs .mpd and drives dash.js.\nconst dash = cache.stream("https://cdn.example.com/movie/manifest.mpd", {\n  dashLib: dashjs,      // peer lib - the cache wires it to the <video>\n});', description: "dash.js peer integration - .mpd handled by cache.stream({ dashLib })" },
@@ -628,7 +628,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
     ],
   },
   // NOTE(logger): logging is configured further down, by the Log Level picker
-  // rather than by a pill here — `logger` is a sink you write, not one of a
+  // rather than by a pill here - `logger` is a sink you write, not one of a
   // fixed set, so there is nothing to pick between.
 ];
 
@@ -648,7 +648,7 @@ interface HookDef {
   importLine?: string;
   /**
    * "hoc" splits the entry into the class-component row of the picker. Only
-   * React, Preact and React Native have one — HOCs wrap class components,
+   * React, Preact and React Native have one - HOCs wrap class components,
    * which is a React-family idea; Vue / Svelte / Solid / Angular have their
    * own non-hook escape hatches instead. Defaults to a plain hook.
    */
@@ -667,12 +667,12 @@ interface HookDef {
  * Two shapes, and the difference matters at the call site:
  *
  *   Context HOCs (`withMediaCache` / `withCacheBackend`, `withCacheStore`,
- *   `withCacheState`) take the component directly — `withCacheState(Comp)`.
+ *   `withCacheState`) take the component directly - `withCacheState(Comp)`.
  *
  *   Per-item HOCs (`withCachedMedia`, `withCachedSrc`, `withCachedEntry`,
  *   `withCacheDownload`) are CURRIED: the outer call captures the URL / key
  *   (a static value or a `(props) => value` selector) and any options, and
- *   the inner call wraps the component — `withCachedMedia(url)(Comp)`.
+ *   the inner call wraps the component - `withCachedMedia(url)(Comp)`.
  *
  * The examples bind the result to a `const` rather than `export default`, so
  * that selecting several HOCs at once still yields a snippet that would
@@ -682,7 +682,7 @@ interface HookDef {
 function hocDefs(fw: {
   /** Import specifier for the media-cache entrypoint, e.g. "media-cache/react". */
   module: string;
-  /** Where `Component` comes from — "react" for both React and React Native. */
+  /** Where `Component` comes from - "react" for both React and React Native. */
   view: string;
   /**
    * Module supplying the non-intrinsic JSX tags the examples render, with the
@@ -933,7 +933,7 @@ const REACT_HOOKS: HookDef[] = [
 
 // Preact's bare hooks take `cache` explicitly (no React-style
 // context lookup) plus the runtime-hooks blob (`preact/hooks`) as
-// the trailing arg. The store/registry layer stays implicit — the
+// the trailing arg. The store/registry layer stays implicit - the
 // default per-cache CacheStore is used unless you wrap with
 // `<StoreProvider>` for advanced cases.
 const PREACT_HOOKS: HookDef[] = [
@@ -1060,7 +1060,7 @@ const RN_HOOKS: HookDef[] = [
   return <Text>{s.metrics.cacheHits}\u00A0hits</Text>;
 }`,
   },
-  // RN swaps withMediaCache for withCacheBackend — the injected `cache` prop
+  // RN swaps withMediaCache for withCacheBackend - the injected `cache` prop
   // is a MediaCacheBackend (the native bridge), not the JS-engine MediaCache.
   ...hocDefs({
     module: "media-cache/react-native",
@@ -1380,7 +1380,7 @@ const NATIVE_FEATURES: FeatureSection[] = [
         icon: "\uD83D\uDD27",
         description:
           "Implement IStorageAdapter in your app's C++ (SQLite, Redis, encrypted FS, ...), self-register a factory, then select it by name via storageAdapterType",
-        interfaceCode: `// my_store.cpp — compiled into your app's native target
+        interfaceCode: `// my_store.cpp - compiled into your app's native target
 #include <mediacache/storage_adapter.h>
 
 class MyStore final : public mediacache::IStorageAdapter {
@@ -1394,7 +1394,7 @@ public:
 
 // Self-registers at library load; select it with storageAdapterType: "my-store".
 // (An IIndexAdapter + registerIndexAdapterFactory() pair works the same way
-// for the metadata index — see the bundled SQLite example for both halves.)
+// for the metadata index - see the bundled SQLite example for both halves.)
 __attribute__((constructor)) static void registerMyStore() {
   mediacache::registerStorageAdapterFactory("my-store",
     [](const mediacache::ScalarConfig& cfg) {
@@ -1432,12 +1432,12 @@ __attribute__((constructor)) static void registerMyStore() {
         icon: "\uD83D\uDD27",
         description:
           "Implement IIndexAdapter in your app's C++ (any row/KV store), self-register a factory, then select it by name via indexAdapterType",
-        interfaceCode: `// my_index.cpp — compiled into your app's native target
+        interfaceCode: `// my_index.cpp - compiled into your app's native target
 #include <mediacache/index_adapter.h>
 
 class MyIndex final : public mediacache::IIndexAdapter {
 public:
-  // The core owns serialization — your adapter just moves opaque records.
+  // The core owns serialization - your adapter just moves opaque records.
   std::optional<std::string> getEntry(std::string_view key) override { return std::nullopt; }
   void putEntry(std::string_view key, std::string_view recordJson) override {}
   void removeEntry(std::string_view key) override {}
@@ -1446,7 +1446,7 @@ public:
   std::optional<std::string> getMeta() override { return std::nullopt; }
   void putMeta(std::string_view json) override {}
   // Optional tier 2: putChunk / removeChunk / removeChunks / iterateChunks +
-  // caps().granularChunks — one row per video segment, O(changed) flushes
+  // caps().granularChunks - one row per video segment, O(changed) flushes
   // (see the bundled SQLite example for a full implementation).
 };
 
@@ -1496,7 +1496,7 @@ public:
       { id: "network-only", label: "Network Only" },
     ],
   },
-  // No "Video Player" picker here. The player is not a cache-init choice —
+  // No "Video Player" picker here. The player is not a cache-init choice -
   // the platform decides it (AVPlayer on iOS, ExoPlayer on Android) and the
   // integration is the same either way: the player reads ranges through the
   // cache. The old picker set a selection key nothing ever read.
@@ -1825,7 +1825,7 @@ function videoShapeNote(vc: ReturnType<typeof resolveVideoShape>): string {
  * from the "minimal" generated code.
  */
 const DEFAULT_MAX_CACHE_SIZE_MB = 500;
-/** 1 hour in minutes — matches `cleanupIntervalMs: 3_600_000`. */
+/** 1 hour in minutes - matches `cleanupIntervalMs: 3_600_000`. */
 const DEFAULT_CLEANUP_INTERVAL_MIN = 60;
 
 const NUMBER_OPTIONS: NumberOption[] = [
@@ -1878,13 +1878,13 @@ function deriveTtlMode(ctx: ConfigContext): TtlMode {
 // A TTL has three states, and a day picker can only reach two of them, so each
 // one pairs with a "not specified" switch:
 //
-//   unset      — absent (`undefined` / `null` / `nil` / `MC_TTL_UNSET`). Falls
+//   unset      - absent (`undefined` / `null` / `nil` / `MC_TTL_UNSET`). Falls
 //                through to the next tier: the cache default, then
 //                Cache-Control / Expires, then no expiry at all.
-//   immediate  — a literal 0. The entry is written but starts out stale, so
+//   immediate  - a literal 0. The entry is written but starts out stale, so
 //                every read revalidates. NOT the same as unset, and not a way
 //                to avoid caching (that is the network-only strategy).
-//   days       — an explicit lifetime; server headers are ignored.
+//   days       - an explicit lifetime; server headers are ignored.
 
 type TtlChoice =
   | { kind: "unset" }
@@ -2286,7 +2286,7 @@ const SIGNED_KEY_EXAMPLE = "user-avatars/alice";
 // and they are not interchangeable: `name` is a single directory segment
 // resolved under `location`, `basePath` is an absolute path that replaces the
 // pair. Every native surface takes all three (`location` + `name`, with
-// `basePath` as the escape hatch); the JS core takes neither path field —
+// `basePath` as the escape hatch); the JS core takes neither path field -
 // there, the directory belongs to the filesystem StorageAdapter and `name`
 // only namespaces index keys.
 const CACHE_TEXT_OPTIONS: TextOption[] = [
@@ -2412,7 +2412,7 @@ const PER_ITEM_BODY_OPTION: TextOption = {
  * - Swift / Kotlin / RN / Flutter / Capacitor `GetOptions`: neither bucket.
  *
  * There was a third bucket for `version`, the change-detection re-render
- * stamp. It is still on `get()` on every binding — this configurator just no
+ * stamp. It is still on `get()` on every binding - this configurator just no
  * longer offers it, since it is the one per-item option whose effect is on the
  * UI rather than on what gets cached, and explaining that took a paragraph in
  * a picker built for one-line helpers. It has its own section in the docs.
@@ -2587,7 +2587,7 @@ function reconnectMs(sec: number): number {
 
 /**
  * Abstract per-lane field list for the two-lane retry shape. Each entry is
- * `[fieldName, rendered value, optional trailing comment]` — the target
+ * `[fieldName, rendered value, optional trailing comment]` - the target
  * formatters below turn these into language-specific syntax.
  */
 interface RetryLaneField {
@@ -2755,8 +2755,8 @@ function resolveIndexTuning(ctx: ConfigContext): ResolvedIndexTuning {
 // ─── Index sync (both cores) ────────────────────────────────────────────────
 //
 // Reconciling the index against the files on disk. Unlike the two groups above
-// this one is ON by default — a repair-only pass shortly after init, on its own
-// thread — so the interesting choices here are turning it off, adding a timer,
+// this one is ON by default - a repair-only pass shortly after init, on its own
+// thread - so the interesting choices here are turning it off, adding a timer,
 // or opting into deletion. Same `sync` group on the JS core, the C++ core and
 // all five SDKs; on the C ABI it is four `mc_config_t` fields rather than JSON.
 
@@ -2956,7 +2956,7 @@ function buildIndexTuningEntry(
   if (coherenceOut.length) parts.push(`"indexCoherence":${jsonBody(coherenceOut)}`);
   if (parts.length) lines.push(`${indent}config.index_tuning_json = R"({${parts.join(",")}})";`);
 
-  // Sync is plain struct fields rather than part of that JSON — a C host sets
+  // Sync is plain struct fields rather than part of that JSON - a C host sets
   // them the same way it sets everything else on `mc_config_t`.
   if (syncOut.length) {
     for (const f of syncOut) {
@@ -3065,7 +3065,7 @@ function buildNegativeCacheFields(r: NegativeCacheResolved, verbose: boolean): N
   push("consult", r.consult, d.consult, r.consult ? undefined : "rollout mode - record and log, suppress nothing");
   push("remember", r.remember, d.remember);
   // The three per-status overrides. 0 is the UI's "leave the recommended
-  // per-status policy alone", so it is never emitted as a real value —
+  // per-status policy alone", so it is never emitted as a real value -
   // emitting `after: 0` would mean "suppress before any failure".
   if (r.after > 0) out.push({ key: "after", value: r.after, comment: "overrides EVERY status" });
   if (r.ttlSeconds > 0) out.push({ key: "ttlSeconds", value: r.ttlSeconds, comment: "overrides EVERY status" });
@@ -3112,7 +3112,7 @@ function renderNegativePerStatus(target: NegativeTarget, indent: string): string
       ];
     case "cpp":
       // The C ABI takes the policy as a raw JSON string, so comments are not
-      // an option — the map is emitted for real and has to stay valid JSON.
+      // an option - the map is emitted for real and has to stay valid JSON.
       return [
         `${indent}"perStatusCode": {`,
         ...ex.map((e, i) =>
@@ -3129,7 +3129,7 @@ function renderNegativePerStatus(target: NegativeTarget, indent: string): string
  * Emitted even in minimal mode once `enabled` is on, unlike `retry`: an
  * all-defaults retry block is genuinely redundant (the defaults are already
  * active), whereas an all-defaults negative cache block is the *entire*
- * feature — leaving it out would leave the feature off.
+ * feature - leaving it out would leave the feature off.
  */
 function buildNegativeCacheEntry(
   ctx: ConfigContext,
@@ -3467,7 +3467,7 @@ function buildPerItemRetryEntry(
  * Canonical defaults for {@link DecayEvictionPolicy}, mirrored from
  * `js/core/src/eviction-policy.ts`. When all three values
  * are at the canonical default the decay block is "silent" in minimal
- * mode — the runtime would have picked the same policy anyway.
+ * mode - the runtime would have picked the same policy anyway.
  */
 const DECAY_DEFAULT_HALFLIFE_DAYS = 7;
 const DECAY_DEFAULT_SIZE_WEIGHT = 0;
@@ -3687,7 +3687,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     configLines.unshift(`  // name: undefined, // default - only required when sharing a StorageAdapter across instances`);
   }
   // No `basePath` line at all: unlike every native surface, `MediaCacheConfig`
-  // has no path field, because the JS core never touches a filesystem itself —
+  // has no path field, because the JS core never touches a filesystem itself -
   // the directory is the storage adapter's business, so on Node the Base path
   // field flows into `FilesystemStorageAdapter({ directory })` instead. The
   // input is hidden (see `basePathApplies`) wherever that has nowhere to go.
@@ -3721,7 +3721,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   } else if (opts.verbose) {
     configLines.push(`  defaultTTL: null, // not specified - Cache-Control / Expires decide`);
   }
-  // `cleanupIntervalMs` defaults to 60 min (3_600_000 ms) — aligned with
+  // `cleanupIntervalMs` defaults to 60 min (3_600_000 ms) - aligned with
   // every native binding. Only emit when the user picks a different cadence.
   const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
   if (cleanupMin !== DEFAULT_CLEANUP_INTERVAL_MIN) {
@@ -3840,7 +3840,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   const install = `npm install ${[...pkgs].join(" ")}`;
 
-  // When every option is at its default, collapse to the bare call —
+  // When every option is at its default, collapse to the bare call -
   // matches what users actually write at the top of a fresh project.
   const loggerDef = customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.js] : [];
   const initLines = configLines.length === 0
@@ -4877,7 +4877,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     // which a caller building a URL themselves would have to remember to do.
     //
     // An absolute `basePath` replaces that pair rather than joining it, so the
-    // two branches are exclusive — emitting `name` beside a `basePath` would
+    // two branches are exclusive - emitting `name` beside a `basePath` would
     // show an argument the initialiser then ignores.
     if (userBasePath) {
       swiftLines.push(`    basePath: ${JSON.stringify(userBasePath)}, // absolute - overrides location + name`);
@@ -5080,7 +5080,7 @@ player.play()`,
     const ktLines: string[] = [];
     // `CacheConfig` takes an absolute path, and `resolveBasePath` is the same
     // mapping the React Native, Capacitor and Flutter bindings resolve through
-    // — including `noBackupFilesDir` for "files", which keeps re-downloadable
+    // - including `noBackupFilesDir` for "files", which keeps re-downloadable
     // media out of the user's Android Auto Backup.
     const ktLocation: Record<string, string> = {
       cache: "CacheLocation.CACHE",
@@ -5487,7 +5487,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     //
     // With no JS backend anywhere, everything the core supplies here is
     // engine-free, so the subpath that leaves the engine out of the graph does
-    // the job — Metro does not tree-shake, so this is the difference between
+    // the job - Metro does not tree-shake, so this is the difference between
     // ~20 KB and ~220 KB of bundle. Both paths export the same names.
     const coreRN = jsBackendUsed ? "media-cache/react-native" : "media-cache/react-native/hooks";
     const coreSymbols = [
@@ -5499,7 +5499,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     // On web, `createNativeBackend` resolves to a throwing stub via the
     // package's `"browser"` field, so this import is safe to make
-    // unconditionally — the per-platform factories below decide what runs.
+    // unconditionally - the per-platform factories below decide what runs.
     if (nativeBackendUsed) {
       pkgs.add("media-cache-react-native");
       coreImports.push(
@@ -5527,9 +5527,9 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     const sharedExtras = (indent: string, native: boolean): string[] => {
       const lines: string[] = [];
       // `name` means different things either side of the bridge, so it is
-      // emitted differently: on the native backend it is a required field —
+      // emitted differently: on the native backend it is a required field -
       // both the directory under `location` and the instance's id in native
-      // logs — while the JS core only uses it to namespace index keys, and so
+      // logs - while the JS core only uses it to namespace index keys, and so
       // only needs it when several caches share one storage adapter.
       if (native) {
         lines.push(`${indent}name: ${JSON.stringify(cacheName ?? "mediacache")},`);
@@ -5792,7 +5792,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     function nativeBackendBlock(platform: string): string {
       // `name` comes from sharedExtras, which emits it unconditionally for
-      // native backends — hardcoding it here too produced a duplicate key.
+      // native backends - hardcoding it here too produced a duplicate key.
       const inner = [...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ", true)];
       return `    ${platform}: () => createNativeBackend({\n${inner.join("\n")}\n    }),`;
     }
@@ -5997,12 +5997,12 @@ function Player({ url }) {
     const flutterLines: string[] = [];
     // `location` + `name` on Android and iOS, resolved by the plugin through
     // the same platform SDK React Native and Capacitor use. No path_provider
-    // and no hand-built path — which also means the persistent locations get
+    // and no hand-built path - which also means the persistent locations get
     // their backup exclusion, which a hand-built path would not.
     //
     // As on Swift, an absolute `basePath` replaces the pair rather than
-    // joining it — `CacheConfig` documents `name` as ignored when `basePath`
-    // is set — so the two branches are exclusive.
+    // joining it - `CacheConfig` documents `name` as ignored when `basePath`
+    // is set - so the two branches are exclusive.
     if (userBasePath) {
       flutterLines.push(`    basePath: ${JSON.stringify(userBasePath)}, // absolute - overrides location + name`);
     } else {
@@ -6156,7 +6156,7 @@ function Player({ url }) {
     if (dartNeg) flutterLines.push(dartNeg);
     // path_provider is no longer part of this: naming a location is enough on
     // Android and iOS. Desktop still needs an absolute `basePath`, and that is
-    // where the package belongs — in the app, not in this snippet.
+    // where the package belongs - in the app, not in this snippet.
     const flutterImports = ["import 'package:media_cache/media_cache.dart';"];
     const flutterDeps = ["  media_cache: ^1.0.0"];
     flutterDeps.push("  media_cache_video_player: ^1.0.0  # cache-backed video playback");
@@ -7357,7 +7357,7 @@ function IndexTuningSection({
       {/* ── Cross-realm coherence (indexCoherence) ────── */}
       <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
         <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
-          <strong>Cross-realm coherence</strong> — share one backing index across
+          <strong>Cross-realm coherence</strong> - share one backing index across
           realms. Requires a <em>granular</em> index backend (IndexedDB / OPFS /
           Cache API index on web, SQLite on native); both off by default.
         </p>
@@ -7397,7 +7397,7 @@ function IndexTuningSection({
       {/* ── Index sync ────────────────────────────────── */}
       <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
         <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
-          <strong>Index sync</strong> — the index says what the cache believes it
+          <strong>Index sync</strong> - the index says what the cache believes it
           has; the disk is what it actually has. They drift when the OS purges a
           directory or a process dies mid-write. A pass reconciles them, and by
           default it <em>repairs without deleting</em>.
@@ -7467,14 +7467,14 @@ function IndexTuningSection({
 }
 
 /**
- * The four sections are an ordered sequence — you pick a template, then a
- * platform, then cache-wide options, then per-call ones — so they are numbered
+ * The four sections are an ordered sequence - you pick a template, then a
+ * platform, then cache-wide options, then per-call ones - so they are numbered
  * rather than coloured.
  *
  * They used to be told apart by hue: a purple, a green, an indigo and an amber,
  * tinting each header's border and every card beneath it. That is four
  * saturated accents in a theme whose house rules allow one, and the hues were
- * arbitrary besides — nothing about "cache options" is indigo. A numeral says
+ * arbitrary besides - nothing about "cache options" is indigo. A numeral says
  * something the colour never did, which is where in the sequence you are, and
  * it replaces the emoji as the header's glyph at the same time.
  *
@@ -7512,7 +7512,7 @@ function StickyHeader({
     const cssVar = `--cfg-sticky-${variant}-h`;
     const update = () => {
       // Ceil rather than round so the next wrapper below pins at-or-
-      // just-after the previous wrapper's bottom edge — never overlapping
+      // just-after the previous wrapper's bottom edge - never overlapping
       // it due to sub-pixel rendering.
       parent!.style.setProperty(
         cssVar,
@@ -7600,7 +7600,7 @@ type CodePanelKey = "install" | "init" | "usage" | "perItem" | "sw";
  * one plain token per line, which looks exactly like no highlighting at all.
  *
  * `install` is the odd one out, because it is a *different* file on every
- * platform — a Podfile, a Gradle script, a pubspec, a shell line — while the
+ * platform - a Podfile, a Gradle script, a pubspec, a shell line - while the
  * other three panels are all the platform's own language. Every grammar named
  * here has to be in `additionalLanguages` in `docusaurus.config.ts`, which is
  * what registers it on the shared Prism instance.
@@ -7654,7 +7654,7 @@ interface CodeChange {
  *
  * Common prefix/suffix are trimmed first, then an LCS walk over the
  * middle region separates genuinely-new lines from lines that merely
- * shifted position — so a single insertion near the top doesn't light
+ * shifted position - so a single insertion near the top doesn't light
  * up everything below it.
  */
 function diffChangedLines(prev: string[], next: string[]): Set<number> {
@@ -7729,7 +7729,7 @@ function CodePanel({
 }: {
   code: string;
   label: string;
-  /** A Prism grammar name — see {@link panelLanguages}. */
+  /** A Prism grammar name - see {@link panelLanguages}. */
   lang: string;
   panelKey: CodePanelKey;
   change: CodeChange | null;
@@ -7737,7 +7737,7 @@ function CodePanel({
   /**
    * The site's configured Prism theme, which is deliberately empty so that
    * `prism-otoe.css` can colour the `.token.<type>` classes from the same
-   * `--otoe-*` variables as the rest of the page — see the `prism` block in
+   * `--otoe-*` variables as the rest of the page - see the `prism` block in
    * `docusaurus.config.ts`. Reading it through the hook rather than
    * highlighting with `prism-react-renderer`'s default theme matters: that
    * default writes literal hexes inline on every token, which would both
@@ -7754,7 +7754,7 @@ function CodePanel({
   const [flashLines, setFlashLines] = useState<Set<number> | null>(null);
   // Snapshot of the snippet text as it was BEFORE the current change,
   // so we can diff old vs new and flash exactly the lines that were
-  // added or modified — single lines, whole blocks, or scattered edits.
+  // added or modified - single lines, whole blocks, or scattered edits.
   const prevCodeRef = useRef(code);
   // Each change is handled once even though the effect also depends on
   // `lines` (a later unrelated code regen must not re-run a stale flash).
@@ -7785,7 +7785,7 @@ function CodePanel({
 
     let marked = diffChangedLines(prevCodeRef.current.split("\n"), lines);
     // The click didn't alter this panel's text (e.g. re-selecting a value
-    // that generates identical code) — fall back to the field's regex so
+    // that generates identical code) - fall back to the field's regex so
     // the relevant existing line still gets pointed at.
     if (marked.size === 0 && change.linePattern) {
       try {
@@ -8058,7 +8058,7 @@ export function buildDefaultToggles(): Record<string, boolean> {
   t.perItemNegativeCacheBypass = false;
   t.ignoreServerHeaders = false;
   t.includeQueryString = true;
-  // TTL: not specified at either tier, which is the runtime default — the
+  // TTL: not specified at either tier, which is the runtime default - the
   // server's headers decide. Unchecking one turns its day picker into a real
   // value, where 0 days means "expire immediately".
   t.defaultTtlUnset = true;
@@ -8946,7 +8946,7 @@ export function ConfiguratorPage() {
                 {on && (
                   <>
                     {/* Two rows where the framework ships HOCs (React /
-                        Preact / RN), one everywhere else — the HOC row would
+                        Preact / RN), one everywhere else - the HOC row would
                         otherwise double the pill count with no divider. */}
                     {[
                       { kind: undefined, label: "Hooks" },
@@ -9418,14 +9418,14 @@ export function ConfiguratorPage() {
                     {(iosJs || androidJs) && (
                       <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c" }}>
                         <p className="cfg-section-desc" style={{ margin: 0 }}>
-                          {"\u26A1"} <strong>JS engine on iOS/Android — use a native-FS adapter:</strong>{" "}
+                          {"\u26A1"} <strong>JS engine on iOS/Android - use a native-FS adapter:</strong>{" "}
                           <strong>RNFS</strong>, <strong>Expo FS</strong>, and{" "}
                           <strong>Blob Util</strong> implement a native <em>download-to-storage</em>{" "}
                           fast path: the download streams straight to the device filesystem in
                           native code (<code>RNFS.downloadFile</code> /{" "}
                           <code>FileSystem.downloadAsync</code> / blob-util's{" "}
                           <code>.config({"{ path }"}).fetch</code>), so the bytes never enter the
-                          JS heap or cross the bridge — and reads stay native too, since{" "}
+                          JS heap or cross the bridge - and reads stay native too, since{" "}
                           <code>src</code> is a plain <code>file://</code> path. With any other
                           adapter every downloaded byte is ferried across the bridge into JS and
                           back out to storage.
@@ -9433,8 +9433,8 @@ export function ConfiguratorPage() {
                         <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
                           {"\u26A0\uFE0F"} The fast path is only taken with the default{" "}
                           <strong>fetch</strong> HTTP adapter. Configuring a custom fetcher
-                          (Axios, ky, custom <code>request:</code>) — or a{" "}
-                          <code>cacheWillWrite</code> plugin that transforms bytes in JS — forces
+                          (Axios, ky, custom <code>request:</code>) - or a{" "}
+                          <code>cacheWillWrite</code> plugin that transforms bytes in JS - forces
                           the standard fetch path and reintroduces the bridge crossing.
                         </p>
                       </div>
@@ -9444,7 +9444,7 @@ export function ConfiguratorPage() {
                         <p className="cfg-section-desc" style={{ margin: 0 }}>
                           {"\u2139\uFE0F"} <strong>{nativeTargets.map((t) => t.label).join(" & ")}:</strong>{" "}
                           the C++ core defaults to its built-in filesystem store
-                          (tuned via <code>basePath</code> / <code>location</code>) —
+                          (tuned via <code>basePath</code> / <code>location</code>) -
                           or bring your own adapter (SQLite, Redis, encrypted FS, ...).
                           Pick in <strong>Storage (C++ core)</strong> further down, in the
                           C++ core options.
@@ -9488,7 +9488,7 @@ export function ConfiguratorPage() {
                         {"\u26A0\uFE0F"} <strong>Custom fetcher disables native downloads:</strong>{" "}
                         with the JS engine on iOS/Android, a custom <code>request:</code> fetcher
                         bypasses the storage adapter's native <em>download-to-storage</em> fast
-                        path — the engine can't hand the URL to native code because your fetcher
+                        path - the engine can't hand the URL to native code because your fetcher
                         owns the transport. Every downloaded byte then crosses the JS bridge.
                         Keep the default <strong>fetch</strong> adapter (put auth headers in{" "}
                         <code>options.headers</code> instead) unless you truly need a custom

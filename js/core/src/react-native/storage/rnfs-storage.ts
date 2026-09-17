@@ -10,7 +10,7 @@ import type { RNFS, RNStorageConfig } from "../types.js";
 /**
  * Storage adapter backed by react-native-fs.
  *
- * The native module is accepted via dependency injection — pass the RNFS
+ * The native module is accepted via dependency injection - pass the RNFS
  * module at construction time. This keeps the adapter testable and avoids
  * hard imports that would fail outside React Native.
  */
@@ -100,7 +100,7 @@ export class RNFSStorageAdapter implements StorageAdapter {
       if (!dirExists) await this.fs.mkdir(dir);
     }
 
-    // `moveFile` won't overwrite an existing destination on all platforms —
+    // `moveFile` won't overwrite an existing destination on all platforms -
     // clear it first so the commit atomically replaces any prior cached file.
     if (await this.fs.exists(dest)) {
       await this.fs.unlink(dest);
@@ -166,7 +166,7 @@ export class RNFSStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * Native fetch-to-disk via `RNFS.downloadFile` — the response body streams
+   * Native fetch-to-disk via `RNFS.downloadFile` - the response body streams
    * straight to the cache file, never entering the JS heap or crossing the
    * bridge. Response status + headers are captured from the `begin` callback
    * (the `downloadFile` result only carries `statusCode` + `bytesWritten`).

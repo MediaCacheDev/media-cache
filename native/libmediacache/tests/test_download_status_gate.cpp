@@ -126,7 +126,7 @@ protected:
         return fut.get();
     }
 
-    /// Single attempt, no waiting — for the cases that only care about how the
+    /// Single attempt, no waiting - for the cases that only care about how the
     /// outcome is reported rather than how many times it was tried.
     static RetryPolicy noRetries() {
         RetryPolicy policy;
@@ -199,7 +199,7 @@ TEST_F(DownloadStatusGateTest, SuccessfulDownloadStillWrites) {
 }
 
 // Headers said 200, the body died at 40 of 100 bytes. The status gate let the
-// bytes through — correctly, they are real — but the download did not finish,
+// bytes through - correctly, they are real - but the download did not finish,
 // and a caller told otherwise acts on a file that is not all there.
 TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
     const std::string key = "partial.bin";
@@ -211,7 +211,7 @@ TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
     EXPECT_FALSE(dr.success);
     EXPECT_TRUE(dr.bodyFailed);
     EXPECT_EQ(dr.errorMessage, "Connection reset by peer");
-    // The status the server actually sent is preserved — callers keying on
+    // The status the server actually sent is preserved - callers keying on
     // 304 / 403 must not see this as something else.
     EXPECT_EQ(dr.httpStatus, 200);
     // And the bytes that did land are still reported, so "how far did it get"
@@ -222,7 +222,7 @@ TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
 // What the DownloadManager itself does with the bytes of a failed transfer:
 // it leaves them in the store, and coverage records exactly what landed.
 //
-// For a *ranged* transfer that is the final answer — the next request gap-fills
+// For a *ranged* transfer that is the final answer - the next request gap-fills
 // around them. For a whole-asset transfer like this one it is not: nothing
 // resumes from these bytes (a whole-asset request always restarts at offset 0),
 // so the strategy engine discards them and the row with them, one layer up. See
@@ -243,8 +243,8 @@ TEST_F(DownloadStatusGateTest, BodyFailureLeavesTheLandedBytesForTheCallerToJudg
 }
 
 // The other side of that discriminator. A ranged transfer's partial bytes are
-// the feature — a cancelled or dropped stream is what a later session resumes
-// from — so its coverage is persisted even though the attempt failed.
+// the feature - a cancelled or dropped stream is what a later session resumes
+// from - so its coverage is persisted even though the attempt failed.
 TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
     const std::string key = "ranged.bin";
     const std::string url = "https://cdn.test/ranged.bin";
@@ -271,7 +271,7 @@ TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
 
 // A whole-asset transfer replaces the key's contents rather than adding to
 // them, so it drops what was there before writing its first byte. Without that,
-// a replacement shorter than the cached copy leaves the old tail behind —
+// a replacement shorter than the cached copy leaves the old tail behind -
 // readable, and covered by a range map that only ever grows.
 TEST_F(DownloadStatusGateTest, WholeAssetDownloadResetsTheObjectBeforeWriting) {
     const std::string key = "replaced.bin";
@@ -323,7 +323,7 @@ TEST_F(DownloadStatusGateTest, BodyFailureRetriesInTheTransportLane) {
 // The chunk, complete and headers callbacks are invoked by the platform HTTP
 // implementation from inside a C frame (libcurl's write callback) or a delegate
 // thread. An exception unwinding out of one of those is undefined behaviour,
-// and the callbacks reach the store, the tee and app-supplied callbacks — none
+// and the callbacks reach the store, the tee and app-supplied callbacks - none
 // of which this code gets to assume are noexcept. So the throw is contained and
 // the attempt is failed instead.
 
@@ -380,8 +380,8 @@ TEST_F(DownloadStatusGateTest, AThrowingChunkCallbackFailsTheAttemptInsteadOfUnw
     EXPECT_EQ(threw.field("cacheKey"), key);
 }
 
-// The headers callback has its own way out to app code — the total-size
-// notification — and its own wrapper.
+// The headers callback has its own way out to app code - the total-size
+// notification - and its own wrapper.
 TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
     const std::string key = "throwing-headers.bin";
     const std::string url = "https://cdn.test/throwing-headers.bin";
@@ -401,7 +401,7 @@ TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
     EXPECT_NE(dr.errorMessage.find("headers-callback"), std::string::npos);
 }
 
-// A 2xx that completes cleanly must stay a success — the new condition keys on
+// A 2xx that completes cleanly must stay a success - the new condition keys on
 // the error string, and an empty one means nothing went wrong.
 TEST_F(DownloadStatusGateTest, CleanBodyIsStillASuccess) {
     const std::string key = "whole.bin";

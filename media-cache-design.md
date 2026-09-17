@@ -6,7 +6,7 @@
 
 ## Table of Contents
 
-**Part I — Core Cache Engine**
+**Part I - Core Cache Engine**
 1. Overview
 2. Core Design Principles
 3. Cache Storage Options
@@ -18,51 +18,51 @@
 9. Data Integrity Verification
 10. Concurrency & Queue Management
 
-**Part II — Streaming & Media Intelligence**
+**Part II - Streaming & Media Intelligence**
 11. Streaming & Range Caching
 12. Codec & Container Format Compatibility
 13. HLS / DASH Adaptive Streaming
 14. Image Caching Philosophy
 
-**Part III — Player & UI Integration**
-15. Video Player Integration — Player Adapter Pattern
+**Part III - Player & UI Integration**
+15. Video Player Integration - Player Adapter Pattern
 16. Tiered Event System
 17. Smart Prefetch & Pause-Aware Downloading
 18. Cache Buffer Visualisation
 19. React Integration & SSR Guard
 20. Drop-in Component Wrappers
 
-**Part IV — Observability & State**
+**Part IV - Observability & State**
 21. Cache Auditing
 22. Optional State Manager Layer
 23. Metrics & Observability
 
-**Part V — Resilience & Connectivity**
+**Part V - Resilience & Connectivity**
 24. Retry & Connectivity Awareness
 25. Download Lifecycle & Cancellation
 26. Memory Pressure Handling
 
-**Part VI — Security**
+**Part VI - Security**
 27. Security Considerations
 28. Signed URL / Key Resolution Support
 
-**Part VII — Architecture & Platform**
+**Part VII - Architecture & Platform**
 29. Modularization & Tree-Shaking
 30. Testing Strategy & Test Utilities
 31. Native Platform Implementations
 32. Advanced Architecture Features
 
-**Part VIII — Reference & Positioning**
+**Part VIII - Reference & Positioning**
 33. Offline Mode
 34. Example Usage
 35. Why This Library Would Be Valuable
 36. Cache-Transparent URI Scheme & Debug Overlay (Post-v1)
 37. Competitive Landscape
-38. Workbox Analysis — Design Inspiration Reference
+38. Workbox Analysis - Design Inspiration Reference
 
 ---
 
-# Part I — Core Cache Engine
+# Part I - Core Cache Engine
 
 ---
 
@@ -98,7 +98,7 @@ The goal is to provide a **single unified caching layer** that works across:
 - React Native apps
 - Node environments
 
-**Important**: MediaCache is a **client-side library**. It is designed to run in browsers, React Native apps, and Node.js CLI/server processes that need local file caching. It should **never** run during server-side rendering (SSR) — see Section 19 for the SSR guard.
+**Important**: MediaCache is a **client-side library**. It is designed to run in browsers, React Native apps, and Node.js CLI/server processes that need local file caching. It should **never** run during server-side rendering (SSR) - see Section 19 for the SSR guard.
 
 ---
 
@@ -135,7 +135,7 @@ Platform adapters:
 
 ## TypeScript
 
-MediaCache is implemented in **TypeScript** — the core library and all platform adapters. All public APIs are fully typed. Consumers get autocomplete, type checking, and inline documentation out of the box whether they use TypeScript or JavaScript.
+MediaCache is implemented in **TypeScript** - the core library and all platform adapters. All public APIs are fully typed. Consumers get autocomplete, type checking, and inline documentation out of the box whether they use TypeScript or JavaScript.
 
 ---
 
@@ -145,10 +145,10 @@ Built-in storage backends:
 
 - filesystem (Node, React Native)
 - indexedDB (Browser)
-- localStorage (Browser — small assets only, 5–10MB limit, synchronous)
+- localStorage (Browser - small assets only, 5–10MB limit, synchronous)
 - react-native-fs (React Native)
-- AsyncStorage (React Native — small metadata/config, not for large binary files)
-- memory (all platforms — volatile, useful for tests)
+- AsyncStorage (React Native - small metadata/config, not for large binary files)
+- memory (all platforms - volatile, useful for tests)
 
 Custom backends are supported via a simple interface (see Section 3).
 
@@ -181,7 +181,7 @@ Global defaults for **HTTP method** and **headers** can be set at initialisation
 ```javascript
 createMediaCache({
   request: fetch,
-  method: "GET",                          // default — almost always correct
+  method: "GET",                          // default - almost always correct
   headers: {
     "Authorization": "Bearer <token>",     // auth for private CDN
     "X-Custom-Header": "value"
@@ -189,8 +189,8 @@ createMediaCache({
 })
 ```
 
-- **`method`** — `"GET"` (default) | `"POST"` | `"PUT"` | `"PATCH"` | `"HEAD"`. GET is correct for 99% of media fetching. POST is useful for APIs that return media in response to a body payload (e.g., render-on-demand endpoints, signed-request APIs).
-- **`headers`** — Merged with any per-request headers. Per-request headers override globals on conflict.
+- **`method`** - `"GET"` (default) | `"POST"` | `"PUT"` | `"PATCH"` | `"HEAD"`. GET is correct for 99% of media fetching. POST is useful for APIs that return media in response to a body payload (e.g., render-on-demand endpoints, signed-request APIs).
+- **`headers`** - Merged with any per-request headers. Per-request headers override globals on conflict.
 
 > **Why POST?** Some CDNs or media APIs require a POST with a JSON body to generate or authorise a resource. Others use POST for analytics-tracked downloads. MediaCache shouldn't assume GET.
 
@@ -198,7 +198,7 @@ createMediaCache({
 
 ## Client-Side Only
 
-MediaCache caches files **on the client** — in a browser's IndexedDB, a mobile device's filesystem, or a Node process's local disk. It has no concept of server-side rendering and will refuse to initialise in an SSR context (see Section 19).
+MediaCache caches files **on the client** - in a browser's IndexedDB, a mobile device's filesystem, or a Node process's local disk. It has no concept of server-side rendering and will refuse to initialise in an SSR context (see Section 19).
 
 ---
 
@@ -273,7 +273,7 @@ interface StorageAdapter {
 }
 ```
 
-Example — S3-backed storage for a Node server that pre-warms a local cache from cloud storage:
+Example - S3-backed storage for a Node server that pre-warms a local cache from cloud storage:
 
 ```javascript
 createMediaCache({
@@ -394,7 +394,7 @@ Strategies:
 Every `cache.get()` call accepts optional **headers**, **method**, and **body** to customise the outgoing request:
 
 ```javascript
-// Simple case — auth header for a private asset
+// Simple case - auth header for a private asset
 cache.get(url, {
   headers: {
     "Authorization": "Bearer <token>"
@@ -419,7 +419,7 @@ cache.get(renderEndpoint, {
 |---|---|---|---|
 | `method` | `string` | `"GET"` | HTTP method. `"GET"` \| `"POST"` \| `"PUT"` \| `"PATCH"` \| `"HEAD"` |
 | `headers` | `Record<string, string>` | `{}` | Merged with global defaults; per-request wins on conflict |
-| `body` | `string \| ArrayBuffer \| FormData` | `undefined` | Request body — only meaningful for POST/PUT/PATCH |
+| `body` | `string \| ArrayBuffer \| FormData` | `undefined` | Request body - only meaningful for POST/PUT/PATCH |
 
 ### Header Merge Order
 
@@ -434,7 +434,7 @@ If both global and per-request set `Authorization`, the per-request value wins.
 
 ### Cache Key Implications
 
-By default, the **cache key** is derived from the URL only (see Section 4). When using POST with a body, the same URL with different bodies would return the same cached result — which is wrong.
+By default, the **cache key** is derived from the URL only (see Section 4). When using POST with a body, the same URL with different bodies would return the same cached result - which is wrong.
 
 For POST/PUT/PATCH requests, developers should provide an explicit `cacheKey`:
 
@@ -446,7 +446,7 @@ cache.get(renderEndpoint, {
 })
 ```
 
-If `method` is not `"GET"` and no `cacheKey` is provided, MediaCache will **warn** in development mode (not throw — the library should never crash on misconfiguration).
+If `method` is not `"GET"` and no `cacheKey` is provided, MediaCache will **warn** in development mode (not throw - the library should never crash on misconfiguration).
 
 ---
 
@@ -461,7 +461,7 @@ CDNs (CloudFront, Fastly, Cloudflare, Akamai) set HTTP headers that affect cachi
 | `Cache-Control: max-age=N` | Sets default TTL if no client TTL specified |
 | `Cache-Control: no-store` | **Does not cache** unless client explicitly overrides with `ignoreServerHeaders` |
 | `Cache-Control: no-cache` | Caches but revalidates on every access (like `network-first`) |
-| `Cache-Control: immutable` | Never revalidates — cache forever until evicted |
+| `Cache-Control: immutable` | Never revalidates - cache forever until evicted |
 | `ETag` | Stored in metadata; used for `If-None-Match` revalidation |
 | `Last-Modified` | Used for `If-Modified-Since` conditional requests |
 | `Content-Length` | Used for progress tracking and byte-range validation |
@@ -498,7 +498,7 @@ The `ignoreServerHeaders` flag tells the cache to trust only client-specified TT
 
 ## Default Behaviour
 
-When no client policy is specified, MediaCache falls back to **HTTP header semantics** — respecting `Cache-Control`, `ETag`, `Expires`, and `Last-Modified` in standard priority order. This makes it a well-behaved HTTP client by default.
+When no client policy is specified, MediaCache falls back to **HTTP header semantics** - respecting `Cache-Control`, `ETag`, `Expires`, and `Last-Modified` in standard priority order. This makes it a well-behaved HTTP client by default.
 
 ---
 
@@ -584,7 +584,7 @@ cache.get(url, {
 cache.invalidateByTag("campaign-summer")
 ```
 
-Tags enable **group invalidation** — e.g., when a marketing campaign changes, invalidate all associated assets in one call.
+Tags enable **group invalidation** - e.g., when a marketing campaign changes, invalidate all associated assets in one call.
 
 ## Versioned Cache Keys
 
@@ -608,7 +608,7 @@ cache.invalidate(url, { mode: "soft" })
 cache.invalidate(url, { mode: "hard" })
 ```
 
-Soft invalidation is useful when you suspect content changed but don't want to block on re-download. The next `cache.get()` will use `stale-while-revalidate` semantics — serve the stale file immediately while fetching the fresh version in the background.
+Soft invalidation is useful when you suspect content changed but don't want to block on re-download. The next `cache.get()` will use `stale-while-revalidate` semantics - serve the stale file immediately while fetching the fresh version in the background.
 
 ## Invalidation Events
 
@@ -624,14 +624,14 @@ cache.on("cacheInvalidated", (event) => {
 
 # 9. Data Integrity Verification
 
-Caches are vulnerable to corruption — partial writes from crashes, bit rot on flash storage, interrupted downloads that leave incomplete files. MediaCache verifies data integrity at multiple levels.
+Caches are vulnerable to corruption - partial writes from crashes, bit rot on flash storage, interrupted downloads that leave incomplete files. MediaCache verifies data integrity at multiple levels.
 
 ## Content-Length Verification
 
 On every completed download, verify the received byte count matches the `Content-Length` header:
 
 ```javascript
-// automatic — no config needed
+// automatic - no config needed
 // if bytes received !== Content-Length, file is discarded and re-fetched
 ```
 
@@ -704,7 +704,7 @@ For range-cached video files (Section 11), individual ranges are validated:
 - Ranges don't overlap or have gaps (unless expected)
 - The combined ranges produce a playable file when served to a player
 
-If a range is corrupt, only that range is re-fetched — not the entire file.
+If a range is corrupt, only that range is re-fetched - not the entire file.
 
 ---
 
@@ -771,7 +771,7 @@ const handle = cache.get(url, { priority: "low" })
 handle.setPriority("high")     // moves to front of queue
 ```
 
-This is critical for **scroll-based loading** — images that were "below the fold" when requested become visible as the user scrolls. The cache promotes them instantly.
+This is critical for **scroll-based loading** - images that were "below the fold" when requested become visible as the user scrolls. The cache promotes them instantly.
 
 ## Deduplication
 
@@ -811,11 +811,11 @@ const queueState = cache.getQueueState()
 // }
 ```
 
-## Bandwidth Throttling (out of scope — removed)
+## Bandwidth Throttling (out of scope - removed)
 
 > Earlier drafts proposed a `concurrency.maxBandwidth: "5mbps"` field for
 > shaping total cache bandwidth. **Rejected and removed (2026-04-25).**
-> Bandwidth shaping is not a cache responsibility — it requires accurate
+> Bandwidth shaping is not a cache responsibility - it requires accurate
 > per-byte accounting across every active download, OS-level priority/QoS
 > hooks for fairness with the rest of the app's traffic, and per-platform
 > APIs (`URLSessionConfiguration.timeoutIntervalForResource` / Android
@@ -828,7 +828,7 @@ const queueState = cache.getQueueState()
 
 ---
 
-# Part II — Streaming & Media Intelligence
+# Part II - Streaming & Media Intelligence
 
 ---
 
@@ -903,7 +903,7 @@ Eventually the full file is cached.
 
 # 12. Codec & Container Format Compatibility
 
-Byte-range caching doesn't operate in a vacuum — it interacts with how video files are structured on disk. Understanding container formats is critical to making streaming + caching work reliably.
+Byte-range caching doesn't operate in a vacuum - it interacts with how video files are structured on disk. Understanding container formats is critical to making streaming + caching work reliably.
 
 ## The Moov Atom Problem (MP4)
 
@@ -923,16 +923,16 @@ Standard MP4 (non-streaming):
                                             metadata at END
 ```
 
-A player needs moov before it can play anything. If moov is at the end of a 500MB file, the player must download 500MB before playback starts — **breaking streaming entirely**.
+A player needs moov before it can play anything. If moov is at the end of a 500MB file, the player must download 500MB before playback starts - **breaking streaming entirely**.
 
 **Solution**: MediaCache detects this and handles it:
 
-1. **Check moov position** — on first request, read the first few KB to find `ftyp` + atom layout
-2. **If moov is at the end** — fetch moov first (small range request), then stream mdat from the start
-3. **If moov is at the start** (fast-start / `moov+faststart`) — stream normally
+1. **Check moov position** - on first request, read the first few KB to find `ftyp` + atom layout
+2. **If moov is at the end** - fetch moov first (small range request), then stream mdat from the start
+3. **If moov is at the start** (fast-start / `moov+faststart`) - stream normally
 
 ```javascript
-// automatic — no config needed
+// automatic - no config needed
 // cache detects moov position and reorders fetches internally
 
 // or explicitly hint the format
@@ -953,7 +953,7 @@ ffmpeg -i input.mp4 -movflags +faststart output.mp4
 
 ## Keyframe-Aligned Seeking
 
-Video codecs (H.264, H.265, VP9, AV1) use **keyframes** (I-frames) — full frames that don't depend on other frames. Frames between keyframes (P-frames, B-frames) are deltas.
+Video codecs (H.264, H.265, VP9, AV1) use **keyframes** (I-frames) - full frames that don't depend on other frames. Frames between keyframes (P-frames, B-frames) are deltas.
 
 ```
 Keyframe    P  P  P  P  Keyframe    P  P  P  P  Keyframe
@@ -986,7 +986,7 @@ adapter.onSeek(150_000)   // 2:30
 // → player decodes from keyframe, seeks to exact position
 ```
 
-Without moov parsing (e.g., unknown format), the cache falls back to **byte-offset estimation** — still works, just slightly less efficient.
+Without moov parsing (e.g., unknown format), the cache falls back to **byte-offset estimation** - still works, just slightly less efficient.
 
 ---
 
@@ -994,7 +994,7 @@ Without moov parsing (e.g., unknown format), the cache falls back to **byte-offs
 
 | Format | Streaming | Range caching | Seek support | Notes |
 |---|---|---|---|---|
-| **MP4 (fast-start)** | Excellent | Excellent | Keyframe-aligned | Best choice — moov at front, widely supported |
+| **MP4 (fast-start)** | Excellent | Excellent | Keyframe-aligned | Best choice - moov at front, widely supported |
 | **MP4 (standard)** | Needs moov fetch first | Works after moov | Keyframe-aligned | Cache auto-detects and fetches moov first |
 | **HLS (.m3u8)** | Excellent | Per-segment caching | Segment boundaries | Each .ts segment cached independently (Section 13) |
 | **DASH (.mpd)** | Excellent | Per-segment caching | Segment boundaries | Similar to HLS (Section 13) |
@@ -1007,7 +1007,7 @@ Without moov parsing (e.g., unknown format), the cache falls back to **byte-offs
 
 ## Audio Codecs & Multi-Track
 
-The cache is **codec-agnostic** — it caches raw bytes without decoding. Codec handling is entirely the player's responsibility.
+The cache is **codec-agnostic** - it caches raw bytes without decoding. Codec handling is entirely the player's responsibility.
 
 Supported audio within containers:
 
@@ -1021,12 +1021,12 @@ The cache treats all tracks as part of the byte stream. No transcoding or re-mux
 
 ## FFmpeg Transcoding Compatibility
 
-FFmpeg-transcoded content works perfectly — in fact, FFmpeg is the **recommended tool** for preparing cacheable video.
+FFmpeg-transcoded content works perfectly - in fact, FFmpeg is the **recommended tool** for preparing cacheable video.
 
 Best practices for cache-friendly output:
 
 ```bash
-# MP4 with fast-start (moov at front) — RECOMMENDED
+# MP4 with fast-start (moov at front) - RECOMMENDED
 ffmpeg -i input.mp4 -movflags +faststart -c:v libx264 -c:a aac output.mp4
 
 # WebM with cues at front (for seeking)
@@ -1072,10 +1072,10 @@ HLS (HTTP Live Streaming) and DASH (Dynamic Adaptive Streaming over HTTP) are fu
 
 An HLS stream consists of:
 
-1. **Master playlist** (`.m3u8`) — lists available quality variants
-2. **Media playlists** (`.m3u8`) — lists segments for each quality
-3. **Segments** (`.ts` or `.fmp4`) — 2–10 second chunks of media
-4. **Encryption keys** (optional) — AES-128 keys for DRM
+1. **Master playlist** (`.m3u8`) - lists available quality variants
+2. **Media playlists** (`.m3u8`) - lists segments for each quality
+3. **Segments** (`.ts` or `.fmp4`) - 2–10 second chunks of media
+4. **Encryption keys** (optional) - AES-128 keys for DRM
 
 ```
 master.m3u8
@@ -1097,7 +1097,7 @@ DASH works similarly but uses an `.mpd` (Media Presentation Description) XML man
 
 ## Manifest Caching
 
-**Master playlists** are relatively stable — cache with short TTL:
+**Master playlists** are relatively stable - cache with short TTL:
 
 ```javascript
 // master playlist: cache for 5 minutes
@@ -1108,9 +1108,9 @@ cache.get(masterUrl, { ttl: 300, strategy: "stale-while-revalidate" })
 
 | Stream type | Playlist behaviour | Cache strategy |
 |---|---|---|
-| **VOD** (video on demand) | Static — segments never change | Cache-first, long TTL |
+| **VOD** (video on demand) | Static - segments never change | Cache-first, long TTL |
 | **Live** | Updated every segment duration (e.g., every 6s) | Network-first, very short TTL |
-| **Event** | Append-only — new segments added, old segments stay | Stale-while-revalidate |
+| **Event** | Append-only - new segments added, old segments stay | Stale-while-revalidate |
 
 ```javascript
 const adapter = createPlayerAdapter(cache, manifestUrl, {
@@ -1123,7 +1123,7 @@ For **live streams**, the media playlist must be re-fetched frequently. MediaCac
 
 ## Segment Caching
 
-Each segment is a self-contained file — no partial byte concerns:
+Each segment is a self-contained file - no partial byte concerns:
 
 ```
 manifest.m3u8
@@ -1136,7 +1136,7 @@ manifest.m3u8
 
 Benefits:
 
-- Each segment is independently cacheable — no partial byte concerns
+- Each segment is independently cacheable - no partial byte concerns
 - Seeking = jump to correct segment
 - Quality switches don't break cache
 - Segments from multiple qualities can coexist in cache
@@ -1170,7 +1170,7 @@ MediaCache caches segments from **all played qualities** separately:
 // /cache/stream-abc/1080p/segment_009.ts
 ```
 
-On replay, if the user's bandwidth is stable at 1080p, the 720p segments from the first play are still in cache — useful if bandwidth drops again.
+On replay, if the user's bandwidth is stable at 1080p, the 720p segments from the first play are still in cache - useful if bandwidth drops again.
 
 ## AES-128 Encrypted Streams
 
@@ -1184,10 +1184,10 @@ segment_002.ts  (encrypted)
 segment_003.ts  (encrypted with new key)
 ```
 
-MediaCache caches the **encrypted segments as-is** — the player handles decryption. Key URIs are fetched and cached separately with short TTL (keys may rotate or expire).
+MediaCache caches the **encrypted segments as-is** - the player handles decryption. Key URIs are fetched and cached separately with short TTL (keys may rotate or expire).
 
 ```javascript
-// Key caching — short TTL, keys may be session-bound
+// Key caching - short TTL, keys may be session-bound
 cache.get(keyUrl, {
   ttl: 60,                      // 60 seconds
   strategy: "network-first",    // always try fresh key first
@@ -1201,20 +1201,20 @@ cache.get(keyUrl, {
 
 Live HLS/DASH streams present unique challenges:
 
-1. **Sliding window** — old segments drop out of the playlist:
+1. **Sliding window** - old segments drop out of the playlist:
    ```
    Time 0:00  → playlist: [seg_001, seg_002, seg_003]
    Time 0:06  → playlist: [seg_002, seg_003, seg_004]   ← seg_001 removed
    Time 0:12  → playlist: [seg_003, seg_004, seg_005]   ← seg_002 removed
    ```
 
-2. **DVR window** — some live streams allow seeking back N minutes:
+2. **DVR window** - some live streams allow seeking back N minutes:
    ```
    #EXT-X-PLAYLIST-TYPE:EVENT
    ```
    MediaCache keeps segments within the DVR window, evicts those that fall off.
 
-3. **Low-latency HLS (LL-HLS)** — uses partial segments and preload hints:
+3. **Low-latency HLS (LL-HLS)** - uses partial segments and preload hints:
    ```
    #EXT-X-PART:DURATION=0.5,URI="part_001.m4s"
    #EXT-X-PART:DURATION=0.5,URI="part_002.m4s"
@@ -1226,13 +1226,13 @@ Live HLS/DASH streams present unique challenges:
 
 DASH (`.mpd` manifest) has additional complexity:
 
-- **Period-based content** — a DASH stream can contain multiple periods (e.g., pre-roll ad + main content + post-roll), each with different codecs/bitrates
-- **Segment templates** — DASH often uses URL templates rather than explicit segment lists:
+- **Period-based content** - a DASH stream can contain multiple periods (e.g., pre-roll ad + main content + post-roll), each with different codecs/bitrates
+- **Segment templates** - DASH often uses URL templates rather than explicit segment lists:
   ```xml
   <SegmentTemplate media="segment_$Number$.m4s" startNumber="1" />
   ```
   MediaCache resolves templates into concrete URLs before caching.
-- **Multi-codec adaptation sets** — DASH can offer H.264 and VP9 in the same manifest; the cache stores whichever the player selects
+- **Multi-codec adaptation sets** - DASH can offer H.264 and VP9 in the same manifest; the cache stores whichever the player selects
 
 ## Prefetch Strategy for Segments
 
@@ -1288,9 +1288,9 @@ const localUri = await cache.get("https://cdn.example.com/hero.jpg")
 
 The image component receives a **local path**. It never sees the remote URL. This means:
 
-- The image library's remote-loading strategy (progressive decode, blurhash placeholders, fade-in animations) **is not triggered** — because it's not loading from a remote URL
+- The image library's remote-loading strategy (progressive decode, blurhash placeholders, fade-in animations) **is not triggered** - because it's not loading from a remote URL
 - The image library treats it as a local file and renders it **immediately**
-- No "double caching" — the image library's own HTTP cache is bypassed entirely
+- No "double caching" - the image library's own HTTP cache is bypassed entirely
 
 ```jsx
 // React Native example
@@ -1350,7 +1350,7 @@ The cache sits **between the CDN and the image library**, not inside the image l
 
 Even without progressive rendering or decode hooks, the cache provides substantial value:
 
-**1. Prefetching** — download images before they're needed:
+**1. Prefetching** - download images before they're needed:
 
 ```javascript
 cache.prefetch([
@@ -1360,17 +1360,17 @@ cache.prefetch([
 ])
 ```
 
-**2. Persistent cache** — survives app restarts (unlike image library memory caches):
+**2. Persistent cache** - survives app restarts (unlike image library memory caches):
 
 ```javascript
 // app cold start → images already on disk → instant render
 ```
 
-**3. Offline access** — images available without connectivity.
+**3. Offline access** - images available without connectivity.
 
-**4. Shared cache across screens** — download once, use everywhere. No duplicate downloads.
+**4. Shared cache across screens** - download once, use everywhere. No duplicate downloads.
 
-**5. Background download** — fetch large image sets without blocking UI:
+**5. Background download** - fetch large image sets without blocking UI:
 
 ```javascript
 cache.downloadAll(productImageUrls, {
@@ -1379,11 +1379,11 @@ cache.downloadAll(productImageUrls, {
 })
 ```
 
-**6. Smart eviction** — images evicted by policy (LRU, TTL, size limit), not randomly.
+**6. Smart eviction** - images evicted by policy (LRU, TTL, size limit), not randomly.
 
 ---
 
-## User Controls Placeholders — Always
+## User Controls Placeholders - Always
 
 The cache **never** injects placeholders, blur hashes, loading spinners, or transition effects. That's the image library's job (or the developer's choice):
 
@@ -1399,7 +1399,7 @@ function ProductImage({ url }) {
 }
 ```
 
-Or skip the placeholder entirely — if the image is already cached, `status` is `"cached"` immediately:
+Or skip the placeholder entirely - if the image is already cached, `status` is `"cached"` immediately:
 
 ```jsx
 function ProductImage({ url }) {
@@ -1413,13 +1413,13 @@ The developer is in full control. The cache is invisible infrastructure.
 
 ---
 
-# Part III — Player & UI Integration
+# Part III - Player & UI Integration
 
 ---
 
-# 15. Video Player Integration — Player Adapter Pattern
+# 15. Video Player Integration - Player Adapter Pattern
 
-The real power of a media cache becomes apparent with **video**. Players need bytes on demand — seeking, buffering, adaptive bitrate — and the cache should serve those bytes transparently.
+The real power of a media cache becomes apparent with **video**. Players need bytes on demand - seeking, buffering, adaptive bitrate - and the cache should serve those bytes transparently.
 
 ## The Problem
 
@@ -1439,7 +1439,7 @@ But this is **fire-and-forget**. The cache has no idea what the player is doing:
 
 ## The Solution: Player Adapter
 
-Instead of coupling to a specific player, MediaCache uses a **player adapter** — a thin bridge that translates player events into cache instructions.
+Instead of coupling to a specific player, MediaCache uses a **player adapter** - a thin bridge that translates player events into cache instructions.
 
 ```
 ┌─────────────────────┐
@@ -1478,7 +1478,7 @@ interface PlayerAdapter {
 
 **All methods are optional except `getStreamUri()`.**
 
-The adapter works in tiers — wire up what your player supports, and the rest degrades gracefully (see Section 16).
+The adapter works in tiers - wire up what your player supports, and the rest degrades gracefully (see Section 16).
 
 ## How Stream URIs Work
 
@@ -1583,7 +1583,7 @@ Not all players expose the same events. Some give you everything (play, pause, s
 
 | Tier | Method | What it enables | Without it |
 |---|---|---|---|
-| **Minimum** | *(none — just use `getStreamUri()`)* | Basic caching: full file download + cache | Works like a simple cached URI |
+| **Minimum** | *(none - just use `getStreamUri()`)* | Basic caching: full file download + cache | Works like a simple cached URI |
 | **Tier 1** | `onPlay(timeMs)` | Sliding prefetch window, buffer-ahead | Cache downloads full file linearly |
 | **Tier 1** | `onPause()` | Pause prefetching to save bandwidth | Prefetch continues regardless |
 | **Tier 2** | `onSeek(timeMs)` | Prioritise bytes around seek target | Seeks wait for linear download to catch up |
@@ -1593,7 +1593,7 @@ Not all players expose the same events. Some give you everything (play, pause, s
 
 ## How Tiers Work in Practice
 
-### Tier 0 — No events wired (still works)
+### Tier 0 - No events wired (still works)
 
 Just use the stream URI. The cache downloads the full file and serves it. No intelligence, but fully functional.
 
@@ -1601,10 +1601,10 @@ Just use the stream URI. The cache downloads the full file and serves it. No int
 const adapter = createPlayerAdapter(cache, videoUrl)
 
 <Video source={{ uri: adapter.getStreamUri() }} />
-// that's it — no events needed
+// that's it - no events needed
 ```
 
-### Tier 1 — Play + Pause only
+### Tier 1 - Play + Pause only
 
 The cache knows where playback is and can prefetch ahead. Pausing saves bandwidth.
 
@@ -1616,7 +1616,7 @@ The cache knows where playback is and can prefetch ahead. Pausing saves bandwidt
 />
 ```
 
-### Tier 2 — Add Seek
+### Tier 2 - Add Seek
 
 Seeking becomes instant for cached ranges and triggers targeted byte-range fetches for uncached positions.
 
@@ -1629,7 +1629,7 @@ Seeking becomes instant for cached ranges and triggers targeted byte-range fetch
 />
 ```
 
-### Tier 3 — Full integration
+### Tier 3 - Full integration
 
 Maximum performance. Player tells cache exactly which byte ranges it needs.
 
@@ -1864,7 +1864,7 @@ adapter.on("bufferedRangesChange", (ranges) => {
 
 ## Why Opt-In?
 
-Range tracking requires maintaining a real-time index of cached byte ranges and mapping them to video duration. This adds slight overhead, so it's disabled by default — enable with `trackBufferedRanges: true` when you need the visualisation.
+Range tracking requires maintaining a real-time index of cached byte ranges and mapping them to video duration. This adds slight overhead, so it's disabled by default - enable with `trackBufferedRanges: true` when you need the visualisation.
 
 ---
 
@@ -1884,9 +1884,9 @@ For video:
 const { streamUri, adapter, bufferedPercent } = useCachedVideo(url)
 ```
 
-## SSR Guard — Client-Side Only Enforcement
+## SSR Guard - Client-Side Only Enforcement
 
-MediaCache is a **client-side caching library**. It deals with local filesystems, IndexedDB, device storage, and network requests — none of which exist during server-side rendering.
+MediaCache is a **client-side caching library**. It deals with local filesystems, IndexedDB, device storage, and network requests - none of which exist during server-side rendering.
 
 ### Automatic Detection
 
@@ -1938,7 +1938,7 @@ const cache = createMediaCache({ ... })
 
 ### Why Not Error?
 
-SSR is common in modern frameworks (Next.js, Remix, Expo Router). **Throwing an error** would force developers to add conditional imports or `dynamic()` wrappers everywhere. Instead, MediaCache silently passes through — the app works with remote URLs during SSR and cached URIs on the client. Zero configuration needed.
+SSR is common in modern frameworks (Next.js, Remix, Expo Router). **Throwing an error** would force developers to add conditional imports or `dynamic()` wrappers everywhere. Instead, MediaCache silently passes through - the app works with remote URLs during SSR and cached URIs on the client. Zero configuration needed.
 
 ---
 
@@ -1958,7 +1958,7 @@ Example:
 />
 ```
 
-But developers can still use **any component** — these wrappers are sugar over `useCachedMedia()` and the player adapter pattern. They exist for quick prototyping, not as a replacement for full integration.
+But developers can still use **any component** - these wrappers are sugar over `useCachedMedia()` and the player adapter pattern. They exist for quick prototyping, not as a replacement for full integration.
 
 ## React Native Streaming Video
 
@@ -1981,7 +1981,7 @@ For full streaming integration with prefetch and seek awareness, use the player 
 
 ---
 
-# Part IV — Observability & State
+# Part IV - Observability & State
 
 ---
 
@@ -2221,7 +2221,7 @@ Without metrics, a cache is a black box. Teams can't justify the dependency or t
 
 ---
 
-# Part V — Resilience & Connectivity
+# Part V - Resilience & Connectivity
 
 ---
 
@@ -2303,7 +2303,7 @@ Platform implementations:
 
 # 25. Download Lifecycle & Cancellation
 
-When a component is destroyed or a user navigates away, **all in-flight downloads initiated by that component should be cancelled** — including active fetches, queued retries, and pending reconnect listeners.
+When a component is destroyed or a user navigates away, **all in-flight downloads initiated by that component should be cancelled** - including active fetches, queued retries, and pending reconnect listeners.
 
 ## Automatic Cancellation (Recommended)
 
@@ -2381,8 +2381,8 @@ cache.get(url, {
 
 Options:
 
-- **discard** — remove partial data, free disk space immediately
-- **keep** — retain partial file so a future `cache.get(url)` can resume from where it left off
+- **discard** - remove partial data, free disk space immediately
+- **keep** - retain partial file so a future `cache.get(url)` can resume from where it left off
 
 ## React Hook with Explicit Cancel
 
@@ -2408,7 +2408,7 @@ On mobile devices, the OS sends memory warnings when resources are low. A well-b
 When iOS sends `didReceiveMemoryWarning`:
 
 ```javascript
-// automatic — MediaCache listens for memory warnings on iOS
+// automatic - MediaCache listens for memory warnings on iOS
 // and takes the following actions:
 
 // 1. Flush in-memory LRU cache
@@ -2464,19 +2464,19 @@ createMediaCache({
 
 | Resource | On memory pressure |
 |---|---|
-| In-memory byte range index | **Released** — rebuilt from disk metadata on next access |
-| In-memory LRU entries | **Released** — disk cache is authoritative |
+| In-memory byte range index | **Released** - rebuilt from disk metadata on next access |
+| In-memory LRU entries | **Released** - disk cache is authoritative |
 | Active download buffers | **Flushed to disk** immediately |
-| Prefetch queue | **Paused** — resumed when pressure eases |
-| Disk cache | **Kept** — disk is not affected by memory pressure |
-| Metadata database | **Kept** — small, essential for cache operation |
+| Prefetch queue | **Paused** - resumed when pressure eases |
+| Disk cache | **Kept** - disk is not affected by memory pressure |
+| Metadata database | **Kept** - small, essential for cache operation |
 
 The key principle: **memory is volatile, disk is persistent.** Under memory pressure, the cache moves everything to disk and operates in a disk-only mode until the OS signals that memory is available again.
 
 
 ---
 
-# Part VI — Security
+# Part VI - Security
 
 ---
 
@@ -2496,7 +2496,7 @@ Store files with UUID names:
 cache.get(url, { naming: "uuid" })
 ```
 
-The local filename is a random UUID — no correlation to the original URL or content.
+The local filename is a random UUID - no correlation to the original URL or content.
 
 ---
 
@@ -2580,11 +2580,11 @@ Workflow:
 1. Cache stores **media key**, not signed URL
 2. When URL expires
 3. Cache requests new signed URL from backend
-4. Cached file remains valid — only the URL for re-downloading changes
+4. Cached file remains valid - only the URL for re-downloading changes
 
 ---
 
-# Part VII — Architecture & Platform
+# Part VII - Architecture & Platform
 
 ---
 
@@ -2596,16 +2596,16 @@ MediaCache is designed as a collection of independent modules. If you only need 
 
 Each package is a self-contained module with its own folder, `package.json`, test suite, and release cycle.
 
-### Repository Strategy — Monorepo
+### Repository Strategy - Monorepo
 
 All packages live in a single **monorepo** managed by a workspace tool (pnpm workspaces, Turborepo, or Nx). This is the right call for MediaCache because:
 
-- **Tight co-evolution** — `media-cache-react` and `media-cache-react-native` are thin wrappers around `media-cache-core`. API changes in core need immediate, atomic updates to dependent packages. Separate repos would mean cross-repo PRs and version-lag pain.
-- **Shared tooling** — One ESLint config, one Vitest setup, one CI pipeline, one TypeScript project-references graph. Separate repos duplicate all of this.
-- **Atomic releases** — Changesets or Lerna can version/publish all affected packages in a single `git push`. No "forgot to bump the peer dep" incidents.
-- **Single `git bisect`** — When a bug spans core + react, bisecting across two repos is miserable. Monorepo keeps the full history in one tree.
+- **Tight co-evolution** - `media-cache-react` and `media-cache-react-native` are thin wrappers around `media-cache-core`. API changes in core need immediate, atomic updates to dependent packages. Separate repos would mean cross-repo PRs and version-lag pain.
+- **Shared tooling** - One ESLint config, one Vitest setup, one CI pipeline, one TypeScript project-references graph. Separate repos duplicate all of this.
+- **Atomic releases** - Changesets or Lerna can version/publish all affected packages in a single `git push`. No "forgot to bump the peer dep" incidents.
+- **Single `git bisect`** - When a bug spans core + react, bisecting across two repos is miserable. Monorepo keeps the full history in one tree.
 
-Each package still publishes independently to npm with its own semver. Consumers never see the monorepo — they `npm install media-cache-core` as if it were standalone.
+Each package still publishes independently to npm with its own semver. Consumers never see the monorepo - they `npm install media-cache-core` as if it were standalone.
 
 ```
 media-cache/                     ← monorepo root
@@ -2636,7 +2636,7 @@ media-cache-node          ← ~2KB gzipped. Node.js filesystem + http adapters.
 
 ### Future Framework Packages
 
-The architecture is intentionally designed so that **`media-cache-core` is framework-agnostic**. The React and React Native packages are just thin binding layers — hooks, context providers, and platform adapters — on top of the core engine. This same pattern makes it straightforward to add first-class support for other frameworks and platforms in the future:
+The architecture is intentionally designed so that **`media-cache-core` is framework-agnostic**. The React and React Native packages are just thin binding layers - hooks, context providers, and platform adapters - on top of the core engine. This same pattern makes it straightforward to add first-class support for other frameworks and platforms in the future:
 
 ```
 media-cache-vue           ← Vue 3 composables (useCachedMedia, useCachedVideo).
@@ -2655,11 +2655,11 @@ media-cache-angular       ← Angular services + injectable cache providers.
                              Peer dep on media-cache-core.
 ```
 
-Each new framework package follows the same contract: import `media-cache-core`, wire up framework-specific reactivity primitives (hooks, composables, signals, stores), and provide platform adapters where necessary. Zero changes to core needed. The monorepo structure makes adding a new `packages/vue/` or `packages/svelte/` folder trivial — it slots right into the existing build pipeline, CI, and Changesets release flow.
+Each new framework package follows the same contract: import `media-cache-core`, wire up framework-specific reactivity primitives (hooks, composables, signals, stores), and provide platform adapters where necessary. Zero changes to core needed. The monorepo structure makes adding a new `packages/vue/` or `packages/svelte/` folder trivial - it slots right into the existing build pipeline, CI, and Changesets release flow.
 
 For non-JS platforms like Flutter (Dart) or native iOS/Android (Swift/Kotlin), the integration path is either:
-1. **Bridge approach** — Use platform channels / FFI to call the JS core running in a JS engine (Hermes, JSC, V8).
-2. **Protocol re-implementation** — Port the cache protocol (strategies, eviction, storage interface) natively with interop at the cache-key and manifest level.
+1. **Bridge approach** - Use platform channels / FFI to call the JS core running in a JS engine (Hermes, JSC, V8).
+2. **Protocol re-implementation** - Port the cache protocol (strategies, eviction, storage interface) natively with interop at the cache-key and manifest level.
 
 Optional add-on modules (import only what you need):
 
@@ -2682,7 +2682,7 @@ All exports use ES module named exports. Unused modules are eliminated by bundle
 import { createMediaCache } from "media-cache-core"
 import { useCachedMedia } from "media-cache-react"
 
-// HLS, DASH, video codecs, metrics — NOT included in bundle
+// HLS, DASH, video codecs, metrics - NOT included in bundle
 ```
 
 ```javascript
@@ -2717,10 +2717,10 @@ const cache = createMediaCache({
 
 Plugins hook into the cache lifecycle:
 
-- `onBeforeRequest` — intercept before network request (HLS/DASH manifest parsing)
-- `onAfterDownload` — post-process after download (integrity check)
-- `onCacheHit` / `onCacheMiss` — record metrics
-- `onEviction` — cleanup plugin state
+- `onBeforeRequest` - intercept before network request (HLS/DASH manifest parsing)
+- `onAfterDownload` - post-process after download (integrity check)
+- `onCacheHit` / `onCacheMiss` - record metrics
+- `onEviction` - cleanup plugin state
 
 ## Bundle Size Targets
 
@@ -2740,7 +2740,7 @@ For comparison: `react-native-fast-image` is ~12KB, `expo-image` is much larger 
 
 # 30. Testing Strategy & Test Utilities
 
-A caching library must be heavily tested — and must provide tools for consumers to test their own code against it.
+A caching library must be heavily tested - and must provide tools for consumers to test their own code against it.
 
 ## How MediaCache Is Tested
 
@@ -3069,7 +3069,7 @@ Benefits:
 
 ---
 
-# Part VIII — Reference & Positioning
+# Part VIII - Reference & Positioning
 
 ---
 
@@ -3251,14 +3251,14 @@ A companion React Native debug overlay that visualises cache state in real-time:
 
 This would be a separate package (`media-cache-devtools`) and only included in development builds.
 
-**Again — this is post-v1.** The v1 focus is on getting the core cache engine right. Note that **prefetching** (`cache.prefetch()`) is part of the core v1 implementation — see §17 (Smart Prefetch & Pause-Aware Downloading). The `cache://` URI scheme described above is the aspirational layer on top.
+**Again - this is post-v1.** The v1 focus is on getting the core cache engine right. Note that **prefetching** (`cache.prefetch()`) is part of the core v1 implementation - see §17 (Smart Prefetch & Pause-Aware Downloading). The `cache://` URI scheme described above is the aspirational layer on top.
 
 
 ---
 
-# 37. Competitive Landscape — How MediaCache Compares to What Exists
+# 37. Competitive Landscape - How MediaCache Compares to What Exists
 
-There is no library today that does what MediaCache proposes. The existing ecosystem is **fragmented by media type, platform, and abstraction level**. Every solution solves a piece of the puzzle — none assembles it.
+There is no library today that does what MediaCache proposes. The existing ecosystem is **fragmented by media type, platform, and abstraction level**. Every solution solves a piece of the puzzle - none assembles it.
 
 ---
 
@@ -3295,9 +3295,9 @@ MediaCache         │ all      │  │ all       │  │ all      │  │ al
 
 **What it does well**: Aggressive disk + memory caching, priority queues, auth headers, preload API, GIF support.
 
-**What it doesn't do**: Only images — no video, no audio, no arbitrary files. React Native only. No eviction control. **Unmaintained** — last publish 3+ years ago.
+**What it doesn't do**: Only images - no video, no audio, no arbitrary files. React Native only. No eviction control. **Unmaintained** - last publish 3+ years ago.
 
-**How MediaCache differs**: MediaCache doesn't replace the image component — it sits _below_ it, providing a local URI. You can use FastImage _with_ MediaCache.
+**How MediaCache differs**: MediaCache doesn't replace the image component - it sits _below_ it, providing a local URI. You can use FastImage _with_ MediaCache.
 
 ---
 
@@ -3345,7 +3345,7 @@ This is the biggest gap in the ecosystem and the primary motivation for MediaCac
 
 **What it does well**: Download files with progress, upload files, file stream API, session-based cache management, Android Download Manager integration.
 
-**What it doesn't do**: No intelligent caching — it's download + filesystem, not cache. No strategies, no eviction, no deduplication, no prefetch, no cross-platform.
+**What it doesn't do**: No intelligent caching - it's download + filesystem, not cache. No strategies, no eviction, no deduplication, no prefetch, no cross-platform.
 
 **How MediaCache differs**: `blob-util` is _plumbing_. MediaCache is _intelligence on top of plumbing_. MediaCache could use `blob-util` as its networking + storage backend on React Native.
 
@@ -3357,7 +3357,7 @@ This is the biggest gap in the ecosystem and the primary motivation for MediaCac
 
 **What it doesn't do**: Web only (Service Worker context). No React Native, no Node.js. No video-specific intelligence. No player integration. No React hooks. No download progress. No priority queues. No cache budgets.
 
-**How MediaCache compares**: Workbox is the closest existing thing to MediaCache's strategy layer — but only on web, and only at the HTTP-response level. MediaCache extends this to all platforms and adds media-specific intelligence. See **§38 — Workbox Analysis** for a thorough comparison and the design patterns we take inspiration from.
+**How MediaCache compares**: Workbox is the closest existing thing to MediaCache's strategy layer - but only on web, and only at the HTTP-response level. MediaCache extends this to all platforms and adds media-specific intelligence. See **§38 - Workbox Analysis** for a thorough comparison and the design patterns we take inspiration from.
 
 ---
 
@@ -3443,20 +3443,20 @@ MediaCache isn't better at everything. Existing solutions win in specific areas:
 |---|---|---|
 | **Image rendering** | expo-image, FastImage | Blurhash, transitions, resize, decode pipeline |
 | **Image format optimization** | next/image, Cloudinary | Server-side format conversion, CDN optimization |
-| **Video playback** | ExoPlayer, AVPlayer | Actual playback engine — MediaCache feeds bytes, doesn't decode |
+| **Video playback** | ExoPlayer, AVPlayer | Actual playback engine - MediaCache feeds bytes, doesn't decode |
 | **Android video cache** | ExoPlayer CacheDataSourceFactory | Deeply integrated with ExoPlayer's media source pipeline |
 | **Web HTTP caching** | Workbox | Battle-tested at Google scale, rich plugin ecosystem |
 | **JSON/API data** | TanStack Query, SWR | Optimistic updates, pagination, infinite scroll |
 | **Low-level file I/O** | react-native-blob-util | Upload, stream, file transform, Android Media Store |
 
-**MediaCache's position**: It's the **orchestration layer** that sits between these specialized tools and provides a unified caching strategy across all media types and platforms. It doesn't replace your image component or your video player — it makes them faster by ensuring the data is already local.
+**MediaCache's position**: It's the **orchestration layer** that sits between these specialized tools and provides a unified caching strategy across all media types and platforms. It doesn't replace your image component or your video player - it makes them faster by ensuring the data is already local.
 
 ---
 
 ## Positioning Summary
 
 ```
-"What Workbox is for web assets, MediaCache is for media — on every platform."
+"What Workbox is for web assets, MediaCache is for media - on every platform."
 ```
 
 - From **Workbox** (inspiration): plugin lifecycle hooks, strategy-as-class pattern, versioned manifests
@@ -3471,9 +3471,9 @@ That's MediaCache.
 
 ---
 
-# 38. Workbox Analysis — Design Inspiration Reference
+# 38. Workbox Analysis - Design Inspiration Reference
 
-Workbox is the most mature caching library in the JS ecosystem. MediaCache will **not** use it, depend on it, or coexist with it — but there are specific design patterns worth studying and adapting. This section documents what was learned and what to take away.
+Workbox is the most mature caching library in the JS ecosystem. MediaCache will **not** use it, depend on it, or coexist with it - but there are specific design patterns worth studying and adapting. This section documents what was learned and what to take away.
 
 > **Decision**: Workbox is **inspiration only**. No dependency, no integration, no side-by-side.
 
@@ -3489,15 +3489,15 @@ Workbox is a set of **modular libraries for Service Worker development**, mainta
 
 | Module | Purpose | Inspiration Value |
 |---|---|---|
-| `workbox-strategies` | 5 cache strategies (CacheFirst, NetworkFirst, StaleWhileRevalidate, CacheOnly, NetworkOnly) | **High** — identical strategy names, clean class-per-strategy pattern |
-| `workbox-range-requests` | Serve byte ranges from cached full responses | **Low** — fundamentally different approach (slices full cached responses, can't do sparse/progressive) |
-| `workbox-streams` | Concatenate multiple sources into a single ReadableStream response | **Low** — response composition, not download streaming |
-| `workbox-expiration` | maxEntries + maxAgeSeconds with LRU-like eviction (uses IndexedDB for timestamps) | **Medium** — clean API, but too simple for media (no size-based budget) |
-| `workbox-cacheable-response` | Filter which responses get cached by status code / headers | **Low** — trivial logic |
-| `workbox-background-sync` | Queue failed requests in IndexedDB, replay on `sync` event | **Low** — solves POST retry, not download resume |
-| `workbox-precaching` | Pre-populate cache with versioned assets during SW install | **Medium** — versioned manifest concept |
-| `workbox-routing` | URL pattern matching to route fetch events to strategies | **Medium** — clean matcher pattern |
-| `workbox-broadcast-update` | Notify the main thread when a cached response is updated | **Medium** — BroadcastChannel notification pattern |
+| `workbox-strategies` | 5 cache strategies (CacheFirst, NetworkFirst, StaleWhileRevalidate, CacheOnly, NetworkOnly) | **High** - identical strategy names, clean class-per-strategy pattern |
+| `workbox-range-requests` | Serve byte ranges from cached full responses | **Low** - fundamentally different approach (slices full cached responses, can't do sparse/progressive) |
+| `workbox-streams` | Concatenate multiple sources into a single ReadableStream response | **Low** - response composition, not download streaming |
+| `workbox-expiration` | maxEntries + maxAgeSeconds with LRU-like eviction (uses IndexedDB for timestamps) | **Medium** - clean API, but too simple for media (no size-based budget) |
+| `workbox-cacheable-response` | Filter which responses get cached by status code / headers | **Low** - trivial logic |
+| `workbox-background-sync` | Queue failed requests in IndexedDB, replay on `sync` event | **Low** - solves POST retry, not download resume |
+| `workbox-precaching` | Pre-populate cache with versioned assets during SW install | **Medium** - versioned manifest concept |
+| `workbox-routing` | URL pattern matching to route fetch events to strategies | **Medium** - clean matcher pattern |
+| `workbox-broadcast-update` | Notify the main thread when a cached response is updated | **Medium** - BroadcastChannel notification pattern |
 | `workbox-window` | Main-thread helper for SW registration and lifecycle events | **Low** |
 
 ---
@@ -3506,7 +3506,7 @@ Workbox is a set of **modular libraries for Service Worker development**, mainta
 
 ### 1. Abstraction Mismatch
 
-Workbox caches HTTP `Response` objects via the Cache API. MediaCache needs to cache byte ranges, sparse file maps, metadata, and arbitrary binary data. The abstraction levels are fundamentally different — wrapping MediaCache around Workbox would be like building a database on top of a key-value cache.
+Workbox caches HTTP `Response` objects via the Cache API. MediaCache needs to cache byte ranges, sparse file maps, metadata, and arbitrary binary data. The abstraction levels are fundamentally different - wrapping MediaCache around Workbox would be like building a database on top of a key-value cache.
 
 ### 2. Platform Lock-in
 
@@ -3516,7 +3516,7 @@ Workbox requires a Service Worker → browser only. MediaCache needs React Nativ
 
 Workbox's own docs for serving cached audio/video reveal the limitation: _"Caching the media asset as it's streamed at runtime won't work, as only partial content is fetched from the network during playback."_ You must **precache the entire file** before range requests work. For a 2GB video, non-starter.
 
-### 4. Range Requests — Fundamentally Different Problem
+### 4. Range Requests - Fundamentally Different Problem
 
 **Workbox**: Slices an **already-cached full Response** by Range header → `206`. Read-time optimization only.
 
@@ -3589,11 +3589,11 @@ class CacheFirstStrategy implements MediaStrategy {
 }
 ```
 
-### ✅ StrategyHandler — Scoped Context per Request
+### ✅ StrategyHandler - Scoped Context per Request
 
 Workbox creates a `StrategyHandler` per request that provides scoped methods (`fetch`, `cacheMatch`, `cachePut`, `fetchAndCachePut`). This keeps strategy logic clean and testable.
 
-**Takeaway**: MediaCache should create a per-request context object that provides `download()`, `cacheRead()`, `cacheWrite()`, `streamTo()` — scoped to the current operation with automatic cleanup.
+**Takeaway**: MediaCache should create a per-request context object that provides `download()`, `cacheRead()`, `cacheWrite()`, `streamTo()` - scoped to the current operation with automatic cleanup.
 
 ### ✅ Broadcast Update Pattern
 
@@ -3626,7 +3626,7 @@ Workbox precaching uses `{ url, revision }` pairs to know when cached content is
 
 ---
 
-## Service Workers — Benefits and Drawbacks for MediaCache
+## Service Workers - Benefits and Drawbacks for MediaCache
 
 Workbox is built entirely on Service Workers. Even though we won't use Workbox, the question remains: **should MediaCache itself use a Service Worker on web?**
 
@@ -3635,18 +3635,18 @@ Workbox is built entirely on Service Workers. Even though we won't use Workbox, 
 **1. Off-main-thread network and cache I/O**
 The biggest potential win. A Service Worker runs on its own thread. All `fetch()` calls, Cache API reads/writes, and IndexedDB operations happen **without blocking the main thread**. For a media-heavy page doing simultaneous downloads, cache lookups, and eviction calculations, this is significant.
 
-However: `fetch()` initiated from the main thread already runs off-thread at the browser level. The SW intercepts it, but the actual network I/O was never on the main thread anyway. What the SW *does* offload is the **cache decision logic** — the strategy evaluation, cache reads, cache writes. For simple cache-first checks this is negligible. For complex operations (sparse byte-map lookups, IndexedDB metadata queries, integrity hashing) it could matter.
+However: `fetch()` initiated from the main thread already runs off-thread at the browser level. The SW intercepts it, but the actual network I/O was never on the main thread anyway. What the SW *does* offload is the **cache decision logic** - the strategy evaluation, cache reads, cache writes. For simple cache-first checks this is negligible. For complex operations (sparse byte-map lookups, IndexedDB metadata queries, integrity hashing) it could matter.
 
 **2. Transparent interception**
 A SW can intercept requests from `<video src="...">` and `<audio src="...">` elements **without the app rewriting URLs**. Without a SW, MediaCache must provide blob URLs or use `MediaSource` to feed cached bytes to players. With a SW, the player can use the original URL and the SW serves cached bytes transparently.
 
-This is genuinely useful — it simplifies the player integration story on web. No blob URL lifecycle management, no `MediaSource` complexity, no `URL.createObjectURL` / `URL.revokeObjectURL` dance.
+This is genuinely useful - it simplifies the player integration story on web. No blob URL lifecycle management, no `MediaSource` complexity, no `URL.createObjectURL` / `URL.revokeObjectURL` dance.
 
 **3. Background operation**
 A SW can continue running briefly after the page is closed (during the `waitUntil` window). This allows completing in-progress cache writes even if the user navigates away. Without a SW, an in-progress download is aborted when the page unloads.
 
 **4. Shared across tabs**
-A single SW instance serves all tabs on the same origin. Cache state is automatically shared — if Tab A downloads a video, Tab B can serve it from cache immediately. Without a SW, each tab would need its own MediaCache instance sharing state via IndexedDB (which works, but requires coordination).
+A single SW instance serves all tabs on the same origin. Cache state is automatically shared - if Tab A downloads a video, Tab B can serve it from cache immediately. Without a SW, each tab would need its own MediaCache instance sharing state via IndexedDB (which works, but requires coordination).
 
 ### Drawbacks of a Service Worker
 
@@ -3656,7 +3656,7 @@ Service Workers have a notoriously complex lifecycle: `install → waiting → a
 For a library like MediaCache, forcing users to manage a SW lifecycle just to cache media is a significant adoption barrier. Many apps don't want or need a SW.
 
 **2. Registration requirement**
-The SW must be registered before it can intercept requests. On first page load, there's no SW — all requests go straight to the network. The SW only starts intercepting on subsequent navigations. This means first-visit caching doesn't benefit from SW interception.
+The SW must be registered before it can intercept requests. On first page load, there's no SW - all requests go straight to the network. The SW only starts intercepting on subsequent navigations. This means first-visit caching doesn't benefit from SW interception.
 
 **3. Scope restrictions**
 A SW can only intercept requests from pages within its scope (URL path). A SW registered at `/app/` can't intercept requests from `/`. This can cause surprises if media URLs are on CDN subdomains (SW can't intercept cross-origin fetches unless the SW is registered on that origin).
@@ -3678,7 +3678,7 @@ Inside a SW, you have access to Cache API and IndexedDB but **not** localStorage
 When a SW intercepts a fetch, it adds latency: `main thread → SW thread → (cache check or network) → SW thread → main thread`. For cache hits this adds ~1-5ms. For small images this overhead can exceed the benefit. For large media files the overhead is negligible relative to download time.
 
 **8. Cache API stores Response objects**
-The Cache API (the native storage available in SWs) stores `Request → Response` pairs. It doesn't support storing arbitrary byte ranges, sparse file maps, or non-HTTP data. For MediaCache's byte-range caching, we'd still need IndexedDB inside the SW — at which point the Cache API provides no benefit over IndexedDB from the main thread.
+The Cache API (the native storage available in SWs) stores `Request → Response` pairs. It doesn't support storing arbitrary byte ranges, sparse file maps, or non-HTTP data. For MediaCache's byte-range caching, we'd still need IndexedDB inside the SW - at which point the Cache API provides no benefit over IndexedDB from the main thread.
 
 ### Verdict: No Service Worker Dependency
 
@@ -3699,10 +3699,10 @@ Future (optional, web only): SW module as an enhancement
 ```
 
 The main-thread-first approach ensures:
-- **Cross-platform parity** — same code path on web, React Native, Node.js
-- **Zero setup** — no SW registration needed, works on first page load
-- **Simple debugging** — all code in one thread, standard DevTools
-- **No lifecycle surprises** — no install/activate/waiting states
+- **Cross-platform parity** - same code path on web, React Native, Node.js
+- **Zero setup** - no SW registration needed, works on first page load
+- **Simple debugging** - all code in one thread, standard DevTools
+- **No lifecycle surprises** - no install/activate/waiting states
 
 The transparent-interception benefit of SWs is real, but the cost (platform lock-in, lifecycle complexity, debugging difficulty, no first-visit benefit) outweighs it for a cross-platform library. Blob URLs and `MediaSource` are adequate for player integration on web.
 
@@ -3710,9 +3710,9 @@ The transparent-interception benefit of SWs is real, but the cost (platform lock
 
 ## Summary
 
-**Workbox is excellent at what it does** — making Service Worker development easier for web applications. It's battle-tested, modular, and well-maintained.
+**Workbox is excellent at what it does** - making Service Worker development easier for web applications. It's battle-tested, modular, and well-maintained.
 
-**Workbox is not for MediaCache** — not as a dependency, not side-by-side, not as a foundation. The abstraction levels don't match, the platform constraints conflict, and the media-specific requirements (sparse byte-range caching, progressive streaming, player integration) are outside Workbox's design scope entirely.
+**Workbox is not for MediaCache** - not as a dependency, not side-by-side, not as a foundation. The abstraction levels don't match, the platform constraints conflict, and the media-specific requirements (sparse byte-range caching, progressive streaming, player integration) are outside Workbox's design scope entirely.
 
 **What we take from it**:
 - Plugin lifecycle hook architecture (the best pattern in Workbox)
@@ -3722,4 +3722,4 @@ The transparent-interception benefit of SWs is real, but the cost (platform lock
 
 **Service Workers**: useful concept, wrong default for a cross-platform library. MediaCache runs on main thread first, everywhere. SW-based enhancement is a possible future optimization for web-only scenarios, not a core architectural choice.
 
-**Tagline**: Rather than "Workbox for all platforms", the accurate positioning is: **"What Workbox is for web assets, MediaCache is for media — on every platform. Inspired by Workbox's plugin architecture, implemented from scratch for byte-level media intelligence."**
+**Tagline**: Rather than "Workbox for all platforms", the accurate positioning is: **"What Workbox is for web assets, MediaCache is for media - on every platform. Inspired by Workbox's plugin architecture, implemented from scratch for byte-level media intelligence."**

@@ -56,7 +56,7 @@ export interface BlobUtilStorageConfig {
 }
 
 /**
- * Recommended storage adapter for React Native — backed by react-native-blob-util.
+ * Recommended storage adapter for React Native - backed by react-native-blob-util.
  *
  * Uses `ascii` encoding (raw byte arrays) instead of base64, avoiding the
  * 33% memory inflation and encode/decode CPU cost of base64 on every read/write.
@@ -165,7 +165,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       await this.fs.unlink(this.path(key));
     } catch (err) {
       // Usually the file was already gone, which is indistinguishable here
-      // without an extra stat — so this stays below the default level.
+      // without an extra stat - so this stays below the default level.
       this.log.debug("storage.delete_failed", {
         reason: "unlink",
         cacheKey: key,
@@ -179,7 +179,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     const from = this.path(srcKey);
     const to = this.path(destKey);
 
-    // `mv` won't overwrite an existing destination — clear it first so the
+    // `mv` won't overwrite an existing destination - clear it first so the
     // commit atomically replaces any prior cached file.
     try {
       if (await this.fs.exists(to)) await this.fs.unlink(to);
@@ -248,7 +248,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       return total;
     } catch (err) {
       // Reporting zero makes an over-budget cache look empty, so eviction will
-      // never run — worse than the error itself.
+      // never run - worse than the error itself.
       this.log.warn("storage.read_failed", {
         reason: "total-size",
         path: this.baseDir,
@@ -264,7 +264,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * Native fetch-to-disk — streams the response body straight to the cache
+   * Native fetch-to-disk - streams the response body straight to the cache
    * file via `ReactNativeBlobUtil.config({ path }).fetch`, so the payload
    * never enters the JS heap or crosses the bridge. The flat key layout means
    * no parent directories beyond `baseDir` need creating.
@@ -302,7 +302,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
   }
 }
 
-/** 64 KB — keeps each bridge call's payload manageable */
+/** 64 KB - keeps each bridge call's payload manageable */
 const CHUNK_SIZE = 65_536;
 
 /** Lower-case header names so the engine's case-insensitive lookups work. */

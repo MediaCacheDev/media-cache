@@ -88,7 +88,7 @@ TEST_F(PrefetchCapiTest, PerItemCacheKeyMarshalledAndIdempotent) {
 
     // Prefetch the same URL with the same per-item cacheKey. The ABI must
     // marshal `options` (incl. cache_key) through to the core, which resolves
-    // to the existing key and — cache-first — leaves it untouched (idempotent,
+    // to the existing key and - cache-first - leaves it untouched (idempotent,
     // no server needed).
     mc_get_options_t itemOpts = freshOpts();
     itemOpts.cache_key = "custom-key";

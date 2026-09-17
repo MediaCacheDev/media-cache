@@ -24,7 +24,7 @@ namespace {
 
 // Serialise a C++ `CacheEntry` to the same 9-field JS object the bridge
 // `getEntry` returns (`BackendCacheEntry`). int64 timestamps / sizes are
-// cast to double — within JS safe-integer range for any realistic cache.
+// cast to double - within JS safe-integer range for any realistic cache.
 jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   jsi::Object obj(rt);
   obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, e.key));
@@ -91,7 +91,7 @@ bool isTopLevelEntry(const mediacache::CacheEntry& e) {
 }  // namespace
 
 void installIndexBinding(jsi::Runtime& runtime) {
-  // Built as a plain object carrying four host-FUNCTION properties — the
+  // Built as a plain object carrying four host-FUNCTION properties - the
   // exact primitives the proven `__mc_readBytes` / `__mc_writeBytes` fast
   // paths use. (A `jsi::HostObject` was tried first but did not surface on
   // `globalThis` under Hermes bridgeless new arch; plain function
@@ -174,7 +174,7 @@ void installIndexBinding(jsi::Runtime& runtime) {
             return out;
           }));
 
-  // Aggregated counters — `stats()` / `getMetrics()` are synchronous
+  // Aggregated counters - `stats()` / `getMetrics()` are synchronous
   // const reads of in-memory state. Surfacing them here lets the store
   // refresh its `metrics` / `queue` snapshot slices on every cache event
   // without the two async bridge round-trips it would otherwise make.

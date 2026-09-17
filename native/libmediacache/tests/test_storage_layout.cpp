@@ -1,4 +1,4 @@
-// Layout-aware RangeStore tests — exercise the three on-disk shapes
+// Layout-aware RangeStore tests - exercise the three on-disk shapes
 // (`Mirror`, `Flat`, `Hashed`) and pin the path-derivation invariants.
 //
 // The path-shape contract has to agree with the JS-side helpers in
@@ -54,7 +54,7 @@ TEST_F(StorageLayoutTest, Mirror_PreservesUrlHierarchyAsFolders) {
 
 TEST_F(StorageLayoutTest, Mirror_NoSetFilename_UsesUrlBasename) {
     // Without setFilename(), Mirror layout falls back to the URL's last
-    // segment as the file name — matching the JS Node adapter and avoiding
+    // segment as the file name - matching the JS Node adapter and avoiding
     // the file-vs-folder collision that synthetic `data.bin` would create
     // when the user later renames via setFilename.
     RangeStore store(tmp_, StorageLayout::Mirror);
@@ -166,7 +166,7 @@ TEST_F(StorageLayoutTest, Hashed_TwoKeysProduceTwoDirs) {
 
 TEST_F(StorageLayoutTest, Mirror_IndexLivesInDedicatedDotIndexFolder) {
     // Mirror's data path depends on the filename, but the index path must
-    // NOT — otherwise loadIndex() couldn't find an entry whose filename
+    // NOT - otherwise loadIndex() couldn't find an entry whose filename
     // hasn't been loaded yet (chicken-and-egg). The store routes both
     // Mirror and Flat indexes to `<base>/.index/<hashKey>.json` so
     // discovery is deterministic from the key alone.
@@ -187,7 +187,7 @@ TEST_F(StorageLayoutTest, Mirror_IndexLivesInDedicatedDotIndexFolder) {
 // Custom (non-URL) cacheKey: the user passes
 // `cacheKey: "assets/images/hero.jpg"` and expects real folders on disk.
 // Mirror layout treats `/` as a path separator regardless of whether the
-// key originated as a URL — slashes always become directory boundaries.
+// key originated as a URL - slashes always become directory boundaries.
 TEST_F(StorageLayoutTest, Mirror_CustomCacheKey_SlashesBecomeFolders) {
     RangeStore store(tmp_, StorageLayout::Mirror);
     auto data = bytes(8);
@@ -198,7 +198,7 @@ TEST_F(StorageLayoutTest, Mirror_CustomCacheKey_SlashesBecomeFolders) {
 }
 
 TEST_F(StorageLayoutTest, Mirror_CustomCacheKey_FilenameOverrideReplacesLeaf) {
-    // Same custom key, but caller pins an explicit filename — the leaf
+    // Same custom key, but caller pins an explicit filename - the leaf
     // segment ("hero.jpg") is REPLACED by the filename rather than turned
     // into a parent folder, matching the URL-shaped-key behaviour.
     RangeStore store(tmp_, StorageLayout::Mirror);

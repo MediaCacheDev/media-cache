@@ -37,7 +37,7 @@ function createRangeFetcher(data: ArrayBuffer) {
       const m = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (m) {
         const start = parseInt(m[1], 10);
-        // Inclusive `Range` end — the client asks for [start, end) as
+        // Inclusive `Range` end - the client asks for [start, end) as
         // `bytes=start-(end-1)`.
         const end = m[2] ? Math.min(parseInt(m[2], 10) + 1, data.byteLength) : data.byteLength;
         calls.push({ start, end });
@@ -328,7 +328,7 @@ describe("videoPrefetchSeconds wiring", () => {
       expect(ready.length).toBe(1);
     }, { timeout: 2000 });
 
-    // probeBytes = max(chunkSize, 64 KB) = 64 KB — cachedBytes should
+    // probeBytes = max(chunkSize, 64 KB) = 64 KB - cachedBytes should
     // be <= probeBytes since the seconds resolver couldn't extend it.
     expect(ready[0].cachedBytes).toBeLessThanOrEqual(CHUNK);
     expect(ready[0].totalSize).toBe(FILE_SIZE);

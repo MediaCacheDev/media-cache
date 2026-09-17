@@ -3,13 +3,13 @@ import type { IndexAdapter } from "../index-storage.js";
 import { GranularMemoryIndexAdapter } from "../index-storage.js";
 
 /**
- * In-memory storage adapter. Volatile — data is lost when the process exits.
+ * In-memory storage adapter. Volatile - data is lost when the process exits.
  * Useful for tests, short-lived caches, and as a reference implementation.
  *
  * This is also the default off the web (Node, React Native's JS core, any
  * runtime without the Cache API). That default is deliberate rather than a
  * fallback: the persistent alternatives all need a decision only the caller can
- * make — which directory, on which volume, with what lifetime — and guessing
+ * make - which directory, on which volume, with what lifetime - and guessing
  * one would either lose data at reboot or write into someone's project tree.
  * The cache warns once when it lands here without an explicit adapter.
  */
@@ -87,7 +87,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
    * Memoised, because for every other backend `createIndexAdapter()` returns a
    * fresh handle onto the *same* durable bucket. Here the object is the bucket,
    * so handing out a new one each call would mean a second cache over this
-   * adapter — the way a restart is modelled — came up with an empty index.
+   * adapter - the way a restart is modelled - came up with an empty index.
    */
   createIndexAdapter(): IndexAdapter {
     if (!this.index) this.index = new GranularMemoryIndexAdapter();

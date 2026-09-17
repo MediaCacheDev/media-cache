@@ -46,16 +46,16 @@ TtlResult resolveTtl(
     int64_t optsTtl,
     int64_t defaultTtl,
     bool ignoreServerHeaders) {
-    // User-first: explicit TTL short-circuits — headers are never consulted
+    // User-first: explicit TTL short-circuits - headers are never consulted
     if (ttlIsSet(optsTtl)) return {optsTtl, -1, false};
     if (ttlIsSet(defaultTtl)) return {defaultTtl, -1, false};
 
-    // No TTL set — check if headers are ignored (Cache-Everything Mode)
+    // No TTL set - check if headers are ignored (Cache-Everything Mode)
     if (ignoreServerHeaders) return {kTtlUnset, -1, false};
 
     // Server-Driven Mode: parse Cache-Control / Expires. We deliberately only
     // derive *freshness* (max-age / stale-while-revalidate / no-cache
-    // revalidation) — `no-store` is intentionally ignored. Fetching through
+    // revalidation) - `no-store` is intentionally ignored. Fetching through
     // MediaCache means intent to cache; use the `network-only` strategy to opt
     // out of storage.
     auto cacheControl = getHeader(responseHeaders, "Cache-Control");
@@ -263,7 +263,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     // while background-revalidating; skip lazy eviction for that strategy.
     // stale-if-error (RFC 5861) additionally makes expired bytes a legitimate
     // last resort when the refetch fails, so lazy TTL eviction must not
-    // destroy an entry the effective policy could still serve — only evict
+    // destroy an entry the effective policy could still serve - only evict
     // when stale-if-error is disabled (0) or the entry is past its window.
     // (Strategy dispatch still refetches expired entries; keeping the bytes
     // does not cause stale serving on the happy path.)
@@ -355,7 +355,7 @@ bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& key, const Cach
     // Bytes are not the asset. Coverage counts what arrived, and a whole-asset
     // get needs all of it: a partial range warm, and (before the discard on the
     // fetch path) an interrupted download, both leave a row holding bytes that
-    // `assembleFile` will refuse to assemble — which reached the caller as
+    // `assembleFile` will refuse to assemble - which reached the caller as
     // fromCache=true with an empty URI, on every call, forever. A provisional
     // row is coverage with no entry behind it at all. Neither is a hit; both
     // keep their bytes and fall through to the network
@@ -373,13 +373,13 @@ bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& key, const Cach
     const bool physical = store_.hasPhysicalData(key);
     if (bytes > 0 && physical) return true;  // real, servable hit
 
-    // Not servable. Self-heal (design §9.7 #4) — but ONLY when provably safe: a
+    // Not servable. Self-heal (design §9.7 #4) - but ONLY when provably safe: a
     // non-composite entry that claims to hold data whose blob is confirmed gone
     // is a phantom (deleted out from under the index). Drop it so stats stay
     // truthful and the next call refetches cleanly. This catches both the classic
     // phantom (coverage still claims bytes) and the coverage-lost+blob-gone case.
     // Composite parents, fresh empty placeholders, and any unverifiable backend
-    // are left intact — never delete recoverable data.
+    // are left intact - never delete recoverable data.
     const bool composite = isCompositeEntry(entry);
     const bool claimsData = entry.cachedBytes > 0 || entry.complete;
     if (!physical && !composite && claimsData) {
@@ -557,7 +557,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         bool expired = isExpired(*entry);
         bool requiresRevalidation = entry->stale;
 
-        // STATE 1: Fresh and no revalidation flag — serve from cache, no network
+        // STATE 1: Fresh and no revalidation flag - serve from cache, no network
         if (!expired && !requiresRevalidation) {
             eviction_.touch(key);
             applyRequestDefaultsToEntry(*entry, opts);
@@ -588,7 +588,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
         }
 
         if (requiresRevalidation || inSwrWindow) {
-            // STATE 2: Stale but within SWR window (or no-cache) — serve stale + bg revalidate
+            // STATE 2: Stale but within SWR window (or no-cache) - serve stale + bg revalidate
             eviction_.touch(key);
             applyRequestDefaultsToEntry(*entry, opts);
             index_.put(*entry);
@@ -634,7 +634,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
                 if (!dr.success) {
                     // The caller already has its (stale) bytes and has moved
-                    // on, so this failure has no other way to be noticed —
+                    // on, so this failure has no other way to be noticed -
                     // until the entry never refreshes and someone asks why.
                     MC_WARN(log_, MC_LOG_EVENT_REVALIDATE_FAILED,
                             log::str(MC_LOG_FIELD_CACHE_KEY, key),
@@ -712,13 +712,13 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             return result;
         }
 
-        // STATE 3: Too stale (past SWR window) — blocking fetch
+        // STATE 3: Too stale (past SWR window) - blocking fetch
     }
 
     GetResult net = fetchAndStore(key, url, opts);
     if (!net.error.empty()) {
         // stale-if-error: a too-stale entry beats nothing when the blocking
-        // refetch fails — same last-resort rule as cache-first/network-first.
+        // refetch fails - same last-resort rule as cache-first/network-first.
         if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
     }
     return net;
@@ -787,7 +787,7 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     req.headers = replayRequestHeaders(storedEntry.has_value() ? &*storedEntry : nullptr, opts);
 
     // This path bypasses the DownloadManager, so it has to time its own request
-    // — otherwise its DownloadCompleted counts toward `avgNetworkLatencyMs`
+    // - otherwise its DownloadCompleted counts toward `avgNetworkLatencyMs`
     // carrying the default 0.
     const auto requestStartedAt = std::chrono::steady_clock::now();
     HttpResponse resp = downloads_.http().execute(req);
@@ -795,7 +795,7 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
                                         std::chrono::steady_clock::now() - requestStartedAt)
                                         .count();
 
-    // Any non-2xx is a failure — matches the JS core, which rejects on
+    // Any non-2xx is a failure - matches the JS core, which rejects on
     // `!response.ok` (a 404/403 must not report success).
     if (resp.statusCode < 200 || resp.statusCode >= 300 || !resp.error.empty()) {
         if (events_) {
@@ -847,7 +847,7 @@ void StrategyEngine::releaseCaller(const std::string& key, uint64_t requestId) {
 }
 
 bool StrategyEngine::withdrawCaller(const std::string& key, uint64_t requestId) {
-    // No identity means the caller is not claiming to be one of several — it is
+    // No identity means the caller is not claiming to be one of several - it is
     // asking for the old, unconditional behaviour, and gets it.
     if (requestId == 0) return true;
 
@@ -887,7 +887,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
 
     // Registered before the leader gate and released on every way out, so the
     // window in which a cancel can see this caller covers the whole time it is
-    // waiting for the bytes — including the follower's parked wait below.
+    // waiting for the bytes - including the follower's parked wait below.
     registerCaller(key, opts.requestId);
     struct CallerGuard {
         StrategyEngine& engine;
@@ -914,7 +914,7 @@ GetResult StrategyEngine::fetchAndStore(const std::string& key, const std::strin
     }
 
     if (!leaderPromise) {
-        // Subscriber — block until the leader publishes its GetResult.
+        // Subscriber - block until the leader publishes its GetResult.
         return shared.get();
     }
 
@@ -949,7 +949,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // share one tested implementation. The leader keys records by cache key on
     // the CacheIndex entry; reuse strictness (only reuse a recorded **known**
     // expiry, `signedUrlExpiresAt > 0`) lives in this store's `load()` to
-    // preserve the leader's exact behaviour. `save`/`erase` are no-ops here —
+    // preserve the leader's exact behaviour. `save`/`erase` are no-ops here -
     // the leader persists `url` + `signedUrlExpiresAt` on the final CacheEntry
     // only on success (see below), never speculatively.
     CallbackSignedUrlStore urlStore(
@@ -1030,7 +1030,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     }
 
     // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
-    // Skip for network-only — always wants a full fresh response.
+    // Skip for network-only - always wants a full fresh response.
     if (opts.strategy != CacheStrategy::NetworkOnly && existingEntry.has_value()) {
         if (!existingEntry->etag.empty()) {
             req.headers["If-None-Match"] = existingEntry->etag;
@@ -1051,16 +1051,16 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
 
     DownloadResult dr = future.get();
 
-    // One free signed-URL re-resolve on a 403 — but only for a *reused* URL
+    // One free signed-URL re-resolve on a 403 - but only for a *reused* URL
     // (a fresh URL's 403 is real and already obeyed the retry policy above).
     // The re-download uses the unmodified effective policy, so if the freshly
     // signed URL *still* 403s it's governed by `perStatusCode` (and retries
-    // reuse that fresh URL — no re-resolve per attempt). Matches the JS
+    // reuse that fresh URL - no re-resolve per attempt). Matches the JS
     // `cache.get()` two-layer model.
     if (!dr.success && urlSession.shouldFreeReResolve(signedUrl, dr.httpStatus == 403)) {
         // A signature that expired while the bytes were still in flight. The
         // recovery below is invisible on success, and on failure looks like a
-        // plain 403 — neither tells anyone the URL lifetime is too short for
+        // plain 403 - neither tells anyone the URL lifetime is too short for
         // the download it has to cover.
         MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_EXPIRED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
                 log::i64(MC_LOG_FIELD_HTTP_STATUS, dr.httpStatus), log::reason("reused-url-rejected"));
@@ -1085,12 +1085,12 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         // Bytes landed and the transfer then failed or was cancelled. This is a
         // whole-asset fetch, so what is on disk is a truncated copy of the *new*
         // asset (the attempt reset the object before its first byte) and nothing
-        // resumes from it — a retry restarts at zero. Leaving it behind is what
+        // resumes from it - a retry restarts at zero. Leaving it behind is what
         // turned a cancel into a key that reported a hit and served an empty URI
         // for the rest of the process's life. Drop the bytes and the row
         // together.
         //
-        // A fetch that never got a byte — 403, 500, DNS, offline — takes none of
+        // A fetch that never got a byte - 403, 500, DNS, offline - takes none of
         // this: the previous copy is untouched, which is exactly what
         // stale-if-error goes on to serve below.
         if (dr.bytesDownloaded > 0) {
@@ -1100,7 +1100,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
             // Cleanup runs on a path that is already reporting a failure, and it
             // reaches a host-supplied storage adapter. Letting it throw would
             // replace that failure with an exception raised at every coalesced
-            // caller — a worse answer than the one they were about to get, for a
+            // caller - a worse answer than the one they were about to get, for a
             // problem none of them can act on. The leftover bytes are the sync
             // pass's job from here.
             try {
@@ -1129,7 +1129,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         // Terminal, and reached exactly once per request: DownloadManager has
         // already exhausted both retry lanes by the time it reports `!success`,
         // and it emits nothing failure-shaped of its own per attempt. So this
-        // is the one place a failure gets written down — the retry count and
+        // is the one place a failure gets written down - the retry count and
         // the escalation curve both stay honest without any deduplication.
         //
         // Note the ordering against the partial discard above: the bytes and
@@ -1146,7 +1146,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         return failed;
     }
 
-    // 304 Not Modified — revalidation successful, refresh TTL and return cached data
+    // 304 Not Modified - revalidation successful, refresh TTL and return cached data
     if (dr.httpStatus == 304 && existingEntry.has_value()) {
         MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED, log::str(MC_LOG_FIELD_CACHE_KEY, key));
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1251,7 +1251,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // Persist call-time options as request defaults for replay on later refetches.
     applyRequestDefaultsToEntry(entry, opts);
 
-    // Any success voids the failure history — a single one, not a run of them,
+    // Any success voids the failure history - a single one, not a run of them,
     // because the alternative is an asset that recovered still being suppressed.
     // Before the put rather than after: `entry` is built fresh and carries no
     // `failure`, so the put would drop the record silently, with nobody told.
@@ -1304,7 +1304,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
 
     // The window's `uri` is only meaningful for SPARSE storage, where the bytes
     // sit at [fromBytes,toBytes) in the single backing file. For SEGMENTED keys the
-    // bytes are spread across `<data>.seg.N` (no contiguous file — and a range
+    // bytes are spread across `<data>.seg.N` (no contiguous file - and a range
     // get must not assembleFile the whole resource), so we leave `uri` empty and
     // the caller reads the window via `readRangeInto`/`mc_read_blocking` (which
     // spans segments). Mirrors the web, which returns bytes from composite
@@ -1347,7 +1347,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
         }
     }
 
-    // ── Signed-URL resolution — shared SignedUrlSession, index-backed store ──
+    // ── Signed-URL resolution - shared SignedUrlSession, index-backed store ──
     // Same policy/strictness as the whole-file leader: reuse a recorded
     // non-expired (>0) signature, mint fresh otherwise, one free re-resolve on a
     // reused-URL 403. Persistence stays on the final CacheEntry (save = no-op).
@@ -1444,7 +1444,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
         return r;
     }
 
-    // DownloadManager does not persist the index — do it now so the warmed
+    // DownloadManager does not persist the index - do it now so the warmed
     // window survives a restart (reload-safe).
     store_.persistIndex(key);
 
@@ -1507,7 +1507,7 @@ GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
                                             CacheStrategy strategy) {
     auto bytes = resolveSecondsToByteRange(key, url, opts, strategy);
     if (!bytes) {
-        // Soft miss — parity with the web `get({ fromSeconds })` null result: empty
+        // Soft miss - parity with the web `get({ fromSeconds })` null result: empty
         // uri AND no error, so frameworks surface "no bytes" rather than a throw.
         if (events_) {
             CacheEvent ev{}; ev.type = EventType::CacheMiss; ev.key = key;
@@ -1532,7 +1532,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
     const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
 
     // Twelve different things can stop this resolution, and every one of them
-    // returns the same empty answer to the caller — which then reports a
+    // returns the same empty answer to the caller - which then reports a
     // routine cache miss. The reason is the only way to tell "this file has no
     // moov" from "the network is down" from "cache-only and nothing warmed".
     const auto giveUp = [&](const char* why) -> std::optional<std::pair<int64_t, int64_t>> {
@@ -1541,7 +1541,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         return std::nullopt;
     };
 
-    // Resolve a (possibly signed) fetch URL — same index-backed policy as the
+    // Resolve a (possibly signed) fetch URL - same index-backed policy as the
     // byte getRange (reuse a recorded non-expired signature, mint otherwise).
     const auto& resolver =
         opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
@@ -1608,7 +1608,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         tracks = parseMoov(head->data() + layout.moov->offset,
                            static_cast<size_t>(layout.moov->size));
     } else if (layout.moov && layout.moov->size > 0) {
-        // moov located but beyond the probe — fetch its exact byte range.
+        // moov located but beyond the probe - fetch its exact byte range.
         const int64_t mOff = layout.moov->offset;
         const int64_t mSize = layout.moov->size;
         if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
@@ -1674,7 +1674,7 @@ void StrategyEngine::getAsync(const std::string& url, const GetOptions& opts,
     {
         std::lock_guard<std::mutex> lk(asyncMutex_);
         if (asyncShuttingDown_) {
-            // Cache is tearing down — refuse to spawn work that would touch
+            // Cache is tearing down - refuse to spawn work that would touch
             // subsystems about to be destroyed. Report as a benign error.
             if (onError) onError("cache shutting down");
             return;
@@ -1718,7 +1718,7 @@ void StrategyEngine::stopAsync() {
 static GetOptions mergePrefetchOptions(const GetOptions& shared,
                                        const PrefetchItem& item) {
     GetOptions m = shared;
-    // Never inherit a shared cacheKey — it can't be shared without colliding.
+    // Never inherit a shared cacheKey - it can't be shared without colliding.
     m.cacheKey.clear();
 
     if (!item.optionsSet) return m;
@@ -1765,7 +1765,7 @@ void StrategyEngine::prefetch(const std::vector<PrefetchItem>& items,
             opts.prioritySet = true;
         }
         // Loop the full get() path (idempotent cache-first, real key resolution,
-        // honors opts) on a detached thread — never throws back to the caller.
+        // honors opts) on a detached thread - never throws back to the caller.
         getAsync(item.url, opts, nullptr, nullptr);
     }
 }
@@ -1818,7 +1818,7 @@ void StrategyEngine::setRetryPolicy(const RetryPolicy& policy) {
 
 // ── Negative cache ────────────────────────────────────────────────────
 // docs/negative-caching-design.md. Three touch points on the network-going
-// paths — consult, remember, clear — and no timers anywhere: a suppression
+// paths - consult, remember, clear - and no timers anywhere: a suppression
 // window is a stored timestamp compared against the clock by whoever asks next.
 
 // Wall clock, not steady: a suppression window has to survive a restart, and
@@ -1911,7 +1911,7 @@ void StrategyEngine::rememberFailure(
     const FailureRecord* existing =
         entry.has_value() && entry->failure.has_value() ? &*entry->failure : nullptr;
     auto record = recordFailure(existing, *outcome, policy, now, hint);
-    // Not remembered — and any existing record is left alone, since a 403
+    // Not remembered - and any existing record is left alone, since a 403
     // arriving after two 404s says nothing about the 404s.
     if (!record.has_value()) return;
 
@@ -2037,7 +2037,7 @@ void StrategyEngine::pruneFailureRows(const NegativeCachePolicy& policy, int64_t
                                       const std::string& justWritten) {
     // Runs on write rather than on a timer, which is the point: this cache has
     // no clock of its own, and a record nobody asks about costs nothing but the
-    // bytes it sits in. The two bounds are separate — a record can be over the
+    // bytes it sits in. The two bounds are separate - a record can be over the
     // retention grace without the cache being anywhere near `maxEntries`.
     std::vector<std::pair<std::string, int64_t>> failureOnly;  // key, lastFailedAt
     std::vector<std::string> sweep;
@@ -2047,7 +2047,7 @@ void StrategyEngine::pruneFailureRows(const NegativeCachePolicy& policy, int64_t
         // is never *stale*. Without this, a policy whose window and retention
         // are both zero would sweep the record on the same write that created
         // it, and suppress nothing ever. It still counts toward the bound
-        // below — that is about how many records exist, not how old they are.
+        // below - that is about how many records exist, not how old they are.
         if (key != justWritten && isSweepable(*entry.failure, policy, now)) {
             sweep.push_back(key);
             continue;
@@ -2101,7 +2101,7 @@ ResolvedFetchContext resolveFetchContext(
 
     // Strategy: opts (if explicit) > entry (if set) > defaults.
     // Backward compat: legacy callers leave `opts.strategy` at `CacheFirst`
-    // (the struct default) to mean "fall through" — the explicit-flag
+    // (the struct default) to mean "fall through" - the explicit-flag
     // `strategySet` is the new opt-in for callers who really do want the
     // CacheFirst value to win against an entry/config override.
     bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
@@ -2225,7 +2225,7 @@ void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
     if (!opts.tags.empty()) entry.tags = opts.tags;
     if (!opts.filename.empty()) entry.filename = opts.filename;
     if (opts.pinned) entry.pinned = true;
-    // Headers — deep merge per-key (last wins).
+    // Headers - deep merge per-key (last wins).
     for (const auto& [k, v] : opts.headers) entry.requestHeaders[k] = v;
     if (opts.retry.has_value()) {
         if (!entry.retry.has_value()) {

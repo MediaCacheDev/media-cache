@@ -4,7 +4,7 @@
  * cache.**
  *
  * The old suite never did this. It asserted `src` against an expected string,
- * and the buggy fallback value was the origin URL — so
+ * and the buggy fallback value was the origin URL - so
  * `expect(result.src).toBe(TEST_URL)` passed while `src` pointed at the
  * network. Anything here that only compared strings would reproduce that hole,
  * so these tests resolve the `src` and check the bytes behind it.
@@ -33,7 +33,7 @@ function respondWith(body: string, contentType = "video/mp4") {
   );
 }
 
-describe("CachedMedia.src on Node — file-backed storage", () => {
+describe("CachedMedia.src on Node - file-backed storage", () => {
   let dir: string;
   let cache: MediaCache;
   let fetchSpy: ReturnType<typeof respondWith>;
@@ -50,7 +50,7 @@ describe("CachedMedia.src on Node — file-backed storage", () => {
 
   afterEach(async () => {
     // Awaited, so the final flush has landed before the directory goes. No
-    // `maxRetries` needed — if this starts flaking, `destroy()` has regressed.
+    // `maxRetries` needed - if this starts flaking, `destroy()` has regressed.
     await cache.destroy();
     await rm(dir, { recursive: true, force: true });
   });
@@ -61,7 +61,7 @@ describe("CachedMedia.src on Node — file-backed storage", () => {
     expect(media.src).not.toBe(URL_KEY);
   });
 
-  it("points at the cached bytes — the assertion the old suite never made", async () => {
+  it("points at the cached bytes - the assertion the old suite never made", async () => {
     const media = await cache.get(URL_KEY);
     const onDisk = await readFile(fileURLToPath(media.src), "utf8");
     expect(onDisk).toBe(BODY);
@@ -93,7 +93,7 @@ describe("CachedMedia.src on Node — file-backed storage", () => {
   });
 });
 
-describe("CachedMedia.src on Node — memory storage", () => {
+describe("CachedMedia.src on Node - memory storage", () => {
   let cache: MediaCache;
 
   afterEach(() => cache?.destroy());
@@ -127,7 +127,7 @@ describe("CachedMedia.src on Node — memory storage", () => {
   });
 });
 
-describe("objectUrl() — the memory-storage escape hatch", () => {
+describe("objectUrl() - the memory-storage escape hatch", () => {
   let cache: MediaCache;
 
   afterEach(() => cache?.destroy());
@@ -207,7 +207,7 @@ describe("objectUrl() — the memory-storage escape hatch", () => {
 describe("src for a byte window", () => {
   it("requires the Blob APIs and says so when they are missing", () => {
     const original = URL.createObjectURL;
-    // @ts-expect-error — simulating a runtime without the API.
+    // @ts-expect-error - simulating a runtime without the API.
     URL.createObjectURL = undefined;
     try {
       expect(() => blobSrcForWindow(new ArrayBuffer(4), "video/mp4", "a ranged read")).toThrow(
@@ -282,7 +282,7 @@ describe("destroy() is awaitable", () => {
     expect(seen.length).toBe(before);
   });
 
-  it("is idempotent — a second call returns the same promise", async () => {
+  it("is idempotent - a second call returns the same promise", async () => {
     const cache = fsCache();
     await cache.get(URL_KEY);
 

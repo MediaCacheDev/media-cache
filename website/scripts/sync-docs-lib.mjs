@@ -1,5 +1,5 @@
 /**
- * sync-docs-lib.mjs — the pure half of sync-docs.
+ * sync-docs-lib.mjs - the pure half of sync-docs.
  *
  * Split out from `sync-docs.mjs` for one reason: that file reads the README,
  * builds every page and writes to disk as a side effect of being imported, so
@@ -8,14 +8,14 @@
  * `--check` diff to catch a regression after the fact.
  *
  * Nothing here touches the filesystem or the process. Errors throw
- * `SyncDocsError`; the CLI turns that into the `sync-docs: ERROR —` line and a
+ * `SyncDocsError`; the CLI turns that into the `sync-docs: ERROR -` line and a
  * non-zero exit.
  *
  * ── Section names, and why ids exist ────────────────────────────────────────
  *
  * `docs-map.json` has to name README sections, and its only handle used to be
- * the heading's display text. That made two same-titled H2s a hard failure —
- * without the check the block Map would silently drop the earlier one — so the
+ * the heading's display text. That made two same-titled H2s a hard failure -
+ * without the check the block Map would silently drop the earlier one - so the
  * README could not have two sections called "Configuration" even though they
  * are for different platforms, and retitling a section meant editing the
  * manifest in lockstep.
@@ -26,7 +26,7 @@
  *     ## Configuration (Web)
  *
  * The marker is consumed, so the rendered README is unchanged and so is the
- * generated output — adding an id is a no-op until something references it.
+ * generated output - adding an id is a no-op until something references it.
  * `docs-map.json` refs (`h2`, `fromH2`, `h3s`) accept an id or a heading text,
  * and `sectionId` names one explicitly.
  *
@@ -34,7 +34,7 @@
  *
  * They do not become anchors. The README is canonical and is read on GitHub,
  * which derives heading anchors from the text and supports no id syntax of its
- * own — neither an HTML comment nor the `{#id}` suffix. An id that changed the
+ * own - neither an HTML comment nor the `{#id}` suffix. An id that changed the
  * site's anchor would break every `#link` in the README on GitHub, which is the
  * copy most people read. So anchors stay text-derived on both, and the
  * ambiguity that creates (five README links currently point at a slug shared by
@@ -45,7 +45,7 @@
 /** Sentinels appended to heading lines, in this order:
  *      `## Text` + ID_MARK + id + SLUG_MARK + slug
  *  Id before slug so that the slug is always the last field. JSX_MARK is the
- *  odd one out — it prefixes script-inserted lines that must not be escaped. */
+ *  odd one out - it prefixes script-inserted lines that must not be escaped. */
 export const SLUG_MARK = "\u0000";
 export const JSX_MARK = "\u0001";
 export const ID_MARK = "\u0002";
@@ -134,7 +134,7 @@ export function annotate(rawLines) {
         if (seenIds.has(id)) fail(`duplicate docs:id: ${id}`);
         seenIds.add(id);
         pendingId = id;
-        continue; // consumed — never reaches the output
+        continue; // consumed - never reaches the output
       }
     }
 
@@ -209,7 +209,7 @@ export function splitBlocks(src) {
       const key = h.id ?? h.text;
       if (blocks.has(key))
         fail(
-          `duplicate H2 in README: ${h.text} — give one of them an explicit ` +
+          `duplicate H2 in README: ${h.text} - give one of them an explicit ` +
             `<!-- docs:id … --> marker and reference it by that`,
         );
       blocks.set(key, current);
@@ -222,9 +222,9 @@ export function splitBlocks(src) {
 }
 
 /**
- * Resolve a manifest reference to a block key. An exact key wins — so a
+ * Resolve a manifest reference to a block key. An exact key wins - so a
  * section named by its own text still resolves even when a same-titled
- * neighbour has an id — then a unique text match, then it is ambiguous.
+ * neighbour has an id - then a unique text match, then it is ambiguous.
  */
 export function resolveSection({ blocks, keysByText }, ref, what = "H2") {
   if (blocks.has(ref)) return ref;
@@ -232,7 +232,7 @@ export function resolveSection({ blocks, keysByText }, ref, what = "H2") {
   if (keys.length === 1) return keys[0];
   if (keys.length > 1)
     fail(
-      `ambiguous ${what} reference "${ref}" — ${keys.length} sections share that ` +
+      `ambiguous ${what} reference "${ref}" - ${keys.length} sections share that ` +
         `title; name one by its docs:id (${keys.join(", ")})`,
     );
   fail(`${what} not found in README: ${ref}`);

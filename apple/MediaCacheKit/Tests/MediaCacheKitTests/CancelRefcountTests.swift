@@ -7,7 +7,7 @@ import Network
  *
  * Several `get`s for one URL are deduplicated onto a single transfer inside the
  * C++ engine. A cancel keyed only on the cache key therefore abandons the bytes
- * for every caller sharing it — dismissing one sheet would blank the same image
+ * for every caller sharing it - dismissing one sheet would blank the same image
  * in a nav bar. `Handle.cancel()` instead withdraws the one caller it belongs to,
  * naming itself with the `requestId` its `get` carried, and the download stops
  * only once nobody is left. `MediaCache.cancelDownload(_:)` remains the way to
@@ -22,7 +22,7 @@ import Network
 
 /// Accepts a request and holds the connection open, sending nothing, until
 /// `release()`. That keeps a download reliably in flight while the test cancels
-/// one of its callers — the whole point being that the transfer is still there to
+/// one of its callers - the whole point being that the transfer is still there to
 /// be either abandoned or kept.
 private final class ParkingHTTPServer {
     private var listener: NWListener!
@@ -174,7 +174,7 @@ final class CancelRefcountTests: XCTestCase {
         second.cancel()
 
         // Nobody is waiting, so the transfer is aborted and its partial bytes go
-        // with it — a half-written whole-asset download is not servable.
+        // with it - a half-written whole-asset download is not servable.
         server.release()
         _ = try? await first.value
         _ = try? await second.value
@@ -209,7 +209,7 @@ final class CancelRefcountTests: XCTestCase {
         try await waitForRequestInFlight()
 
         leaving.cancel()
-        // A repeated cancel must not be able to withdraw a second caller — the
+        // A repeated cancel must not be able to withdraw a second caller - the
         // one that is still waiting never asked to stop.
         leaving.cancel()
 
@@ -236,7 +236,7 @@ final class CancelRefcountTests: XCTestCase {
                        "withdrawing 9001 must not abandon 9002")
         XCTAssertTrue(cache.has(url))
         // Drained last so the withdrawn caller's handle stays alive across the
-        // cancel above — a released handle deliberately does not cancel itself.
+        // cancel above - a released handle deliberately does not cancel itself.
         _ = try? await leaving.value
     }
 }
@@ -286,7 +286,7 @@ final class NativeCallQueueTests: XCTestCase {
     }
 
     /// A caller that gives up while its call is still queued must not then take a
-    /// slot to run a download nobody will read — with a ceiling in place, that slot
+    /// slot to run a download nobody will read - with a ceiling in place, that slot
     /// is what the next live caller is waiting for.
     func testACallAbandonedWhileQueuedNeverReachesTheCore() async throws {
         let server = ParkingHTTPServer(body: Data(repeating: 0x5A, count: 1024))

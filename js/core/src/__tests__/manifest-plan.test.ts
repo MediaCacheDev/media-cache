@@ -61,7 +61,7 @@ describe("parseBitrate", () => {
     expect(parseBitrate(" 800 k ")).toEqual({ kind: "cap", bps: 800_000 });
   });
 
-  it("is lenient — unparseable resolves to highest", () => {
+  it("is lenient - unparseable resolves to highest", () => {
     expect(parseBitrate("fast")).toEqual({ kind: "highest" });
     expect(parseBitrate("-500")).toEqual({ kind: "highest" });
     expect(parseBitrate("0")).toEqual({ kind: "highest" });

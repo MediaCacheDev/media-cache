@@ -114,7 +114,7 @@ class ProgressiveBufferController(
         }
 
         // Tier 2: estimate from ExoPlayer's container-reported bitrate
-        // (parsed from moov/header — available even without Content-Length)
+        // (parsed from moov/header - available even without Content-Length)
         val bitrateEstimate = estimateBitrateFromPlayer()
         if (bitrateEstimate > 0) {
             val bytesPerMs = bitrateEstimate / 8.0 / 1000.0

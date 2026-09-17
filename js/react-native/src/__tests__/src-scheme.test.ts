@@ -2,8 +2,8 @@
  * Every filesystem path React Native hands to JS carries the `file://` scheme.
  *
  * The C++ core reports a bare `std::filesystem::path`, which is right for the
- * Kotlin and Swift SDKs — `BitmapFactory.decodeFile`, `File` and
- * `URL(fileURLWithPath:)` all take one — and unusable from React Native.
+ * Kotlin and Swift SDKs - `BitmapFactory.decodeFile`, `File` and
+ * `URL(fileURLWithPath:)` all take one - and unusable from React Native.
  * `Uri.parse` leaves the scheme null, `ImageSource` reads that as the name of a
  * bundled drawable, and `<Image>` renders a transparent bitmap after logging
  * `Image source "…" doesn't exist`. Nothing throws.

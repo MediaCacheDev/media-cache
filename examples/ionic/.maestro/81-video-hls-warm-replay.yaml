@@ -1,4 +1,4 @@
-# V3.2 — warm HLS replay: after fully caching the chosen variant, a second play
+# V3.2 - warm HLS replay: after fully caching the chosen variant, a second play
 # re-fetches ZERO TS segments (two play phases, so a longer timeout).
 appId: ${APP_ID}
 ---

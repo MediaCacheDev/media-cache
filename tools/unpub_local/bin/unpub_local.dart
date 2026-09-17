@@ -38,7 +38,7 @@ Future<void> main(List<String> args) async {
     ..addOption(
       'uploader-email',
       defaultsTo: 'local-dev@unpub-local',
-      help: 'Bypass Google auth — every upload is attributed to this email.',
+      help: 'Bypass Google auth - every upload is attributed to this email.',
     )
     ..addOption(
       'packages-dir',
@@ -53,7 +53,7 @@ Future<void> main(List<String> args) async {
     if (results.rest.isNotEmpty) {
       stderr.writeln('Unexpected arguments: "${results.rest.join(' ')}"\n');
     }
-    print('unpub_local — local-only Dart pub registry (no Google auth).\n');
+    print('unpub_local - local-only Dart pub registry (no Google auth).\n');
     print('Usage: dart run unpub_local [options]\n');
     print(parser.usage);
     exit(results['help'] as bool ? 0 : 1);
@@ -80,7 +80,7 @@ Future<void> main(List<String> args) async {
 
   final server = await app.serve(host, port);
   print('Serving at http://${server.address.host}:${server.port}');
-  print('Auth: bypassed — uploads attributed to "$uploaderEmail"');
+  print('Auth: bypassed - uploads attributed to "$uploaderEmail"');
   print('MongoDB: $dbUri');
   print('Packages dir: $baseDir');
 }

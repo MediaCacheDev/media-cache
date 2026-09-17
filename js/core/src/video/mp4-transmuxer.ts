@@ -179,14 +179,14 @@ export function planFragments(
  *
  * The MSE ISO BMFF byte-stream format requires:
  *   - one `trex` box inside `mvex` for **every** `trak` in `moov`
- *     (ISO/IEC 14496-12 §8.8.3 — "exactly one TrackExtendsBox shall be
+ *     (ISO/IEC 14496-12 §8.8.3 - "exactly one TrackExtendsBox shall be
  *     present in MovieExtendsBox for each track in the MovieBox").
  *   - sample-table boxes (`stts`, `stsc`, `stsz`, `stco`/`co64`, `stss`,
  *     `ctts`) inside each `stbl` with `entry_count = 0`, since all sample
  *     metadata now arrives in `moof` boxes instead.
  *
  * The `mvex` is inserted **immediately after `mvhd`** (before any `trak`).
- * Spec ordering is unconstrained but most parsers — Chrome's included —
+ * Spec ordering is unconstrained but most parsers - Chrome's included -
  * are happiest when `mvex` arrives first.
  *
  * The `trackIds` argument is no longer needed: every `trak` in the moov

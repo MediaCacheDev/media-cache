@@ -3,7 +3,7 @@ import CMediaCache
 
 /// Reference to a C++ `CachePlugin` registered via the factory registry.
 ///
-/// MediaCache's plugin system is **pure C++ by design** — to avoid expensive
+/// MediaCache's plugin system is **pure C++ by design** - to avoid expensive
 /// bridge crossings on every cache read/write, plugin hook logic (encryption,
 /// hashing, signing, compression, etc.) runs entirely in the native layer and
 /// never copies file data across the Swift ↔ C++ boundary.
@@ -59,7 +59,7 @@ import CMediaCache
 /// ```
 ///
 /// Each time a `MediaCache` is constructed, a fresh C++ instance is created
-/// via the factory — no stale pointers, no retained Swift state.
+/// via the factory - no stale pointers, no retained Swift state.
 public final class NativeCustomCachePlugin: @unchecked Sendable {
     /// Required. The C++ factory name registered via `registerCachePluginFactory()`.
     public let type: String

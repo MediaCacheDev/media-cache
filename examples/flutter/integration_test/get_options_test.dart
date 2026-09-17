@@ -3,17 +3,17 @@
 /// These are the Flutter-side anchors for the cross-SDK config + per-request
 /// shape alignment closed in §C20-B5 (PRE_RELEASE_AUDIT.md). Bucket B5 added
 /// `priority` to Swift / Kotlin / Flutter / Capacitor `GetOptions` and `pinned`
-/// to Flutter `GetOptions` — both fields had no Flutter-side E2E coverage
+/// to Flutter `GetOptions` - both fields had no Flutter-side E2E coverage
 /// before this file because `pinned` was hard-coded to `0` at the C ↔ Dart
 /// boundary and `priority` simply didn't exist on the Dart `GetOptions`
 /// surface.
 ///
 /// Mirrors:
-///   • Swift   — MediaCacheGetOptionsTests.testPriorityOrderingDrivesQueueOrder
-///   • Kotlin  — MediaCacheInstrumentedTest.priorityOrderingDrivesQueueOrder
-///   • RN      — TestRunnerScreen `getoptions-pinned-survives-eviction`
+///   • Swift   - MediaCacheGetOptionsTests.testPriorityOrderingDrivesQueueOrder
+///   • Kotlin  - MediaCacheInstrumentedTest.priorityOrderingDrivesQueueOrder
+///   • RN      - TestRunnerScreen `getoptions-pinned-survives-eviction`
 ///                                + `getoptions-priority-ordering`
-///   • Capacitor — TestRunnerPage `getoptions-*` + .maestro/57-58 flows
+///   • Capacitor - TestRunnerPage `getoptions-*` + .maestro/57-58 flows
 ///
 /// Run with:
 ///   flutter test integration_test/get_options_test.dart -d <device_id>
@@ -117,7 +117,7 @@ void main() {
 
         expect(hasPinnedA, isTrue,
             reason: 'pinned/a (fetched with pinned: true) must survive '
-                'forced eviction — proves mc_get_options_t.pinned is '
+                'forced eviction - proves mc_get_options_t.pinned is '
                 'wired through the Dart FFI layer (B5 fix)');
         expect(entry, isNotNull,
             reason: 'getEntry(pinned/a) must return the surviving entry');
@@ -147,7 +147,7 @@ void main() {
       // runs next. We park the slot on a slow blocker (6000 ms via
       // `__delay_ms`) then enqueue three siblings at low / normal /
       // high in inverse priority order so the assertion proves
-      // priority — not enqueue-order — drives completion.
+      // priority - not enqueue-order - drives completion.
       final cache = await makeCache(maxConcurrentDownloads: 1);
       try {
         final tag = '${DateTime.now().microsecondsSinceEpoch}';
@@ -170,7 +170,7 @@ void main() {
         // to be a 50 ms delay, and the whole assertion rests on it: with
         // the slot still free, the first sibling to arrive runs straight
         // away and priority never gets a say. That is what a loaded CI
-        // emulator produced for the Capacitor twin of this test — `low`
+        // emulator produced for the Capacitor twin of this test - `low`
         // first, order ["low","high","normal"], read as a priority bug.
         final parked = await waitForQueue(
             cache, (s) => s.activeDownloads >= 1);

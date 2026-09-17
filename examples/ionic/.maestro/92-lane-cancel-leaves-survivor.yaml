@@ -1,6 +1,6 @@
 # Dispatches op 'lane-cancel-leaves-survivor' via deep link (mctest://run/<id>).
 # Six callers dedupe onto one download, five cancel, and the sixth must still be
-# served by that same transfer — one HTTP request total. Before subscriber-aware
+# served by that same transfer - one HTTP request total. Before subscriber-aware
 # cancellation the first cancel aborted the shared download and this caller lost
 # its bytes (docs/refcounted-cancellation-design.md).
 appId: ${APP_ID}

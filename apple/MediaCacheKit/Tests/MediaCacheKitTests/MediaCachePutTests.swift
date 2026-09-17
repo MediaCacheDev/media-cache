@@ -3,7 +3,7 @@ import XCTest
 
 /// Cross-SDK parity tests for ``MediaCache/put(_:data:options:)`` and the
 /// `entry.requestDefaults` round-trip. Mirrors the matrix exercised by
-/// the JS / Kotlin / Flutter / Capacitor / RN suites — every persistable
+/// the JS / Kotlin / Flutter / Capacitor / RN suites - every persistable
 /// option set on `put()` must surface back through `getEntry(...)` and
 /// drive the 3-tier resolver on later refetches.
 final class MediaCachePutTests: XCTestCase {
@@ -117,7 +117,7 @@ final class MediaCachePutTests: XCTestCase {
     // MARK: - putFromPath (file-install) ─────────────────────────────────
     //
     // Same option-persistence + key-resolution semantics as `put`, but the
-    // bytes never enter user space — the bridge either renames or copies
+    // bytes never enter user space - the bridge either renames or copies
     // the source file directly into the cache's storage tree.
 
     /// Sources live OUTSIDE the cache base path so the C++ guard

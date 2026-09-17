@@ -7,7 +7,7 @@
  *
  *  1. **Imports succeed without side effects.** Pulling
  *     `createNativeBackend` / `NativeBackend` / `MediaCache` into the
- *     bundle does not throw at module-load time — that's what makes
+ *     bundle does not throw at module-load time - that's what makes
  *     factory-function backends work cross-platform without
  *     `Platform.OS` branching.
  *  2. **Calling them throws a clear, actionable error.** A user who
@@ -17,13 +17,13 @@
  *  3. **`createJSBackend` is not re-exported.** The JS engine ships in
  *     `media-cache/react-native` and is imported from there. Re-exporting
  *     it here would give the web entry a symbol the native entry cannot
- *     have — code would compile on web and fail on device — and would put
+ *     have - code would compile on web and fail on device - and would put
  *     the core into every native build. See
  *     docs/react-native-core-peer-dependency.md §10.
  *  4. **The web-only surface is forwarded from the core.** The DOM video
  *     components and the Service Worker helpers run on the JS engine, so
  *     they are implemented in `media-cache/react-native` and re-exported
- *     here — an app targeting device and web keeps importing components
+ *     here - an app targeting device and web keeps importing components
  *     from one place. See docs/react-native-core-peer-dependency.md §11.
  */
 
@@ -31,7 +31,7 @@ import { describe, it, expect } from "vitest";
 
 import * as webEntry from "../index.web";
 
-describe("media-cache-react-native — web entry stub", () => {
+describe("media-cache-react-native - web entry stub", () => {
   describe("imports succeed", () => {
     it("imports createNativeBackend without throwing at module load", () => {
       expect(typeof webEntry.createNativeBackend).toBe("function");
@@ -51,7 +51,7 @@ describe("media-cache-react-native — web entry stub", () => {
       expect(typeof webEntry.serializeConfig).toBe("function");
     });
 
-    it("does not re-export the JS engine — that lives in media-cache/react-native", () => {
+    it("does not re-export the JS engine - that lives in media-cache/react-native", () => {
       const surface = webEntry as Record<string, unknown>;
       expect(surface.createJSBackend).toBeUndefined();
       expect(surface.JsBackend).toBeUndefined();

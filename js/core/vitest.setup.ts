@@ -1,7 +1,7 @@
 /**
  * jsdom does not implement `URL.createObjectURL` (confirmed absent on jsdom
  * 26.1.0), so every test that opts into the jsdom environment and exercises
- * the blob path used to hit the catch and log a warning — around 90 of them,
+ * the blob path used to hit the catch and log a warning - around 90 of them,
  * for years, purely as noise.
  *
  * A real browser has the API, so degrading is not the behaviour under test.

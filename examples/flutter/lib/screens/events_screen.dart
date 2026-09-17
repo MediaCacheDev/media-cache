@@ -60,7 +60,7 @@ class _EventsScreenState extends State<EventsScreen> {
       if (_events.length > 200) _events.removeLast();
     });
     // Refresh the aggregate metrics card off the same push signal (coalesced),
-    // but skip the `downloadProgress` firehose — per-chunk ticks don't change
+    // but skip the `downloadProgress` firehose - per-chunk ticks don't change
     // hit/miss/bytes-downloaded totals, so re-pulling metrics on each is waste.
     if (event.type != EventType.downloadProgress) _scheduleMetricsRefresh();
   }
@@ -142,7 +142,7 @@ class _EventsScreenState extends State<EventsScreen> {
 
   String _messageFor(CacheEvent e) {
     final key = e.key.isEmpty
-        ? '—'
+        ? '-'
         : (e.key.length > 40 ? '…${e.key.substring(e.key.length - 38)}' : e.key);
     if (e.type == EventType.downloadProgress || e.type == EventType.cacheProgress) {
       final total = e.totalBytes > 0 ? _formatBytes(e.totalBytes) : '?';
@@ -154,7 +154,7 @@ class _EventsScreenState extends State<EventsScreen> {
   }
 
   Future<void> _triggerFetches() async {
-    // No manual refresh needed — the resulting cacheHit/cacheMiss/download
+    // No manual refresh needed - the resulting cacheHit/cacheMiss/download
     // events flow back through the event stream and update the log + metrics.
     for (final url in DemoConfig.imageUrls) {
       try {

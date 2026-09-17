@@ -1,5 +1,5 @@
 /**
- * dash.js cache interceptor — transparent caching for DASH streams.
+ * dash.js cache interceptor - transparent caching for DASH streams.
  *
  * Uses dash.js v5's `addRequestInterceptor` / `addResponseInterceptor` APIs.
  *
@@ -61,7 +61,7 @@ export interface DashMediaPlayer {
 // ─── Config ───────────────────────────────────────────────────
 
 export interface DashCacheInterceptorConfig {
-  /** Include query string in cache keys (default: true — DASH often uses query params for segments). */
+  /** Include query string in cache keys (default: true - DASH often uses query params for segments). */
   includeQuery?: boolean;
   /** Content types to cache. Default: all. Provide a filter to skip e.g. DRM licence requests. */
   shouldCache?: (url: string, response?: DashResponse) => boolean;
@@ -81,7 +81,7 @@ export interface DashCacheInterceptorConfig {
   cacheOptions?: CacheRequestOptions;
   /**
    * Notified after each cached member lands. Forwarded verbatim to the member
-   * store — see `VideoMemberStoreConfig.onMemberWritten`. This is how
+   * store - see `VideoMemberStoreConfig.onMemberWritten`. This is how
    * `createAdaptiveStream` produces `cacheProgress` for a stream whose buffers
    * dash.js owns.
    */
@@ -155,7 +155,7 @@ export function attachDashCacheInterceptor(
           return request;
         }
       } catch (err) {
-        // Recovered — we fetch from the network instead — but a cache that can't
+        // Recovered - we fetch from the network instead - but a cache that can't
         // be read is why an app sees no benefit from it.
         log.warn("storage.read_failed", {
           reason: "integration-read",

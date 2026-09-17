@@ -39,14 +39,14 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * V8.8–V8.13 — the native SQLite storage/index adapter matrix from
+ * V8.8–V8.13 - the native SQLite storage/index adapter matrix from
  * video-e2e-test-plan.md, run with the REAL video workload (ExoPlayer decode
  * against the Node test-server fixtures at 10.0.2.2:4567).
  *
  * Sibling of [SqliteAdapterE2ETest] (which proves the example adapters route
  * basic put/get) and [VideoPlaybackE2ETest] (which proves playback on the
- * default filesystem adapters). Here the CORE video subset — cold play, warm
- * replay with zero requests, offline replay — runs once per adapter config
+ * default filesystem adapters). Here the CORE video subset - cold play, warm
+ * replay with zero requests, offline replay - runs once per adapter config
  * {sqlite-index, sqlite-storage, sqlite-both}, plus the SQLite-specific
  * cases: byte-exact reads out of the blob store, chunk eviction shrinking
  * the DB, restart persistence, and HLS composite members living in DB rows.
@@ -54,8 +54,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * The `"sqlite"` backend is `tester-plugins/sqlite_adapters_example.cpp`
  * compiled into libtester_plugins.so (run `scripts/fetch_sqlite.sh` first).
  * Schema (asserted directly with android.database.sqlite):
- *   index.sqlite — entries(key,record), chunks(parent,id,record), meta(k,v)
- *   data.sqlite  — blobs(key,data)
+ *   index.sqlite - entries(key,record), chunks(parent,id,record), meta(k,v)
+ *   data.sqlite  - blobs(key,data)
  *
  * Run: make e2e-android-playback (same target as VideoPlaybackE2ETest)
  */
@@ -145,7 +145,7 @@ class SqliteVideoE2ETest {
         if (fixtureMeta != null) return
         val health = runCatching { httpGet("/health") }
         if (health.getOrNull() != "ok") {
-            fail("test-server not reachable at $BASE — run `make start-test-server`")
+            fail("test-server not reachable at $BASE - run `make start-test-server`")
         }
         val json = JSONObject(httpGet("/media/manifest.json"))
         val meta = mutableMapOf<String, Long>()
@@ -256,7 +256,7 @@ class SqliteVideoE2ETest {
                     builder.setTrackSelector(ts)
                 }
                 player = builder.build()
-                // Silence playback — asserts decode liveness + cache ranges, not
+                // Silence playback - asserts decode liveness + cache ranges, not
                 // audio. Mirrors the muted harnesses on the other frameworks.
                 player.volume = 0f
                 player.addListener(object : Player.Listener {
@@ -304,7 +304,7 @@ class SqliteVideoE2ETest {
         factory.destroyBackgroundSession()
     }
 
-    // ═══ V8.8 / V8.9 / V8.10 — CORE {cold, warm-0-requests, offline} × config ═══
+    // ═══ V8.8 / V8.9 / V8.10 - CORE {cold, warm-0-requests, offline} × config ═══
 
     @Test
     fun v8_8to10_coreColdWarmOfflinePerConfig() {
@@ -356,7 +356,7 @@ class SqliteVideoE2ETest {
         }
     }
 
-    // ═══ V8.8 — index entry lands in SQLite rows ════════════════════════
+    // ═══ V8.8 - index entry lands in SQLite rows ════════════════════════
 
     @Test
     fun v8_8_indexEntryRowMatchesBufferedRanges() {
@@ -394,7 +394,7 @@ class SqliteVideoE2ETest {
         }
     }
 
-    // ═══ V8.9 — SQLite blob storage serves byte-exact reads ═════════════
+    // ═══ V8.9 - SQLite blob storage serves byte-exact reads ═════════════
 
     @Test
     fun v8_9_sqliteStorageByteExactReads() {
@@ -415,7 +415,7 @@ class SqliteVideoE2ETest {
         assertArrayEquals("bytes out of SQLite must equal origin bytes", expected, got)
     }
 
-    // ═══ V8.11 — chunk eviction shrinks the budget on sqlite-both ═══════
+    // ═══ V8.11 - chunk eviction shrinks the budget on sqlite-both ═══════
 
     @Test
     fun v8_11_chunkEvictionEnforcesBudgetOnSqlite() {
@@ -462,7 +462,7 @@ class SqliteVideoE2ETest {
         )
     }
 
-    // ═══ V8.12 — restart persistence on sqlite-both ═════════════════════
+    // ═══ V8.12 - restart persistence on sqlite-both ═════════════════════
 
     @Test
     fun v8_12_restartPersistenceOfflineReplay() {
@@ -501,7 +501,7 @@ class SqliteVideoE2ETest {
         }
     }
 
-    // ═══ V8.13 — HLS composite members live in SQLite chunk rows ════════
+    // ═══ V8.13 - HLS composite members live in SQLite chunk rows ════════
 
     @Test
     fun v8_13_hlsMembersInDbAndWarmReplay() {

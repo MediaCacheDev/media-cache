@@ -6,7 +6,7 @@
  * from here, because a react-native-web app installs that package alone. The
  * conformance test in `__tests__` asserts the two do not drift.
  *
- * These are *playback* concerns (volume, mute, loop, …) — orthogonal to the
+ * These are *playback* concerns (volume, mute, loop, …) - orthogonal to the
  * cache/streaming options (prefetch, fetch-ahead, downloadMode). The
  * cross-platform fields (`muted` / `loop` / `volume` / `rate`) map to both the
  * web `<video>` element and the native player (ExoPlayer / AVPlayer). The
@@ -29,7 +29,7 @@ export interface VideoPlaybackProps {
   /** Browser preload hint. **Web only.** */
   preload?: 'none' | 'metadata' | 'auto';
   /**
-   * Escape hatch — arbitrary properties assigned onto the underlying
+   * Escape hatch - arbitrary properties assigned onto the underlying
    * `<video>` element (e.g. `crossOrigin`, `disablePictureInPicture`).
    * **Web only.**
    */

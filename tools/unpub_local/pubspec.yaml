@@ -7,7 +7,7 @@ description: >
   unpub's bundled `bin/unpub.dart` doesn't expose this flag, and its
   default behaviour is to call `oauth2.googleapis.com/tokeninfo` to
   validate every upload's bearer token. That makes it impossible to
-  use unpub as a fully-offline local pub registry — exactly our use
+  use unpub as a fully-offline local pub registry - exactly our use
   case for `make publish-local`.
 
   The fix is a 30-line custom main that constructs the same App with

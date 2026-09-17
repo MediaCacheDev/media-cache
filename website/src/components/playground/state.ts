@@ -9,7 +9,7 @@
  *   - `RequestConfig` has a per-request equivalent, so it applies to the next
  *     click with no rebuild.
  *   - `BuildConfig` is construction-time. Changing it needs a new cache, which
- *     is why the UI makes you press Apply — and why Apply keeps your data,
+ *     is why the UI makes you press Apply - and why Apply keeps your data,
  *     since the storage adapter underneath is untouched.
  *   - `VideoConfig` is session-time: `cache.stream()` reads these once when it
  *     opens a session and the feed loop closes over them, so changing one
@@ -28,13 +28,13 @@ export interface BuildConfig {
   maxSizeMB: number;
   evictionPolicy: "decay" | "lru" | "lfu";
   maxConcurrentDownloads: number;
-  /** `negativeCache.enabled` — off, exactly as the library ships it. */
+  /** `negativeCache.enabled` - off, exactly as the library ships it. */
   negativeCache: boolean;
   /**
    * `negativeCache.consult`. Off is the rollout mode: every failure is still
    * recorded and counted, nothing is suppressed. Worth its own switch here
    * because the difference between the two is invisible in the stage and
-   * obvious in the instruments — `suppressedRequests` climbs either way, the
+   * obvious in the instruments - `suppressedRequests` climbs either way, the
    * request log only goes quiet in one of them.
    */
   negativeCacheConsult: boolean;
@@ -47,7 +47,7 @@ export interface RequestConfig {
 }
 
 /**
- * The three streaming knobs, straight off `StreamOptions` — same names, same
+ * The three streaming knobs, straight off `StreamOptions` - same names, same
  * units, so what the reader changes here is what they would write.
  */
 export interface VideoConfig {
@@ -146,6 +146,6 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatPercent(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "—";
+  if (value === null || !Number.isFinite(value)) return "-";
   return `${Math.round(value * 100)}%`;
 }

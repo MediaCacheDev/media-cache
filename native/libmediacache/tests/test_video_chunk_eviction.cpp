@@ -186,8 +186,8 @@ TEST(VideoShapeDefaults, StreamingWithoutOptInStoresWholeAndMakesNoChunkRows) {
 
 TEST(VideoShapeDefaults, WholeEvictedStreamReportsBytesItActuallyHolds) {
     // A whole-evicted video has no child rows to sum, so metadata has to read
-    // its coverage. Reporting zero here would tell every caller — progress UI,
-    // prefetch waiters, eviction accounting — that a warmed head is empty.
+    // its coverage. Reporting zero here would tell every caller - progress UI,
+    // prefetch waiters, eviction accounting - that a warmed head is empty.
     const auto dir = fs::temp_directory_path() / "mc_video_shape_wholebytes";
     fs::remove_all(dir);
     fs::create_directories(dir);
@@ -255,7 +255,7 @@ TEST(VideoShapeDefaults, SetVideoEvictionModeAcceptsChunkOnChunkStoredEntry) {
     const char* url = "https://cdn.example.com/chunked.mp4";
     auto session = cache.createStreamingSession(url, url);
     // Storage was chosen, eviction was not, so it starts whole and can be
-    // raised later — chunked bytes make chunk reclaim genuinely available.
+    // raised later - chunked bytes make chunk reclaim genuinely available.
     ASSERT_EQ(cache.getMetadata(url)->evictionGranularity, "whole");
 
     EXPECT_TRUE(cache.setVideoEvictionMode(url, VideoShape::Chunk));
@@ -330,7 +330,7 @@ TEST_F(VideoChunkEvictionTest, DownloadCreatesChunkEntriesViaCallback) {
 
 TEST_F(VideoChunkEvictionTest, SecondWriteIntoAChunkKeepsFieldsItDoesNotOwn) {
     // The write path owns a chunk row's coverage fields and nothing else. This
-    // locks in the narrow contract — it does not reproduce the concurrent
+    // locks in the narrow contract - it does not reproduce the concurrent
     // interleaving itself, but any return to rebuilding the whole row from a
     // snapshot taken before the recompute would drop these fields and fail.
     auto data = makeVideoData(TOTAL_SIZE);

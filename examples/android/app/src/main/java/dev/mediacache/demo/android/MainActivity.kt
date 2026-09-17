@@ -50,7 +50,7 @@ object DemoConfig {
     /** ~30 s, ~5 MB: long enough that download progress is watchable. */
     val VIDEO_URL = VideoSourceCatalog.mediaUrl("testvideo-long.mp4")
 
-    /** Five visibly different frames — the galleries show them side by side. */
+    /** Five visibly different frames - the galleries show them side by side. */
     val IMAGE_URLS = (1..5).map { VideoSourceCatalog.mediaUrl("images/photo_0$it.jpg") }
 }
 

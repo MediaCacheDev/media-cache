@@ -7,7 +7,7 @@ import {
 import type { DownloadToStorageInit } from "../../../types.js";
 
 /**
- * Unit tests for `BlobUtilStorageAdapter.downloadToStorage` — the glue that
+ * Unit tests for `BlobUtilStorageAdapter.downloadToStorage` - the glue that
  * maps the adapter contract onto `ReactNativeBlobUtil.config({ path }).fetch()`.
  * These mock the library surface so the wiring (method name, args, progress
  * parsing, abort → cancel, result mapping) is verified without a device.

@@ -4,8 +4,8 @@
  * and per item, plus `setVideoEvictionMode`.
  *
  * The marshalling assertions carry more weight than they look like they do:
- * "unset" and an explicit `'whole'` resolve differently — only the explicit one
- * refuses chunk eviction instead of promoting storage to satisfy it — so a
+ * "unset" and an explicit `'whole'` resolve differently - only the explicit one
+ * refuses chunk eviction instead of promoting storage to satisfy it - so a
  * bridge that fills in a default silently changes behaviour.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -65,7 +65,7 @@ function rangeFetch() {
   });
 }
 
-describe("Capacitor web — video shape", () => {
+describe("Capacitor web - video shape", () => {
   let plugin: MediaCacheWeb;
   let storage: MemoryStorageAdapter;
   const created: string[] = [];

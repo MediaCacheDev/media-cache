@@ -1,15 +1,15 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * End-to-end tests for video streaming — the **manifest-driven** serve-and-fill
- * model (Phase 2.4/2.5) — exercised across every storage adapter, mirroring the
+ * End-to-end tests for video streaming - the **manifest-driven** serve-and-fill
+ * model (Phase 2.4/2.5) - exercised across every storage adapter, mirroring the
  * demo site's adapter dropdown.
  *
  * Two playback paths:
  *  - **SW pull**: a Service Worker intercepts `<video>`/`fetch` Range requests
  *    and serves `206 Partial Content` from a `RangeStore`, filling misses from
  *    the network (serve-and-fill). Requires a *shared persistent* store (OPFS /
- *    IndexedDB / Cache API) — page and worker live in different threads.
+ *    IndexedDB / Cache API) - page and worker live in different threads.
  *  - **MSE feed**: no SW; the page warms/caches byte ranges into the adapter and
  *    feeds them to MediaSource. Works with every adapter including in-memory.
  *
@@ -38,7 +38,7 @@ const SW_ADAPTERS = ["opfs", "idb", "cacheapi"] as const;
 const MSE_ADAPTERS = ["opfs", "idb", "cacheapi", "memory"] as const;
 
 // ---------------------------------------------------------------------------
-// Error capture — fail any test that logs a console error or throws uncaught.
+// Error capture - fail any test that logs a console error or throws uncaught.
 // This is what surfaces OPFS/IndexedDB access errors that previously only
 // "appeared and eventually disappeared" in the demo.
 // ---------------------------------------------------------------------------
@@ -217,10 +217,10 @@ function withMc(url: string, id: string): string {
 }
 
 // ===========================================================================
-// SW pull path — one matrix per shareable storage adapter
+// SW pull path - one matrix per shareable storage adapter
 // ===========================================================================
 for (const adapterId of SW_ADAPTERS) {
-  test.describe(`SW serve-and-fill — ${adapterId}`, () => {
+  test.describe(`SW serve-and-fill - ${adapterId}`, () => {
     test(`[${adapterId}] warmed range is served from cache with correct headers, zero network`, async ({ page }) => {
       await setupPage(page);
       const origin = await page.evaluate(() => location.origin);
@@ -309,10 +309,10 @@ for (const adapterId of SW_ADAPTERS) {
 }
 
 // ===========================================================================
-// MSE feed path — one matrix per storage adapter (incl. in-memory)
+// MSE feed path - one matrix per storage adapter (incl. in-memory)
 // ===========================================================================
 for (const adapterId of MSE_ADAPTERS) {
-  test.describe(`MSE warm & cache — ${adapterId}`, () => {
+  test.describe(`MSE warm & cache - ${adapterId}`, () => {
     test(`[${adapterId}] no SW → MSE path; warm caches the head with correct bytes`, async ({ page }) => {
       // No SW registered: cache.stream auto-selects the MSE feed path.
       await setupPage(page, { withSW: false });
@@ -360,9 +360,9 @@ for (const adapterId of MSE_ADAPTERS) {
 }
 
 // ===========================================================================
-// Storage-shape matrix — whole / chunk across adapters
+// Storage-shape matrix - whole / chunk across adapters
 //
-// Callers ask for a *shape* — one whole video or a chunked one — and the store
+// Callers ask for a *shape* - one whole video or a chunked one - and the store
 // picks the physical layout that shape needs from what the adapter can do:
 //
 //   whole + random access (OPFS, Memory) → sparse    (one growable file)
@@ -374,7 +374,7 @@ for (const adapterId of MSE_ADAPTERS) {
 // manifest records, and byte-level integrity for each combination.
 // ===========================================================================
 const STORAGE_SHAPES = ["whole", "chunk"] as const;
-/** Adapters with random-access writeAt() — "whole" survives only on these. */
+/** Adapters with random-access writeAt() - "whole" survives only on these. */
 const RANDOM_ACCESS = new Set(["opfs", "memory"]);
 
 for (const adapterId of MSE_ADAPTERS) {
@@ -388,7 +388,7 @@ for (const adapterId of MSE_ADAPTERS) {
         : "segmented";
     const fellBack = expectedShape !== requested;
 
-    test.describe(`storage shape ${requested} — ${adapterId}`, () => {
+    test.describe(`storage shape ${requested} - ${adapterId}`, () => {
       test(`[${adapterId}] ${requested} → effective ${expectedShape} (${expectedPhysical})${
         fellBack ? " (fallback)" : ""
       }, data integrity holds`, async ({ page }) => {
@@ -432,7 +432,7 @@ for (const adapterId of MSE_ADAPTERS) {
 // ===========================================================================
 // Shared behaviors (top-level OPFS, no __mc routing)
 // ===========================================================================
-test.describe("Video streaming — shared behaviors", () => {
+test.describe("Video streaming - shared behaviors", () => {
   test("cold <video src> with no manifest falls through to network and is NOT cached", async ({ page }) => {
     await setupPage(page);
     const origin = await page.evaluate(() => location.origin);
@@ -490,7 +490,7 @@ test.describe("Video streaming — shared behaviors", () => {
 // ===========================================================================
 // MSE vs SW auto-select
 // ===========================================================================
-test.describe("Video streaming — MSE vs SW auto-select", () => {
+test.describe("Video streaming - MSE vs SW auto-select", () => {
   test("with no SW, cache.stream auto-selects the MSE path (serviceWorker=false)", async ({ page }) => {
     await setupPage(page, { withSW: false });
     expect(

@@ -53,7 +53,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
       sw.stop();
 
       if (result == null) {
-        // Soft miss only (e.g. an unresolvable seconds-range window) —
+        // Soft miss only (e.g. an unresolvable seconds-range window) -
         // hard failures, including cache-only misses, throw
         // MediaCacheException and land in the catch below.
         setState(() {

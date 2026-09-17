@@ -9,7 +9,7 @@ Pod::Spec.new do |s|
 
   s.ios.deployment_target = '15.0'
 
-  # Plugin glue only — libmediacache/MediaCacheKit ship as binary
+  # Plugin glue only - libmediacache/MediaCacheKit ship as binary
   # xcframeworks via the `MediaCacheKit` pod dependency below.
   s.source_files = 'Classes/**/*.{h,m,mm,cpp}'
   s.public_header_files = 'Classes/**/*.h'
@@ -33,7 +33,7 @@ Pod::Spec.new do |s|
   # MediaCacheKit + CMediaCache are vendored as static xcframeworks
   # (see scripts/build_xcframework.sh). Flutter apps use
   # `use_frameworks!`, so this pod (which transitively links both)
-  # must advertise itself as a static framework — otherwise CocoaPods
+  # must advertise itself as a static framework - otherwise CocoaPods
   # rejects the graph with "transitive dependencies that include
   # statically linked binaries".
   s.static_framework = true

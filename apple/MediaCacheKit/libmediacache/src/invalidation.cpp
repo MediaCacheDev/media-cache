@@ -42,7 +42,7 @@ void InvalidationEngine::clearAll() {
         doInvalidate(entry.key, InvalidationMode::Hard);
     }
 
-    // Wipe ALL data from disk — catches data not tracked by the index
+    // Wipe ALL data from disk - catches data not tracked by the index
     // (e.g. downloads via enqueueDownload/requestRange that bypass the strategy engine)
     store_.deleteAllData();
 

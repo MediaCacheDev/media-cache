@@ -125,7 +125,7 @@ describe("StorageBackedIndexAdapter", () => {
 
 // ─── MetadataStore CRUD ──────────────────────────────────────
 
-describe("MetadataStore — CRUD", () => {
+describe("MetadataStore - CRUD", () => {
   it("get returns null for missing key", () => {
     const { store } = makeStore();
     expect(store.get("x")).toBeNull();
@@ -189,7 +189,7 @@ describe("MetadataStore — CRUD", () => {
 
 // ─── Persistence ─────────────────────────────────────────────
 
-describe("MetadataStore — persist / load", () => {
+describe("MetadataStore - persist / load", () => {
   it("round-trips entries through persist → load", async () => {
     const indexStorage = new MemoryIndexAdapter();
     const s1 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
@@ -377,7 +377,7 @@ describe("MetadataStore — persist / load", () => {
 
 // ─── Namespace Isolation & Legacy Migration ──────────────────
 
-describe("MetadataStore — namespace isolation (adapter-level)", () => {
+describe("MetadataStore - namespace isolation (adapter-level)", () => {
   // Namespacing moved out of MetadataStore (design §9.2): the store always uses
   // the plain logical index key, and isolation is provided by wrapping the
   // index adapter with `createNamespacedIndexAdapter`.
@@ -413,7 +413,7 @@ describe("MetadataStore — namespace isolation (adapter-level)", () => {
 
 // ─── createEntry ─────────────────────────────────────────────
 
-describe("MetadataStore — createEntry", () => {
+describe("MetadataStore - createEntry", () => {
   it("sets all default fields", () => {
     const { store } = makeStore();
     const entry = store.createEntry("k", "https://x.com/k", "k.dat");
@@ -486,7 +486,7 @@ describe("MetadataStore — createEntry", () => {
 
 // ─── markStale / getExpired ──────────────────────────────────
 
-describe("MetadataStore — markStale & getExpired", () => {
+describe("MetadataStore - markStale & getExpired", () => {
   it("markStale sets stale flag", () => {
     const { store } = makeStore();
     store.set("a", makeEntry("a", { stale: false }));
@@ -520,7 +520,7 @@ describe("MetadataStore — markStale & getExpired", () => {
 
 // ─── getByTag / getByPattern ─────────────────────────────────
 
-describe("MetadataStore — getByTag & getByPattern", () => {
+describe("MetadataStore - getByTag & getByPattern", () => {
   let store: MetadataStore;
 
   beforeEach(() => {
@@ -560,7 +560,7 @@ describe("MetadataStore — getByTag & getByPattern", () => {
 
 // ─── updateLastAccess ────────────────────────────────────────
 
-describe("MetadataStore — updateLastAccess", () => {
+describe("MetadataStore - updateLastAccess", () => {
   it("updates lastAccessedAt and accessCount", () => {
     const { store } = makeStore();
     const entry = makeEntry("a", { lastAccessedAt: 1000, accessCount: 1 });
@@ -610,7 +610,7 @@ describe("MetadataStore — updateLastAccess", () => {
 
 // ─── upsertStreamingEntry ────────────────────────────────────
 
-describe("MetadataStore — upsertStreamingEntry", () => {
+describe("MetadataStore - upsertStreamingEntry", () => {
   it("creates new entry when key does not exist", () => {
     const { store } = makeStore();
     store.upsertStreamingEntry("video.mp4", "https://cdn.test/video.mp4", 10_000_000);
@@ -660,13 +660,13 @@ describe("MetadataStore — upsertStreamingEntry", () => {
 
 // ─── Chunk Helpers ───────────────────────────────────────────
 
-describe("MetadataStore — chunk helpers (packed table, §9)", () => {
+describe("MetadataStore - chunk helpers (packed table, §9)", () => {
   let store: MetadataStore;
 
   beforeEach(() => {
     ({ store } = makeStore());
     store.set("video", makeEntry("video", { videoEvictionMode: "chunk" }));
-    // Packed table is the single source of truth — no per-chunk child rows.
+    // Packed table is the single source of truth - no per-chunk child rows.
     store.upsertChunkMeta("video", 0, 100);
     store.upsertChunkMeta("video", 100, 300);
     store.upsertChunkMeta("video", 300, 600);
@@ -711,7 +711,7 @@ describe("MetadataStore — chunk helpers (packed table, §9)", () => {
 
 // ─── aggregateParent ─────────────────────────────────────────
 
-describe("MetadataStore — aggregateParent (packed table)", () => {
+describe("MetadataStore - aggregateParent (packed table)", () => {
   it("aggregates chunk sizes into parent", () => {
     const { store } = makeStore();
     const video = makeEntry("video", { totalBytes: 600, videoEvictionMode: "chunk" });
@@ -766,7 +766,7 @@ describe("MetadataStore — aggregateParent (packed table)", () => {
 
 // ─── getEvictionCandidates ───────────────────────────────────
 
-describe("MetadataStore — getEvictionCandidates", () => {
+describe("MetadataStore - getEvictionCandidates", () => {
   it("excludes pinned entries", () => {
     const { store } = makeStore();
     store.set("pinned", makeEntry("pinned", { pinned: true, lastAccessedAt: 1 }));

@@ -19,14 +19,14 @@ static std::string resolveUri(const std::string& baseUrl, const std::string& uri
     if (uri.empty()) return baseUrl;
     if (uri.find("://") != std::string::npos) return uri;
     if (uri[0] == '/') {
-        // Absolute path — find scheme + host
+        // Absolute path - find scheme + host
         auto schemeEnd = baseUrl.find("://");
         if (schemeEnd == std::string::npos) return uri;
         auto hostEnd = baseUrl.find('/', schemeEnd + 3);
         if (hostEnd == std::string::npos) return baseUrl + uri;
         return baseUrl.substr(0, hostEnd) + uri;
     }
-    // Relative path — strip filename from baseUrl
+    // Relative path - strip filename from baseUrl
     auto lastSlash = baseUrl.rfind('/');
     if (lastSlash == std::string::npos) return uri;
     return baseUrl.substr(0, lastSlash + 1) + uri;
@@ -57,7 +57,7 @@ static std::unordered_map<std::string, std::string> parseAttributes(const std::s
             }
             if (i < line.size() && line[i] == ',') i++;
         } else {
-            // Unquoted value — find next comma
+            // Unquoted value - find next comma
             size_t comma = line.find(',', i);
             if (comma == std::string::npos) {
                 value = trim(line.substr(i));

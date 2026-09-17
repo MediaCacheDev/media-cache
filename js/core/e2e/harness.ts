@@ -20,7 +20,7 @@ import {
 import { createAdaptiveStream, detectAdaptiveFormat } from "media-cache/video";
 // Real adaptive player libraries for component-level playback tests. Statically
 // imported here (dev-only) because `createAdaptiveStream`'s lazy import uses a
-// bare specifier the browser can't resolve outside a bundler — specs inject
+// bare specifier the browser can't resolve outside a bundler - specs inject
 // these via `hlsLib` / `dashLib`.
 import Hls from "hls.js";
 // dashjs ships CJS/UMD; depending on Vite's interop the callable module
@@ -154,7 +154,7 @@ window.seedRangeManifest = async (dirName, key, meta) => {
  *
  * Writes the bytes through a `RangeStore` over the same `OPFSStorageAdapter`
  * the SW uses, so it lands in the unified range manifest (`key:rangemap`) the
- * SW now reads — `totalSize`/`contentType` via `setMeta`, coverage + fragments
+ * SW now reads - `totalSize`/`contentType` via `setMeta`, coverage + fragments
  * via `writeRange`. This is exactly what `cache.stream()` registers, so the
  * SW's manifest-driven serving treats the seeded key as a streamed entry.
  */

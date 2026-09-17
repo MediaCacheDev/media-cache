@@ -13,7 +13,7 @@ import type { Readable } from "./types.js";
 /**
  * Svelte readable store for CacheSnapshot state. Resolves the
  * underlying reactive store from `cache` via the lazy default-store
- * registry — no need to instantiate one yourself.
+ * registry - no need to instantiate one yourself.
  */
 export function createCacheStateStore(
   cache: MediaCache,
@@ -35,7 +35,7 @@ export function createCacheStateStore(
  *
  * Emits the latest {@link DownloadState} (or `null` if no download
  * exists for this key) every time the store fires an event for
- * this key. Backed by {@link CacheStore.subscribeKey} — events for
+ * this key. Backed by {@link CacheStore.subscribeKey} - events for
  * other keys are skipped at the dispatch layer.
  *
  * ```svelte
@@ -64,7 +64,7 @@ export function createCacheDownloadStore(
 /**
  * Svelte readable store that emits the latest {@link StoreEntry}
  * for `urlOrKey`. Auto-triggers `store.resolve()` on first
- * subscribe if no entry exists yet and no download is in flight —
+ * subscribe if no entry exists yet and no download is in flight -
  * same auto-fetch contract as {@link createCachedMediaStore} but
  * exposes the *raw* store row instead of a render-ready shape.
  */

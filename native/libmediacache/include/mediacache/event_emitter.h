@@ -29,13 +29,13 @@ enum class EventType {
     CacheSyncCompleted, // 14
     Error,              // 15
     EntryRevalidated,   // 16
-    CacheProgress,      // 17 — streamed bytes/ranges grew for a key (gated + coalesced)
+    CacheProgress,      // 17 - streamed bytes/ranges grew for a key (gated + coalesced)
     // Negative cache (docs/negative-caching-design.md). Suppression is silent
-    // by construction — no request leaves and no server answers — so these
+    // by construction - no request leaves and no server answers - so these
     // three are the only way an operator can see it working.
-    FetchSuppressed,    // 18 — a request was answered from a remembered failure
-    FailureRemembered,  // 19 — a terminal failure opened or extended a window
-    FailureCleared      // 20 — the asset answered, or the record was cleared
+    FetchSuppressed,    // 18 - a request was answered from a remembered failure
+    FailureRemembered,  // 19 - a terminal failure opened or extended a window
+    FailureCleared      // 20 - the asset answered, or the record was cleared
 };
 
 /** Event names as they appear in the `event` field of a log record. */
@@ -77,7 +77,7 @@ struct CacheEvent {
     int64_t bytesReceived = 0;
     int64_t totalBytes = 0;  // 0 = unknown (server omitted Content-Length)
     // CacheMiss only: bytes already cached at request time, on a miss that
-    // still had *some* of the resource — a streaming session opening on a
+    // still had *some* of the resource - a streaming session opening on a
     // partly-watched video. A miss because the network was still needed, but
     // these bytes are served locally, so MetricsCollector credits them to
     // totalBytesServedFromCache without counting a hit. 0 for an ordinary
@@ -97,7 +97,7 @@ struct CacheEvent {
     // Negative-cache payload (FetchSuppressed / FailureRemembered /
     // FailureCleared). `reason` carries the failure's discriminant; the status
     // is 0 for a transport failure. `suppressUntil` is 0 on a FailureRemembered
-    // that is still only *counting* — the status has an `after` threshold that
+    // that is still only *counting* - the status has an `after` threshold that
     // has not been reached, so nothing is suppressed yet.
     int httpStatus = 0;
     int consecutiveFailures = 0;
@@ -112,7 +112,7 @@ using EventListener = std::function<void(const CacheEvent&)>;
  *   • Cache-level   `on(type, fn)`            → `Map<type, vec<fn>>`
  *   • Per-key       `onForKey(type, key, fn)` → `Map<type, Map<key, vec<fn>>>`
  *
- * On `emit()` we look up both tiers by hash — no key comparison or filter
+ * On `emit()` we look up both tiers by hash - no key comparison or filter
  * predicate runs anywhere on the hot path. `hasListenersFor(type, key)`
  * is the gate producers use to skip event payload construction when nobody
  * is listening (the common case for high-frequency progress emits).
@@ -138,7 +138,7 @@ public:
 
     /**
      * Subscribe to events of the given type **scoped to a specific cache
-     * key**. Backed by an indexed `Map<type, Map<key, vec<fn>>>` — emit
+     * key**. Backed by an indexed `Map<type, Map<key, vec<fn>>>` - emit
      * fan-out is O(1) by key, with no key comparison. Used by the C++
      * `Handle::on()` per-request facade.
      */
@@ -146,7 +146,7 @@ public:
                                    bool wantsRanges = false);
 
     /**
-     * Fan an event out to both tiers — cache-level subscribers for the
+     * Fan an event out to both tiers - cache-level subscribers for the
      * type and per-key subscribers for `(type, event.key)`. Listeners
      * are snapshotted under the lock and invoked outside it; listener
      * exceptions are caught so one bad listener cannot poison the rest.
@@ -155,7 +155,7 @@ public:
 
     /**
      * Producer-side fast gate. Returns `true` if at least one listener is
-     * registered for `type` — either cache-level or, when `key` is
+     * registered for `type` - either cache-level or, when `key` is
      * supplied, for `(type, key)` specifically. Lets producers skip
      * building event payloads for types nobody is observing.
      *
@@ -169,7 +169,7 @@ public:
     /**
      * True if at least one per-key `CacheProgress` subscriber for `key`
      * registered with `wantsRanges=true`. Producers use this to decide whether
-     * to build the (variable-cost) merged range list for the payload — the
+     * to build the (variable-cost) merged range list for the payload - the
      * in-core equivalent of the bindings' `includeRanges` opt-in.
      */
     bool keyWantsRanges(const std::string& key) const;

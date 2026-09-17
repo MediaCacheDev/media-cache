@@ -174,7 +174,7 @@ describe("createBackendCacheStore", () => {
   // ─── Subscription ─────────────────────────────────────
 
   it("subscribes to always-on backend event types eagerly", () => {
-    // `downloadProgress` is intentionally absent here — it's lazily
+    // `downloadProgress` is intentionally absent here - it's lazily
     // attached only while at least one consumer (`subscribe()` /
     // `subscribeKey()`) is interested. See the "Lazy
     // downloadProgress subscription" suite below for that contract.
@@ -407,8 +407,8 @@ describe("createBackendCacheStore", () => {
   it("refreshes the entry on cacheStored (robust to downloadCompleted arriving before the index is finalized)", async () => {
     // Reproduces the iOS ordering where downloadCompleted lands before the
     // C++ index is finalized: the refresh keyed off downloadCompleted sees
-    // a partial entry (0 bytes, incomplete), and only cacheStored — emitted
-    // right after index.put — carries the final state. The store must
+    // a partial entry (0 bytes, incomplete), and only cacheStored - emitted
+    // right after index.put - carries the final state. The store must
     // refresh on cacheStored too, or the entry stays stuck at 0/incomplete.
     backend._setEntries([
       { ...makeEntry("late.mp4", 4096), cachedBytes: 0, complete: false },
@@ -448,7 +448,7 @@ describe("createBackendCacheStore", () => {
     expect(store.getSnapshot().entries["inv.jpg"]).toBeDefined();
 
     // Native invalidation: the entry is gone from the index and the event
-    // fires. Parity with state-store — the store must re-read and drop it.
+    // fires. Parity with state-store - the store must re-read and drop it.
     backend._setEntries([]);
     backend._emit({ type: "cacheInvalidated", key: "inv.jpg" });
     await flush();
@@ -464,7 +464,7 @@ describe("createBackendCacheStore", () => {
 
     // Native marks it expired; the on-disk entry is still present but its
     // metadata changed under us. The store must re-read rather than serve a
-    // stale row — mirror that with a fresh lastAccessedAt.
+    // stale row - mirror that with a fresh lastAccessedAt.
     const bumped = { ...makeEntry("exp.jpg", 1024), lastAccessedAt: Date.now() + 5_000 };
     backend._setEntries([bumped]);
     backend._emit({ type: "cacheExpired", key: "exp.jpg" });
@@ -520,7 +520,7 @@ describe("createBackendCacheStore", () => {
     // BackendCachedMedia. Pre-resolve it stays null.
     expect(entry.src).toBeNull();
     expect(entry.error).toBeNull();
-    // Tier-2 fields are gone — assert by `in`-check rather than reading.
+    // Tier-2 fields are gone - assert by `in`-check rather than reading.
     expect("resolveStatus" in entry).toBe(false);
     expect("progress" in entry).toBe(false);
   });
@@ -844,7 +844,7 @@ describe("createBackendCacheStore", () => {
   });
 
   it("resolve() forwards resolveSignedUrl to backend.get unchanged", async () => {
-    // After Tier 2 the store no longer pre-resolves signed URLs itself —
+    // After Tier 2 the store no longer pre-resolves signed URLs itself -
     // it forwards `resolveSignedUrl` to `backend.get` and trusts the
     // backend (native impl or JS adapter) to invoke the resolver. Here
     // we only assert that the option flows through.
@@ -1008,7 +1008,7 @@ function installMockIndex(
       (byInstance.get(id) ?? []).find((e) => e.key === key) ?? null,
     entries: (id: number) =>
       (byInstance.get(id) ?? []).map((e) => [e.key, e] as [string, BackendCacheEntry]),
-    // Only present when the test opts in — mirrors older natives that ship
+    // Only present when the test opts in - mirrors older natives that ship
     // the index binding without stats/metrics.
     ...(aggregates?.stats ? { stats: () => aggregates.stats! } : {}),
     ...(aggregates?.metrics ? { metrics: () => aggregates.metrics! } : {}),
@@ -1019,7 +1019,7 @@ function installMockIndex(
   };
 }
 
-describe("createBackendCacheStore — JSI index fast path", () => {
+describe("createBackendCacheStore - JSI index fast path", () => {
   let restore: (() => void) | null = null;
 
   afterEach(() => {
@@ -1090,7 +1090,7 @@ describe("createBackendCacheStore — JSI index fast path", () => {
 
   it("falls back to backend.list() when the backend has no cacheInstanceId", async () => {
     restore = installMockIndex(new Map([[0, [makeEntry("ignored.jpg")]]]));
-    // Plain backend — cacheInstanceId is undefined, so no index binding.
+    // Plain backend - cacheInstanceId is undefined, so no index binding.
     const backend = createMockBackend();
     backend._setEntries([makeEntry("d.jpg")]);
     const store = createBackendCacheStore(backend);

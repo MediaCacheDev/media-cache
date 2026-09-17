@@ -1,4 +1,4 @@
-# V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only rep-1
+# V4.3 - bitrate:'lowest' pins the LOW DASH video representation: only rep-1
 # (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0 (800k, seg_0_*).
 # Android-only: AVPlayer has no DASH demuxer. The scenario self-skips on iOS
 # (returns RESULT OK with `_skipped`) since the installed Maestro CLI ignores the

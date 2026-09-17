@@ -16,7 +16,7 @@ import type { MediaCache } from "../../types.js";
 /**
  * Run `fn` inside a `MediaCacheContext` Provider so that
  * context-aware primitives resolve the cache. We invoke the
- * Provider as a plain component function — Solid's Provider is a
+ * Provider as a plain component function - Solid's Provider is a
  * thin wrapper that pushes the value onto the owner's context map
  * before rendering children.
  */

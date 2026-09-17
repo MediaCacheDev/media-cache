@@ -1,5 +1,5 @@
 /**
- * Tests for `MediaCache.prefetch(...)` — the native (device) warm-ahead path.
+ * Tests for `MediaCache.prefetch(...)` - the native (device) warm-ahead path.
  *
  * `react-native` is aliased to `__mocks__/react-native.ts` (see
  * `vitest.config.ts`), so `__mockNm.get` is the vitest spy that stands in for
@@ -21,7 +21,7 @@ const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof 
 import { MediaCache, mergePrefetchOptions } from "../MediaCache";
 import type { PrefetchItem } from "../types";
 
-// PRIORITY_MAP.low — prefetch's default download priority.
+// PRIORITY_MAP.low - prefetch's default download priority.
 const PRIORITY_LOW = 2;
 const PRIORITY_HIGH = 0;
 

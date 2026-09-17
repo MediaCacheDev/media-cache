@@ -2,13 +2,13 @@
 ///
 /// Pins the Mirror / Flat / Hashed contract one layer above the C++ unit
 /// tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
-/// adapter tests — these integration tests reach all the way through the
+/// adapter tests - these integration tests reach all the way through the
 /// public Dart `MediaCache` facade, the FFI bridge, and the C++
 /// `RangeStore` to walk the actual on-disk tree the engine produces
 /// inside the app's tmp dir.
 ///
 /// `put()` is used (rather than network-fetching `get()`) so the suite
-/// stays hermetic — no test server, no MockWebServer, no flakes. The
+/// stays hermetic - no test server, no MockWebServer, no flakes. The
 /// path-shape contract is identical for both code paths because both
 /// funnel through `RangeStore::dataPath()`.
 ///
@@ -41,7 +41,7 @@ void main() {
     if (d.existsSync()) d.deleteSync(recursive: true);
   });
 
-  // Returns `(cache, root, dataDir)` where `dataDir` is `<root>/data` —
+  // Returns `(cache, root, dataDir)` where `dataDir` is `<root>/data` -
   // the engine appends `/data` when constructing the `RangeStore` (see
   // `MediaCache::MediaCache()` in `media_cache.cpp`). Every on-disk
   // assertion below walks `dataDir`, not `root`.
@@ -115,7 +115,7 @@ void main() {
         );
 
         // Filename override replaces the URL-basename / cacheKey leaf
-        // rather than nesting inside it — same semantics as JS and C++.
+        // rather than nesting inside it - same semantics as JS and C++.
         expect(
           File('${dataDir.path}/assets/images/hero.jpg').existsSync(),
           isFalse,
@@ -221,7 +221,7 @@ void main() {
         // We pin the shape (UUIDv4: 8-4-4-4-12 hex), not the value
         // (random by design). URL-less puts have no extension to
         // preserve, so we don't assert on `.png` here (the cacheKey is
-        // not a URL — `urlExtension("")` returns "").
+        // not a URL - `urlExtension("")` returns "").
         final files = dataDir.listSync().whereType<File>().toList();
         expect(files.length, 1,
             reason: 'expected exactly one data file at root');

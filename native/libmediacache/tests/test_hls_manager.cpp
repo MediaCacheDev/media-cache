@@ -120,7 +120,7 @@ TEST_F(HlsManagerTest, ParsePlaylistWithByteRanges) {
     EXPECT_EQ(playlist.segments[1].byteRange->first, 50000);
     EXPECT_EQ(playlist.segments[1].byteRange->second, 60000);
 
-    // Third segment has no explicit offset — should continue from previous
+    // Third segment has no explicit offset - should continue from previous
     ASSERT_TRUE(playlist.segments[2].byteRange.has_value());
     EXPECT_EQ(playlist.segments[2].byteRange->first, 110000);
     EXPECT_EQ(playlist.segments[2].byteRange->second, 55000);

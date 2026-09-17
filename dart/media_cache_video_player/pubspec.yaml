@@ -17,7 +17,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # Plain version constraints — no `hosted:` URLs.
+  # Plain version constraints - no `hosted:` URLs.
   #
   # Dev flow: `PUB_HOSTED_URL=http://localhost:4000 flutter pub get`
   # redirects every `hosted:` resolution to the local unpub instance
@@ -27,7 +27,7 @@ dependencies:
   # public packages transparently.
   #
   # Public flow: no env var → `flutter pub get` resolves from
-  # pub.dev. The pubspec is identical in both cases — the registry
+  # pub.dev. The pubspec is identical in both cases - the registry
   # selection is environmental.
   #
   # The federated plugin's two implementation packages are pulled in

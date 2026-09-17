@@ -19,7 +19,7 @@ function makeData(size: number): ArrayBuffer {
 
 /**
  * Range fetcher that records every URL it was asked to fetch and (optionally)
- * returns `403` until the URL carries `sig=fresh` — to exercise re-resolution.
+ * returns `403` until the URL carries `sig=fresh` - to exercise re-resolution.
  */
 function signedFetcher(
   data: ArrayBuffer,
@@ -104,7 +104,7 @@ describe("stream-tags helpers", () => {
   });
 });
 
-describe("cache.stream() — custom cache keys + signed URLs", () => {
+describe("cache.stream() - custom cache keys + signed URLs", () => {
   it("regular video + custom cacheKey tags handle.src with __mck", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = signedFetcher(makeData(FILE_SIZE));

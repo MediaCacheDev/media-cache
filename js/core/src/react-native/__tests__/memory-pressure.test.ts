@@ -94,7 +94,7 @@ describe("createMemoryPressureHandler", () => {
       expect(removeSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("is idempotent — second call does not throw", () => {
+    it("is idempotent - second call does not throw", () => {
       const handler = createMemoryPressureHandler(cache);
       const mockAppState = {
         addEventListener: vi.fn(() => ({ remove: vi.fn() })),

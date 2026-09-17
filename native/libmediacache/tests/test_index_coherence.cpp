@@ -1,11 +1,11 @@
 // Index persistence & coherence (design §9.6 / index-persistence doc §5):
 //
 // - IndexPersistMode::Through: every schedulePersist() writes the dirty
-//   record(s) immediately — no debounce window.
+//   record(s) immediately - no debounce window.
 // - IndexCoherenceConfig.readThrough: get()/has() re-read the key from the
 //   shared backend, so another realm's create / update / delete is visible.
 // - staleMs gates re-read frequency; a locally-dirty key always wins.
-// - MediaCacheConfig.indexCoherence.shared: secondary holder — periodic
+// - MediaCacheConfig.indexCoherence.shared: secondary holder - periodic
 //   sweeps off (verified at the config layer via config_json parsing).
 #include <gtest/gtest.h>
 #include <functional>
@@ -91,8 +91,8 @@ CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
  * Configure a realm as the eviction owner of a shared index: `readThrough`
  * without `shared`, per IndexCoherenceConfig and §5.7 of the persistence doc.
  *
- * Every realm sharing an index carries one of the two flags — the owner this
- * one, the others `shared` (which implies `readThrough`) — and `MediaCache`
+ * Every realm sharing an index carries one of the two flags - the owner this
+ * one, the others `shared` (which implies `readThrough`) - and `MediaCache`
  * always sets one. The writing realm in the tests below needs it because those
  * same flags are what stop CacheIndex telling the adapter "this is every entry
  * there is", which on a shared store is false and licenses the backend to
@@ -210,7 +210,7 @@ TEST(IndexCoherence, ReadThroughSeesCrossRealmDeleteAndDropsLocal) {
 
     EXPECT_FALSE(realmB.get("song").has_value());
     EXPECT_FALSE(realmB.has("song"));
-    // The drop is NOT re-persisted as a local removal — the other realm
+    // The drop is NOT re-persisted as a local removal - the other realm
     // already deleted the record; B has nothing pending.
     realmB.persist();
     EXPECT_FALSE(adapter->hasEntry("song"));
@@ -229,7 +229,7 @@ TEST(IndexCoherence, LocallyDirtyKeyWinsOverBackend) {
     realmA.persist();
     realmB.load();
 
-    // B mutates locally but has not flushed — its copy is newer than the store.
+    // B mutates locally but has not flushed - its copy is newer than the store.
     realmB.put(makeEntry("song", 9999));
     EXPECT_EQ(realmB.get("song")->cachedBytes, 9999);
 }
@@ -352,7 +352,7 @@ TEST(IndexCoherenceConfigJson, ParsesSyncRemoveOrphanedFiles) {
 // in-process case. Every SDK does the opposite: two `MediaCache.create()` calls
 // with the same name build two `FilesystemIndexAdapter` objects over one
 // directory, sharing bytes on disk and nothing in memory. That is the shape
-// that broke — `examples/rn`'s `index-coherence-readthrough` op — so it gets a
+// that broke - `examples/rn`'s `index-coherence-readthrough` op - so it gets a
 // test at this level rather than only in a device suite.
 
 namespace {
@@ -384,7 +384,7 @@ TEST(IndexCoherenceFilesystem, ReaderFollowsWriterCompactionAcrossInstances) {
     // that froze its idea of the current generation at 0.
     EXPECT_FALSE(reader->getEntry("song").has_value());
 
-    // The writer compacts — a realm that believes it owns the store alone does
+    // The writer compacts - a realm that believes it owns the store alone does
     // exactly this on a full-snapshot flush. Generation moves 0 -> 1.
     writer->replaceAll({{"song", entryRecordJson("song")}});
 
@@ -399,7 +399,7 @@ TEST(IndexCoherenceFilesystem, ReaderFollowsWriterCompactionAcrossInstances) {
     EXPECT_TRUE(reader->getEntry("other").has_value());
 
     // A key genuinely absent still reads as absent, which is what read-through
-    // turns into a cross-realm delete — the fix must not make everything visible.
+    // turns into a cross-realm delete - the fix must not make everything visible.
     EXPECT_FALSE(reader->getEntry("never-written").has_value());
 
     fs::remove_all(dir);
@@ -416,7 +416,7 @@ TEST(IndexCoherenceFilesystem, ReadThroughSurvivesAnUnconfiguredWriterAcrossInst
     CacheIndex reader(std::make_shared<FilesystemIndexAdapter>(indexPath));
 
     // The writer is deliberately left unconfigured, so it believes it owns the
-    // store alone and its flush claims the whole set — which compacts into a
+    // store alone and its flush claims the whole set - which compacts into a
     // new generation. Every realm sharing an index is supposed to declare a
     // coherence flag; this is the test for what happens when one does not.
     IndexCoherenceConfig coh;

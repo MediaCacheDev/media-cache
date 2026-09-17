@@ -31,7 +31,7 @@ struct StreamingConfig {
     CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;
     /**
      * Full per-request option bundle applied to the stream's cache entry and
-     * threaded into its range fetches — mirroring `cache.get()`'s `GetOptions`
+     * threaded into its range fetches - mirroring `cache.get()`'s `GetOptions`
      * so a streamed video is a first-class entry. From it we apply:
      *   - entry policy: `ttl`→`expiresAt`, `tags`, `pinned`, `priority`,
      *     `credentials`, `requestHeaders`, `retry` (via
@@ -45,13 +45,13 @@ struct StreamingConfig {
     /**
      * Per-session override of what unit eviction reclaims. `std::nullopt`
      * (default) inherits `MediaCacheConfig::videoEvictionMode`. Same name, same
-     * values, same meaning as the cache-level field — item wins over cache.
+     * values, same meaning as the cache-level field - item wins over cache.
      */
     std::optional<VideoShape> videoEvictionMode;
     /**
      * Per-session override of how the bytes are laid out. `std::nullopt`
      * (default) inherits `MediaCacheConfig::videoStorageMode`. Must be decided
-     * before the first range write — there is no migration of existing bytes.
+     * before the first range write - there is no migration of existing bytes.
      */
     std::optional<VideoShape> videoStorageMode;
     /**
@@ -104,7 +104,7 @@ public:
      *
      * `onComplete`, if set, fires exactly once when the warm has finished
      * *enqueuing* its downloads (synchronously for the bytes path; after the
-     * async probe/parse chain unwinds for the seconds path — including failure
+     * async probe/parse chain unwinds for the seconds path - including failure
      * / abort paths, via a shared completion guard). Used by the detached
      * `MediaCache::prefetchStream` to release the otherwise-unreferenced session
      * once its head-warm is in flight (the DownloadManager owns the actual
@@ -149,8 +149,8 @@ private:
      * came from cache" rather than being swamped by one video's ranges.
      * Per-range downloads are counted separately, by `downloadTracked`.
      *
-     * Partial coverage is a **miss** — the session still has to reach the
-     * network — carrying `bytesFromCache` so the bytes already on disk are
+     * Partial coverage is a **miss** - the session still has to reach the
+     * network - carrying `bytesFromCache` so the bytes already on disk are
      * still credited to `totalBytesServedFromCache`.
      *
      * Must be called *without* `mutex_` held: it emits, and a listener that

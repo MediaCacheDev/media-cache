@@ -5,7 +5,7 @@ import org.junit.Test
 
 /**
  * Tests MediaCacheDataSource's window calculation constants, ByteRange data class,
- * and CacheConfig/GetOptions/enum contracts. Pure JVM — no NativeBridge,
+ * and CacheConfig/GetOptions/enum contracts. Pure JVM - no NativeBridge,
  * no Android framework dependencies.
  */
 class MediaCacheDataSourceWindowTest {

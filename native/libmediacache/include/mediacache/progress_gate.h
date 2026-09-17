@@ -12,7 +12,7 @@ namespace mediacache {
  * Per-key emit-side coalescer for high-frequency progress events
  * (`DownloadProgress`, `CacheProgress`). Rate-limits emits per key by an
  * interval (ms) **and** a minimum byte advance; the terminal state (e.g. 100%)
- * always flushes so the final value is never dropped. Thread-safe — progress
+ * always flushes so the final value is never dropped. Thread-safe - progress
  * fires on worker threads, off the main API lock.
  *
  * Both conditions must pass to emit (AND semantics): with the default
@@ -70,7 +70,7 @@ private:
  * falling back to the cache-configured default when no override exists.
  *
  * `intervalMs < 0` / `minBytes < 0` in an override mean "inherit the default"
- * for that field — the bridge sends `-1` when a subscriber only constrains the
+ * for that field - the bridge sends `-1` when a subscriber only constrains the
  * other field. Thread-safe: overrides mutate on the JS thread while the gate
  * reads on worker threads.
  */

@@ -8,7 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # Same shape as a public consumer's pubspec — by name, version range.
+  # Same shape as a public consumer's pubspec - by name, version range.
   # Dev flow uses `PUB_HOSTED_URL=http://localhost:4000 flutter pub get`
   # to redirect resolution to the local unpub registry (which proxies
   # to pub.dev for anything else). Public flow needs no env var.

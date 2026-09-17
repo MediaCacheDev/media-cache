@@ -82,7 +82,7 @@ export class DownloadQueue {
       };
     }
 
-    // Not in-flight — enqueue
+    // Not in-flight - enqueue
     let itemResolve: (result: CachedMedia) => void;
     let itemReject: (error: Error) => void;
 
@@ -126,7 +126,7 @@ export class DownloadQueue {
             this.onCancelled?.(key);
           }
         } else if (!wasAborted) {
-          // Still queued (never started) — a cancel is still a cancellation.
+          // Still queued (never started) - a cancel is still a cancellation.
           this.onCancelled?.(key);
         }
       },

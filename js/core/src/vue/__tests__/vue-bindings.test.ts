@@ -70,7 +70,7 @@ describe("Vue bindings", () => {
       expect(typeof entry?.data).toBe("function");
       expect(typeof entry?.text).toBe("function");
       expect(typeof entry?.json).toBe("function");
-      // Body method round-trip — confirms `entry.text()` reads the
+      // Body method round-trip - confirms `entry.text()` reads the
       // actual cached bytes (not just a stub method placeholder).
       const text = await entry!.text();
       expect(text).toBe("photo-data");

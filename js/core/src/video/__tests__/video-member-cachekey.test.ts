@@ -4,14 +4,14 @@ import { VideoMemberStore } from "../video-member-store.js";
 import type { MediaCache } from "../../types.js";
 
 /**
- * Custom `cacheKey` for adaptive (HLS/DASH) member storage — the web mirror of
+ * Custom `cacheKey` for adaptive (HLS/DASH) member storage - the web mirror of
  * the native `VideoMemberStoreConfig.cacheKey` tests
  * (`libmediacache/tests/test_video_member_store.cpp`,
  * `MediaCacheKit/.../CompositeAndVideoMemberTests.swift`). When set, the
  * explicit key becomes the composite parent identity; distinct manifest/segment
  * URLs still fetch by URL but group under one entry.
  */
-describe("VideoMemberStore — custom cacheKey", () => {
+describe("VideoMemberStore - custom cacheKey", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
@@ -48,7 +48,7 @@ describe("VideoMemberStore — custom cacheKey", () => {
     expect(a.parentKey).toBe("shared-key");
 
     // A second store over a DIFFERENT manifest URL but the same cacheKey reads
-    // back the segment written by the first — proving URL ≠ identity.
+    // back the segment written by the first - proving URL ≠ identity.
     const b = new VideoMemberStore({
       cache,
       format: "hls",

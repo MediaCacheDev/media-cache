@@ -1,5 +1,5 @@
 /**
- * hls.js / dash.js for `<StreamingVideo>` — device build (none).
+ * hls.js / dash.js for `<StreamingVideo>` - device build (none).
  *
  * AVPlayer and ExoPlayer parse HLS and DASH themselves, so a device needs no
  * JS player library. Metro resolves `./adaptive-libs.web.ts` ahead of this file

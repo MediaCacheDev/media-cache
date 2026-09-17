@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 #
-# Removing named packages from the local unpub registry — the half that both
+# Removing named packages from the local unpub registry - the half that both
 # `publish_local_pub.sh` (force mode, before a same-version republish) and
 # `clean_local_registries.sh` (the reset) need, written once.
 #
@@ -12,7 +12,7 @@
 #              launched in (some versions use an `unpub-packages/` subdirectory,
 #              so both are searched).
 #
-# Both callers used to reach for the whole collection — `db.packages.drop()`,
+# Both callers used to reach for the whole collection - `db.packages.drop()`,
 # and an `rm -rf` of the tarball directory. That works, and takes any other
 # package you happen to host in the same registry with it. Deleting by name
 # costs nothing extra and stops at our own boundary.
@@ -25,14 +25,14 @@
 # Both are best-effort: a missing document, a missing tarball or a first-ever
 # publish are all fine and quiet. `unpub_delete_names` returns non-zero only
 # when no MongoDB client exists to talk to, which is the one case a caller may
-# want to say something about — without a client, republishing at the same
+# want to say something about - without a client, republishing at the same
 # version will still fail with "already exists".
 
 # Two spaces suits `clean_local_registries.sh`; publish_local_pub.sh sets four.
 UNPUB_LOG_PREFIX="${UNPUB_LOG_PREFIX:-  }"
 
 # Package names are `[a-z0-9_]` by pub's own rules, so they need no quoting to
-# be embedded in the JSON below — but only as long as that holds, and a name
+# be embedded in the JSON below - but only as long as that holds, and a name
 # arriving from a manifest is not something this file controls.
 _unpub_check_names() {
   local name

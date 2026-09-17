@@ -1,12 +1,12 @@
 # Android device e2e: the four instrumented / Detox / Maestro / Flutter suites.
 #
 # Runs on Linux, not macOS. GitHub's Linux runners expose KVM, so the emulator
-# is hardware-accelerated there and bills at 1× instead of the 10× macOS rate —
+# is hardware-accelerated there and bills at 1× instead of the 10× macOS rate -
 # see docs/ci-plan.md.
 #
 # Manual dispatch only.
 
-name: E2E — Android
+name: E2E - Android
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         type: choice
         default: all
         options: [all, native, rn, flutter, ionic]
-      # 34 matches nothing in particular — local runs use API 36. Raise it if a
+      # 34 matches nothing in particular - local runs use API 36. Raise it if a
       # suite trips over something version-specific; the WebView on this image is
       # from mid-2023.
       api-level:
@@ -36,7 +36,7 @@ permissions:
 env:
   # 22, not the 20 the other workflows use: the rn and ionic suites install from
   # a local Verdaccio, and Verdaccio 8 refuses to start on anything below 22.
-  # This is toolchain-only — the library's own `engines.node` floor of 18 is what
+  # This is toolchain-only - the library's own `engines.node` floor of 18 is what
   # `unit.yml` covers by running the suite on 20.
   NODE_VERSION: "22"
   PNPM_VERSION: "9.15.0"
@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The runner image ships ~30 GB of toolchains, leaving barely 7 GB free —
+      # The runner image ships ~30 GB of toolchains, leaving barely 7 GB free -
       # less than the AVD's userdata partition wants. The emulator then dies at
       # creation ("Not enough space to create userdata partition") and every
       # later `adb` call waits on a device that was never made, so the job fails
@@ -141,7 +141,7 @@ jobs:
       #
       # mongosh goes on the host PATH as well: publish_local_pub.sh's force mode
       # clears our own metadata documents through a client of its own, and
-      # without one it can only delete tarballs — leaving the index behind and
+      # without one it can only delete tarballs - leaving the index behind and
       # the republish failing with "version already exists".
       - name: Start MongoDB for unpub
         if: ${{ matrix.suite == 'flutter' }}
@@ -157,7 +157,7 @@ jobs:
           echo "::error::MongoDB did not become ready"; exit 1
 
       # Maestro drives the Ionic suite and is not installed by anything in the
-      # repo — it is assumed to be on PATH on a dev machine.
+      # repo - it is assumed to be on PATH on a dev machine.
       - name: Install Maestro
         if: ${{ matrix.suite == 'ionic' }}
         run: |
@@ -192,7 +192,7 @@ jobs:
           disable-animations: true
           # One line on purpose. This action runs each line of `script` in its own
           # `sh -c`, so anything spanning lines (an `if`, a variable that has to
-          # outlive the command that set it) breaks — and it breaks quietly,
+          # outlive the command that set it) breaks - and it breaks quietly,
           # since the failing shell is not the one whose exit code the step
           # reports. The suite run and the on-device capture live in the script.
           script: ./scripts/ci_android_e2e.sh ${{ matrix.suite }}

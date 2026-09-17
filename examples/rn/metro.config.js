@@ -25,7 +25,7 @@ config.resolver.unstable_enablePackageExports = true;
 
 // `media-cache` and `media-cache-react-native` are installed as real directories
 // from tarballs (see `make install-test-app-rn`). Do NOT add the source packages
-// to watchFolders — that caused Metro's TreeFS to see node_modules/media-cache as
+// to watchFolders - that caused Metro's TreeFS to see node_modules/media-cache as
 // both a file (stale symlink entry from the pre-tarball era) and a directory,
 // which crashes the bundler on startup:
 //   "TreeFS: Could not add directory node_modules/media-cache ... already exists

@@ -165,9 +165,9 @@ TEST(RetryPolicy, Defaults_HttpLaneOffTransportLaneOn) {
     EXPECT_EQ(policy.http.maxRetries, 3);
     EXPECT_DOUBLE_EQ(policy.http.backoffJitter, 0.2);
     EXPECT_EQ(policy.http.maxBackoffDelayMs, 60000);
-    // Transport lane on by default with bounded retries — 3 attempts is
+    // Transport lane on by default with bounded retries - 3 attempts is
     // enough to ride out flaky DNS / TCP resets without spinning unbounded
-    // loops — and unbounded patience for the `online` event itself.
+    // loops - and unbounded patience for the `online` event itself.
     EXPECT_TRUE(policy.transport.enabled);
     EXPECT_EQ(policy.transport.maxRetries, 3);
     EXPECT_TRUE(policy.transport.waitForReconnect);
@@ -543,7 +543,7 @@ TEST_F(DownloadRetryTest, PerRequestRetryOverride_WinsOverCacheDefault) {
 TEST_F(DownloadRetryTest, CancelDuringBackoff_StopsFurtherAttempts) {
     // Cancel drops the only subscriber, so no completion callback fires by
     // design. We verify the interrupt by checking that the worker wakes up
-    // from the long backoff sleep before it would otherwise elapse — a
+    // from the long backoff sleep before it would otherwise elapse - a
     // second unrelated request on the same worker pool completes quickly.
     RetryPolicy policy;
     policy.http.enabled = true;
@@ -758,7 +758,7 @@ TEST_F(DownloadRetryTest, TransportLane_ReconnectTimeout) {
     EXPECT_TRUE(sawTimeout);
 }
 
-// `transport.enabled: false` disables the transport lane entirely — a
+// `transport.enabled: false` disables the transport lane entirely - a
 // transport failure fails fast even with waitForReconnect configured.
 TEST_F(DownloadRetryTest, TransportLane_DisabledFailsFast) {
     RetryPolicy policy;
@@ -861,7 +861,7 @@ TEST_F(DownloadRetryTest, TransportLane_WaitForReconnectFalseSkipsOnlineWait) {
         << "no reconnect lifecycle events when waitForReconnect is false";
 }
 
-// `transport.maxRetries: 0` is the explicit "no transport retries" knob —
+// `transport.maxRetries: 0` is the explicit "no transport retries" knob -
 // equivalent to JS `retry.test.ts` "fails fast when transport.maxRetries is 0".
 TEST_F(DownloadRetryTest, TransportLane_MaxRetriesZeroFailsFast) {
     RetryPolicy policy;
@@ -902,7 +902,7 @@ TEST_F(DownloadRetryTest, TransportLane_MaxRetriesZeroFailsFast) {
 
     EXPECT_TRUE(completed.load()) << "transport.maxRetries:0 must not block";
     EXPECT_EQ(mockHttp->getRequestCount("https://example.com/no-retry.mp4"), 1)
-        << "exactly one attempt — no retries";
+        << "exactly one attempt - no retries";
 
     std::lock_guard<std::mutex> lk(eventMtx);
     int exhaustedTransport = 0, scheduledTransport = 0, reconnectEvents = 0;
@@ -959,7 +959,7 @@ TEST_F(DownloadRetryTest, TransportLane_NoObserverFallsBackToBoundedBackoff) {
 }
 
 // Regression: with observer + `waitForReconnect: true` + `transport.maxRetries: -1`
-// the engine stays parked in `waitForOnline()` indefinitely — it must not
+// the engine stays parked in `waitForOnline()` indefinitely - it must not
 // silently degrade into a tight no-op loop that burns CPU.
 TEST_F(DownloadRetryTest, TransportLane_UnboundedReconnectParksIndefinitely) {
     RetryPolicy policy;
@@ -968,7 +968,7 @@ TEST_F(DownloadRetryTest, TransportLane_UnboundedReconnectParksIndefinitely) {
     policy.transport.reconnectWaitMs = -1;
     policy.transport.maxRetries = -1;  // unbounded reconnect attempts
     // Tight backoff so the post-reconnect retry actually fires inside the
-    // 300ms test window — semantics, not delay calibration, are what we
+    // 300ms test window - semantics, not delay calibration, are what we
     // care about here.
     policy.transport.backoff = BackoffStrategy::Fixed;
     policy.transport.backoffDelayMs = 10;
@@ -999,7 +999,7 @@ TEST_F(DownloadRetryTest, TransportLane_UnboundedReconnectParksIndefinitely) {
     EXPECT_EQ(mockHttp->getRequestCount("https://example.com/parked.mp4"), 1)
         << "should have made exactly one fetch attempt and be parked";
 
-    // Flip online — the engine should wake, retry, and (still failing) fail.
+    // Flip online - the engine should wake, retry, and (still failing) fail.
     HttpResponse ok;
     ok.statusCode = 200;
     ok.body = {0x1};
@@ -1012,7 +1012,7 @@ TEST_F(DownloadRetryTest, TransportLane_UnboundedReconnectParksIndefinitely) {
 }
 
 // Lane independence: HTTP retries draw from the http budget while a transport
-// failure mid-sequence draws from the transport budget — neither cross-bounds
+// failure mid-sequence draws from the transport budget - neither cross-bounds
 // the other.
 TEST_F(DownloadRetryTest, LaneIndependence_SeparateBudgets) {
     RetryPolicy policy;

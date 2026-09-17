@@ -1,5 +1,5 @@
 /**
- * Manifest-aware warm planning — pure helpers shared by the `get()`/`prefetch()`
+ * Manifest-aware warm planning - pure helpers shared by the `get()`/`prefetch()`
  * composite path. Detection + variant selection + segment windowing have **no**
  * I/O; the orchestrator in `media-cache.ts` does the fetching and member writes.
  *
@@ -25,7 +25,7 @@ export interface MemberPlan {
   id: string;
   /** Absolute URL to fetch. */
   url: string;
-  /** What the member is — drives per-class TTL + metrics. */
+  /** What the member is - drives per-class TTL + metrics. */
   kind: "manifest" | "playlist" | "init" | "segment" | "key";
   /** Sub-range for `EXT-X-BYTERANGE` / DASH SegmentBase single-file segments. */
   byteRange?: { offset: number; length: number };
@@ -76,9 +76,9 @@ export function dashVariantInfo(rep: DashRepresentation): VariantInfo {
  * Parsed form of the public `bitrate` string. The single knob that drives both
  * warm/prefetch rendition selection and player ABR capping.
  *
- * - `highest` — best rendition (the default; unset ≡ `"highest"` ≡ `"auto"`).
- * - `lowest` — smallest rendition.
- * - `cap` — highest rendition at or below `bps` bits/sec (else the lowest).
+ * - `highest` - best rendition (the default; unset ≡ `"highest"` ≡ `"auto"`).
+ * - `lowest` - smallest rendition.
+ * - `cap` - highest rendition at or below `bps` bits/sec (else the lowest).
  */
 export type BitratePreference =
   | { kind: "highest" }
@@ -92,8 +92,8 @@ const BITRATE_RE = /^(\d+(?:\.\d+)?)\s*([kmg])?$/;
  *
  * Accepts: unset / `""` / `"highest"` / `"auto"` (→ highest), `"lowest"`, plain
  * digits (bits/sec), or a numeric string with a `k`/`M`/`G` suffix (×1e3 / ×1e6 /
- * ×1e9). Unparseable input is lenient — it resolves to `highest` and warns in
- * dev — so it never throws in a playback path.
+ * ×1e9). Unparseable input is lenient - it resolves to `highest` and warns in
+ * dev - so it never throws in a playback path.
  */
 export function parseBitrate(bitrate?: string | null): BitratePreference {
   if (bitrate == null) return { kind: "highest" };
@@ -111,7 +111,7 @@ export function parseBitrate(bitrate?: string | null): BitratePreference {
   }
   if (typeof console !== "undefined") {
     console.warn(
-      `[media-cache] Unparseable bitrate "${bitrate}" — treating as "highest".`,
+      `[media-cache] Unparseable bitrate "${bitrate}" - treating as "highest".`,
     );
   }
   return { kind: "highest" };

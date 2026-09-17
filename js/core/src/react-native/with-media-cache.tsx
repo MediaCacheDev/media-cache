@@ -5,7 +5,7 @@
  * Mirrors `media-cache/react`'s `with-media-cache` entrypoint. The
  * functional `useCachedMedia` / `useCacheDownload` / etc. hooks in
  * `media-cache/react-native` only work inside function components;
- * class components — still common in legacy RN codebases — can't
+ * class components - still common in legacy RN codebases - can't
  * call hooks, so this entrypoint exposes the same five reactive
  * primitives as configurable HOCs that wrap a class component and
  * inject the resolved value as a prop.
@@ -13,7 +13,7 @@
  * Each HOC is a thin function-component shell that calls the
  * corresponding RN hook and forwards the result. Behaviour
  * (lazy progress emission, per-key dispatch, throttling) is
- * identical — there's a single source of truth (the hooks).
+ * identical - there's a single source of truth (the hooks).
  *
  * Cache + store are read from React context:
  *   - `<CacheProvider value={backend}>` (already exported from
@@ -110,7 +110,7 @@ function displayNameOf(C: ComponentType<unknown>): string {
 /**
  * Injects `cache: MediaCacheBackend` from the nearest
  * {@link CacheProvider}. The injected prop is the unified RN backend
- * (native or JS) — call `cache.get(url)` / `cache.put(...)` /
+ * (native or JS) - call `cache.get(url)` / `cache.put(...)` /
  * `cache.handle(...)` / `cache.on(...)` from class methods.
  *
  * `options.cache` picks one entry out of a multi-cache registry, exactly as
@@ -156,7 +156,7 @@ export function withCacheStore<P extends object>(
 
 /**
  * Injects `cacheState: CacheSnapshot` and re-renders when the
- * snapshot changes. Backed by {@link useCacheState} — store
+ * snapshot changes. Backed by {@link useCacheState} - store
  * resolved automatically from the ambient `<CacheProvider>`, or from
  * `options.cache` when the provider carries a registry.
  */
@@ -180,7 +180,7 @@ export function withCacheState<P extends object>(
 /**
  * HOC factory that injects `cachedMedia: UseCachedMediaResult` for
  * the URL produced by the selector. Backed by {@link useCachedMedia}
- * — the RN flavour resolves through the backend store and exposes
+ * - the RN flavour resolves through the backend store and exposes
  * the same `{ src, version, status, error, entry, refresh, cancel }`
  * shape as the web hook.
  *
@@ -238,7 +238,7 @@ export function withCachedSrc<P extends object>(
 /**
  * Injects `cachedEntry: StoreEntry | null` for the resolved key.
  * Auto-triggers `store.resolve()` on mount if the entry isn't
- * cached yet — same contract as {@link useCachedEntry}.
+ * cached yet - same contract as {@link useCachedEntry}.
  */
 export function withCachedEntry<P extends object>(
   urlOrKey: ValueOrSelector<P, string | null | undefined>,

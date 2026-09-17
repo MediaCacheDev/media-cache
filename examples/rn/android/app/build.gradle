@@ -109,7 +109,7 @@ android {
         }
     }
 
-    // Builds BOTH libappmodules.so (RN New-Architecture codegen registry — required
+    // Builds BOTH libappmodules.so (RN New-Architecture codegen registry - required
     // for TurboModules incl. `PlatformConstants`) and libtester_plugins.so (demo
     // C++ plugins for plugin-system e2e). See src/main/jni/CMakeLists.txt.
     externalNativeBuild {

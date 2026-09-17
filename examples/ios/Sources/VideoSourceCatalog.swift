@@ -22,7 +22,7 @@ struct VideoAsset {
     let file: String
     /// RFC-6381 mime+codecs (progressive assets).
     let mimeType: String?
-    /// Adaptive container hint — `"hls"`, or `nil` for progressive.
+    /// Adaptive container hint - `"hls"`, or `nil` for progressive.
     let format: String?
     /// Ground-truth duration (seconds) from the fixture manifest.
     let approxDurationSec: Double

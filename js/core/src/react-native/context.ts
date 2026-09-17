@@ -73,7 +73,7 @@ const CacheStoreContext = createContext<CacheStore | null>(null);
 
 /**
  * Optional override for the default per-backend {@link CacheStore}
- * singleton. Most apps never use it — the RN hooks fall back to a
+ * singleton. Most apps never use it - the RN hooks fall back to a
  * lazy default store derived from the backend. Wrap a subtree with
  * `<StoreProvider value={mock}>` to inject a custom store (mostly
  * useful for tests).
@@ -132,7 +132,7 @@ const AdaptiveLibsContext = createContext<AdaptiveLibs | null>(null);
  * wires them once rather than at each call site. A `hlsLib` / `dashLib` prop on
  * an individual video still wins.
  *
- * Needed because the fallback — `import("hls.js")` at runtime — cannot work in
+ * Needed because the fallback - `import("hls.js")` at runtime - cannot work in
  * a browser: the specifier is bare, and nothing resolves bare specifiers
  * without an import map. Bundling the libraries unconditionally instead would
  * cost every app that plays only progressive MP4 several hundred KB, so the

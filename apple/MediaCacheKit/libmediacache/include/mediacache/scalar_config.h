@@ -23,7 +23,7 @@
 // ``ScalarConfig`` lives at a hard ABI boundary: an SDK-built shared library
 // (e.g. ``libmediacache_jni.so``, or ``libmediacache.a`` inside
 // ``MediaCacheKit.framework``) constructs a config and hands it to a
-// factory lambda defined in a *different* shared library — typically the
+// factory lambda defined in a *different* shared library - typically the
 // app's own ``libtester_plugins.so`` on Android, a Capacitor plugin's
 // framework on iOS, or anything a user drops into their native target.
 //
@@ -31,8 +31,8 @@
 // unsafe across this boundary: libc++'s internal ``__hash_table`` layout
 // differs between hardening modes (release-built SDK AAR vs. debug-built
 // app is the common failure mode). Iteration walks the intrusive node list
-// and keeps working, but ``find()`` walks the bucket array — which needs
-// the hardening metadata to be laid out the same way on both sides — and
+// and keeps working, but ``find()`` walks the bucket array - which needs
+// the hardening metadata to be laid out the same way on both sides - and
 // silently returns ``end()`` on keys that are present. That turned every
 // plugin config into defaults with no diagnostic.
 //
@@ -41,7 +41,7 @@
 // ``std::string`` / ``std::variant`` layouts guaranteed stable by libc++'s
 // ABI policy. Lookups are O(n), but configs are single-digit entries and
 // helpers run exactly once (at factory construction time), so the cost is
-// invisible — and correctness is restored for every SDK/app build-type
+// invisible - and correctness is restored for every SDK/app build-type
 // combination we ship.
 //
 // The public surface intentionally mirrors a subset of
@@ -102,7 +102,7 @@ public:
     // Insert-or-access. Matches ``std::unordered_map::operator[]`` for both
     // read and write: returns a reference that can be assigned to or
     // default-read. Missing keys append a default-constructed entry
-    // (``ConfigValue{}`` — i.e. ``int64_t{0}``).
+    // (``ConfigValue{}`` - i.e. ``int64_t{0}``).
     ConfigValue& operator[](const std::string& key) {
         for (auto& e : entries_) {
             if (e.first == key) return e.second;
@@ -157,7 +157,7 @@ inline bool configBool(const ScalarConfig& cfg,
 // ScalarConfig. Only scalar value types are forwarded (bool / int / double /
 // string); nested objects/arrays are skipped. Empty/invalid input yields an
 // empty config. Shared by the C ABI and every native SDK bridge so the adapter
-// `*AdapterConfig` map is parsed identically everywhere — no bytes ever cross
+// `*AdapterConfig` map is parsed identically everywhere - no bytes ever cross
 // the boundary, only small typed params. (Implemented in storage_adapter.cpp so
 // nlohmann stays out of this header.)
 ScalarConfig scalarConfigFromJson(const std::string& json);

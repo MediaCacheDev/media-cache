@@ -142,7 +142,7 @@ function flush(): Promise<void> {
 
 // ─── Tests ────────────────────────────────────────────────
 
-describe("RN state-adapters — Redux/Zustand/MobX with createBackendCacheStore", () => {
+describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", () => {
   let backend: ReturnType<typeof createMockBackend>;
   let store: CacheStore;
 
@@ -413,7 +413,7 @@ describe("RN state-adapters — Redux/Zustand/MobX with createBackendCacheStore"
 // ─── JSI fast path (new architecture) ─────────────────────
 //
 // On the new RN architecture the native module installs
-// `globalThis.__mc_index` — a synchronous, zero-bridge projection of the
+// `globalThis.__mc_index` - a synchronous, zero-bridge projection of the
 // canonical C++ index (`js/react-native/cpp/JSIIndexInstaller.cpp`).
 // `createBackendCacheStore` reads entry metadata straight from it, so the
 // Redux / MobX adapters receive native-sourced snapshots WITHOUT any

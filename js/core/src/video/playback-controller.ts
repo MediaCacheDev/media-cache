@@ -1,5 +1,5 @@
 /**
- * Playback controller — the MSE robustness + transport layer, decoupled from
+ * Playback controller - the MSE robustness + transport layer, decoupled from
  * element creation so it backs `cache.stream().attach()` (and the SW/native
  * path, where `session` is null).
  *
@@ -8,11 +8,11 @@
  *   - forwards the element's seek/stall signals to `session.onSeek/onPlay/onPause`
  *   - runs a playhead-stuck detector + seek-recovery (hls.js/dash.js patterns)
  *   - exposes `play()` / `pause()` / `seek()` that work for BOTH the MSE path
- *     and the native/SW path (where `session` is null — the browser pipeline
+ *     and the native/SW path (where `session` is null - the browser pipeline
  *     handles stalls/seeking, so the robustness loops stay dormant).
  *
  * It does NOT create the element, emit player events, or own the session
- * lifecycle — the caller does. `destroy()` only detaches what it added.
+ * lifecycle - the caller does. `destroy()` only detaches what it added.
  */
 
 import type { VideoSession } from "./mse-session.js";
@@ -34,7 +34,7 @@ export interface PlaybackController {
 export interface PlaybackControllerConfig {
   /**
    * The MSE session feeding the element, if any. When null/undefined the
-   * controller runs in "native" mode (plain element control, no feed wiring) —
+   * controller runs in "native" mode (plain element control, no feed wiring) -
    * used for the SW pull path and native `<video src>` fallback.
    */
   session?: VideoSession | null;
@@ -111,7 +111,7 @@ export function createPlaybackController(
    * which is what this used to assume. Two things break the inference: a
    * pipeline that has under-run reports `readyState` below HAVE_FUTURE_DATA
    * while `buffered` still shows seconds of data, and the buffered ranges are
-   * coalesced across holes shorter than about two frame durations — so a hole
+   * coalesced across holes shorter than about two frame durations - so a hole
    * the decoder cannot cross does not appear as a hole at all.
    *
    * Both held for a stall that sat at 8.9s with 2.06s buffered ahead,
@@ -212,7 +212,7 @@ export function createPlaybackController(
   const END_OF_MEDIA_EPSILON_SEC = 0.25;
   /**
    * Below this, `duration` is not yet a statement about where the media ends.
-   * On MSE it grows with appends — nothing sets it up front — so a stream a
+   * On MSE it grows with appends - nothing sets it up front - so a stream a
    * fragment or two in reads as a fraction of a second long, and the playhead
    * is by definition close to that. Without the floor, a stall during startup
    * would look exactly like a stall at the end.
@@ -224,8 +224,8 @@ export function createPlaybackController(
   /**
    * Set once recovery has been given up on, and cleared only when the playhead
    * actually moves again (or a seek/pause resets the detector). Without it the
-   * nudge count reset after reporting the error, so an unrecoverable stall —
-   * a missing tail, most often — looped: five nudges, an error, reset, five
+   * nudge count reset after reporting the error, so an unrecoverable stall -
+   * a missing tail, most often - looped: five nudges, an error, reset, five
    * more, forever, each one forwarding an `onSeek` for the same timestamp.
    */
   let stallGaveUp = false;
@@ -234,7 +234,7 @@ export function createPlaybackController(
   /**
    * Whether the playhead sits at the end of the media. There is nothing ahead
    * to fetch or seek to, so a stall here is playback finishing rather than a
-   * gap to recover from — nudging only fights the element. Normally 'ended'
+   * gap to recover from - nudging only fights the element. Normally 'ended'
    * fires and the check below never gets this far; this covers a duration that
    * reads slightly past the last frame, where it never will.
    */
@@ -294,7 +294,7 @@ export function createPlaybackController(
 
           if (stallNudgeCount > MAX_STALL_NUDGES) {
             onError?.(
-              new Error("Playback stall — unable to recover after multiple attempts"),
+              new Error("Playback stall - unable to recover after multiple attempts"),
               "playback",
             );
             stallGaveUp = true;

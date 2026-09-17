@@ -24,7 +24,7 @@ async function setupWithSW(page: Page) {
 
 // ── Without Service Worker ──────────────────────────────────────────────
 
-test.describe("CachedMedia body methods — no SW", () => {
+test.describe("CachedMedia body methods - no SW", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -129,7 +129,7 @@ test.describe("CachedMedia body methods — no SW", () => {
 
 // ── With Service Worker ─────────────────────────────────────────────────
 
-test.describe("CachedMedia body methods — with SW", () => {
+test.describe("CachedMedia body methods - with SW", () => {
   test.beforeEach(async ({ page }) => {
     await setupWithSW(page);
   });

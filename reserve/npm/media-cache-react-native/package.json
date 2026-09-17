@@ -1,7 +1,7 @@
 {
   "name": "media-cache-react-native",
   "version": "0.0.1",
-  "description": "Reserved name for the MediaCache project — the React Native binding for media-cache. The real release lands at 1.0.0. See https://mediacache.dev.",
+  "description": "Reserved name for the MediaCache project - the React Native binding for media-cache. The real release lands at 1.0.0. See https://mediacache.dev.",
   "keywords": ["media", "cache", "react-native", "streaming", "placeholder"],
   "license": "MIT",
   "author": "MediaCache <dev@mediacache.dev>",

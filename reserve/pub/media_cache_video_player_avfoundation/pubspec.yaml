@@ -1,6 +1,6 @@
 name: media_cache_video_player_avfoundation
 description: >-
-  Reserved name for the MediaCache project — the iOS/macOS (AVFoundation)
+  Reserved name for the MediaCache project - the iOS/macOS (AVFoundation)
   implementation of the media_cache_video_player federated plugin. The real
   release supersedes this placeholder; see https://mediacache.dev.
 version: 0.0.1

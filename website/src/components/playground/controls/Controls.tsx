@@ -1,11 +1,11 @@
 /**
- * Controls, grouped by what they actually do — which is the distinction the
+ * Controls, grouped by what they actually do - which is the distinction the
  * design doc insists has to be visible or the playground lies.
  *
  *   - **Request** options have a per-request equivalent, so they apply to the
  *     next click with no rebuild.
  *   - **Cache** options are construction-time. Changing one arms Apply, which
- *     builds a new cache over the *same* storage — so your data survives, and
+ *     builds a new cache over the *same* storage - so your data survives, and
  *     that is the lesson rather than a caveat.
  *   - **Video** options are session-time: `cache.stream()` reads them when it
  *     opens, so changing one restarts the stream and keeps the bytes.
@@ -13,7 +13,7 @@
  *     server behaving differently.
  *
  * Collapsed accordion groups on a phone, one open at a time. Number inputs are
- * sliders with human units — nobody types 52428800 on a phone.
+ * sliders with human units - nobody types 52428800 on a phone.
  */
 
 import React, { useState } from "react";
@@ -221,7 +221,7 @@ export function Controls({
           </button>
         </div>
         <p className={styles.groupNote}>
-          Apply builds a new cache over the same storage, so nothing is lost —
+          Apply builds a new cache over the same storage, so nothing is lost -
           which is why reloading the page replays from cache too. Try it.
         </p>
       </Group>
@@ -295,7 +295,7 @@ export function Controls({
             {DEMO_VIDEO_SECONDS}s file, jumping to 60% lands in bytes nobody
             asked for yet. <strong>Full</strong> ignores the window and runs to
             the end of the file instead. <strong>Prefetch</strong> warms the
-            whole thing with no player at all — the buffer bar fills without
+            whole thing with no player at all - the buffer bar fills without
             anything playing.
           </p>
         </Group>
@@ -327,9 +327,9 @@ export function Controls({
             {BROKEN_STATUS_CHOICES.map((status) => (
               <option key={status} value={status}>
                 {status}
-                {status === 404 ? " — deterministic" : ""}
-                {status === 503 ? " — transient" : ""}
-                {status === 200 ? " — recovered" : ""}
+                {status === 404 ? " - deterministic" : ""}
+                {status === 503 ? " - transient" : ""}
+                {status === 200 ? " - recovered" : ""}
               </option>
             ))}
           </select>
@@ -441,7 +441,7 @@ function Group({
 /**
  * The theme's diamond-handled slider. The filled part of the track is a
  * hard-stop gradient rather than a native progress element, because WebKit has
- * no counterpart to Firefox's `::-moz-range-progress` — so the stop position
+ * no counterpart to Firefox's `::-moz-range-progress` - so the stop position
  * has to be handed to CSS as a percentage, which is what the style guide this
  * theme came from does too.
  */

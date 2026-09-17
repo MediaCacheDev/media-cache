@@ -12,7 +12,7 @@ install! 'cocoapods', :disable_input_output_paths => true
 # media-cache-local = iOS analog of mavenLocal() (see
 # scripts/build_xcframework.sh). MediaCacheCapacitor.podspec
 # declares `s.dependency 'MediaCacheKit'`, resolved transitively
-# through this local spec repo — Podfile stays free of direct
+# through this local spec repo - Podfile stays free of direct
 # MediaCacheKit references.
 source 'https://cdn.cocoapods.org/'
 source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')

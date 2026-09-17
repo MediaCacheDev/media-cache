@@ -9,7 +9,7 @@
  * this worker reads the same physical store with raw keys.
  *
  * The top-level (no `__mc`) config deliberately gets a store no test writes
- * to — an untagged request finds no manifest and falls through to the
+ * to - an untagged request finds no manifest and falls through to the
  * network, which is exactly what the memory-adapter fall-through case (V8.4)
  * asserts.
  */

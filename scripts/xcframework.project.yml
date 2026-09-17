@@ -31,7 +31,7 @@ settingGroups:
       SKIP_INSTALL: NO
       ENABLE_BITCODE: NO
       DEAD_CODE_STRIPPING: YES
-      # Static framework — App Store friendly, no runtime dylib loading.
+      # Static framework - App Store friendly, no runtime dylib loading.
       MACH_O_TYPE: staticlib
       IPHONEOS_DEPLOYMENT_TARGET: "15.0"
       # Xcode requires an Info.plist even for static framework archives;
@@ -62,7 +62,7 @@ targets:
           - $(PROJECT_DIR)/../../native/libmediacache/include
     sources:
       # Paths are relative to THIS spec file (scripts/xcframework.project.yml).
-      # C++ core — all libmediacache sources except platforms we don't ship
+      # C++ core - all libmediacache sources except platforms we don't ship
       # on Apple (curl / mock).
       - path: ../native/libmediacache/src
         type: group
@@ -80,12 +80,12 @@ targets:
       # compilation if processed as part of `import CMediaCache`).
       #
       # Instead it's manually copied into the .framework's Headers/
-      # directory post-archive by scripts/build_xcframework.sh — consumers
+      # directory post-archive by scripts/build_xcframework.sh - consumers
       # that need it reach it via explicit `#include
       # <CMediaCache/URLSessionPlatformHttp.h>` from ObjC++ .mm code.
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/platform/URLSessionPlatformHttp.h
         headerVisibility: project
-      # Public C API headers — promoted to the framework umbrella.
+      # Public C API headers - promoted to the framework umbrella.
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/CMediaCache.h
         headerVisibility: public
       - path: ../apple/MediaCacheKit/Sources/CMediaCache/include/MCNativeCache.h

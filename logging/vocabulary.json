@@ -44,7 +44,7 @@
     "reason": { "type": "string", "doc": "Short machine-ish discriminant explaining an outcome." },
     "error": { "type": "error", "doc": "The originating error object, where the language has one." },
     "errorCode": { "type": "string", "doc": "Stable code from the errorCodes registry below." },
-    "stack": { "type": "string", "doc": "Stack trace, where the sink cannot get one from `error` itself — a bridge that flattens an exception to a message on the way across, for instance." },
+    "stack": { "type": "string", "doc": "Stack trace, where the sink cannot get one from `error` itself - a bridge that flattens an exception to a message on the way across, for instance." },
     "entryCount": { "type": "int", "doc": "Number of index entries." },
     "entriesEvicted": { "type": "int", "doc": "Number of entries removed by an eviction pass." },
     "orphansRemoved": { "type": "int", "doc": "Orphaned payloads removed by a sync pass." },
@@ -68,7 +68,7 @@
     "seq": { "type": "int", "doc": "Monotonic sequence number. Set on forwarded native records so a sink can re-order." },
     "timestampMs": { "type": "int", "doc": "Emission time at the origin. Set on forwarded native records." },
     "thread": { "type": "string", "doc": "Originating thread name. Native records only." },
-    "message": { "type": "string", "doc": "Optional human sentence. Sinks may ignore it. Never put a signed URL here — only the `url` field is redacted." }
+    "message": { "type": "string", "doc": "Optional human sentence. Sinks may ignore it. Never put a signed URL here - only the `url` field is redacted." }
   },
 
   "events": [
@@ -124,13 +124,13 @@
       "level": "warn",
       "fields": ["reason"],
       "optional": ["cacheKey", "url", "bytes", "error", "errorCode", "plugin", "message"],
-      "doc": "Bytes that were meant to be cached were not stored — a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing."
+      "doc": "Bytes that were meant to be cached were not stored - a failed write, a quota refusal, an unusable response. Whatever asked for them still has them, so nothing fails now; the cost is paid later as a miss. Kept at warn rather than error because playback is unaffected, but a run of these means the cache is doing nothing."
     },
     {
       "name": "cache.replaced",
       "level": "debug",
       "fields": ["cacheKey", "bytes"],
-      "doc": "A cached copy was dropped because a replacement download began writing over the same key, and `bytes` is how much was discarded. Emitted on the replacement's first body byte, so a response that never becomes writable — a 403's error body, a 304 — does not produce one. From here the key holds a partial copy of the *new* asset: if the replacement then dies mid-body there is nothing to fall back to, which is the answer to \"where did my cached file go?\"."
+      "doc": "A cached copy was dropped because a replacement download began writing over the same key, and `bytes` is how much was discarded. Emitted on the replacement's first body byte, so a response that never becomes writable - a 403's error body, a 304 - does not produce one. From here the key holds a partial copy of the *new* asset: if the replacement then dies mid-body there is nothing to fall back to, which is the answer to \"where did my cached file go?\"."
     },
     {
       "name": "cache.stale_served",
@@ -143,7 +143,7 @@
       "name": "cache.memory_evicted",
       "level": "trace",
       "fields": ["cacheKey", "bytes"],
-      "doc": "An entry left the in-memory read cache. Frequent and harmless — the bytes are still on disk. Only useful when working out why reads are hitting storage."
+      "doc": "An entry left the in-memory read cache. Frequent and harmless - the bytes are still on disk. Only useful when working out why reads are hitting storage."
     },
     {
       "name": "cache.evicted",
@@ -211,7 +211,7 @@
       "level": "debug",
       "fields": ["cacheKey", "consecutive"],
       "optional": ["url", "httpStatus", "errorCode", "reason", "delayMs"],
-      "doc": "A request was answered from a remembered failure instead of the network — negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop."
+      "doc": "A request was answered from a remembered failure instead of the network - negative caching stopped it. No request was made, so this record is the only remaining evidence that anything happened; `delayMs` is how long until the asset is probed again. At debug because in the pathology it exists for (a broken asset re-requested on every render) it fires as often as the render loop."
     },
     {
       "name": "negative.remembered",
@@ -225,7 +225,7 @@
       "level": "info",
       "fields": ["cacheKey"],
       "optional": ["url", "httpStatus", "consecutive", "count"],
-      "doc": "An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery — i.e. the traffic it saved."
+      "doc": "An asset that had been failing answered, so its failure record is gone. `count` is how many requests the record had suppressed before the recovery - i.e. the traffic it saved."
     },
     {
       "name": "download.offline",
@@ -295,7 +295,7 @@
       "level": "warn",
       "fields": ["reason"],
       "optional": ["cacheKey", "path", "bytes", "error", "errorCode", "plugin", "message"],
-      "doc": "Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again — the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently."
+      "doc": "Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again - the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently."
     },
     {
       "name": "storage.corrupt",
@@ -316,7 +316,7 @@
       "level": "warn",
       "fields": ["cacheKey"],
       "optional": ["message"],
-      "doc": "Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web — so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to."
+      "doc": "Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web - so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to."
     },
 
     {
@@ -337,7 +337,7 @@
       "level": "warn",
       "fields": ["reason"],
       "optional": ["cacheKey", "error", "errorCode"],
-      "doc": "Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded — cosmetic, it only costs disk)."
+      "doc": "Persisting the index failed. In-memory state is still correct, so the cache keeps working, but a restart may lose recent metadata. `reason` says which write failed: `record-write` (one entry, `cacheKey` names it), `meta-write` (the index-wide doc, which after a checkpoint holds every entry), or `record-prune` (reclaiming records a checkpoint superseded - cosmetic, it only costs disk)."
     },
     {
       "name": "index.refresh_failed",
@@ -417,7 +417,7 @@
       "level": "warn",
       "fields": ["cacheKey"],
       "optional": ["error", "errorCode", "durationMs"],
-      "doc": "A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome — this record names the cause, which the caller's error alone would not."
+      "doc": "A signed-URL resolver threw, so no URL could be minted. The error propagates to the caller, which reports the outcome - this record names the cause, which the caller's error alone would not."
     },
     {
       "name": "eviction.run",
@@ -431,14 +431,14 @@
       "level": "warn",
       "fields": ["reason"],
       "optional": ["totalBytes", "maxSizeBytes", "entriesEvicted", "message"],
-      "doc": "The cache is over its size budget and the pass could not bring it back under — everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely."
+      "doc": "The cache is over its size budget and the pass could not bring it back under - everything left is pinned, protected, or a plugin refused. Nothing retries harder than the next scheduled pass, so a cache in this state stays over budget indefinitely."
     },
     {
       "name": "eviction.failed",
       "level": "error",
       "fields": ["reason"],
       "optional": ["cacheKey", "error", "errorCode", "message"],
-      "doc": "An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection — or not at all."
+      "doc": "An eviction pass threw. Scheduled passes previously discarded the promise, so a failing sweep surfaced only as an unhandled rejection - or not at all."
     },
     {
       "name": "eviction.vetoed",
@@ -508,7 +508,7 @@
       "level": "debug",
       "fields": ["cacheKey"],
       "optional": ["totalBytes", "reason", "url"],
-      "doc": "The opening probe settled the asset's size and range support. `reason` says where the answer came from — 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely."
+      "doc": "The opening probe settled the asset's size and range support. `reason` says where the answer came from - 'cache' when a stored sidecar avoided a network round-trip, 'network' after a HEAD, 'cache-only' when probing was skipped entirely."
     },
     {
       "name": "video.moov_resolved",
@@ -529,14 +529,14 @@
       "level": "warn",
       "fields": ["cacheKey", "count"],
       "optional": ["fromBytes", "rangeLength", "message"],
-      "doc": "A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall — the most common reason a cache-only session behaves unlike an online one."
+      "doc": "A cache-only read was answered with holes in it, because the missing bytes were not allowed to be fetched. The player receives less than it asked for and may stall - the most common reason a cache-only session behaves unlike an online one."
     },
     {
       "name": "video.prefetch_failed",
       "level": "warn",
       "fields": ["reason"],
       "optional": ["cacheKey", "url", "error", "errorCode", "attempt", "maxAttempts", "delayMs", "sessionId"],
-      "doc": "A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level — a repeatedly failing prefetch loop should not fill the log at one record per second."
+      "doc": "A background prefetch pass failed. The next pass will try again, so only the first failure of a session is reported at this level - a repeatedly failing prefetch loop should not fill the log at one record per second."
     },
     {
       "name": "video.session_failed",
@@ -578,7 +578,7 @@
       "level": "debug",
       "fields": ["sessionId", "reason"],
       "optional": ["positionMs", "message"],
-      "doc": "Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped — or didn't — when a user paused."
+      "doc": "Playback started, paused or resumed, and what the session decided to do about downloads. Explains why fetching stopped - or didn't - when a user paused."
     },
     {
       "name": "video.append_failed",
@@ -620,14 +620,14 @@
       "level": "warn",
       "fields": ["method", "reason"],
       "optional": ["message", "cacheKey", "url"],
-      "doc": "A call was made in a way that cannot do what it appears to ask for — an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer."
+      "doc": "A call was made in a way that cannot do what it appears to ask for - an argument that nothing will read, or an option that would collide across a batch. The call still proceeds on its documented path; `message` carries the explanation for the developer."
     },
     {
       "name": "api.call_failed",
       "level": "warn",
       "fields": ["method"],
       "optional": ["cacheKey", "url", "reason", "error", "errorCode"],
-      "doc": "A public entry point failed somewhere it cannot return the error to the caller — a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all."
+      "doc": "A public entry point failed somewhere it cannot return the error to the caller - a callback-based binding whose callback will now never fire, or a fire-and-forget schedule that was never scheduled. Without this record the symptom is nothing happening at all."
     },
     {
       "name": "bridge.call_failed",
@@ -648,7 +648,7 @@
       "level": "warn",
       "fields": ["url", "mode"],
       "optional": ["count", "reason", "error"],
-      "doc": "A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this — the origin's 401 is the honest answer — but the cause would otherwise be invisible."
+      "doc": "A cookie hand-off failed, so requests will go out without the session the app believes it established. The request itself is not failed for this - the origin's 401 is the honest answer - but the cause would otherwise be invisible."
     }
   ],
 

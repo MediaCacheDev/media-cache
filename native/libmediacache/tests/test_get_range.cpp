@@ -309,7 +309,7 @@ TEST_F(GetRangeTest, ResolvesSecondsWindowViaMoovForProgressiveMp4) {
     const int64_t total = static_cast<int64_t>(mp4.size());
     // [0s, 1s) of a 2s file → [0, total/2) (proportional, no keyframe table).
     // (The head probe may pre-warm part of the window, so `fromCache` is not
-    // asserted here — only the resolved size + bytes matter.)
+    // asserted here - only the resolved size + bytes matter.)
     auto r = engine->get(url, secondsOpts(0.0, 1.0));
     ASSERT_TRUE(r.error.empty()) << r.error;
     EXPECT_EQ(r.sizeBytes, total / 2);

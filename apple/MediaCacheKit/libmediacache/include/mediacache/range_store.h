@@ -23,15 +23,15 @@ namespace mediacache {
  * Mirrors the JS `StorageLayout` type in
  * `packages/media-cache/src/types.ts`:
  *
- * - `Mirror` (default) — sanitised cacheKey path segments become folders.
+ * - `Mirror` (default) - sanitised cacheKey path segments become folders.
  *   `https://example.com/company/team/img.png` ->
  *   `<basePath>/example.com/company/team/img.png`. Inspectable; sibling
  *   URLs cluster naturally on disk. Matches the JS Node
  *   `FilesystemStorageAdapter` byte-for-byte.
- * - `Flat` — single dir, basename only. Forces `naming = "uuid"` (or
+ * - `Flat` - single dir, basename only. Forces `naming = "uuid"` (or
  *   triggers the deterministic hash-suffix collision-resolver) when two
  *   distinct keys collide on basename.
- * - `Hashed` — one opaque `<fnv1a64-hex(key)>` directory per entry.
+ * - `Hashed` - one opaque `<fnv1a64-hex(key)>` directory per entry.
  *   Pre-`layout` libmediacache behaviour, kept as opt-in for callers
  *   that need collision-free opaque storage (PII-bearing or very long
  *   keys).
@@ -43,7 +43,7 @@ enum class StorageLayout {
 };
 
 /**
- * The public two-value vocabulary for both video knobs — `videoStorageMode`
+ * The public two-value vocabulary for both video knobs - `videoStorageMode`
  * ("how are the bytes laid out?") and `videoEvictionMode` ("what unit does
  * eviction reclaim?"). Deliberately smaller than {@link VideoStorageMode}
  * below: which *physical* representation backs `Chunk` is a storage-capability
@@ -66,11 +66,11 @@ enum class VideoShape {
  * Internal: chosen from {@link VideoShape} plus adapter capability, never set
  * directly by a caller. Mirrors the JS internal `videoStorageMode`.
  *
- * - `Sparse` (default, legacy) — one file per key; `writeRange` pwrites at the
+ * - `Sparse` (default, legacy) - one file per key; `writeRange` pwrites at the
  *   true byte offset, gaps are filesystem sparse holes. `deleteRange` is
  *   **index-only** (no disk reclaim of a middle range); a chunk eviction frees
  *   real disk only when the whole video is evicted.
- * - `Segmented` — the key's bytes are split into fixed-size segment files
+ * - `Segmented` - the key's bytes are split into fixed-size segment files
  *   (`<data>.seg.<N>`), each independently deletable. A chunk eviction
  *   (`deleteRange` of a segment-aligned span) `unlink`s the now-empty segment
  *   file → **real per-segment disk reclaim**, while serving stays a cheap read
@@ -78,8 +78,8 @@ enum class VideoShape {
  *   `segmented` mode and how the HLS path already behaves (one file per
  *   segment).
  *
- * KV/blob-style `chunked` (web) has no native analogue — native always has a
- * random-access filesystem — so the native surface is just Sparse vs Segmented.
+ * KV/blob-style `chunked` (web) has no native analogue - native always has a
+ * random-access filesystem - so the native surface is just Sparse vs Segmented.
  */
 enum class VideoStorageMode {
     Sparse = 0,
@@ -101,13 +101,13 @@ struct RangeIndexRecord {
  * Where `RangeStore` reads/writes its per-key coverage record (design §6.5 /
  * p8). Inverting this dependency lets the cache route coverage into the **index
  * record** (so composite/range state lives only in the index, collapsing to two
- * surfaces) instead of a separate `.index/<hash>.json` file. The default — no
- * store injected — keeps the legacy file-per-key behaviour so a standalone
+ * surfaces) instead of a separate `.index/<hash>.json` file. The default - no
+ * store injected - keeps the legacy file-per-key behaviour so a standalone
  * `RangeStore` (and its tests) work unchanged.
  *
  * NOTE (design §7.0 naming): this is the *internal* RangeStore→record routing
  * seam, deliberately NOT the host-facing byte/record backend. Do not rename it
- * to `IStorageAdapter`/`IIndexAdapter` (§7.1/§7.2) — those are a different,
+ * to `IStorageAdapter`/`IIndexAdapter` (§7.1/§7.2) - those are a different,
  * broader abstraction; when `IIndexAdapter` lands, the CacheIndex-backed impl of
  * this seam becomes a thin shim over it.
  */
@@ -120,12 +120,12 @@ public:
 };
 
 /**
- * Where `RangeStore` reads/writes auxiliary per-key metadata sidecars — the
+ * Where `RangeStore` reads/writes auxiliary per-key metadata sidecars - the
  * composite member map (`name = "members"`) and signed-URL cache (`name =
- * "signed-urls"`) — keyed by `(key, name)` (design §6.5 / p8). Inverting this,
+ * "signed-urls"`) - keyed by `(key, name)` (design §6.5 / p8). Inverting this,
  * like {@link IRangeIndexStore}, lets the cache fold these blobs into the index
  * record (collapsing to two surfaces) instead of `.members.json` /
- * `.signed-urls.json` sidecars. The default — no store injected — keeps the
+ * `.signed-urls.json` sidecars. The default - no store injected - keeps the
  * legacy file-per-sidecar behaviour so a standalone `RangeStore` works as before.
  *
  * NOTE (design §7.0 naming): like {@link IRangeIndexStore}, this is the internal
@@ -172,7 +172,7 @@ public:
     void setLog(log::Logger log) {
         log_ = std::move(log);
         // The adapter is usually installed before the log arrives, so offer it
-        // here as well as in setStorageAdapter — whichever happens last wins.
+        // here as well as in setStorageAdapter - whichever happens last wins.
         if (storageAdapter_) storageAdapter_->attachLog(log_);
     }
     /**
@@ -182,7 +182,7 @@ public:
      */
     explicit RangeStore(std::filesystem::path baseDir,
                         StorageLayout layout);
-    /** Back-compat overload — defaults to `Mirror` layout. */
+    /** Back-compat overload - defaults to `Mirror` layout. */
     explicit RangeStore(std::filesystem::path baseDir);
 
     /**
@@ -201,7 +201,7 @@ public:
      * Current physical storage shape for `key`: `Segmented` when a segment size
      * is recorded (set via setStorageMode / restored on reload), else `Sparse`.
      * Used by the byte-range `get()` path to decide whether a single contiguous
-     * file path (`getFilePath`) is meaningful — it only is for `Sparse`; a
+     * file path (`getFilePath`) is meaningful - it only is for `Sparse`; a
      * `Segmented` key's bytes are spread across `<data>.seg.N`, so callers must
      * read ranges via `readRangeInto` (which spans segments) instead.
      */
@@ -210,7 +210,7 @@ public:
     void writeRange(const std::string& key, int64_t fromBytes, const uint8_t* data, size_t length);
 
     /**
-     * Install an existing on-disk file as the storage payload for `key` —
+     * Install an existing on-disk file as the storage payload for `key` -
      * either via `rename(2)` (zero-copy when same filesystem; falls back to
      * copy + unlink across filesystem boundaries when the rename fails with
      * EXDEV) or a plain `copy_file`. After a successful install, the entry's
@@ -223,7 +223,7 @@ public:
      *
      * If `key` already has data on disk, the previous payload is overwritten
      * (the new file replaces it). Caller is responsible for ensuring the
-     * source is NOT inside the cache's storage tree — passing a path under
+     * source is NOT inside the cache's storage tree - passing a path under
      * `getBaseDir()` returns -1 to avoid corrupting the index.
      */
     int64_t installFile(const std::string& key,
@@ -267,17 +267,17 @@ public:
 
     /**
      * Drop every byte and all coverage for `key` while keeping its physical
-     * identity — filename and segment mode — so an in-flight transfer keeps
+     * identity - filename and segment mode - so an in-flight transfer keeps
      * writing to the same object.
      *
      * A whole-asset download pwrites over the live object from offset 0, and
      * `RangeMap` coverage only ever unions, so without a reset first: a
      * replacement shorter than the cached copy leaves the old tail in place, and
      * one that dies part-way leaves a prefix of the new asset spliced onto the
-     * tail of the old — in both cases with coverage still claiming a complete
+     * tail of the old - in both cases with coverage still claiming a complete
      * file. This is the no-staging answer to that (design doc §6.1); the
      * DownloadManager calls it on the first body byte of a whole-asset transfer.
-     * Ranged transfers must never call it — accumulating coverage is the point.
+     * Ranged transfers must never call it - accumulating coverage is the point.
      */
     void resetKey(const std::string& key);
 
@@ -298,8 +298,8 @@ public:
     /**
      * Deterministic path for an auxiliary per-key metadata sidecar, resolved
      * from the key alone (like `indexPath`) and namespaced by `name`. Used for
-     * the Layer-2 composite sidecars — the member map (`name = "members"`) and
-     * the signed-URL cache (`name = "signed-urls"`) — mirroring the web
+     * the Layer-2 composite sidecars - the member map (`name = "members"`) and
+     * the signed-URL cache (`name = "signed-urls"`) - mirroring the web
      * `${key}:<name>` storage entries. The JSON *schema* is identical across
      * stacks; only the physical path differs per layout (web adapters vs. the
      * native `.index/` namespace), which is fine since RN-web and RN-native
@@ -312,7 +312,7 @@ public:
      * Read/write/erase an auxiliary per-key metadata sidecar by `(key, name)`.
      * Routes through the injected {@link IMetadataStore} when set (folding the
      * blob into the index record), else reads/writes the `metadataPath` file.
-     * The JSON payload is opaque here — callers own the schema.
+     * The JSON payload is opaque here - callers own the schema.
      */
     void writeMetadata(const std::string& key, const std::string& name,
                        const std::string& json);
@@ -329,14 +329,14 @@ public:
 
     /**
      * Replace the raw-bytes backend (design §7.1 / §11.2). `RangeStore` ALWAYS
-     * has an adapter — the constructor installs a {@link FilesystemStorageAdapter}
-     * default — and all byte I/O (write/read/install/delete/assemble) routes
+     * has an adapter - the constructor installs a {@link FilesystemStorageAdapter}
+     * default - and all byte I/O (write/read/install/delete/assemble) routes
      * through it using physical keys RangeStore derives (sparse → `<key>`,
      * segmented → `<key>#seg<N>`). The RangeMap coverage, segmentation and
      * missing-range logic stay here. Injecting a custom adapter swaps out the FS
      * default wholesale; the zero-copy mmap read path stays available to any
      * adapter that advertises `caps().mmap` + a `filePath()`. A non-FS backend
-     * (e.g. SQLite) should be used with `Segmented` storage mode — see §11.4.
+     * (e.g. SQLite) should be used with `Segmented` storage mode - see §11.4.
      * Passing nullptr is ignored (the FS default is retained). Lifetime is shared
      * via the `shared_ptr`.
      */
@@ -362,8 +362,8 @@ public:
      * The on-disk directory that *exclusively* holds `key`'s data, or nullopt
      * when the active layout co-locates multiple keys in one directory (Flat /
      * Mirror) and thus has no per-key directory to reclaim. Enables `sync()` to
-     * precisely identify orphan directories — every top-level dir that maps to no
-     * live key — instead of the old empty-dir heuristic (design §9.7 #6).
+     * precisely identify orphan directories - every top-level dir that maps to no
+     * live key - instead of the old empty-dir heuristic (design §9.7 #6).
      */
     std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& key) const;
 
@@ -393,7 +393,7 @@ private:
     /** Lazy cold-fromBytes hydration: when `key` has no in-memory coverage yet,
      *  load the persisted record once (marking the attempt with an empty map
      *  so misses don't re-hit the store). Restores streamed/warmed coverage
-     *  after a process restart on every read/write accessor — without it,
+     *  after a process restart on every read/write accessor - without it,
      *  `getBufferedRanges`/`readRange` returned nothing until a `get()`
      *  happened to pass through StrategyEngine's own hydration, and a
      *  post-restart `writeRange` could clobber previously persisted coverage.
@@ -428,7 +428,7 @@ private:
     int64_t readViaAdapter(const std::string& key, int64_t segSize,
                            int64_t fromBytes, int64_t toBytes, uint8_t* dest);
     /** Returns the explicit filename set via setFilename(), or empty string
-     *  if none — never the synthetic `data.bin` default. Used by dataPath
+     *  if none - never the synthetic `data.bin` default. Used by dataPath
      *  to distinguish "user picked a name" from "no name yet". */
     std::string lookupFilename(const std::string& key) const;
     std::filesystem::path keyDir(const std::string& key) const;

@@ -18,7 +18,7 @@ EvictionManager::EvictionManager(CacheIndex& index, RangeStore& store, EvictionC
     // Initialize lastActiveAt from persisted value, or now if not persisted
     int64_t persisted = index_.lastActiveAt();
     if (persisted > 0) {
-        // Keep persisted value — catch-up sweep will use it
+        // Keep persisted value - catch-up sweep will use it
     } else {
         index_.setLastActiveAt(nowMs());
     }
@@ -38,7 +38,7 @@ int EvictionManager::evict() {
     return total;
 }
 
-// Size-based eviction only — mirrors the JS core's post-get behaviour.
+// Size-based eviction only - mirrors the JS core's post-get behaviour.
 //
 // `MediaCache::get()` calls this inline after storing. Deliberately does NOT
 // reap expired entries: the spec-compliant SWR 3-state model (see README
@@ -78,7 +78,7 @@ int EvictionManager::evictExpired() {
     for (const auto& key : expired) {
         auto entry = index_.get(key);
         if (entry.has_value() && (!entry->etag.empty() || !entry->lastModified.empty())) {
-            // Keep stale entries with revalidation tokens — the next
+            // Keep stale entries with revalidation tokens - the next
             // access will 304-revalidate cheaply.  They still count
             // toward the size budget, so evictByPolicy can reclaim them.
             continue;
@@ -124,7 +124,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
         // A query-capable backend ranks the candidates itself; the core only
         // re-checks each returned key against the live index for state the
         // backend can't know (raced deletes/pins, in-flight protection).
-        // Zero usable keys — for any reason — falls through to the in-memory
+        // Zero usable keys - for any reason - falls through to the in-memory
         // path below, so correctness never depends on the query.
         if (index_.adapter().caps().query && !index_.hasChunkGranularityParents()) {
             if (auto descriptor = config_.policy->queryDescriptor()) {
@@ -194,7 +194,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                     filteredEntries[k] = v;
                 } else {
                     // Legacy child-row chunk entry (progressive). Composite parents
-                    // carry no child rows — their chunks are synthesized above.
+                    // carry no child rows - their chunks are synthesized above.
                     auto parent = index_.get(v.parentKey);
                     if (parent.has_value() && parent->evictionGranularity == "chunk") {
                         // Chunk-level eviction: include chunks as candidates
@@ -232,7 +232,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                 evictedAny = true;
 
                 if (parent->chunks.empty()) {
-                    // Last chunk gone — reclaim the parent entirely.
+                    // Last chunk gone - reclaim the parent entirely.
                     int64_t freed = parent->cachedBytes;
                     store_.deleteAll(sc.parentKey);
                     index_.remove(sc.parentKey);
@@ -327,7 +327,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
     }
     // Over budget with nothing left to take. Every subsequent write pushes the
     // cache further past its limit, and the only symptom is disk use that never
-    // comes down — the record naming the cause is the difference between an
+    // comes down - the record naming the cause is the difference between an
     // afternoon of guessing and a one-line answer.
     if (sizeAfter > targetSize) {
         MC_WARN(log_, MC_LOG_EVENT_EVICTION_BLOCKED,
@@ -352,7 +352,7 @@ void EvictionManager::touch(const std::string& key) {
         index_.update(parentKey, [&](CacheEntry& e) { e.lastAccessedAt = now; });
     }
     markActive();
-    // Recency bumps are loss-tolerant — coalesce the write-back rather than
+    // Recency bumps are loss-tolerant - coalesce the write-back rather than
     // forcing a synchronous index write on every cache hit.
     if (found) index_.schedulePersist();
 }
@@ -400,7 +400,7 @@ int EvictionManager::runIdleSweep() {
 }
 
 int EvictionManager::runBackgroundSweep() {
-    // Automatic aggregate sweep — honours the enable flags (runProactiveSweep
+    // Automatic aggregate sweep - honours the enable flags (runProactiveSweep
     // itself no longer self-gates, so the check lives here). runIdleSweep keeps
     // its own guard.
     int total = 0;
@@ -454,7 +454,7 @@ int64_t EvictionManager::checkStoragePressure(int64_t deviceFreeBytes,
     // then no-op on an explicit OS distress signal.
     if (!signalled && deviceFreeBytes >= sp.thresholdBytes) {
         std::lock_guard<std::mutex> lk(pressureMutex_);
-        pressureActive_ = false;  // recovered — reset hysteresis
+        pressureActive_ = false;  // recovered - reset hysteresis
         return 0;
     }
 
@@ -496,7 +496,7 @@ int64_t EvictionManager::checkStoragePressure(int64_t deviceFreeBytes,
     int64_t evictedBytes = before - index_.getTotalCachedSize();
     if (evictedBytes < 0) evictedBytes = 0;
 
-    // Persist immediately — this ran because the device is in trouble; a
+    // Persist immediately - this ran because the device is in trouble; a
     // debounced write-back could lose the trim on a subsequent hard kill and
     // leave the index claiming files that are gone.
     if (evictedBytes > 0) index_.persist();
@@ -527,7 +527,7 @@ bool EvictionManager::checkAndEvict(const std::string& key) {
             std::chrono::system_clock::now().time_since_epoch()).count();
 
         if (entry->expiresAt < now) {
-            // Don't evict entries with revalidation tokens — strategy
+            // Don't evict entries with revalidation tokens - strategy
             // engine will use If-None-Match / If-Modified-Since to
             // revalidate cheaply instead of re-downloading.
             if (!entry->etag.empty() || !entry->lastModified.empty()) {

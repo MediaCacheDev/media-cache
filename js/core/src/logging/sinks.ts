@@ -1,6 +1,6 @@
 /* eslint-disable no-console -- This is the console sink; writing to the console is its entire job. */
 /**
- * The two reference sinks. Anything else — pino, winston, Sentry — is roughly
+ * The two reference sinks. Anything else - pino, winston, Sentry - is roughly
  * ten lines in an app and belongs in the docs rather than in our dependencies.
  */
 import type { EmittableLevel, LogContext, Logger } from "./types.js";
@@ -19,7 +19,7 @@ export interface ConsoleLoggerOptions {
  * than stringified.
  *
  * `trace` and `debug` both go to `console.debug`, which devtools hide behind
- * their "verbose" filter — the right home for high-volume records.
+ * their "verbose" filter - the right home for high-volume records.
  */
 export function createConsoleLogger(options: ConsoleLoggerOptions = {}): Logger {
   const prefix = options.prefix ?? "[MediaCache]";
@@ -27,7 +27,7 @@ export function createConsoleLogger(options: ConsoleLoggerOptions = {}): Logger 
   return {
     log(level: EmittableLevel, event: string, context?: LogContext) {
       const message = context?.message;
-      const label = typeof message === "string" ? `${prefix} ${event} — ${message}` : `${prefix} ${event}`;
+      const label = typeof message === "string" ? `${prefix} ${event} - ${message}` : `${prefix} ${event}`;
       const write = methodFor(level);
       if (context === undefined) write(label);
       else write(label, context);

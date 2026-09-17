@@ -11,12 +11,12 @@ import java.io.IOException
 
 /**
  * Tests for the body-reader methods on [CachedMedia] (`data()` / `text()` /
- * `json()` / `jsonArray()`) — the cross-platform body-reader API mirroring
+ * `json()` / `jsonArray()`) - the cross-platform body-reader API mirroring
  * the TS / Swift / Dart equivalents.
  *
  * Body methods read straight from the on-disk cache file pointed to by
  * `CachedMedia.src`, so we exercise them by writing temp files and pointing
- * `src` at them — no JNI / native cache involvement.
+ * `src` at them - no JNI / native cache involvement.
  */
 class CachedMediaBodyTest {
 

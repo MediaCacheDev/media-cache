@@ -6,7 +6,7 @@ import path from "path";
  * Vite serves the e2e harness pages; `test-server` is the origin.
  *
  * The origin used to live here, as a ~640-line middleware plugin, which made two
- * test origins to keep in step — the same routes, spelled differently, drifting
+ * test origins to keep in step - the same routes, spelled differently, drifting
  * apart (`?failUntil=N` here against `?fail=N&id=K` there, a namespaced request
  * log here against global counters there). It now lives in
  * `test-server/cdn-routes.js` and is proxied.
@@ -17,7 +17,7 @@ import path from "path";
  * like `/cdn/media/`. A proxy keeps the browser on a same-origin URL, so
  * interception still happens and response bodies stay readable; asking :4567 for
  * them directly would be cross-origin and would quietly bypass the whole SW
- * pipeline the specs assert on — passing tests that prove nothing.
+ * pipeline the specs assert on - passing tests that prove nothing.
  *
  * `test-server` is started by Playwright's `webServer` (playwright.config.ts),
  * so `vite dev` on its own will 502 on `/cdn/*` until it is up.

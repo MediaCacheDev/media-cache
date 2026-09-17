@@ -141,7 +141,7 @@ export interface CacheBufferBarProps {
 
 /**
  * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
- * video timeline positions. Pure presentational — it subscribes to nothing;
+ * video timeline positions. Pure presentational - it subscribes to nothing;
  * you build `timeline` from the stream's cached byte ranges.
  *
  * Get the ranges from `createVideoStream`'s `onProgress` (`cacheProgress`)

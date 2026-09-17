@@ -3,7 +3,7 @@ import Foundation
 /// Where blocking calls into the C++ core run.
 ///
 /// `get()` is synchronous down in the core, so a caller occupies a thread for as
-/// long as its fetch takes — and a caller that arrives while someone else is
+/// long as its fetch takes - and a caller that arrives while someone else is
 /// already downloading the same key parks on that download rather than starting a
 /// second one. Since cancelling a caller no longer aborts the shared download
 /// (see `docs/refcounted-cancellation-design.md`), a parked thread is released
@@ -19,7 +19,7 @@ import Foundation
 /// wide it will ever run. Past the ceiling, further calls wait their turn, which is
 /// the deliberate trade: our own throughput degrades under a load that would
 /// otherwise degrade the whole process. It is a lower threshold rather than a new
-/// behaviour — `DispatchQueue.global()` also stops admitting work once its threads
+/// behaviour - `DispatchQueue.global()` also stops admitting work once its threads
 /// are all blocked, just later, and after it has already taken the app's.
 ///
 /// Not used by the playback-serving paths (`CacheResourceLoaderDelegate`,
@@ -28,8 +28,8 @@ import Foundation
 /// of their own, which is a separate change.
 ///
 /// The usual caveat for a bounded lane applies: work inside it must not wait on work
-/// that needs the lane. Nothing in the SDK does — the one call that blocks the core
-/// mid-fetch is the signed-URL resolver, and that runs on the concurrency pool — but
+/// that needs the lane. Nothing in the SDK does - the one call that blocks the core
+/// mid-fetch is the signed-URL resolver, and that runs on the concurrency pool - but
 /// a resolver that awaited a `get()` on the same cache would be waiting for a slot
 /// while holding one.
 final class NativeCallQueue {
@@ -40,9 +40,9 @@ final class NativeCallQueue {
     /// a test without having to saturate the real one.
     static let shared = NativeCallQueue()
 
-    /// Wide enough that ordinary use never reaches it — the engine runs far fewer
+    /// Wide enough that ordinary use never reaches it - the engine runs far fewer
     /// concurrent downloads than this, so the only way to fill the lane is with
-    /// callers parked on downloads — and far enough below the ~64 threads
+    /// callers parked on downloads - and far enough below the ~64 threads
     /// libdispatch will hand out that the app keeps most of them.
     static var defaultWidth: Int {
         min(max(ProcessInfo.processInfo.activeProcessorCount * 4, 8), 32)
@@ -96,7 +96,7 @@ final class NativeCallQueue {
 /// A one-way flag, set from a cancellation handler and read from the queue.
 ///
 /// `Task.isCancelled` is only meaningful inside a task, and the operation body that
-/// calls into the core is not one — it would read `false` however thoroughly the
+/// calls into the core is not one - it would read `false` however thoroughly the
 /// caller had cancelled.
 final class CancellationFlag {
     private let lock = NSLock()

@@ -29,7 +29,7 @@ export interface CachedMediaState {
   /**
    * Resolved cache entry. `null` while loading or after an error. Mirrors
    * the `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
+   * `useCachedMedia` surfaces - same {@link CachedMedia} shape everywhere.
    */
   entry: CachedMedia | null;
 }
@@ -134,7 +134,7 @@ export function createCachedMedia(
 }
 
 /**
- * Convenience primitive — resolves a cached media URL or returns null.
+ * Convenience primitive - resolves a cached media URL or returns null.
  */
 export function createCachedSrc(
   url: () => string | null | undefined,

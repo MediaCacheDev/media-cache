@@ -90,7 +90,7 @@ export interface ExpoStorageConfig {
 }
 
 /**
- * Player adapter interface — the bridge between the video player and the cache.
+ * Player adapter interface - the bridge between the video player and the cache.
  * All methods except getStreamUri() are optional.
  */
 export interface PlayerAdapter {
@@ -110,7 +110,7 @@ export interface PlayerAdapter {
 
 /** Configuration for creating a player adapter. */
 export interface PlayerAdapterConfig {
-  /** Enable streaming mode — uses range requests for progressive playback. */
+  /** Enable streaming mode - uses range requests for progressive playback. */
   streaming?: boolean;
   prefetchWindow?: number;
   pauseDownloadOnPause?: boolean;

@@ -10,7 +10,7 @@ namespace mediacache {
 namespace {
 // Fires its callback once, when the last copy is destroyed. Captured (by value)
 // through every async prefetch continuation so the callback runs exactly once
-// when the whole chain has unwound — on success, failure, or abort alike.
+// when the whole chain has unwound - on success, failure, or abort alike.
 struct CompletionGuard {
     std::function<void()> fn;
     explicit CompletionGuard(std::function<void()> f) : fn(std::move(f)) {}
@@ -40,7 +40,7 @@ void StreamingSession::announceRequest() {
     events_.emit(requested);
 
     // RangeStore carries its own lock, so this reads coverage without holding
-    // mutex_ — emitting under it would let a listener re-enter and deadlock.
+    // mutex_ - emitting under it would let a listener re-enter and deadlock.
     const int64_t cachedBytes = store_.getRangeMap(key_).getTotalBytes();
     int64_t total;
     { std::lock_guard<std::mutex> lock(mutex_); total = totalSize_; }
@@ -94,7 +94,7 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
             // metric: it grows with how fragmented the file happened to be, and
             // with queue waiting when the gaps run behind other downloads.
             // Falls back to the span when no sub-request reported (a fill that
-            // failed before issuing one), so the sample is never silently 0 —
+            // failed before issuing one), so the sample is never silently 0 -
             // which would count toward the average while contributing nothing.
             done.latencyMs = res.latencyMs > 0
                                  ? res.latencyMs
@@ -150,14 +150,14 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
-        // Once per seek or window extension — a handful per minute of playback
+        // Once per seek or window extension - a handful per minute of playback
         // in the normal case, far more while someone scrubs, so trace.
         MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
                  log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                  log::i64(MC_LOG_FIELD_RANGE_LENGTH, toBytes > fromBytes ? toBytes - fromBytes : 0));
     }
     // Announced even for a CacheOnly session: an offline replay is still a
-    // request, and one that the cache answers in full — it should read as a hit.
+    // request, and one that the cache answers in full - it should read as a hit.
     announceRequest();
     if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
     // No cancel state to clear: a request queued now is stamped with the key's
@@ -270,7 +270,7 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
 
     // Seconds path: the core has no duration/moov yet, so probe the head, parse
     // moov (fetching the trailing region for non-faststart files), then warm the
-    // N-second window via requestForTime — the same probe→prefetch sequence the
+    // N-second window via requestForTime - the same probe→prefetch sequence the
     // web `cache.stream()` runs (just async, since createStreamingSession is sync).
     const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
     std::weak_ptr<StreamingSession> weak = weak_from_this();
@@ -281,7 +281,7 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
             auto self = weak.lock();
             if (!self) return;
             if (!res.success) {
-                // The session stays alive and playable — it simply never warms
+                // The session stays alive and playable - it simply never warms
                 // anything, so the first seconds of playback buffer as if no
                 // cache were configured at all.
                 MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_PREFETCH_FAILED,
@@ -318,7 +318,7 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
             applyTracksAndWarm(prefetchSeconds,
                                parseMoov(head->data() + mOff, static_cast<size_t>(mSize)));
         } else if (mSize > 0) {
-            // moov location known but past the head — fetch it precisely.
+            // moov location known but past the head - fetch it precisely.
             fetchMoovRange(prefetchSeconds, mOff, mSize, std::move(keepAlive));
         }
         return;

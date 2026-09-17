@@ -4,7 +4,7 @@ import type { CompositeManagerDeps } from "../composite.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { VideoShape } from "../types.js";
 
-/** A KV adapter with no writeAt/readAt — forces sparse→chunked degrade + RMW. */
+/** A KV adapter with no writeAt/readAt - forces sparse→chunked degrade + RMW. */
 class KvOnlyAdapter extends MemoryStorageAdapter {
   writeAt = undefined as any;
   readAt = undefined as any;
@@ -24,7 +24,7 @@ function u8(buf: ArrayBuffer | null): number[] {
   return buf ? Array.from(new Uint8Array(buf)) : [];
 }
 
-describe("composite — Layer 1 (offset-addressed)", () => {
+describe("composite - Layer 1 (offset-addressed)", () => {
   let storage: MemoryStorageAdapter;
   let manager: ReturnType<typeof createCompositeManager>;
 
@@ -84,7 +84,7 @@ describe("composite — Layer 1 (offset-addressed)", () => {
   });
 });
 
-describe("composite — Layer 2 (members)", () => {
+describe("composite - Layer 2 (members)", () => {
   let storage: MemoryStorageAdapter;
   let manager: ReturnType<typeof createCompositeManager>;
 
@@ -132,7 +132,7 @@ describe("composite — Layer 2 (members)", () => {
     await m.write("a", ramp(4));
     await m.write("a", ramp(4, 9)); // overwrite, same length
     await m.write("b", ramp(4));
-    // b must land at offset 4 (not 8) — a's slot was reused, cursor unchanged.
+    // b must land at offset 4 (not 8) - a's slot was reused, cursor unchanged.
     expect(await c.ranges()).toEqual([{ fromBytes: 0, toBytes: 8 }]);
     expect(u8(await m.read("a"))).toEqual(u8(ramp(4, 9)));
   });
@@ -252,7 +252,7 @@ describe("composite — Layer 2 (members)", () => {
 });
 
 describe.each<VideoShape>(["whole", "chunk"])(
-  "composite — members over %s storage",
+  "composite - members over %s storage",
   (shape) => {
     it("round-trips, reports presence, and evicts via coverage", async () => {
       const storage = new MemoryStorageAdapter();
@@ -277,7 +277,7 @@ describe.each<VideoShape>(["whole", "chunk"])(
   },
 );
 
-describe("composite — KV-only adapter (no writeAt/readAt)", () => {
+describe("composite - KV-only adapter (no writeAt/readAt)", () => {
   it("stores a whole-shaped composite in chunks and still serves members", async () => {
     const storage = new KvOnlyAdapter();
     const c = createCompositeManager({ storage }).composite("video", {

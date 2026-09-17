@@ -73,9 +73,9 @@ function formatTime(s: number): string {
 }
 
 /**
- * Video-tab showcase — drives the whole video surface from the shared catalog:
+ * Video-tab showcase - drives the whole video surface from the shared catalog:
  * tier (stream-while-cache vs download-then-play), progressive MP4 formats +
- * HLS, `bitrate` cap, downloadMode, and one-shot prefetch — with a live cache
+ * HLS, `bitrate` cap, downloadMode, and one-shot prefetch - with a live cache
  * buffer bar, byte-range list, and push-driven videoCacheProgress stats. WebM/DASH
  * are excluded from the catalog subset so the demo is uniform on every platform.
  *
@@ -110,7 +110,7 @@ const VideoPage: React.FC = () => {
 
   const asset = VIDEO_ASSETS[assetId];
   const adaptive = isAdaptive(assetId);
-  // HLS/DASH are adaptive — download-then-play of a manifest is meaningless, so
+  // HLS/DASH are adaptive - download-then-play of a manifest is meaningless, so
   // adaptive sources are always the streaming tier.
   const effectiveTier: Tier = adaptive ? 'stream' : tier;
   const url = assetUrl(assetId);
@@ -118,7 +118,7 @@ const VideoPage: React.FC = () => {
   const cacheKey = `showcase-${assetId}-${effectiveTier}`;
   const iosBitrateHint = Capacitor.getPlatform() === 'ios' && bitrate !== 'auto';
 
-  // Reset the native player (but NOT the cache) — used on selection change and
+  // Reset the native player (but NOT the cache) - used on selection change and
   // "Restart". Destroys any live player and clears playback/stat state so a
   // fresh play() cold-starts, letting warm-replay show up in the stats.
   const resetPlayer = useCallback(async () => {
@@ -173,7 +173,7 @@ const VideoPage: React.FC = () => {
     );
 
     // Push-driven cache progress (cached bytes / percent / byte ranges) for the
-    // buffer bar — no per-video polling.
+    // buffer bar - no per-video polling.
     track(
       MediaCache.addListener('videoCacheProgress', (event: VideoCacheProgressEvent) => {
         if (playerIdRef.current && event.playerId && event.playerId !== playerIdRef.current) {
@@ -195,7 +195,7 @@ const VideoPage: React.FC = () => {
     };
   }, []);
 
-  // Poll cache-wide stats only (cheap) — per-video ranges come from the push event.
+  // Poll cache-wide stats only (cheap) - per-video ranges come from the push event.
   useEffect(() => {
     const refresh = async () => {
       try {
@@ -224,7 +224,7 @@ const VideoPage: React.FC = () => {
       if (adaptive) {
         if (asset.format) options.format = asset.format;
         // `bitrate` is newer than the published media-cache-capacitor types on
-        // some installs — cast so the forwarded knob stays strict-clean here and
+        // some installs - cast so the forwarded knob stays strict-clean here and
         // is a no-op on builds whose native layer doesn't read it yet.
         if (bitrate !== 'auto') {
           (options as StreamingSessionOptions & { bitrate?: string }).bitrate =
@@ -255,7 +255,7 @@ const VideoPage: React.FC = () => {
         playbackMode: effectiveTier,
         playerPosition: 'overlay',
         localSrc,
-        // Muted by default — this demo asserts caching/streaming behaviour, not
+        // Muted by default - this demo asserts caching/streaming behaviour, not
         // audio, and keeps parity with the muted TestRunner e2e harness.
         muted: true,
         options,
@@ -327,7 +327,7 @@ const VideoPage: React.FC = () => {
         </div>
 
         <p className="text-muted text-sm" style={{ marginBottom: 12 }}>
-          Manual showcase of the video surface — cache-backed streaming, adaptive
+          Manual showcase of the video surface - cache-backed streaming, adaptive
           HLS, bitrate, prefetch, and live cache introspection.
         </p>
 
@@ -367,7 +367,7 @@ const VideoPage: React.FC = () => {
           </div>
           {adaptive && (
             <p className="text-xs" style={{ color: '#666', fontStyle: 'italic', marginTop: 6 }}>
-              HLS is adaptive — always stream-while-cache (segments cached as
+              HLS is adaptive - always stream-while-cache (segments cached as
               composite members).
             </p>
           )}

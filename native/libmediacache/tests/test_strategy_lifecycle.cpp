@@ -467,7 +467,7 @@ TEST_F(StrategyLifecycleTest, NetworkOnly_NetworkFail_NoCacheFallback) {
     opts.strategy = CacheStrategy::NetworkOnly;
     GetResult result = engine->get(url, opts);
 
-    // Should NOT fall back to cache — that's network-first behavior
+    // Should NOT fall back to cache - that's network-first behavior
     EXPECT_FALSE(result.fromCache);
 }
 

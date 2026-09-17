@@ -6,7 +6,7 @@
  * On new arch, codegen turns `src/NativeMediaCache.ts` into an abstract
  * `NativeMediaCacheSpec` and `MediaCacheModule` overrides it. Old arch gets no
  * codegen, so the same abstract surface has to exist by other means for the
- * module's `override fun`s to resolve — hence a hand-written twin, which drifted
+ * module's `override fun`s to resolve - hence a hand-written twin, which drifted
  * the moment a method was added to the spec without being mirrored: a consuming
  * app on `newArchEnabled=false` failed with "'prefetchStream' overrides
  * nothing", while our own new-arch example app compiled clean. Generating the
@@ -111,7 +111,7 @@ function generate() {
   const source = readFileSync(join(REPO_ROOT, SOURCE), "utf8");
   const methods = parseSpec(source);
   return `// ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     ${SOURCE}
 //   regenerate: make gen-rn-oldarch-spec
@@ -145,7 +145,7 @@ if (!CHECK) {
   try {
     current = readFileSync(path, "utf8");
   } catch {
-    fail(`${TARGET} is missing — run \`make gen-rn-oldarch-spec\`.`);
+    fail(`${TARGET} is missing - run \`make gen-rn-oldarch-spec\`.`);
   }
   if (current !== generated) {
     console.error(`gen-rn-oldarch-spec: ${TARGET} is out of date with ${SOURCE}.`);

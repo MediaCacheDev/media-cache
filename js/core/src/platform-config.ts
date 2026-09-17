@@ -2,9 +2,9 @@
  * Platform-specific configuration resolution for React Native.
  *
  * Allows users to specify per-platform overrides for storage and networking:
- *   - `native` — fallback for both iOS and Android
- *   - `ios` — iOS-specific override
- *   - `android` — Android-specific override
+ *   - `native` - fallback for both iOS and Android
+ *   - `ios` - iOS-specific override
+ *   - `android` - Android-specific override
  *
  * Resolution order: platform-specific → native → default (undefined).
  */
@@ -95,8 +95,8 @@ export function resolveNativePlatformConfig(
  * Detect the current React Native platform at runtime.
  *
  * Reads the platform `media-cache-react-native` publishes when it loads, so
- * this answers on a device once the binding is in the graph — which it is
- * wherever a native cache exists — and `undefined` everywhere else. It does
+ * this answers on a device once the binding is in the graph - which it is
+ * wherever a native cache exists - and `undefined` everywhere else. It does
  * not ask `react-native` itself: doing so by name is fatal under Metro in
  * release builds, and survivably wrong elsewhere (in Node the package resolves
  * to its iOS build and reports `"ios"` off a server). See `./platform-tag.ts`.

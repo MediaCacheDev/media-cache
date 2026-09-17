@@ -2,10 +2,10 @@ import SwiftUI
 import AVKit
 import MediaCacheKit
 
-/// Video-tab **showcase** — drives the whole MediaCacheKit video surface from the
+/// Video-tab **showcase** - drives the whole MediaCacheKit video surface from the
 /// shared catalog: tier (stream-while-cache vs download-then-play), progressive
 /// MP4 formats + adaptive HLS, `bitrate` hint, `downloadMode`, and a one-shot
-/// prefetch — with a live cache buffer bar, byte-range list, and push-driven
+/// prefetch - with a live cache buffer bar, byte-range list, and push-driven
 /// `onCacheProgress` stats. Mirrors the RN `VideoStreamingScreen`.
 ///
 /// WebM/DASH are excluded from the catalog subset so the demo is uniform on every
@@ -50,7 +50,7 @@ struct VideoStreamingView: View {
 
     private var asset: VideoAsset { VideoSourceCatalog.assets[assetId]! }
     private var isHLS: Bool { VideoSourceCatalog.isAdaptive(assetId) }
-    /// HLS is adaptive — download-then-play of a manifest is meaningless, so
+    /// HLS is adaptive - download-then-play of a manifest is meaningless, so
     /// adaptive sources are forced onto the streaming tier.
     private var effectiveTier: Tier { isHLS ? .stream : tier }
     private var url: URL { VideoSourceCatalog.assetUrl(assetId) }
@@ -94,7 +94,7 @@ struct VideoStreamingView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Video Showcase")
                 .font(.headline)
-            Text("Manual showcase of the video surface — cache-backed streaming, adaptive HLS, bitrate, prefetch, and live cache introspection.")
+            Text("Manual showcase of the video surface - cache-backed streaming, adaptive HLS, bitrate, prefetch, and live cache introspection.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -121,7 +121,7 @@ struct VideoStreamingView: View {
                 .pickerStyle(.segmented)
                 .disabled(isHLS)
                 if isHLS {
-                    caption("HLS is adaptive — always stream-while-cache (segments cached as composite members).")
+                    caption("HLS is adaptive - always stream-while-cache (segments cached as composite members).")
                 }
 
                 // Download mode + prefetch (stream + non-adaptive only)
@@ -220,7 +220,7 @@ struct VideoStreamingView: View {
     private var playbackInfoSection: some View {
         GroupBox {
             LabeledContent("Position", value: "\(formatTime(currentTime)) / \(formatTime(duration))")
-            LabeledContent("Buffered", value: totalFileSize > 0 ? cachedPercentText : "—")
+            LabeledContent("Buffered", value: totalFileSize > 0 ? cachedPercentText : "-")
             LabeledContent("State", value: playerState)
             LabeledContent("Tier", value: effectiveTier == .download ? "Download then play" : "Stream while caching")
             LabeledContent("Entry key", value: cacheKey)
@@ -489,7 +489,7 @@ struct VideoStreamingView: View {
     }
 
     /// Push-driven cache progress (cached bytes / percent / byte ranges) for the
-    /// buffer bar — mirrors the web `cacheProgress` event. Re-subscribes for the
+    /// buffer bar - mirrors the web `cacheProgress` event. Re-subscribes for the
     /// current `cacheKey` whenever the selection changes.
     private func subscribeCacheProgress() {
         progressCancellable?()

@@ -80,7 +80,7 @@ protected:
 
     // Transport-level failure: status 0 + error message (the mock returns
     // 404 "Not Found" for any URL without a canned response, which also
-    // exercises the failing path — this helper makes the OFFLINE case
+    // exercises the failing path - this helper makes the OFFLINE case
     // explicit and carries a recognisable message).
     void setOffline(const std::string& url) {
         HttpResponse resp;
@@ -305,7 +305,7 @@ TEST_F(StrategyOfflineTest, NetworkOnly_404_IsAnError) {
     opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
-    // Parity with the JS core: any non-2xx rejects — a 404 must not
+    // Parity with the JS core: any non-2xx rejects - a 404 must not
     // masquerade as success.
     EXPECT_FALSE(r.error.empty());
     EXPECT_TRUE(r.uri.empty());

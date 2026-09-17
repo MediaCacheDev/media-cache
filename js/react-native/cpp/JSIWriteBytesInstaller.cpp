@@ -29,7 +29,7 @@ namespace {
 //
 // Each helper checks `Object::hasProperty` first to preserve the
 // tristate-vs-default semantics that `optsFromDict` (iOS Obj-C) and
-// `putOptionsFromMap` (Android Kotlin) rely on — e.g.
+// `putOptionsFromMap` (Android Kotlin) rely on - e.g.
 // `ignoreServerHeadersTri = -1` MUST stay unchanged when the caller
 // omits the field, otherwise the 3-tier resolver collapses
 // `undefined` to `false`.
@@ -195,7 +195,7 @@ void installWriteBytesBinding(jsi::Runtime& runtime) {
         if (args[1].isString()) url = args[1].getString(rt).utf8(rt);
 
         // Zero-copy view into the JS heap. Valid for the duration of
-        // this host fn — `cache->put` synchronously memcpy's into the
+        // this host fn - `cache->put` synchronously memcpy's into the
         // store, so we never retain the pointer past return.
         jsi::Object dataObj = args[2].getObject(rt);
         if (!dataObj.isArrayBuffer(rt)) {

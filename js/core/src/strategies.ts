@@ -50,7 +50,7 @@ import { objectUrlFor, resolveWholeEntrySrc } from "./src-resolution.js";
  *
  * When `delivered()` is `true` after the fetcher resolves, the cache reads
  * the body via `arrayBuffer()` instead of running its own chunked stream
- * loop — saving a per-chunk read/await pair and (for RN/Capacitor bridge
+ * loop - saving a per-chunk read/await pair and (for RN/Capacitor bridge
  * fetchers) the JS↔native serialisation hop on every chunk.
  */
 /**
@@ -138,10 +138,10 @@ function makeProgressForwarder(
  *
  * Eligible only when ALL hold:
  *   1. the storage adapter implements `downloadToStorage`,
- *   2. no custom `Fetcher` is configured — native download bypasses
+ *   2. no custom `Fetcher` is configured - native download bypasses
  *      `config.request`, so honouring it would silently ignore the user's
  *      transport seam,
- *   3. no `cacheWillWrite` plugin is registered — those rewrite the bytes in
+ *   3. no `cacheWillWrite` plugin is registered - those rewrite the bytes in
  *      JS (encryption, recompression), so the bytes must land in the heap.
  *
  * When false, behaviour is byte-identical to the standard fetch path. SWR is
@@ -158,7 +158,7 @@ function isEligibleForNativeDownload(ctx: StrategyContext): boolean {
 /**
  * Read a response body, optionally streaming progress as `downloadProgress`
  * events to the emitter. Gated on `hasListenersFor("downloadProgress", key)`
- * so callers pay zero overhead when nobody is listening — neither the
+ * so callers pay zero overhead when nobody is listening - neither the
  * streaming reader nor the per-chunk event allocation.
  *
  * Falls back to `response.arrayBuffer()` when:
@@ -194,7 +194,7 @@ async function readBodyWithProgress(
   try {
     reader = body.getReader();
   } catch (err) {
-    // Without a reader the bytes still arrive, but in one piece — so no progress
+    // Without a reader the bytes still arrive, but in one piece - so no progress
     // events fire for this download and any progress UI stays at zero.
     log.warn("config.option_downgraded", {
       field: "onProgress",
@@ -266,7 +266,7 @@ export interface StrategyContext {
   /** The owning cache's log. Carried here so this layer never reaches for module state. */
   log: Log;
   /**
-   * §P1.5g — per-key in-flight coalescing for the fetch-and-store path.
+   * §P1.5g - per-key in-flight coalescing for the fetch-and-store path.
    * When provided, `fetchAndStore` routes its work through the queue so that
    * K concurrent callers on the same key share one HTTP round-trip + one
    * storage write + one set of download-lifecycle events. Per-caller events
@@ -279,7 +279,7 @@ export interface StrategyContext {
   queue?: DownloadQueue;
   onQueueHandle?: (handle: { cancel: () => void; setPriority: (p: Priority) => void }) => void;
   /**
-   * Called once per *scheduled* retry — the hook the `totalRetries` counter
+   * Called once per *scheduled* retry - the hook the `totalRetries` counter
    * hangs off. It has to be explicit rather than derived from the bus: the
    * non-terminal `downloadFailed` emitted alongside is per-attempt, but the
    * streaming paths emit that same shape for failures no retry follows, so
@@ -351,9 +351,9 @@ async function cacheFirst(
       return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
     }
     // Lazy self-heal (design §9.7): a fresh whole-file entry whose blob has
-    // vanished is a dead row — drop it instead of keeping it so the index stays
+    // vanished is a dead row - drop it instead of keeping it so the index stays
     // truthful and `has()` doesn't lie. Coverage-backed entries (composite /
-    // range / streamed) never store a blob at `key`, so skip them here — their
+    // range / streamed) never store a blob at `key`, so skip them here - their
     // presence is validated by `sync()`/the range path, not this read.
     if (!isCoverageBackedEntry(entry)) {
       ctx.metadata.delete(key);
@@ -398,7 +398,7 @@ async function networkFirst(
  *   2. Stale-in-window (max-age < age < max-age + swr) → serve stale + bg revalidate
  *   3. Too-stale (age > max-age + swr) → blocking fetch
  * When swrExpiresAt is null (server didn't send a swr header) we treat the
- * window as unlimited — the caller explicitly picked the SWR strategy, so
+ * window as unlimited - the caller explicitly picked the SWR strategy, so
  * "always serve stale + revalidate" is the right default in the absence of
  * server guidance.
  */
@@ -417,7 +417,7 @@ async function staleWhileRevalidate(
       const expired = isExpired(entry);
       const requiresRevalidation = entry.stale;
 
-      // STATE 1: Fresh and no revalidation flag — serve from cache, no network
+      // STATE 1: Fresh and no revalidation flag - serve from cache, no network
       if (!expired && !requiresRevalidation) {
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
@@ -436,7 +436,7 @@ async function staleWhileRevalidate(
       }
 
       if (requiresRevalidation || inSwrWindow) {
-        // STATE 2: Stale but within SWR window — serve stale + bg revalidate
+        // STATE 2: Stale but within SWR window - serve stale + bg revalidate
         const cacheLatency = performance.now() - t0;
         ctx.metadata.updateLastAccess(key);
         applyRequestDefaultsToEntry(entry, options);
@@ -446,12 +446,12 @@ async function staleWhileRevalidate(
         const revalidationPromise = fetchAndStore(url, key, options, ctx)
           .then((fresh) => {
             // The C++ core emits EntryRevalidated from its SWR background path
-            // for both outcomes — the 304 and the 200 that replaced the bytes
+            // for both outcomes - the 304 and the 200 that replaced the bytes
             // (strategy_engine.cpp). Here only the 304 announced itself, from
             // inside `fetchAndStore`, which is backwards: the 304 is the case
             // where nothing a consumer can see changed, and the 200 is the one
             // that swapped the bytes under them. Anything reacting to this
-            // event — `watchMedia`, and the reactive `src` it drives — sat
+            // event - `watchMedia`, and the reactive `src` it drives - sat
             // still through exactly the update it exists to catch.
             //
             // Emitted here rather than in `fetchAndStore` because that is also
@@ -483,7 +483,7 @@ async function staleWhileRevalidate(
         };
       }
 
-      // STATE 3: Too stale (past SWR window) — fall through to blocking fetch
+      // STATE 3: Too stale (past SWR window) - fall through to blocking fetch
     }
   }
 
@@ -491,7 +491,7 @@ async function staleWhileRevalidate(
     return { result: await fetchAndStore(url, key, options, ctx) };
   } catch (error) {
     // stale-if-error: a too-stale entry beats nothing when the blocking
-    // refetch fails — same last-resort rule as cache-first / network-first.
+    // refetch fails - same last-resort rule as cache-first / network-first.
     const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
     if (fallback) return { result: fallback };
     throw error;
@@ -501,7 +501,7 @@ async function staleWhileRevalidate(
 /**
  * Cache-only: only return cached data. Never touch the network.
  * Rejects with {@link CacheOnlyMissError} when nothing is cached (or the
- * entry is expired) — consistent with the manifest/member cache-only paths,
+ * entry is expired) - consistent with the manifest/member cache-only paths,
  * which already throw on a miss.
  * `staleIfError` does not apply: it is a last resort after a FAILED network
  * attempt, and cache-only never attempts the network.
@@ -548,7 +548,7 @@ async function networkOnly(
   const method = options.method ?? ctx.config.method ?? "GET";
 
   // `network-only` is suppressed like any other strategy. Its contract is "do
-  // not read the cache", and a suppression window is a cache read — but a
+  // not read the cache", and a suppression window is a cache read - but a
   // network-only render loop against a dead asset is precisely the pathology
   // this exists for, so the traffic wins. `{ negativeCache: { consult: false } }`
   // is the per-request way out.
@@ -564,7 +564,7 @@ async function networkOnly(
   });
 
   // Wire `init.onProgress` only when at least one listener has subscribed
-  // for this key — saves the closure allocation when nobody cares. Adapters
+  // for this key - saves the closure allocation when nobody cares. Adapters
   // that natively expose progress (XHR, RN bridges) call it; otherwise we
   // fall back to streaming `response.body` ourselves in `readBodyWithProgress`.
   const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
@@ -622,7 +622,7 @@ async function networkOnly(
       url,
       terminal: true,
     } as import("./types.js").CacheDownloadFailedEvent);
-    // Surfaced to the caller, so it is reported once at `error` — except for a
+    // Surfaced to the caller, so it is reported once at `error` - except for a
     // cancellation, which is what the caller asked for, not a fault.
     if (isAbortError(err)) {
       ctx.log.debug("download.cancelled", { cacheKey: key, url });
@@ -729,12 +729,12 @@ async function fetchAndStore(
 ): Promise<CachedMedia> {
   // Before anything else, and before the queue: a suppressed request must not
   // even take a queue slot. Sits here rather than in each strategy so all three
-  // network-going strategies are covered at one choke point — and note it is
+  // network-going strategies are covered at one choke point - and note it is
   // *after* the fresh-hit checks in those strategies, so a good cached copy is
   // always served whatever the last revalidation did.
   guardSuppressed(url, key, options, ctx);
 
-  // §P1.5g: `cacheMiss` is per-caller observability — emit before the
+  // §P1.5g: `cacheMiss` is per-caller observability - emit before the
   // queue gate so subscribers who piggyback on an existing in-flight fetch
   // still record their miss.
   emitMiss(ctx, key, url);
@@ -768,7 +768,7 @@ async function doFetchAndStoreLeader(
   let signedUrlExpiresAt: number | undefined;
   // Tracks whether the single, free signed-URL re-resolution has been spent.
   // Initialised to `true` when we had to mint a *fresh* URL at the start of
-  // this get() — a 403 on a just-signed URL is a genuine authorization
+  // this get() - a 403 on a just-signed URL is a genuine authorization
   // failure, not a staleness symptom, so it gets no free re-resolve and is
   // governed directly by the retry policy. When we *reused* a cached signed
   // URL (or there's no resolver) it starts `false`, so the first 403 buys one
@@ -800,7 +800,7 @@ async function doFetchAndStoreLeader(
   const method = options.method ?? ctx.config.method ?? "GET";
 
   // Conditional request: use stored ETag/Last-Modified for revalidation.
-  // Skip for network-only — that strategy always wants a full fresh response.
+  // Skip for network-only - that strategy always wants a full fresh response.
   const effectiveStrategy = fctx.strategy;
   let willSendConditional = false;
   if (effectiveStrategy !== "network-only") {
@@ -856,7 +856,7 @@ async function doFetchAndStoreLeader(
     : null;
 
   // Discard a staged native download (error body or stale bytes). The live
-  // cache file at `key` is never touched — only the `.part` sibling. Declared
+  // cache file at `key` is never touched - only the `.part` sibling. Declared
   // out here so the catch below can reach it: an abort or a dropped socket
   // strands a staging file too, and nothing else ever comes back for it.
   const discardStaging = async (): Promise<void> => {
@@ -871,7 +871,7 @@ async function doFetchAndStoreLeader(
     const credentials = fctx.credentials;
     // Single network round-trip against `currentFetchUrl`. The native branch
     // streams straight to the `.part` staging file; the JS branch buffers via
-    // the fetcher. No status interpretation here — `doFetch` owns that.
+    // the fetcher. No status interpretation here - `doFetch` owns that.
     const transport = async (): Promise<Response> => {
       if (useNativeDownload) {
         const dl = await ctx.storage.downloadToStorage!(stagingKey, currentFetchUrl, {
@@ -900,7 +900,7 @@ async function doFetchAndStoreLeader(
 
       // ── Layer 1: one free signed-URL recovery ──
       // A 403 on a *reused* signed URL almost always means the signature went
-      // stale. Mint a fresh URL and refetch exactly once — free of charge: it
+      // stale. Mint a fresh URL and refetch exactly once - free of charge: it
       // is not counted against the retry budget and runs even when retries are
       // disabled. `signedUrlReresolved` makes this single-shot, so a freshly
       // signed URL that *still* 403s falls through to Layer 2 as a real error.
@@ -924,7 +924,7 @@ async function doFetchAndStoreLeader(
       // ── Layer 2: real status → obey the retry policy ──
       // Any non-2xx that survived Layer 1 is genuine. Discard the staged error
       // body, then defer to `perStatusCode`/defaults: a retryable status throws
-      // `HttpError` (the loop reuses `currentFetchUrl` — no re-resolve), a
+      // `HttpError` (the loop reuses `currentFetchUrl` - no re-resolve), a
       // non-retryable one returns so the post-loop code rejects with the status.
       if (!resp.ok && resp.status !== 304) {
         await discardStaging();
@@ -982,7 +982,7 @@ async function doFetchAndStoreLeader(
     throw err;
   }
 
-  // 304 Not Modified — revalidation successful
+  // 304 Not Modified - revalidation successful
   if (response.status === 304 && existingEntry) {
     const ttlOpts = { ...options, ignoreServerHeaders: fctx.ignoreServerHeaders };
     const revalTtl = resolveTtl(response, ttlOpts, ctx.config);
@@ -1111,7 +1111,7 @@ async function doFetchAndStoreLeader(
   applyRequestDefaultsToEntry(entry, options);
 
   // Bytes are committed, so the asset has genuinely recovered. Before the
-  // replacement below, which would drop the record silently — the row needs to
+  // replacement below, which would drop the record silently - the row needs to
   // go through `clearFailure` for the event and the counter to stay honest.
   clearFailure(url, key, options, ctx);
 
@@ -1188,12 +1188,12 @@ function isExpired(entry: CacheEntry): boolean {
  * stale-if-error gate (RFC 5861): may an EXPIRED entry be served as a
  * last-resort fallback after a failed network attempt?
  *
- *   - `true` (default) — yes, with no time bound.
- *   - `false`          — never; expiry is a hard correctness boundary.
- *   - number N         — only within N seconds past `expiresAt`.
+ *   - `true` (default) - yes, with no time bound.
+ *   - `false`          - never; expiry is a hard correctness boundary.
+ *   - number N         - only within N seconds past `expiresAt`.
  *
  * Resolution: per-call `options.staleIfError` > `config.staleIfError` > true.
- * Only consulted for expired entries — a fresh entry is always an acceptable
+ * Only consulted for expired entries - a fresh entry is always an acceptable
  * fallback.
  */
 function staleIfErrorAllows(
@@ -1208,7 +1208,7 @@ function staleIfErrorAllows(
   return Date.now() < entry.expiresAt + v * 1000;
 }
 
-/** Cancellation is not a network failure — never serve a stale fallback for it. */
+/** Cancellation is not a network failure - never serve a stale fallback for it. */
 /**
  * Last-resort cache fallback after a failed network attempt, shared by
  * cache-first, network-first, and SWR (too-stale branch):
@@ -1263,12 +1263,12 @@ async function tryServeStaleOnError(
 //
 // Three touch points, all on the network-going paths: consult before a fetch,
 // fold a terminal failure in after one, and clear the record when the asset
-// comes back. Nothing here schedules anything — a suppression window is a
+// comes back. Nothing here schedules anything - a suppression window is a
 // stored timestamp, noticed only when someone asks.
 //
 // The policy ladder is two-tier (cache config → per-request), deliberately
 // unlike `retry`'s three. Persisting it on the entry would turn the
-// `{ consult: false }` escape hatch — a one-shot "try again" bypass — into a
+// `{ consult: false }` escape hatch - a one-shot "try again" bypass - into a
 // permanent per-asset opt-out, which is the opposite of what it is for.
 
 function negativeCacheFor(
@@ -1283,7 +1283,7 @@ function negativeCacheFor(
  * failure record.
  *
  * Such a row is not a cache entry, it is a note about one, and every read path
- * has to be told so explicitly — a zero-byte incomplete row is otherwise
+ * has to be told so explicitly - a zero-byte incomplete row is otherwise
  * indistinguishable from a fresh entry whose blob has vanished, which
  * `cacheFirst` self-heals by deleting the row (design §9.7). That would drop
  * the failure record on the very next request and undo the suppression.
@@ -1346,7 +1346,7 @@ function guardSuppressed(
 }
 
 /**
- * Fold a *terminal* failure into the record for this key — one call per
+ * Fold a *terminal* failure into the record for this key - one call per
  * request that gave up, never per retry attempt.
  *
  * `response` is the error response where there was one, so the origin's own
@@ -1372,7 +1372,7 @@ function rememberFailure(
 
   // A failure accrued while the device is offline describes the network, not
   // the asset. Remembering it would let a tunnel poison every asset requested
-  // during it — the worst failure mode this feature has.
+  // during it - the worst failure mode this feature has.
   if (outcome.status === 0 && !isOnline()) return;
 
   const ignoreServerHeaders =
@@ -1409,7 +1409,7 @@ function rememberFailure(
   });
 }
 
-/** Forget this key's failures — the asset answered, so the history is void. */
+/** Forget this key's failures - the asset answered, so the history is void. */
 function clearFailure(
   url: string,
   key: string,
@@ -1444,7 +1444,7 @@ function clearFailure(
  * Whether an entry stores its bytes as RangeStore coverage / a packed chunk
  * table (composite, range, streamed) rather than a single blob at `entry.key`.
  * Such entries must not be judged present/absent by `storage.read(key)`
- * (design §9.7) — used to gate lazy self-heal in the whole-file read path.
+ * (design §9.7) - used to gate lazy self-heal in the whole-file read path.
  */
 function isCoverageBackedEntry(entry: CacheEntry): boolean {
   if (entry.chunks && Object.keys(entry.chunks).length > 0) return true;
@@ -1456,7 +1456,7 @@ function isCoverageBackedEntry(entry: CacheEntry): boolean {
 /**
  * Last-write-wins copy of the persistable subset of {@link CacheRequestOptions}
  * onto an entry. Called from every successful `put()` AND every successful
- * `get()` so the entry always reflects the freshest fetch context — the
+ * `get()` so the entry always reflects the freshest fetch context - the
  * 3-tier resolver replays it on the next refetch / revalidation.
  *
  * `headers` and `retry.perStatusCode` deep-merge per-key so partial overrides
@@ -1539,7 +1539,7 @@ export interface ResolvedFetchContext {
   priority: Priority;
   headers: Record<string, string>;
   credentials: RequestCredentials | undefined;
-  /** Raw RetryConfig — pass to {@link resolveRetryOptions} for the final RetryOptions. */
+  /** Raw RetryConfig - pass to {@link resolveRetryOptions} for the final RetryOptions. */
   retry: import("./types.js").RetryConfig | undefined;
   ignoreServerHeaders: boolean;
   includeQueryString: boolean;
@@ -1548,14 +1548,14 @@ export interface ResolvedFetchContext {
 /**
  * Resolve the fetch context for a request via 3-tier per-field merge:
  *
- *   callOpts.<field>     (per-call — wins if set)
+ *   callOpts.<field>     (per-call - wins if set)
  *     ↓ fallback
- *   entry.<field>        (persisted on the entry — set by put() / past get())
+ *   entry.<field>        (persisted on the entry - set by put() / past get())
  *     ↓ fallback
  *   cacheConfig.<field>  (cache-level default)
  *
  * Scalars use first-non-undefined-wins. Object-valued fields (`headers`,
- * `retry.perStatusCode`) deep-merge in the same order — per-key last-source-
+ * `retry.perStatusCode`) deep-merge in the same order - per-key last-source-
  * wins, with `undefined` on the call layer clearing an inherited key.
  */
 export function resolveFetchContext(
@@ -1608,12 +1608,12 @@ const TRANSPORT_RETRY_SCALAR_KEYS = [
 ] as const;
 
 /**
- * 3-tier deep RetryConfig merge: config → entry → call — per-lane,
+ * 3-tier deep RetryConfig merge: config → entry → call - per-lane,
  * per-field. Scalars use first-non-undefined-wins from the call backwards;
  * the nested `http.perStatusCode` map deep-merges per-status entry-by-entry
  * in the same order.
  *
- * Returns `undefined` only when all three layers are absent — this preserves
+ * Returns `undefined` only when all three layers are absent - this preserves
  * the existing `resolveRetryOptions(undefined, undefined) → defaults`
  * fast-path on the consuming side.
  */
@@ -1642,7 +1642,7 @@ function mergeRetryConfig3(
         }
       }
     }
-    // perStatusCode — deep-merge config → entry → call.
+    // perStatusCode - deep-merge config → entry → call.
     let psc: Record<number, import("./types.js").StatusCodeRetryConfig> | undefined;
     for (const layer of layers) {
       if (layer?.perStatusCode) {
@@ -1694,16 +1694,16 @@ function resolveTtl(
   options: CacheRequestOptions,
   config: MediaCacheConfig
 ): TtlResult {
-  // User-first: explicit TTL short-circuits — headers are never consulted
+  // User-first: explicit TTL short-circuits - headers are never consulted
   if (ttlIsSet(options.ttl)) return { ttl: options.ttl };
   if (ttlIsSet(config.defaultTTL)) return { ttl: config.defaultTTL };
 
-  // No TTL set — check if headers are ignored (Cache-Everything Mode)
+  // No TTL set - check if headers are ignored (Cache-Everything Mode)
   if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };
 
   // Server-Driven Mode: parse Cache-Control / Expires. We deliberately only
   // derive *freshness* (max-age / stale-while-revalidate / no-cache
-  // revalidation) — `no-store` is intentionally ignored. Fetching through
+  // revalidation) - `no-store` is intentionally ignored. Fetching through
   // MediaCache is intent to cache; use the `network-only` strategy to opt out
   // of storage.
   const cacheControl = response.headers.get("Cache-Control");
@@ -1769,7 +1769,7 @@ function emitHit(
     size,
     latencyMs,
   });
-  // Recency was bumped on the hit path (loss-tolerant) — coalesce the write-back
+  // Recency was bumped on the hit path (loss-tolerant) - coalesce the write-back
   // instead of rewriting the index on every read (design §9.6).
   ctx.metadata.schedulePersist();
 }
@@ -1829,7 +1829,7 @@ function emitMiss(ctx: StrategyContext, key: string, url: string): void {
  *   - `perStatusCode[code].retry` overrides either way
  *
  * Passing `retry == null` (retries disabled) falls back to the built-in
- * defaults — a disabled retry budget still shouldn't change which statuses are
+ * defaults - a disabled retry budget still shouldn't change which statuses are
  * considered transient.
  */
 function isRetryableStatus(status: number, retry?: RetryOptions | null): boolean {

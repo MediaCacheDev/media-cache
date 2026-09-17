@@ -22,7 +22,7 @@ namespace mediacache {
  * Index write cadence (design §9.6 / index-persistence doc §5.3). Native
  * mirror of the web `indexPersistence.mode`. `Auto` resolves to `Coalesced`
  * (perf-by-default on both platforms); `Through` writes each mutation's one
- * record immediately — O(1) on every native adapter since all are granular.
+ * record immediately - O(1) on every native adapter since all are granular.
  */
 enum class IndexPersistMode { Auto, Coalesced, Through };
 
@@ -45,7 +45,7 @@ struct IndexPersistConfig {
 };
 
 /**
- * Cross-realm index coherence (design §9.6 / index-persistence doc §5) — for
+ * Cross-realm index coherence (design §9.6 / index-persistence doc §5) - for
  * sharing one backing index across processes (app + extension). Native mirror
  * of the web `IndexCoherenceConfig`. Cheap here because every native adapter
  * is granular (one record per key).
@@ -54,7 +54,7 @@ struct IndexCoherenceConfig {
     /**
      * This holder is a *secondary* realm on a shared index: implies
      * `readThrough` (unless explicitly disabled) and the owning `MediaCache`
-     * turns local periodic sweeps OFF — one designated holder owns eviction
+     * turns local periodic sweeps OFF - one designated holder owns eviction
      * (§5.7). The eviction owner uses `readThrough=true` WITHOUT `shared`.
      */
     bool shared = false;
@@ -74,7 +74,7 @@ constexpr int kCacheStrategyUnset = -1;
  * One chunk/member's metadata inside a parent's packed chunk table (design §6).
  * Keyed by member id (HLS/DASH) or byte-window "from-to" (progressive/range).
  * Carries the full eviction-relevant stat set so the configured policy can rank
- * chunks the same way it ranks top-level entries (§6.4) — without exploding the
+ * chunks the same way it ranks top-level entries (§6.4) - without exploding the
  * index into one row per segment. Persisted compactly (see entryToJson).
  */
 struct ChunkMeta {
@@ -100,7 +100,7 @@ struct CacheEntry {
     std::string etag;             // ETag from response, for conditional revalidation
     std::string lastModified;     // Last-Modified from response, for conditional revalidation
     int64_t signedUrlExpiresAt = 0; // epoch ms, 0 = not a signed URL
-    double score = 0.0;           // decay score — updated on every access
+    double score = 0.0;           // decay score - updated on every access
     int64_t accessCount = 0;      // total cache hits
     bool pinned = false;          // pinned entries survive eviction (only TTL removes them)
     bool stale = false;            // requires revalidation before serving (no-cache / must-revalidate)
@@ -119,7 +119,7 @@ struct CacheEntry {
     // Mirrors the persistable subset of `GetOptions`. Populated last-write-
     // wins by every successful `put()` and `get()` and replayed on subsequent
     // refetches by the strategy engine via `resolveFetchContext()` (call >
-    // entry > cache config). Older on-disk entries lack these fields — the
+    // entry > cache config). Older on-disk entries lack these fields - the
     // resolver's "first non-default-wins" walk treats them as unset.
 
     /** -1 = unset; otherwise an int cast of `enum class CacheStrategy`. */
@@ -155,7 +155,7 @@ struct CacheEntry {
     // used to live in a separate `.index/<hash>.json` sidecar. Folding them here
     // collapses the storage to two surfaces (data bytes + index record). Written
     // by the CacheIndex-backed IRangeIndexStore, NOT by ordinary metadata put()s
-    // — CacheIndex::put preserves these across a metadata write (see put()).
+    // - CacheIndex::put preserves these across a metadata write (see put()).
     std::string coverage;       ///< RangeMap::toJSON(); empty = no coverage
     int64_t segmentSize = 0;    ///< physical segment size; 0 = sparse/single file
 
@@ -170,19 +170,19 @@ struct CacheEntry {
     // ── Negative cache (docs/negative-caching-design.md) ───────────────
     // What is known about this asset's *failures*. Absent until something
     // fails with the policy enabled. An annotation rather than an entry of its
-    // own, which is what lets a row carry bytes AND a failure — a cached image
+    // own, which is what lets a row carry bytes AND a failure - a cached image
     // whose revalidation now 500s keeps serving under stale-if-error while the
     // origin is spared.
     std::optional<FailureRecord> failure;
 };
 
 /**
- * True when a row holds a failure and nothing else — no bytes, never completed.
+ * True when a row holds a failure and nothing else - no bytes, never completed.
  *
  * Two invariants hang off this. Such a row must never be *served*: a zero-byte
  * incomplete entry returned as a hit is how a broken asset becomes a permanent
  * hit serving an empty URI. And it must never be judged by the rules that apply
- * to real entries — it is invisible to byte-pressure eviction (it frees
+ * to real entries - it is invisible to byte-pressure eviction (it frees
  * nothing) and to completeness repair.
  */
 inline bool isFailureOnlyEntry(const CacheEntry& e) {
@@ -190,7 +190,7 @@ inline bool isFailureOnlyEntry(const CacheEntry& e) {
 }
 
 /**
- * True for a composite parent or member — HLS/DASH/byte-range. Partial coverage
+ * True for a composite parent or member - HLS/DASH/byte-range. Partial coverage
  * is their normal resting state, and they are read through the range path rather
  * than served whole, so the completeness rules below do not apply to them.
  */
@@ -198,8 +198,8 @@ bool isCompositeEntry(const CacheEntry& entry);
 
 /**
  * True for a row that no completed fetch or `put` ever wrote. Coverage can reach
- * the index before an entry does — `CompositeStore::writeMember` persists a
- * member's bytes and only then seeds the parent — so the CacheIndex-backed
+ * the index before an entry does - `CompositeStore::writeMember` persists a
+ * member's bytes and only then seeds the parent - so the CacheIndex-backed
  * `IRangeIndexStore` upserts a stub to hang that coverage on. A stub has no URL
  * to refetch from and no size to check against; serving one is how an
  * interrupted download used to become a permanent cache hit that returned an
@@ -210,7 +210,7 @@ bool isProvisionalEntry(const CacheEntry& entry);
 /**
  * True when a plain (non-composite) entry holds fewer bytes than the total the
  * origin reported. `cachedBytes` is a parameter rather than being read off the
- * entry so callers holding live `RangeStore` coverage can pass that instead —
+ * entry so callers holding live `RangeStore` coverage can pass that instead -
  * the row's own count can lag a write, and a stub's is simply zero.
  *
  * An unknown total (`totalSize <= 0`) is not incomplete: a 200 without a
@@ -245,7 +245,7 @@ public:
     explicit CacheIndex(std::shared_ptr<IIndexAdapter> adapter);
     ~CacheIndex();
 
-    /** The backing index adapter (never null — defaults to filesystem). */
+    /** The backing index adapter (never null - defaults to filesystem). */
     IIndexAdapter& adapter() const { return *adapter_; }
 
     void put(const CacheEntry& entry);
@@ -300,7 +300,7 @@ public:
      * debounced background flush write it, collapsing a burst of mutations
      * (e.g. per-segment chunk-table updates) into far fewer whole-index writes.
      * Loss-tolerant: a hard crash inside the debounce window loses only the
-     * last few ms of *index* updates — the data is already on disk and a stale
+     * last few ms of *index* updates - the data is already on disk and a stale
      * index just re-probes (see §9.6 crash-window note). Clean shutdown is
      * always durable: the destructor (and `MediaCache::~MediaCache`) flush.
      */
@@ -315,7 +315,7 @@ public:
     /**
      * Enable cross-realm read coherence (design §9.6 / persistence doc §5).
      * `shared` implies `readThrough` unless it was explicitly disabled by the
-     * caller — resolve that before calling (MediaCache does).
+     * caller - resolve that before calling (MediaCache does).
      */
     void setCoherenceConfig(const IndexCoherenceConfig& cfg);
 
@@ -325,7 +325,7 @@ public:
      * True when any top-level entry uses chunk-granularity eviction. Those
      * caches are ineligible for query pushdown (their candidates are
      * synthesized from packed chunk tables, which the backend can't rank).
-     * Cached — recomputed lazily after mutations, not scanned per call.
+     * Cached - recomputed lazily after mutations, not scanned per call.
      */
     bool hasChunkGranularityParents() const;
 
@@ -334,7 +334,7 @@ public:
      * flushes dirty/removed keys to the adapter first (no-op when clean / in
      * through mode), then delegates to `adapter().evictionCandidates`.
      * Returns empty when `caps().query` is false or when a previous adapter
-     * throw latched pushdown off for this index (fail-safe — callers fall
+     * throw latched pushdown off for this index (fail-safe - callers fall
      * back to the in-memory ranking).
      */
     std::vector<std::string> queryEvictionCandidates(
@@ -369,7 +369,7 @@ private:
     // The index is stored as one file per entry under `<indexDir>/entries/`,
     // plus a small meta file (lastActiveAt) at `indexFilePath_`. A per-entry
     // dirty/removed set (guarded by mutex_, populated by every mutator) lets a
-    // coalesced flush write only what changed — O(changed), not O(n) — which
+    // coalesced flush write only what changed - O(changed), not O(n) - which
     // is what makes folding per-key coverage/members into the record affordable
     // (stage 2b/2c). `persist()` still writes a full snapshot for robustness.
     std::unordered_set<std::string> dirtyKeys_;
@@ -443,7 +443,7 @@ private:
     // record (entryToJson omits it) and persists one adapter row per chunk via
     // putChunk/removeChunk. `chunkShadow_` tracks the last-persisted chunk set
     // per parent (chunkId → cheap fingerprint) so a coalesced flush writes only
-    // the chunks that actually changed — O(changed), not O(all chunks).
+    // the chunks that actually changed - O(changed), not O(all chunks).
     bool granularChunks_ = false;
     std::unordered_map<std::string,
                        std::unordered_map<std::string, uint64_t>> chunkShadow_;

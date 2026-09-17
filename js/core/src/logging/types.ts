@@ -5,7 +5,7 @@
  *
  * - `Logger` is the **sink**. Apps implement it, or use one of ours. It has a
  *   single method, which is what makes it portable to Kotlin/Swift/C, and it
- *   knows nothing about levels — filtering happens before it is called.
+ *   knows nothing about levels - filtering happens before it is called.
  * - `Log` is our **internal facade**. It holds the configured level, gates on it
  *   with an integer compare, redacts, and dispatches to the sink. Call sites in
  *   this package use `Log`; apps never see it.
@@ -19,7 +19,7 @@ export type { EmittableLevel, LogEventName, LogLevel };
  * registry (`logging/vocabulary.json`), so `bytes` means the same thing on every
  * platform; extra keys are permitted but are not part of the cross-SDK contract.
  *
- * Pass fields, never pre-formatted strings — an app forwarding these to pino,
+ * Pass fields, never pre-formatted strings - an app forwarding these to pino,
  * Timber or OSLog wants to filter and query on them.
  */
 export interface LogContext extends LogContextFields {
@@ -45,7 +45,7 @@ export interface Logger {
 export interface Log {
   /**
    * True when a record at this level would be emitted. Guard with this only when
-   * *producing* the context costs something — a plain call already skips the
+   * *producing* the context costs something - a plain call already skips the
    * sink, redaction and formatting on its own.
    */
   enabled(level: EmittableLevel): boolean;
@@ -55,7 +55,7 @@ export interface Log {
   warn(event: LogEventName, context?: LogContext): void;
   error(event: LogEventName, context?: LogContext): void;
   /**
-   * A log that merges `defaults` into every record — `log.child({ cacheId })`
+   * A log that merges `defaults` into every record - `log.child({ cacheId })`
    * or `log.child({ sessionId })`. Shares the parent's sink, level and redactor.
    *
    * Note this binds context rather than prefixing event names: events stay
@@ -65,7 +65,7 @@ export interface Log {
   child(defaults: LogContext): Log;
   /**
    * The same log gated at a different level, for one request rather than the
-   * whole cache — `cache.get(url, { logLevel: "trace" })`. Sink, redactor and
+   * whole cache - `cache.get(url, { logLevel: "trace" })`. Sink, redactor and
    * bound context are shared; only the threshold differs.
    *
    * The environment override still wins (§7), so a per-call `"silent"` cannot

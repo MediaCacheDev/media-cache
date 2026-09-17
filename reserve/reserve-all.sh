@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # Dry-run every package-name reservation and print the manual one-time steps.
-# This never publishes anything — run the per-ecosystem scripts with CONFIRM=1
+# This never publishes anything - run the per-ecosystem scripts with CONFIRM=1
 # to actually reserve. See ./README.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "════════════════════════════════════════════════════════════════"
-echo " MediaCache — package name reservation (DRY RUN)"
+echo " MediaCache - package name reservation (DRY RUN)"
 echo "════════════════════════════════════════════════════════════════"
 echo
 
 echo "▶ npm ──────────────────────────────────────────────────────────"
-( ./npm/publish-npm.sh ) || echo "  (npm dry-run reported issues — see above)"
+( ./npm/publish-npm.sh ) || echo "  (npm dry-run reported issues - see above)"
 echo
 
 echo "▶ pub.dev ──────────────────────────────────────────────────────"
-( ./pub/publish-pub.sh ) || echo "  (pub dry-run reported issues — see above)"
+( ./pub/publish-pub.sh ) || echo "  (pub dry-run reported issues - see above)"
 echo
 
 echo "▶ CocoaPods ────────────────────────────────────────────────────"
-( ./cocoapods/publish-pods.sh ) || echo "  (pod lint reported issues — see above)"
+( ./cocoapods/publish-pods.sh ) || echo "  (pod lint reported issues - see above)"
 echo
 
 echo "▶ Maven Central ────────────────────────────────────────────────"

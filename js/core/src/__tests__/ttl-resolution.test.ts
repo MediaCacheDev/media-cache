@@ -21,7 +21,7 @@ function headerFetcher(headers: Record<string, string> = {}) {
 
 // ─── TTL Resolution Cascade ─────────────────────────────────────
 
-describe("TTL Resolution — user-first cascade", () => {
+describe("TTL Resolution - user-first cascade", () => {
   let storage: MemoryStorageAdapter;
   let cache: MediaCache;
 
@@ -55,7 +55,7 @@ describe("TTL Resolution — user-first cascade", () => {
   });
 
   // `defaultTTL: 0` means "expire immediately", the same as it does in Dart,
-  // Kotlin, Swift and the C++ core — never "do not cache" and never "cache
+  // Kotlin, Swift and the C++ core - never "do not cache" and never "cache
   // forever". Callers reach for it to force revalidation on every read, so an
   // entry written under it has to come out already expired.
   it("defaultTTL 0 expires a get() entry immediately", async () => {
@@ -77,7 +77,7 @@ describe("TTL Resolution — user-first cascade", () => {
     cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     // The streaming entry paths apply the same TTL cascade as get(), and used
-    // to read a cache-level 0 as "no expiry" — which turns "revalidate every
+    // to read a cache-level 0 as "no expiry" - which turns "revalidate every
     // time" into "cache this video forever".
     cache._registerStream(URL_A, URL_A, { videoEvictionMode: "whole", videoStorageMode: "whole" });
     const entry = cache.getEntrySync(URL_A);
@@ -111,7 +111,7 @@ describe("TTL Resolution — user-first cascade", () => {
 
   it("ignoreServerHeaders + defaultTTL: user TTL wins over server max-age", async () => {
     // Server says "expire in 10s". User says "ignore server, use my 3600s."
-    // We must pick the user's 3600 — not the server's 10, and not "null/forever".
+    // We must pick the user's 3600 - not the server's 10, and not "null/forever".
     const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
     cache = createMediaCache({
       storage,
@@ -185,7 +185,7 @@ describe("TTL Resolution — user-first cascade", () => {
   });
 
   it("a null per-request TTL still lets defaultTTL through", async () => {
-    // `null` is "I am not specifying one", not "no TTL, please" — otherwise a
+    // `null` is "I am not specifying one", not "no TTL, please" - otherwise a
     // form field bound straight to the option would silently disable the
     // cache's own default.
     const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
@@ -198,7 +198,7 @@ describe("TTL Resolution — user-first cascade", () => {
 
   // Negatives are not part of the contract. They arrive from arithmetic
   // (`expiry - now` on a skewed clock) or from a binding's -1 "absent"
-  // sentinel, and both mean "I don't know" — never "expired N seconds ago".
+  // sentinel, and both mean "I don't know" - never "expired N seconds ago".
   it("a negative TTL means unset, not already-expired", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
     cache = createMediaCache({ storage, request: fetcher });
@@ -222,7 +222,7 @@ describe("TTL Resolution — user-first cascade", () => {
 
 // ─── put() inherits the same way a fetched entry does ────────────
 
-describe("TTL Resolution — put()", () => {
+describe("TTL Resolution - put()", () => {
   let storage: MemoryStorageAdapter;
   let cache: MediaCache;
 
@@ -234,7 +234,7 @@ describe("TTL Resolution — put()", () => {
 
   it("inherits defaultTTL when no per-call ttl is given", async () => {
     // There are no response headers on a put, so the cache default is the only
-    // thing left to inherit — and "applies to every entry" has to mean this one
+    // thing left to inherit - and "applies to every entry" has to mean this one
     // too. The C++ core has always done it; the JS core used to skip it.
     cache = createMediaCache({ storage, request: headerFetcher(), defaultTTL: 120 });
 
@@ -276,7 +276,7 @@ describe("TTL Resolution — put()", () => {
 
 // ─── Server Header Behavior ──────────────────────────────────
 
-describe("TTL Resolution — Cache-Control directives", () => {
+describe("TTL Resolution - Cache-Control directives", () => {
   let storage: MemoryStorageAdapter;
   let cache: MediaCache;
 
@@ -405,7 +405,7 @@ describe("TTL Resolution — Cache-Control directives", () => {
 
 // ─── End-to-End: no-cache revalidation flow ─────────────────
 
-describe("TTL Resolution — no-cache triggers revalidation", () => {
+describe("TTL Resolution - no-cache triggers revalidation", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -434,7 +434,7 @@ describe("TTL Resolution — no-cache triggers revalidation", () => {
 
 // ─── End-to-End: no-store is ignored (cached like any other) ─────────────────
 
-describe("TTL Resolution — no-store is ignored", () => {
+describe("TTL Resolution - no-store is ignored", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -472,7 +472,7 @@ describe("TTL Resolution — no-store is ignored", () => {
 
 // ─── User TTL overrides headers completely ───────────────────
 
-describe("TTL Resolution — explicit TTL ignores all headers", () => {
+describe("TTL Resolution - explicit TTL ignores all headers", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -523,7 +523,7 @@ describe("TTL Resolution — explicit TTL ignores all headers", () => {
 
 // ─── stale-while-revalidate parsing ─────────────────────────────
 
-describe("TTL Resolution — stale-while-revalidate parsing", () => {
+describe("TTL Resolution - stale-while-revalidate parsing", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {

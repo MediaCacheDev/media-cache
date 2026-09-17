@@ -1,5 +1,5 @@
 # Dispatches op 'policy-evict-none'. Verifies that the engine honours
-# the custom evict-none policy's empty candidate list — even when the
+# the custom evict-none policy's empty candidate list - even when the
 # cache budget is exceeded, nothing is removed because the policy
 # refuses to surrender any entry. Complementary to the priority-prefix
 # test: both prove the C++ policy's decision flows back through the

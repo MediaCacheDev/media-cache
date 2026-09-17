@@ -4,7 +4,7 @@
  * All four cases here shared one enabler: the shim held the engine as `any`, so
  * a read of a field the engine does not have, or a write of a shape it does not
  * take, type-checked cleanly and resolved to the fallback. Nothing threw and
- * nothing logged — the setting simply had no effect.
+ * nothing logged - the setting simply had no effect.
  *
  * Real engine, real storage, no mocks of the cache: what is asserted here is
  * the behaviour a caller sees, not that the shim passed a particular argument.
@@ -81,7 +81,7 @@ function recordingFetch() {
   return Object.assign(fn, { calls });
 }
 
-describe("web shim — config the engine takes but the shim dropped", () => {
+describe("web shim - config the engine takes but the shim dropped", () => {
   let plugin: MediaCacheWeb;
   let storage: MemoryStorageAdapter;
   let fetchSpy: ReturnType<typeof recordingFetch>;
@@ -213,7 +213,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
       await plugin.resetMetrics({ cacheId });
       const m = await plugin.getMetrics({ cacheId });
       // Read from the queue rather than counted, so a reset has nothing to
-      // clear — and must not claim an in-flight download is absent.
+      // clear - and must not claim an in-flight download is absent.
       expect(m.activeDownloads).toBe(0);
       await plugin.destroy({ cacheId });
     });
@@ -282,7 +282,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
 
   /**
    * `cookies` was the widest drop of the family: declared on `CacheConfig`,
-   * documented at length, honoured by both native plugins — and never read by
+   * documented at length, honoured by both native plugins - and never read by
    * the web shim. And `get()` has no per-request way to say it either
    * (`credentials` lives on `PutOptions`), so a Capacitor web app had no way at
    * all to make cache requests present the app's session.
@@ -325,8 +325,8 @@ describe("web shim — config the engine takes but the shim dropped", () => {
 
   /**
    * Plugins, which until now had no web half at all: the top-level `plugins`
-   * field carries factory names for the C++ registry, and the shim — having
-   * nothing to resolve them against — ignored it, with no other way to pass a
+   * field carries factory names for the C++ registry, and the shim - having
+   * nothing to resolve them against - ignored it, with no other way to pass a
    * plugin in. `web.plugins` takes the objects, the way `web.storage` takes an
    * adapter and `web.evictionPolicy` takes a policy.
    */
@@ -366,7 +366,7 @@ describe("web shim — config the engine takes but the shim dropped", () => {
 
       await plugin.get({ cacheId, url: URL_PLAIN });
       expect(counts.cacheWillWrite).toBe(1);
-      // Not on the miss — there were no cached bytes to hand back.
+      // Not on the miss - there were no cached bytes to hand back.
       expect(counts.cacheWillRead ?? 0).toBe(0);
 
       await plugin.get({ cacheId, url: URL_PLAIN });

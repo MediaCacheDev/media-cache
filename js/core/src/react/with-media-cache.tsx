@@ -3,7 +3,7 @@
  *
  * The functional `useCachedMedia` / `useCacheDownload` / etc. hooks
  * in `media-cache/react` only work inside function components. Class
- * components — still common in legacy codebases — can't call hooks,
+ * components - still common in legacy codebases - can't call hooks,
  * so this entrypoint exposes the same five reactive primitives as
  * configurable HOCs that wrap a class component and inject the
  * resolved value as a prop.
@@ -11,7 +11,7 @@
  * Each HOC is implemented as a thin function-component shell that
  * calls the corresponding hook and forwards the result. Behaviour
  * (lazy progress emission, per-key dispatch, throttling) is identical
- * — there's a single source of truth (the hooks).
+ * - there's a single source of truth (the hooks).
  *
  * ```tsx
  * import { withCachedMedia, withCacheDownload } from "media-cache/react";
@@ -82,7 +82,7 @@ export { CacheStoreContext, StoreProvider };
 // ─── Helpers ─────────────────────────────────────────────────
 
 /**
- * Argument shape used by the per-item HOCs — accept a static value or
+ * Argument shape used by the per-item HOCs - accept a static value or
  * a selector function `(props) => value`. Keeps the call site terse
  * for the static case while still letting class-component props flow
  * into key / URL resolution.
@@ -151,7 +151,7 @@ export function withCacheStore<P extends object>(
 
 /**
  * Injects `cacheState: CacheSnapshot` and re-renders when it
- * changes. Backed by {@link useCacheState} — resolves the store
+ * changes. Backed by {@link useCacheState} - resolves the store
  * automatically from the ambient {@link CacheProvider}, or from
  * `options.cache` when the provider carries a registry.
  */
@@ -182,7 +182,7 @@ export function withCacheState<P extends object>(
  * ```
  *
  * The selector (or static URL) and options are evaluated on every
- * render so they can react to prop changes — same lifecycle as
+ * render so they can react to prop changes - same lifecycle as
  * `useCachedMedia(url, options)`.
  */
 export function withCachedMedia<P extends object>(
@@ -239,7 +239,7 @@ export function withCachedSrc<P extends object>(
 /**
  * HOC factory that injects `cachedEntry: StoreEntry | null` for the
  * key produced by the selector. Auto-triggers `store.resolve()` if
- * the entry isn't cached yet — same contract as
+ * the entry isn't cached yet - same contract as
  * {@link useCachedEntry}.
  */
 export function withCachedEntry<P extends object>(
@@ -268,7 +268,7 @@ export function withCachedEntry<P extends object>(
 /**
  * HOC factory that injects `cacheDownload: DownloadState | null` for
  * the key produced by the selector. Backed by
- * {@link useCacheDownload} — accepts the same throttle options
+ * {@link useCacheDownload} - accepts the same throttle options
  * as the underlying hook.
  *
  * ```tsx
@@ -302,7 +302,7 @@ export function withCacheDownload<P extends object>(
 // ─── Re-exports ──────────────────────────────────────────────
 
 // Make the HOC entrypoint a one-stop import for class-component
-// users — they don't need to also reach into `media-cache/react` for
+// users - they don't need to also reach into `media-cache/react` for
 // the underlying hook return types they'll annotate their props with.
 export { Component };
 export type { UseCachedMediaResult };

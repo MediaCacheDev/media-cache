@@ -39,7 +39,7 @@ describe("FilesystemIndexAdapter", () => {
     expect(index.capabilities.granularChunks).toBe(true);
   });
 
-  describe("tier 0 — blobs", () => {
+  describe("tier 0 - blobs", () => {
     it("round-trips a string", async () => {
       await index.setBlob("k", "hello");
       expect(await index.getBlob("k")).toBe("hello");
@@ -63,7 +63,7 @@ describe("FilesystemIndexAdapter", () => {
     });
   });
 
-  describe("tier 1 — entries", () => {
+  describe("tier 1 - entries", () => {
     it("round-trips an entry", async () => {
       const entry = makeEntry("https://cdn.test/a.jpg", { size: 4242 });
       await index.putEntry(entry);
@@ -134,7 +134,7 @@ describe("FilesystemIndexAdapter", () => {
     });
   });
 
-  describe("tier 2 — chunks", () => {
+  describe("tier 2 - chunks", () => {
     it("round-trips chunks for a parent", async () => {
       await index.putChunk("video", "0", chunk({ length: 10 }));
       await index.putChunk("video", "1", chunk({ length: 20 }));

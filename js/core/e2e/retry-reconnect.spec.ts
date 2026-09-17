@@ -18,7 +18,7 @@ import { test, expect, type Page, type BrowserContext } from "@playwright/test";
  *      "unbounded wait" default).
  *   2. `reconnectWaitMs` bounded: never come back online → rejects with a
  *      timeout-style error.
- *   3. `waitForReconnect: false` skips the wait-for-online phase —
+ *   3. `waitForReconnect: false` skips the wait-for-online phase -
  *      transport retries still happen, bounded by `transport.maxRetries`.
  *   4. `AbortSignal` cancels a pending reconnect wait.
  *   5. Events: `cache.on('downloadFailed', …)` fires at least once for the
@@ -71,7 +71,7 @@ async function ensureOnline(context: BrowserContext) {
   await context.setOffline(false);
 }
 
-test.describe("Retry (transport lane — reconnect)", () => {
+test.describe("Retry (transport lane - reconnect)", () => {
   test.beforeEach(async ({ page, context }) => {
     await ensureOnline(context);
     await setupPage(page);
@@ -93,7 +93,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
     // wait.
     await context.setOffline(true);
 
-    // Start the operation but don't await it yet — we need to come back
+    // Start the operation but don't await it yet - we need to come back
     // online while it's still pending.
     await page.evaluate((u) => {
       const cache = (window as any).createMediaCache({
@@ -107,11 +107,11 @@ test.describe("Retry (transport lane — reconnect)", () => {
         .get(location.origin + u, {
           strategy: "network-first",
           retry: {
-            // HTTP lane stays off (the default) — we're testing transport.
+            // HTTP lane stays off (the default) - we're testing transport.
             transport: {
               enabled: true,
               waitForReconnect: true,
-              reconnectWaitMs: -1, // unbounded wait — the default
+              reconnectWaitMs: -1, // unbounded wait - the default
               maxRetries: -1, // unbounded retries
               backoff: "fixed",
               backoffDelayMs: 5,
@@ -131,11 +131,11 @@ test.describe("Retry (transport lane — reconnect)", () => {
     // Give the engine time to hit fetch→TypeError and park in the wait.
     await page.waitForTimeout(150);
 
-    // While offline, the request MUST still be pending — otherwise the
+    // While offline, the request MUST still be pending - otherwise the
     // transport lane isn't actually waiting for connectivity.
     expect(await page.evaluate(() => (window as any).__settled)).toBe(false);
 
-    // Come back online — the `online` event should wake `waitForOnline`.
+    // Come back online - the `online` event should wake `waitForOnline`.
     await context.setOffline(false);
 
     const result = await page.evaluate(
@@ -191,14 +191,14 @@ test.describe("Retry (transport lane — reconnect)", () => {
     // wait), so just assert we got *some* error.
     expect(result.msg).toBeTruthy();
 
-    // Restore network BEFORE calling getLog() — `/__test-request-log` is
+    // Restore network BEFORE calling getLog() - `/__test-request-log` is
     // fetched by the page itself, and would throw while the context is
     // still offline.
     await context.setOffline(false);
 
     const log = await getLog(page);
     const hits = log.filter((r) => r.url.includes("reconnect-timeout"));
-    // No successful hit — the only hits that exist are the initial fetch(es)
+    // No successful hit - the only hits that exist are the initial fetch(es)
     // that threw while offline (nothing reaches the /cdn/flaky log handler
     // because Vite never sees them when the context is offline).
     expect(hits.length).toBe(0);
@@ -240,11 +240,11 @@ test.describe("Retry (transport lane — reconnect)", () => {
     const elapsedMs = Date.now() - start;
 
     expect(result.ok).toBe(false);
-    // Should fail essentially immediately — no reconnect wait, no backoff
+    // Should fail essentially immediately - no reconnect wait, no backoff
     // sleeps. Generous 1s ceiling to accommodate CI jitter.
     expect(elapsedMs).toBeLessThan(1000);
 
-    // Same getLog-while-offline pitfall as the previous test — restore
+    // Same getLog-while-offline pitfall as the previous test - restore
     // network first.
     await context.setOffline(false);
 
@@ -256,7 +256,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
     page,
     context,
   }) => {
-    // `waitForReconnect: false` only disables the wait-for-online phase —
+    // `waitForReconnect: false` only disables the wait-for-online phase -
     // transport retries still happen, bounded by `transport.maxRetries`.
     // Verifies the engine doesn't stall while the page is offline.
     const url = flakyUrl("no-online-wait", { failUntil: 0 });
@@ -289,7 +289,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
 
     expect(result.ok).toBe(false);
     // ≈ 3 fetch attempts × tiny backoff. Far below any wait-for-online
-    // budget — proves we didn't park on the offline event.
+    // budget - proves we didn't park on the offline event.
     expect(elapsedMs).toBeLessThan(1000);
 
     await context.setOffline(false);
@@ -307,7 +307,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
     // Everything in a single evaluate so the AbortController lives in the
     // same realm as the `cache.get(…)` call from start to finish. Crossing
     // the evaluate boundary (see history) made timing of the abort
-    // nondeterministic — the test would occasionally race `afterEach` and
+    // nondeterministic - the test would occasionally race `afterEach` and
     // the pending request would resolve as a late success.
     const result = await page.evaluate(async (u) => {
       const cache = (window as any).createMediaCache({
@@ -372,7 +372,7 @@ test.describe("Retry (transport lane — reconnect)", () => {
     expect(result.timedOut).not.toBe(true);
     expect(result.ok).toBe(false);
     expect(result.msg).toBeTruthy();
-    // Abort should unblock the reconnect wait ~immediately — generous
+    // Abort should unblock the reconnect wait ~immediately - generous
     // 500 ms ceiling for CI jitter.
     expect(result.elapsedMs).toBeLessThan(500);
   });

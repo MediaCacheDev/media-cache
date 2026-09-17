@@ -7,8 +7,8 @@ import okhttp3.HttpUrl
 /**
  * Where cookies live on Android.
  *
- * OkHttp already understands cookies — it parses `Set-Cookie`, and
- * [Cookie.matches] implements the domain/path/secure rules — but it ships with
+ * OkHttp already understands cookies - it parses `Set-Cookie`, and
+ * [Cookie.matches] implements the domain/path/secure rules - but it ships with
  * [CookieJar.NO_COOKIES], because storage is a decision it refuses to make for
  * you. This file makes it: by default the cache uses the same store as the rest
  * of the app, so a session established by a WebView login, by
@@ -17,8 +17,8 @@ import okhttp3.HttpUrl
  * platforms, and matching it is the whole point.
  *
  * The cache itself never stores a cookie. Its entry metadata is keyed per asset
- * and replayed indefinitely, so a cookie kept there would go stale, and —
- * because two identities share one cache entry — would hand one user's session
+ * and replayed indefinitely, so a cookie kept there would go stale, and -
+ * because two identities share one cache entry - would hand one user's session
  * to another and write it to disk in the process. Cookies are transport state;
  * they belong to the transport.
  */
@@ -27,7 +27,7 @@ import okhttp3.HttpUrl
  * The app-wide cookie store, or an in-process stand-in if it cannot be reached.
  *
  * `android.webkit.CookieManager` is a WebView API, and WebView is missing or
- * stubbed in a few real places — unit tests on the JVM, some headless and
+ * stubbed in a few real places - unit tests on the JVM, some headless and
  * embedded images. Rather than fail the request or silently drop the feature,
  * fall back to a jar that behaves the same way for the life of the process and
  * say so once, in a record, so the difference is visible to whoever is
@@ -45,7 +45,7 @@ internal fun platformCookieJar(log: MediaCacheLog = MediaCacheLog.SILENT): Cooki
                 LogFields.REASON to "webview-cookie-store-unavailable",
                 LogFields.ERROR to (t.message ?: t.javaClass.simpleName),
                 LogFields.MESSAGE to
-                    "cookies are kept in memory for this process only — the WebView cookie " +
+                    "cookies are kept in memory for this process only - the WebView cookie " +
                     "store could not be reached, so sessions will not be shared with the rest " +
                     "of the app and will not survive a restart",
             )
@@ -55,7 +55,7 @@ internal fun platformCookieJar(log: MediaCacheLog = MediaCacheLog.SILENT): Cooki
 }
 
 /**
- * Bridges OkHttp to the WebView cookie store — the same bridge React Native
+ * Bridges OkHttp to the WebView cookie store - the same bridge React Native
  * builds for its own networking, which is why an RN app's `fetch` session and
  * this cache's requests end up on the same cookies.
  *
@@ -78,7 +78,7 @@ internal class WebViewCookieJar(
         for (cookie in cookies) manager.setCookie(target, cookie.toString())
 
         // Storing is cheap; persisting is a disk write, and plenty of origins
-        // re-set a sticky cookie on *every* response — one flush per range
+        // re-set a sticky cookie on *every* response - one flush per range
         // request of a video would be absurd. Rate-limiting it keeps the
         // session recoverable after a process death without paying per byte.
         // WebView also flushes on its own when the app backgrounds.
@@ -111,7 +111,7 @@ internal class InMemoryCookieJar : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         val now = System.currentTimeMillis()
         for (cookie in cookies) {
-            // Same name, domain and path is the same cookie being replaced —
+            // Same name, domain and path is the same cookie being replaced -
             // including the replacement whose only purpose is to expire it.
             jar.removeAll {
                 it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path

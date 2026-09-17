@@ -1,5 +1,5 @@
 /**
- * Native implementation of StreamingVideo — the streaming tier
+ * Native implementation of StreamingVideo - the streaming tier
  * (stream-while-cache). Renders the native `CachedVideoView` which feeds the
  * platform player (ExoPlayer / AVPlayer) from the native cache via a custom
  * data source / resource loader (range/progressive streaming).
@@ -51,7 +51,7 @@ export interface StreamingVideoSource {
   format?: 'hls' | 'dash';
   /**
    * Full per-request cache options (ttl / tags / headers / priority / retry /
-   * pinned / …) — the same `GetOptions` set used by the imperative
+   * pinned / …) - the same `GetOptions` set used by the imperative
    * `createStreamingSession`. Makes the streamed video a first-class cache
    * entry. `resolveSignedUrl` can't cross the view boundary; resolve the URL in
    * JS and pass the resolved `url`.
@@ -83,7 +83,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   controls?: boolean;
   /**
    * Accepted for cross-platform API symmetry with the web `<StreamingVideo>`.
-   * **No-op on native** — ExoPlayer/AVPlayer pre-buffer per their own load
+   * **No-op on native** - ExoPlayer/AVPlayer pre-buffer per their own load
    * control, so the fetch-ahead window can't be deferred independently of
    * playback. Use `source.options.prefetchSeconds`/`fetchAheadSeconds` to size
    * the buffer instead.
@@ -99,7 +99,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
     playableDuration: number;
   }) => void;
   /**
-   * **Cache** progress push event — cached bytes / percent / byte `ranges`,
+   * **Cache** progress push event - cached bytes / percent / byte `ranges`,
    * mirroring the web `cacheProgress`. Use with `mapBytesToTimeline()` +
    * `<CacheBufferBar>` to render a cached-range bar without polling.
    */
@@ -146,7 +146,7 @@ interface NativeProps {
   ) => void;
 }
 
-// Shared single registration (see ./NativeCachedVideoView) — re-cast to the
+// Shared single registration (see ./NativeCachedVideoView) - re-cast to the
 // props this component uses. Registering the view name twice throws
 // "Tried to register two views with the same name CachedVideoView".
 const NativeCachedVideoView =
@@ -155,7 +155,7 @@ const NativeCachedVideoView =
 // The context object is shared with `media-cache/react-native` through a
 // global, so a `<CacheProvider>` mounted from either package is visible here.
 // This used to be a `require()` of the core in a try/catch, which Metro
-// resolves at build time — see ./backend-context.ts.
+// resolves at build time - see ./backend-context.ts.
 const BackendContext = CacheBackendContext;
 
 function resolveBackend(provider: any): any {
@@ -192,7 +192,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     // `totalSize` is exposed as a synchronous getter on the handle, but the
-    // native lookup is async — cache the last known value here and refresh it
+    // native lookup is async - cache the last known value here and refresh it
     // on load / when buffered ranges are polled.
     const totalSizeRef = useRef(0);
 

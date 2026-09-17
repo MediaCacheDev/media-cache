@@ -3,7 +3,7 @@
  * bar showing what is cached.
  *
  * It is `useVideoStream` plus `CacheBufferBar`, both straight out of
- * media-cache/react — the hook drives MSE and the caching, the bar is pure
+ * media-cache/react - the hook drives MSE and the caching, the bar is pure
  * presentation fed from `mapBytesToTimeline`. The only local code is the
  * "load the file" step, because the simulated origin needs bytes to serve.
  */
@@ -78,7 +78,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
     fetchAheadSeconds: config.fetchAheadSeconds,
     downloadMode: config.downloadMode,
     // Opt in to progress, which is what the buffer bar is drawn from. Without
-    // this the hook never subscribes, by design — see its comment on cost.
+    // this the hook never subscribes, by design - see its comment on cost.
     onCacheProgress: (event) => {
       setCached({ bytes: event.cachedBytes, total: event.totalSize });
       const duration = videoElRef.current?.duration;
@@ -170,7 +170,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
           // The element is shared with the hook's stall recovery, which nudges
           // a wedged playhead with pause() + play(). Landing while this play()
           // is still pending rejects it as an AbortError ("interrupted by a
-          // call to pause()") even though the nudge's own play() carries on —
+          // call to pause()") even though the nudge's own play() carries on -
           // so a story must not treat it as a failed step.
           if ((err as { name?: string } | undefined)?.name !== "AbortError") throw err;
         }
@@ -233,7 +233,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
             </button>
             <p className={styles.overlayNote}>
               Fetched once from this site, then served to the cache by the
-              simulated origin — every Range request after this is local.
+              simulated origin - every Range request after this is local.
             </p>
           </div>
         )}
@@ -275,7 +275,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
         Press play and watch the request log fill with 206s. Then press{" "}
         <strong>Warm replay</strong> above: the same playback, and the log stays
         empty. The <strong>Video</strong> controls decide how far ahead of the
-        playhead those 206s run — and how much of this {DEMO_VIDEO_SECONDS}s
+        playhead those 206s run - and how much of this {DEMO_VIDEO_SECONDS}s
         file a seek finds already cached.
       </p>
     </div>

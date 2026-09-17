@@ -73,7 +73,7 @@ function manifestFetcher() {
   return Object.assign(fn, { seen });
 }
 
-describe("get() — HLS/DASH manifest path", () => {
+describe("get() - HLS/DASH manifest path", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof manifestFetcher>;
   let cache: MediaCache;
@@ -84,7 +84,7 @@ describe("get() — HLS/DASH manifest path", () => {
     cache = createMediaCache({ storage, request: fetcher });
   });
 
-  it("bare manifest get caches text only — no segment downloads", async () => {
+  it("bare manifest get caches text only - no segment downloads", async () => {
     const result = await cache.get(MASTER);
     expect(result!.status).toBe("downloaded");
     expect(await result!.text()).toContain("#EXT-X-STREAM-INF");

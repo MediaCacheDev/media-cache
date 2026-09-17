@@ -14,7 +14,7 @@
 namespace mediacache::rn {
 
 std::mutex& InstanceRegistry::mutex() {
-  // Function-local static — guaranteed thread-safe initialisation under
+  // Function-local static - guaranteed thread-safe initialisation under
   // C++11+, no destruction-order surprises across translation units.
   static std::mutex m;
   return m;

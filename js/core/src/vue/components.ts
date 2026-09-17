@@ -1,7 +1,7 @@
 /**
  * Vue 3 components for MediaCache.
  *
- * Mirrors `media-cache/react`'s component surface — `<CachedImage>`,
+ * Mirrors `media-cache/react`'s component surface - `<CachedImage>`,
  * `<CachedVideo>` (download-then-play), `<StreamingVideo>` (stream-while-cache),
  * and `<CacheBufferBar>`. Authored as render-function `defineComponent`s that
  * import `vue` directly (the bare composables stay vue-free via the injected

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * E2E tests for resolveSignedUrl — per-request and config-level.
+ * E2E tests for resolveSignedUrl - per-request and config-level.
  *
  * The Vite CDN plugin at /cdn/signed/* simulates token-gated access:
  *   - token=expired            → 403
@@ -12,7 +12,7 @@ import { test, expect, type Page } from "@playwright/test";
  *   1. Per-request resolveSignedUrl resolves a logical key to a signed URL
  *   2. Config-level resolveSignedUrl applies to all requests
  *   3. A 403 on a REUSED (stored) signed URL earns one free re-resolution
- *      with a fresh token and succeeds — a 403 on a freshly-minted URL is a
+ *      with a fresh token and succeeds - a 403 on a freshly-minted URL is a
  *      real auth failure and is NOT re-resolved (see
  *      signed-url-403-handling.md; unit scenarios C/E/G/H in
  *      media-cache.test.ts cover the full matrix)
@@ -42,7 +42,7 @@ async function getLog(
   }, ns);
 }
 
-test.describe("resolveSignedUrl — per-request", () => {
+test.describe("resolveSignedUrl - per-request", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -149,7 +149,7 @@ test.describe("resolveSignedUrl — per-request", () => {
       });
 
       // Revoke token 1 server-side: the stored URL is now stale even though
-      // its local expiresAt still looks valid — exactly the situation the
+      // its local expiresAt still looks valid - exactly the situation the
       // one free re-resolution exists for.
       await fetch(`/__signed-revoke?token=${stem}-1`, { method: "POST" });
 
@@ -179,7 +179,7 @@ test.describe("resolveSignedUrl — per-request", () => {
   });
 });
 
-test.describe("resolveSignedUrl — config-level", () => {
+test.describe("resolveSignedUrl - config-level", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });

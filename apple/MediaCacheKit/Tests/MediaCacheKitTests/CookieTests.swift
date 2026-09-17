@@ -5,7 +5,7 @@ import Network
 /**
  * Cookies on Apple platforms.
  *
- * `URLSession` has always done this for us — its default configuration shares
+ * `URLSession` has always done this for us - its default configuration shares
  * the app's `HTTPCookieStorage`, so a `Set-Cookie` is stored and presented on
  * the next request without the cache being involved. What is new, and what
  * these tests are actually for, is the two ways of *not* getting that: the

@@ -11,7 +11,7 @@ import type { CacheEntry } from "../types.js";
  * Integration tests for the RangeStore ↔ MetadataStore bridge.
  *
  * Verifies that video byte-range fragments written via RangeStore are
- * tracked in the parent's packed chunk table (§9 — the single source of
+ * tracked in the parent's packed chunk table (§9 - the single source of
  * truth for chunk metadata), enabling chunk-level eviction to act on real
  * video data.
  */
@@ -58,7 +58,7 @@ function createParentEntry(
   };
 }
 
-describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
+describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
   let storage: MemoryStorageAdapter;
   let metadata: MetadataStore;
   let rangeStore: RangeStore;
@@ -104,7 +104,7 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
       new Uint8Array(data).fill(i + 1);
 
       await rangeStore.writeRange(VIDEO_KEY, start, data);
-      // Packed table only (§9) — no per-chunk index entries.
+      // Packed table only (§9) - no per-chunk index entries.
       metadata.upsertChunkMeta(VIDEO_KEY, start, end);
     }
 
@@ -130,7 +130,7 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
       expect(chunks[i].chunkEnd).toBe((i + 1) * CHUNK_SIZE);
       expect(chunks[i].size).toBe(CHUNK_SIZE);
     }
-    // Chunks are not separate index entries — one entry for the whole video.
+    // Chunks are not separate index entries - one entry for the whole video.
     expect(metadata.size).toBe(1);
   });
 
@@ -279,7 +279,7 @@ describe("Video chunk eviction — RangeStore ↔ MetadataStore bridge", () => {
 
     const parent = md.get("vid.mp4");
     expect(parent).not.toBeNull();
-    // The packed table is bookkeeping — it says what is cached, not what the
+    // The packed table is bookkeeping - it says what is cached, not what the
     // entry evicts as. That is settled once, when the stream registers.
     expect(parent!.videoEvictionMode).toBeUndefined();
     expect(parent!.chunkType).toBe("progressive");

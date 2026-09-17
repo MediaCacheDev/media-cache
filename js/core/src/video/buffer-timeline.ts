@@ -32,8 +32,8 @@ export interface TimelineRange {
  * When no keyframe data is available (non-MP4, or moov not yet parsed),
  * falls back to linear interpolation: byte position / totalSize * durationSeconds.
  *
- * Takes the duration in **seconds** — the unit `video.duration` already reports,
- * so the call site needs no conversion — and returns seconds.
+ * Takes the duration in **seconds** - the unit `video.duration` already reports,
+ * so the call site needs no conversion - and returns seconds.
  */
 export function mapBytesToTimeline(
   bufferedRanges: ByteRange[],

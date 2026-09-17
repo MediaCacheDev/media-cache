@@ -6,7 +6,7 @@
  * `MediaCacheWeb` registers the resolved interval on the JS core's event
  * emitter (`registerProgressCadence`). The core download producer resolves
  * its emit interval as `min(configDefault, emitter.minProgressInterval(...))`,
- * so these registrations genuinely retune the *source* — the same contract
+ * so these registrations genuinely retune the *source* - the same contract
  * the native plugins get. These tests assert the emitter reflects each push
  * (finest-wins, replace-on-repush, global floor, relaxation on clear/destroy).
  */
@@ -27,13 +27,13 @@ function emitterFor(plugin: MediaCacheWeb, cacheId: string): {
   minProgressInterval(type: string, key: string): number | null;
 } {
   // Reach the JS core instance the web shim created for this cacheId, then its
-  // (non-enumerable) `_emitter`. Internal access is intentional — this is the
+  // (non-enumerable) `_emitter`. Internal access is intentional - this is the
   // exact object the production wiring registers cadence on.
   const cache = (plugin as unknown as { caches: Map<string, any> }).caches.get(cacheId);
   return cache._emitter;
 }
 
-describe("MediaCacheWeb — producer cadence wiring", () => {
+describe("MediaCacheWeb - producer cadence wiring", () => {
   let plugin: MediaCacheWeb;
   let cacheId: string;
 

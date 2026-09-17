@@ -1,5 +1,5 @@
 /**
- * Dispatch tests for `MediaCache.put(url, bytes, opts)` — covers the
+ * Dispatch tests for `MediaCache.put(url, bytes, opts)` - covers the
  * two-tier wire format (JSI fast path → native bridge fallback) added
  * after the original "always-base64" wire format.
  *
@@ -21,7 +21,7 @@
  *     the bridge path.
  *   - `Uint8Array` views with non-zero `byteOffset` (e.g. from
  *     `subarray()`) are repacked into a tightly-aligned ArrayBuffer
- *     before crossing the JSI boundary — matters because the C++ side
+ *     before crossing the JSI boundary - matters because the C++ side
  *     reads from `data(rt)` with no offset accounting.
  *   - Pre-validation (URL-less + missing cacheKey) throws *before*
  *     either path is invoked.
@@ -43,7 +43,7 @@ function base64FromBytes(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64");
 }
 
-describe("MediaCache.put — wire-format dispatch", () => {
+describe("MediaCache.put - wire-format dispatch", () => {
   let cache: MediaCache;
 
   beforeEach(async () => {
@@ -66,7 +66,7 @@ describe("MediaCache.put — wire-format dispatch", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
   });
 
-  describe("JSI fast path — globalThis.__mc_writeBytes installed", () => {
+  describe("JSI fast path - globalThis.__mc_writeBytes installed", () => {
     it("Uint8Array goes through __mc_writeBytes zero-copy (no base64, no bridge)", async () => {
       const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
       const writeBytes = vi.fn(
@@ -207,7 +207,7 @@ describe("MediaCache.put — wire-format dispatch", () => {
     });
   });
 
-  describe("Native bridge fallback — JSI not installed", () => {
+  describe("Native bridge fallback - JSI not installed", () => {
     it("Uint8Array is base64-encoded and shipped via nm.put", async () => {
       const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
       const expected = base64FromBytes(bytes);
@@ -229,7 +229,7 @@ describe("MediaCache.put — wire-format dispatch", () => {
 
       const putMock = (__mockNm as { put: ReturnType<typeof vi.fn> }).put;
       expect(putMock).toHaveBeenCalledTimes(1);
-      // Already-base64 string passes straight through to the bridge —
+      // Already-base64 string passes straight through to the bridge -
       // round-trip equality, not decode.
       expect(putMock.mock.calls[0][2]).toBe(b64);
     });

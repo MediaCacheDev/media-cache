@@ -21,7 +21,7 @@
 
 namespace mediacache {
 
-// Iterative mkdir -p using POSIX — std::filesystem::create_directories can
+// Iterative mkdir -p using POSIX - std::filesystem::create_directories can
 // silently fail or report spurious errors on some Apple toolchains.
 static bool mkdirs(const std::string& path) {
     if (path.empty() || path[0] != '/') return false;
@@ -145,7 +145,7 @@ static std::string sanitizeSegment(const std::string& seg) {
 
 // Tokenise a cacheKey into mirror-layout path segments. Strips `http(s)://`
 // and leading slashes, splits on `/`, sanitises each segment. Returned
-// segments never include the filename — that is appended by the caller.
+// segments never include the filename - that is appended by the caller.
 static std::vector<std::string> mirrorSegments(const std::string& key) {
     std::string stripped = key;
     auto eraseAfter = [&](const std::string& prefix) {
@@ -179,7 +179,7 @@ static std::vector<std::string> mirrorSegments(const std::string& key) {
 //     equals it (avoids `team1/img.png/img.png`).
 //   - When `filename` is empty the URL's last segment is used as the file
 //     name itself, so `cdn.com/team/img.png` lands at
-//     `<base>/cdn.com/team/img.png` — matching the JS Node
+//     `<base>/cdn.com/team/img.png` - matching the JS Node
 //     `FilesystemStorageAdapter`. Falls back to `data.bin` only when the
 //     key has no path segments at all (e.g. URL-less custom key).
 static std::filesystem::path mirrorRelPath(const std::string& key,
@@ -216,8 +216,8 @@ RangeStore::RangeStore(std::filesystem::path baseDir, StorageLayout layout)
     ScalarConfig cfg;
     cfg["dataDir"] = baseDir_.string();
     storageAdapter_ = createStorageAdapterFromFactory(FilesystemStorageAdapter::kTypeName, cfg);
-    // The layout/filename policy stays here — it depends on per-key state this
-    // class accumulates at runtime, so it is not expressible as config — and is
+    // The layout/filename policy stays here - it depends on per-key state this
+    // class accumulates at runtime, so it is not expressible as config - and is
     // offered to the adapter, which takes it or ignores it. A custom backend
     // swaps the adapter out wholesale and keys blobs directly.
     attachPathResolverTo(*storageAdapter_);
@@ -356,7 +356,7 @@ std::filesystem::path RangeStore::indexPath(const std::string& key) const {
         case StorageLayout::Mirror:
         default:
             // For Flat and Mirror the data file's location depends on the
-            // filename — which is itself persisted in the index. Storing
+            // filename - which is itself persisted in the index. Storing
             // the index next to the data would mean loadIndex couldn't
             // find it without knowing the filename first (chicken-and-egg).
             // Instead, namespace every entry's index by its key hash under
@@ -441,7 +441,7 @@ int64_t RangeStore::installFile(const std::string& key,
                                 bool move) {
     std::error_code ec;
 
-    // Reject sources that already live inside the cache tree — moving / copying
+    // Reject sources that already live inside the cache tree - moving / copying
     // a file onto itself (or a sibling under the same key dir) would leave the
     // index pointing at a deleted/overwritten payload.
     auto absSrc = std::filesystem::weakly_canonical(srcPath, ec);
@@ -462,7 +462,7 @@ int64_t RangeStore::installFile(const std::string& key,
     std::lock_guard<std::mutex> lock(mutex_);
 
     // Use the adapter's installFile fast path when it advertises it (the FS
-    // default does — rename(2)); otherwise stream the source through writeAt.
+    // default does - rename(2)); otherwise stream the source through writeAt.
     indices_.erase(key);
     int64_t installed = -1;
     if (storageAdapter_->caps().installFile) {
@@ -669,7 +669,7 @@ int64_t RangeStore::getCachedBytes(const std::string& key) {
 
 bool RangeStore::hasPhysicalData(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
-    // Pure *physical* probe (ignores coverage on purpose — the caller uses this
+    // Pure *physical* probe (ignores coverage on purpose - the caller uses this
     // to detect a phantom where coverage claims bytes but the blob is gone).
     // Deliberately conservative: only a path/mmap backend with a single sparse
     // data file can be cheaply + reliably checked. Segmented (multi-object) and
@@ -701,7 +701,7 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
     int64_t segSize = segmentSizeFor(key);
 
     // Whole-object fast path: when the backend exposes a real contiguous file
-    // (sparse FS via caps().mmap + filePath) that file IS the assembly — hand it
+    // (sparse FS via caps().mmap + filePath) that file IS the assembly - hand it
     // straight back for the core to mmap. Otherwise (segmented, or a non-mmap
     // backend) materialise a contiguous temp under `.assembled/` by reading the
     // bytes back through the adapter so callers still get one playable file.
@@ -749,7 +749,7 @@ void RangeStore::deleteAll(const std::string& key) {
     std::error_code ec;
 
     // Remove the physical object(s) via the adapter. For a segmented key that's
-    // each `<key>#seg<N>` object (indices derived from the present ranges — the
+    // each `<key>#seg<N>` object (indices derived from the present ranges - the
     // exact files we created); for a sparse key it's `<key>`. The FS default
     // resolves these to on-disk files and unlinks them; a custom backend deletes
     // its own objects. Path/temp cleanup below is FS-only and a harmless no-op
@@ -778,10 +778,10 @@ void RangeStore::deleteAll(const std::string& key) {
         std::filesystem::remove(legacyAssembled, ec);
     }
 
-    // For `Hashed` layout each entry owns its own dir — clean it up so empty
+    // For `Hashed` layout each entry owns its own dir - clean it up so empty
     // hashed dirs don't accumulate. MUST run before filenames_.erase (keyDir is
     // filename-independent for Hashed, but keep the order tidy). For `Mirror`
-    // and `Flat` we MUST NOT touch keyDir — it may hold siblings:
+    // and `Flat` we MUST NOT touch keyDir - it may hold siblings:
     //   - Mirror:  `team1/img1.png` and `team1/img2.png` share `team1/`.
     //   - Flat:    every entry shares `baseDir_`.
     if (layout_ == StorageLayout::Hashed) {
@@ -892,7 +892,7 @@ void RangeStore::deleteRange(const std::string& key, int64_t fromBytes, int64_t 
     if (segSize <= 0) return;  // Sparse: index-only (legacy behaviour).
 
     // Segmented: reclaim any segment object that no longer holds *any* present
-    // bytes after the removal — real disk reclaim via the adapter. A segment
+    // bytes after the removal - real disk reclaim via the adapter. A segment
     // that still overlaps a surviving range is kept (partial-eviction case).
     // Using "no present bytes left" rather than "fully covered by [fromBytes,toBytes)"
     // correctly handles the trailing partial segment and unaligned ranges. The
@@ -915,7 +915,7 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     std::lock_guard<std::mutex> lock(mutex_);
     if (filename.empty()) return;
     // The filename feeds the FS layout, so for the filesystem default the data
-    // file's path changes with it — move the existing payload to the new path.
+    // file's path changes with it - move the existing payload to the new path.
     // For a logical-key backend (SQLite/custom) `dataPath` is a phantom FS path
     // that never exists, so the move short-circuits at the existence check below
     // and only the in-memory filename record is updated. Either way this stays a
@@ -930,7 +930,7 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     // failure mode without throwing because callers (including the
     // download-completion path) treat `setFilename` as a best-effort
     // metadata pump. A failed rename means the next read will reach for
-    // the new path and miss — which the cache layer recovers from by
+    // the new path and miss - which the cache layer recovers from by
     // re-fetching, the standard "cache miss" code path. Cases handled:
     //   - oldPath doesn't exist (typical: filename set before first write)
     //   - newPath already exists (clobber it; same-key replace is fine)
@@ -967,7 +967,7 @@ std::string RangeStore::getFilename(const std::string& key) const {
 std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     // Path-based backend (FS default, caps.mmap): the object's would-be on-disk
-    // path. Deliberately NOT existence-checked — callers (e.g. strategy engine)
+    // path. Deliberately NOT existence-checked - callers (e.g. strategy engine)
     // probe this for the sparse data file before the first write, and expect the
     // deterministic `<layout>/<filename>` path. A non-mmap backend (segmented /
     // opaque store, §11.4) has no single file, so hand back the materialised

@@ -36,13 +36,13 @@ import java.util.concurrent.TimeUnit
  *     intervals (with WorkManager's 15-minute floor honoured).
  *  4. The `Constraints` are wired with `setRequiresBatteryNotLow(true)`.
  *  5. `cancel()` removes the unique work for the specific base path.
- *  6. Two caches with distinct `basePath`s produce distinct work names —
+ *  6. Two caches with distinct `basePath`s produce distinct work names -
  *     scheduling one does not clobber the other.
  *  7. Re-`schedule()` with a *different* config for the same base path
- *     replaces the existing work (UPDATE policy) — net work count = 1.
+ *     replaces the existing work (UPDATE policy) - net work count = 1.
  *
  * Uses `WorkManagerTestInitHelper` which gives us a synchronous test
- * driver — no actual background execution happens, so the worker's
+ * driver - no actual background execution happens, so the worker's
  * `doWork()` (which would touch native code via JNI) never runs.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -151,7 +151,7 @@ class CacheSweepWorkerSchedulingTest {
             .get()
             .single()
         // We can't read the periodic interval directly from WorkInfo on this
-        // androidx.work version — but we can verify the unique work was
+        // androidx.work version - but we can verify the unique work was
         // enqueued and the input data carries the *individual* interval
         // values we'd later use to recompute it. The interval-clamping is
         // also exercised by the next test.
@@ -197,7 +197,7 @@ class CacheSweepWorkerSchedulingTest {
             .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
             .get()
         // After cancellation the WorkInfo list is either empty or marked
-        // CANCELLED — both are acceptable end states.
+        // CANCELLED - both are acceptable end states.
         assertTrue(
             "expected empty or CANCELLED, got $after",
             after.isEmpty() || after.all { it.state == WorkInfo.State.CANCELLED }
@@ -225,7 +225,7 @@ class CacheSweepWorkerSchedulingTest {
         assertEquals(1, workManager.getWorkInfosForUniqueWork(nameA).get().size)
         assertEquals(1, workManager.getWorkInfosForUniqueWork(nameB).get().size)
 
-        // Cancel A — B must remain.
+        // Cancel A - B must remain.
         CacheSweepWorker.cancel(context, cfgA)
         assertEquals(1, workManager.getWorkInfosForUniqueWork(nameB).get().size)
     }

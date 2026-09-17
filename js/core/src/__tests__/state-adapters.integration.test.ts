@@ -1,14 +1,14 @@
 /**
- * State-adapter integration tests — REAL libraries, real cache.
+ * State-adapter integration tests - REAL libraries, real cache.
  *
  * The unit tests in `state-adapters.test.ts` exercise the adapters against
  * fakes (spy dispatch, hand-rolled `set`, plain objects). That validates our
- * logic but not the contract with the actual state libraries — an adapter
+ * logic but not the contract with the actual state libraries - an adapter
  * could drift from Redux/Zustand/MobX's real API and every test would stay
  * green. These tests close that gap: a real `MediaCache` drives real cache
  * operations, and we assert the state lands in a real
  * `@reduxjs/toolkit` store, a real `zustand` store, and a real MobX
- * observable — through the exact wiring our docs and the configurator
+ * observable - through the exact wiring our docs and the configurator
  * generate.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";

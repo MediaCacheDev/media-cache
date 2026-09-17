@@ -4,7 +4,7 @@ import type { ExpoFS } from "../../types.js";
 import type { DownloadToStorageInit } from "../../../types.js";
 
 /**
- * Unit tests for `ExpoStorageAdapter.downloadToStorage` — the glue that maps
+ * Unit tests for `ExpoStorageAdapter.downloadToStorage` - the glue that maps
  * the adapter contract onto `FileSystem.downloadAsync(url, fileUri, ...)`.
  * Mocks the library surface so the wiring (args, parent-dir creation, result
  * mapping) is verified without a device. `downloadAsync` exposes no byte

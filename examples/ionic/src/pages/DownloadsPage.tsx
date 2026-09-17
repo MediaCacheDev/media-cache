@@ -13,7 +13,7 @@ import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
 // Event types we arm native emission for. `downloadProgress` (the firehose) is
-// patched into the matching row from its payload — never re-pulls; the rest are
+// patched into the matching row from its payload - never re-pulls; the rest are
 // structural (rows added/removed, aggregates change) and trigger one debounced
 // snapshot reconcile. All are armed so the native side actually emits them.
 const ARMED_EVENTS: EventType[] = [
@@ -44,7 +44,7 @@ const DownloadsPage: React.FC = () => {
 
   // Payload-driven, not snapshot-per-event:
   //  • `downloadProgress` patches the matching row in place from the payload
-  //    (`bytesReceived` / `totalBytes`) — zero round-trips on the hot path.
+  //    (`bytesReceived` / `totalBytes`) - zero round-trips on the hot path.
   //  • Structural events schedule ONE debounced snapshot reconcile to pick up
   //    rows/aggregates a single payload can't describe (URL, total size, stats).
   useEffect(() => {

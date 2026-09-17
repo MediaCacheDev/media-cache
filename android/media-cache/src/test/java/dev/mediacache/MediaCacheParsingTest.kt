@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Tests for the Kotlin-level parsing logic in MediaCache (JSON → data classes).
- * These are pure JVM tests — no native library, no mocking NativeBridge.
+ * These are pure JVM tests - no native library, no mocking NativeBridge.
  * We extract the parsing via reflection to test it in isolation.
  */
 class MediaCacheParsingTest {

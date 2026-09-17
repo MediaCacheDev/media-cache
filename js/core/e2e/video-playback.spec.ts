@@ -7,13 +7,13 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V1 — Progressive stream-while-cache with REAL media (video-e2e-test-plan.md).
+ * V1 - Progressive stream-while-cache with REAL media (video-e2e-test-plan.md).
  *
  * Unlike sw-video-stream.spec.ts (synthetic pattern bytes, no decoding), these
  * tests mount a real `<video>` element and prove actual decode + playback
  * through the cache:
  *
- *   - MSE feed path: `cache.stream(url, { mimeType }).attach(video)` —
+ *   - MSE feed path: `cache.stream(url, { mimeType }).attach(video)` -
  *     transmux MP4→fMP4, fMP4/WebM passthrough.
  *   - SW serve-and-fill: plain `<video src>` served 206s by the test SW.
  *
@@ -22,7 +22,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * provides ground truth (bytes, durationSec, mimeCodec) for assertions.
  *
  * Liveness = duration within ±0.5 s of the fixture's, currentTime strictly
- * advancing past 2 s, videoWidth > 0, no element error — "it actually decodes".
+ * advancing past 2 s, videoWidth > 0, no element error - "it actually decodes".
  */
 
 const MEDIA_DIR = path.resolve(__dirname, "../../../test-server/media");
@@ -47,7 +47,7 @@ const LONG = "testvideo-long.mp4";
 
 // ---------------------------------------------------------------------------
 // Failure guard: uncaught page exceptions fail the test. (Console errors are
-// NOT asserted here — offline/abort tests legitimately log network failures.)
+// NOT asserted here - offline/abort tests legitimately log network failures.)
 // ---------------------------------------------------------------------------
 const pageErrors = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
@@ -215,7 +215,7 @@ async function mediaHits(
 // ===========================================================================
 // MSE feed path (no SW)
 // ===========================================================================
-test.describe("V1 progressive playback — MSE feed", () => {
+test.describe("V1 progressive playback - MSE feed", () => {
   test("V1.1 cold play (faststart MP4): decodes, ranges grow from 0", async ({ page }) => {
     await setupPage(page);
     await playViaMse(page, FASTSTART, { dir: `vp-cold-${Date.now()}` });
@@ -254,7 +254,7 @@ test.describe("V1 progressive playback — MSE feed", () => {
     await cacheFully(page);
     await teardownPlayer(page);
 
-    // Kill ALL media routes — any cache miss now fails loudly.
+    // Kill ALL media routes - any cache miss now fails loudly.
     await page.route("**/cdn/media/**", (route) => route.abort());
     await playViaMse(page, FASTSTART, { dir });
     await assertLiveness(page, FASTSTART);
@@ -391,10 +391,10 @@ test.describe("V1 progressive playback — MSE feed", () => {
 });
 
 // ===========================================================================
-// SW serve-and-fill path — plain <video src>, SW answers Range requests
+// SW serve-and-fill path - plain <video src>, SW answers Range requests
 // ===========================================================================
-test.describe("V1 progressive playback — SW serve-and-fill", () => {
-  /** Register the manifest + mount `<video src>` (no MSE — the SW serves 206s). */
+test.describe("V1 progressive playback - SW serve-and-fill", () => {
+  /** Register the manifest + mount `<video src>` (no MSE - the SW serves 206s). */
   async function playViaSw(page: Page, fixture: string): Promise<void> {
     await page.evaluate(async (fixture) => {
       const w = window as any;

@@ -2,12 +2,12 @@
 //
 // Pins the Mirror / Flat / Hashed contract one layer above the C++ unit
 // tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
-// adapter tests — these XCTest cases reach all the way through the
+// adapter tests - these XCTest cases reach all the way through the
 // public MediaCacheKit Swift API, the Objective-C++ shim, and the C++
 // `RangeStore` to walk the actual on-disk tree the engine produces.
 //
 // `put()` is used (rather than network-fetching `get()`) so the suite
-// stays hermetic — no `NWListener`, no port binding, no flakes. The
+// stays hermetic - no `NWListener`, no port binding, no flakes. The
 // path-shape contract is identical for both code paths because both
 // funnel through `RangeStore::dataPath()`.
 //
@@ -21,7 +21,7 @@ import MediaCacheKit
 
 final class StorageLayoutE2ETests: XCTestCase {
 
-    // Hold strong refs only to the temp roots — Swift's `MediaCache`
+    // Hold strong refs only to the temp roots - Swift's `MediaCache`
     // uses `deinit` (not an explicit `destroy()`) for shutdown, so
     // dropping the local cache var at end of test scope is enough.
     private var roots: [URL] = []
@@ -74,7 +74,7 @@ final class StorageLayoutE2ETests: XCTestCase {
         )
 
         // Filename override REPLACES the URL-basename / cacheKey leaf
-        // rather than nesting inside it — same semantics as JS and C++.
+        // rather than nesting inside it - same semantics as JS and C++.
         let leaf = dataDir
             .appendingPathComponent("assets/images/hero.jpg")
         let override = dataDir
@@ -174,7 +174,7 @@ final class StorageLayoutE2ETests: XCTestCase {
             "expected 2 per-entry hashed dirs, got: \(dirs)"
         )
         for name in dirs {
-            // No literal "alpha"/"beta" segments must appear — hashed layout
+            // No literal "alpha"/"beta" segments must appear - hashed layout
             // hides the cacheKey behind an FNV-1a-64 hex digest.
             XCTAssertNotEqual(name, "alpha",
                 "hashed layout dir name must not leak the raw key")
@@ -200,7 +200,7 @@ final class StorageLayoutE2ETests: XCTestCase {
         // We pin the shape (UUIDv4: 8-4-4-4-12 hex), not the value
         // (random by design). URL-less puts have no extension to
         // preserve, so we don't assert on `.png` here (the cacheKey is
-        // not a URL — `urlExtension("")` returns "").
+        // not a URL - `urlExtension("")` returns "").
         let entries = try FileManager.default.contentsOfDirectory(atPath: dataDir.path)
         let files = entries.filter { name in
             var isDir: ObjCBool = false
@@ -224,7 +224,7 @@ final class StorageLayoutE2ETests: XCTestCase {
     /// Creates a fresh `MediaCache` rooted in a unique temp dir.
     ///
     /// Returns `(cache, root, dataDir)` where `dataDir` is `<root>/data`
-    /// — the engine appends `/data` when constructing the `RangeStore`
+    /// - the engine appends `/data` when constructing the `RangeStore`
     /// (see `MediaCache::MediaCache()` in `media_cache.cpp`). Every
     /// on-disk assertion in this suite walks `dataDir`, not `root`.
     private func makeCache(

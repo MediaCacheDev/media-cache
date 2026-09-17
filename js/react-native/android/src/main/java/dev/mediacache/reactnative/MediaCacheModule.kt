@@ -59,7 +59,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         // alongside (and packaged with) the codegen-generated TurboModule lib
         // in `android/src/main/jni/CMakeLists.txt`. Loaded lazily on first
         // `installJSI()` call so the rest of the module works even when
-        // android.os.Process is missing the symbol (extremely rare — would
+        // android.os.Process is missing the symbol (extremely rare - would
         // mean an incompatible RN version with no Hermes JSI).
         @Volatile private var jniLoaded = false
         private val jniLoadLock = Any()
@@ -102,7 +102,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // key]) and reference-counted across all JS-side subscribers. Without
     // refcounting, each `on()` call would install its own native callback, and
     // every C++ event would be emitted K times to the RN bridge (K = JS
-    // subscribers to that type) — every JS handler would then fire K times per
+    // subscribers to that type) - every JS handler would then fire K times per
     // real event.
     //
     // The inner key is a `subKey` (see [subKeyFor]) rather than a bare event
@@ -134,7 +134,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private val nextSignedUrlRequestId = java.util.concurrent.atomic.AtomicInteger(1)
 
     // Everything that is quick, or that must never be made to wait: teardown,
-    // listener bookkeeping, stats, invalidation. Unbounded on purpose — a
+    // listener bookkeeping, stats, invalidation. Unbounded on purpose - a
     // `destroyCache` that queued behind the calls it is supposed to force-cancel
     // would deadlock, which is exactly why the lanes below are separate pools
     // rather than a cap on this one.
@@ -147,7 +147,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      * since refcounted cancellation that wait is no longer cut short by the caller
      * giving up (see docs/refcounted-cancellation-design.md §4.3). On a cached
      * thread pool each new call spawns another thread, so a screen that mounts and
-     * cancels the same URL through one long download grows the pool without limit —
+     * cancels the same URL through one long download grows the pool without limit -
      * a thread and its stack per abandoned caller, until `pthread_create` fails.
      * The standalone Android SDK parks these on `Dispatchers.IO`, which is capped
      * at 64; this module bypasses that by calling `getBlocking` itself, so it needs
@@ -169,7 +169,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     // `get()` / `put()` / `putFromPath()`. Wide enough that parallel callers still
-    // race into libmediacache's leader gate — the §P1.5g dedup contract uses K=5,
+    // race into libmediacache's leader gate - the §P1.5g dedup contract uses K=5,
     // under the floor of 8.
     private val getLane: ExecutorService = boundedLane(
         "get",
@@ -183,7 +183,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // Delegated to the SDK so that React Native, Capacitor and Flutter cannot
     // drift: this used to be its own copy of the mapping, and `files` resolved
     // to `filesDir`, which Android Auto Backup uploads to the user's Drive
-    // quota — for bytes the app can re-download.
+    // quota - for bytes the app can re-download.
     private fun resolveBasePath(name: String, location: String): String =
         CacheLocation.resolveBasePath(
             reactApplicationContext,
@@ -198,8 +198,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     /**
      * One per live cache, built from the same config the cache itself got, so
-     * that the bridge's own records — a promise rejected because a handle
-     * vanished, an event that could not be delivered — land at the same level
+     * that the bridge's own records - a promise rejected because a handle
+     * vanished, an event that could not be delivered - land at the same level
      * and in the same sink as everything below them.
      */
     private val logs = java.util.concurrent.ConcurrentHashMap<Int, MediaCacheLog>()
@@ -212,7 +212,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      * up to the app's JavaScript logger, so one sink installed in JS covers the
      * whole stack rather than just its JavaScript third.
      *
-     * Called from arbitrary native threads — download, eviction, JNI — and the
+     * Called from arbitrary native threads - download, eviction, JNI - and the
      * emitter is thread-safe, so no hop is needed. Levelling and URL redaction
      * already happened before the record got here.
      */
@@ -230,7 +230,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         } catch (e: Exception) {
             // The JS side is gone (reload, teardown) or the bridge is busy. The
             // record is lost, and reporting the loss through the same broken
-            // route would not work — logcat is the honest fallback here.
+            // route would not work - logcat is the honest fallback here.
             android.util.Log.w("MediaCache", "log forwarding failed: ${e.message}") // log-sink-fallback
         }
     }
@@ -269,7 +269,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     //   - the JNI library failed to load (e.g. unbundled prebuilt mismatch),
     //   - no JS context is available (catalyst instance not running),
     //   - we're invoked off the JS thread (installing host fns off-thread is
-    //     undefined behaviour — better to fall back than crash later).
+    //     undefined behaviour - better to fall back than crash later).
     //
     // Idempotent at the native layer: repeat installs replace the existing
     // global with an equivalent host fn.
@@ -472,7 +472,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 // Pluggable storage/index backends (design §11). The JS layer
                 // sends a type name + a scalar JSON object string; flatten it to
-                // a Map for CacheConfig. Only scalars cross — never bytes.
+                // a Map for CacheConfig. Only scalars cross - never bytes.
                 fun adapterTypeOf(key: String): String? =
                     if (config.hasKey(key) && !config.isNull(key))
                         config.getString(key)?.takeIf { it.isNotBlank() } else null
@@ -528,7 +528,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     )
                 } else dev.mediacache.StoragePressureConfig()
                 // Index sync. JS always sends the group, so the absent branch
-                // only covers an older JS half talking to a newer native one —
+                // only covers an older JS half talking to a newer native one -
                 // the Kotlin defaults are the same defaults, so it lands in the
                 // same place.
                 val syncCfg = if (config.hasKey("sync") &&
@@ -594,7 +594,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 ))
                 // Event-driven trigger: the OS low-storage broadcast feeds the
                 // check directly (Android is the only platform with a real
-                // signal — storage-pressure design §4). No-op when disabled.
+                // signal - storage-pressure design §4). No-op when disabled.
                 if (storagePressure.enabled) {
                     cache.registerStoragePressureReceiver(reactApplicationContext)
                 }
@@ -607,7 +607,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 // Publish to the JSI fast-path registry so JS can call
                 // `cache.put(url, ArrayBuffer, opts)` and skip the
-                // base64-over-bridge round-trip. Best-effort — if the
+                // base64-over-bridge round-trip. Best-effort - if the
                 // JNI library failed to load, the JSI write path stays
                 // disabled but the bridge fallback still works. Paired
                 // with `nativeUnregisterInstance` in `destroy()`.
@@ -615,7 +615,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     try {
                         nativeRegisterInstance(id, cache.getNativePtr())
                     } catch (t: Throwable) {
-                        // The bridge fallback still works, so nothing breaks —
+                        // The bridge fallback still works, so nothing breaks -
                         // but every put now pays a base64 round-trip, and that
                         // shows up as "puts are slow" with no other clue.
                         logFor(id).warn(LogEvents.CONFIG_OPTION_DOWNGRADED) {
@@ -666,7 +666,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
                 // Release any per-video member stores owned by this instance
-                // BEFORE the cache pointer is freed — they borrow its storage.
+                // BEFORE the cache pointer is freed - they borrow its storage.
                 videoStoreInstance.entries
                     .filter { it.value == id }
                     .map { it.key }
@@ -750,12 +750,12 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     negativeCache =
                         if (options.hasKey("negativeCacheJson") && !options.isNull("negativeCacheJson"))
                             NegativeCacheConfig.fromJsonString(options.getString("negativeCacheJson")) else null,
-                    // Per-request download priority (Bucket B5 — closes the gap
+                    // Per-request download priority (Bucket B5 - closes the gap
                     // where the JS layer was sending an int but the bridge
                     // wasn't reading it). JS maps 'high'/'normal'/'low'/'background'
                     // → 0/1/2/3 (see PRIORITY_MAP in MediaCache.ts), matching the
                     // C++ DownloadPriority enum order. Anything outside 0..3 falls
-                    // through to NORMAL — matches the JNI bridge's range check.
+                    // through to NORMAL - matches the JNI bridge's range check.
                     priority = if (options.hasKey("priority")) {
                         DownloadPriority.entries.getOrElse(options.getInt("priority")) {
                             DownloadPriority.NORMAL
@@ -790,7 +790,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 )
                 val result = getInstance(instanceId.toInt()).getBlocking(url, opts)
                 if (result == null) {
-                    // Soft miss (no error) — e.g. an unresolvable seconds-range
+                    // Soft miss (no error) - e.g. an unresolvable seconds-range
                     // window. Hard failures throw MediaCacheException below.
                     promise.resolve(null)
                 } else {
@@ -820,7 +820,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         //
         // We mmap the complete cached file, then base64-encode straight
         // from the ByteBuffer. The +33% string overhead is unavoidable on
-        // RN's old-arch JSON bridge — see jsi-bridge.ts for the priority
+        // RN's old-arch JSON bridge - see jsi-bridge.ts for the priority
         // chain.
         executor.execute {
             try {
@@ -1166,7 +1166,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     .emit("MediaCacheSignedUrlRequest", params)
             } catch (e: Exception) {
                 // We fall through to the unsigned key so the fetch can still be
-                // attempted, but against a private origin it will 403 — and the
+                // attempted, but against a private origin it will 403 - and the
                 // reason lives here, not in the response.
                 logFor(instanceId).warn(LogEvents.SIGNED_URL_RESOLVE_FAILED) {
                     mapOf(
@@ -1328,7 +1328,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         }
     }
 
-    // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry - the
     // native control-plane. Bytes never cross the bridge.
     @ReactMethod
     override fun warmVideoSection(instanceId: Double, storeId: Double, manifestUrl: String, fromSeconds: Double, toSeconds: Double, variantPreference: Double, maxBitrate: Double, promise: Promise) {
@@ -1580,7 +1580,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     // Marshals a [dev.mediacache.CacheEntry] (the index/listing metadata
-    // record — `key`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
+    // record - `key`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
     // into the JS-side wire format. NOT to be confused with
     // [dev.mediacache.CachedMedia] which is the *resolved* result of
     // `cache.get()` and only carries `{ src, fromCache, sizeBytes, key }`.
@@ -1608,7 +1608,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             Arguments.createArray().apply { entry.tags.forEach { pushString(it) } },
         )
         // Surface persisted request defaults so JS callers can introspect
-        // `entry.requestDefaults.{strategy, priority, headers, ...}` —
+        // `entry.requestDefaults.{strategy, priority, headers, ...}` -
         // mirrors the Swift / Kotlin / web `RequestDefaults` shape.
         val rd = entry.requestDefaults
         val rdMap = Arguments.createMap()
@@ -1954,7 +1954,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val result = getInstance(instanceId.toInt()).getBlocking(url)
                     ?: return@execute promise.reject("VIDEO_SOURCE_ERROR", "get() returned null for $url")
                 val map = Arguments.createMap()
-                // BackendVideoSource keeps `uri` as the wire-format key — RN's
+                // BackendVideoSource keeps `uri` as the wire-format key - RN's
                 // `<Video source={{ uri, type, headers }} />` prop literally
                 // expects `uri`, so this object is shaped for direct binding.
                 map.putString("uri", result.src)
@@ -2051,7 +2051,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
 
                 // Signed-URL resolution runs in JS (resolved URL passed as `url`),
-                // matching the get() path — so no resolver is sent across the bridge.
+                // matching the get() path - so no resolver is sent across the bridge.
                 val sessionPtr = NativeBridge.createSessionOpts(
                     ptr, key, url, downloadMode.toInt(),
                     strategy, ttl, cacheKey, ignoreServerHeaders,
@@ -2131,7 +2131,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val fetchAheadSeconds =
                     if (options.hasKey("fetchAheadSeconds")) options.getDouble("fetchAheadSeconds").toLong() else 0L
                 // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR
-                // cap selects — parse `bitrate` to the native wire pair. No-op
+                // cap selects - parse `bitrate` to the native wire pair. No-op
                 // for progressive URLs (the core ignores it).
                 val bitrate = dev.mediacache.BitrateOption.parse(
                     if (options.hasKey("bitrate")) options.getString("bitrate") else null)
@@ -2244,7 +2244,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     /**
      * Per-key sibling of [on]. Registers against the C++ core's per-key
      * listener index (`EventEmitter::onForKey`, reached here through
-     * `NativeBridge.onEventForKey`) instead of the cache-wide one — which is
+     * `NativeBridge.onEventForKey`) instead of the cache-wide one - which is
      * what the standalone Kotlin and Swift SDKs have always done.
      *
      * The gain is in the core, not on the wire. `hasListenersFor(type, key)`
@@ -2274,7 +2274,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         // CRITICAL: listener registration runs synchronously on the React
         // Native modules queue thread (no `executor.execute`). If we punted
         // this work to the executor, it would race with subsequent
-        // `get()` calls (also on the executor) — and the C++ side would
+        // `get()` calls (also on the executor) - and the C++ side would
         // start emitting `mediaRequested` / `downloadStarted` / `cacheMiss`
         // before our native callback was registered, silently dropping
         // events. `NativeBridge.onEvent` is a cheap in-memory map insert,
@@ -2291,7 +2291,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             // subscriber registers a native callback; subsequent subscribers
             // just bump the refcount and share the existing one. This keeps
             // every real C++ event to a single `emit("MediaCacheEvent")`
-            // regardless of how many JS listeners are attached — the
+            // regardless of how many JS listeners are attached - the
             // JS-side `NativeEventEmitter` filter fans back out to each
             // subscriber exactly once.
             val subKey = subKeyFor(typeInt, key)
@@ -2311,7 +2311,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
             if (needsNativeRegistration) {
                 // `KeyedEventCallback` is the *payload* shape (it carries
-                // `bytesReceived` / `totalBytes`), not the subscription scope —
+                // `bytesReceived` / `totalBytes`), not the subscription scope -
                 // both routes below use it so there is one callback body. Mind
                 // the two similar JNI names: `onEventKeyed` subscribes
                 // cache-wide with this rich payload, while `onEventForKey`
@@ -2351,7 +2351,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         params.putDouble("bytesReceived", bytesReceived.toDouble())
                         params.putDouble("totalBytes", totalBytes.toDouble())
                         // Only on the event types that carry them, so the
-                        // common progress payload keeps its old wire shape —
+                        // common progress payload keeps its old wire shape -
                         // the JS side zero-defaults whatever is absent.
                         if (reason != null) params.putString("reason", reason)
                         if (httpStatus != 0) params.putInt("httpStatus", httpStatus)
@@ -2429,7 +2429,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         val ptr = getInstance(instId).getNativePtr()
         var nativeIdToRemove: Int? = null
         synchronized(this) {
-            // One path for both kinds — the subKey already distinguishes a
+            // One path for both kinds - the subKey already distinguishes a
             // cache-wide subscription from a per-key one.
             val subKey = listenerTypeMap[instId]?.remove(lid) ?: return
             val typeMap = sharedSubs[instId] ?: return

@@ -40,7 +40,7 @@ constexpr int64_t kTtlUnset = -1;
 
 /**
  * Does this TTL name a lifetime? Only 0 ("expire immediately") and positives
- * do. Every negative means "not specified" — kTtlUnset is simply the canonical
+ * do. Every negative means "not specified" - kTtlUnset is simply the canonical
  * spelling of it, since bindings with no way to express absent send -1. Ask
  * this rather than comparing against kTtlUnset, so that a stray -2 from a
  * caller's arithmetic inherits the default instead of quietly backdating an
@@ -51,10 +51,10 @@ constexpr bool ttlIsSet(int64_t ttl) { return ttl >= 0; }
 /**
  * stale-if-error (RFC 5861) encoding, shared by the per-request override and
  * the cache-level setting:
- *   kStaleIfErrorUnset (-2)     — per-request only: fall through to config,
- *   kStaleIfErrorUnlimited (-1) — serve expired fallbacks with no time bound,
- *   0                           — never serve expired content,
- *   >0                          — serve only within N seconds past expiresAt.
+ *   kStaleIfErrorUnset (-2)     - per-request only: fall through to config,
+ *   kStaleIfErrorUnlimited (-1) - serve expired fallbacks with no time bound,
+ *   0                           - never serve expired content,
+ *   >0                          - serve only within N seconds past expiresAt.
  */
 constexpr int64_t kStaleIfErrorUnset = -2;
 constexpr int64_t kStaleIfErrorUnlimited = -1;
@@ -70,7 +70,7 @@ struct GetOptions {
     /**
      * True when the caller explicitly set `strategy`; false (default) means
      * "fall through to entry/config in `resolveFetchContext`". Required because
-     * the enum has no sentinel value — the JS contract is `undefined` =
+     * the enum has no sentinel value - the JS contract is `undefined` =
      * "not set", which we encode as a parallel boolean here.
      */
     bool strategySet = false;
@@ -98,7 +98,7 @@ struct GetOptions {
      *  `{ consult = false }` is the escape hatch behind a user-facing "try
      *  again" button: it bypasses an active suppression window for one request
      *  without erasing the history that justified it. That is also why the
-     *  policy is never persisted on the entry — doing so would turn a one-shot
+     *  policy is never persisted on the entry - doing so would turn a one-shot
      *  bypass into a permanent per-asset opt-out. */
     std::optional<NegativeCachePolicy> negativeCache;
     /** Credentials mode ("include" | "omit" | "same-origin"). Empty = unset. */
@@ -130,13 +130,13 @@ struct GetOptions {
      * byte range via `resolvePrefetchSecondsToBytes` (keyframe-agnostic
      * proportional estimate, mirroring the JS core), and then runs the normal
      * byte `getRange`. Unresolvable (non-MP4 / no reachable moov / cache-only
-     * miss) → soft miss (empty result, no error — the web `null`). HLS/DASH
+     * miss) → soft miss (empty result, no error - the web `null`). HLS/DASH
      * seconds→segments is handled at the manifest layer, not here.
      */
     double fromSeconds = -1;
     double toSeconds = -1;
     /**
-     * Per-request stale-if-error override — see {@link kStaleIfErrorUnset}
+     * Per-request stale-if-error override - see {@link kStaleIfErrorUnset}
      * for the encoding. Default: unset (use the cache-level setting).
      */
     int64_t staleIfError = kStaleIfErrorUnset;
@@ -147,7 +147,7 @@ struct GetOptions {
      * let go. Without an id, cancel can only be keyed on the cache key, which
      * means one caller's cancel stops the download for everyone sharing it.
      *
-     * `0` (the default) means "no identity", and it is not a degraded case — it
+     * `0` (the default) means "no identity", and it is not a degraded case - it
      * is what a participant that has no handle to cancel with should use.
      * `prefetch()` fetches with `0` and therefore holds the download up for as
      * long as it runs, which is the intended behaviour: a prefetch is a
@@ -155,8 +155,8 @@ struct GetOptions {
      * be able to abandon. The engine still counts such a caller; it just has no
      * way to name it in a cancel.
      *
-     * Ids need not be globally unique — the registry is a multiset, and a cancel
-     * removes one occurrence — so two SDK layers minting from separate counters
+     * Ids need not be globally unique - the registry is a multiset, and a cancel
+     * removes one occurrence - so two SDK layers minting from separate counters
      * (a JS bridge and the native SDK under it) cannot cancel each other's
      * callers by accident. Uniqueness only buys precision about *which* caller
      * left, and the refcount holds either way.
@@ -172,7 +172,7 @@ struct GetResult {
     std::string error;
     /**
      * Stable code for a failure; empty on success and for failures that only
-     * have a message. Currently the one value is `"REQUEST_SUPPRESSED"` — the
+     * have a message. Currently the one value is `"REQUEST_SUPPRESSED"` - the
      * negative cache answered from a remembered failure and **no request was
      * made**. Host SDKs map it to their typed error so a caller can tell "this
      * failed" from "we did not even ask"; `getFailure(key)` has the detail,
@@ -182,10 +182,10 @@ struct GetResult {
 };
 
 /**
- * One entry in a {@link StrategyEngine::prefetch} batch — a URL plus its own
+ * One entry in a {@link StrategyEngine::prefetch} batch - a URL plus its own
  * per-URL {@link GetOptions}. This is the canonical prefetch shape and the only
  * form that can carry a per-URL `cacheKey` (a batch's shared options can't set a
- * `cacheKey` — every URL would collide onto the same key). Per-item options are
+ * `cacheKey` - every URL would collide onto the same key). Per-item options are
  * merged over the batch's `shared` options (item wins per field; `tags` are
  * unioned; `cacheKey` comes only from the item). `optionsSet == false` means
  * "inherit shared/cache defaults wholesale" (the `string[]` sugar sets this).
@@ -214,7 +214,7 @@ public:
      * `resolveCacheKey()` helper: explicit `opts.cacheKey` wins, otherwise
      * the URL is normalised honouring `opts.includeQueryString` (with the
      * cache-level default as fallback). Used by SDK Handle facades that
-     * need to know the cache key *before* dispatching a fetch — e.g. to
+     * need to know the cache key *before* dispatching a fetch - e.g. to
      * register `onForKey` listeners without a race.
      */
     std::string resolveCacheKey(const std::string& url, const GetOptions& opts) const {
@@ -233,7 +233,7 @@ public:
      * detached thread has returned. Called by `~MediaCache` (before the
      * subsystems those threads reference are destroyed) so a `prefetch()`
      * still in flight when the cache is freed can't run `get()` against
-     * half-destroyed state — the native analogue of the Kotlin binding's
+     * half-destroyed state - the native analogue of the Kotlin binding's
      * `backgroundJob.cancelAndJoin()`. Idempotent.
      */
     void stopAsync();
@@ -246,7 +246,7 @@ public:
      * signed-URL resolver), runs **cache-first by default → idempotent** (fresh
      * entries are skipped), honors the merged {@link GetOptions}, and never
      * throws per item. `shared` is merged into each item (item wins per field;
-     * `tags` unioned; `cacheKey` is taken only from the item — a `cacheKey` on
+     * `tags` unioned; `cacheKey` is taken only from the item - a `cacheKey` on
      * `shared` is ignored). `priority` defaults to `Low` when unset on both.
      */
     void prefetch(const std::vector<PrefetchItem>& items,
@@ -265,12 +265,12 @@ public:
      * and returns true only when the key has no interested callers left, which
      * is the point at which the transfer may actually be aborted.
      *
-     * Returns true when `requestId` is 0 (no identity to withdraw — the caller
+     * Returns true when `requestId` is 0 (no identity to withdraw - the caller
      * is asking for the unconditional behaviour), and true when the id is not
      * registered *and* nothing else is, which covers a double cancel, a handle
      * cancelled after its `get()` already returned, and a download that was
-     * started by `enqueue`/prefetch rather than a `get()`. It returns false —
-     * meaning "leave the download alone" — only when there is a live caller
+     * started by `enqueue`/prefetch rather than a `get()`. It returns false -
+     * meaning "leave the download alone" - only when there is a live caller
      * other than the one withdrawing.
      */
     bool withdrawCaller(const std::string& key, uint64_t requestId);
@@ -287,7 +287,7 @@ public:
     void setDefaultTTL(int64_t seconds);
     void setIgnoreServerHeaders(bool ignore);
     /**
-     * Cache-level stale-if-error (RFC 5861) setting — may an EXPIRED entry be
+     * Cache-level stale-if-error (RFC 5861) setting - may an EXPIRED entry be
      * served as a last resort after a failed network attempt? Applies to
      * cache-first, network-first, and the too-stale SWR branch; cache-only is
      * exempt (it never attempts the network). Encoding: see
@@ -299,7 +299,7 @@ public:
     /**
      * Cache-level retry policy. Mirrors the policy handed to the
      * {@link DownloadManager} so the leader can reason about the *effective*
-     * policy for a request — specifically, to fail a reused signed URL fast on
+     * policy for a request - specifically, to fail a reused signed URL fast on
      * a 403 (so the single free re-resolve fires) without spending the retry
      * budget on the dead signature. Per-request / per-entry overrides still win.
      */
@@ -309,8 +309,8 @@ public:
     /**
      * What is known about this key's failures, or `nullopt` if nothing is.
      *
-     * Suppression is invisible by construction — no request leaves, no server
-     * answers — so this is how a UI explains itself: `suppressUntil` turns a
+     * Suppression is invisible by construction - no request leaves, no server
+     * answers - so this is how a UI explains itself: `suppressUntil` turns a
      * dead icon into "unavailable, retrying in 2 min".
      */
     std::optional<FailureRecord> getFailure(const std::string& key) const;
@@ -324,7 +324,7 @@ public:
     /** Forget every failure record. Returns how many were dropped. */
     int clearFailures();
     /**
-     * Cache-level default {@link NamingStrategy} as a string —
+     * Cache-level default {@link NamingStrategy} as a string -
      * `"original"` (URL basename, default), `"uuid"`, or `"custom"`.
      * Per-call `GetOptions::naming` always wins; this is the fallback.
      * Drives the filename written to disk on the download-completion path
@@ -363,7 +363,7 @@ private:
     // ── Negative cache (docs/negative-caching-design.md) ───────────────
     // Three touch points, all on the network-going paths: consult before a
     // fetch, fold a terminal failure in after one, clear the record when the
-    // asset comes back. Nothing here schedules anything — a suppression window
+    // asset comes back. Nothing here schedules anything - a suppression window
     // is a stored timestamp, noticed only when someone asks.
 
     /** The policy in force for a request: its override, else the cache's. */
@@ -372,7 +372,7 @@ private:
     /**
      * A remembered failure still in force, or `nullopt`. Emits the event and
      * bumps the hit counter as a side effect, so calling it *is* the
-     * suppression — callers turn the result into their own failed `GetResult`.
+     * suppression - callers turn the result into their own failed `GetResult`.
      */
     std::optional<FailureRecord> consultNegativeCache(const std::string& key,
                                                       const GetOptions& opts);
@@ -381,7 +381,7 @@ private:
     static GetResult suppressedResult(const std::string& key, const FailureRecord& record);
 
     /**
-     * Fold a *terminal* failure into the record for this key — one call per
+     * Fold a *terminal* failure into the record for this key - one call per
      * request that gave up, never per retry attempt. `responseHeaders` lets the
      * origin's own `Retry-After` / `Cache-Control` set the window.
      */
@@ -389,7 +389,7 @@ private:
                          int httpStatus, const std::string& errorMessage,
                          const std::unordered_map<std::string, std::string>& responseHeaders);
 
-    /** Forget this key's failures — the asset answered, so the history is void. */
+    /** Forget this key's failures - the asset answered, so the history is void. */
     void clearFailureFor(const std::string& key);
 
     /**
@@ -398,7 +398,7 @@ private:
      * so they are invisible to the byte budget that bounds everything else, and
      * a record nobody asks about costs nothing but the bytes it sits in.
      *
-     * `justWritten` is exempt from the sweep — it is the record that triggered
+     * `justWritten` is exempt from the sweep - it is the record that triggered
      * the pass, and is current by definition.
      */
     void pruneFailureRows(const NegativeCachePolicy& policy, int64_t now,
@@ -414,7 +414,7 @@ private:
 
     /**
      * Set the storage filename for `key` before the first chunk lands so
-     * `RangeStore::dataPath` resolves to the correct file. Idempotent —
+     * `RangeStore::dataPath` resolves to the correct file. Idempotent -
      * skips if the store already has a non-default filename for `key`.
      */
     void ensureDownloadFilename(const std::string& key,
@@ -430,7 +430,7 @@ private:
     GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult fetchAndStoreLeader(const std::string& key, const std::string& url, const GetOptions& opts);
     /**
-     * Byte-range slice get — the composite offset path (design §4j). Serves the
+     * Byte-range slice get - the composite offset path (design §4j). Serves the
      * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch
      * (signed-URL aware, reusing {@link SignedUrlSession}), persists them under
      * `key`, and returns only the requested bytes. Bypasses the whole-file
@@ -441,7 +441,7 @@ private:
     GetResult getRange(const std::string& key, const std::string& url,
                        const GetOptions& opts, CacheStrategy strategy);
     /**
-     * Seconds-window slice get for a progressive MP4 — resolves
+     * Seconds-window slice get for a progressive MP4 - resolves
      * `opts.fromSeconds/toSeconds` to a byte window via the moov, then
      * delegates to {@link getRange}. Soft-misses (empty {@link GetResult}, no
      * error) when the window can't be resolved. See {@link GetOptions}.
@@ -481,14 +481,14 @@ private:
      * Servability probe with lazy self-heal (design §9.7 #4). Returns true when
      * `key` holds the whole asset and can be handed to a caller.
      *
-     * Three things make it false. A **provisional** row — coverage with no entry
-     * behind it — and a **known-incomplete** plain entry, whose coverage falls
+     * Three things make it false. A **provisional** row - coverage with no entry
+     * behind it - and a **known-incomplete** plain entry, whose coverage falls
      * short of the total the origin reported: both hold bytes, neither can be
      * assembled into a file, and treating them as hits is how an interrupted
      * download became a permanent empty result
      * (docs/partial-bytes-cancellation-and-coverage.md §4). Both keep their bytes
      * and fall through to the network. Composite parents are exempt from the
-     * completeness test — partial coverage is their normal state.
+     * completeness test - partial coverage is their normal state.
      *
      * The third is a **phantom**. Because `RangeStore::indices_` is cold after a
      * restart, a first probe of 0 bytes triggers `loadIndex(key)` to hydrate
@@ -511,7 +511,7 @@ private:
     // Who currently wants each in-flight key, so that a cancel can tell "the
     // only caller is leaving" from "one of five is leaving". Every caller that
     // enters `fetchAndStore` is counted for as long as it is in there, leader and
-    // follower alike, whether or not it brought a `requestId` — an anonymous
+    // follower alike, whether or not it brought a `requestId` - an anonymous
     // caller (prefetch) cannot be named in a cancel but still holds the download
     // up. Hence a multiset-shaped vector rather than a set: several anonymous
     // callers can be registered under 0 at once, and each must be released
@@ -542,13 +542,13 @@ private:
  * Resolves TTL and header-driven behavior for a cached entry.
  *
  * User-first cascade: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires.
- * Explicit TTL short-circuits — headers are never consulted when a TTL is set.
+ * Explicit TTL short-circuits - headers are never consulted when a TTL is set.
  * Only *freshness* is derived (max-age / stale-while-revalidate / no-cache);
- * `no-store` is intentionally ignored — fetching through MediaCache is intent
+ * `no-store` is intentionally ignored - fetching through MediaCache is intent
  * to cache, so use the `network-only` strategy to opt out of storage.
  *
  * TtlResult.ttl: kTtlUnset = no expiry, 0 = expire immediately, >0 = seconds.
- * TtlResult.stale: true when no-cache/must-revalidate — entry needs revalidation before serving.
+ * TtlResult.stale: true when no-cache/must-revalidate - entry needs revalidation before serving.
  */
 TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,
@@ -573,7 +573,7 @@ struct FetchContextDefaults {
 };
 
 /**
- * Fully-resolved fetch context — the per-field merge of per-call options
+ * Fully-resolved fetch context - the per-field merge of per-call options
  * (`opts`) on top of per-entry stored request defaults (`entry`) on top of
  * cache-level config (`defaults`). Mirrors the JS `ResolvedFetchContext`.
  */
@@ -590,14 +590,14 @@ struct ResolvedFetchContext {
 /**
  * 3-tier per-field merge for fetch context:
  *
- *   opts.<field>           (per-call — wins if set)
+ *   opts.<field>           (per-call - wins if set)
  *     ↓ fallback
- *   entry-><field>         (persisted on the entry — set by put() / past get())
+ *   entry-><field>         (persisted on the entry - set by put() / past get())
  *     ↓ fallback
  *   defaults.<field>       (cache-level default)
  *
  * Scalars use first-non-default-wins. Object-valued fields (`headers`,
- * `retry.perStatusCode`) deep-merge in the same order — per-key last-source-
+ * `retry.perStatusCode`) deep-merge in the same order - per-key last-source-
  * wins, with empty values on the call layer leaving inherited keys intact
  * (use `mergeHeaderClear` from the engine code path to drop a key).
  */
@@ -611,7 +611,7 @@ ResolvedFetchContext resolveFetchContext(
  * entry. Called from every successful `put()` and `get()` so the entry always
  * reflects the freshest fetch context.
  *
- * Headers and `retry.perStatusCode` deep-merge per-key — partial overrides
+ * Headers and `retry.perStatusCode` deep-merge per-key - partial overrides
  * compose with previously stored defaults rather than replacing them wholesale.
  */
 void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts);

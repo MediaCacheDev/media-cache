@@ -1,7 +1,7 @@
 /**
  * Higher-order component (HOC) wrappers for Preact class components.
  *
- * Mirrors `media-cache/react`'s `with-media-cache` entrypoint —
+ * Mirrors `media-cache/react`'s `with-media-cache` entrypoint -
  * exposes the same five reactive primitives (cache, store, snapshot,
  * cached media, cached entry, cached download) as configurable HOCs
  * that wrap a class component and inject the resolved value as a
@@ -9,7 +9,7 @@
  * parity (lazy progress emission, per-key dispatch, throttling) is
  * automatic.
  *
- * This entrypoint imports `preact` and `preact/hooks` directly — it
+ * This entrypoint imports `preact` and `preact/hooks` directly - it
  * is opt-in (only loaded when explicitly imported), so consumers of
  * the existing hooks-only `media-cache/preact` surface still don't
  * pull preact/hooks in at module load.
@@ -92,9 +92,9 @@ const HOOKS: PreactHooks = {
  * Preact context that supplies one or more {@link MediaCache}
  * instances to descendants. Two valid `value` shapes:
  *
- *   - **Single cache** — `<MediaCacheProvider value={cache}>`. The
+ *   - **Single cache** - `<MediaCacheProvider value={cache}>`. The
  *     ambient cache is used by every hook with no extra ceremony.
- *   - **Named registry** — `<MediaCacheProvider value={{ default,
+ *   - **Named registry** - `<MediaCacheProvider value={{ default,
  *     thumbs, videos }}>`. HOCs (and hooks that accept a
  *     `cache: name` binding option) pick by name; an unnamed lookup
  *     falls back to the `"default"` key.
@@ -104,7 +104,7 @@ export const MediaCacheProvider = MediaCacheContext.Provider;
 
 /**
  * Optional override for the default per-cache {@link CacheStore}
- * singleton. Most apps never use it — the bare hooks and HOCs fall
+ * singleton. Most apps never use it - the bare hooks and HOCs fall
  * back to a lazy default store derived from the cache. Wrap a
  * subtree to inject a mock for tests, an SSR-pre-populated
  * snapshot, or a derived projection.
@@ -167,7 +167,7 @@ function displayNameOf(C: { displayName?: string; name?: string }): string {
  * caller's props.
  *
  * Spreading two generics produces a type TS can't prove is `P & E`, so
- * one cast is unavoidable — it lives here rather than being repeated in
+ * one cast is unavoidable - it lives here rather than being repeated in
  * every HOC below.
  *
  * Note this entrypoint calls `h()` directly instead of using JSX (the

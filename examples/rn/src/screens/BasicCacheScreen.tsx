@@ -15,7 +15,7 @@ import {
 } from 'media-cache/react-native';
 import { DemoConfig } from '../cache-context';
 
-// Events after which the stats card / usage bar should re-pull — keeps the
+// Events after which the stats card / usage bar should re-pull - keeps the
 // header live via push instead of a polling timer.
 const STATS_EVENTS: BackendEventType[] = [
   'downloadCompleted',

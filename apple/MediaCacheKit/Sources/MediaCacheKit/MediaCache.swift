@@ -53,11 +53,11 @@ public struct StatusCodeRetryConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// HTTP-lane retry policy — retries for requests that **completed** but came
+/// HTTP-lane retry policy - retries for requests that **completed** but came
 /// back with a retryable HTTP error status (5xx / 408 / 429 by default,
 /// per-code overrides via ``perStatusCode``).
 ///
-/// **Disabled by default** — the engine never blindly retries HTTP error codes
+/// **Disabled by default** - the engine never blindly retries HTTP error codes
 /// unless you opt in with `enabled: true`.
 public struct HttpRetryConfig: Sendable, Codable, Equatable {
     /// Lane switch. Default `false`.
@@ -93,7 +93,7 @@ public struct HttpRetryConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// Transport-lane retry policy — retries for requests that **never completed**
+/// Transport-lane retry policy - retries for requests that **never completed**
 /// (offline, DNS, TCP reset, timeout).
 ///
 /// **Enabled by default** with `waitForReconnect: true`, so a download
@@ -142,11 +142,11 @@ public struct TransportRetryConfig: Sendable, Codable, Equatable {
 
 /// Two-lane retry policy, used both at the cache level and per-request.
 ///
-/// The lanes are fully independent — each has its own `enabled` switch,
+/// The lanes are fully independent - each has its own `enabled` switch,
 /// retry cap, and backoff curve:
-/// - ``transport`` — connectivity failures (offline / DNS / timeout) with
+/// - ``transport`` - connectivity failures (offline / DNS / timeout) with
 ///   optional wait-for-online. **On by default.**
-/// - ``http`` — retryable HTTP error statuses (5xx / 408 / 429).
+/// - ``http`` - retryable HTTP error statuses (5xx / 408 / 429).
 ///   **Off by default.**
 ///
 /// Item-level overrides are sparse-merged per lane on top of the cache-level
@@ -231,7 +231,7 @@ public struct StatusNegativeCacheConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// Negative caching — remembering that a fetch *failed*, so a permanently
+/// Negative caching - remembering that a fetch *failed*, so a permanently
 /// broken asset stops being re-requested on every view update.
 ///
 /// Distinct from ``RetryConfig``, and composed with it in series rather than
@@ -241,13 +241,13 @@ public struct StatusNegativeCacheConfig: Sendable, Codable, Equatable {
 /// suppressed request never reaches the retry machinery, because no request is
 /// made.
 ///
-/// **Off by default** — ``enabled`` must be set explicitly. Suppression
+/// **Off by default** - ``enabled`` must be set explicitly. Suppression
 /// swallows errors, and in development you want to see them; this is a
 /// damage-control feature for production traffic. Everything else has a
 /// recommended default, so `NegativeCacheConfig(enabled: true)` is the whole
 /// opt-in.
 ///
-/// The recommended policy is deliberately conservative — it remembers failures
+/// The recommended policy is deliberately conservative - it remembers failures
 /// that are statements about the *asset* (404, 410, and the other deterministic
 /// 4xx) on the first failure, gives transient failures (429, 5xx) three chances
 /// and a short window, and never remembers 401/403 or transport failures at
@@ -281,7 +281,7 @@ public struct NegativeCacheConfig: Sendable, Codable, Equatable {
     /// "do not remember this".
     public var honorServerHeaders: Bool?
     /// Remember transport failures (offline, DNS, connection reset) too.
-    /// Default `false` — see the note on this type.
+    /// Default `false` - see the note on this type.
     public var transport: Bool?
     /// Per-status overrides. Same key space as
     /// ``HttpRetryConfig/perStatusCode``, different question: that map asks "is
@@ -358,7 +358,7 @@ public struct NegativeCacheConfig: Sendable, Codable, Equatable {
     }
 }
 
-/// What is known about an asset's failures — the record ``MediaCache/getFailure(_:)``
+/// What is known about an asset's failures - the record ``MediaCache/getFailure(_:)``
 /// returns. An annotation on the entry rather than an entry of its own, so an
 /// asset can have *both* bytes and a failure: a cached image whose revalidation
 /// now 500s keeps serving under `staleIfError` while the origin is still spared.
@@ -374,7 +374,7 @@ public struct FailureRecord: Sendable, Codable, Equatable {
     /// Terminal failures in a row. Reset to 0 by any success.
     public var consecutive: Int
     /// Wall-clock ms until which requests are answered from this record. `0`
-    /// means the failure is being *counted* but not yet suppressed — the status
+    /// means the failure is being *counted* but not yet suppressed - the status
     /// has an `after` threshold that has not been reached.
     public var suppressUntil: Int64
     /// How many requests this record has answered. Diagnostics only.
@@ -404,18 +404,18 @@ public enum EventType: Int32, Sendable {
     case cacheSyncCompleted = 14
     case error = 15
     case entryRevalidated = 16
-    /// 17 — streamed bytes/ranges grew for a key. Emitted by the core, gated on
+    /// 17 - streamed bytes/ranges grew for a key. Emitted by the core, gated on
     /// a listener and coalesced per key by `progressIntervalMs`/`progressMinBytes`
     /// (no polling). Payload: `bytesReceived` = cachedBytes, `totalBytes` = totalSize.
     case cacheProgress = 17
-    /// 18 — a request was answered from a remembered failure and **no request
+    /// 18 - a request was answered from a remembered failure and **no request
     /// was made**. Payload: `reason` = the failure's discriminant, plus
     /// `httpStatus` and `suppressUntil`.
     case fetchSuppressed = 18
-    /// 19 — a terminal failure was recorded. `suppressUntil` is 0 while the
+    /// 19 - a terminal failure was recorded. `suppressUntil` is 0 while the
     /// failure is still only being counted toward its `after` threshold.
     case failureRemembered = 19
-    /// 20 — a failure record was dropped, by a success, a revalidation, an
+    /// 20 - a failure record was dropped, by a success, a revalidation, an
     /// explicit clear, or the retention sweep.
     case failureCleared = 20
 }
@@ -439,7 +439,7 @@ public struct ProactiveSweepConfig: Sendable {
 /// The cache does this once shortly after it opens, because an index that
 /// over-reports its size makes eviction budget against bytes that are not there,
 /// and that is something it can fix by itself. The pass runs off the critical
-/// path — ``MediaCache/init(config:)`` does not wait for it — and by default it
+/// path - ``MediaCache/init(config:)`` does not wait for it - and by default it
 /// only *repairs* accounting. Deleting is opt-in, see ``removeOrphanedFiles``.
 public struct SyncConfig: Sendable {
     /// Reconcile shortly after the cache opens. On by default.
@@ -452,7 +452,7 @@ public struct SyncConfig: Sendable {
     public let intervalMs: Int64
     /// Let the automatic passes delete: files on disk that no index entry
     /// claims, and rows whose bytes are gone. Off by default, and deliberately
-    /// separate from ``onStartup`` — repairing records is safe and repeatable,
+    /// separate from ``onStartup`` - repairing records is safe and repeatable,
     /// deleting is neither.
     ///
     /// Two cases decide it. A version rollback: an older build cannot read
@@ -540,7 +540,7 @@ public struct VideoPrefetchConfig: Sendable {
 /// as a path.
 ///
 /// The same three names mean the same three things on Android, and are what the
-/// React Native, Capacitor and Flutter bindings expose — they all resolve
+/// React Native, Capacitor and Flutter bindings expose - they all resolve
 /// through ``resolveBasePath(location:name:)`` rather than each spelling out
 /// its own `NSSearchPathForDirectoriesInDomains` call, which is how the three
 /// of them managed to disagree in the first place.
@@ -548,7 +548,7 @@ public struct VideoPrefetchConfig: Sendable {
 /// Pass an absolute `basePath` instead when you want somewhere else entirely;
 /// this is the shorthand for the three answers almost everybody wants.
 public enum CacheLocation: String, Sendable {
-    /// `Library/Caches` — the default, and the honest place for a cache.
+    /// `Library/Caches` - the default, and the honest place for a cache.
     ///
     /// iOS reclaims it under storage pressure without asking and without
     /// telling the app. That is correct for content that can be re-fetched, and
@@ -557,7 +557,7 @@ public enum CacheLocation: String, Sendable {
     /// system wants back".
     case cache
 
-    /// `Library/Application Support` — persistent, survives storage pressure.
+    /// `Library/Application Support` - persistent, survives storage pressure.
     ///
     /// Apple's directory for data the app needs but the user never browses,
     /// and the counterpart of Android's private files directory. Excluded from
@@ -567,12 +567,12 @@ public enum CacheLocation: String, Sendable {
     /// not a directory iOS has; it worked only because creating it succeeded.
     case files
 
-    /// `Documents` — persistent, and visible to the user in the Files app if
+    /// `Documents` - persistent, and visible to the user in the Files app if
     /// the app sets `UIFileSharingEnabled`.
     ///
     /// Choose it for that visibility. Excluded from backup by
     /// ``resolveBasePath(location:name:)``, so cached media does not consume
-    /// the user's iCloud quota — Apple explicitly asks for that on
+    /// the user's iCloud quota - Apple explicitly asks for that on
     /// re-downloadable content, and an app that ignores it can be rejected.
     case documents
 
@@ -597,19 +597,19 @@ public struct CacheConfig: @unchecked Sendable {
     public let defaultStrategy: CacheStrategy
     /// Default TTL in seconds.
     ///
-    /// Your explicit settings always win — server headers are only consulted when no TTL is set.
+    /// Your explicit settings always win - server headers are only consulted when no TTL is set.
     ///
-    /// - `nil` (default) — use server `Cache-Control` / `Expires` headers. If no headers,
+    /// - `nil` (default) - use server `Cache-Control` / `Expires` headers. If no headers,
     ///   content lives until evicted by size/policy.
-    /// - `0` — expire immediately (forces revalidation every time).
-    /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+    /// - `0` - expire immediately (forces revalidation every time).
+    /// - `> 0` - explicit TTL in seconds. Server headers are completely ignored.
     ///
     /// Translated to the C-API sentinel `MC_TTL_UNSET` (`-1`) at the
     /// boundary; `nil` is the public-API representation.
     public let defaultTTL: Int64?
     /// Cap on concurrent in-flight downloads.
     ///
-    /// `0` (the default) means "unlimited" — the underlying C++ `DownloadManager`
+    /// `0` (the default) means "unlimited" - the underlying C++ `DownloadManager`
     /// applies an internal safety ceiling (currently 64) so the worker pool stays
     /// bounded. HTTP/2 multiplexes over one connection per host anyway, so the
     /// OS HTTP stack throttles long before this cap is reached. Set a positive
@@ -617,7 +617,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// Negative values are treated as `0`.
     public let maxConcurrentDownloads: Int
     public let cleanupIntervalMs: Int64
-    /// Emit-side coalescing for `.downloadProgress` events — per-key interval (ms)
+    /// Emit-side coalescing for `.downloadProgress` events - per-key interval (ms)
     /// **and** min byte advance; terminal (100%) always flushes. Defaults 100 / 0.
     /// Independent of the `cacheProgress*` knobs. Mirrors the JS/native config.
     public let downloadProgressIntervalMs: Int
@@ -629,7 +629,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// How much MediaCache reports. Everything at this severity or above reaches
     /// ``logger``; the rest costs an integer comparison and is never built.
     ///
-    /// Replaces the old `debug` flag, which was accepted and then ignored — it
+    /// Replaces the old `debug` flag, which was accepted and then ignored - it
     /// never reached the native core, so setting it did nothing at all.
     public let logLevel: LogLevel
     /// Where records go. `nil` sends them to the unified log via
@@ -637,11 +637,11 @@ public struct CacheConfig: @unchecked Sendable {
     /// swift-log, Crashlytics or Sentry.
     ///
     /// Records from the C++ core arrive here too, so one sink covers the whole
-    /// stack. Called from arbitrary threads — see ``MediaCacheLogger``.
+    /// stack. Called from arbitrary threads - see ``MediaCacheLogger``.
     public let logger: MediaCacheLogger?
     /// Whether `trace` records cross from C++ into ``logger``.
     ///
-    /// Off because trace fires per chunk — thousands per second across
+    /// Off because trace fires per chunk - thousands per second across
     /// concurrent downloads. With it off, trace still reaches the unified log,
     /// which is where someone debugging chunk-level behaviour is already
     /// looking. On a pure Swift app the crossing is cheap (there is no
@@ -659,14 +659,14 @@ public struct CacheConfig: @unchecked Sendable {
     /// `nil` means "use native defaults": HTTP lane off, transport lane on
     /// (`waitForReconnect: true`, `maxRetries: 3`).
     public let retry: RetryConfig?
-    /// Negative caching — stop re-requesting an asset that keeps failing.
+    /// Negative caching - stop re-requesting an asset that keeps failing.
     /// Off until `NegativeCacheConfig(enabled: true)`; see ``NegativeCacheConfig``.
     public let negativeCache: NegativeCacheConfig?
     public let evictionPolicy: EvictionPolicyProtocol
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
     /// How a streamed video's bytes are laid out. `nil` (default) means "not
-    /// specified", which resolves to ``VideoShape/whole`` — one growable file —
+    /// specified", which resolves to ``VideoShape/whole`` - one growable file -
     /// except where asking for `chunk` eviction promotes it (see
     /// ``videoEvictionMode``).
     ///
@@ -674,7 +674,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// manifest sizes, so adaptive parents are always chunk-stored.
     public let videoStorageMode: VideoShape?
     /// What unit eviction reclaims from a video. `nil` (default) resolves to
-    /// ``VideoShape/whole`` — the whole video is one eviction candidate.
+    /// ``VideoShape/whole`` - the whole video is one eviction candidate.
     /// `chunk` makes individual chunks candidates, and is what turns on the
     /// per-write chunk bookkeeping, so it costs nothing unless asked for.
     ///
@@ -684,7 +684,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// with a warning and falls back to `whole` eviction.
     public let videoEvictionMode: VideoShape?
     /// The chunk unit in bytes: the segment-file size for chunk storage, and the
-    /// granularity at which chunk eviction reclaims. Progressive video only —
+    /// granularity at which chunk eviction reclaims. Progressive video only -
     /// adaptive segment sizes come from the manifest.
     public let chunkSizeBytes: Int64
     /// Cache-level default streaming behaviour for video sessions. A per-session
@@ -701,7 +701,7 @@ public struct CacheConfig: @unchecked Sendable {
     /// - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
     ///
     /// `name`/`location`/`basePath` decide *where the cache root lives*;
-    /// `layout` decides *how each entry is laid out below it* — the two
+    /// `layout` decides *how each entry is laid out below it* - the two
     /// layers are orthogonal.
     public let layout: String
     /// Cache-level default ``CacheRequestOptions/naming`` applied when no
@@ -718,13 +718,13 @@ public struct CacheConfig: @unchecked Sendable {
     /// Whether the app's shared cookie storage is attached to cache requests.
     ///
     /// On, which is `URLSession`'s own default: a session your app established
-    /// elsewhere — a `WKWebView` login, your own `URLSession`, anything sharing
-    /// `HTTPCookieStorage` — is presented by the cache too, and a `Set-Cookie`
+    /// elsewhere - a `WKWebView` login, your own `URLSession`, anything sharing
+    /// `HTTPCookieStorage` - is presented by the cache too, and a `Set-Cookie`
     /// a cache request receives is stored for the next one. The cache never
     /// keeps a cookie itself; storage belongs to the transport. The Android SDK
     /// matches this behaviour.
     ///
-    /// Turn it off for a cache that must never send ambient credentials — a
+    /// Turn it off for a cache that must never send ambient credentials - a
     /// shared or public asset origin, say, where a stray session cookie would
     /// fragment a CDN's cache or be logged by it. A `Cookie` header passed to
     /// `get` is honoured either way, and takes precedence over storage.
@@ -733,16 +733,16 @@ public struct CacheConfig: @unchecked Sendable {
     /// last resort when the network attempt fails? Applies to `.cacheFirst`,
     /// `.networkFirst`, and the too-stale `.staleWhileRevalidate` branch;
     /// `.cacheOnly` is exempt (it never attempts the network). A reachable
-    /// network always refetches — expired content is never the first choice.
+    /// network always refetches - expired content is never the first choice.
     ///
-    ///   - `nil` (default) — unlimited window (serve any expired fallback),
-    ///   - `0`             — never serve expired content,
-    ///   - `> 0`           — only within N seconds past the entry's expiry.
+    ///   - `nil` (default) - unlimited window (serve any expired fallback),
+    ///   - `0`             - never serve expired content,
+    ///   - `> 0`           - only within N seconds past the entry's expiry.
     public let staleIfError: Int64?
     public let resolveSignedUrl: SignedUrlResolver?
     /// Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
     ///
-    /// Plugins run entirely in C++ — bytes never cross the Swift ↔ C++ bridge. See
+    /// Plugins run entirely in C++ - bytes never cross the Swift ↔ C++ bridge. See
     /// ``NativeCustomCachePlugin`` for how to register and use plugin types.
     public let plugins: [NativeCustomCachePlugin]
     /// Host-swappable raw-bytes backend selected by type name (design §11).
@@ -863,7 +863,7 @@ public struct CacheConfig: @unchecked Sendable {
     }
 }
 
-/// Index write cadence (mirrors the web/C++ `indexPersistence` group —
+/// Index write cadence (mirrors the web/C++ `indexPersistence` group -
 /// index-persistence design §5). `mode: "auto"` resolves to coalesced;
 /// `"through"` writes every mutation's record immediately (O(1) per key on
 /// every native index backend).
@@ -883,7 +883,7 @@ public struct IndexPersistenceConfig: Sendable {
     }
 }
 
-/// Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group —
+/// Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group -
 /// index-persistence design §5). `shared` marks this holder as a secondary
 /// realm on a shared index: implies `readThrough` and turns local periodic
 /// sweeps OFF (the designated eviction owner uses `readThrough: true` WITHOUT
@@ -902,12 +902,12 @@ public struct IndexCoherenceConfig: Sendable {
 
 /// Opt-in storage-pressure eviction (storage-pressure design). When the device
 /// runs low on free space, the cache evicts its least important entries via
-/// the configured eviction policy — instead of the OS deleting files blindly.
+/// the configured eviction policy - instead of the OS deleting files blindly.
 ///
 /// iOS has no low-storage broadcast, so coverage is polling-based: a check on
 /// every app foreground (`didBecomeActive`, SDK-owned), the native
 /// background-cleanup thread's periodic probe
-/// (`volumeAvailableCapacityForImportantUsage` — includes system-purgeable
+/// (`volumeAvailableCapacityForImportantUsage` - includes system-purgeable
 /// space), the BGProcessingTask sweep, and manual pushes via
 /// ``MediaCache/checkStoragePressure(deviceFreeBytes:signalled:)``.
 public struct StoragePressureConfig: Sendable {
@@ -941,7 +941,7 @@ public struct StoragePressureConfig: Sendable {
 
 // MARK: - Result Types
 
-/// Result of `MediaCache.get(_:options:)` — a resolved cached media entry.
+/// Result of `MediaCache.get(_:options:)` - a resolved cached media entry.
 ///
 /// Renamed `uri` → `src` (April 2026) to match the canonical field name
 /// used by the cross-platform `CachedMedia` types (TS / Dart / Kotlin)
@@ -965,7 +965,7 @@ public struct CachedMedia: Sendable {
     /// Dart). Reads directly from the on-disk cache file pointed to by `src`.
     ///
     /// Throws `CocoaError` when the file is missing, unreadable, or `src`
-    /// is a non-`file://` URI (e.g. an HLS proxy URL — those are streamed
+    /// is a non-`file://` URI (e.g. an HLS proxy URL - those are streamed
     /// through the local proxy server, not materialised on disk).
     public func data() throws -> Data {
         let url = URL(fileURLWithPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src)
@@ -989,7 +989,7 @@ public struct CachedMedia: Sendable {
     }
 
     /// Read and JSON-parse the cached body (mirrors `Response.json()`).
-    /// Returns the result of `JSONSerialization.jsonObject(with:)` — caller
+    /// Returns the result of `JSONSerialization.jsonObject(with:)` - caller
     /// is responsible for casting to the expected concrete type.
     public func json(options: JSONSerialization.ReadingOptions = []) throws -> Any {
         try JSONSerialization.jsonObject(with: try data(), options: options)
@@ -1021,7 +1021,7 @@ public struct SignedUrlResult: Sendable {
 /// Capacitor: `SignedUrlResult | Promise<SignedUrlResult>`; Flutter:
 /// `Future<SignedUrlResult>`). Resolution is bridged from Swift Concurrency
 /// to the synchronous C++ callback at the C-API boundary via a
-/// `DispatchSemaphore` — the C++ download thread blocks until the resolver
+/// `DispatchSemaphore` - the C++ download thread blocks until the resolver
 /// completes, which is the same threading model every other binding uses.
 ///
 /// The resolver may run on any thread (`@Sendable`); it must not assume the
@@ -1044,7 +1044,7 @@ public typealias SignedUrlResolver = @Sendable (String) async throws -> SignedUr
 /// binding uses (the JS bindings `await` the resolver in JS-land before
 /// passing the resolved URL to native; Flutter does the same in Dart).
 ///
-/// Thrown errors are surfaced to the C++ engine as an empty URL — the same
+/// Thrown errors are surfaced to the C++ engine as an empty URL - the same
 /// failure shape the engine already handles for resolver returning an empty
 /// `SignedUrlResult`.
 internal func bridgeAsyncResolver(
@@ -1087,11 +1087,11 @@ public struct GetOptions: Sendable {
     public let strategy: CacheStrategy
     /// TTL in seconds for this request. Overrides ``CacheConfig/defaultTTL``.
     ///
-    /// Your explicit settings always win — server headers are only consulted when no TTL is set.
+    /// Your explicit settings always win - server headers are only consulted when no TTL is set.
     ///
-    /// - `nil` (default) — fall through to ``CacheConfig/defaultTTL``, then server headers.
-    /// - `0` — expire immediately (forces revalidation every time).
-    /// - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+    /// - `nil` (default) - fall through to ``CacheConfig/defaultTTL``, then server headers.
+    /// - `0` - expire immediately (forces revalidation every time).
+    /// - `> 0` - explicit TTL in seconds. Server headers are completely ignored.
     ///
     /// Translated to the C-API sentinel `MC_TTL_UNSET` (`-1`) at the
     /// boundary; `nil` is the public-API representation.
@@ -1108,7 +1108,7 @@ public struct GetOptions: Sendable {
     public let includeQueryString: Bool?
     /// Change-detection **re-render stamp** written onto the entry (web
     /// `version`); `nil` = unset. Not a version store and not part of the cache
-    /// key — the C++ core persists it via `applyRequestDefaultsToEntry` on every
+    /// key - the C++ core persists it via `applyRequestDefaultsToEntry` on every
     /// resolve (hit or download), and the read side surfaces it
     /// (ETag → version → size) so hooks re-decode without deleting or
     /// re-downloading. Use a distinct ``cacheKey`` to store variants side by side.
@@ -1127,7 +1127,7 @@ public struct GetOptions: Sendable {
     /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
     /// Capacitor `GetOptions.priority`, Flutter `GetOptions.priority`,
     /// Kotlin `GetOptions.priority`). The C++ engine schedules concurrent
-    /// downloads using this value — high-priority requests preempt the
+    /// downloads using this value - high-priority requests preempt the
     /// queue ahead of normal/low/background ones. Default: ``DownloadPriority/normal``.
     /// Added in Bucket B5 (April 2026) to close the field-set parity gap.
     public let priority: DownloadPriority
@@ -1135,7 +1135,7 @@ public struct GetOptions: Sendable {
     /// EXCLUSIVE), mirroring the cross-platform top-level `range` option. When
     /// set, the get serves the slice from cached bytes, gap-fills the missing
     /// sub-ranges over a ranged HTTP request, and persists them under the same
-    /// key — enabling offline / partial playback and section warming. Read the
+    /// key - enabling offline / partial playback and section warming. Read the
     /// bytes back with ``MediaCache/readRange(key:fromBytes:toBytes:)`` (spans segments).
     /// `nil` (default) = whole-resource get.
     public let range: Range<Int64>?
@@ -1149,7 +1149,7 @@ public struct GetOptions: Sendable {
     /// ``MediaCache/warmVideoSection(_:url:fromSeconds:toSeconds:)`` instead.
     public let rangeSeconds: Range<Double>?
     /// Opaque per-call identity for subscriber-aware cancellation, for hosts that
-    /// mint their own — the Capacitor bridge does, because the handle a user
+    /// mint their own - the Capacitor bridge does, because the handle a user
     /// cancels lives in JavaScript while the fetch runs down here. `0` (the
     /// default) lets ``MediaCache/get(_:options:)`` mint one, which is what direct
     /// Swift callers want; ``Handle/cancel()`` then uses whichever id was used.
@@ -1195,9 +1195,9 @@ public struct GetOptions: Sendable {
     }
 }
 
-/// One entry in a batch ``MediaCache/prefetch(_:shared:)`` — a URL plus its own
+/// One entry in a batch ``MediaCache/prefetch(_:shared:)`` - a URL plus its own
 /// per-URL ``GetOptions``. The only prefetch form that can carry a per-URL
-/// ``GetOptions/cacheKey`` (a batch's shared options can't set one — every URL
+/// ``GetOptions/cacheKey`` (a batch's shared options can't set one - every URL
 /// would collide). Per-item options are merged over the batch's `shared`
 /// options (item wins per field; `tags` are unioned).
 public struct PrefetchItem: Sendable {
@@ -1316,7 +1316,7 @@ public struct CacheEntry: Sendable, Identifiable {
 /// Persistable subset of ``GetOptions`` / ``PutOptions`` stored on a
 /// ``CacheEntry`` last-write-wins by every successful `put()` and `get()`.
 /// Replayed on later refetches by the 3-tier resolver
-/// (call > entry > cache config). All fields optional — `nil` means
+/// (call > entry > cache config). All fields optional - `nil` means
 /// "unset, fall through to cache config at resolve time".
 public struct RequestDefaults: Sendable {
     public let strategy: CacheStrategy?
@@ -1358,7 +1358,7 @@ public struct RequestDefaults: Sendable {
 }
 
 /// Options accepted by ``MediaCache/put(_:data:options:)``. Strict superset
-/// of ``GetOptions`` — every persistable field is written onto the resulting
+/// of ``GetOptions`` - every persistable field is written onto the resulting
 /// entry as a request default and replayed on later refetches via the
 /// 3-tier resolver. URL-less puts (`url == nil`) require ``cacheKey``.
 public struct PutOptions: Sendable {
@@ -1372,9 +1372,9 @@ public struct PutOptions: Sendable {
     public let includeQueryString: Bool?
     public let priority: DownloadPriority
     public let retry: RetryConfig?
-    /// "include" | "omit" | "same-origin" — `nil` = inherit cache config.
+    /// "include" | "omit" | "same-origin" - `nil` = inherit cache config.
     public let credentials: String?
-    /// "original" | "uuid" | "custom" — `nil` = inherit cache config.
+    /// "original" | "uuid" | "custom" - `nil` = inherit cache config.
     public let naming: String?
     /// Override the on-disk filename for this entry.
     public let filename: String?
@@ -1436,12 +1436,12 @@ public struct CacheMetrics: Sendable {
     public let totalRetries: Int64
     public let failedDownloads: Int64
     public let activeDownloads: Int
-    /// Downloads admitted but not yet started, i.e. queue depth right now — a
+    /// Downloads admitted but not yet started, i.e. queue depth right now - a
     /// gauge like `activeDownloads`, not a running total. Also on
     /// ``CacheStats``, which is where this was only ever readable before.
     public let queuedDownloads: Int
     public let completedDownloads: Int
-    /// Requests the negative cache answered from a remembered failure — the
+    /// Requests the negative cache answered from a remembered failure - the
     /// origin round-trips it saved. 0 while negative caching is disabled.
     public let suppressedRequests: Int64
     /// Failure records currently held. A gauge, not a running total.
@@ -1463,7 +1463,7 @@ public struct CacheEvent: Sendable {
     /// Bytes received so far. Populated on `.downloadProgress` events
     /// from the streaming chunk path; `0` on non-download events.
     public let bytesReceived: Int64
-    /// Total bytes (Content-Length). `0` = unknown — chunked transfer
+    /// Total bytes (Content-Length). `0` = unknown - chunked transfer
     /// encoding or a server that omitted Content-Length.
     public let totalBytes: Int64
     /// Merged cached byte ranges at emit time. Populated only on `.cacheProgress`
@@ -1476,8 +1476,8 @@ public struct CacheEvent: Sendable {
     public let reason: String?
     /// Negative-cache payload (`.fetchSuppressed`, `.failureRemembered`,
     /// `.failureCleared`); `0` on every other event type. `httpStatus` is 0
-    /// for a transport failure — there was no response to read a status from
-    /// — and `suppressUntil` is 0 while a failure is still only counting
+    /// for a transport failure - there was no response to read a status from
+    /// - and `suppressUntil` is 0 while a failure is still only counting
     /// towards its status's `after` threshold, so nothing is suppressed yet.
     public let httpStatus: Int
     public let consecutiveFailures: Int
@@ -1520,7 +1520,7 @@ public enum MediaCacheError: Error, Sendable {
     /// `once()` did not receive an event of the requested type within `timeoutMs`.
     case timeout(eventType: EventType, timeoutMs: Int)
     /// `get()` with `.cacheOnly` found nothing cached. Parity with the JS
-    /// core's `CacheOnlyMissError` — the strategy never attempts the network,
+    /// core's `CacheOnlyMissError` - the strategy never attempts the network,
     /// so a miss is a terminal failure, not a `nil` success.
     case cacheOnlyMiss(key: String, message: String)
     /// `get()` failed: the download failed (transport error or non-2xx) and
@@ -1528,7 +1528,7 @@ public enum MediaCacheError: Error, Sendable {
     /// by the C++ core.
     case getFailed(message: String)
     /// `get()` was answered from a remembered failure and **no request was
-    /// made** — see ``NegativeCacheConfig``. Distinct from ``getFailed`` on
+    /// made** - see ``NegativeCacheConfig``. Distinct from ``getFailed`` on
     /// purpose: nothing was attempted, so retrying immediately will be
     /// suppressed too. ``MediaCache/getFailure(_:)`` has the detail, including
     /// when the asset will next be probed; ``MediaCache/clearFailure(_:)`` is
@@ -1583,7 +1583,7 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Build the cadence aggregator bound to `native`. The push/clear closures
     /// retain `native` (already owned by this cache), so no retain cycle back to
-    /// `self`. `minBytes` is always `-1` (inherit) — only `everyMs` retunes the
+    /// `self`. `minBytes` is always `-1` (inherit) - only `everyMs` retunes the
     /// producer (design refinement A); `deltaBytes` stays a pure JS/consumer filter.
     private static func makeProgressCadence(native: MCNativeCache) -> ProgressCadence {
         ProgressCadence(
@@ -1663,7 +1663,7 @@ public final class MediaCache: @unchecked Sendable {
             guard let map, !map.isEmpty else { return nil }
             guard let data = try? JSONSerialization.data(withJSONObject: map) else {
                 // The adapter is still installed, just with none of its
-                // settings — a SQLite adapter pointed at a path it will now
+                // settings - a SQLite adapter pointed at a path it will now
                 // ignore, for instance.
                 instanceLog.warn(LogEvents.configOptionDowngraded, [
                     LogFields.field: field,
@@ -1693,7 +1693,7 @@ public final class MediaCache: @unchecked Sendable {
                 "staleMs": c.staleMs,
             ]
         }
-        // stale-if-error rides the same shared-parser JSON doc — the C++
+        // stale-if-error rides the same shared-parser JSON doc - the C++
         // parseMediaCacheConfigJson understands `staleIfError` natively.
         if let sie = config.staleIfError {
             indexTuning["staleIfError"] = sie
@@ -1723,7 +1723,7 @@ public final class MediaCache: @unchecked Sendable {
                 .flatMap { String(data: $0, encoding: .utf8) }
             if indexTuningJson == nil {
                 // Everything in this document is a tuning knob the cache runs
-                // without, so it degrades rather than fails — but silently
+                // without, so it degrades rather than fails - but silently
                 // ignoring an explicit storagePressure or staleIfError setting
                 // is the kind of thing that gets diagnosed as "it doesn't work".
                 instanceLog.warn(LogEvents.configOptionDowngraded, [
@@ -1850,17 +1850,17 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Retrieve media through the cache using the given strategy.
     ///
-    /// Returns immediately with a ``Handle`` — synchronous handle creation
+    /// Returns immediately with a ``Handle`` - synchronous handle creation
     /// is cheap; the actual fetch runs on a background queue and is
     /// awaited via ``Handle/value``:
     ///
     /// ```swift
     /// let handle = cache.get(url)
     /// handle.on(.downloadProgress) { e in /* render progress */ }
-    /// let media = try await handle.value     // CachedMedia? — playable URL is media?.src
+    /// let media = try await handle.value     // CachedMedia? - playable URL is media?.src
     /// ```
     ///
-    /// Mirrors the JS `cache.get()` shape — same return type role across
+    /// Mirrors the JS `cache.get()` shape - same return type role across
     /// every SDK (`Promise<CachedMedia>` in JS, `Handle` here).
     public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> Handle {
         get(url, options: GetOptions(strategy: strategy, ttl: ttl))
@@ -1887,7 +1887,7 @@ public final class MediaCache: @unchecked Sendable {
     /// Accepts either: the argument is tried as a key first, then resolved as a
     /// URL, so passing the URL you called `get()` with is always correct.
     ///
-    /// Existence only — an expired entry answers `true`, and so does a video
+    /// Existence only - an expired entry answers `true`, and so does a video
     /// with a single byte range cached. For "can I play this offline?" inspect
     /// the entry's coverage instead.
     public func has(_ urlOrKey: String) -> Bool {
@@ -1902,12 +1902,12 @@ public final class MediaCache: @unchecked Sendable {
     /// ``DownloadPriority/low`` unless the caller sets another priority
     /// explicitly. Returns immediately; failures never surface (fire-and-forget).
     ///
-    /// - Single URL: `prefetch(url, options:)` — `options` are that URL's own
+    /// - Single URL: `prefetch(url, options:)` - `options` are that URL's own
     ///   (a per-URL ``GetOptions/cacheKey`` is allowed).
-    /// - Shared batch: `prefetch(urls, options:)` — `options` apply to every
+    /// - Shared batch: `prefetch(urls, options:)` - `options` apply to every
     ///   URL. A ``GetOptions/cacheKey`` on shared options is **ignored** (it
     ///   would collide across URLs).
-    /// - Per-item batch: `prefetch(items, shared:)` — each ``PrefetchItem``'s
+    /// - Per-item batch: `prefetch(items, shared:)` - each ``PrefetchItem``'s
     ///   `options` override `shared` (item wins per field; `tags` are unioned).
     ///   The only form that can set a per-URL `cacheKey`.
     public func prefetch(_ url: String, options: GetOptions = .init()) {
@@ -1951,15 +1951,15 @@ public final class MediaCache: @unchecked Sendable {
         native.fetchAheadMs()
     }
 
-    // MARK: Internal — blocking native fetch
+    // MARK: Internal - blocking native fetch
 
     /// Run the blocking `MCNativeCache.get(...)` and convert the result
     /// to ``CachedMedia``. Called from ``Handle`` on a background
-    /// queue. Internal — the public surface is ``get(_:options:)``.
+    /// queue. Internal - the public surface is ``get(_:options:)``.
     ///
     /// Throws ``MediaCacheError/cacheOnlyMiss(key:message:)`` /
     /// ``MediaCacheError/getFailed(message:)`` when the C++ core reports a
-    /// failure — aligns with the JS rejection contract ("response or throw").
+    /// failure - aligns with the JS rejection contract ("response or throw").
     /// Returns `nil` only for soft misses (e.g. an unresolvable
     /// seconds-range window).
     /// `requestId` identifies this caller to the engine's cancel bookkeeping so
@@ -1983,7 +1983,7 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
         mcOpts.priority = Int32(options.priority.rawValue)
-        // Change-detection re-render stamp — the C++ core writes it onto the
+        // Change-detection re-render stamp - the C++ core writes it onto the
         // entry via `applyRequestDefaultsToEntry` on every resolve (hit or
         // download), and the read side surfaces it (ETag → version → size).
         mcOpts.version = options.version
@@ -2024,7 +2024,7 @@ public final class MediaCache: @unchecked Sendable {
             throw MediaCacheError.getFailed(message: message)
         }
         if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
-            // Soft miss (no error) — e.g. an unresolvable seconds-range window.
+            // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return nil
         }
         // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors
@@ -2092,7 +2092,7 @@ public final class MediaCache: @unchecked Sendable {
     /// Variant of ``put(_:data:options:)`` that adopts an existing on-disk
     /// file rather than accepting bytes in memory. Hot-path optimisation
     /// for the "I just downloaded a video to disk and want to register it"
-    /// use case — the bytes never enter user-space buffers (no read +
+    /// use case - the bytes never enter user-space buffers (no read +
     /// re-write into the cache).
     ///
     /// - Parameters:
@@ -2262,7 +2262,7 @@ public final class MediaCache: @unchecked Sendable {
     ///
     /// - Parameter removeOrphans: whether to also reclaim files no index entry
     ///   claims. `nil` (the default) inherits ``SyncConfig/removeOrphanedFiles``,
-    ///   which is not the same as `false` — an app that configured deletion
+    ///   which is not the same as `false` - an app that configured deletion
     ///   still gets it from a bare `sync()`.
     @discardableResult
     public func sync(removeOrphans: Bool? = nil) -> SyncResult {
@@ -2285,7 +2285,7 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Subscribe to cache events with client-side throttling. `options` applies
     /// the same `everyMs` / `deltaPercent` / `deltaBytes` OR-gate as
-    /// ``Handle/on(_:options:handler:)`` — useful for high-frequency
+    /// ``Handle/on(_:options:handler:)`` - useful for high-frequency
     /// `.downloadProgress` / `.cacheProgress` streams. Returns a cancellation
     /// closure that removes the listener.
     @discardableResult
@@ -2345,7 +2345,7 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Per-key event subscription. Fires only for events whose `key` matches.
     /// Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
-    /// index — emit fan-out is a single hash lookup, no key comparison runs
+    /// index - emit fan-out is a single hash lookup, no key comparison runs
     /// in the hot path. Used by `Handle.on(_:handler:)`; can also be called
     /// directly when the caller already knows the cache key.
     @discardableResult
@@ -2375,7 +2375,7 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     /// Returns `true` when at least one cache-level OR per-key listener is
-    /// registered for `(eventType, key)`. Producer-side gate — lets host
+    /// registered for `(eventType, key)`. Producer-side gate - lets host
     /// code skip building expensive event payloads when nobody is watching.
     public func hasListeners(forKey key: String, eventType: EventType) -> Bool {
         return native.hasListenersForKey(key, eventType: eventType.rawValue)
@@ -2387,7 +2387,7 @@ public final class MediaCache: @unchecked Sendable {
     /// two calls.
     public func cacheKey(forUrl url: String, options: GetOptions = GetOptions()) -> String {
         // Only the fields that influence key resolution need to cross the
-        // bridge — everything else (strategy, retry, headers, etc.) is
+        // bridge - everything else (strategy, retry, headers, etc.) is
         // irrelevant to `resolveCacheKey()`.
         let mcOpts = MCGetOptions()
         mcOpts.cacheKey = options.cacheKey
@@ -2399,17 +2399,17 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Build a `Handle` without triggering a fetch. Useful when you want
     /// to attach per-key event listeners *before* another part of the
-    /// app calls ``get(_:options:)`` for the same `(url, options)` —
+    /// app calls ``get(_:options:)`` for the same `(url, options)` -
     /// guarantees the listeners are armed before any synchronous
     /// `cacheHit` event fires.
     ///
     /// For most callers, the canonical entry point is
-    /// ``get(_:options:)`` — its return value is already a `Handle`.
+    /// ``get(_:options:)`` - its return value is already a `Handle`.
     /// Use this overload only when you explicitly want subscription
     /// without a fetch.
     public func handle(for url: String, options: GetOptions = GetOptions()) -> Handle {
         // Build a Handle whose internal task is the same blocking native
-        // get — but for the "no fetch" case the caller can immediately
+        // get - but for the "no fetch" case the caller can immediately
         // call `cancel()`, OR simply attach listeners and rely on the
         // cache's internal de-duplication (the in-flight download tracker
         // collapses two get()s for the same key into a single download).
@@ -2438,7 +2438,7 @@ public final class MediaCache: @unchecked Sendable {
     /// Async companion to `on()`. Suspends until the next event of the given
     /// type is emitted, then returns it. If `timeoutMs` is provided and the
     /// event does not arrive in time, throws `MediaCacheError.timeout`. Also
-    /// honours task cancellation — cancelling the calling task unsubscribes
+    /// honours task cancellation - cancelling the calling task unsubscribes
     /// the listener and throws `CancellationError`.
     public func once(
         _ eventType: EventType,
@@ -2488,12 +2488,12 @@ public final class MediaCache: @unchecked Sendable {
     ///
     /// The stream throws what `get` would have thrown. It used to finish
     /// normally on failure, which made a failed request indistinguishable from
-    /// one that legitimately yielded nothing — `for await` would simply end and
+    /// one that legitimately yielded nothing - `for await` would simply end and
     /// the caller would carry on as if the request had succeeded.
     public func getStream(_ url: String, options: GetOptions) -> AsyncThrowingStream<CachedMedia, Error> {
         AsyncThrowingStream { continuation in
             let handle = self.get(url, options: options)
-            // Await the handle's value on a detached task — the
+            // Await the handle's value on a detached task - the
             // `AsyncStream` closure is synchronous, so we can't `await`
             // here directly.
             let urlCopy = url
@@ -2508,7 +2508,7 @@ public final class MediaCache: @unchecked Sendable {
                 } catch {
                     continuation.finish(throwing: error); return
                 }
-                // A nil result without a thrown error is a soft miss — nothing
+                // A nil result without a thrown error is a soft miss - nothing
                 // cached and nothing to report. Finishing empty is the honest
                 // answer there, and distinguishable from the throw above.
                 guard let media else {
@@ -2530,7 +2530,7 @@ public final class MediaCache: @unchecked Sendable {
                             } catch {
                                 // The stale value was already delivered and the
                                 // stream stays open, so this is a missed refresh
-                                // rather than a failure — reported, not thrown.
+                                // rather than a failure - reported, not thrown.
                                 self.log.warn(LogEvents.revalidateFailed, [
                                     LogFields.cacheKey: key,
                                     LogFields.reason: "post_revalidate_read_failed",
@@ -2567,8 +2567,8 @@ public final class MediaCache: @unchecked Sendable {
         }
         if let image = UIImage(contentsOfFile: fileURI) { return image }
         // The bytes are cached and readable, they just are not an image. Either
-        // the origin served something else — an error page under a 200 is the
-        // classic — or the payload is truncated. Both look identical from the
+        // the origin served something else - an error page under a 200 is the
+        // classic - or the payload is truncated. Both look identical from the
         // outside: an image view that stays blank.
         log.warn(LogEvents.storageCorrupt, [
             LogFields.cacheKey: key,
@@ -2580,9 +2580,9 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Binds a cache entry to a closure. Calls `onUpdate` immediately with the
     /// current result, and again whenever SWR background revalidation produces new data.
-    /// Returns a cancellation closure — call it to stop updates.
+    /// Returns a cancellation closure - call it to stop updates.
     ///
-    /// Works with any content type — images, video, audio, arbitrary files:
+    /// Works with any content type - images, video, audio, arbitrary files:
     /// ```swift
     /// let cancel = cache.bind(url: avatarURL) { result in
     ///     imageView.image = UIImage(contentsOfFile: result.src)
@@ -2599,7 +2599,7 @@ public final class MediaCache: @unchecked Sendable {
         onUpdate: @escaping @Sendable (CachedMedia) -> Void
     ) -> Cancellable {
         let handle = get(url, options: options)
-        // Resolve the initial entry off the calling thread — `bind` is
+        // Resolve the initial entry off the calling thread - `bind` is
         // a fire-and-forget convenience; callers receive the first
         // `onUpdate(...)` once the handle resolves.
         Task { [log] in
@@ -2704,7 +2704,7 @@ public final class MediaCache: @unchecked Sendable {
         }
     }
 
-    /// Cache-progress snapshot delivered to ``onCacheProgress(for:handler:)`` —
+    /// Cache-progress snapshot delivered to ``onCacheProgress(for:handler:)`` -
     /// cached byte `ranges` plus totals, mirroring the web `cacheProgress`
     /// event so a buffer bar can be driven identically across platforms.
     public struct CacheProgress: Sendable {
@@ -2736,7 +2736,7 @@ public final class MediaCache: @unchecked Sendable {
             let total = event.totalBytes > 0
                 ? event.totalBytes
                 : (self.getEntry(for: key)?.totalSize ?? 0)
-            // Ranges ride the payload (wantsRanges opt-in) — no round-trip.
+            // Ranges ride the payload (wantsRanges opt-in) - no round-trip.
             handler(CacheProgress(
                 key: key,
                 cachedBytes: cached,
@@ -2759,14 +2759,14 @@ public final class MediaCache: @unchecked Sendable {
 
     /// Stop the download for `key` outright. The transfer is aborted and its
     /// partial bytes discarded even if other `get`s were sharing it, and those
-    /// callers get a cancelled result — this is an imperative statement about the
+    /// callers get a cancelled result - this is an imperative statement about the
     /// download. ``Handle/cancel()`` is the one that expresses a single caller's
     /// waning interest and leaves the download alone while others want it.
     public func cancelDownload(_ key: String) {
         native.cancelDownload(key)
     }
 
-    /// The lane this cache's blocking `get`s run on. Process-wide by default — see
+    /// The lane this cache's blocking `get`s run on. Process-wide by default - see
     /// ``NativeCallQueue`` for why the waiting is kept off `DispatchQueue.global()`.
     /// Settable so a test can watch a narrow lane instead of the real one.
     internal var nativeCalls: NativeCallQueue = .shared
@@ -2777,7 +2777,7 @@ public final class MediaCache: @unchecked Sendable {
     /// unconditional form.
     ///
     /// Public for host bridges that mint their own ids (see
-    /// ``GetOptions/requestId``) — direct Swift callers should use
+    /// ``GetOptions/requestId``) - direct Swift callers should use
     /// ``Handle/cancel()``, which already carries the right id.
     public func cancelDownload(_ key: String, requestId: UInt64) {
         native.cancelDownload(key, requestId: requestId)
@@ -2798,7 +2798,7 @@ public final class MediaCache: @unchecked Sendable {
     /// (design §10). `kind` selects the stream (`0` = downloadProgress,
     /// `1` = cacheProgress); `key` is the cache key or `"*"` for a global floor;
     /// `intervalMs` / `minBytes` are the resolved values (`-1` inherits the
-    /// configured default). Most callers should not call this directly — the
+    /// configured default). Most callers should not call this directly - the
     /// `handle.on`/`cache.on` facades wire cadence automatically via the
     /// internal aggregator. Exposed for framework bridges (e.g. Capacitor) that
     /// own their own JS-side aggregator and push resolved values here.
@@ -2858,7 +2858,7 @@ public final class MediaCache: @unchecked Sendable {
                                 downloadMode: ps, cacheStrategy: resolvedStrategy)
     }
 
-    /// `stream()` — the native counterpart of web `cache.stream()`. Creates a
+    /// `stream()` - the native counterpart of web `cache.stream()`. Creates a
     /// streaming session (registering `key` as a first-class cache entry and
     /// auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
     /// returns the ``StreamingSession`` handle. A thin, web-symmetric alias for
@@ -2869,11 +2869,11 @@ public final class MediaCache: @unchecked Sendable {
         createSession(key: key, url: url, options: options)
     }
 
-    /// Feed-style stream prefetch — the native analogue of web `cache.stream()`
+    /// Feed-style stream prefetch - the native analogue of web `cache.stream()`
     /// called without attaching a player. Registers `key` as a first-class cache
     /// entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
-    /// written) and warms just its head — `options.prefetchBytes` (preferred) or
-    /// `options.prefetchSeconds` of the start — then forgets it. No session is
+    /// written) and warms just its head - `options.prefetchBytes` (preferred) or
+    /// `options.prefetchSeconds` of the start - then forgets it. No session is
     /// kept open; a later ``createSession`` for the same key resumes from the
     /// cached head. Ideal for warming many near-viewport feed items cheaply.
     /// Url-first form: the cache key comes from `options.request.cacheKey`
@@ -2884,7 +2884,7 @@ public final class MediaCache: @unchecked Sendable {
         let key = options.request.cacheKey ?? url
         let mcOpts = makeMCStreamingOptions(options)
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
-        // selects — parse `bitrate` to the native (preference, maxBitrate) wire
+        // selects - parse `bitrate` to the native (preference, maxBitrate) wire
         // pair. No-op for progressive URLs (the core ignores it).
         let (preference, maxBitrate) = BitrateOption.parse(options.bitrate)
         native.prefetchStream(withKey: key, url: url,
@@ -2950,7 +2950,7 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Sweep & Activity
 
-    /// Flush coalesced index changes to the backing store now — the explicit
+    /// Flush coalesced index changes to the backing store now - the explicit
     /// lifecycle durability point (index-persistence design §5.6). Call from
     /// `applicationDidEnterBackground`; clean shutdown already flushes on
     /// deinit/destroy.
@@ -2966,7 +2966,7 @@ public final class MediaCache: @unchecked Sendable {
     /// Run a proactive sweep on demand, reclaiming down to
     /// `ProactiveSweepConfig.targetPercent` of the budget (default 50%).
     /// Returns the number of entries evicted. Runs regardless of the
-    /// `enabled` flag — that only gates the automatic background timer.
+    /// `enabled` flag - that only gates the automatic background timer.
     @discardableResult
     public func runProactiveSweep() -> Int {
         Int(native.runProactiveSweep())
@@ -2991,7 +2991,7 @@ public final class MediaCache: @unchecked Sendable {
     ///     negative value (default) to let the native layer measure it via
     ///     `volumeAvailableCapacityForImportantUsage`.
     ///   - signalled: `true` when the host has its own authoritative
-    ///     low-storage signal — bypasses the configured `thresholdBytes` gate
+    ///     low-storage signal - bypasses the configured `thresholdBytes` gate
     ///     (deficit math, aggressiveness caps, and cooldown still apply).
     /// - Returns: bytes evicted. Always `0` unless
     ///   ``CacheConfig/storagePressure`` is enabled.
@@ -3104,7 +3104,7 @@ public final class StreamingSession: @unchecked Sendable {
                                             cacheStrategy: cacheStrategy.rawValue)
     }
 
-    /// Options-aware initializer — threads the full per-request bundle into the
+    /// Options-aware initializer - threads the full per-request bundle into the
     /// native session. The cache strategy is carried inside `options`.
     init(native: MCNativeCache, key: String, url: String,
          downloadMode: Int32, options: MCGetOptions) {
@@ -3142,7 +3142,7 @@ public struct CompositeMemberInfo: Sendable {
 }
 
 /// Fluent handle for the members of one composite entry (`one cache entry per
-/// video`). Mirrors the web `cache.composite(parent).members()` shape — sub-
+/// video`). Mirrors the web `cache.composite(parent).members()` shape - sub-
 /// resources are id-addressed and stored under a single `parentKey`.
 public struct CompositeEntry {
     let native: MCNativeCache
@@ -3178,7 +3178,7 @@ public struct CompositeEntry {
     /// Low-level Layer-1: write `data` at a caller-chosen byte `offset` under the
     /// parent key (half-open slot `[offset, offset+data.count)`). Mirrors the web
     /// `cache.composite(parent).writeChunk(offset, data)`. Unlike id-addressed
-    /// members, offsets are yours to choose — useful for tiled assets / model
+    /// members, offsets are yours to choose - useful for tiled assets / model
     /// shards / any "one entry, many offset-addressed chunks" layout.
     public func writeChunk(offset: Int64, data: Data) {
         native.compositeWriteChunk(parentKey, offset: offset, data: data)
@@ -3213,7 +3213,7 @@ public struct CompositeEntry {
 
 // MARK: - VideoMemberStore
 
-/// Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`.
+/// Member class - drives per-class TTL. Mirrors C++ `mediacache::MemberKind`.
 public enum MemberKind: Int32, Sendable {
     case manifest = 0
     case segment = 1
@@ -3234,8 +3234,8 @@ public struct VideoMemberStoreConfig: Sendable {
     /// distinct manifest/segment URLs under one video entry while the URLs are
     /// still used for fetches + member ids. Mirrors `GetOptions.cacheKey`.
     public var cacheKey: String?
-    /// Adaptive members are always chunk-stored — the manifest has already split
-    /// them into separate objects — so only the eviction unit is a choice here.
+    /// Adaptive members are always chunk-stored - the manifest has already split
+    /// them into separate objects - so only the eviction unit is a choice here.
     /// `nil` inherits the cache-level ``CacheConfig/videoEvictionMode``.
     public var videoEvictionMode: VideoShape?
     /// `0` inherits the cache-level ``CacheConfig/chunkSizeBytes``.
@@ -3252,7 +3252,7 @@ public struct VideoMemberStoreConfig: Sendable {
     public var ttl: Int64?
     /// Tags stamped on the parent entry.
     public var tags: [String]
-    /// Pin the parent entry — survives eviction sweeps (offline downloads).
+    /// Pin the parent entry - survives eviction sweeps (offline downloads).
     public var pinned: Bool
     /// Download priority for the parent entry; nil = inherit.
     public var priority: DownloadPriority?
@@ -3421,13 +3421,13 @@ extension MediaCache {
     }
 
     /// Warm a time SECTION of an HLS/DASH video into the single composite entry
-    /// that `store` owns — the control-plane mirror of the web get()/prefetch()
+    /// that `store` owns - the control-plane mirror of the web get()/prefetch()
     /// composite warm path. Parses the manifest natively, picks a
     /// variant/representation per `bitrate` (default highest),
     /// windows its segments to `[fromSeconds, toSeconds)` (snap outward to whole segments;
     /// `fromSeconds < 0` OR `toSeconds <= fromSeconds` warms the whole video) and
     /// fetch-throughs the init/map, each distinct key, and the windowed segments
-    /// as members. Bytes never leave native — a later player / `get(range:)` on
+    /// as members. Bytes never leave native - a later player / `get(range:)` on
     /// the same video reuses them. Best-effort: a single failed segment is
     /// counted, not fatal.
     @discardableResult
@@ -3445,7 +3445,7 @@ extension MediaCache {
             membersFailed: r.count > 1 ? r[1].intValue : 0)
     }
 
-    /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+    /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** - the
     /// member store is implicit (auto-created from `options`, used, and released
     /// when it goes out of scope), matching `cache.warmVideoSection(url, opts)`
     /// on the JS core and the other SDKs. Pass `options.store` to reuse a member
@@ -3477,7 +3477,7 @@ extension MediaCache {
     }
 }
 
-/// Options for the canonical ``MediaCache/warmVideoSection(_:options:)`` — the
+/// Options for the canonical ``MediaCache/warmVideoSection(_:options:)`` - the
 /// explicit `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache. Bundles
 /// the window + rendition knobs with the full ``GetOptions`` request set; omit
 /// the window to warm the whole video. Pass `store` to reuse an explicit member
@@ -3504,7 +3504,7 @@ public struct WarmVideoSectionOptions: Sendable {
     }
 }
 
-/// Parser for the public `bitrate` option — the single knob that drives both
+/// Parser for the public `bitrate` option - the single knob that drives both
 /// warm/prefetch rendition selection and player ABR capping. Mirrors the web
 /// `parseBitrate` / C++ core semantics, turning a `bitrate` string into the
 /// native wire pair `(preference, maxBitrate)` the C-ABI expects (`0` = highest,
@@ -3605,7 +3605,7 @@ private let _sweepTaskIdentifier = "dev.mediacache.sweep"
 private var _sweepConfigRegistry: [String: CacheConfig] = [:]
 private var _sweepTaskRegistered = false
 
-/// Scheduling is process-wide — one BGTask serves every registered cache — so
+/// Scheduling is process-wide - one BGTask serves every registered cache - so
 /// there is no single instance to log through. The loudest registered config
 /// wins, on the grounds that someone who turned logging up wants to see this.
 private func _sweepLog() -> MediaCacheLog {
@@ -3641,7 +3641,7 @@ private func _scheduleNextSweep() {
         try BGTaskScheduler.shared.submit(request)
     } catch {
         // Usually a missing BGTaskSchedulerPermittedIdentifiers entry, and the
-        // symptom is that the cache quietly never sweeps in the background —
+        // symptom is that the cache quietly never sweeps in the background -
         // months later, on a device that is simply full.
         _sweepLog().warn(LogEvents.apiCallFailed, [
             LogFields.method: "registerBackgroundSweep",

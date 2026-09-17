@@ -2,7 +2,7 @@
  * The bridge's logging facade: gating, redaction, and the guarantee that a
  * broken sink cannot take the app down with it.
  *
- * These mirror the core's own logging tests. The duplication is deliberate —
+ * These mirror the core's own logging tests. The duplication is deliberate -
  * this facade is a separate copy so that a native-only app need not install the
  * JavaScript engine, and a copy that is not tested is a copy that will drift.
  */

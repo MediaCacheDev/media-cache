@@ -31,7 +31,7 @@ export interface UseCacheDownloadOptions
 /**
  * React hook that subscribes to the cache's reactive store and
  * re-renders when state changes. Concurrent-mode safe via
- * `useSyncExternalStore` — no tearing.
+ * `useSyncExternalStore` - no tearing.
  *
  * The store is resolved automatically from the ambient
  * `<CacheProvider>`. Wrap a subtree with `<StoreProvider value={mock}>`
@@ -56,12 +56,12 @@ export function useCacheState(
  *
  * Returns `null` if the key has no active or completed download.
  * Re-renders only when the store emits an event for this key
- * (not on every event for any key) — backed by
+ * (not on every event for any key) - backed by
  * {@link CacheStore.subscribeKey}.
  *
  * Pass `options` to coalesce re-renders. Throttling matches the
  * shape of the per-handle `handle.on('progress', cb, opts)` API
- * ({@link SubscribeKeyOptions}) — terminal state transitions are
+ * ({@link SubscribeKeyOptions}) - terminal state transitions are
  * passed through by default so the final 100% / failed / cancelled
  * state is never lost.
  *
@@ -101,13 +101,13 @@ export function useCacheDownload(
  * `store.resolve()`.
  *
  * Auto-triggers a `store.resolve()` if no entry exists yet and no
- * download is in flight — same auto-fetch contract as
+ * download is in flight - same auto-fetch contract as
  * {@link useCachedMedia} but exposes the *raw* row, not a
  * render-ready shape. Use this for cache-management UIs (per-item
  * size, pin toggles, expiry display) where you need fields that
  * `useCachedMedia` hides.
  *
- * Backed by {@link CacheStore.subscribeKey} — re-renders only when
+ * Backed by {@link CacheStore.subscribeKey} - re-renders only when
  * an event for this key lands.
  *
  * Cross-framework parity with `useCachedEntry` (Preact, RN, Vue),

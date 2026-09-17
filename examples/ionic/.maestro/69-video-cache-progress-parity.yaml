@@ -1,4 +1,4 @@
-# V7.7 — cacheProgress push parity on the native C++ core (gated push, monotonic
+# V7.7 - cacheProgress push parity on the native C++ core (gated push, monotonic
 # cachedBytes, ranges from byte 0, percent 0..100). Same op-id/verdict as RN.
 appId: ${APP_ID}
 ---

@@ -158,7 +158,7 @@ TEST_F(AutoPrefetchTest, PrefetchBytesWarmsHeadImmediately) {
     cfg.prefetchBytes = 120000;
     auto session = cache->createStreamingSession(url, url, cfg);
 
-    // 120KB warmed from byte 0 — far past the 64KB minimum probe window.
+    // 120KB warmed from byte 0 - far past the 64KB minimum probe window.
     EXPECT_TRUE(waitFor([&] { return session->hasRange(0, 110000); }));
 }
 
@@ -186,7 +186,7 @@ TEST_F(AutoPrefetchTest, PrefetchSecondsResolvesViaMoovAtEnd) {
     cfg.prefetchSeconds = 8;
     auto session = cache->createStreamingSession(url, url, cfg);
 
-    // moov isn't in the head probe here — the continuation must fetch the
+    // moov isn't in the head probe here - the continuation must fetch the
     // trailing region, parse it, then warm the resolved window.
     EXPECT_TRUE(waitFor([&] { return session->hasRange(0, 150000); }));
 }

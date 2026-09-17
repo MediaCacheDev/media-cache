@@ -1,5 +1,5 @@
 /**
- * Read versions.env — the repo-root source of truth for every published
+ * Read versions.env - the repo-root source of truth for every published
  * package version.
  *
  * Shared by `gen-web-versions.mjs` (which projects it into the docs site) and

@@ -8,7 +8,7 @@ import { test, expect, type Page } from "@playwright/test";
  * contracts under jsdom/node with a mocked fetcher. This spec closes the
  * final gap: a real Chromium page, real network fetches through the Vite
  * CDN endpoint, Cache API storage, and the actual `@reduxjs/toolkit` /
- * `zustand` / `mobx` / `vuex` / `pinia` packages — all five bindings fed by
+ * `zustand` / `mobx` / `vuex` / `pinia` packages - all five bindings fed by
  * one live `CacheStore` (see `harness.ts` → `window.stateHarness`).
  */
 

@@ -5,17 +5,17 @@ import { test, expect, type Page } from "@playwright/test";
  * browser against a real (Vite-plugin) HTTP origin.
  *
  * What's exercised:
- *   1. HTTP lane — `http.maxRetries`, `http.backoff`, `http.backoffDelayMs`,
+ *   1. HTTP lane - `http.maxRetries`, `http.backoff`, `http.backoffDelayMs`,
  *      final success after N server failures.
- *   2. HTTP-lane default (`http.enabled: false`) — a 503 fails fast, no retries.
- *   3. `perStatusCode` override — lane enabled with `maxRetries: 0`,
+ *   2. HTTP-lane default (`http.enabled: false`) - a 503 fails fast, no retries.
+ *   3. `perStatusCode` override - lane enabled with `maxRetries: 0`,
  *      per-status override for 429 unlocks retries.
  *   4. Per-request `retry` overrides cache-level `retry` (per-lane merge).
- *   5. `exhausted` — retries run out, final status surfaces as an error.
+ *   5. `exhausted` - retries run out, final status surfaces as an error.
  *   6. Retry events observable on the public `cache.on('downloadFailed', …)`
  *      emitter (one emission per scheduled retry).
  *
- * These run against the in-memory storage adapter with no Service Worker —
+ * These run against the in-memory storage adapter with no Service Worker -
  * retry lives entirely in the JS core between `createMediaCache` and fetch.
  * We count real server hits via the `X-Flaky-Attempt` response header and
  * the `/__test-request-log` namespaced log, so "retry happened" is asserted

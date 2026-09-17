@@ -1,5 +1,5 @@
 // Native AVPlayer video playback e2e suite (video-e2e-test-plan.md groups
-// V1 / V3 / V5) — real AVFoundation decode against the Node test-server's
+// V1 / V3 / V5) - real AVFoundation decode against the Node test-server's
 // ffmpeg fixtures (`make start-test-server`, reached via localhost:4567).
 //
 // The iOS-flavoured mirror of examples/android's VideoPlaybackE2ETest.kt:
@@ -13,9 +13,9 @@
 //   - HLS:         same API → local HlsProxyServer + VideoMemberStore
 //
 // Like the rest of MediaCacheKit's tests (`make e2e-native-ios`), this runs
-// via `swift test` on the macOS host — the same AVFoundation media stack as
+// via `swift test` on the macOS host - the same AVFoundation media stack as
 // the simulator. When the test-server is not running, the suite skips
-// itself instead of failing. DASH (V4) is Android/web-only — AVPlayer has
+// itself instead of failing. DASH (V4) is Android/web-only - AVPlayer has
 // no MPD support. WebM (V1.6) asserts the documented *graceful failure*.
 //
 // Run: make e2e-ios-playback
@@ -75,7 +75,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         if !Self.fixtureMeta.isEmpty { return }
         guard let health = try? httpGet("/health"), health == "ok" else {
             throw XCTSkip(
-                "test-server not reachable at \(Self.base) — run `make start-test-server` first"
+                "test-server not reachable at \(Self.base) - run `make start-test-server` first"
             )
         }
         let raw = try httpGet("/media/manifest.json")
@@ -193,9 +193,9 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    // ═══ Group V1 — progressive stream-while-cache ══════════════════════
+    // ═══ Group V1 - progressive stream-while-cache ══════════════════════
 
-    /// V1.1 — cold play, buffered ranges grow from zero, media requests hit origin.
+    /// V1.1 - cold play, buffered ranges grow from zero, media requests hit origin.
     func test_v1_1_coldPlayFaststartRangesGrowFromZero() {
         let url = media(Self.fast)
         let item = cache.playerItem(for: URL(string: url)!, downloadMode: .progressive)
@@ -214,7 +214,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    /// V1.2 — warm replay same key: zero media requests.
+    /// V1.2 - warm replay same key: zero media requests.
     func test_v1_2_warmReplayZeroMediaRequests() {
         let url = media(Self.fast)
         fullyCache(url, totalBytes: bytesOf(Self.fast))
@@ -231,7 +231,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
                        "warm replay must not touch the origin")
     }
 
-    /// V1.3 — warm replay with the network dead (server destroys media sockets).
+    /// V1.3 - warm replay with the network dead (server destroys media sockets).
     func test_v1_3_offlineReplayAfterFullCache() {
         let url = media(Self.fast)
         fullyCache(url, totalBytes: bytesOf(Self.fast))
@@ -247,9 +247,9 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    /// V1.4 — non-faststart MP4 (moov at EOF) still plays. Unlike ExoPlayer
+    /// V1.4 - non-faststart MP4 (moov at EOF) still plays. Unlike ExoPlayer
     /// (which seeks to the tail for the moov), AVFoundation walks the file
-    /// linearly to EOF before starting — so the assertion here is liveness +
+    /// linearly to EOF before starting - so the assertion here is liveness +
     /// the moov region (file tail) ending up cached, not a tail range jump.
     func test_v1_4_slowstartMoovLastPlays() {
         let url = media(Self.slow)
@@ -262,14 +262,14 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
 
         // Reaching readyToPlay on a moov-last file requires the tail (moov)
-        // bytes — they must be present in the cache.
+        // bytes - they must be present in the cache.
         let ranges = cache.bufferedRanges(for: url)
         let tailCovered = ranges.contains { $0.toBytes >= bytesOf(Self.slow) }
         XCTAssertTrue(tailCovered,
                       "the moov tail region should be cached, got \(ranges)")
     }
 
-    /// V1.6 — WebM on AVFoundation: documented graceful failure, no crash.
+    /// V1.6 - WebM on AVFoundation: documented graceful failure, no crash.
     func test_v1_6_webmFailsGracefully() {
         let url = media(Self.webm)
         let item = cache.playerItem(for: URL(string: url)!, downloadMode: .progressive)
@@ -285,7 +285,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    /// V1.7 — mid-file cold seek: request pattern jumps, no linear walk to the seek point.
+    /// V1.7 - mid-file cold seek: request pattern jumps, no linear walk to the seek point.
     func test_v1_7_midFileColdSeekJumpsRanges() {
         // Throttle so the linear head download can't reach the seek point first.
         let url = media(Self.long, query: "?__throttle_kbps=3000")
@@ -319,12 +319,12 @@ final class VideoPlaybackE2ETests: XCTestCase {
         )
     }
 
-    /// V1.11 — player teardown mid-download: AVFoundation cancels the loading
+    /// V1.11 - player teardown mid-download: AVFoundation cancels the loading
     /// request (`didCancel` → `playerIdle()` → download cancel), the partial
     /// ranges persist, and a fresh player resumes from the cached head.
     ///
     /// Note on V1.8 (window idling while merely *paused*): not observable at
-    /// fixture scale on AVFoundation — AVPlayer requests all-data-to-EOF and
+    /// fixture scale on AVFoundation - AVPlayer requests all-data-to-EOF and
     /// its internal buffer high-water mark exceeds our 4.8MB fixture, so a
     /// paused player happily accepts the whole file. The iOS-native download
     /// control mechanism is the cancel path exercised here (Android covers the
@@ -371,7 +371,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player2.replaceCurrentItem(with: nil)
     }
 
-    /// V1.9 — FULL mode keeps downloading to EOF while playback is paused at ~1s.
+    /// V1.9 - FULL mode keeps downloading to EOF while playback is paused at ~1s.
     func test_v1_9_fullModeDownloadsToEofWhilePaused() {
         let url = media(Self.long)
         let item = cache.playerItem(for: URL(string: url)!, downloadMode: .full)
@@ -388,9 +388,9 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    // ═══ Group V5 — prefetch & fetch-ahead ══════════════════════════════
+    // ═══ Group V5 - prefetch & fetch-ahead ══════════════════════════════
 
-    /// V5.1 — prefetchBytes: detached head warm of ~256 KB, then requests stop.
+    /// V5.1 - prefetchBytes: detached head warm of ~256 KB, then requests stop.
     func test_v5_1_prefetchBytesDetachedHeadWarm() {
         let url = media(Self.long)
         let head: Int64 = 256 * 1024
@@ -403,7 +403,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
             cachedBytes(url) >= head
         }
 
-        // Warm must stop at the head — not run away toward EOF.
+        // Warm must stop at the head - not run away toward EOF.
         RunLoop.current.run(until: Date().addingTimeInterval(2.0))
         let cached = cachedBytes(url)
         let slack: Int64 = 2 * 1024 * 1024
@@ -414,7 +414,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
                        "warm should start at byte 0")
     }
 
-    /// V5.2 — prefetchSeconds resolves via moov to a duration-proportional head.
+    /// V5.2 - prefetchSeconds resolves via moov to a duration-proportional head.
     func test_v5_2_prefetchSecondsResolvesProportionalHead() {
         let url = media(Self.long)
         let seconds: Int64 = 5
@@ -434,7 +434,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
                           "prefetchSeconds must not download the whole file")
     }
 
-    /// V5.6 — prefetch-then-play: playback never re-fetches the warmed head.
+    /// V5.6 - prefetch-then-play: playback never re-fetches the warmed head.
     func test_v5_6_prefetchThenPlayNoHeadRefetch() {
         let url = media(Self.long)
         let head: Int64 = 512 * 1024
@@ -458,7 +458,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
 
         // Any network fetch during playback must start at/after the warmed
-        // head (minus chunk-alignment slack) — the head itself is a pure hit.
+        // head (minus chunk-alignment slack) - the head itself is a pure hit.
         let starts = requestedFromBytes("/media/\(Self.long)")
         let slack: Int64 = 512 * 1024
         XCTAssertTrue(
@@ -467,14 +467,14 @@ final class VideoPlaybackE2ETests: XCTestCase {
         )
     }
 
-    // ═══ Group V3 — HLS via local proxy + VideoMemberStore ══════════════
+    // ═══ Group V3 - HLS via local proxy + VideoMemberStore ══════════════
 
     /// Members of the composite entry anchored to the master manifest URL.
     private func compositeMembers(_ manifestUrl: String) -> [String] {
         cache.composite(manifestUrl).list().map { $0.id }
     }
 
-    /// V3.1 — cold HLS VOD play; composite members = playlists + segments.
+    /// V3.1 - cold HLS VOD play; composite members = playlists + segments.
     func test_v3_1_hlsColdPlayCompositeMembers() {
         let master = media("hls/master.m3u8")
         let item = cache.playerItem(for: URL(string: master)!)
@@ -494,7 +494,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
                       "expected TS segment members, got \(members)")
     }
 
-    /// V3.2 — warm HLS replay: zero segment fetches.
+    /// V3.2 - warm HLS replay: zero segment fetches.
     func test_v3_2_hlsWarmReplayZeroSegmentFetches() {
         let master = media("hls/master.m3u8")
 
@@ -527,7 +527,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
                        "warm replay must not re-fetch any TS segment")
     }
 
-    /// V3.8 — warmVideoSection(0–4s) then play: warmed segments are not re-fetched.
+    /// V3.8 - warmVideoSection(0–4s) then play: warmed segments are not re-fetched.
     func test_v3_8_warmSectionThenPlayZeroSegmentFetchesInSpan() {
         let master = media("hls/master.m3u8")
 
@@ -550,7 +550,7 @@ final class VideoPlaybackE2ETests: XCTestCase {
         cache.releaseHlsProxy()
 
         // Segments covering [0, 4s) (2s each) must be served from cache. The
-        // player may prebuffer beyond the span — that's expected and allowed.
+        // player may prebuffer beyond the span - that's expected and allowed.
         XCTAssertEqual(requestCount("v240_000.ts"), 0, "v240_000.ts must be a cache hit")
         XCTAssertEqual(requestCount("v240_001.ts"), 0, "v240_001.ts must be a cache hit")
     }

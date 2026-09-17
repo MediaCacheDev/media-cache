@@ -2,10 +2,10 @@
 #
 # Build CMediaCache.xcframework + MediaCacheKit.xcframework and publish
 # them to both:
-#   (a) dist/ at the repo root — consumed by SwiftPM .binaryTarget
+#   (a) dist/ at the repo root - consumed by SwiftPM .binaryTarget
 #       (examples/ios) and as the physical location of the xcframework
 #       zips that CocoaPods downloads from.
-#   (b) ~/.cocoapods/repos/media-cache-local/ — a private CocoaPods
+#   (b) ~/.cocoapods/repos/media-cache-local/ - a private CocoaPods
 #       spec repo that acts as the iOS equivalent of Gradle's
 #       mavenLocal(). Consumers (React Native / Flutter / Capacitor
 #       hybrid SDKs) declare `s.dependency 'MediaCacheKit'` in their
@@ -20,7 +20,7 @@
 # ------------------------------
 # The SwiftPM layout already has two modules: CMediaCache (ObjC++/C++
 # core) and MediaCacheKit (Swift on top). Shipping each as its own
-# xcframework mirrors that layout one-for-one — the Swift files keep
+# xcframework mirrors that layout one-for-one - the Swift files keep
 # `import CMediaCache` exactly as written, and C++ plugin authors write
 # `#include <CMediaCache/mediacache/cache_plugin.h>` which resolves via
 # the framework's Headers/ via the Xcode -F search path. Consumers add
@@ -175,7 +175,7 @@ inject_mediacache_headers() {
 
   # URLSessionPlatformHttp.h is kept at project-visibility in the xcodegen
   # spec (so it doesn't get promoted into the Swift-visible Clang module
-  # — its std::shared_ptr body would break `import CMediaCache`). Hybrid
+  # - its std::shared_ptr body would break `import CMediaCache`). Hybrid
   # SDK .mm bridges still need to #include <CMediaCache/URLSessionPlatformHttp.h>
   # so they can hand a URLSession-backed PlatformHttp to the raw C++
   # MediaCache config. Copy it into the top-level Headers/ dir after the
@@ -223,7 +223,7 @@ make_xcframework MediaCacheKit
 # ─── 5. Flat-header copy for SPM DemoPlugins `-I` consumption ─────────
 #
 # SPM's .binaryTarget doesn't expose a framework's Headers/ as a plain
-# header search path to dependent C++ targets — it's only surfaced via
+# header search path to dependent C++ targets - it's only surfaced via
 # the -F (framework search) path for Swift/Clang module imports.
 # The DemoPlugins target in examples/ios writes
 # `#include <CMediaCache/mediacache/cache_plugin.h>` in plain-C++ land,
@@ -250,7 +250,7 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 #
 # This is the linchpin of the "transitive install" UX. The hybrid SDK
 # podspecs (media-cache-react-native, media_cache,
-# MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'` — same as
+# MediaCacheCapacitor) declare `s.dependency 'MediaCacheKit'` - same as
 # they'd do if MediaCacheKit were published on CocoaPods trunk. For
 # local dev we mirror trunk by running our own private spec repo at
 # ~/.cocoapods/repos/media-cache-local/ (a git-backed directory, just
@@ -268,7 +268,7 @@ echo "📄  Flat header copy → $HEADERS_OUT ($header_count headers)"
 # Consumer Podfile needs one line at the top:
 #   source 'file://<SPEC_REPO_DIR>'
 #   source 'https://cdn.cocoapods.org/'  # for Expo / React / Flutter / Capacitor
-# …and then NO direct `pod 'MediaCacheKit'` / `pod 'CMediaCache'` lines —
+# …and then NO direct `pod 'MediaCacheKit'` / `pod 'CMediaCache'` lines -
 # exactly what a downstream user will see once we publish to trunk.
 
 zip_xcframework() {
@@ -317,7 +317,7 @@ cat > "$CMC_SPEC_DIR/CMediaCache.podspec" <<EOF
 Pod::Spec.new do |s|
   s.name             = 'CMediaCache'
   s.version          = '$SDK_VERSION'
-  s.summary          = 'libmediacache C++/ObjC++ core — binary xcframework'
+  s.summary          = 'libmediacache C++/ObjC++ core - binary xcframework'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
@@ -333,7 +333,7 @@ Pod::Spec.new do |s|
   # an explicit MACH_O_TYPE, which yields a static library inside the
   # framework bundle. Marking the pod as a static_framework lets it
   # coexist with host apps that use \`use_frameworks!\` (Capacitor,
-  # Flutter, or Swift-heavy RN apps) — CocoaPods stops complaining
+  # Flutter, or Swift-heavy RN apps) - CocoaPods stops complaining
   # about "transitive dependencies that include statically linked
   # binaries" and links it statically into each consuming framework.
   s.static_framework = true
@@ -350,7 +350,7 @@ cat > "$MCK_SPEC_DIR/MediaCacheKit.podspec" <<EOF
 Pod::Spec.new do |s|
   s.name             = 'MediaCacheKit'
   s.version          = '$SDK_VERSION'
-  s.summary          = 'iOS/macOS media caching SDK — Swift over libmediacache C++ core'
+  s.summary          = 'iOS/macOS media caching SDK - Swift over libmediacache C++ core'
   s.homepage         = 'https://mediacache.dev'
   s.license          = { :type => 'MIT' }
   s.author           = { 'Daniel Kasprowicz' => '9932671+danielkpl2@users.noreply.github.com' }
@@ -363,7 +363,7 @@ Pod::Spec.new do |s|
   }
   s.vendored_frameworks = 'MediaCacheKit.xcframework'
 
-  # See CMediaCache.podspec for why this is set. Same rationale —
+  # See CMediaCache.podspec for why this is set. Same rationale -
   # static framework inside a \`use_frameworks!\` host.
   s.static_framework = true
 
@@ -386,7 +386,7 @@ EOF
 # See scripts/invalidate_cocoapods_caches.sh for the full rationale. The
 # Makefile target ALSO invokes this script unconditionally on every
 # `build-xcframework` call so the up-to-date fast-path still wipes stale
-# caches between sessions — duplicating the call here is harmless because
+# caches between sessions - duplicating the call here is harmless because
 # the script is idempotent.
 COCOAPODS_LOCAL_REPO="$SPEC_REPO_DIR" \
   "$SCRIPT_DIR/invalidate_cocoapods_caches.sh"

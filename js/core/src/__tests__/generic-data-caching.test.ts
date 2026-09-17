@@ -300,7 +300,7 @@ describe("Generic data caching", () => {
       expect(await cached.json()).toEqual(payload);
     });
 
-    it("fresh download .json() uses pre-seeded data — no extra storage.read()", async () => {
+    it("fresh download .json() uses pre-seeded data - no extra storage.read()", async () => {
       const fetcher = jsonFetcher({ lazy: true });
       const cache = createMediaCache({ storage, request: fetcher });
       const readSpy = vi.spyOn(storage, "read");
@@ -360,7 +360,7 @@ describe("Generic data caching", () => {
       expect(await result.text()).toBe(html);
     });
 
-    it("cache-hit .data() also uses pre-seeded data — no extra storage.read()", async () => {
+    it("cache-hit .data() also uses pre-seeded data - no extra storage.read()", async () => {
       const payload = { cached: true };
       const fetcher = jsonFetcher(payload);
       const cache = createMediaCache({ storage, request: fetcher });

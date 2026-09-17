@@ -6,7 +6,7 @@
 #
 #     .package(url: "https://github.com/MediaCacheDev/media-cache", from: "<X>")
 #
-# This is the SwiftPM analogue of `pod trunk push` — the "ship the
+# This is the SwiftPM analogue of `pod trunk push` - the "ship the
 # binary distribution to the public registry" step. CocoaPods publish
 # is handled separately (`pod trunk push CMediaCache.podspec` /
 # `pod trunk push MediaCacheKit.podspec` against the same `dist/*.zip`
@@ -17,7 +17,7 @@
 #  1. Verifies dist/{CMediaCache,MediaCacheKit}.xcframework.zip exist
 #     (rebuilds via `make build-xcframework` if --rebuild is passed).
 #  2. Computes SHA256 of each zip with `swift package compute-checksum`
-#     (the canonical SwiftPM-blessed tool — different from raw shasum).
+#     (the canonical SwiftPM-blessed tool - different from raw shasum).
 #  3. Templates the new URL + checksums into the root /Package.swift.
 #  4. Verifies the file still parses with `swift package describe`.
 #  5. Verifies `gh` CLI is authenticated.
@@ -61,7 +61,7 @@ PKG_SWIFT="$REPO_ROOT/Package.swift"
 
 # ── Args ──────────────────────────────────────────────────────────────
 #
-# Versions live in /versions.env (sourced below) — there is no
+# Versions live in /versions.env (sourced below) - there is no
 # positional VERSION arg. The release tag is `v$MEDIA_CACHE_NATIVE_VERSION`
 # (matches Package.swift's mediaCacheVersion + the binary podspecs'
 # GitHub Release URLs).
@@ -164,7 +164,7 @@ fi
 
 # ── 2. Compute SwiftPM checksums ─────────────────────────────────────
 #
-# `swift package compute-checksum` is the SwiftPM-blessed primitive —
+# `swift package compute-checksum` is the SwiftPM-blessed primitive -
 # it hashes the contents of the zip's payload, not the zip itself
 # (which would change on every rebuild from timestamp drift even when
 # the binary is byte-identical). Using anything else (raw shasum,
@@ -180,7 +180,7 @@ echo "    MediaCacheKit.xcframework.zip sha256: ${MCK_SHA:0:12}…"
 # ── 3. Bump versions everywhere + template Package.swift checksums ──
 #
 # Version pins live in ~10 files across SwiftPM / CocoaPods / npm /
-# Gradle / Flutter — `scripts/bump_versions.sh` is the single source of
+# Gradle / Flutter - `scripts/bump_versions.sh` is the single source of
 # truth for those. We delegate the version write here, then this script
 # only owns the SwiftPM-specific checksums (which don't belong in the
 # generic version bumper).
@@ -214,7 +214,7 @@ awk -v new="$MCK_SHA" '
   { print }
 ' "$PKG_SWIFT" > "$PKG_SWIFT.tmp" && mv "$PKG_SWIFT.tmp" "$PKG_SWIFT"
 
-# Sanity check — both checksums + the bump_versions-driven version
+# Sanity check - both checksums + the bump_versions-driven version
 # pin landed.
 grep -q "mediaCacheVersion = \"$VERSION\"" "$PKG_SWIFT" || {
   echo "❌  bump_versions.sh did not pin Package.swift mediaCacheVersion to $VERSION" >&2
@@ -285,7 +285,7 @@ MediaCacheKit.xcframework.zip sha256: $MCK_SHA
 "
 
 echo "🏷️   Tagging v$VERSION..."
-# Annotated tag — required by `gh release create` to attach release notes.
+# Annotated tag - required by `gh release create` to attach release notes.
 # Signed if the user has a default GPG/SSH key configured; falls back to
 # unsigned tag otherwise (`-s`'s missing-key error is not fatal here).
 if git config --get user.signingkey >/dev/null 2>&1; then
@@ -313,7 +313,7 @@ echo "🚀  Pushing branch + tag to origin..."
 git push origin "$RELEASE_BRANCH"
 git push origin "v$VERSION"
 
-# Release notes — auto-extract from CHANGELOG.md if present, else
+# Release notes - auto-extract from CHANGELOG.md if present, else
 # fall back to a minimal placeholder. The script intentionally does
 # NOT block on missing notes; a CHANGELOG-less release still ships.
 NOTES_FILE="${GH_RELEASE_NOTES:-}"
@@ -392,7 +392,7 @@ EOF
 
 # `swift package resolve` actually downloads the binary targets (and
 # fails on checksum mismatch). It does not compile, which is the
-# right level — we want to verify the published artefacts download
+# right level - we want to verify the published artefacts download
 # and pass SwiftPM's integrity check, not that they link cleanly into
 # every host (linker checks belong in the test apps).
 ( cd "$SMOKE_DIR" && swift package resolve )

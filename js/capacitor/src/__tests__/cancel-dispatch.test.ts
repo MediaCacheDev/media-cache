@@ -4,7 +4,7 @@
  *
  * Several `getLive()`s for one URL are deduplicated onto a single transfer in the
  * native engine, so a cancel keyed only on the cache key abandons the bytes for
- * every caller sharing it — closing one popup would blank the same image in a nav
+ * every caller sharing it - closing one popup would blank the same image in a nav
  * bar. The engine can refcount instead, but only if each caller is named:
  * `getLive()` mints an id, sends it as `requestId`, and `handle.cancel()` sends
  * the same id back so the engine can decide whether anyone is left.
@@ -47,7 +47,7 @@ import { MediaCache } from '../index';
 const { native: mockNative } = hoisted;
 const URL = 'https://cdn.test/hero.jpg';
 
-describe('handle.cancel() — request-scoped cancellation dispatch', () => {
+describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   beforeEach(async () => {
     for (const fn of Object.values(mockNative)) fn.mockReset();
     mockNative.create.mockResolvedValue({ cacheId: 'cancel-dispatch' });
@@ -99,7 +99,7 @@ describe('handle.cancel() — request-scoped cancellation dispatch', () => {
     });
   });
 
-  it('is idempotent — a second cancel does not withdraw twice', async () => {
+  it('is idempotent - a second cancel does not withdraw twice', async () => {
     const handle = MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL });
     handle.cancel();
     handle.cancel();

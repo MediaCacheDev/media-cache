@@ -10,7 +10,7 @@ import { test, expect, type Page } from "@playwright/test";
  * response headers and computes TTL from them.
  *
  * resolveTtl priority:
- *   1. options.ttl (per-request) — highest
+ *   1. options.ttl (per-request) - highest
  *   2. config.defaultTTL (global)
  *   3. ignoreServerHeaders → null (cache forever)
  *   4. Cache-Control: immutable → null (cache forever)
@@ -331,7 +331,7 @@ async function ttlProbe(
   return { ...results, originHits: countFor(log, `/cdn/edge-${tag}-`) };
 }
 
-test.describe("TTL edge cases — malformed & unusual headers", () => {
+test.describe("TTL edge cases - malformed & unusual headers", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -382,7 +382,7 @@ test.describe("TTL edge cases — malformed & unusual headers", () => {
   test("empty Cache-Control: falsy string, TTL null, entry cached", async ({
     page,
   }) => {
-    // ?cc= sends empty string — "" is falsy, skips CC parsing entirely
+    // ?cc= sends empty string - "" is falsy, skips CC parsing entirely
     const r = await ttlProbe(page, "empty", "");
     expect(r.ttl).toBeNull();
     expect(r.r2FromCache).toBe(true);
@@ -398,7 +398,7 @@ test.describe("TTL edge cases — malformed & unusual headers", () => {
     expect(r.originHits).toBe(1);
   });
 
-  test("no-cache (without no-store): cached but stale — revalidated on second access", async ({
+  test("no-cache (without no-store): cached but stale - revalidated on second access", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "nocache", "no-cache");
@@ -462,7 +462,7 @@ test.describe("TTL edge cases — malformed & unusual headers", () => {
   });
 });
 
-test.describe("TTL edge cases — explicit client TTL values", () => {
+test.describe("TTL edge cases - explicit client TTL values", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -480,7 +480,7 @@ test.describe("TTL edge cases — explicit client TTL values", () => {
   // sentinel the native bindings send for nil/null, and a caller who arrives at
   // a negative by subtracting two clocks means "don't know". So the request
   // falls through to the server's max-age rather than backdating the entry.
-  test("explicit ttl: -1 (negative) means unset — the server's max-age applies", async ({
+  test("explicit ttl: -1 (negative) means unset - the server's max-age applies", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "cttlneg", "max-age=3600", { ttl: -1 });
@@ -489,7 +489,7 @@ test.describe("TTL edge cases — explicit client TTL values", () => {
     expect(r.originHits).toBe(1);
   });
 
-  test("explicit ttl: null means unset — the server's max-age applies", async ({
+  test("explicit ttl: null means unset - the server's max-age applies", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "cttlnull", "max-age=3600", { ttl: null });
@@ -499,7 +499,7 @@ test.describe("TTL edge cases — explicit client TTL values", () => {
   });
 });
 
-test.describe("TTL edge cases — directive casing (RFC 7234 case-insensitive)", () => {
+test.describe("TTL edge cases - directive casing (RFC 7234 case-insensitive)", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
   });
@@ -554,7 +554,7 @@ test.describe("TTL edge cases — directive casing (RFC 7234 case-insensitive)",
     expect(r.originHits).toBe(1);
   });
 
-  test("mixed casing: No-Store, Max-Age=3600 — no-store ignored, max-age applies", async ({
+  test("mixed casing: No-Store, Max-Age=3600 - no-store ignored, max-age applies", async ({
     page,
   }) => {
     const r = await ttlProbe(page, "mxcase", "No-Store, Max-Age=3600");

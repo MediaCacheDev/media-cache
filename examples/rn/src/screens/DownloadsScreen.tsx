@@ -17,7 +17,7 @@ import {
 import { DemoConfig } from '../cache-context';
 
 // Structural events change the *shape* of the list (rows added/removed) or the
-// aggregate stats/metrics. We pull a fresh, debounced snapshot on these only —
+// aggregate stats/metrics. We pull a fresh, debounced snapshot on these only -
 // never on the `downloadProgress` firehose, which is patched in place from the
 // event payload (see below). This turns "N round-trips per event" into
 // "1 snapshot on mount + O(1) local patches".
@@ -69,7 +69,7 @@ export function DownloadsScreen() {
 
   // Payload-driven, not snapshot-per-event:
   //  • `downloadProgress` (the firehose) patches the matching row in place from
-  //    the event payload (`bytesReceived` / `totalBytes` / `percent`) — zero SDK
+  //    the event payload (`bytesReceived` / `totalBytes` / `percent`) - zero SDK
   //    round-trips on the hot path.
   //  • Structural events (add/remove/evict/clear) schedule ONE debounced
   //    `list()` + `stats()` + `metrics()` reconcile to pick up rows/aggregates a

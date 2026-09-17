@@ -1,5 +1,5 @@
 /**
- * Global (IIFE) entry point — bundles core + web storage + video + state store
+ * Global (IIFE) entry point - bundles core + web storage + video + state store
  * into a single `MediaCache` namespace for <script> tag usage.
  *
  * Does NOT include framework bindings (React, Vue, etc.) or Node.js adapters.

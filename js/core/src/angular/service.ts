@@ -1,5 +1,5 @@
 /**
- * MediaCacheService — the Angular-idiomatic interface to MediaCache.
+ * MediaCacheService - the Angular-idiomatic interface to MediaCache.
  *
  * Usage:
  * ```typescript
@@ -102,9 +102,9 @@ export class MediaCacheService {
 
   /**
    * Long-lived reactive watcher for a single URL. Emits {@link HandleState}
-   * snapshots on every meaningful entry mutation — initial fetch resolution,
+   * snapshots on every meaningful entry mutation - initial fetch resolution,
    * SWR background revalidation (`revalidating` → `revalidated`/`cached`),
-   * 304 TTL refreshes, and explicit `invalidate()` cycles — until the
+   * 304 TTL refreshes, and explicit `invalidate()` cycles - until the
    * consumer unsubscribes.
    *
    * Cross-platform parity: mirrors the Capacitor `watchMedia()` watcher,
@@ -116,7 +116,7 @@ export class MediaCacheService {
    *
    * Differs from {@link getLive} in two ways:
    *
-   * 1. Never completes — keep listening until you unsubscribe.
+   * 1. Never completes - keep listening until you unsubscribe.
    * 2. Re-issues `cache.get()` is **not** required to receive revalidation
    *    events; the underlying handle's `onChange` fires for SWR
    *    transitions automatically, just like the JS-core `DownloadHandle`.
@@ -136,7 +136,7 @@ export class MediaCacheService {
 
       const unsub = handle.onChange((state) => {
         observer.next?.(state);
-        // Deliberately *no* observer.complete?.() on `!loading` — SWR
+        // Deliberately *no* observer.complete?.() on `!loading` - SWR
         // revalidation flips `loading` back to true on every background
         // refresh, and consumers want to keep receiving those updates.
       });
@@ -190,7 +190,7 @@ export class MediaCacheService {
    * (or `null` if no download exists for this key) every time the
    * store fires an event for this key.
    *
-   * Backed by {@link CacheStore.subscribeKey} — events for unrelated
+   * Backed by {@link CacheStore.subscribeKey} - events for unrelated
    * keys are skipped at the dispatch layer, so this observable stays
    * quiet for everything except `key`.
    *
@@ -214,7 +214,7 @@ export class MediaCacheService {
   /**
    * Observable that emits the latest {@link StoreEntry} for
    * `urlOrKey`. Auto-triggers `store.resolve()` on first subscribe if
-   * no entry exists yet and no download is in flight — same auto-fetch
+   * no entry exists yet and no download is in flight - same auto-fetch
    * contract as {@link watchMedia} but exposes the *raw* store row
    * (size, etag, expiresAt, pinned, tags, score, …) instead of a
    * render-ready shape.
@@ -234,7 +234,7 @@ export class MediaCacheService {
       const current = get();
       observer.next?.(current);
 
-      // Auto-fetch on first subscribe — `store.resolve()` dedupes
+      // Auto-fetch on first subscribe - `store.resolve()` dedupes
       // concurrent in-flight requests by key.
       if (!(current?.complete && current.src !== null)) {
         const dl = this._store.getDownload(key);

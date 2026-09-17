@@ -6,7 +6,7 @@
  * Service Worker intercept them at all.
  *
  * Mounted by `test-server/index.js` ahead of its own routing, so none of this
- * lands in `/_counts` — the device suites' arithmetic is unchanged.
+ * lands in `/_counts` - the device suites' arithmetic is unchanged.
  *
  * What is actually implemented here is the part that needs a host: the request
  * log, the revocation control plane, and `/cdn/media/*`, which streams real
@@ -27,29 +27,29 @@
  *     routes that wrote their own playlists and MPDs; they only ever proved the
  *     parsers could read manifests we had written in the shape we already
  *     believed they took. The specs use the ffmpeg fixtures under /cdn/media/*
- *     instead, which is what surfaces the things a real packager emits —
+ *     instead, which is what surfaces the things a real packager emits -
  *     SegmentTimeline instead of a `duration` attribute, `$Number%03d$`
  *     instead of `$Number$`, numbered rather than named representations.
  *
  *   - **The request log is namespaced** (`?ns=`) on a monotonic sequence, so a
  *     reset is a per-namespace watermark rather than a truncation. Nothing
- *     collects on that yet — every Playwright config pins `workers: 1` because
- *     the accounting is shared — but it is what would let them stop.
+ *     collects on that yet - every Playwright config pins `workers: 1` because
+ *     the accounting is shared - but it is what would let them stop.
  *
  * Routes:
- *   GET|DELETE /__test-request-log?ns=N   — read (entries since this ns's reset) / reset
- *   POST|DELETE /__signed-revoke?token=T  — revoke a token at runtime / clear all
- *   /cdn/media/<path>?token=&__throttle_kbps=  — real ffmpeg fixtures, Range-aware
- *   /cdn/live/<tag>.m3u8                  — live playlist: one more segment per poll
- *   /cdn/auth/*                           — Bearer-gated; 401 without the token
- *   /cdn/cookie/*                         — cookie-gated; 403 without the session
- *   /cdn/flaky/<key>?failUntil=&status=&always=&body=  — fail N times, then 200
- *   /cdn/signed/*?token=                  — 403 expired/revoked/missing
- *   /cdn/svideo/<n>?size=&token=&ct=      — signed + Range-aware synthetic bytes
- *   /cdn/json/*, /cdn/text/*?body=&ct=    — typed bodies for cached.json()/.text()
- *   /cdn/bench/*?size=&delay=             — sized payload, optionally held open
- *   /cdn/video/*?size=&ct=                — Range-aware synthetic bytes
- *   /cdn/<anything else>                  — 15-byte "origin-response", honours ?cc=/?etag=
+ *   GET|DELETE /__test-request-log?ns=N   - read (entries since this ns's reset) / reset
+ *   POST|DELETE /__signed-revoke?token=T  - revoke a token at runtime / clear all
+ *   /cdn/media/<path>?token=&__throttle_kbps=  - real ffmpeg fixtures, Range-aware
+ *   /cdn/live/<tag>.m3u8                  - live playlist: one more segment per poll
+ *   /cdn/auth/*                           - Bearer-gated; 401 without the token
+ *   /cdn/cookie/*                         - cookie-gated; 403 without the session
+ *   /cdn/flaky/<key>?failUntil=&status=&always=&body=  - fail N times, then 200
+ *   /cdn/signed/*?token=                  - 403 expired/revoked/missing
+ *   /cdn/svideo/<n>?size=&token=&ct=      - signed + Range-aware synthetic bytes
+ *   /cdn/json/*, /cdn/text/*?body=&ct=    - typed bodies for cached.json()/.text()
+ *   /cdn/bench/*?size=&delay=             - sized payload, optionally held open
+ *   /cdn/video/*?size=&ct=                - Range-aware synthetic bytes
+ *   /cdn/<anything else>                  - 15-byte "origin-response", honours ?cc=/?etag=
  */
 const path = require('path');
 const { serveMedia } = require('./media-route');
@@ -59,7 +59,7 @@ const { toRequest, sendResponse } = require('./node-adapter');
 const DEFAULT_MEDIA_DIR = path.join(__dirname, 'media');
 
 /**
- * Build the handler. Returns `(req, res) => boolean` — true when it owned the
+ * Build the handler. Returns `(req, res) => boolean` - true when it owned the
  * request, false to fall through to the host's own routes. True is returned
  * synchronously even where the response is written later.
  */

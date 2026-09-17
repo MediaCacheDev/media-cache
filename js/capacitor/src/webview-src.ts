@@ -7,13 +7,13 @@ const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z\d+\-.]*:/;
  * can load.
  *
  * The C++ core hands back a bare `std::filesystem::path`, which is what the
- * Kotlin and Swift SDKs want — `BitmapFactory.decodeFile`, `File` and
+ * Kotlin and Swift SDKs want - `BitmapFactory.decodeFile`, `File` and
  * AVFoundation all take one. A WebView reads a path with no scheme as a
  * *relative* URL, so `<img src>` and `fetch()` resolve it against the app
  * origin and get `index.html` back instead of the file. Prepending `file://`
  * does not help either: WKWebView and Android's WebView both refuse a
  * `file://` load from an app-origin page. `Capacitor.convertFileSrc` is the
- * platform's answer — it rewrites the URL onto the local bridge server
+ * platform's answer - it rewrites the URL onto the local bridge server
  * (`/_capacitor_file_/…`) Capacitor already runs for exactly this.
  *
  * Each segment is percent-encoded because a cache key can contain characters

@@ -22,7 +22,7 @@ final class McConfig extends Struct {
   // Order matches the C `mc_config_t` exactly. Desktop FFI leaves the sink
   // null here and installs an *owned* one after `mc_create` instead
   // (`mc_set_cache_log_callback_owned`), because a `NativeCallable.listener`
-  // reads the record after the emitting call has returned — but the slots must
+  // reads the record after the emitting call has returned - but the slots must
   // still be occupied or every field below this point lands on the wrong member.
   @Int32()
   external int logLevel;
@@ -170,7 +170,7 @@ final class McConfig extends Struct {
   /// Negative cache policy as JSON; NULL = disabled, which is the default.
   /// Schema on `negative_cache_json.h`. Appended rather than filed next to
   /// [retryConfigJson] because a mid-struct insert here silently shifts every
-  /// later field — see the note on the C `mc_config_t`'s last member.
+  /// later field - see the note on the C `mc_config_t`'s last member.
   external Pointer<Utf8> negativeCacheJson;
 }
 
@@ -229,7 +229,7 @@ final class McGetOptions extends Struct {
   external int includeQueryString;
   external Pointer<Utf8> retryConfigJson;
   /// DownloadPriority: 0=High, 1=Normal, 2=Low, 3=Background. Default
-  /// `0` from `calloc` would be **High** — `_getNative` always overwrites
+  /// `0` from `calloc` would be **High** - `_getNative` always overwrites
   /// this field explicitly with `opts.priority.value` (default `Normal`).
   /// Added in Bucket B5 (April 2026); must stay last to keep ABI-additive
   /// for older host code that hasn't been recompiled against the new
@@ -237,7 +237,7 @@ final class McGetOptions extends Struct {
   @Int32()
   external int priority;
   // ── Persisted request defaults (mirrors `mc_get_options_t` in
-  //    libmediacache/include/mediacache/mediacache.h). All optional —
+  //    libmediacache/include/mediacache/mediacache.h). All optional -
   //    NULL / -1 means "leave field unset, fall through to entry/cache
   //    config at resolve time". Order matters: matches the C struct
   //    layout exactly so reads of older host binaries that only see up
@@ -270,26 +270,26 @@ final class McGetOptions extends Struct {
   external int videoEvictionMode;
   @Int64()
   external int chunkSizeBytes;
-  /// Per-session sliding fetch-ahead window in SECONDS — video kept buffered
+  /// Per-session sliding fetch-ahead window in SECONDS - video kept buffered
   /// AHEAD of the playhead (distinct from the one-shot head warm
   /// `prefetchBytes`/`prefetchSeconds`). `0` = unset → native default (10s).
   /// Consumed only by `mc_create_session_opts`. Must stay last to match the C
   /// `mc_get_options_t` layout exactly (trailing field).
   @Int64()
   external int fetchAheadSeconds;
-  /// Optional byte-range slice for `mc_get` — half-open `[fromBytes, toBytes)`.
+  /// Optional byte-range slice for `mc_get` - half-open `[fromBytes, toBytes)`.
   /// Both `-1` (the `_getNative` default) = whole-resource get; `mc_get` routes
   /// into the composite offset path when `toBytes > fromBytes >= 0`. Mirrors
-  /// the C `mc_get_options_t.from_bytes`/`to_bytes` trailing fields — keep
+  /// the C `mc_get_options_t.from_bytes`/`to_bytes` trailing fields - keep
   /// these last so the layout matches the header exactly.
   @Int64()
   external int fromBytes;
   @Int64()
   external int toBytes;
   /// Optional SECONDS window for a slice `mc_get` of a progressive (single-file)
-  /// MP4 — half-open `[fromSeconds, toSeconds)`. Both `-1` (the `_getNative`
+  /// MP4 - half-open `[fromSeconds, toSeconds)`. Both `-1` (the `_getNative`
   /// default) = unset; honoured only when no byte range is given. Mirrors the C
-  /// `mc_get_options_t.from_seconds`/`to_seconds` trailing fields — keep
+  /// `mc_get_options_t.from_seconds`/`to_seconds` trailing fields - keep
   /// these last so the layout matches the header exactly.
   @Double()
   external double fromSeconds;
@@ -310,7 +310,7 @@ final class McGetOptions extends Struct {
   external int requestId;
   /// Per-request negative cache override (JSON), sparse-merged over the cache
   /// policy. `{"consult":false}` bypasses an active suppression window for this
-  /// one request without erasing the history behind it — the shape a
+  /// one request without erasing the history behind it - the shape a
   /// user-facing "try again" wants. NULL = use the cache policy. Trailing
   /// field; keep it last.
   external Pointer<Utf8> negativeCacheJson;
@@ -606,7 +606,7 @@ typedef McCreateSessionDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, int cacheStrategy);
 
 // Streaming with the full per-request option bundle (mc_get_options_t), which
-// also carries the video shape — makes the streamed video a first-class cache
+// also carries the video shape - makes the streamed video a first-class cache
 // entry honouring ttl/tags/headers/priority/retry/pinned/signed-URL/version.
 typedef McCreateSessionOptsNative = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode,
@@ -616,7 +616,7 @@ typedef McCreateSessionOptsDart = Pointer<Void> Function(
     int cacheStrategy, Pointer<McGetOptions> options);
 
 // Detached feed-warm: registers the entry + warms the head (bytes/seconds),
-// then forgets it — no session handle returned.
+// then forgets it - no session handle returned.
 typedef McPrefetchStreamNative = Void Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url,
     Int64 prefetchBytes, Int64 prefetchSeconds,
@@ -657,7 +657,7 @@ typedef McGetBufferedRangesDart = int Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Int64> outRanges, int maxRanges);
 
 // ── Events ───────────────────────────────────────────────────────────────
-// Full event payload — mirrors the C `mc_event_t` struct (mediacache.h). One
+// Full event payload - mirrors the C `mc_event_t` struct (mediacache.h). One
 // lossless path shared by every binding. For CacheProgress (eventType 17):
 // bytesReceived = cachedBytes, totalBytes = totalSize, percent = 0..100, and
 // [fromBytes, fromBytes+rangeLength) is the range that just changed.
@@ -713,7 +713,7 @@ typedef McRemoveEventDart = void Function(Pointer<Void> cache, int listenerId);
 // Owned-delivery registration: same signature as `mc_on_event`, but the core
 // hands the callback a heap-allocated, deep-copied `mc_event_t` that the
 // callback must release with `mc_event_free`. Required for the async
-// `NativeCallable.listener` bridge — a borrowed struct would dangle by the time
+// `NativeCallable.listener` bridge - a borrowed struct would dangle by the time
 // the listener runs on the isolate event loop.
 typedef McOnEventOwnedNative = Int32 Function(
     Pointer<Void> cache,
@@ -1013,13 +1013,13 @@ class MediaCacheBindings {
   late final McDestroyDart destroy;
   late final McGetDart get;
   late final McHasDart has;
-  /// Looked up lazily — older embedded `libmediacache` binaries shipped
+  /// Looked up lazily - older embedded `libmediacache` binaries shipped
   /// before the `.put()` cross-SDK contract may be missing this symbol.
   /// Surfaces a [StateError] from [MediaCache.put] when null on the FFI
   /// path (channel path on Android/iOS uses the platform plugin handler
   /// rather than this binding).
   McPutDart? put;
-  /// Optional — only present in C-API builds (≥ April 2026); older
+  /// Optional - only present in C-API builds (≥ April 2026); older
   /// prebuilt libraries don't expose `mc_put_from_path` and the file-
   /// install path falls through to the [MethodChannel] fallback.
   McPutFromPathDart? putFromPath;
@@ -1041,7 +1041,7 @@ class MediaCacheBindings {
   late final McSyncDart sync;
   late final McEnqueueDownloadDart enqueueDownload;
   late final McCancelDownloadDart cancelDownload;
-  /// Optional — absent from `libmediacache` binaries built before
+  /// Optional - absent from `libmediacache` binaries built before
   /// subscriber-aware cancellation. When null, a handle's `cancel()` falls back
   /// to [cancelDownload], which is the old behaviour (stops the download for
   /// every caller sharing it) rather than a failure.
@@ -1078,18 +1078,18 @@ class MediaCacheBindings {
   // Not all native libs in the field will have mc_cancel_all_downloads yet; we
   // look it up lazily and surface a StateError if missing.
   McCancelAllDownloadsDart? cancelAllDownloads;
-  // Likewise for mc_list_chunks / mc_set_video_eviction_mode — both were added
+  // Likewise for mc_list_chunks / mc_set_video_eviction_mode - both were added
   // late and may be absent from older embedded libmediacache binaries. We look
   // them up lazily and surface a StateError if missing.
   McListChunksDart? listChunks;
   McSetVideoEvictionModeDart? setVideoEvictionMode;
-  // Subscription-driven producer cadence (design §10) — added late; absent in
+  // Subscription-driven producer cadence (design §10) - added late; absent in
   // older embedded libmediacache binaries, so looked up lazily and null-guarded
   // by the caller (desktop FFI cadence silently no-ops when missing).
   McSetProgressCadenceDart? setProgressCadence;
   McClearProgressCadenceDart? clearProgressCadence;
 
-  // Composite / VideoMemberStore — added April 2026; absent in older embedded
+  // Composite / VideoMemberStore - added April 2026; absent in older embedded
   // libmediacache binaries, so looked up lazily and null-guarded by the caller
   // (`MediaCache.composite` / `.createVideoMemberStore` surface a StateError).
   McCompositeWriteMemberDart? compositeWriteMember;
@@ -1286,7 +1286,7 @@ class MediaCacheBindings {
       setProgressCadence = null;
       clearProgressCadence = null;
     }
-    // Composite / VideoMemberStore — added together in the same C-API version,
+    // Composite / VideoMemberStore - added together in the same C-API version,
     // so a single try/catch: an older embedded binary missing one symbol leaves
     // the whole group null and the caller surfaces a StateError.
     try {
@@ -1337,7 +1337,7 @@ class MediaCacheBindings {
       warmVideoSection = _lib.lookupFunction<McWarmVideoSectionNative,
           McWarmVideoSectionDart>('mc_warm_video_section');
     } catch (_) {
-      // Pre-composite binary — leave the whole group null.
+      // Pre-composite binary - leave the whole group null.
     }
   }
 

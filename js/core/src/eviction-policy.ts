@@ -2,7 +2,7 @@ import type { CacheEntry, EvictionPolicyType, DecayPolicyConfig } from "./types.
 import type { IndexQueryDescriptor } from "./index-storage.js";
 
 /**
- * Eviction policy interface — determines eviction ordering and
+ * Eviction policy interface - determines eviction ordering and
  * maintains per-entry metrics on access.
  *
  * Implement this interface to create a custom eviction policy:
@@ -38,7 +38,7 @@ export interface EvictionPolicy {
    * can rank candidates with `WHERE … ORDER BY … LIMIT` instead of the core
    * materializing and sorting every entry in memory. Return `null` (the
    * default for custom policies) when the ordering cannot be expressed as one
-   * sort key — the core then uses {@link getEvictionCandidates} as always.
+   * sort key - the core then uses {@link getEvictionCandidates} as always.
    * Pushdown replaces only this ranking; {@link onAccess} bookkeeping is
    * unaffected.
    */

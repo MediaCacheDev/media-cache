@@ -58,7 +58,7 @@ class ConnectivityBridgeInstrumentedTest {
     @Test
     fun zeroObserverPtrSkipsRegistration() {
         val zeroBridge = ConnectivityBridge(0L)
-        zeroBridge.start(context) // should return early — no crash
+        zeroBridge.start(context) // should return early - no crash
         zeroBridge.stop()
     }
 

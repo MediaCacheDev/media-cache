@@ -63,7 +63,7 @@
 
 @implementation CachedVideoView {
     // Unsubscribe handle for the push-based core CacheProgress subscription
-    // (no polling — the core pushes coalesced progress as bytes land). Invoked
+    // (no polling - the core pushes coalesced progress as bytes land). Invoked
     // before the backing cache is released.
     std::function<void()> _cacheProgressUnsub;
 }
@@ -97,7 +97,7 @@
     if (!_cacheInstanceIdSet || !_pendingSource) return;
     // Defer to the next runloop tick so every prop in the current React update
     // (source, cacheInstanceId, playbackMode …) is applied before we build the
-    // player — prop-set order is not deterministic.
+    // player - prop-set order is not deterministic.
     if (_setupScheduled) return;
     _setupScheduled = YES;
     __weak CachedVideoView *weakSelf = self;
@@ -115,7 +115,7 @@
             ? src[@"streamOptionsJson"] : nil;
         NSString *videoEvictionMode = [src[@"videoEvictionMode"] isKindOfClass:[NSString class]]
             ? src[@"videoEvictionMode"] : nil;
-        // Explicit adaptive format ("hls"|"dash") — overrides URL-extension sniffing
+        // Explicit adaptive format ("hls"|"dash") - overrides URL-extension sniffing
         // for signed / extensionless manifest URLs.
         NSString *format = [src[@"format"] isKindOfClass:[NSString class]]
             ? src[@"format"] : nil;
@@ -147,7 +147,7 @@
     AVPlayerItem *item = nil;
     if ([_playbackMode isEqualToString:@"file"]) {
         // Download-then-play: `url` is an already-cached local file. Play it
-        // directly — no cache routing.
+        // directly - no cache routing.
         NSURL *fileURL = [url hasPrefix:@"file:"]
             ? [NSURL URLWithString:url]
             : [NSURL fileURLWithPath:url];
@@ -158,7 +158,7 @@
     } else {
         // SDK-owns model (Android parity): borrow the shared MediaCacheKit facade
         // for this instance (or build a view-owned fallback), then let the SDK
-        // create the AVPlayerItem — progressive via the resource loader, HLS via
+        // create the AVPlayerItem - progressive via the resource loader, HLS via
         // the local proxy + per-video VideoMemberStore. This is what gives RN iOS
         // an HLS path on both the old and new RN architectures.
         MCKitCache *kit = nil;
@@ -268,7 +268,7 @@
     [item addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
     // Play/pause push event (Android parity): AVPlayer.timeControlStatus flips to
     // Playing once playback actually starts and to Paused/WaitingToPlay when it
-    // stalls or is paused — a real KVO signal, no polling.
+    // stalls or is paused - a real KVO signal, no polling.
     [_player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:nil];
 
     _player.muted = _isMuted;
@@ -295,7 +295,7 @@
 
 /**
  * (Re)wire the push-based cache-progress subscription. Subscribes to the
- * first-class core `CacheProgress` event for the resolved key — no polling: the
+ * first-class core `CacheProgress` event for the resolved key - no polling: the
  * core pushes coalesced progress (cachedBytes / totalSize) as streamed bytes
  * land, and we pull the current `ranges` per push for the buffer bar. Gated on
  * `reportCacheProgress` so nothing runs unless JS attached an `onCacheProgress`

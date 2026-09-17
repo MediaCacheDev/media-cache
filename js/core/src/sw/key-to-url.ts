@@ -19,7 +19,7 @@ export function keyToUrl(key: string, layout: StorageLayout = "mirror"): string 
     case "flat":
       return `${SYNTHETIC_ORIGIN}/${encodeURIComponent(basename(key))}`;
     case "hashed":
-      // hashedPath returns `<hex>/<basename>` — split + percent-encode each
+      // hashedPath returns `<hex>/<basename>` - split + percent-encode each
       // segment so URL parsing is well-formed.
       return `${SYNTHETIC_ORIGIN}/${encodePath(hashedPath(key, basename(key)))}`;
     case "mirror":

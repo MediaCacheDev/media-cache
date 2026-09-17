@@ -3,7 +3,7 @@
 # `getEntry(key)` returns it with `complete=true`, `totalSize=8`, and
 # `requestDefaults.refetchable=true` (the URL was persisted so the
 # strategy engine can refetch on expiry). Capacitor parity test for
-# the cross-SDK `.put()` rollout — equivalent native cases live in
+# the cross-SDK `.put()` rollout - equivalent native cases live in
 # MediaCachePutTests.swift, MediaCachePutInstrumentedTest.kt, the
 # Flutter `put_test.dart` integration test, and the RN `put-with-url`
 # Detox op. Closed by the cross-sdk_put_method plan.

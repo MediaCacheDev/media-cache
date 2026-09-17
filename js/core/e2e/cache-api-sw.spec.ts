@@ -7,7 +7,7 @@ async function waitForHarness(page: Page) {
 
 // ── CacheApiStorageAdapter (no SW) ──────────────────────────────────────
 
-test.describe("CacheApiStorageAdapter — real browser", () => {
+test.describe("CacheApiStorageAdapter - real browser", () => {
   test.beforeEach(async ({ page }) => {
     await waitForHarness(page);
   });
@@ -223,7 +223,7 @@ test.describe("CacheApiStorageAdapter + Service Worker", () => {
 
   test("SW falls through to network on cache miss", async ({ page }) => {
     const status = await page.evaluate(async () => {
-      // Fetch something that doesn't exist in cache — SW should fall through
+      // Fetch something that doesn't exist in cache - SW should fall through
       // to network, which returns 404 for unknown paths from Vite
       const response = await fetch("/nonexistent-resource-" + Date.now());
       return response.status;
@@ -259,7 +259,7 @@ test.describe("CacheApiStorageAdapter + Service Worker", () => {
       await adapter.delete("/deletable.txt");
 
       const r2 = await fetch("/deletable.txt");
-      // After delete, SW falls through to network — Vite will serve
+      // After delete, SW falls through to network - Vite will serve
       // something other than our "exists" string
       const text2 = await r2.text();
 

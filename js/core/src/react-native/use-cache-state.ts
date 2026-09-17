@@ -42,7 +42,7 @@ export function useCacheState(
  * only fires for events that touch this specific key.
  *
  * Pass `options` (extends {@link SubscribeKeyOptions}) to coalesce
- * re-renders — useful for image grids where 60fps progress would
+ * re-renders - useful for image grids where 60fps progress would
  * otherwise rerender the host on every chunk. Terminal state
  * transitions are passed through by default.
  */
@@ -74,7 +74,7 @@ export function useCacheDownload(
  * The returned shape is `CacheEntry` decorated with `src` (local
  * file URI once resolved) and `error` (last-known error message).
  * Live transient state (loading/percent/status) is **not** carried
- * on the entry — read it off `useCacheDownload(key)` for granular
+ * on the entry - read it off `useCacheDownload(key)` for granular
  * progress, or use {@link useCachedMedia} for the bundled
  * UI-friendly shape.
  *

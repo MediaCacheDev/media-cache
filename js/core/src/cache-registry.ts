@@ -4,20 +4,20 @@
  * Two responsibilities, both consumed by every UI adapter (React,
  * Preact, Solid, Vue, Svelte, Angular, React Native):
  *
- *   1. **Cache resolution** — a `CacheProvider` in any framework can
+ *   1. **Cache resolution** - a `CacheProvider` in any framework can
  *      carry either a single {@link MediaCache} or a *named registry*
  *      (`Record<string, MediaCache>`). {@link resolveCache} normalises
  *      the access pattern; hooks call it with an optional name (or an
  *      explicit instance escape-hatch) and get a single cache back.
  *
- *   2. **Lazy default store** — most apps only ever want the default
+ *   2. **Lazy default store** - most apps only ever want the default
  *      reactive store for a cache. {@link getOrCreateDefaultStore}
  *      keeps a per-cache singleton in a module-level `WeakMap` so
  *      hooks can derive a store from a cache without forcing every
  *      consumer to wire up `<StoreProvider>` or call
  *      {@link createCacheStore} manually.
  *
- * Both are framework-agnostic — pure functions over `MediaCache`
+ * Both are framework-agnostic - pure functions over `MediaCache`
  * instances and a JS `WeakMap`. The framework adapters layer their
  * own context / DI plumbing on top.
  */
@@ -53,7 +53,7 @@ export const DEFAULT_CACHE_KEY = "default";
  * ```
  *
  * The default empty interface keeps single-cache callers free of
- * extra type ceremony — `cache: string` is always accepted as a
+ * extra type ceremony - `cache: string` is always accepted as a
  * fallback when no augmentation is present.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
@@ -87,11 +87,11 @@ export interface CacheBindingOptions {
   /**
    * Cache selector. Resolution order (highest → lowest priority):
    *
-   *   1. `MediaCache` instance — used directly.
-   *   2. `string` name — looked up in the ambient registry; throws
+   *   1. `MediaCache` instance - used directly.
+   *   2. `string` name - looked up in the ambient registry; throws
    *      if the provider doesn't carry a registry or the key is
    *      missing.
-   *   3. `undefined` — falls back to the registry's `"default"`
+   *   3. `undefined` - falls back to the registry's `"default"`
    *      entry, or to a single-cache provider's only value.
    */
   cache?: CacheName | (string & {}) | MediaCache;
@@ -100,7 +100,7 @@ export interface CacheBindingOptions {
 /**
  * Type guard distinguishing the two shapes a framework's
  * `CacheProvider` can carry. A registry is any plain object that
- * isn't a `MediaCache` instance — `MediaCache` is a class with
+ * isn't a `MediaCache` instance - `MediaCache` is a class with
  * methods like `get`, `put`, etc., so structural detection on
  * `typeof value.get === "function"` is reliable.
  */
@@ -166,13 +166,13 @@ const defaultStores: WeakMap<MediaCache, CacheStore> = new WeakMap();
 /**
  * Resolve (or lazily create) the default {@link CacheStore} for a
  * cache. All framework hooks that need a reactive store route
- * through this so consumers don't have to wire one up manually —
+ * through this so consumers don't have to wire one up manually -
  * `<CacheProvider value={cache}>` is enough for the common case.
  *
  * Advanced users wanting a custom store (e.g. a mock for tests, a
  * separate snapshot for SSR, or a derived projection) should still
  * wrap the relevant subtree with their framework's `<StoreProvider>`
- * — the explicit override always wins over the lazy default.
+ * - the explicit override always wins over the lazy default.
  */
 export function getOrCreateDefaultStore(cache: MediaCache): CacheStore {
   let store = defaultStores.get(cache);
@@ -188,7 +188,7 @@ export function getOrCreateDefaultStore(cache: MediaCache): CacheStore {
  * the next `getOrCreateDefaultStore(cache)` builds a fresh one.
  * Useful when a test re-creates a cache instance and wants the
  * subsequent store reads to start clean. Not exported from
- * `media-cache` proper — bindings can re-export from their own
+ * `media-cache` proper - bindings can re-export from their own
  * `testing` entrypoint when needed.
  */
 export function _resetDefaultStore(cache: MediaCache): void {

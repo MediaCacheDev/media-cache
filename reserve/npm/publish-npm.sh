@@ -10,7 +10,7 @@
 #                    export NPM_TOKEN=npm_xxx
 #                    (classic "Automation" tokens bypass the interactive OTP)
 #
-# Safety: DRY RUN by default — prints exactly what `npm publish` would send.
+# Safety: DRY RUN by default - prints exactly what `npm publish` would send.
 # Set CONFIRM=1 to actually publish (irreversible: a published name+version
 # cannot be truly deleted or re-registered).
 #
@@ -29,7 +29,7 @@ if [ -n "${NPM_TOKEN:-}" ]; then
   trap 'rm -f "$npm_config_userconfig"' EXIT
 fi
 
-echo "🔎  npm identity: $(npm whoami 2>/dev/null || echo '(not logged in — run `npm login` or set NPM_TOKEN)')"
+echo "🔎  npm identity: $(npm whoami 2>/dev/null || echo '(not logged in - run `npm login` or set NPM_TOKEN)')"
 echo
 
 for p in "${PKGS[@]}"; do
@@ -39,7 +39,7 @@ for p in "${PKGS[@]}"; do
     echo "✅  published $p@0.0.1"
   else
     ( cd "$p" && npm publish --access public --dry-run )
-    echo "ℹ️   dry run only — set CONFIRM=1 to publish $p@0.0.1"
+    echo "ℹ️   dry run only - set CONFIRM=1 to publish $p@0.0.1"
   fi
   echo
 done

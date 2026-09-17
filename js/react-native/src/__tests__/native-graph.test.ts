@@ -4,8 +4,8 @@
  * `media-cache-react-native` is the C++ core's package: an app that ships only
  * iOS and Android installs it alone and never runs a line of the JS engine
  * (docs/react-native-core-peer-dependency.md §10). That claim is easy to state
- * and easy to break — a convenience re-export, a `import type` from the core, a
- * deferred `await import()` that Metro resolves at build time anyway — so this
+ * and easy to break - a convenience re-export, a `import type` from the core, a
+ * deferred `await import()` that Metro resolves at build time anyway - so this
  * test walks the graph the way Metro does and fails on the first core
  * specifier it can reach from the native entry.
  *
@@ -56,7 +56,7 @@ function specifiersOf(source: string): string[] {
   const sideEffect = /(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g;
   const dynamic = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   // `require()` counts as much as `import` does. Metro resolves a literal
-  // specifier at build time whether or not the call sits in a try/catch — the
+  // specifier at build time whether or not the call sits in a try/catch - the
   // components used to reach the core that way, and the omission here is why
   // nothing noticed (docs/react-native-core-peer-dependency.md §15).
   const cjs = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -124,7 +124,7 @@ describe("native module graph", () => {
 
 /**
  * The scanner missed `require()` once, and the components reached the core
- * through the gap for as long as it was open — a try/catch that reads as
+ * through the gap for as long as it was open - a try/catch that reads as
  * optional and is not, because Metro resolves the literal at build time. The
  * walk above cannot fail on a form it does not look for, so the forms are
  * checked here directly.

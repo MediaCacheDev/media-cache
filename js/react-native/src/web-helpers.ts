@@ -2,8 +2,8 @@
  * Native counterpart of the core's `setupWebServiceWorker`, which registers the
  * Service Worker under react-native-web.
  *
- * The real one lives in `media-cache/react-native` — a Service Worker only
- * fronts the JS engine — and `./index.web.ts` forwards to it. On a device there
+ * The real one lives in `media-cache/react-native` - a Service Worker only
+ * fronts the JS engine - and `./index.web.ts` forwards to it. On a device there
  * is nothing to register, and the import would demand the core for a branch
  * that can never run (docs/react-native-core-peer-dependency.md §10), so the
  * native entry gets these no-ops instead. The surface is identical either way,

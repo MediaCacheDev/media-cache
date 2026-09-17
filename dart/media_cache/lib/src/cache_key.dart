@@ -4,14 +4,14 @@
 ///   - C++ core: `native/libmediacache/src/cache_key.cpp`
 ///   - JS core:  `js/core/src/cache-key.ts`
 ///
-/// Deliberately not exported from `package:media_cache` — callers reach these
+/// Deliberately not exported from `package:media_cache` - callers reach these
 /// rules through `MediaCache.cacheKey`.
 library;
 
 /// Normalise a URL for use as a cache key.
 ///
 /// Reconstructs `scheme://host/path` (host keeps its port), drops the
-/// fragment, and — when the query string is kept — **sorts the `k=v` pairs**.
+/// fragment, and - when the query string is kept - **sorts the `k=v` pairs**.
 ///
 /// The sort is the part that bites. The core treats `?b=2&a=1` and `?a=1&b=2`
 /// as one key, so a caller that derives a key locally and compares it against
@@ -28,7 +28,7 @@ String normalizeUrl(String url, {bool includeQueryString = false}) {
   final hostStart = schemeEnd + 3;
   final pathStart = url.indexOf('/', hostStart);
 
-  // Origin-only URL — the core supplies the root path.
+  // Origin-only URL - the core supplies the root path.
   if (pathStart < 0) return '$scheme://${url.substring(hostStart)}/';
 
   final host = url.substring(hostStart, pathStart);

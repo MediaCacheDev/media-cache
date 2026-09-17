@@ -1,4 +1,4 @@
-# V5.1 — prefetchBytes (detached): warm the head [0, ~256 KB] with no player,
+# V5.1 - prefetchBytes (detached): warm the head [0, ~256 KB] with no player,
 # bounded (no runaway), ranges from byte 0.
 appId: ${APP_ID}
 ---

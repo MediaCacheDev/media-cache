@@ -13,7 +13,7 @@ import type { CachedMediaWire, CacheStats, EventType } from 'media-cache-capacit
 import { useCacheId } from '../App';
 import { DemoConfig } from '../config';
 
-// Events after which the stats card / usage bar should re-pull — keeps the
+// Events after which the stats card / usage bar should re-pull - keeps the
 // header live via native push instead of a polling timer.
 const STATS_EVENTS: EventType[] = [
   'downloadCompleted',

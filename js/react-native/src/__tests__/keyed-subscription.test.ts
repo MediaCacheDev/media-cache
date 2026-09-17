@@ -5,12 +5,12 @@
  * The C++ core asks `hasListenersFor(type, key)` before it computes a
  * high-frequency event at all. A cache-wide registration answers that question
  * "yes" for every key, so a single `handle.on('downloadProgress', …)` used to
- * make every concurrent download produce and ship progress — all of it thrown
+ * make every concurrent download produce and ship progress - all of it thrown
  * away by the key filter on this side. Swift and Kotlin have always used
  * `onForKey`; this bridge had no keyed method until now.
  *
  * Payloads are still key-filtered in JS, because `MediaCacheEvent` is a single
- * shared emitter — a keyed registration does not get a private channel. These
+ * shared emitter - a keyed registration does not get a private channel. These
  * tests pin both halves: where the *registration* goes, and that the delivered
  * events are still correctly narrowed.
  */
@@ -56,7 +56,7 @@ describe("keyed native subscription", () => {
       DOWNLOAD_PROGRESS,
       handle.key,
     );
-    // Not the cache-wide method — that is what opened the gate for every key.
+    // Not the cache-wide method - that is what opened the gate for every key.
     expect(__mockNm.on).not.toHaveBeenCalled();
   });
 

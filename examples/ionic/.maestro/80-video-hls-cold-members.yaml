@@ -1,4 +1,4 @@
-# V3.1 — cold HLS VOD play via the `format:'hls'` hint caches a media-playlist
+# V3.1 - cold HLS VOD play via the `format:'hls'` hint caches a media-playlist
 # member plus TS segment members under ONE parent entry (per-video store).
 appId: ${APP_ID}
 ---

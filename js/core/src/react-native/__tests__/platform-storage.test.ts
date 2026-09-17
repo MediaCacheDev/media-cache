@@ -2,7 +2,7 @@
  * Platform storage resolver tests.
  *
  * `detectPlatform` answers from the global tag and the window/document
- * heuristic only — it never asks `react-native`, which would be fatal in a
+ * heuristic only - it never asks `react-native`, which would be fatal in a
  * release bundle (see `../../platform-tag.ts`). Only `detectPlatformAsync`
  * consults React Native, through a dynamic import.
  */
@@ -11,7 +11,7 @@ import type { StorageAdapter } from "../../types.js";
 
 // `detectPlatformAsync` imports this dynamically. Mocked so the branch that
 // asks React Native for its platform reports something the real hoisted copy
-// would not — Node resolves that to "ios" — and the tests below therefore
+// would not - Node resolves that to "ios" - and the tests below therefore
 // prove the import happened rather than agreeing with Node by accident.
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 
@@ -119,7 +119,7 @@ describe("detectPlatform", () => {
   });
 
   // `react-native` is installed here and importable, so "unknown" is also the
-  // assertion that this never reaches for it — a `require` of it by name takes
+  // assertion that this never reaches for it - a `require` of it by name takes
   // a release app down rather than throwing (see ../../platform-tag.ts).
   it('returns "unknown" without asking React Native', () => {
     withGlobals({}, () => {
@@ -216,7 +216,7 @@ describe("detectPlatformAsync", () => {
   });
 
   // Otherwise the synchronous detector would keep saying "unknown" for the rest
-  // of the app's life, and `resolvePlatformStorage` — which has no async form —
+  // of the app's life, and `resolvePlatformStorage` - which has no async form -
   // would contradict the backend that was just built on the async answer.
   it("tags the global so the synchronous detector agrees from then on", async () => {
     await withGlobalsAsync({ navigator: { product: "ReactNative" } }, async () => {
@@ -230,7 +230,7 @@ describe("detectPlatformAsync", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════
-// resolvePlatformStorage — "web" platform
+// resolvePlatformStorage - "web" platform
 // ═══════════════════════════════════════════════════════════════
 
 describe("resolvePlatformStorage (web platform)", () => {
@@ -271,7 +271,7 @@ describe("resolvePlatformStorage (web platform)", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════
-// resolvePlatformStorage — "unknown" platform
+// resolvePlatformStorage - "unknown" platform
 // ═══════════════════════════════════════════════════════════════
 
 describe("resolvePlatformStorage (unknown platform)", () => {

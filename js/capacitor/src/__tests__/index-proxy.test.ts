@@ -264,7 +264,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── get — no resolver ─────────────────────────────────────────────────────
+  // ── get - no resolver ─────────────────────────────────────────────────────
 
   describe('get (no resolver)', () => {
     beforeEach(async () => {
@@ -392,7 +392,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── get — per-request resolver ────────────────────────────────────────────
+  // ── get - per-request resolver ────────────────────────────────────────────
 
   describe('get (per-request resolver)', () => {
     beforeEach(async () => {
@@ -506,7 +506,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── get — config-level resolver ───────────────────────────────────────────
+  // ── get - config-level resolver ───────────────────────────────────────────
 
   describe('get (config-level resolver)', () => {
     it('uses the config-level resolver when no per-request one is provided', async () => {
@@ -566,7 +566,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── get — 403 signed-URL retry ────────────────────────────────────────────
+  // ── get - 403 signed-URL retry ────────────────────────────────────────────
 
   describe('get (403 signed-URL retry)', () => {
     afterEach(async () => {
@@ -721,7 +721,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── put — JS proxy: bytes → base64 + cacheKey guard ──────────────────────
+  // ── put - JS proxy: bytes → base64 + cacheKey guard ──────────────────────
 
   describe('put', () => {
     beforeEach(async () => {
@@ -747,7 +747,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
       const passed = mockNative.put.mock.calls[0][0];
       expect(passed.cacheId).toBe('cache-put');
       expect(passed.url).toBe('https://cdn.test/asset.bin');
-      // Base64 encoding of [1,2,3,4,5] is "AQIDBAU=" — the wire format
+      // Base64 encoding of [1,2,3,4,5] is "AQIDBAU=" - the wire format
       // every native plugin (Android Base64.decode + iOS NSData
       // base64Encoded) decodes back to the original bytes.
       expect(typeof passed.data).toBe('string');
@@ -795,7 +795,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
 
     it('throws synchronously when url is null and cacheKey is missing', async () => {
-      // Cross-SDK contract — every other binding (Swift/Kotlin/RN/
+      // Cross-SDK contract - every other binding (Swift/Kotlin/RN/
       // Flutter) enforces this guard before doing any I/O. Surfacing
       // it in the JS proxy means consumers fail-fast without paying
       // for a bridge round-trip.
@@ -843,7 +843,7 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── on / removeCacheListener — cache-level producer cadence ───────────────
+  // ── on / removeCacheListener - cache-level producer cadence ───────────────
   //
   // A keyless `on(…, { everyMs })` is the cache-level analogue of RN's
   // `MediaCache.on(type, cb, { everyMs })`: it registers a GLOBAL producer
@@ -1007,14 +1007,14 @@ describe('Capacitor MediaCache TS wrapper (index.ts)', () => {
     });
   });
 
-  // ── prefetch — JS proxy: normalize + merge + fan-out to get() ─────────────
+  // ── prefetch - JS proxy: normalize + merge + fan-out to get() ─────────────
   //
   // `prefetch` runs entirely in the JS proxy (loops `overrides.get`, which here
   // resolves to `mockNative.get`), so we assert on the fanned-out native `get`
   // calls: the three call forms, the shared/item merge (item wins, tags union,
   // shared cacheKey dropped), the low-priority default, and the fire-and-forget
   // contract. `overrides.get` normalises a native placeholder to null, so a
-  // default `{ key: '' }` mock is enough — the return value is discarded anyway.
+  // default `{ key: '' }` mock is enough - the return value is discarded anyway.
   describe('prefetch', () => {
     beforeEach(async () => {
       await createCache('cache-prefetch');

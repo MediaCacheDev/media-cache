@@ -2,7 +2,7 @@
 // (see android/app/src/main/java/.../DemoPluginCountersPlugin.kt).
 //
 // Symmetric with test-app-android, test-app-ios, test-app-rn, and
-// test-app-flutter — every tester app exposes the same three-method
+// test-app-flutter - every tester app exposes the same three-method
 // surface (pluginsLoaded, getCounter, reset) on top of the shared
 // `tester-plugins/demo_plugins.cpp` so the e2e matrices stay
 // bit-identical across platforms.

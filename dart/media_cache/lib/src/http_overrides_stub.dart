@@ -5,7 +5,7 @@ const String _kUnsupported =
     'Cookies in a web build are the browser\'s to manage, and fetch already '
     'sends them for you.';
 
-/// Web placeholder — see the `dart:io` implementation for what this does.
+/// Web placeholder - see the `dart:io` implementation for what this does.
 class MediaCacheHttpOverrides {
   MediaCacheHttpOverrides(
     MediaCacheCookies cookies, {
@@ -22,7 +22,7 @@ class MediaCacheHttpOverrides {
     throw UnsupportedError(_kUnsupported);
   }
 
-  /// Nothing to take out — install never succeeded here. A no-op rather than a
+  /// Nothing to take out - install never succeeded here. A no-op rather than a
   /// throw so teardown paths that run on every platform can call it blindly.
   static void uninstall(MediaCacheCookies cookies) {}
 }

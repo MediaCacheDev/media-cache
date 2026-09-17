@@ -1,6 +1,6 @@
 # Dispatches op 'plugins-xor-roundtrip' via deep link. Verifies that the
 # xor-encrypt plugin runs cacheWillWrite on a miss and cacheWillRead on
-# the subsequent hit — proving that the payload is being mutated by a
+# the subsequent hit - proving that the payload is being mutated by a
 # user-authored C++ hook entirely inside libmediacache.
 appId: ${APP_ID}
 ---

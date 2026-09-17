@@ -1,7 +1,7 @@
 /**
  * Preact components for MediaCache.
  *
- * Mirrors `media-cache/react`'s component surface — `<CachedImage>`,
+ * Mirrors `media-cache/react`'s component surface - `<CachedImage>`,
  * `<CachedVideo>` (download-then-play), `<StreamingVideo>` (stream-while-cache),
  * and `<CacheBufferBar>`. These import `preact` / `preact/hooks` directly (like
  * the `with-*` HOCs) and resolve the cache from the nearest
@@ -24,7 +24,7 @@ import { useCachedMedia } from "./use-cached-media.js";
 import { useCachedVideo } from "./use-cached-video.js";
 import { useVideoStream, type VideoStreamOptions } from "./use-video-stream.js";
 
-// Bind the runtime hooks once — components always run inside a function
+// Bind the runtime hooks once - components always run inside a function
 // component, so the injectable-`PreactHooks` indirection is satisfied eagerly.
 const HOOKS: PreactHooks = {
   useState: useStateHook,

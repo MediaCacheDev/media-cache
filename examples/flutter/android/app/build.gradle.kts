@@ -38,7 +38,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
-                // Must match :media-cache-android's STL (shared) — the prefab
+                // Must match :media-cache-android's STL (shared) - the prefab
                 // metadata rejects static libc++ consumers.
                 arguments += "-DANDROID_STL=c++_shared"
             }
@@ -72,7 +72,7 @@ android {
 }
 
 dependencies {
-    // Consume the published AAR from mavenLocal — same coord downstream
+    // Consume the published AAR from mavenLocal - same coord downstream
     // Flutter apps will use. media_cache pulls in the same AAR
     // transitively; declaring it explicitly here ensures AGP extracts the
     // prefab module before externalNativeBuild configures.

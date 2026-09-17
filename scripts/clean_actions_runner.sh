@@ -5,14 +5,14 @@
 #
 # A hosted runner is thrown away after every job. A self-hosted one is not, so
 # everything a job leaves behind stays until someone deletes it, and the pile is
-# not small — an Android/iOS e2e run here leaves node_modules, Pods, Gradle
+# not small - an Android/iOS e2e run here leaves node_modules, Pods, Gradle
 # intermediates and a Flutter SDK behind, several gigabytes per repo:
 #
 #   _work/<repo>/<repo>   the job workspace: the checkout and everything the
 #                         build wrote into it. actions/checkout recreates it.
 #   _work/_actions        the actions each workflow uses, re-downloaded per run.
 #   _work/_temp           per-job scratch, already dead when the job ends.
-#   _work/_tool           the hosted-tool cache — Flutter, Node — that
+#   _work/_tool           the hosted-tool cache - Flutter, Node - that
 #                         setup-flutter and setup-node populate and reuse.
 #   _diag                 a listener and worker log per job, kept forever.
 #   actions-runner-*.tar.gz  the installer, still sitting there extracted.
@@ -31,7 +31,7 @@
 # and no build can produce it again: .runner and .credentials* (this machine's
 # registration with GitHub), and bin/ externals/ svc.sh (the runner itself).
 #
-# Nor does it touch the caches the runner shares with local development —
+# Nor does it touch the caches the runner shares with local development -
 # ~/.gradle, ~/.m2, ~/.pub-cache, CocoaPods, Xcode DerivedData. The runner
 # executes as this user, so those are the same directories you build into by
 # hand, and they are `make clean-all`'s to clear, not this script's.
@@ -114,13 +114,13 @@ if [ "$ASSUME_YES" = "0" ] && [ "$DRY_RUN" = "0" ]; then
     echo "      • no repo workspaces present"
   else
     for w in "${workspaces[@]}"; do
-      echo "      • workspace $(basename "$w") ($(size_of "$w")) — re-cloned on the next run"
+      echo "      • workspace $(basename "$w") ($(size_of "$w")) - re-cloned on the next run"
     done
   fi
   echo "      • _actions, _temp, and job logs in _diag older than 7 days"
   [ "${#installers[@]}" -eq 0 ] || echo "      • the extracted installer tarball(s)"
   if [ "$WITH_TOOLS" = "1" ]; then
-    echo "      • the hosted-tool cache, _work/_tool ($tool_size) — the next"
+    echo "      • the hosted-tool cache, _work/_tool ($tool_size) - the next"
     echo "        Flutter or Node job re-downloads its SDK"
   else
     echo ""
@@ -195,7 +195,7 @@ fi
 
 echo
 if [ "$DRY_RUN" = "1" ]; then
-  echo "✅  Dry run complete — nothing was removed."
+  echo "✅  Dry run complete - nothing was removed."
 else
   echo "✅  Runner cleared. Free space now: $(df -h / | awk 'NR==2 {print $4}')"
   [ "$WITH_TOOLS" = "1" ] || echo "    The hosted-tool cache is still there; --tools drops it."

@@ -7,10 +7,10 @@
 # The dev flow's whole point is "look identical to a public consumer's
 # install path". Public consumers do `npm install media-cache` (by
 # name); we want the same to work in our test apps. That requires a
-# real registry — `npm install ./*.tgz` with a relative path is by-path,
+# real registry - `npm install ./*.tgz` with a relative path is by-path,
 # not by-name, and breaks the parity invariant.
 #
-# Verdaccio is the canonical local-npm-registry daemon — single Node.js
+# Verdaccio is the canonical local-npm-registry daemon - single Node.js
 # process, ~20 MB resident, packages stored as gzipped tarballs in a
 # config-directed directory, optional caching proxy for upstream
 # packages (so `npm install react` still works out-of-the-box). It is
@@ -19,11 +19,11 @@
 #
 # Storage / config / state files
 # ──────────────────────────────
-#   tools/verdaccio.config.yaml            — committed config
-#   .local-registries/verdaccio/storage/   — gitignored package storage
-#   .local-registries/verdaccio/htpasswd   — gitignored (anon = OK)
-#   .build-logs/verdaccio.pid              — pid of the running daemon
-#   .build-logs/verdaccio.log              — daemon stdout/stderr
+#   tools/verdaccio.config.yaml            - committed config
+#   .local-registries/verdaccio/storage/   - gitignored package storage
+#   .local-registries/verdaccio/htpasswd   - gitignored (anon = OK)
+#   .build-logs/verdaccio.pid              - pid of the running daemon
+#   .build-logs/verdaccio.log              - daemon stdout/stderr
 #
 # Usage
 # ─────
@@ -55,7 +55,7 @@ NPMRC_FILE="$STORAGE_DIR/.npmrc"
 VERDACCIO_PORT="${VERDACCIO_PORT:-4873}"
 # Pinned to a major rather than `@latest`. The registry is part of the test
 # harness, and `@latest` means a Verdaccio release can change what the harness
-# is under an otherwise untouched commit — which is how "requires Node >= 22"
+# is under an otherwise untouched commit - which is how "requires Node >= 22"
 # arrived mid-CI-run and took the rn and ionic suites down.
 #
 # 6 is the stable line: `latest` is 6.9.2, and 7, 8 and 9 exist only as
@@ -66,7 +66,7 @@ VERDACCIO_BIN="${VERDACCIO_BIN:-npx --yes verdaccio@6}"
 REGISTRY_URL="http://localhost:${VERDACCIO_PORT}"
 
 # Default user created on first daemon start. All three fields are committed to
-# source — this is local-only auth, no secrets at stake. We need *some* user to
+# source - this is local-only auth, no secrets at stake. We need *some* user to
 # exist so npm has a token to send at all (it will not publish without one), and
 # the token that user gets back is a real login, which is what the catch-all
 # rules in tools/verdaccio.config.yaml require of anything that is not one of our
@@ -109,7 +109,7 @@ start_daemon() {
   fi
 
   echo "🚀  Starting Verdaccio on $REGISTRY_URL..."
-  # `nohup ... &` is enough on macOS — nohup ignores SIGHUP, the `&`
+  # `nohup ... &` is enough on macOS - nohup ignores SIGHUP, the `&`
   # backgrounds the process. Linux + macOS portable. Earlier versions
   # of this script also wrapped with `setsid` to detach the process
   # group, but `setsid` is a Linux util-linux command that isn't on
@@ -145,7 +145,7 @@ start_daemon() {
     waited=$((waited + 1))
   done
   # Dump the log here too, not just on the died-outright branch. `$pid` is npx's,
-  # and npx can outlive the Verdaccio it spawned — so the same fatal error shows
+  # and npx can outlive the Verdaccio it spawned - so the same fatal error shows
   # up as a death on one machine and a 60-second silence on another. That is
   # exactly what happened across two CI legs of one run: identical Node-version
   # rejection, but only the leg that tripped the `kill -0` check said why.
@@ -159,7 +159,7 @@ start_daemon() {
 #
 # Presence is not validity. A Verdaccio token is AES-encrypted with the
 # `secret` in `storage/.verdaccio-db.json`, so it stops being decodable the
-# moment that secret is regenerated — which is what happens when the storage
+# moment that secret is regenerated - which is what happens when the storage
 # directory is recreated, and what left a token minted in April being refused
 # in August. Nothing about the file says so.
 #
@@ -226,14 +226,14 @@ ensure_auth_token() {
   fi
 
   if [ -f "$NPMRC_FILE" ] && [ "$force" -eq 0 ]; then
-    echo "🔐  Verdaccio no longer accepts the saved token — re-minting..."
+    echo "🔐  Verdaccio no longer accepts the saved token - re-minting..."
     echo "    (expected after the storage secret was regenerated; nothing to clean up by hand)"
   else
     echo "🔐  Provisioning Verdaccio auth token (one-time, anonymous-equivalent)..."
   fi
 
   # PUT /-/user/org.couchdb.user:<username> is npm's legacy login endpoint, and
-  # it serves as both signup and login — but only if the request carries the
+  # it serves as both signup and login - but only if the request carries the
   # credentials as HTTP Basic auth. Without them Verdaccio reads the PUT as a
   # signup and answers an existing user with `{"error":"username is already
   # registered"}` and no token, which is precisely the case a re-mint needs:
@@ -244,7 +244,7 @@ ensure_auth_token() {
   #   • Existing user, no basic auth → {"error":"username is already registered"} (no token)
   #
   # The token it returns is Verdaccio's AES form, which has no expiry of its own
-  # — unlike the JWT from the web UI's login route, which lasts an hour and would
+  # - unlike the JWT from the web UI's login route, which lasts an hour and would
   # put us right back here.
   #
   # `curl -s` without `-f` so we always get the body whatever the status: the
@@ -262,7 +262,7 @@ ensure_auth_token() {
     -u "$VERDACCIO_USER:$VERDACCIO_PASS" \
     -d "$body" </dev/null 2>/dev/null || echo "")
 
-  # Extract the token from the JSON response. Pure shell — no jq dep.
+  # Extract the token from the JSON response. Pure shell - no jq dep.
   local token
   token=$(echo "$resp" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
 
@@ -280,7 +280,7 @@ ensure_auth_token() {
         ;;
       *)
         echo "    Falling back to: \`npm adduser --registry $REGISTRY_URL\`" >&2
-        echo "    (interactive — you'll be prompted for username/password/email)" >&2
+        echo "    (interactive - you'll be prompted for username/password/email)" >&2
         ;;
     esac
     return 1
@@ -290,12 +290,12 @@ ensure_auth_token() {
   # is gitignored and gets wiped by `make clean-local-registries`.
   cat > "$NPMRC_FILE" <<EOF
 # Auto-generated by scripts/verdaccio_daemon.sh on $(date -u +"%Y-%m-%d %H:%M:%S UTC").
-# This auth token is local-only — the password is committed to that script on
+# This auth token is local-only - the password is committed to that script on
 # purpose. It satisfies npm's "must have an _authToken" pre-flight check, and it
 # is a real login, which is what the \`\$authenticated\` catch-all rules in
 # tools/verdaccio.config.yaml require for any package that is not one of ours.
 #
-# Regenerate with \`make verdaccio-token\` if it is ever refused — the token is
+# Regenerate with \`make verdaccio-token\` if it is ever refused - the token is
 # tied to the storage secret and does not survive that being regenerated.
 registry=$REGISTRY_URL/
 //localhost:$VERDACCIO_PORT/:_authToken=$token
@@ -325,7 +325,7 @@ stop_daemon() {
   local pid; pid="$(cat "$PID_FILE")"
   echo "🛑  Stopping Verdaccio (pid $pid)..."
   # Try the process group first (works if a Linux setsid wrapper was
-  # in scope — kept for backwards compatibility), then fall back to
+  # in scope - kept for backwards compatibility), then fall back to
   # the lone pid (the macOS path; nohup-only daemon).
   kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
 
@@ -364,11 +364,11 @@ case "$cmd" in
       # exists, and the publish is the thing that would find out.
       ensure_auth_token
     elif is_listening; then
-      # A registry is answering but no PID file names it — someone started
+      # A registry is answering but no PID file names it - someone started
       # Verdaccio by hand, or the pid file was cleaned away. `start` is right to
       # refuse this, but `ensure` only promises a working registry at this URL,
       # and there is one. Publishing into it is exactly what the caller wants.
-      echo "✅  Verdaccio answering at $REGISTRY_URL (not started by us — \`stop\`/\`restart\` will not manage it)"
+      echo "✅  Verdaccio answering at $REGISTRY_URL (not started by us - \`stop\`/\`restart\` will not manage it)"
       ensure_auth_token
     else
       start_daemon
@@ -377,7 +377,7 @@ case "$cmd" in
   token)
     # Mint only if the current token is refused. Safe to run any time.
     if ! is_listening; then
-      echo "❌  Nothing is answering at $REGISTRY_URL — start it first: make verdaccio-start" >&2
+      echo "❌  Nothing is answering at $REGISTRY_URL - start it first: make verdaccio-start" >&2
       exit 1
     fi
     if ensure_auth_token; then
@@ -389,7 +389,7 @@ case "$cmd" in
   remint)
     # Mint unconditionally. For when you want a fresh token regardless.
     if ! is_listening; then
-      echo "❌  Nothing is answering at $REGISTRY_URL — start it first: make verdaccio-start" >&2
+      echo "❌  Nothing is answering at $REGISTRY_URL - start it first: make verdaccio-start" >&2
       exit 1
     fi
     ensure_auth_token --force

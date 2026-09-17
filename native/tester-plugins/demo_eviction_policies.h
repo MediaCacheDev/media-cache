@@ -14,7 +14,7 @@
 //   "evict-none"      | never returns any candidate          | (none)
 //
 // Factories auto-register at library-load time via __attribute__((constructor))
-// alongside the plugin factories in demo_plugins.cpp — sharing the same
+// alongside the plugin factories in demo_plugins.cpp - sharing the same
 // shared-library / Podspec / SwiftPM target, so host-language tests need only
 // load the one target to exercise both subsystems.
 //
@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-// Smoke-check entry point — returns 1 iff the demo-policies
+// Smoke-check entry point - returns 1 iff the demo-policies
 // __attribute__((constructor)) has fired, i.e. the tester-plugin library
 // has actually been loaded into the process. Use as the first assertion
 // in every eviction-policy e2e test so a misconfigured CMake / Podspec
@@ -39,7 +39,7 @@ extern "C" {
 int mc_demo_policies_loaded(void);
 
 // Counts how many times the factory registered under `typeName` was
-// invoked — i.e. how many fresh `IEvictionPolicy` instances came out of
+// invoked - i.e. how many fresh `IEvictionPolicy` instances came out of
 // that factory since the last reset. Unknown names return 0.
 //
 // Typical use: assert >= 1 after constructing a `MediaCache` that
@@ -50,7 +50,7 @@ int mc_demo_policy_created_count(const char* typeName);
 
 // Counts how many times `getEvictionCandidates` returned a non-empty
 // result for a given policy type. Useful for asserting that the policy
-// actually participated in an eviction pass — as opposed to merely being
+// actually participated in an eviction pass - as opposed to merely being
 // constructed and then sitting idle.
 int mc_demo_policy_candidates_count(const char* typeName);
 

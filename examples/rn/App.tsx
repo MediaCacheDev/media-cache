@@ -73,7 +73,7 @@ async function buildCache(): Promise<MediaCacheBackend> {
         // registry intermittently fails to resolve it ("Requiring
         // unknown module N"); `require` is statically analysed and
         // ends up in the same chunk as App.tsx, which is what we
-        // want — `media-cache/web` is small (~7 KB gzipped) and the
+        // want - `media-cache/web` is small (~7 KB gzipped) and the
         // code path here only runs on web anyway. Equivalent to the
         // pattern Expo's own web tutorials use for platform-specific
         // adapters.
@@ -103,7 +103,7 @@ export default function App() {
 
   // Note: the Detox deep-link handler (`mctestrn://run/<op-id>`) is
   // wired in index.js at module scope so it's attached before the
-  // first render — earlier than any React useEffect could run — and
+  // first render - earlier than any React useEffect could run - and
   // therefore cannot race Detox's `device.openURL`. Events that arrive
   // before TestRunnerScreen mounts are queued in `testRegistry`.
 

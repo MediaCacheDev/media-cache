@@ -13,7 +13,7 @@ import org.junit.Test
  * for the new persisted `requestDefaults` fields surfaced on `CacheEntry`.
  *
  * These complement the instrumented tests (`MediaCachePutInstrumentedTest`)
- * which exercise the round-trip through the JNI bridge — here we just check
+ * which exercise the round-trip through the JNI bridge - here we just check
  * the Kotlin-side data shape so future tweaks don't silently regress
  * defaults / nullability.
  */
@@ -78,7 +78,7 @@ class PutOptionsParsingTest {
     @Test
     fun `parseCacheEntry surfaces requestDefaults from JSON payload`() {
         // Mirrors the wire shape emitted by `appendRequestDefaultsJson` in
-        // jni_bridge.cpp — keep these keys in lock-step with that helper.
+        // jni_bridge.cpp - keep these keys in lock-step with that helper.
         val json = JSONObject().apply {
             put("key", "k1")
             put("url", "https://e.test/x")
@@ -110,7 +110,7 @@ class PutOptionsParsingTest {
         val json = JSONObject().apply {
             put("key", "k2")
             put("url", "")
-            // No strategy / priority / headers — matches an old persisted entry
+            // No strategy / priority / headers - matches an old persisted entry
         }
 
         val entry = invokeParseCacheEntry(json)
@@ -188,7 +188,7 @@ class PutOptionsParsingTest {
 
     /**
      * The production parser, not a copy of it. This was an inline mirror for
-     * as long as `parseCacheEntry` was a private instance method — and the
+     * as long as `parseCacheEntry` was a private instance method - and the
      * mirror drifted, never learning about `version`, so these tests passed
      * while asserting on a shape the bridge had stopped emitting. The real
      * ones are `internal` on the companion now.

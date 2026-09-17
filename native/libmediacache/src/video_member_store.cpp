@@ -104,7 +104,7 @@ void VideoMemberStore::note(const std::string& url, bool isManifest) {
         // BEFORE asserting storage mode. Member presence is derived from the
         // RangeStore coverage, which a fresh RangeStore only populates lazily per
         // key (the parent key is not a CacheIndex entry, so nothing loads it
-        // otherwise) — without this, members written before a restart read back as
+        // otherwise) - without this, members written before a restart read back as
         // missing. Safe no-op when no index file exists yet.
         store_.loadIndex(parentKey_);
         ensureParentStorageMode();
@@ -159,7 +159,7 @@ void VideoMemberStore::write(const std::string& url, const uint8_t* data,
     composite_.writeMember(parentKey_, memberId(url, range), data, len,
                            ttlFor(kind));
     // First materialised member registers + stamps the parent CacheEntry with
-    // the configured request defaults — the native mirror of web `onParent`.
+    // the configured request defaults - the native mirror of web `onParent`.
     if (!parentRegistered_) {
         parentRegistered_ = true;
         if (onParentEstablished_) {
@@ -175,7 +175,7 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
     if (shouldReadCache_) {
         auto cached = readRaw(url, opts.range);
         if (cached.has_value()) {
-            // Per HLS/DASH segment during playback — a few per second at most,
+            // Per HLS/DASH segment during playback - a few per second at most,
             // but enough that it belongs at debug rather than info.
             MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SEGMENT_SERVED, log::str(MC_LOG_FIELD_URL, url),
                      log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(cached->size())),
@@ -196,7 +196,7 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
             auto fallback = readRaw(url, opts.range);
             if (fallback.has_value()) {
                 // Playback continues from cached bytes and the network failure
-                // disappears — which is the point, but it also means nobody
+                // disappears - which is the point, but it also means nobody
                 // notices the origin has been down for an hour.
                 MC_WARN(log_, MC_LOG_EVENT_CACHE_STALE_SERVED,
                         log::str(MC_LOG_FIELD_CACHE_KEY, parentKey_),
@@ -216,7 +216,7 @@ std::vector<uint8_t> VideoMemberStore::networkFetch(
         return fetchOnce(url, opts, /*forceRefresh=*/false);
     } catch (const MemberHttpError& err) {
         // A 401/403 on a signed request usually means the signature expired
-        // mid-playback: re-resolve once and retry — mirrors the web
+        // mid-playback: re-resolve once and retry - mirrors the web
         // VideoMemberStore.networkFetch (retries once when a resolver exists).
         if (urlSession_.active() && (err.status == 401 || err.status == 403)) {
             MC_WARN(log_, MC_LOG_EVENT_SIGNED_URL_EXPIRED, log::str(MC_LOG_FIELD_URL, url),
@@ -233,7 +233,7 @@ std::vector<uint8_t> VideoMemberStore::fetchOnce(const std::string& url,
                                                  const MemberFetchOptions& opts,
                                                  bool forceRefresh) {
     // No HTTP client configured: a network fetch is impossible. Surface it as a
-    // member error (status 0) so callers — and the C-API boundary — translate it
+    // member error (status 0) so callers - and the C-API boundary - translate it
     // to a graceful miss instead of dereferencing a null pointer.
     if (!http_) {
         throw MemberHttpError(0, "no HTTP client configured for \"" + url + "\"");
@@ -262,7 +262,7 @@ std::vector<uint8_t> VideoMemberStore::fetchOnce(const std::string& url,
         throw MemberHttpError(resp.statusCode, "auth failure for \"" + url + "\"");
     }
     throw MemberHttpError(resp.statusCode,
-                          "failed to fetch \"" + url + "\" — HTTP " +
+                          "failed to fetch \"" + url + "\" - HTTP " +
                               std::to_string(resp.statusCode));
 }
 

@@ -40,8 +40,8 @@ export interface TransportRetryOptions {
 
 /**
  * Fully-resolved retry options (all fields populated with concrete defaults).
- * Two independent lanes — shape mirrors the C++ `RetryPolicy` struct so
- * per-field semantics are identical across JS and native. Internal —
+ * Two independent lanes - shape mirrors the C++ `RetryPolicy` struct so
+ * per-field semantics are identical across JS and native. Internal -
  * consumers use `RetryConfig`.
  */
 export interface RetryOptions {
@@ -73,7 +73,7 @@ export type RetryEventCallback = (event: RetryEvent) => void;
 
 /**
  * Canonical defaults. Matches the C++ `RetryPolicy` defaults:
- *   - HTTP lane **off** (`http.enabled: false`) — no blind retries on
+ *   - HTTP lane **off** (`http.enabled: false`) - no blind retries on
  *     4xx/5xx. Once enabled, `maxRetries` defaults to 3.
  *   - Transport lane **on** (`transport.enabled: true`) with a bounded retry
  *     cap (`maxRetries: 3`), wait-for-reconnect, and unbounded patience for
@@ -133,7 +133,7 @@ function overlayTransport(
 
 /**
  * Merge a partial `RetryConfig` onto an existing `RetryOptions` without
- * copying `undefined` fields — per-lane, per-field. Fields left `undefined`
+ * copying `undefined` fields - per-lane, per-field. Fields left `undefined`
  * on the overlay inherit from `base`.
  */
 function applyOverlay(base: RetryOptions, overlay: RetryConfig | undefined): RetryOptions {
@@ -147,7 +147,7 @@ function applyOverlay(base: RetryOptions, overlay: RetryConfig | undefined): Ret
 /**
  * Resolve per-request + cache-level retry configs into a fully populated
  * `RetryOptions` object. Returns `null` only when **both lanes** are
- * disabled — otherwise returns a valid options object; each lane's branch
+ * disabled - otherwise returns a valid options object; each lane's branch
  * inside `withRetry` checks its own `enabled` flag.
  */
 export function resolveRetryOptions(
@@ -253,7 +253,7 @@ const TRANSPORT_ERRNO = new Set([
  *
  * Conservative on purpose: anything we can't positively identify as
  * transport falls through to the HTTP lane. With the HTTP lane disabled by
- * default, that means unknown rejections fail fast — which matches how
+ * default, that means unknown rejections fail fast - which matches how
  * almost every consumer expects `cache.get()` to behave when the user has
  * not opted in to HTTP retries.
  *
@@ -266,7 +266,7 @@ const TRANSPORT_ERRNO = new Set([
  *     `TypeError("Load failed")` (Safari) /
  *     `Error("Network request failed")` (React Native fetch).
  *   - `DOMException` with `name === "NetworkError"`.
- *   - `Error` whose `.message` mentions one of the TRANSPORT_ERRNO codes —
+ *   - `Error` whose `.message` mentions one of the TRANSPORT_ERRNO codes -
  *     covers tests that throw `new Error("ECONNRESET")` to simulate a
  *     reset, plus libraries that stringify the errno into the message.
  */
@@ -292,7 +292,7 @@ export function isTransportLike(error: unknown): boolean {
   if (/network request failed/i.test(error.message)) return true;
 
   // TypeError from a runtime `fetch()` is the canonical browser transport
-  // marker — narrow on the message to avoid catching unrelated TypeErrors.
+  // marker - narrow on the message to avoid catching unrelated TypeErrors.
   if (error.name === "TypeError") {
     const msg = error.message;
     if (
@@ -337,7 +337,7 @@ function classify(error: unknown): { lane: Lane; status?: number } {
   // through the normal HTTP lane and obeys `perStatusCode`/defaults.
   const status = extractStatusCode(error);
   if (status) return { lane: "http", status };
-  // No status — only park on the transport lane if we can positively
+  // No status - only park on the transport lane if we can positively
   // identify a connectivity failure. Otherwise fall through to the HTTP
   // lane with `status: undefined`; with the HTTP lane disabled (the
   // default) the loop exits on first attempt and the error propagates
@@ -456,7 +456,7 @@ function mergeAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | unde
  *                 the `"online"` event up to `transport.reconnectWaitMs`
  *                 (-1 = forever) before each retry. In every case we sleep
  *                 the transport lane's backoff curve before re-running the
- *                 operation — so a misbehaving fetch can't spin a tight
+ *                 operation - so a misbehaving fetch can't spin a tight
  *                 zero-delay loop, and reconnect storms don't thunder-herd.
  *
  * `AbortedError` / `AbortError` short-circuits every lane. Both `signal` and
@@ -525,8 +525,8 @@ export async function withRetry<T>(
       }
 
       // Optional wait-for-online phase. Only fires when the user opted in
-      // *and* the runtime reports offline. When we're already online — or
-      // `waitForReconnect: false` — we skip straight to the backoff sleep.
+      // *and* the runtime reports offline. When we're already online - or
+      // `waitForReconnect: false` - we skip straight to the backoff sleep.
       if (transport.waitForReconnect && !isOnline()) {
         extras.onEvent?.({
           kind: "reconnectWaiting",
@@ -556,7 +556,7 @@ export async function withRetry<T>(
       // Backoff sleep before the retry. Applied even after a reconnect so
       // we don't stampede the server, and serves as the only delay between
       // retries when there's no online-wait phase. Uses the transport-attempt
-      // curve — independent of the HTTP-lane attempt counter.
+      // curve - independent of the HTTP-lane attempt counter.
       const delayMs = computeDelay(reconnectAttempt, transport);
       extras.onEvent?.({
         kind: "scheduled",

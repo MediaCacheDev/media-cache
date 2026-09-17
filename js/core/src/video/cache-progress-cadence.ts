@@ -1,8 +1,8 @@
 /**
  * Shared `cacheProgress` cadence helpers for the `StreamHandle` family (design
- * §10). Both handles retune their producer from live subscriptions — the
+ * §10). Both handles retune their producer from live subscriptions - the
  * progressive/MSE one off its buffered-range walk (`stream.ts`), the adaptive
- * one off composite coverage as members land (`adaptive-player.ts`) — and both
+ * one off composite coverage as members land (`adaptive-player.ts`) - and both
  * apply the per-subscription consumer throttle below on delivery. Keeping the
  * two in one place is what guarantees they honour `everyMs` identically.
  */
@@ -36,7 +36,7 @@ export function makeCacheProgressThrottle(
  *
  * None of the three is a plain counter. The rate is the minimum over live
  * throttled subscribers, and one unthrottled subscriber means "as fast as the
- * source produces" however many throttled ones sit beside it — so it cannot be
+ * source produces" however many throttled ones sit beside it - so it cannot be
  * folded into the minimum. Both handles need exactly this, and computing
  * progress is the expensive part on either (a buffered-range walk on the
  * progressive path, a coverage read on the adaptive one), so the gate has to
@@ -45,7 +45,7 @@ export function makeCacheProgressThrottle(
 export interface CacheProgressCadence {
   /** Record a subscription. Returns its removal, which is idempotent. */
   add(opts?: StreamSubscribeOptions): () => void;
-  /** Is anyone listening? The cheapest gate — no work at all when false. */
+  /** Is anyone listening? The cheapest gate - no work at all when false. */
   hasSubscribers(): boolean;
   /**
    * Finest interval any live subscriber asked for. `0` means emit on every
@@ -60,7 +60,7 @@ export interface CacheProgressCadence {
    * one when it has. Call it immediately before producing, not before
    * deciding to: it moves the anchor.
    *
-   * The leading frame always passes, as it does on the consumer throttle —
+   * The leading frame always passes, as it does on the consumer throttle -
    * otherwise a buffer bar sits at zero until the second write, and how long
    * that took would depend on the epoch rather than on the interval.
    */
@@ -85,7 +85,7 @@ export function createCacheProgressCadence(): CacheProgressCadence {
   return {
     add(opts) {
       const everyMs = opts?.everyMs ?? 0;
-      // Default-on, unlike the native SDKs' `wantsRanges` — the web buffer-bar
+      // Default-on, unlike the native SDKs' `wantsRanges` - the web buffer-bar
       // helpers are the common consumer here.
       const wantsRanges = opts?.includeRanges !== false;
       subscribers++;

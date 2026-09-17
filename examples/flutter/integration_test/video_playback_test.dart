@@ -7,14 +7,14 @@
 ///
 /// The event-emission rework's payoff proven here: `cache.cacheProgressStream(url)`
 /// delivers `CacheProgress` as a real, gated PUSH sourced from the core
-/// `EventType.cacheProgress` (no polling), keyed on the resolved cacheKey — the
+/// `EventType.cacheProgress` (no polling), keyed on the resolved cacheKey - the
 /// same contract RN's Detox V7.7 and Capacitor's Maestro V7.7 prove on their
 /// native cores.
 ///
 /// Real decodable media is served by the Node test-server's /media/* route
 /// (scripts/generate_test_media.sh). The native player decodes headless (its
 /// texture/surface is created in `initialize()`), so no widget needs to be
-/// pumped — the controller drives playback and position advances regardless.
+/// pumped - the controller drives playback and position advances regardless.
 ///
 /// Run with:
 ///   flutter test integration_test/video_playback_test.dart
@@ -44,7 +44,7 @@ const _longDurationSec = 30;
 // Byte counts are read from the fixture manifest at run time, never written
 // down here. `scripts/generate_test_media.sh` re-encodes the fixtures with
 // whatever ffmpeg the machine has, and two ffmpeg builds do not agree on the
-// byte count for identical input — this file's old literal (1172481) was from
+// byte count for identical input - this file's old literal (1172481) was from
 // neither the CI runner's build (1189274) nor the one on this laptop (1200471).
 // A literal encodes "the ffmpeg installed the day I wrote this" into an
 // assertion about the cache.
@@ -66,7 +66,7 @@ int _bytesOf(String file) {
   final bytes = _fixtureBytes[file];
   if (bytes == null) {
     throw StateError(
-      'fixture "$file" is not in /media/manifest.json — regenerate with '
+      'fixture "$file" is not in /media/manifest.json - regenerate with '
       '`make fixtures` (delete test-server/media/.stamp to force)',
     );
   }
@@ -129,7 +129,7 @@ Future<void> _ctlBlackhole(bool on) async {
 
 /// Total request count across every logged URL whose path *contains* `needle`
 /// (mirrors the native `requestCount(substring)` used by the HLS/DASH V3/V4
-/// warm-replay assertions — e.g. `v480_000.ts` / `seg_0_001.m4s`).
+/// warm-replay assertions - e.g. `v480_000.ts` / `seg_0_001.m4s`).
 Future<int> _ctlCountContains(String needle) async {
   try {
     final body = await _httpGet('/_counts');
@@ -146,7 +146,7 @@ Future<int> _ctlCountContains(String needle) async {
   }
 }
 
-/// The composite (per-video) member ids cached under `parentKey` — the Dart
+/// The composite (per-video) member ids cached under `parentKey` - the Dart
 /// equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
 /// segments land as members of ONE entry.
 Future<List<String>> _compositeMemberIds(MediaCache cache, String parentKey) async {
@@ -162,7 +162,7 @@ Future<List<String>> _compositeMemberIds(MediaCache cache, String parentKey) asy
 /// assert (a) the low rendition's segments were fetched + cached and (b) the
 /// HIGH rendition's segments were NEVER fetched from origin nor cached. Capping
 /// *down* is deterministic (ExoPlayer `setMaxVideoBitrate` / AVPlayer
-/// `preferredPeakBitRate`), so this is the stable direction — mirrors the web
+/// `preferredPeakBitRate`), so this is the stable direction - mirrors the web
 /// core's V3.12/V3.12b (`adaptive-playback.spec.ts`). `lowNeedle`/`highNeedle`
 /// are the segment-name discriminators (HLS: `v240_`/`v480_`; DASH video reps:
 /// `seg_1_`/`seg_0_`).
@@ -266,7 +266,7 @@ Future<int> _waitCachedBytes(
 }
 
 /// True when the server's Range-request count for `prefix` stops growing over
-/// `settleMs` — i.e. the detached warm bounded itself (no runaway download).
+/// `settleMs` - i.e. the detached warm bounded itself (no runaway download).
 Future<bool> _assertRequestsSettled(String prefix,
     {int settleMs = 1500}) async {
   final before = await _ctlRangeReqCount(prefix);
@@ -299,7 +299,7 @@ Future<bool> _waitFor(bool Function() pred, Duration timeout) async {
   return pred();
 }
 
-/// Drive a real `CachedVideoPlayerController` (headless — no widget pump needed),
+/// Drive a real `CachedVideoPlayerController` (headless - no widget pump needed),
 /// wiring the push `cacheProgressStream` + controller value into a `_VidEvents`,
 /// and guarantee `dispose` + stream cancel before returning.
 Future<T> _withVideo<T>(
@@ -342,7 +342,7 @@ Future<T> _withVideo<T>(
   });
   try {
     await controller.initialize();
-    // Silence playback for e2e — these tests assert cache/playback *events* and
+    // Silence playback for e2e - these tests assert cache/playback *events* and
     // byte ranges, never audio. Mirrors the muted `<video>` on web, `isMuted`
     // on the iOS/Swift harness, and the `muted` prop on the RN/Ionic harnesses.
     await controller.setVolume(0);
@@ -401,7 +401,7 @@ void main() {
   });
 
   group('Video playback', () {
-    // V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+    // V1.1 - cold progressive stream: ranges grow from 0, playback advances.
     testWidgets('V1.1 cold progressive stream', (tester) async {
       await cache.clear();
       await _ctlReset();
@@ -420,7 +420,7 @@ void main() {
       );
     });
 
-    // V7.7 — cacheProgress push parity. Same invariants as the RN/Capacitor
+    // V7.7 - cacheProgress push parity. Same invariants as the RN/Capacitor
     // V7.7 op: a gated PUSH sequence with monotonic cachedBytes, ranges from
     // byte 0, percent in [0, 100]. Regression guard for poll-vs-subscribe /
     // URL-key-vs-cacheKey drift on the streaming path.
@@ -451,7 +451,7 @@ void main() {
       );
     });
 
-    // V1.2 — warm replay, network alive: 0 new media requests.
+    // V1.2 - warm replay, network alive: 0 new media requests.
     testWidgets('V1.2 warm replay (0 media requests)', (tester) async {
       await cache.clear();
       await _primeFullyCached(cache, _mediaUrl(_faststart));
@@ -469,7 +469,7 @@ void main() {
       );
     });
 
-    // V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+    // V1.3 - warm replay, network DEAD (blackhole): cached span still plays.
     testWidgets('V1.3 offline replay', (tester) async {
       await cache.clear();
       await _primeFullyCached(cache, _mediaUrl(_faststart));
@@ -491,7 +491,7 @@ void main() {
       }
     });
 
-    // V1.4 — non-faststart (moov-last) still decodes.
+    // V1.4 - non-faststart (moov-last) still decodes.
     testWidgets('V1.4 moov-last MP4', (tester) async {
       await cache.clear();
       await _withVideo(
@@ -505,7 +505,7 @@ void main() {
       );
     });
 
-    // V1.6 — WebM (VP9). Decodes on Android; skipped outright on iOS (AVPlayer
+    // V1.6 - WebM (VP9). Decodes on Android; skipped outright on iOS (AVPlayer
     // has no native VP9 decoder), mirroring the RN Detox suite rather than
     // running a no-assertion pass. Runs only on Android.
     testWidgets('V1.6 WebM (VP9)', (tester) async {
@@ -521,7 +521,7 @@ void main() {
       );
     }, skip: Platform.isIOS);
 
-    // V2.1 — download-then-play: get() fully downloads, then playback runs off
+    // V2.1 - download-then-play: get() fully downloads, then playback runs off
     // the local file (0 media requests during play).
     testWidgets('V2.1 download-then-play', (tester) async {
       await cache.clear();
@@ -549,7 +549,7 @@ void main() {
 
     // ── V5 prefetch / fetch-ahead (mirror RN Detox V5.1/V5.2/V5.3/V5.6) ──────
 
-    // V5.1 — prefetchBytes (detached warm, no play). `prefetchStream` warms the
+    // V5.1 - prefetchBytes (detached warm, no play). `prefetchStream` warms the
     // head [0, ~256 KB] then STOPS (no fetch-ahead without a player). Head
     // warmed + bounded (no runaway) + ranges from byte 0. Exercises
     // StreamingSessionOptions.prefetchBytes on the Flutter stack.
@@ -574,7 +574,7 @@ void main() {
       expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
     });
 
-    // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+    // V5.2 - prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
     // warms ≈ bytes(5 s) of the head (proportional band + chunk slack; the
     // binding exposes no moov time→byte oracle). Bounded well under the file.
     testWidgets('V5.2 prefetch seconds (detached)', (tester) async {
@@ -598,7 +598,7 @@ void main() {
       expect(settled, isTrue, reason: 'range requests kept growing (no bound)');
     });
 
-    // V5.3 — cache-level videoPrefetch default applies when the session omits
+    // V5.3 - cache-level videoPrefetch default applies when the session omits
     // per-call prefetch opts. A cache configured with
     // videoPrefetch.prefetchBytes = 256 KB, then prefetchStream WITHOUT opts,
     // must warm the same bounded head as V5.1 (core falls back to the
@@ -634,7 +634,7 @@ void main() {
       }
     });
 
-    // V5.6 — prefetch-then-play: warm a bounded head, then play, and assert no
+    // V5.6 - prefetch-then-play: warm a bounded head, then play, and assert no
     // request during playback re-fetches the already-warmed head (every new
     // Range starts at/after head − one chunk of alignment slack).
     testWidgets('V5.6 prefetch-then-play (no head refetch)', (tester) async {
@@ -666,7 +666,7 @@ void main() {
 
     // ── V3/V4 HLS/DASH (mirror RN Detox V3.1/V3.2 + V4.1/V4.2 and native) ───
 
-    // V3.1 — cold HLS VOD play via the `format: 'hls'` hint routes through the
+    // V3.1 - cold HLS VOD play via the `format: 'hls'` hint routes through the
     // per-video store: after playback the parent entry holds a media-playlist
     // member AND TS segment members (one cache entry per video). Mirrors native
     // VideoPlaybackE2ETest.v3_1.
@@ -694,9 +694,9 @@ void main() {
       );
     });
 
-    // V3.2 — warm HLS replay re-fetches ZERO TS segments. Both plays pin the SAME
-    // rendition via the `bitrate` option (`'highest'`) — ExoPlayer's
-    // `setMaxVideoBitrate` — so the warm replay is deterministic regardless of the
+    // V3.2 - warm HLS replay re-fetches ZERO TS segments. Both plays pin the SAME
+    // rendition via the `bitrate` option (`'highest'`) - ExoPlayer's
+    // `setMaxVideoBitrate` - so the warm replay is deterministic regardless of the
     // runtime bandwidth estimate. Cold phase gates on ">=5 .ts members present".
     testWidgets('V3.2 HLS warm replay zero segment fetch', (tester) async {
       await cache.clear();
@@ -742,13 +742,13 @@ void main() {
       );
     });
 
-    // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
+    // V4.1 + V4.2 - cold DASH VOD play caches init + media (.m4s) segments as
     // members of one parent entry, then a warm replay re-fetches ZERO .m4s. Both
     // plays pin the SAME single representation via `bitrate: 'lowest'` (ExoPlayer
     // `setMaxVideoBitrate(1)` → smallest rendition only) so the warm replay is
     // deterministic. `'highest'`/`'auto'` is a NO-OP (uncapped ABR) that lets
     // ExoPlayer sample multiple renditions and flakes the warm 0-fetch check.
-    // Mirrors native v4_1. Skipped on iOS — AVPlayer has no DASH demuxer (DASH is
+    // Mirrors native v4_1. Skipped on iOS - AVPlayer has no DASH demuxer (DASH is
     // Android + web only), matching RN.
     testWidgets('V4.1/4.2 DASH cold members + warm zero fetch', (tester) async {
       await cache.clear();
@@ -797,7 +797,7 @@ void main() {
       );
     }, skip: Platform.isIOS);
 
-    // V3.11 — custom cacheKey: an HLS `options.cacheKey` that differs from the
+    // V3.11 - custom cacheKey: an HLS `options.cacheKey` that differs from the
     // URL becomes the composite parent identity. Members land under the key, NOT
     // under the manifest URL. Mirrors RN Detox V3.11 + web V3.11. Runs on iOS too
     // (HLS proxy path honors options.request.cacheKey).
@@ -831,9 +831,9 @@ void main() {
       );
     });
 
-    // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+    // V3.12 - custom cacheKey shares distinct manifest URLs: two plays with the
     // SAME cacheKey but DIFFERENT manifest URLs (query variants) resolve to one
-    // composite entry, so the warm replay re-fetches ZERO .ts — proving URL ≠
+    // composite entry, so the warm replay re-fetches ZERO .ts - proving URL ≠
     // identity end-to-end. Mirrors RN V3.12 + web V3.12.
     testWidgets('V3.12 HLS custom cacheKey shares URLs, warm 0 seg', (tester) async {
       await cache.clear();
@@ -859,7 +859,7 @@ void main() {
       );
       await Future.delayed(const Duration(milliseconds: 300));
       await _ctlReset(); // count only warm-phase requests
-      // Warm: play manifest B (different URL, same key) — segments must serve
+      // Warm: play manifest B (different URL, same key) - segments must serve
       // from the shared entry, so zero .ts re-fetches.
       await _withVideo(
         cache,
@@ -881,7 +881,7 @@ void main() {
       );
     });
 
-    // V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
+    // V3.13 - bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
     // are fetched/cached, ZERO v480. `'lowest'` → ExoPlayer setMaxVideoBitrate(1)
     // / AVPlayer preferredPeakBitRate(1). Proves the string keyword threads
     // through to real ABR selection. Runs on iOS too (native suite pins v240 via
@@ -898,7 +898,7 @@ void main() {
       );
     });
 
-    // V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition
+    // V3.14 - numeric bitrate cap ("500k") selects the highest HLS rendition
     // ≤ cap. 380k (v240) < 500k < 900k (v480) → the cap admits only v240, so
     // v480 is never fetched. Proves numeric parsing threads through. Mirrors
     // web V3.12b.
@@ -914,7 +914,7 @@ void main() {
       );
     });
 
-    // V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only
+    // V4.3 - bitrate:'lowest' pins the LOW DASH video representation: only
     // rep-1 (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0 (800k,
     // seg_0_*). Android-only (AVPlayer has no DASH demuxer). Mirrors web + V3.13.
     testWidgets('V4.3 DASH bitrate:lowest pins low rendition', (tester) async {
@@ -929,7 +929,7 @@ void main() {
       );
     }, skip: Platform.isIOS);
 
-    // V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤ 500k
+    // V4.4 - numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤ 500k
     // < 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only. Mirrors
     // V3.14.
     testWidgets('V4.4 DASH numeric bitrate cap pins low rendition', (tester) async {
@@ -944,7 +944,7 @@ void main() {
       );
     }, skip: Platform.isIOS);
 
-    // NOTE: V1.7 (cold seek) is intentionally omitted here — the same
+    // NOTE: V1.7 (cold seek) is intentionally omitted here - the same
     // seek-to-uncached-offset-during-stream behaviour flagged for Capacitor
     // needs a dedicated repro before it becomes a cross-binding assertion.
     // V5.7 (HLS prefetchSeconds → segment-window warm) needs the manifest-aware

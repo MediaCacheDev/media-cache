@@ -4,13 +4,13 @@
 # tester-plugins/ (sqlite_adapters_example.{h,cpp}).
 #
 # SQLite is deliberately NOT vendored in the repo and NOT bundled inside
-# libmediacache — the cache core ships slim, and the "sqlite" backend is provided
+# libmediacache - the cache core ships slim, and the "sqlite" backend is provided
 # only as a copy-paste example a downstream app compiles itself (design §11.4).
 # This script pulls a pinned, checksum-verified amalgamation into a git-ignored
 # directory that each tester app's native build compiles alongside the example.
 #
 # Pinned release: SQLite 3.53.3 (amalgamation). Bump VERSION + the two SHA256s
-# together when upgrading — get the new zip hash from the download page, and the
+# together when upgrading - get the new zip hash from the download page, and the
 # extracted sqlite3.c hash with `shasum -a 256`.
 #
 # Usage:
@@ -54,7 +54,7 @@ verify_present() {
 
 if [ "$mode" = "check" ]; then
   if verify_present; then echo "✓ SQLite $VERSION present + verified at $DEST"; exit 0; fi
-  echo "✗ SQLite amalgamation missing/outdated — run scripts/fetch_sqlite.sh"; exit 1
+  echo "✗ SQLite amalgamation missing/outdated - run scripts/fetch_sqlite.sh"; exit 1
 fi
 
 if [ "$mode" != "force" ] && verify_present; then

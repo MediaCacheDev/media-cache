@@ -1,8 +1,8 @@
 /**
- * Navbar "Platform" selector — ONE grouped dropdown driving the global
+ * Navbar "Platform" selector - ONE grouped dropdown driving the global
  * platform selection, in two modes:
  *
- *   Click a row (single-select): classic behavior — that platform (or a
+ *   Click a row (single-select): classic behavior - that platform (or a
  *   whole family / "All Platforms") becomes the selection; any checked
  *   multi-set is cleared.
  *
@@ -12,7 +12,7 @@
  *   set. Un-checking everything returns to single-select.
  *
  *   A family row ("Web" / "Hybrid" / "Native") is select-all / deselect-all
- *   over its members, and reads as checked only while all of them are — so
+ *   over its members, and reads as checked only while all of them are - so
  *   unchecking one platform drops the family with it.
  *
  * Writes the same storage slot as `<Tabs groupId="platform">`, so
@@ -35,7 +35,7 @@ export default function PlatformDropdownNavbarItem({
     multi ? checkedIds.includes(id) : id === platform.id;
 
   const entries: SelectorEntry[] = [
-    // "All Platforms" needs no checkbox — it already means "everything".
+    // "All Platforms" needs no checkbox - it already means "everything".
     { id: "all", label: "All Platforms", active: !multi && platform.id === "all" },
     ...FAMILIES.flatMap((family) => [
       {

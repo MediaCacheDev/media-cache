@@ -148,7 +148,7 @@ export function createMemoryReadCacheAdapter(
   };
 
   // Forward every optional capability the inner adapter has. Omitting these
-  // does not merely lose a fast path — capability detection is how the core
+  // does not merely lose a fast path - capability detection is how the core
   // decides what a backend can do, so a dropped `writeAt` silently downgrades
   // sparse video storage and a dropped `createIndexAdapter` silently returns
   // the index to the blob tier, rewriting the whole thing on every flush.

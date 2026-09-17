@@ -375,7 +375,7 @@ describe("Video prefetch", () => {
     await new Promise((r) => setTimeout(r, 400));
     const callsAfterFill = calls.length;
 
-    // Wait more — calls should NOT increase (loop is idling)
+    // Wait more - calls should NOT increase (loop is idling)
     await new Promise((r) => setTimeout(r, 300));
     const callsAfterIdle = calls.length;
 

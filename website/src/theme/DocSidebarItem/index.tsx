@@ -8,7 +8,7 @@
  *   sidebar_custom_props: { platforms: ["cpp"], since: "1.2", pkg: "media-cache" }
  *
  * The page itself still exists at its URL for every build (direct links and
- * search keep working) — only the menu entry is conditional.
+ * search keep working) - only the menu entry is conditional.
  */
 import React, { type ReactNode } from "react";
 import DocSidebarItem from "@theme-original/DocSidebarItem";

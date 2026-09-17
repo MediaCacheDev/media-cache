@@ -33,7 +33,7 @@ TEST(ConfigJson, EmptyObjectLeavesEverythingAlone) {
     EXPECT_TRUE(parseMediaCacheConfigJson("{}", cfg, &err));
     EXPECT_TRUE(err.empty());
     // Absent is not the same as default. EvictionManager supplies Decay when
-    // nobody chose, so there is nothing to gain from choosing it here — and a
+    // nobody chose, so there is nothing to gain from choosing it here - and a
     // great deal to lose, because this parser also runs over *partial*
     // documents layered on a config the caller already filled in.
     EXPECT_EQ(cfg.evictionPolicy, nullptr);
@@ -421,7 +421,7 @@ TEST(ConfigJson, RetryConfigJsonMerged) {
 }
 
 TEST(ConfigJson, RetryConfigJsonLegacyFlatShapeIgnored) {
-    // Clean break: the pre-split flat schema is not recognised — parsing
+    // Clean break: the pre-split flat schema is not recognised - parsing
     // succeeds but every field stays at its default.
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(

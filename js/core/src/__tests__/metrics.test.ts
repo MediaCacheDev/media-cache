@@ -61,7 +61,7 @@ describe("getMetrics()", () => {
   it("tracks a cache hit: totalBytesServedFromCache, avgCacheLatencyMs", async () => {
     await cache.get("https://cdn.example.com/file.bin");
 
-    // Second request — should be a cache hit
+    // Second request - should be a cache hit
     await cache.get("https://cdn.example.com/file.bin");
 
     const m = cache.getMetrics();
@@ -244,7 +244,7 @@ describe("resetMetrics()", () => {
     cache.resetMetrics();
 
     // These three are read at `getMetrics()` time rather than counted, so a
-    // reset has nothing to clear — and must not report an in-flight download
+    // reset has nothing to clear - and must not report an in-flight download
     // or a live failure record as absent.
     const m = cache.getMetrics();
     expect(m.activeDownloads).toBe(0);

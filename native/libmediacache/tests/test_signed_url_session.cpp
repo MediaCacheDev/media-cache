@@ -17,7 +17,7 @@ int64_t nowMs() {
 }
 
 // Simple in-memory backing store. Returns whatever was saved (no extra reuse
-// strictness) so it exercises the session's own expiry logic — mirrors the
+// strictness) so it exercises the session's own expiry logic - mirrors the
 // VideoMemberStore `:signed-urls` sidecar semantics (reuse unknown expiries).
 class MemStore : public SignedUrlStore {
 public:
@@ -194,7 +194,7 @@ TEST(SignedUrlSession, ShouldFreeReResolveOnlyForReusedAuthFailure) {
 }
 
 TEST(SignedUrlSession, CallbackStoreStrictnessGatesReuse) {
-    // A store that only returns records with a KNOWN expiry (>0) — the leader's
+    // A store that only returns records with a KNOWN expiry (>0) - the leader's
     // strictness. An unknown-expiry record is therefore NOT reused.
     std::unordered_map<std::string, SignedUrlResult> backing;
     CallbackSignedUrlStore store(

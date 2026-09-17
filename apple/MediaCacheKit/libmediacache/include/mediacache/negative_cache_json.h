@@ -1,7 +1,7 @@
 #pragma once
 //
 // JSON ↔ NegativeCachePolicy helpers. Declared here, defined in
-// src/negative_cache_json.cpp — that translation unit owns the nlohmann/json
+// src/negative_cache_json.cpp - that translation unit owns the nlohmann/json
 // dependency so this public header stays free of it, exactly as
 // retry_policy_json.h does.
 //
@@ -10,7 +10,7 @@
 // round-trip the canonical NegativeCacheConfig JSON shape into a
 // `mediacache::NegativeCachePolicy`.
 //
-// Schema — all fields optional (a missing key leaves the corresponding `out`
+// Schema - all fields optional (a missing key leaves the corresponding `out`
 // field untouched, so callers get a sparse per-field merge onto whatever
 // defaults `out` already carries):
 // {

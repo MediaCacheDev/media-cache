@@ -22,7 +22,7 @@ export interface SWStorageAdapter {
  * Serving is **manifest-driven**: the SW only range-serves a key once the main
  * thread has registered a streaming manifest for it via `cache.stream()`. A
  * bare `<video src>` that was never streamed falls straight through to the
- * network (uncached) — there is no implicit auto-caching.
+ * network (uncached) - there is no implicit auto-caching.
  */
 export interface SWRangeStorageConfig {
   /**
@@ -30,7 +30,7 @@ export interface SWRangeStorageConfig {
    * result in a `RangeStore`. It MUST point at the same backing store the main
    * thread writes to (same OPFS directory / IndexedDB database / Cache bucket).
    *
-   * Any persistent adapter works — OPFS, IndexedDB, Cache API, or a custom
+   * Any persistent adapter works - OPFS, IndexedDB, Cache API, or a custom
    * implementation of `StorageAdapter`. `MemoryStorageAdapter` does **not**
    * work: each thread has its own memory, so the SW would never see the main
    * thread's writes.
@@ -47,7 +47,7 @@ export interface SWRangeStorageConfig {
    * Optional pre-filter. When provided, only requests whose URL matches are
    * inspected for a streaming manifest; everything else passes straight
    * through (a cheap fast-path that avoids a storage read per request).
-   * Routing stays manifest-driven regardless — a matching URL is served from
+   * Routing stays manifest-driven regardless - a matching URL is served from
    * cache only when `cache.stream()` registered a manifest for it.
    *
    * Omit to inspect every request (one extra storage read per uncached URL).
@@ -58,7 +58,7 @@ export interface SWRangeStorageConfig {
    * thread used with `cache.stream()`. Default: identity.
    *
    * Note: when `handle.src` carries a `?__mck=<key>` tag (custom cache key or a
-   * URL-less signed stream), that key wins over `resolveKey` — the SW routes by
+   * URL-less signed stream), that key wins over `resolveKey` - the SW routes by
    * the page-supplied key directly.
    *
    * Common override:
@@ -80,7 +80,7 @@ export interface SWRangeStorageConfig {
    */
   resolveSignedUrl?: import("../types.js").SignedUrlResolver;
   /**
-   * Per-key signed-URL resolvers — checked **before** {@link resolveSignedUrl}.
+   * Per-key signed-URL resolvers - checked **before** {@link resolveSignedUrl}.
    * For statically-known keys whose refresh *logic* differs (e.g. a different
    * backend). Dynamic keys belong on `resolveSignedUrl` (it receives the key).
    */
@@ -91,12 +91,12 @@ export interface SWRangeStorageConfig {
   /**
    * Opt-in **client round-trip** fallback (last resort). When `true` and no
    * SW-side resolver can refresh an expired/`403` URL, the SW asks the owning
-   * page to run its resolver via `postMessage` — covering (a) item-scoped
+   * page to run its resolver via `postMessage` - covering (a) item-scoped
    * resolvers passed to `cache.stream({ resolveSignedUrl })` and (b) the
    * cache-level `resolveSignedUrl` when you'd rather define it only on the page.
    *
    * Requires a live controlling client (impossible for clientless
-   * background/push fetches — those still need an SW-side resolver) and the page
+   * background/push fetches - those still need an SW-side resolver) and the page
    * to have called `connectSignedUrlBridge(cache)`. Default: `false`.
    */
   clientResolveFallback?: boolean;
@@ -125,7 +125,7 @@ export interface SWHandlerConfig {
    */
   logLevel?: import("../logging/index.js").LogLevel;
   /**
-   * Sink for the worker's records. Defaults to the console — note that this is
+   * Sink for the worker's records. Defaults to the console - note that this is
    * the *worker's* console, which most browsers show under the service worker
    * rather than the page.
    */
@@ -142,10 +142,10 @@ export interface SWHandlerConfig {
    * with the SW.
    *
    * When omitted, the handler uses the native Cache API fast path
-   * (`caches.match()`) which returns a Response directly — zero-copy, no
+   * (`caches.match()`) which returns a Response directly - zero-copy, no
    * ArrayBuffer materialization. Recommended for best performance.
    *
-   * Note: MemoryStorageAdapter is NOT compatible — each thread has its own memory.
+   * Note: MemoryStorageAdapter is NOT compatible - each thread has its own memory.
    */
   storage?: SWStorageAdapter;
   /**
@@ -155,7 +155,7 @@ export interface SWHandlerConfig {
    */
   urlPatterns?: (string | RegExp)[];
   /**
-   * URL patterns to exclude from interception. Evaluated after `urlPatterns` —
+   * URL patterns to exclude from interception. Evaluated after `urlPatterns` -
    * if a URL matches both an include and an exclude pattern, it is **not**
    * intercepted. Useful for API endpoints, auth callbacks, etc.
    */

@@ -1,4 +1,4 @@
-// Negative caching — remembering that a fetch FAILED so a permanently broken
+// Negative caching - remembering that a fetch FAILED so a permanently broken
 // asset stops being re-requested. docs/negative-caching-design.md.
 //
 // The one assertion that matters throughout is `getRequestCount()`: this
@@ -216,7 +216,7 @@ TEST_F(NegativeCacheTest, NeverSuppressesA403) {
 }
 
 TEST_F(NegativeCacheTest, DoesNotRememberATransportFailureByDefault) {
-    // A transport failure describes the client's network, not the asset —
+    // A transport failure describes the client's network, not the asset -
     // remembering one would let a train tunnel poison everything requested
     // during it.
     HttpResponse dead;
@@ -309,7 +309,7 @@ TEST_F(NegativeCacheTest, ConsultFalseBypassesAnActiveWindow) {
     EXPECT_TRUE(engine->get(kUrlA, bypass).errorCode.empty());
     EXPECT_EQ(mockHttp->getRequestCount(kUrlA), 2);
     // The history survives the bypass, so an ordinary request is still
-    // suppressed afterwards — a one-shot retry, not a per-asset opt-out.
+    // suppressed afterwards - a one-shot retry, not a per-asset opt-out.
     EXPECT_EQ(engine->get(kUrlA, {}).errorCode, "REQUEST_SUPPRESSED");
 }
 
@@ -348,7 +348,7 @@ TEST_F(NegativeCacheTest, NoStoreOnTheErrorDeclinesToRemember) {
 
 TEST_F(NegativeCacheTest, AFailureOnlyRowIsNeverServedAsAHit) {
     // The row exists to carry the record and holds no bytes. Served as a hit it
-    // would be a permanent success returning an empty URI — the exact
+    // would be a permanent success returning an empty URI - the exact
     // pathology `isFailureOnlyEntry` exists to prevent.
     mockHttp->setResponse(kUrlA, statusOnly(404));
     NegativeCachePolicy policy = enabled();
@@ -423,7 +423,7 @@ TEST_F(NegativeCacheTest, ByteEvictionLeavesFailureRowsAlone) {
     ASSERT_TRUE(failureFor(kUrlA).has_value());
 
     // A second engine over the same index and store, with a byte budget that
-    // fits one asset — the eviction budget is constructor-only.
+    // fits one asset - the eviction budget is constructor-only.
     const size_t bodySize = 4096;
     EvictionConfig tightBudget;
     tightBudget.maxSizeBytes = static_cast<int64_t>(bodySize);
@@ -456,7 +456,7 @@ TEST_F(NegativeCacheTest, BoundsFailureOnlyRowsByMaxEntries) {
         mockHttp->setResponse(url, statusOnly(404));
         engine->get(url, {});
         // The bound is least-recent-first, and `lastFailedAt` is millisecond
-        // wall clock — without a gap the five records tie and the eviction
+        // wall clock - without a gap the five records tie and the eviction
         // order is unspecified.
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -653,7 +653,7 @@ TEST(NegativeCacheCapi, ConfigFieldInspectionAndClearing) {
     cfg.base_path = base.c_str();
     cfg.negative_cache_json = R"({"enabled":true})";
     // No HTTP implementation is wired, so every fetch fails at the transport
-    // and the default policy declines to remember it — which is the point of
+    // and the default policy declines to remember it - which is the point of
     // the first assertion.
     mc_cache_t cache = mc_create(&cfg);
     ASSERT_NE(cache, nullptr);
@@ -763,7 +763,7 @@ TEST(NegativeCachePolicyArithmetic, DoublesTheWindowThenCapsIt) {
 }
 
 TEST(NegativeCachePolicyArithmetic, EscalationCountsFromTheThreshold) {
-    // Whatever `after` is set to, the first suppression is the base window —
+    // Whatever `after` is set to, the first suppression is the base window -
     // otherwise raising the threshold would silently lengthen the first pause.
     NegativeCachePolicy p;
     p.enabled = true;

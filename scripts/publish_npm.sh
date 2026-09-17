@@ -2,7 +2,7 @@
 #
 # Publish all three npm packages (media-cache, media-cache-react-native,
 # media-cache-capacitor) to the public npm registry in dependency order.
-# Flutter's `media_cache` does NOT go to npm — it ships to
+# Flutter's `media_cache` does NOT go to npm - it ships to
 # pub.dev separately (out of scope for this script).
 #
 # What this script does
@@ -18,7 +18,7 @@
 #           ├── media-cache-react-native             [peerDep media-cache]
 #           └── media-cache-capacitor                [peerDep media-cache]
 #
-# Pre-requisites — one-time setup
+# Pre-requisites - one-time setup
 # ───────────────────────────────
 #
 # 1. npm account at https://www.npmjs.com/signup. Free.
@@ -67,7 +67,7 @@ SKIP_LIST=""
 PROVENANCE=0
 NPM_PUBLISH_RETRIES="${NPM_PUBLISH_RETRIES:-5}"
 NPM_PUBLISH_DELAY_S="${NPM_PUBLISH_DELAY_S:-15}"
-# Internal env var — set by publish_local_npm.sh to redirect publishes
+# Internal env var - set by publish_local_npm.sh to redirect publishes
 # to a local Verdaccio instance. Empty = canonical npm registry.
 NPM_REGISTRY="${NPM_REGISTRY:-}"
 
@@ -115,10 +115,10 @@ fi
 if [ "$DRY_RUN" -eq 0 ]; then
   if ! npm whoami "${REGISTRY_ARGS[@]}" >/dev/null 2>&1; then
     if [ -n "$NPM_REGISTRY" ]; then
-      # Local registries (Verdaccio) often allow anonymous publishes —
+      # Local registries (Verdaccio) often allow anonymous publishes -
       # don't hard-fail on whoami; let the publish itself fail if auth
       # is required.
-      echo "🔓  No npm session for $NPM_REGISTRY — proceeding (local registries often allow anon publish)"
+      echo "🔓  No npm session for $NPM_REGISTRY - proceeding (local registries often allow anon publish)"
     else
       echo "❌  Not logged in to npm." >&2
       echo "    Run once:  npm login   (or set NPM_TOKEN env var)" >&2
@@ -168,7 +168,7 @@ skip_pkg() {
 }
 
 # Wait for `npm view <pkg>@<version>` to return a hit. Used between
-# dependent publishes — npm's index is usually instant but occasionally
+# dependent publishes - npm's index is usually instant but occasionally
 # lags by 5–30 s, and a peerDep-aware install (e.g. `npm install
 # media-cache-react-native@1.0.0` resolving its `media-cache` peerDep)
 # can fail with "No matching version found for media-cache@^1.0.0"
@@ -183,16 +183,16 @@ wait_for_npm_index() {
       echo "    ✅ $pkg@$ver visible"
       return 0
     fi
-    printf "    poll %d/%d — not yet, retrying in %ds\n" "$attempt" "$NPM_PUBLISH_RETRIES" "$NPM_PUBLISH_DELAY_S"
+    printf "    poll %d/%d - not yet, retrying in %ds\n" "$attempt" "$NPM_PUBLISH_RETRIES" "$NPM_PUBLISH_DELAY_S"
     sleep "$NPM_PUBLISH_DELAY_S"
     attempt=$((attempt + 1))
   done
-  echo "⚠️   Timed out waiting for $pkg@$ver — the publish itself succeeded." >&2
+  echo "⚠️   Timed out waiting for $pkg@$ver - the publish itself succeeded." >&2
   echo "    Continuing optimistically; downstream publishes may need a manual retry." >&2
-  return 0   # don't fail the script — the publish succeeded; index lag is benign
+  return 0   # don't fail the script - the publish succeeded; index lag is benign
 }
 
-# Publish one package. Idempotent — if the version already exists on
+# Publish one package. Idempotent - if the version already exists on
 # the registry (rerun after partial failure), `npm publish` exits with
 # E403 / EPUBLISHCONFLICT which we treat as success.
 #
@@ -230,7 +230,7 @@ publish_one() {
   # `npm publish` returns non-zero when the version already exists.
   # Treat that as success so the script is rerun-safe.
   if [ "$DRY_RUN" -eq 0 ] && npm view "${REGISTRY_ARGS[@]}" "$pkg_name@$pkg_version" version >/dev/null 2>&1; then
-    echo "    ↪️  $pkg_name@$pkg_version already exists — treating as success (idempotent)."
+    echo "    ↪️  $pkg_name@$pkg_version already exists - treating as success (idempotent)."
     return 0
   fi
 
@@ -247,7 +247,7 @@ publish_one js/core     "$MEDIA_CACHE_JS_VERSION"
 [ "$DRY_RUN" -eq 0 ] && wait_for_npm_index "media-cache" "$MEDIA_CACHE_JS_VERSION"
 
 # These two are independent of each other but both peerDep `media-cache`,
-# so they can run in parallel-ish — we just publish sequentially for
+# so they can run in parallel-ish - we just publish sequentially for
 # simpler error attribution.
 publish_one js/react-native "$MEDIA_CACHE_RN_VERSION"
 publish_one js/capacitor    "$MEDIA_CACHE_CAPACITOR_VERSION"

@@ -21,9 +21,9 @@ class FakeHls {
   config: unknown;
   // Deliberately out of order to prove selection is by bitrate, not index.
   levels = [
-    { bitrate: 500_000 }, // 0 — lowest
-    { bitrate: 2_000_000 }, // 1 — highest
-    { bitrate: 1_000_000 }, // 2 — middle
+    { bitrate: 500_000 }, // 0 - lowest
+    { bitrate: 2_000_000 }, // 1 - highest
+    { bitrate: 1_000_000 }, // 2 - middle
   ];
   autoLevelCapping = -1;
   loadedUrl: string | null = null;
@@ -229,8 +229,8 @@ describe("adaptive bitrate cap (dash.js settings)", () => {
 
   it("asks for the lowest rendition as a target, not as a cap", async () => {
     // Regression: this was `maxBitrate: 1`, which excludes every rendition.
-    // dash.js discards a cap nothing satisfies and falls back to its default —
-    // the highest — so `lowest` played the top rendition. `initialBitrate`
+    // dash.js discards a cap nothing satisfies and falls back to its default -
+    // the highest - so `lowest` played the top rendition. `initialBitrate`
     // resolves "nothing qualifies" downwards instead.
     const abr = (await attach("lowest")).abr();
     expect(abr.initialBitrate).toEqual({ video: 1 });

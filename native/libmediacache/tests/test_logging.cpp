@@ -37,7 +37,7 @@ struct Record {
 };
 
 /**
- * A sink that keeps what it is given — the native counterpart of the JS
+ * A sink that keeps what it is given - the native counterpart of the JS
  * recording logger. It copies every field on arrival, which is also the
  * assertion that a sink *must* copy: the pointers do not outlive the call.
  */
@@ -252,7 +252,7 @@ TEST(Logging, BelowThresholdRecordsAreNotBuilt) {
     target->setLevel(MC_LOG_WARN);
     log::Logger logger(target);
 
-    // The macro must not evaluate its arguments when the level is off — this is
+    // The macro must not evaluate its arguments when the level is off - this is
     // the whole reason logging in a per-chunk loop is affordable.
     std::atomic<int> fieldsBuilt{0};
     const auto expensive = [&fieldsBuilt] {
@@ -480,7 +480,7 @@ TEST(Logging, PerCacheSinkAndLevelAreChangeableAtRuntime) {
     mc_cache_t cache = mc_create(&c);
     ASSERT_NE(cache, nullptr);
 
-    // Registered after construction, so the lifecycle record is already gone —
+    // Registered after construction, so the lifecycle record is already gone -
     // which is exactly why the process-wide sink exists.
     mc_set_cache_log_callback(cache, &Recorder::callback, &recorder);
     mc_set_cache_log_level(cache, MC_LOG_INFO);

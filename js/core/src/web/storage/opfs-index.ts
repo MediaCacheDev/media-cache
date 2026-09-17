@@ -15,16 +15,16 @@ export interface OPFSIndexConfig {
   /**
    * How a record's logical key maps to its on-disk filename(s):
    *
-   * - `"hashed"` (default): `<fnv1a64-hex(key)>` — opaque, fixed-length, safe
+   * - `"hashed"` (default): `<fnv1a64-hex(key)>` - opaque, fixed-length, safe
    *   for any key (URLs, namespaced keys, query strings). No edge cases.
    * - `"mirror"`: sanitized key path as nested folders
-   *   (`cdn.example.com/movie/master.m3u8`) — human-inspectable in the DevTools
+   *   (`cdn.example.com/movie/master.m3u8`) - human-inspectable in the DevTools
    *   OPFS panel. Any single segment over the filename-length limit falls back
    *   to a hash for that segment only.
    * - `"flat"`: single directory, basename + `-<8hex>` disambiguator.
    *
    * The logical key is always stored *inside* each file, so the filename need
-   * not be reversible — this only affects readability/layout on disk.
+   * not be reversible - this only affects readability/layout on disk.
    */
   layout?: StorageLayout;
 }
@@ -33,16 +33,16 @@ export interface OPFSIndexConfig {
  * Granular OPFS index adapter (design §9.4 tier 1/2, §9.6).
  *
  * OPFS is a random-access file backend, so the index is laid out as **one file
- * per record** — a single `putEntry`/`putChunk` writes exactly one file and a
+ * per record** - a single `putEntry`/`putChunk` writes exactly one file and a
  * `deleteEntry` removes one file, with no whole-index rewrite (unlike the
  * blob-tier `StorageBackedIndexAdapter`, which rewrites one big JSON value per
  * mutation). `MetadataStore` detects `capabilities.granularEntries` and switches
  * to per-entry write-back + `iterate()`-based load automatically.
  *
  * Layout (under `directoryName`, filename derivation per the `layout` option):
- *  - `blobs/<key→name>`              — tier-0 string KV (sidecars, legacy index blob)
- *  - `entries/<key→path>`           — tier-1, one JSON `CacheEntry` per key
- *  - `chunks/<parent→path>/<id→name>` — tier-2, one JSON `ChunkMeta` per chunk
+ *  - `blobs/<key→name>`              - tier-0 string KV (sidecars, legacy index blob)
+ *  - `entries/<key→path>`           - tier-1, one JSON `CacheEntry` per key
+ *  - `chunks/<parent→path>/<id→name>` - tier-2, one JSON `ChunkMeta` per chunk
  */
 export class OPFSIndexAdapter implements IndexAdapter {
   readonly capabilities: IndexCapabilities = {
@@ -56,7 +56,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
   private directoryName: string;
   private layout: StorageLayout;
   private dirPromise: Promise<FileSystemDirectoryHandle> | null = null;
-  /** Serialize writes per physical path — OPFS `createWritable` races otherwise. */
+  /** Serialize writes per physical path - OPFS `createWritable` races otherwise. */
   private writeLocks = new Map<string, Promise<unknown>>();
 
   constructor(config: OPFSIndexConfig = {}) {
@@ -140,7 +140,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
   }
 
   /**
-   * Resolve `topDir/segments…` to a `(parentDir, filename)` pair — the last
+   * Resolve `topDir/segments…` to a `(parentDir, filename)` pair - the last
    * segment is the file, the rest are directories created when `create` is set.
    */
   private async resolveFile(
@@ -169,7 +169,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
   private async writeText(dir: FileSystemDirectoryHandle, filename: string, value: string): Promise<void> {
     const handle = await dir.getFileHandle(filename, { create: true });
     const writable = await handle.createWritable();
-    // Encode to bytes (BufferSource) — robust across runtimes/mocks vs raw string.
+    // Encode to bytes (BufferSource) - robust across runtimes/mocks vs raw string.
     await writable.write(new TextEncoder().encode(value));
     await writable.close();
   }
@@ -182,7 +182,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
     }
   }
 
-  // ── Tier 0 — blob KV (sidecars, legacy index key) ──
+  // ── Tier 0 - blob KV (sidecars, legacy index key) ──
   async getBlob(key: string): Promise<string | null> {
     const loc = await this.resolveFile(BLOBS_DIR, this.keySegments(key), false);
     if (!loc) return null;
@@ -205,7 +205,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
     });
   }
 
-  // ── Tier 1 — per-entry records ──
+  // ── Tier 1 - per-entry records ──
   async getEntry(key: string): Promise<CacheEntry | null> {
     const loc = await this.resolveFile(ENTRIES_DIR, this.keySegments(key), false);
     if (!loc) return null;
@@ -242,7 +242,7 @@ export class OPFSIndexAdapter implements IndexAdapter {
     }
   }
 
-  // ── Tier 2 — per-chunk records ──
+  // ── Tier 2 - per-chunk records ──
   async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
     const parentSegs = this.keySegments(parentKey);
     const filename = this.chunkFilename(chunkId);

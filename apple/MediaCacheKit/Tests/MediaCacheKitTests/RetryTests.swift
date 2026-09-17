@@ -33,7 +33,7 @@ private final class RetryTestServer {
     var port: UInt16 { listener.port!.rawValue }
 
     /// When `true`, every accepted TCP connection is closed immediately
-    /// without any HTTP response bytes — `didReceiveResponse:` never
+    /// without any HTTP response bytes - `didReceiveResponse:` never
     /// fires on the iOS executor's streaming delegate, so the C++ side
     /// observes `statusCode == 0` and routes through the transport /
     /// reconnect retry lane.
@@ -43,7 +43,7 @@ private final class RetryTestServer {
     /// so the raw socket-level `requestCount` is inflated relative to
     /// the cache engine's per-attempt count. The semantically meaningful
     /// counter is `dropAcceptedCount` (number of *cache-engine* attempts
-    /// that hit the server while drop mode is active) — derived from
+    /// that hit the server while drop mode is active) - derived from
     /// the path-hits ledger, not the TCP accept count.
     var dropConnection: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _dropConnection }
@@ -103,7 +103,7 @@ private final class RetryTestServer {
                 // Close the TCP connection without ever sending response
                 // bytes. NSURLSession sees the request fly to the server
                 // (the `receive()` above proves it), then EOF before any
-                // headers — `didReceiveResponse:` is never called, so the
+                // headers - `didReceiveResponse:` is never called, so the
                 // streaming delegate's `statusCode` stays at 0. C++ treats
                 // `statusCode == 0` as a transport failure and routes the
                 // result through the transport / reconnect retry lane,
@@ -172,7 +172,7 @@ final class RetryConfigJsonTests: XCTestCase {
     }
 
     func testToJsonStringOmitsNilFields() throws {
-        // Only `http.maxRetries` set — every other key should be absent.
+        // Only `http.maxRetries` set - every other key should be absent.
         let rc = RetryConfig(http: HttpRetryConfig(maxRetries: 3))
         let s = try XCTUnwrap(rc.toJsonString())
         let obj = try XCTUnwrap(parseJson(s))
@@ -335,7 +335,7 @@ final class RetryHttpLaneTests: XCTestCase {
                                     options: GetOptions(strategy: .networkFirst)).value
             XCTFail("exhausted retries with nothing cached must throw")
         } catch MediaCacheError.getFailed {
-            // expected — the real HTTP cause is carried on the message
+            // expected - the real HTTP cause is carried on the message
         }
         XCTAssertEqual(server.requestCount, 3, "1 initial + 2 retries")
     }
@@ -349,7 +349,7 @@ final class RetryHttpLaneTests: XCTestCase {
 
         let cache = makeCache(retry: RetryConfig(http: HttpRetryConfig(
             enabled: true,
-            maxRetries: 0, // global HTTP retries off — only the 429 override opens the lane
+            maxRetries: 0, // global HTTP retries off - only the 429 override opens the lane
             backoff: .fixed,
             backoffDelayMs: 5,
             perStatusCode: [
@@ -440,7 +440,7 @@ final class RetryHttpLaneTests: XCTestCase {
     }
 }
 
-// MARK: - End-to-End Retry Behaviour (Transport lane — reconnect)
+// MARK: - End-to-End Retry Behaviour (Transport lane - reconnect)
 
 /**
  * Drives the transport-lane reconnect scenario through the full native
@@ -483,13 +483,13 @@ final class RetryTransportLaneTests: XCTestCase {
         // Drop the first connection (transport failure), serve 200 after
         // we flip back online.
         server.dropConnection = true
-        server.enqueue("reconnect-payload") // queued in advance — used on the 2nd attempt
+        server.enqueue("reconnect-payload") // queued in advance - used on the 2nd attempt
 
         let cache = makeCache(retry: RetryConfig(transport: TransportRetryConfig(
             enabled: true,
             maxRetries: 2,
             waitForReconnect: true,
-            reconnectWaitMs: -1,      // unbounded — we gate resume on setOnline()
+            reconnectWaitMs: -1,      // unbounded - we gate resume on setOnline()
             backoff: .fixed,
             backoffDelayMs: 20
         )))
@@ -611,7 +611,7 @@ final class RetryTransportLaneTests: XCTestCase {
             "should make at least 3 engine attempts (1 initial + 2 retries)")
         XCTAssertLessThanOrEqual(server.dropAcceptedCount, 15,
             "must not exceed transport.maxRetries (3 engine attempts × NSURLSession auto-retries)")
-        // The engine never parked on the `online` event — the whole loop
+        // The engine never parked on the `online` event - the whole loop
         // ran in tens of milliseconds, well under any unbounded wait.
         XCTAssertLessThan(elapsed, 2.0,
             "must not wait for online when waitForReconnect:false")
@@ -621,7 +621,7 @@ final class RetryTransportLaneTests: XCTestCase {
 // MARK: - Test helpers
 //
 // `Task.detached { ... }` closures are `@Sendable`, so we can't write to
-// a captured `var` from inside one even with an explicit `NSLock` — the
+// a captured `var` from inside one even with an explicit `NSLock` - the
 // Swift 6 compiler flags the captured-var write directly. Wrapping the
 // scratch state in a `final class @unchecked Sendable` reference gives us
 // the same lock-protected mutation through method dispatch instead, which

@@ -7,7 +7,7 @@
 // We resolve the runtime pointer from `ReactApplicationContext.
 // javaScriptContextHolder.get()` (a `long`-encoded `jsi::Runtime *`) on
 // the Kotlin side and pass it down through this method. The Kotlin
-// caller is responsible for ensuring it runs on the JS queue thread —
+// caller is responsible for ensuring it runs on the JS queue thread -
 // see `MediaCacheModule.installJSI()`.
 
 #include <jni.h>
@@ -32,11 +32,11 @@ Java_dev_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
   try {
     mediacache::rn::installReadBytesBinding(*runtime);
     mediacache::rn::installWriteBytesBinding(*runtime);
-    // Zero-copy index access (`globalThis.__mc_index`) — same registry
+    // Zero-copy index access (`globalThis.__mc_index`) - same registry
     // the write fast path uses; lets the JS store skip the bridge mirror.
     mediacache::rn::installIndexBinding(*runtime);
     // Zero-copy byte-range read + composite member read/write
-    // (`__mc_readRange` / `__mc_composite*`) — fast path for
+    // (`__mc_readRange` / `__mc_composite*`) - fast path for
     // `cache.readRange` and `cache.composite(...)`.
     mediacache::rn::installCompositeBindings(*runtime);
     return JNI_TRUE;

@@ -15,7 +15,7 @@ import type { StorageLayout } from "../../types.js";
 const URL_KEY = "https://cdn.example.com/images/hero.jpg";
 const bytes = (n: number) => new ArrayBuffer(n);
 
-describe("FilesystemStorageAdapter — logical keys", () => {
+describe("FilesystemStorageAdapter - logical keys", () => {
   let dir: string;
 
   beforeEach(async () => {
@@ -51,7 +51,7 @@ describe("FilesystemStorageAdapter — logical keys", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — namespaced (how the cache actually uses it)", () => {
+describe("FilesystemStorageAdapter - namespaced (how the cache actually uses it)", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
   let ns: ReturnType<typeof createNamespacedStorageAdapter>;
@@ -65,7 +65,7 @@ describe("FilesystemStorageAdapter — namespaced (how the cache actually uses i
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("getTotalSize sees the bytes it stored — the eviction budget depends on it", async () => {
+  it("getTotalSize sees the bytes it stored - the eviction budget depends on it", async () => {
     await ns.write(URL_KEY, bytes(300));
 
     // A zero here means enforceSizeLimit() never evicts and the cache grows
@@ -98,7 +98,7 @@ describe("FilesystemStorageAdapter — namespaced (how the cache actually uses i
   });
 });
 
-describe("FilesystemStorageAdapter — flat layout collisions", () => {
+describe("FilesystemStorageAdapter - flat layout collisions", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 
@@ -134,7 +134,7 @@ describe("FilesystemStorageAdapter — flat layout collisions", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — content type", () => {
+describe("FilesystemStorageAdapter - content type", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 

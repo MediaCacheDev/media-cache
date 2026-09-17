@@ -14,7 +14,7 @@ async function makeSourceFile(dir: string, contents: string, name = "src.bin"): 
   return p;
 }
 
-describe("MediaCache.put({ path }) — file-path input", () => {
+describe("MediaCache.put({ path }) - file-path input", () => {
   let workspace: string;
   let cacheDir: string;
   let scratch: string;
@@ -43,7 +43,7 @@ describe("MediaCache.put({ path }) — file-path input", () => {
       expect(isPutFilePath("base64=")).toBe(false);
       expect(isPutFilePath(new Uint8Array(4))).toBe(false);
       expect(isPutFilePath(new ArrayBuffer(4))).toBe(false);
-      // @ts-expect-error — guard against ambient `null`
+      // @ts-expect-error - guard against ambient `null`
       expect(isPutFilePath(null)).toBe(false);
     });
   });

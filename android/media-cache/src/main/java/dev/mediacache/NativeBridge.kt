@@ -6,8 +6,8 @@ interface EventCallback {
 
 /**
  * Extended event callback used by per-key listeners (`onEventForKey`).
- * Carries `bytesReceived` and `totalBytes` so subscribers built on top —
- * notably the [Handle] facade — can render byte-level progress without
+ * Carries `bytesReceived` and `totalBytes` so subscribers built on top -
+ * notably the [Handle] facade - can render byte-level progress without
  * a second native round-trip.
  *
  * `bytesReceived` is the running byte count for `DownloadProgress`
@@ -32,7 +32,7 @@ interface KeyedEventCallback {
      *
      * This is the overload the native side actually calls. It defaults to the
      * six-argument form so the many subscribers that only want progress bytes
-     * — [Handle], and anything outside this repo implementing the interface —
+     * - [Handle], and anything outside this repo implementing the interface -
      * need no change; the bridges that marshal events on to Dart / JS override
      * it instead. Widening the six-argument signature in place would have been
      * simpler to read but is a breaking change to published API.
@@ -101,8 +101,8 @@ object NativeBridge {
      *                                is the default for a host that installs no
      *                                logger. Passed at construction rather than
      *                                registered afterwards so that records from
-     *                                construction itself — including a rejected
-     *                                config — have somewhere to go.
+     *                                construction itself - including a rejected
+     *                                config - have somewhere to go.
      *   - [forwardTrace]             whether trace records cross the bridge.
      * Returns 0 if [configJson] is not a parseable object.
      */
@@ -124,8 +124,8 @@ object NativeBridge {
      * signature and an int level: the enum lookup and the public contract stay
      * on the Kotlin side of this boundary.
      *
-     * Called on arbitrary native threads — download workers, the index flusher,
-     * eviction, sync — never on the main thread.
+     * Called on arbitrary native threads - download workers, the index flusher,
+     * eviction, sync - never on the main thread.
      */
     public fun interface LogCallback {
         public fun onLog(level: Int, event: String, context: Map<String, Any?>)
@@ -169,7 +169,7 @@ object NativeBridge {
     external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
 
     /**
-     * Streaming session with the full per-request option bundle — makes the
+     * Streaming session with the full per-request option bundle - makes the
      * streamed video a first-class cache entry honouring the same options as
      * [get] (ttl/tags/headers/credentials/priority/retry/resolveSignedUrl),
      * plus the per-call video shape ([videoStorageMode] / [videoEvictionMode] /
@@ -190,7 +190,7 @@ object NativeBridge {
         chunkSizeBytes: Long,
         fetchAheadSeconds: Long
     ): Long
-    // Detached feed-warm — registers the entry + warms the head, no handle.
+    // Detached feed-warm - registers the entry + warms the head, no handle.
     external fun prefetchStream(
         ptr: Long, key: String, url: String,
         strategy: Int, ttl: Long,
@@ -212,8 +212,8 @@ object NativeBridge {
     external fun sessionPlayerIdle(sessionPtr: Long)
     /**
      * Abort a session's in-flight downloads (cancels the key's active fetch and
-     * clears its in-flight registration). Unlike [sessionPlayerIdle] — which is a
-     * no-op in FULL mode so a paused player keeps buffering in the background —
+     * clears its in-flight registration). Unlike [sessionPlayerIdle] - which is a
+     * no-op in FULL mode so a paused player keeps buffering in the background -
      * this is teardown: it stops the download so the bytes stop being eviction-
      * protected. Call before [destroySession] when a session is being retired
      * (e.g. the persistent FULL background session).
@@ -244,7 +244,7 @@ object NativeBridge {
 
     /**
      * Reprioritize an in-flight download. Maps to
-     * `MediaCache::setPriority` on the C++ side — re-orders the request
+     * `MediaCache::setPriority` on the C++ side - re-orders the request
      * inside the priority queue so a higher-priority caller can jump
      * ahead. No-op if the key has no in-flight download.
      */
@@ -304,7 +304,7 @@ object NativeBridge {
     /**
      * Insert a fully-formed blob (no fetch). Mirrors `MediaCache::put` in
      * libmediacache and `MediaCache.put` on every other binding. URL-less
-     * puts (`url == null`) require [cacheKey] — the JNI returns `null`
+     * puts (`url == null`) require [cacheKey] - the JNI returns `null`
      * otherwise. The persistable subset of options is stored on the entry
      * as request defaults and replayed by the 3-tier resolver on later
      * refetches.
@@ -348,7 +348,7 @@ object NativeBridge {
     external fun onEvent(ptr: Long, eventType: Int, callback: EventCallback): Int
 
     /**
-     * Cache-level subscription that receives the *full* event shape —
+     * Cache-level subscription that receives the *full* event shape -
      * including `bytesReceived` / `totalBytes` for `downloadProgress`.
      * Functionally equivalent to [onEvent] (single hash lookup; no
      * per-key fan-out), but reuses the [KeyedEventCallback] payload so
@@ -361,7 +361,7 @@ object NativeBridge {
 
     /**
      * Per-key event subscription. Backed by the C++ `EventEmitter`'s
-     * `Map<type, Map<key, listeners>>` index — emit fan-out is a single
+     * `Map<type, Map<key, listeners>>` index - emit fan-out is a single
      * hash lookup, no key comparison runs in the hot path. Returns a
      * listener id that maps to the same `removeEvent` table as `onEvent`.
      */
@@ -427,7 +427,7 @@ object NativeBridge {
     external fun createEvictionPolicyFromFactory(typeName: String, configJson: String): Long
     external fun hasEvictionPolicyFactory(typeName: String): Boolean
 
-    // Cache plugin factory registry — mirrors the eviction policy surface.
+    // Cache plugin factory registry - mirrors the eviction policy surface.
     // Plugin instances are constructed in C++ via the user's registered
     // factory; nothing about per-hook execution crosses the JNI bridge.
     external fun createCachePluginFromFactory(typeName: String): Long

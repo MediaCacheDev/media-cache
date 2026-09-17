@@ -1,7 +1,7 @@
 /**
  * URL and header redaction. See docs/logging-and-error-handling-design.md §9.
  *
- * We cache *signed* URLs — `resolveSignedUrl` is a first-class config option and
+ * We cache *signed* URLs - `resolveSignedUrl` is a first-class config option and
  * 403 re-resolution is a shipped feature. Logging a full URL at debug level would
  * put S3 signatures into someone's log aggregator. So redaction runs in the core
  * before the sink is called, which also means a third-party sink cannot bypass
@@ -13,7 +13,7 @@ import type { LogContext } from "./types.js";
 const STRIPPED = "?…";
 
 /**
- * Strips credentials and the query string, keeping scheme, host and path —
+ * Strips credentials and the query string, keeping scheme, host and path -
  * enough to identify what was fetched, with nothing that authorises fetching it.
  *
  * `https://cdn.x.com/v/a.mp4?X-Amz-Signature=…` → `https://cdn.x.com/v/a.mp4?…`
@@ -27,7 +27,7 @@ export function redactUrl(raw: string): string {
     const hadQuery = u.search.length > 0;
     return `${u.protocol}//${u.host}${u.pathname}${hadQuery ? STRIPPED : ""}`;
   } catch {
-    // Not a parseable absolute URL — a relative path or an app-authored key.
+    // Not a parseable absolute URL - a relative path or an app-authored key.
     // Cut at the query separator anyway; a signed path can appear in either.
     const q = raw.indexOf("?");
     return q === -1 ? raw : `${raw.slice(0, q)}${STRIPPED}`;
@@ -56,7 +56,7 @@ export function redactHeaders(headers: Record<string, unknown>): Record<string, 
   return out;
 }
 
-/** `url`, and anything else whose name ends in "url" — `manifestUrl`, `baseURL`. */
+/** `url`, and anything else whose name ends in "url" - `manifestUrl`, `baseURL`. */
 function isUrlField(key: string): boolean {
   return key.length >= 3 && key.slice(-3).toLowerCase() === "url";
 }
@@ -69,7 +69,7 @@ function isUrlField(key: string): boolean {
  * leaks it in `cacheKey` on the first signed request. Any value shaped like an
  * absolute URL is therefore treated as one, whatever the field is called.
  *
- * An app-authored key like `video?id=7` has no scheme and is left alone —
+ * An app-authored key like `video?id=7` has no scheme and is left alone -
  * mangling it would cost correlation and buy no safety.
  */
 function needsRedaction(key: string, value: string): boolean {
@@ -84,7 +84,7 @@ export type Redactor = (context?: LogContext) => LogContext | undefined;
  * `redactUrls: false` costs nothing beyond the call.
  *
  * Only fields we can reason about are touched: URL-ish fields and `headers`.
- * `error` and `message` are passed through untouched — rewriting an `Error` would
+ * `error` and `message` are passed through untouched - rewriting an `Error` would
  * destroy its identity and stack, and scrubbing free text is guesswork. The rule
  * for call sites is therefore: put the URL in `url`, not in `message`.
  */
@@ -110,8 +110,8 @@ export function createRedactor(enabled: boolean): Redactor {
 }
 
 /**
- * Renders a path relative to the cache root, so absolute paths — which carry a
- * username on desktop and a container UUID on iOS — stay out of logs.
+ * Renders a path relative to the cache root, so absolute paths - which carry a
+ * username on desktop and a container UUID on iOS - stay out of logs.
  */
 export function relativizePath(path: string, basePath?: string): string {
   if (!basePath || !path.startsWith(basePath)) return path;

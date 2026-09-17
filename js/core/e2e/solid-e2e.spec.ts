@@ -20,7 +20,7 @@ function cdnUrl(page: Page, path: string) {
   return `${page.url().replace(/\/solid\.html$/, "")}/cdn/${path}`;
 }
 
-test.describe("Solid bindings — browser e2e", () => {
+test.describe("Solid bindings - browser e2e", () => {
   test.beforeEach(async ({ page }) => {
     await setup(page);
   });

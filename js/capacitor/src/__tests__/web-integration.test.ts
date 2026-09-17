@@ -30,7 +30,7 @@ function makeConfig(storage: MemoryStorageAdapter): CacheConfig {
 
 let globalFetchSpy: ReturnType<typeof vi.fn>;
 
-describe("MediaCacheWeb — real integration", () => {
+describe("MediaCacheWeb - real integration", () => {
   let plugin: MediaCacheWeb;
   let storage: MemoryStorageAdapter;
   let cacheId: string;
@@ -114,7 +114,7 @@ describe("MediaCacheWeb — real integration", () => {
 
     beforeEach(() => {
       // Spy on the blob lifecycle so the plugin's tracking can be observed.
-      // (Node *does* have `createObjectURL` — an earlier comment here claimed
+      // (Node *does* have `createObjectURL` - an earlier comment here claimed
       // otherwise, and `delete`ing it in teardown stripped the native
       // implementation for every later test in this file.)
       counter = 0;
@@ -125,10 +125,10 @@ describe("MediaCacheWeb — real integration", () => {
         revokeObjectURL: revokeSpy,
       }));
       // The blob path is web-only, and the core now gates on the runtime
-      // rather than on whether `createObjectURL` happens to exist — which it
+      // rather than on whether `createObjectURL` happens to exist - which it
       // does on Node, and which is how `src` stayed wrong off the web. This
-      // file cannot switch to the jsdom environment — the browser resolve
-      // conditions break the `media-cache/web` dynamic import — so it declares
+      // file cannot switch to the jsdom environment - the browser resolve
+      // conditions break the `media-cache/web` dynamic import - so it declares
       // the web with the one global the gate actually reads.
       vi.stubGlobal("document", {
         addEventListener: () => {},
@@ -225,7 +225,7 @@ describe("MediaCacheWeb — real integration", () => {
   // ── version (change-detection re-render stamp) ─────────────
   //
   // `version` is a per-request stamp valid on BOTH get() and put(). It is not
-  // a cache-key discriminator and does not delete/re-download — the engine
+  // a cache-key discriminator and does not delete/re-download - the engine
   // writes it onto the entry's requestDefaults on every resolve, and the read
   // side derives the `#v=` stamp (ETag → version → size). These guard the
   // web get() passthrough wired in `web.ts`.
@@ -344,7 +344,7 @@ describe("MediaCacheWeb — real integration", () => {
         options: { cacheKey: "put-then-get" },
       });
       globalFetchSpy.mockClear();
-      // `cache-only` is the strict no-network strategy — if the bridge
+      // `cache-only` is the strict no-network strategy - if the bridge
       // failed to wire `put` through to the JS engine we'd see either
       // a null result or an unexpected fetch.
       //
@@ -371,7 +371,7 @@ describe("MediaCacheWeb — real integration", () => {
       // `putFromPath` PluginCall, but browsers have no absolute on-disk
       // path the cache can rename / copy from. The web shim must throw
       // a clear error rather than silently fall through to the binary
-      // path. Callers normally hit this via the JS proxy in index.ts —
+      // path. Callers normally hit this via the JS proxy in index.ts -
       // we test the shim directly here so the proxy can rely on the
       // rejection contract.
       await expect(
@@ -435,7 +435,7 @@ describe("MediaCacheWeb — real integration", () => {
 
     it("sync leaves files alone by default and deletes when asked", async () => {
       await plugin.get({ cacheId, url: URL_A });
-      // A file no entry claims — the only thing `removeOrphans` governs. It
+      // A file no entry claims - the only thing `removeOrphans` governs. It
       // has to carry the cache's namespace prefix to be inside its view of
       // storage at all.
       const orphan = "test-cache::orphan-blob";
@@ -517,7 +517,7 @@ describe("MediaCacheWeb — real integration", () => {
   // Capacitor plugin surface down into `createMediaCache` so server
   // Cache-Control headers are actually bypassed.
 
-  describe("ignoreServerHeaders — cache-level (web)", () => {
+  describe("ignoreServerHeaders - cache-level (web)", () => {
     it("cache-level ignoreServerHeaders=true causes no-store to be ignored", async () => {
       globalFetchSpy.mockImplementation(async () =>
         new Response(BODY, {
@@ -552,7 +552,7 @@ describe("MediaCacheWeb — real integration", () => {
       // `no-store` header processing was intentionally removed: if a caller
       // fetches a resource through media-cache they intend to cache it (unless
       // they pick the network-only strategy). So `no-store` is a no-op now,
-      // regardless of `ignoreServerHeaders` — the resource is cached and the
+      // regardless of `ignoreServerHeaders` - the resource is cached and the
       // second `get()` is served from cache.
       globalFetchSpy.mockImplementation(async () =>
         new Response(BODY, {

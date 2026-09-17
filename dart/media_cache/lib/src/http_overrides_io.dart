@@ -5,8 +5,8 @@ import 'cookies.dart';
 
 /// Keeps Dart's HTTP client and the cache's in one session, automatically.
 ///
-/// [MediaCache.create] installs this for you — `CacheConfig.shareDartCookies`
-/// is on by default — so an app that just logs in and calls `get()` needs
+/// [MediaCache.create] installs this for you - `CacheConfig.shareDartCookies`
+/// is on by default - so an app that just logs in and calls `get()` needs
 /// nothing from this class. Reach for it directly only to scope the exchange
 /// or to run it on a cache created with `shareDartCookies: false`:
 ///
@@ -20,8 +20,8 @@ import 'cookies.dart';
 /// );
 /// ```
 ///
-/// Once installed, every `dart:io` request — which includes `package:http`'s
-/// `IOClient` and dio's default adapter — presents the cookies the cache holds
+/// Once installed, every `dart:io` request - which includes `package:http`'s
+/// `IOClient` and dio's default adapter - presents the cookies the cache holds
 /// for that URL, and every response's `Set-Cookie` is handed back to the cache.
 /// A login through the app's own client is therefore recognised by cache
 /// requests, and vice versa, which is what React Native and Capacitor apps get
@@ -35,14 +35,14 @@ import 'cookies.dart';
 /// Three things it does not do, all deliberate:
 ///
 /// * It leaves alone any request that already carries a `Cookie` header or
-///   entries in [HttpClientRequest.cookies] — an app that names its own
+///   entries in [HttpClientRequest.cookies] - an app that names its own
 ///   session has said what it wants.
 /// * It cannot see a `Set-Cookie` issued on a redirect hop that `dart:io`
 ///   followed internally, because only the final response's headers survive.
 ///   Log in with `followRedirects: false` and drive the hops yourself if your
 ///   origin sets the session on a 302.
-/// * Where cookie sharing is unavailable — desktop, or a cache created with
-///   `cookies: false` — it passes requests straight through rather than
+/// * Where cookie sharing is unavailable - desktop, or a cache created with
+///   `cookies: false` - it passes requests straight through rather than
 ///   throwing, since a global override is no place to fail an app's unrelated
 ///   HTTP.
 class MediaCacheHttpOverrides extends HttpOverrides {
@@ -58,7 +58,7 @@ class MediaCacheHttpOverrides extends HttpOverrides {
   ///
   /// Installing a second time for the same [cookies] does nothing: two caches
   /// each want their own bridge, but one cache wants one, however many times
-  /// the app — or [MediaCache.create], which calls this itself — asks.
+  /// the app - or [MediaCache.create], which calls this itself - asks.
   static void install(
     MediaCacheCookies cookies, {
     bool Function(Uri url)? shouldSync,
@@ -72,7 +72,7 @@ class MediaCacheHttpOverrides extends HttpOverrides {
     );
   }
 
-  /// Takes one cache's bridge back out — what [MediaCache.dispose] does for a
+  /// Takes one cache's bridge back out - what [MediaCache.dispose] does for a
   /// bridge it installed.
   ///
   /// The rest of the chain is rebuilt around the gap rather than discarded, so
@@ -142,8 +142,8 @@ class _SyncingHttpClient implements HttpClient {
     if (scope != null && !scope(url)) return request;
 
     // A caller who has already named their own cookies has made the decision.
-    // They usually cannot have done so yet — the request is handed to them
-    // after this returns — which is why `_SyncingRequest` checks again at
+    // They usually cannot have done so yet - the request is handed to them
+    // after this returns - which is why `_SyncingRequest` checks again at
     // close() for the ones that arrive in between.
     String? injected;
     final alreadyNamed = request.cookies.isNotEmpty ||
@@ -289,7 +289,7 @@ class _SyncingHttpClient implements HttpClient {
 }
 
 /// Delegates to [_inner] and holds [close] open until the response's cookies
-/// have been handed to the cache — the property that makes "log in, then get"
+/// have been handed to the cache - the property that makes "log in, then get"
 /// work with nothing in between.
 class _SyncingRequest implements HttpClientRequest {
   _SyncingRequest(this._inner, this._url, this._cookies, {String? injected})
@@ -300,7 +300,7 @@ class _SyncingRequest implements HttpClientRequest {
   final MediaCacheCookies _cookies;
 
   /// The `Cookie` header this bridge put on the request, if any. Kept so it
-  /// can be taken back off again — see [_yieldToCallerCookies].
+  /// can be taken back off again - see [_yieldToCallerCookies].
   final String? _injected;
   bool _harvested = false;
 
@@ -311,7 +311,7 @@ class _SyncingRequest implements HttpClientRequest {
   ///
   /// Only reachable while the headers are still unsent, which covers every
   /// request without a body. Once a body has been written the headers are
-  /// already gone and there is nothing to undo — a caller who both writes a
+  /// already gone and there is nothing to undo - a caller who both writes a
   /// body and uses `request.cookies` should set the header directly instead.
   void _yieldToCallerCookies() {
     if (_injected == null || _inner.cookies.isEmpty) return;

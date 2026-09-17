@@ -22,12 +22,12 @@ import java.util.UUID
  * tests (`libmediacache/tests/test_storage_layout.cpp`) and the JS/Node
  * adapter tests (`packages/media-cache/src/__tests__/storage-layout.test.ts`,
  * `packages/media-cache/src/node/__tests__/filesystem-storage-layout.test.ts`)
- * — these instrumented tests reach all the way through the real Kotlin
+ * - these instrumented tests reach all the way through the real Kotlin
  * `MediaCache` wrapper, the JNI bridge, and the C++ `RangeStore` to walk
  * the actual on-disk tree the engine produces inside the app's cache dir.
  *
  * `put()` is used (rather than network-fetching `get()`) on purpose so
- * the test stays fully hermetic — no MockWebServer, no flakes, no port
+ * the test stays fully hermetic - no MockWebServer, no flakes, no port
  * binding on the emulator. The path-shape contract is identical for the
  * two code paths because both funnel through `RangeStore::dataPath()`.
  *
@@ -88,7 +88,7 @@ class StorageLayoutE2ETest {
         )
 
         // Filename override replaces the URL-basename / cacheKey leaf
-        // rather than nesting inside it — same semantics as JS and C++.
+        // rather than nesting inside it - same semantics as JS and C++.
         assertFalse(
             "leaf segment should be replaced, not turned into a parent folder",
             File(dataDir, "assets/images/hero.jpg").exists(),
@@ -162,7 +162,7 @@ class StorageLayoutE2ETest {
             2, children.size,
         )
         for (child in children) {
-            // No literal "alpha"/"beta" segments must appear — hashed layout
+            // No literal "alpha"/"beta" segments must appear - hashed layout
             // hides the cacheKey behind an FNV-1a-64 hex digest.
             assertFalse(
                 "hashed layout dir name '${child.name}' must not leak the raw key",
@@ -186,10 +186,10 @@ class StorageLayoutE2ETest {
         // `defaultNaming = "uuid"` means: when neither `naming` nor an
         // explicit `filename` is supplied, the engine mints a UUID-shaped
         // basename instead of falling through to the URL/cacheKey leaf.
-        // We don't pin the exact UUID (it's random by design) — we pin
+        // We don't pin the exact UUID (it's random by design) - we pin
         // the shape: hex-with-dashes. URL-less puts have no extension to
         // preserve, so we don't assert on `.png` here (the cacheKey is
-        // not a URL — `urlExtension("")` returns "").
+        // not a URL - `urlExtension("")` returns "").
         val files = dataDir.listFiles()
             ?.filter { it.isFile }
             ?.map { it.name }
@@ -214,7 +214,7 @@ class StorageLayoutE2ETest {
      *
      * Returns a triple `(cache, root, dataDir)` where:
      * - `root`  is the cache base path the caller passed in,
-     * - `dataDir` is `<root>/data` — where the engine actually drops
+     * - `dataDir` is `<root>/data` - where the engine actually drops
      *   payloads (see `MediaCache::MediaCache()` in `media_cache.cpp`,
      *   which appends `/data` when constructing the `RangeStore`).
      *

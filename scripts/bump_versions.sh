@@ -13,11 +13,11 @@
 #
 # Workflow
 # ────────
-#   1. Edit /versions.env in your editor — bump whichever packages.
+#   1. Edit /versions.env in your editor - bump whichever packages.
 #   2. Run `make bump-versions` (this script) to propagate.
 #   3. Review with `git diff`, commit.
 #
-# Files written (NEVER hand-edit these — they are derived state)
+# Files written (NEVER hand-edit these - they are derived state)
 # ──────────────────────────────────────────────────────────────
 #   Package.swift                                                  ← MEDIA_CACHE_NATIVE_VERSION
 #   apple/MediaCacheKit/MediaCacheKit.podspec                            ← MEDIA_CACHE_NATIVE_VERSION
@@ -38,9 +38,9 @@
 #
 # Files NOT written (by design)
 # ─────────────────────────────
-#   • test-app-*/DemoPlugins.podspec   — tester-app-only, never published
-#   • scripts/build_xcframework.sh     — accepts MEDIA_CACHE_SDK_VERSION env override (set by Makefile)
-#   • README.md / docs                 — no version pins inside Markdown
+#   • test-app-*/DemoPlugins.podspec   - tester-app-only, never published
+#   • scripts/build_xcframework.sh     - accepts MEDIA_CACHE_SDK_VERSION env override (set by Makefile)
+#   • README.md / docs                 - no version pins inside Markdown
 #
 # Usage
 # ─────
@@ -48,7 +48,7 @@
 #   scripts/bump_versions.sh --check    # CI guard: exit non-zero if any derived file drifted
 #   scripts/bump_versions.sh --dry-run  # show diffs without writing
 #
-# Idempotent — re-running with no edits to versions.env is a no-op.
+# Idempotent - re-running with no edits to versions.env is a no-op.
 # Re-running after a manual edit to a derived file re-aligns it with
 # versions.env (and `--check` will have caught the drift first).
 
@@ -69,7 +69,7 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     -*) echo "❌  Unknown flag: $1" >&2; exit 2 ;;
-    *)  echo "❌  Unexpected positional arg: $1 (versions live in versions.env now — no positional arg accepted)" >&2; exit 2 ;;
+    *)  echo "❌  Unexpected positional arg: $1 (versions live in versions.env now - no positional arg accepted)" >&2; exit 2 ;;
   esac
   shift
 done
@@ -77,7 +77,7 @@ done
 # ── Source versions.env ───────────────────────────────────────────────
 
 [ -f "$VERSIONS_ENV" ] || {
-  echo "❌  Missing $VERSIONS_ENV — this is the source of truth for all package versions." >&2
+  echo "❌  Missing $VERSIONS_ENV - this is the source of truth for all package versions." >&2
   exit 1
 }
 
@@ -141,9 +141,9 @@ write_inplace() {
 
   if [ "$CHECK_ONLY" -eq 1 ]; then
     if grep -qE "$pattern_check" "$file"; then
-      printf "  ✓ %s — %s\n" "$file" "$desc"
+      printf "  ✓ %s - %s\n" "$file" "$desc"
     else
-      printf "  ✗ %s — %s\n" "$file" "$desc" >&2
+      printf "  ✗ %s - %s\n" "$file" "$desc" >&2
       MISMATCHES=$((${MISMATCHES:-0} + 1)) || true
     fi
     return 0
@@ -162,7 +162,7 @@ write_inplace() {
 
   # Not `sed -i`: the two flavours disagree about it. BSD/macOS wants the backup
   # suffix as its own argument, GNU wants it glued on and reads a lone `''` as
-  # the *script*, which pushes the real script into filename position — so on
+  # the *script*, which pushes the real script into filename position - so on
   # Linux this failed with `sed: can't read s|^private let mediaCacheVersion...`
   # and took every publish path with it. Rewriting through a tmpfile asks no
   # questions about which sed is installed, and `cat`-ing the result back rather
@@ -176,7 +176,7 @@ write_inplace() {
     echo "❌  Failed to update $file ($desc)" >&2
     return 1
   }
-  printf "  ✓ %s — %s\n" "$file" "$desc"
+  printf "  ✓ %s - %s\n" "$file" "$desc"
 }
 
 # bump_pubspec <file> <ver> <desc>
@@ -189,7 +189,7 @@ bump_pubspec() {
 }
 
 # bump_pkg_json <file> <ver> <desc>
-# Top-level `"version": "X.Y.Z",` — line-anchored on 2-space indent.
+# Top-level `"version": "X.Y.Z",` - line-anchored on 2-space indent.
 bump_pkg_json() {
   local file="$1" ver="$2" desc="$3"
   write_inplace "$file" "$desc → $ver" \
@@ -207,7 +207,7 @@ write_inplace "Package.swift" \
 # ── 2. Source-form CocoaPods podspecs ─────────────────────────────────
 #
 # These are the podspecs we hand to `pod trunk push`. MediaCacheCapacitor.podspec
-# reads version from package.json — bumped in step 5 below, no direct write here.
+# reads version from package.json - bumped in step 5 below, no direct write here.
 
 write_inplace "apple/MediaCacheKit/MediaCacheKit.podspec" \
   "MediaCacheKit s.version → $MEDIA_CACHE_NATIVE_VERSION" \

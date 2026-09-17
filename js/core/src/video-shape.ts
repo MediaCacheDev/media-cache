@@ -31,7 +31,7 @@ export interface ResolvedVideoShape {
  * reconcile the one combination that cannot be honoured.
  *
  * Chunk eviction requires chunked storage. When eviction is `chunk` and the
- * storage mode was merely *defaulted*, storage is promoted to `chunk` — asking
+ * storage mode was merely *defaulted*, storage is promoted to `chunk` - asking
  * for chunk eviction is taken as asking for what makes it work. When storage
  * was *explicitly* `whole`, the caller stated two incompatible things, so the
  * explicit storage choice wins and eviction is downgraded.
@@ -87,7 +87,7 @@ export function warnIfEvictionDowngraded(
     reason: "chunk-eviction-needs-chunk-storage",
     message:
       'videoEvictionMode "chunk" reclaims one chunk at a time, which needs the bytes ' +
-      'stored in chunks — videoStorageMode is explicitly "whole", so this video will ' +
+      'stored in chunks - videoStorageMode is explicitly "whole", so this video will ' +
       "be evicted as a whole instead.",
   });
 }

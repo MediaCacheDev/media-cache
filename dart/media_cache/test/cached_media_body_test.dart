@@ -1,10 +1,10 @@
 // Tests for the `CachedMediaBody` extension on [CachedMedia] (data() / text() /
-// json() / jsonList()) — the cross-platform body-reader API mirroring the
+// json() / jsonList()) - the cross-platform body-reader API mirroring the
 // TS / Swift / Kotlin equivalents.
 //
 // Body methods read straight from the on-disk cache file pointed to by
 // `CachedMedia.src`, so we exercise them by writing temp files and pointing
-// `src` at them — no FFI / MethodChannel involvement.
+// `src` at them - no FFI / MethodChannel involvement.
 
 import 'dart:convert';
 import 'dart:io';

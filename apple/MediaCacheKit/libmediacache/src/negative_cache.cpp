@@ -40,7 +40,7 @@ constexpr StatusDefault kTransient{true, 3, 30, 10 * kMinute};
 
 /**
  * A statement about the *client*, not the asset. 401/403 succeed the moment
- * credentials or a signed URL change, and that change is invisible from here —
+ * credentials or a signed URL change, and that change is invisible from here -
  * remembering them means an app that re-authenticates stays broken.
  */
 constexpr StatusDefault kNever{false, 0, 0, 0};
@@ -48,7 +48,7 @@ constexpr StatusDefault kNever{false, 0, 0, 0};
 /** The recommended policy, by status. See the design doc §5.2. */
 StatusDefault defaultForStatus(int status) {
     // 0 is not an HTTP status: the request never completed. Treated as
-    // transient because that is what a connection reset usually is — though
+    // transient because that is what a connection reset usually is - though
     // whether it is remembered at all is `policy.transport`'s call, not this
     // table's.
     if (status == 0) return kTransient;
@@ -77,7 +77,7 @@ StatusDefault defaultForStatus(int status) {
     // wrong, and repeating it verbatim will stay wrong.
     if (status >= 400) return kDeterministic;
     // Not a failure status at all. Reached only if something upstream
-    // classified a 2xx/3xx as an error, which is a bug elsewhere — do not
+    // classified a 2xx/3xx as an error, which is a bug elsewhere - do not
     // compound it by remembering.
     return kNever;
 }
@@ -106,7 +106,7 @@ std::string toLower(std::string s) {
     return s;
 }
 
-/** Case-insensitive header lookup — response header casing is not ours to trust. */
+/** Case-insensitive header lookup - response header casing is not ours to trust. */
 const std::string* findHeader(const std::unordered_map<std::string, std::string>& headers,
                               const std::string& name) {
     auto direct = headers.find(name);

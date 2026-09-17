@@ -1,7 +1,7 @@
 /**
  * Registers the custom navbar item types used in docusaurus.config.ts:
- *   { type: "custom-platformDropdown" } — grouped platform selector
- *   { type: "custom-versionDropdown" }  — per-package version selector
+ *   { type: "custom-platformDropdown" } - grouped platform selector
+ *   { type: "custom-versionDropdown" }  - per-package version selector
  * https://docusaurus.io/docs/swizzling ("custom navbar item types")
  */
 import ComponentTypes from "@theme-original/NavbarItem/ComponentTypes";

@@ -2,14 +2,14 @@
  * `src/backend-contract.ts` is a generated copy of the JS core's
  * `MediaCacheBackend` (see scripts/gen-rn-shared.mjs). The binding
  * implements the copy so that a native-only app never needs `media-cache`
- * installed — which means nothing at build time would notice if the two
+ * installed - which means nothing at build time would notice if the two
  * drifted apart, and a cache built with `createReactNativeCache` would then
  * reject a backend it should accept.
  *
  * Here in the monorepo both packages exist, so this file asserts the two are
  * mutually assignable. The type assertions below are checked by
  * `make build-bridges-web` (tsc over `src/`); the runtime test catches the
- * likelier failure — someone hand-edits the generated file, or regenerates
+ * likelier failure - someone hand-edits the generated file, or regenerates
  * only one half.
  */
 import { describe, it, expect } from "vitest";
@@ -34,7 +34,7 @@ type Assert<T extends true> = T;
 /**
  * `_log` is the one field that legitimately differs: each package types it as
  * its own `Log` facade, and the two are near-copies rather than the same type
- * — the core's has `at()` for per-call levels, the binding's has `deliver()`
+ * - the core's has `at()` for per-call levels, the binding's has `deliver()`
  * for records forwarded up from native. The field is `@internal` and optional,
  * so the difference never reaches a caller. Everything else must match.
  */
@@ -79,6 +79,6 @@ describe("backend contract copy", () => {
   });
 
   it("carries the generated banner, so nobody edits it by hand", () => {
-    expect(readFileSync(COPY, "utf8")).toContain("GENERATED FILE — do not edit");
+    expect(readFileSync(COPY, "utf8")).toContain("GENERATED FILE - do not edit");
   });
 });

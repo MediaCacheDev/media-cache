@@ -39,7 +39,7 @@ int64_t nowMs() {
 
 }  // namespace
 
-// Exercises MediaCache::warmVideoSection — the native mirror of the web
+// Exercises MediaCache::warmVideoSection - the native mirror of the web
 // get()/prefetch() composite warm path: parse HLS/DASH manifests with the
 // existing HlsManager/DashManager, window the chosen variant's segments by a
 // seconds range, and fetch-through each member into a single VideoMemberStore.
@@ -344,8 +344,8 @@ TEST_F(WarmVideoSectionTest, ParentEntryGetsRequestDefaults) {
 
 // A cache-level `defaultTTL` of 0 means "expire immediately" on this path too,
 // exactly as it does for get(): the parent entry is written, and starts out
-// stale, so the next read revalidates. Reading 0 as "no expiry" — which the
-// arithmetic here used to do, while the per-call `ttl` beside it got it right —
+// stale, so the next read revalidates. Reading 0 as "no expiry" - which the
+// arithmetic here used to do, while the per-call `ttl` beside it got it right -
 // left a manifest cached under `defaultTTL: 0` outliving every revalidation it
 // was configured to force.
 TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroDefaultTtl) {
@@ -370,7 +370,7 @@ TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroDefaultTtl) {
     auto meta = zeroCache.getMetadata(r.parentKey);
     ASSERT_TRUE(meta.has_value());
     // 0 is the sentinel for "never expires", so that is the one value it cannot
-    // be — and the expiry has to be in the past, not the future.
+    // be - and the expiry has to be in the past, not the future.
     EXPECT_NE(meta->expiresAt, 0);
     EXPECT_LE(meta->expiresAt, nowMs());
 }
@@ -432,7 +432,7 @@ TEST_F(WarmVideoSectionTest, BestEffortCountsFailedSegments) {
 
 // ── prefetchStream adaptive routing (warm⇄playback bitrate coherence) ────────
 // prefetchStream on an HLS/DASH URL routes to warmVideoSection on a detached
-// thread, honouring the requested rendition — so a feed-style prewarm caches
+// thread, honouring the requested rendition - so a feed-style prewarm caches
 // the same variant the player's ABR cap will select (design §5). The warm is
 // async, so we poll the mock's request counts.
 namespace {
@@ -479,7 +479,7 @@ TEST_F(WarmVideoSectionTest, PrefetchStreamAdaptiveHonoursBitrateCap) {
 }
 
 TEST_F(WarmVideoSectionTest, PrefetchStreamProgressiveUrlIsNotRouted) {
-    // A non-adaptive URL falls through to the progressive head-warm — the
+    // A non-adaptive URL falls through to the progressive head-warm - the
     // adaptive router must ignore it (no manifest parse / member warm).
     http_->setRangeResponse(url("clip.mp4"), makeData(4096));
     cache_->prefetchStream(url("clip.mp4"), url("clip.mp4"), /*bytes=*/1024);

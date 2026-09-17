@@ -12,7 +12,7 @@ export interface CacheApiStorageConfig {
    * Layout for synthetic URLs in the Cache API bucket. Defaults to
    * `"mirror"` so cacheKey path segments are preserved as URL path segments
    * (`<origin>/example.com/team/img.png`). The Cache API itself is a flat
-   * KV at the storage layer — the URL hierarchy is a developer-experience
+   * KV at the storage layer - the URL hierarchy is a developer-experience
    * affordance (DevTools cache view groups by path) and lets the Service
    * Worker fetch handler reuse the same `keyToUrl` helper for lookup.
    */
@@ -30,7 +30,7 @@ export interface CacheApiStorageConfig {
  * Well-suited for HTTP response caching and available in browsers + service workers.
  *
  * When used with a Service Worker, the SW fetch handler imports the same
- * `keyToUrl` function to look up responses in this exact bucket — zero
+ * `keyToUrl` function to look up responses in this exact bucket - zero
  * duplication, single source of truth.
  */
 export class CacheApiStorageAdapter implements StorageAdapter {
@@ -145,7 +145,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
       // Exact round-trip via the X-MediaCache-Key header stamped by write().
       // The synthetic URL alone can't be reversed: keyToUrl drops the scheme
       // and sanitizes characters like `:` and `?` to `_`, so a path-derived
-      // key would no longer match what read()/getSize()/delete() expect —
+      // key would no longer match what read()/getSize()/delete() expect -
       // which silently breaks everything built on listKeys round-trips
       // (namespaced getTotalSize → the eviction size budget, clear(), ...).
       const exact = response.headers.get("X-MediaCache-Key");

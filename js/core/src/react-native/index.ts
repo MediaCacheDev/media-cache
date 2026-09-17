@@ -23,7 +23,7 @@ export { JsBackend, createJSBackend } from "./js-backend.js";
 export { createReactNativeCache } from "./factory.js";
 export type { ReactNativeCacheConfig, ReactNativeCacheEntry, BackendSpec } from "./factory.js";
 
-// Context — app-wide CacheProvider
+// Context - app-wide CacheProvider
 export {
   CacheProvider,
   StoreProvider,
@@ -38,7 +38,7 @@ export {
 } from "./context.js";
 export type { CacheBackendProviderValue, AdaptiveLibs } from "./context.js";
 
-// Storage adapters (BlobUtil is recommended — uses binary I/O, no base64)
+// Storage adapters (BlobUtil is recommended - uses binary I/O, no base64)
 export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
 export { RNFSStorageAdapter } from "./storage/rnfs-storage.js";
 export { ExpoStorageAdapter } from "./storage/expo-storage.js";
@@ -52,7 +52,7 @@ export { createBackendCacheStore } from "./backend-store.js";
 export { getBoundIndex, isJSIIndexInstalled } from "./jsi-index.js";
 export type { BoundIndex, IndexHostObject } from "./jsi-index.js";
 
-// State adapters — Redux / Zustand / MobX bindings for the CacheStore
+// State adapters - Redux / Zustand / MobX bindings for the CacheStore
 // returned by createBackendCacheStore. These are identical to the web
 // adapters (they operate on the generic CacheStore interface) and are
 // re-exported here so RN developers can import from a single entry point.
@@ -78,7 +78,7 @@ export type {
 } from "../state-store.js";
 
 // Hooks. `usePlayerAdapter` comes from its own module because it is the only
-// one bound to the JS engine — see ./use-player-adapter.ts.
+// one bound to the JS engine - see ./use-player-adapter.ts.
 export { useCachedVideo, useBackendEvents } from "./hooks.js";
 export { usePlayerAdapter } from "./use-player-adapter.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
@@ -97,7 +97,7 @@ export type {
   CacheBindingOptions,
 } from "../cache-registry.js";
 
-// Higher-order components — class-component wrappers around the
+// Higher-order components - class-component wrappers around the
 // hook surface for legacy RN codebases that aren't migrating to FCs.
 export {
   withCacheBackend,
@@ -110,7 +110,7 @@ export {
 } from "./with-media-cache.js";
 
 // Video components for react-native-web. These render a `<video>` element over
-// the JS engine, which is why they ship here rather than in the binding —
+// the JS engine, which is why they ship here rather than in the binding -
 // `media-cache-react-native` exports same-named components that render the
 // native player over the C++ engine, with props declared to match. See
 // docs/react-native-core-peer-dependency.md §11.

@@ -472,7 +472,7 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
 
 // ─── Index sync: default-on, and each switch reaching every generator ───────
 //
-// Sync is the one config group here whose default is "do something" — a
+// Sync is the one config group here whose default is "do something" - a
 // repair-only pass shortly after init. Minimal mode must therefore emit
 // nothing while the switches sit at their defaults, and each flip has to reach
 // the generated config. The C ABI is the interesting one: `onStartup` is
@@ -604,7 +604,7 @@ for (const [platform, spec] of Object.entries(PROVIDER_EXPECT)) {
 // all-defaults retry block is redundant (the defaults are already active), so
 // minimal mode omits it. An all-defaults negative-cache block is the *entire*
 // feature, so once the switch is on it has to be emitted on every platform
-// even though nothing else was touched — otherwise the generated snippet
+// even though nothing else was touched - otherwise the generated snippet
 // silently leaves the feature off.
 
 const NEGATIVE_ON: Record<string, RegExp[]> = {
@@ -635,7 +635,7 @@ for (const platform of Object.keys(NEGATIVE_ON)) {
     );
     failures++;
   }
-  // At defaults the block is just the switch — no window fields, because 0
+  // At defaults the block is just the switch - no window fields, because 0
   // means "keep the recommended per-status policy" and emitting `after: 0`
   // would mean "suppress before any failure has happened".
   if (/\bafter\b\s*[:=]\s*0|"after":\s*0/.test(on.init)) {
@@ -672,7 +672,7 @@ for (const platform of Object.keys(NEGATIVE_ON)) {
 }
 
 // The C ABI takes the policy as a raw JSON string, so the example map is
-// emitted for real rather than commented out — and has to stay valid JSON.
+// emitted for real rather than commented out - and has to stay valid JSON.
 {
   const ctx = defaultCtx("desktop-cpp");
   ctx.toggles.negativeCacheEnabled = true;
@@ -690,7 +690,7 @@ for (const platform of Object.keys(NEGATIVE_ON)) {
         failures++;
       }
     } catch (e) {
-      console.error(`✗ negative-cache cpp: emitted invalid JSON — ${(e as Error).message}`);
+      console.error(`✗ negative-cache cpp: emitted invalid JSON - ${(e as Error).message}`);
       failures++;
     }
   }

@@ -69,7 +69,7 @@ target_include_directories(mediacache_jni PRIVATE
 # ── androidTest-only plugin fixtures ────────────────────────────────────────
 # Compiled into this target rather than a sibling library because the plugin
 # factory registry is a static inside libmediacache, whose sources are built
-# into `mediacache_jni` — a second .so would recompile them and register into
+# into `mediacache_jni` - a second .so would recompile them and register into
 # its own registry, invisible to the cache. Only the debug variant passes the
 # flag (see build.gradle), so the published release AAR is unaffected.
 option(MEDIACACHE_TEST_PLUGINS

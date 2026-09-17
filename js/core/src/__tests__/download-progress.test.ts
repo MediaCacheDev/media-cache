@@ -8,7 +8,7 @@ import type {
 
 /**
  * Build a Response whose body is a real ReadableStream emitting `chunks`
- * one at a time. Real streaming behaviour — drives the producer's per-chunk
+ * one at a time. Real streaming behaviour - drives the producer's per-chunk
  * `downloadProgress` emit path.
  */
 function streamingResponse(
@@ -97,13 +97,13 @@ describe("downloadProgress streaming producer", () => {
     // coalescing (a dedicated test covers coalescing separately).
     cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
-    // No `handle.on("downloadProgress", …)` — gate must short-circuit to
+    // No `handle.on("downloadProgress", …)` - gate must short-circuit to
     // arrayBuffer().
     const handle = cache.get(URL_A);
     const result = await handle;
 
     expect(result.metadata.size).toBe(total);
-    // The producer must NOT have invoked getReader() — it took the
+    // The producer must NOT have invoked getReader() - it took the
     // arrayBuffer() fast path because nobody was listening.
     expect(getReaderCalls).toBe(0);
   });
@@ -141,7 +141,7 @@ describe("downloadProgress streaming producer", () => {
   // ─── Throttling on handle.on() ───────────────────────────────────────────
 
   it("respects throttling options when attached via handle.on()", async () => {
-    // 10 small chunks — enough to exercise the deltaPercent / leading rules.
+    // 10 small chunks - enough to exercise the deltaPercent / leading rules.
     const chunkSizes = Array(10).fill(100);
     const total = chunkSizes.reduce((a, b) => a + b, 0);
     const chunks = chunkSizes.map((n) => new Uint8Array(n));
@@ -245,7 +245,7 @@ describe("downloadProgress streaming producer", () => {
   it("uses init.onProgress when the fetcher invokes it (skips internal stream loop)", async () => {
     // Simulate a progress-aware adapter (XHR / RN bridge): fires onProgress
     // a few times during the fetch, then resolves with a non-streaming
-    // Response (single Uint8Array body) — exactly what XHR-shimmed adapters
+    // Response (single Uint8Array body) - exactly what XHR-shimmed adapters
     // do. The cache must short-circuit to arrayBuffer() and not re-emit
     // its own per-chunk events.
     let getReaderCalls = 0;
@@ -263,7 +263,7 @@ describe("downloadProgress streaming producer", () => {
       // Spy that getReader was NOT called by the cache's own stream loop.
       Object.defineProperty(resp, "body", {
         get() {
-          // Intentionally return a real stream — but if getReader is hit,
+          // Intentionally return a real stream - but if getReader is hit,
           // we'll know the cache fell back to streaming.
           const original = (resp as any).clone?.();
           if (original) {
@@ -299,7 +299,7 @@ describe("downloadProgress streaming producer", () => {
   });
 
   it("falls back to streaming when the fetcher ignores init.onProgress", async () => {
-    // Adapter accepts init.onProgress but never calls it — equivalent to a
+    // Adapter accepts init.onProgress but never calls it - equivalent to a
     // plain fetch. The cache must fall back to its own stream reader and
     // emit per-chunk events itself.
     const chunks = [new Uint8Array(40), new Uint8Array(60)];

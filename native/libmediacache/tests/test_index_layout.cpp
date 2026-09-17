@@ -1,7 +1,7 @@
 // Where entry records live on the backing store, and who decides.
 //
 // The core's whole contribution is one sentence it can say at a full-snapshot
-// flush — "this is every entry there is" — expressed as `replaceAll`. It says
+// flush - "this is every entry there is" - expressed as `replaceAll`. It says
 // that only when true: a shared or read-through index has another realm writing
 // the same records, so instead it mirrors them the long way (write each entry,
 // prune what is no longer in memory). Nothing else about layout is the core's
@@ -12,7 +12,7 @@
 // JSON at 10k entries, while a single rewritten file costs O(all) writes per
 // flush. Its layout is generation-stamped:
 //
-//     entries.current      "7" — which generation is committed
+//     entries.current      "7" - which generation is committed
 //     entries.pack.7       every record as of generation 7
 //     entries.7/*.json     records changed since that pack
 //     entries.7/*.del      keys deleted since that pack
@@ -187,7 +187,7 @@ CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
 /**
  * A deliberately bulky entry. The atomicity tests below observe a write while
  * it is in flight, so the payload has to be big enough to take more than one
- * `write(2)` — a few hundred bytes lands in one and a truncating write would
+ * `write(2)` - a few hundred bytes lands in one and a truncating write would
  * look atomic by luck.
  */
 CacheEntry makeFatEntry(const std::string& key, int64_t cachedBytes = 1000) {
@@ -213,7 +213,7 @@ CacheEntry makeHugeEntry(const std::string& key, int64_t cachedBytes = 1000) {
 
 /**
  * A record as it appears on disk. Serialization is the core's, and it reads
- * every field back, so a hand-written record has to carry the whole shape —
+ * every field back, so a hand-written record has to carry the whole shape -
  * hence building it from a real entry rather than trimming a literal.
  */
 std::string recordJson(const std::string& key, int64_t cachedBytes) {
@@ -243,8 +243,8 @@ void makeWritesImmediate(CacheIndex& idx) {
 }
 
 /**
- * Mutate and flush as a delta. `put()` only marks the key dirty — the owning
- * MediaCache drives the flush — so a test that wants the write to reach the
+ * Mutate and flush as a delta. `put()` only marks the key dirty - the owning
+ * MediaCache drives the flush - so a test that wants the write to reach the
  * adapter has to ask, and `Through` mode makes it land synchronously.
  */
 void putAsDelta(CacheIndex& idx, const CacheEntry& e) {
@@ -492,7 +492,7 @@ TEST(IndexLayout, RecordsOverlayTheLegacyMetaArray) {
 TEST(IndexLayout, HalfParseableLegacyArrayLeavesNoPhantomEntries) {
     auto adapter = std::make_shared<SpyIndexAdapter>();
     // Second item is malformed. Committing the array item-by-item would leave
-    // the first in memory describing bytes nothing backs — counted against the
+    // the first in memory describing bytes nothing backs - counted against the
     // budget forever, with no record to contradict it.
     adapter->setMeta(R"({"lastActiveAt":1,"entries":[)" + recordJson("ghost", 1) +
                      R"(,{"key":"broken","totalSize":"not-a-number"}]})");
@@ -628,7 +628,7 @@ TEST_F(IndexLayoutFsTest, TombstoneStopsAPackedRecordComingBack) {
 
         writer.remove("gone");
         writer.schedulePersist();
-        // Deleting the tail file is not enough — the pack still holds the key,
+        // Deleting the tail file is not enough - the pack still holds the key,
         // so absence has to be written down.
         ASSERT_EQ(countTail(1, ".del"), 1);
     }
@@ -816,7 +816,7 @@ TEST_F(IndexLayoutFsTest, SharedIndexStaysOnTheHistoricalLayout) {
     idx.put(makeEntry("a"));
     idx.persist();
 
-    // No `replaceAll`, so no pack — which is also the right answer for a
+    // No `replaceAll`, so no pack - which is also the right answer for a
     // read-through index, whose reads are single-key lookups.
     EXPECT_EQ(generation(), 0u);
     EXPECT_FALSE(fs::exists(packPath(1)));
@@ -828,7 +828,7 @@ TEST_F(IndexLayoutFsTest, SharedIndexStaysOnTheHistoricalLayout) {
 
 TEST_F(IndexLayoutFsTest, PackFramingSurvivesAwkwardKeys) {
     // The framing is `<keylen> <key><record>`, length-prefixed precisely so a
-    // key containing the delimiter — or a newline — round-trips.
+    // key containing the delimiter - or a newline - round-trips.
     const std::vector<std::string> keys = {
         "plain", "with space", "with\nnewline", "with\ttab", "trailing ", "9 9",
     };
@@ -958,7 +958,7 @@ TEST_F(IndexLayoutFsTest, DisposeFlushKeepsTheCoalescedTail) {
 //
 // The pack is the exception, and this test passes with or without its atomic
 // write. Nothing reads a pack until `entries.current` names it, and the pointer
-// only moves once the pack is whole — so publication already provides what the
+// only moves once the pack is whole - so publication already provides what the
 // rename would, and `writeFileAtomically` there is belt and braces. Only the
 // pointer and the tail records are read at the name they are written to, which
 // is where atomicity actually carries weight.

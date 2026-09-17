@@ -1,77 +1,77 @@
 /**
  * Deterministic test HTTP server for media-cache integration tests.
  *
- * Zero dependencies — uses only Node.js built-in `http` module.
+ * Zero dependencies - uses only Node.js built-in `http` module.
  * Replaces picsum.photos so all tests are fully offline and deterministic.
  *
  * Designed to be hit from Android emulators (10.0.2.2), iOS simulators
  * (localhost), and web browsers during E2E test runs.
  *
  * Endpoints:
- *   GET  /health              — liveness check
- *   GET  /image/png           — a real 8x8 PNG; the only endpoint an image
+ *   GET  /health              - liveness check
+ *   GET  /image/png           - a real 8x8 PNG; the only endpoint an image
  *                               decoder will accept (the three below are
  *                               octet-stream blobs)
- *   GET  /image/a             — 20 KB deterministic binary (general test asset)
- *   GET  /image/b             — 25 KB deterministic binary
- *   GET  /image/c             — 30 KB deterministic binary
- *   GET  /json/sample         — small JSON payload (drives `cached.json()` in body-method tests)
- *   GET  /text/sample         — UTF-8 text payload incl. multibyte chars (drives `cached.text()`)
- *   GET  /ttl/max-age         — Cache-Control: max-age=3600
- *   GET  /ttl/no-store        — Cache-Control: no-store
- *   GET  /ttl/immutable       — Cache-Control: immutable
- *   GET  /etag/fresh          — ETag + long max-age (stays cached)
- *   GET  /etag/revalidate     — ETag + max-age=0; returns 304 on If-None-Match
- *   GET  /etag/update         — ETag + max-age=0; returns NEW body on revalidation
- *   GET  /swr/fresh           — max-age=3600 + swr=600 (always fresh)
- *   GET  /swr/stale-in-window — max-age=0 + swr=3600 (immediately stale, within window)
- *   GET  /swr/too-stale       — max-age=0 + swr=0 (immediately stale, window=0)
- *   GET  /swr/changed         — max-age=0 + swr=3600; returns new body on revalidation
- *   GET  /signed/*?token=X    — 403 for token=expired, 200 otherwise (signed URL sim)
+ *   GET  /image/a             - 20 KB deterministic binary (general test asset)
+ *   GET  /image/b             - 25 KB deterministic binary
+ *   GET  /image/c             - 30 KB deterministic binary
+ *   GET  /json/sample         - small JSON payload (drives `cached.json()` in body-method tests)
+ *   GET  /text/sample         - UTF-8 text payload incl. multibyte chars (drives `cached.text()`)
+ *   GET  /ttl/max-age         - Cache-Control: max-age=3600
+ *   GET  /ttl/no-store        - Cache-Control: no-store
+ *   GET  /ttl/immutable       - Cache-Control: immutable
+ *   GET  /etag/fresh          - ETag + long max-age (stays cached)
+ *   GET  /etag/revalidate     - ETag + max-age=0; returns 304 on If-None-Match
+ *   GET  /etag/update         - ETag + max-age=0; returns NEW body on revalidation
+ *   GET  /swr/fresh           - max-age=3600 + swr=600 (always fresh)
+ *   GET  /swr/stale-in-window - max-age=0 + swr=3600 (immediately stale, within window)
+ *   GET  /swr/too-stale       - max-age=0 + swr=0 (immediately stale, window=0)
+ *   GET  /swr/changed         - max-age=0 + swr=3600; returns new body on revalidation
+ *   GET  /signed/*?token=X    - 403 for token=expired, 200 otherwise (signed URL sim)
  *
- *   POST /auth/login          — mints a session and returns it both as a `Set-Cookie`
+ *   POST /auth/login          - mints a session and returns it both as a `Set-Cookie`
  *                               and in the JSON body ({ ok, session, cookie }). GET works
  *                               too, for clients that can only issue a GET. The cookie is
  *                               HttpOnly and deliberately NOT Secure: emulators reach this
  *                               server over plain http, and a Secure cookie would be
  *                               dropped by every jar in the chain.
- *   GET  /auth/logout         — expires the session cookie
- *   GET  /auth/protected      — 8 KB body, but only for a live session cookie; 401 otherwise
- *   GET  /auth/whoami         — { session: <value>|null } — what the caller presented,
+ *   GET  /auth/logout         - expires the session cookie
+ *   GET  /auth/protected      - 8 KB body, but only for a live session cookie; 401 otherwise
+ *   GET  /auth/whoami         - { session: <value>|null } - what the caller presented,
  *                               without gating, for diagnosing a failed handoff
- *   GET  /auth/media/*        — the /media/* fixtures behind the same session gate
- *   POST /auth/reset          — forgets every issued session (control plane, not counted)
+ *   GET  /auth/media/*        - the /media/* fixtures behind the same session gate
+ *   POST /auth/reset          - forgets every issued session (control plane, not counted)
  *
  * The /auth/* routes exist for the framework e2e suites, which log in through the app's
  * own HTTP client (RN `fetch`, Capacitor, Dart) and then ask the cache for a gated URL.
  * That crosses from the framework's cookie jar into the native one, which is the whole
  * point: nothing below the app can be substituted for it in a unit test.
  *
- *   GET  /retry/flaky?fail=N&id=K — first N hits return 503; subsequent hits return 200.
+ *   GET  /retry/flaky?fail=N&id=K - first N hits return 503; subsequent hits return 200.
  *                                    Counter is keyed by `id` so parallel test cases
  *                                    don't interfere. Default `id=default`.
- *   GET  /retry/always-fail        — always returns 503 (drives `maxRetries` exhaustion).
- *   POST /retry/reset?id=K         — reset the per-id counter (`id` optional → resets all).
+ *   GET  /retry/always-fail        - always returns 503 (drives `maxRetries` exhaustion).
+ *   POST /retry/reset?id=K         - reset the per-id counter (`id` optional → resets all).
  *
- *   GET  /media/*             — real video fixtures (test-server/media/, generated by
+ *   GET  /media/*             - real video fixtures (test-server/media/, generated by
  *                               scripts/generate_test_media.sh). Range-aware: 206 +
  *                               Content-Range + Accept-Ranges, correct Content-Type per
  *                               extension, HEAD supported. Optional `?__throttle_kbps=N`
  *                               paces the body at N kilobits/s so fetch-ahead windows
  *                               are observable.
- *   GET  /signed-media/*?token=X — same fixtures, token-gated: 403 for token=expired.
+ *   GET  /signed-media/*?token=X - same fixtures, token-gated: 403 for token=expired.
  *
- *   GET  /_counts             — { byUrl: {url: count, ...}, total: N } (observability)
- *   GET  /_counts?url=<u>     — { count: N } for one raw request URL (path+query)
- *   POST /_counts/reset       — { ok: true } (clears all counters)
+ *   GET  /_counts             - { byUrl: {url: count, ...}, total: N } (observability)
+ *   GET  /_counts?url=<u>     - { count: N } for one raw request URL (path+query)
+ *   POST /_counts/reset       - { ok: true } (clears all counters)
  *
- *   GET  /_ranges             — { byUrl: {url: [rangeHeader|null, ...]} } for media routes
- *   GET  /_ranges?url=<u>     — { ranges: [...] } for one raw URL (path+query)
- *   GET  /_ranges?prefix=<p>  — merged { ranges } across raw URLs starting with <p>
+ *   GET  /_ranges             - { byUrl: {url: [rangeHeader|null, ...]} } for media routes
+ *   GET  /_ranges?url=<u>     - { ranges: [...] } for one raw URL (path+query)
+ *   GET  /_ranges?prefix=<p>  - merged { ranges } across raw URLs starting with <p>
  *                               (folds together query-string variants of one asset)
- *   POST /_ranges/reset       — { ok: true }
+ *   POST /_ranges/reset       - { ok: true }
  *
- *   POST /_blackhole?on=1|0   — when on, media routes destroy the socket (simulated
+ *   POST /_blackhole?on=1|0   - when on, media routes destroy the socket (simulated
  *                               dead network for offline-replay tests; control plane
  *                               stays reachable). GET /_blackhole returns { on }.
  *
@@ -80,15 +80,15 @@
  * because the native leader gate coalesces the fetch. Control-plane requests
  * (`/_counts*`, `/health`, `OPTIONS`) are never counted.
  *
- *   /cdn/*                    — the browser e2e suites' origin, plus
- *   /__test-request-log       — its namespaced request log and
- *   /__signed-revoke          — its runtime token revocation. See cdn-routes.js.
+ *   /cdn/*                    - the browser e2e suites' origin, plus
+ *   /__test-request-log       - its namespaced request log and
+ *   /__signed-revoke          - its runtime token revocation. See cdn-routes.js.
  *
  * Those are mounted ahead of the counting, so they never appear in `/_counts`:
  * they have their own accounting, and the device suites' arithmetic predates
  * them. Vite proxies them here (`js/core/e2e/vite.config.ts`) rather than
  * implementing a second origin, which is what keeps the specs' URLs same-origin
- * with the page — the condition for a Service Worker to intercept them at all.
+ * with the page - the condition for a Service Worker to intercept them at all.
  */
 const http = require('http');
 const path = require('path');
@@ -113,7 +113,7 @@ const IMAGE_B = Buffer.alloc(25 * 1024, 0xBB); // 25 KB
 const IMAGE_C = Buffer.alloc(30 * 1024, 0xCC); // 30 KB
 
 /**
- * A real, decodable PNG — the three blobs above are `application/octet-stream`
+ * A real, decodable PNG - the three blobs above are `application/octet-stream`
  * and no image decoder will touch them.
  *
  * Needed because a platform image loader is the only thing that can answer
@@ -191,7 +191,7 @@ const SIGNED_BODY = Buffer.alloc(8 * 1024, 0xDD); // 8 KB
 const flakyHits = new Map(); // id → int
 const FLAKY_BODY = Buffer.from('retry-flaky-recovered');
 
-// Sessions minted by /auth/login. Held so a forged cookie fails the gate —
+// Sessions minted by /auth/login. Held so a forged cookie fails the gate -
 // a test that passes must have carried the real value the server issued.
 const sessions = new Set();
 let sessionSeq = 0;
@@ -244,7 +244,7 @@ function handler(req, res) {
 
   // ── Retry control plane (counters live across reqs) ──
   // Reset BEFORE counting so the call itself is excluded from
-  // `requestCounts` / flakyHits — keeps test arithmetic clean.
+  // `requestCounts` / flakyHits - keeps test arithmetic clean.
   if (path === '/retry/reset' && req.method === 'POST') {
     const id = parsed.searchParams.get('id');
     if (id == null) flakyHits.clear();
@@ -373,7 +373,7 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
   }
 
   // ── Retry endpoints (data plane) ───────────────────────
-  // /retry/flaky?fail=N&id=K — first N hits return 503, then 200.
+  // /retry/flaky?fail=N&id=K - first N hits return 503, then 200.
   // Keeping body identical across attempts lets the cache verify it
   // received & stored the recovered payload exactly once.
   if (path === '/retry/flaky') {
@@ -393,7 +393,7 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
     return res.end(FLAKY_BODY);
   }
 
-  // /retry/always-fail — uniform 503 forever, for `maxRetries` exhaustion.
+  // /retry/always-fail - uniform 503 forever, for `maxRetries` exhaustion.
   if (path === '/retry/always-fail') {
     res.writeHead(503, { 'Content-Type': 'text/plain' });
     return res.end('always-503');
@@ -531,6 +531,11 @@ function dispatch(req, res, parsed, path, ifNoneMatch) {
     }
 
     case '/text/sample': {
+      // The em dash is deliberate test data, not prose, and is exempt from the
+      // repo-wide em-dash sweep: it is a 3-byte UTF-8 sequence sitting next to
+      // a 2-byte one (é) and two more 3-byte ones (世界), which is the point of
+      // the fixture. The four assertion copies in the RN and Ionic test apps
+      // must match it byte for byte.
       const body = Buffer.from('hello, 世界 — résumé', 'utf-8');
       res.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Publish all four Dart/Flutter packages to pub.dev (or a custom
-# registry via PUB_HOSTED_URL — used by publish_local_pub.sh to point
+# registry via PUB_HOSTED_URL - used by publish_local_pub.sh to point
 # at the local unpub instance).
 #
 # What this publishes
@@ -24,7 +24,7 @@
 # (Federated plugin order is bottom-up: implementations need to exist
 # before the app-facing `media_cache_video_player` resolves them.)
 #
-# Pre-requisites — one-time setup (NOT scripted)
+# Pre-requisites - one-time setup (NOT scripted)
 # ──────────────────────────────────────────────
 #
 # Public publish path (PUB_HOSTED_URL unset):
@@ -34,7 +34,7 @@
 #     For first publish of a brand-new package, the first publisher
 #     becomes the owner.
 #
-#  2. `dart pub login` — opens a browser, signs in via Google OAuth,
+#  2. `dart pub login` - opens a browser, signs in via Google OAuth,
 #     writes a refresh token to `~/Library/Application Support/dart/pub-credentials.json`
 #     (macOS) or equivalent. Persistent across publishes.
 #
@@ -47,7 +47,7 @@
 #     dart pub global activate unpub
 #     scripts/unpub_daemon.sh start
 #
-# unpub allows anonymous publishes — no auth setup required.
+# unpub allows anonymous publishes - no auth setup required.
 #
 # Usage
 # ─────
@@ -155,7 +155,7 @@ publish_one() {
   # `dart pub publish` exits non-zero on already-published version.
   # Detect that case by message and treat as success.
   if echo "$out" | grep -qiE "version already exists|cannot upload .* exact same version|already published"; then
-    echo "    ↪️  $pkg_name@$pubspec_version already exists — treating as success (idempotent)."
+    echo "    ↪️  $pkg_name@$pubspec_version already exists - treating as success (idempotent)."
     return 0
   fi
 
@@ -182,11 +182,11 @@ wait_for_pub_index() {
       echo "    ✅ $pkg@$ver visible"
       return 0
     fi
-    printf "    poll %d/%d — not yet, retrying in 5 s\n" "$attempt" "$max_attempts"
+    printf "    poll %d/%d - not yet, retrying in 5 s\n" "$attempt" "$max_attempts"
     sleep 5
     attempt=$((attempt + 1))
   done
-  echo "⚠️   Timed out waiting for $pkg@$ver — the publish itself succeeded." >&2
+  echo "⚠️   Timed out waiting for $pkg@$ver - the publish itself succeeded." >&2
   echo "    Continuing optimistically; downstream publishes may need a manual retry." >&2
   return 0
 }
@@ -230,5 +230,5 @@ echo "    flutter pub add media_cache_video_player:^$MEDIA_CACHE_VIDEO_PLAYER_VE
 echo ""
 echo "  (cached_video_player_{android,avfoundation} are pulled in"
 echo "   transitively by media_cache_video_player via the federated"
-echo "   plugin mechanism — consumers don't add them directly.)"
+echo "   plugin mechanism - consumers don't add them directly.)"
 echo "══════════════════════════════════════════════════════════════"

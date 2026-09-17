@@ -1,5 +1,5 @@
 /**
- * Negative-cache policy unit tests — the arithmetic, in isolation from the
+ * Negative-cache policy unit tests - the arithmetic, in isolation from the
  * request path. `negative-cache.test.ts` covers the wiring.
  *
  * Design: docs/negative-caching-design.md.
@@ -18,7 +18,7 @@ import {
 } from "../negative-cache.js";
 import { HttpError, SignedUrlExpiredError, createAbortError } from "../errors.js";
 
-/** Enabled, otherwise stock — the policy every test here starts from. */
+/** Enabled, otherwise stock - the policy every test here starts from. */
 function on(overrides: Partial<NegativeCacheOptions> = {}): NegativeCacheOptions {
   return { ...DEFAULT_NEGATIVE_CACHE, enabled: true, ...overrides };
 }
@@ -111,7 +111,7 @@ describe("classifyFailure", () => {
   });
 });
 
-describe("recordFailure — what is remembered", () => {
+describe("recordFailure - what is remembered", () => {
   it("remembers a 404 on the first failure", () => {
     const record = recordFailure(undefined, classifyFailure(new HttpError(404, "u"))!, on(), {
       now: NOW,
@@ -130,7 +130,7 @@ describe("recordFailure — what is remembered", () => {
 
   it("never remembers 401 or 403", () => {
     // Both succeed the moment credentials change, and that change is invisible
-    // from here — remembering them means an app that re-authenticates stays
+    // from here - remembering them means an app that re-authenticates stays
     // broken.
     for (const status of [401, 403]) {
       const outcome = { status, errorCode: "HTTP_ERROR", reason: `HTTP ${status}` };
@@ -175,7 +175,7 @@ describe("recordFailure — what is remembered", () => {
   });
 });
 
-describe("recordFailure — thresholds and escalation", () => {
+describe("recordFailure - thresholds and escalation", () => {
   const opts = on();
 
   it("counts a transient failure without suppressing until the third", () => {

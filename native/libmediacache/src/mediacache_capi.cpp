@@ -41,7 +41,7 @@ std::optional<VideoShape> videoShapeFromAbi(int v) noexcept {
 
 // mc_get's failure value cannot be a zeroed struct: `error == NULL` is how the
 // struct says "this succeeded". It carries the recorded message instead, whose
-// lifetime is the one the field already documents — valid until this thread's
+// lifetime is the one the field already documents - valid until this thread's
 // next mc_* call.
 mc_get_result_t failedGetResult() noexcept {
     mc_get_result_t r{};
@@ -55,7 +55,7 @@ struct SessionWrapper {
 };
 
 // Per-cache listener bucket. Each cache owns its own unsubscribe table so
-// `mc_destroy` can drop every listener for that cache — eliminating the global
+// `mc_destroy` can drop every listener for that cache - eliminating the global
 // shared registry's use-after-free window (callbacks firing / ids resolving
 // against a freed emitter).
 struct CacheListeners {
@@ -174,7 +174,7 @@ std::mutex g_ownedLogMutex;
 // the sink handle under a lock and then calls outside it, so a record already
 // in flight still holds the pointer after a swap; freeing on replacement would
 // be a narrow use-after-free. They are one word each and swaps are rare, so the
-// whole list is released once the cache — and the threads that emit — are gone.
+// whole list is released once the cache - and the threads that emit - are gone.
 std::unordered_map<mc_cache_t, std::vector<std::unique_ptr<OwnedLogSink>>> g_ownedLogSinks;
 
 void ownedLogTrampoline(int level, const char* event,
@@ -430,7 +430,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.staleIfError = c->stale_if_error;
     }
 
-    // Storage layout — the C int values match StorageLayout's underlying
+    // Storage layout - the C int values match StorageLayout's underlying
     // enum values exactly, so the cast is safe. Anything outside the
     // documented range falls back to Mirror (the new default).
     switch (c->layout) {
@@ -467,13 +467,13 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         cfg.indexAdapterConfig = scalarConfigFromJson(
             c->index_adapter_config_json ? c->index_adapter_config_json : "");
     }
-    // Index write cadence + coherence (index-persistence design §5) — applied
+    // Index write cadence + coherence (index-persistence design §5) - applied
     // via the shared JSON parser so every host serializes the same shape.
     if (c->index_tuning_json && *c->index_tuning_json) {
         parseMediaCacheConfigJson(c->index_tuning_json, cfg, nullptr);
     }
 
-    // Plugin handles — each handle is a heap-allocated
+    // Plugin handles - each handle is a heap-allocated
     // std::shared_ptr<CachePlugin>* produced by the factory helpers below.
     // Ownership transfers to the cache (the shared_ptr is moved into
     // cfg.plugins and the heap wrapper is deleted).
@@ -546,7 +546,7 @@ void mc_destroy(mc_cache_t cache) {
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_destroy", "null-handle");
     auto* mc = cast(cache);
     // Drop this cache's C-ABI listeners first. Erasing the bucket destroys the
-    // stored unsubscribe closures WITHOUT invoking them — the emitter they
+    // stored unsubscribe closures WITHOUT invoking them - the emitter they
     // reference is about to be destroyed with the MediaCache, so there is
     // nothing (and no reason) to detach. This closes the use-after-free window
     // where a late mc_remove_event(cache, id) would resolve against freed state.
@@ -633,13 +633,13 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     if (c->naming && *c->naming) opts.naming = c->naming;
     if (c->filename && *c->filename) opts.filename = c->filename;
     if (c->version && *c->version) opts.version = c->version;
-    // Byte range (offset path) — only when a valid window is requested, so the
+    // Byte range (offset path) - only when a valid window is requested, so the
     // calloc-zeroed default (0/0) and unset (-1/-1) both mean "whole resource".
     if (c->from_bytes >= 0 && c->to_bytes > c->from_bytes) {
         opts.fromBytes = c->from_bytes;
         opts.toBytes = c->to_bytes;
     }
-    // Seconds window (progressive MP4) — resolved to bytes inside get() via the
+    // Seconds window (progressive MP4) - resolved to bytes inside get() via the
     // moov. Only honoured when no explicit byte range was given.
     if (c->from_seconds >= 0 && c->to_seconds > c->from_seconds) {
         opts.fromSeconds = c->from_seconds;
@@ -697,7 +697,7 @@ int mc_has(mc_cache_t cache, const char* key) {
 
 // --- Put ---
 
-// Shared key-out copier — used by mc_put and mc_put_from_path so they
+// Shared key-out copier - used by mc_put and mc_put_from_path so they
 // surface failures and truncations identically to the caller.
 static int writePutKeyOut(const std::string& key, char* key_out, int key_out_size) {
     if (key.empty()) return -1;
@@ -709,7 +709,7 @@ static int writePutKeyOut(const std::string& key, char* key_out, int key_out_siz
     return 0;
 }
 
-// Shared opts marshaller — pulls the C struct into a C++ GetOptions and
+// Shared opts marshaller - pulls the C struct into a C++ GetOptions and
 // applies the per-cache RetryPolicy overlay if a JSON override is present.
 static GetOptions optsFromCWithRetry(MediaCache* cache, const mc_get_options_t* c) {
     GetOptions opts;
@@ -732,7 +732,7 @@ void mc_prefetch(mc_cache_t cache,
     if (!cache || !items || count == 0) return;
     MediaCache* c = cast(cache);
 
-    // Shared layer (nullable). Its cache_key — if any — is dropped inside the
+    // Shared layer (nullable). Its cache_key - if any - is dropped inside the
     // core's prefetch merge, so no collision even if a host passes one.
     GetOptions sharedOpts = shared ? optsFromCWithRetry(c, shared) : GetOptions{};
 
@@ -847,7 +847,7 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         config.cacheStrategy = intToStrategy(cache_strategy);
     }
 
-    // NOTE: no ensureIndexEntry() here — createStreamingSession() now owns
+    // NOTE: no ensureIndexEntry() here - createStreamingSession() now owns
     // entry creation + option application (TTL/tags/headers/signed-URL/etc).
     auto session = cast(cache)->createStreamingSession(key, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
@@ -873,7 +873,7 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
     if (!cache || !key || !url) return;
 
     // Build the same StreamingConfig as mc_create_session_opts (entry policy,
-    // storage shape, strategy) — prefetchStream just drives the warm detached.
+    // storage shape, strategy) - prefetchStream just drives the warm detached.
     StreamingConfig config;
     config.downloadMode = DownloadMode::Progressive;  // feed warm is always progressive
     if (options) {
@@ -1070,7 +1070,7 @@ char* mc_get_failure_json(mc_cache_t cache, const char* url_or_key) {
 }
 
 void mc_free_string(char* s) {
-    // malloc'd by `dupOrNull`, so free() is the correct pair — same contract as
+    // malloc'd by `dupOrNull`, so free() is the correct pair - same contract as
     // `mc_event_free`'s members.
     std::free(s);
 }
@@ -1354,7 +1354,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].cached_chunk_count = 0;
         entries[i].video_eviction_mode = nullptr;
         entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
-        // Chunks don't carry persisted request defaults — clear so callers
+        // Chunks don't carry persisted request defaults - clear so callers
         // see consistent NULL/-1 sentinels rather than uninitialized memory.
         entries[i].strategy = -1;
         entries[i].priority_default = -1;
@@ -1474,7 +1474,7 @@ int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_read_chunk", "null-handle", -1);
     if (!cache || !key || !buffer || offset < 0 || length <= 0) return -1;
     // Non-blocking, present-or-null read (matches the web composite readChunk
-    // and mc_composite_read_member) — NOT readBlockingInto, which would block
+    // and mc_composite_read_member) - NOT readBlockingInto, which would block
     // waiting for an in-flight streaming download to cover the window.
     auto bytes = cast(cache)->rangeStore().readRange(key, offset, offset + length);
     if (!bytes) return -1;
@@ -1578,8 +1578,8 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     }
     cfg.includeQueryString = config->include_query_string != 0;
     if (config->cache_key && *config->cache_key) cfg.cacheKey = config->cache_key;
-    // Adaptive members are always segment-stored — the manifest has already
-    // split them — so only the eviction unit is a caller choice.
+    // Adaptive members are always segment-stored - the manifest has already
+    // split them - so only the eviction unit is a caller choice.
     cfg.storageMode = VideoStorageMode::Segmented;
     cfg.videoEvictionMode = videoShapeFromAbi(config->video_eviction_mode);
     cfg.segmentSize = config->chunk_size_bytes;
@@ -1594,7 +1594,7 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
             return { std::string(buf), expiresAt };
         };
     }
-    // else: cfg.resolveSignedUrl left empty — MediaCache::createVideoMemberStore
+    // else: cfg.resolveSignedUrl left empty - MediaCache::createVideoMemberStore
     // inherits the cache-level resolver.
 
     // Parent-entry request defaults (mirror optsFromC / mc_get). Straight

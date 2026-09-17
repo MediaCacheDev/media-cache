@@ -4,7 +4,7 @@
 # a Linux runner. Everything here is a `--check` mode that already existed for
 # exactly this purpose but had nothing running it.
 #
-# Manual dispatch only, like every workflow in this repo — see
+# Manual dispatch only, like every workflow in this repo - see
 # docs/ci-plan.md for why, and for what it costs to change that.
 
 name: Guards
@@ -112,8 +112,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The website is deliberately outside the pnpm workspace — that only
-      # covers `js/*` — and carries its own package-lock.json, so it installs
+      # The website is deliberately outside the pnpm workspace - that only
+      # covers `js/*` - and carries its own package-lock.json, so it installs
       # with npm. But it now depends on `media-cache` as `file:../js/core` for
       # the playground, and npm only symlinks that: the site resolves
       # `media-cache/react` to js/core/dist, which is gitignored. So the
@@ -136,13 +136,13 @@ jobs:
 
       # The pages under website/docs/ are generated from README.md and
       # committed. This regenerates them in memory and diffs, catching a README
-      # edit that never got synced — which would ship a docs site quietly
+      # edit that never got synced - which would ship a docs site quietly
       # disagreeing with the README.
       - name: README → website drift
         run: cd website && npm run sync:check
 
       # The configurator generates copy-pasteable init code for a dozen
-      # stacks, and nothing else type-checks what it *emits* — only that the
+      # stacks, and nothing else type-checks what it *emits* - only that the
       # generator compiles. These two scripts call generateCode directly and
       # assert on the output. Neither ran in CI until now, which is how both
       # came to throw on import without anyone noticing.
@@ -157,6 +157,6 @@ jobs:
       # is the only thing that compiles every MDX page.
       #
       # Runs without `make gen-api`, so the /api tree is the ensure-api-dir
-      # placeholder — links inside generated API pages are not covered.
+      # placeholder - links inside generated API pages are not covered.
       - name: Compile site (broken-link check)
         run: cd website && npm run build

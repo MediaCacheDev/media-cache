@@ -110,8 +110,8 @@ describe("createReactNativeCache", () => {
       });
     });
 
-    // Nothing to go on here — no DOM, no tagged global, and Node is not a
-    // React Native runtime — so the error names that rather than an unhelpful
+    // Nothing to go on here - no DOM, no tagged global, and Node is not a
+    // React Native runtime - so the error names that rather than an unhelpful
     // platform called "unknown", and says how to settle it.
     it("throws when no backend matches the platform", async () => {
       await withGlobals({}, async () => {

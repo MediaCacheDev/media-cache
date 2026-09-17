@@ -41,7 +41,7 @@ static BackoffStrategy backoffFromString(const std::string& s) {
     return BackoffStrategy::Exponential;
 }
 
-// The one serializer, in retry_policy_json.cpp — this used to be a third
+// The one serializer, in retry_policy_json.cpp - this used to be a third
 // copy of it. Parsed back into a subobject because the shared function keeps
 // nlohmann out of the public header that external plugins include; index
 // persistence is debounced write-back, and only entries carrying an explicit
@@ -89,7 +89,7 @@ static RetryPolicy retryFromJson(const nlohmann::json& j) {
 
 // Negative-cache failure record. Every field is written: unlike the request
 // defaults above, none of these has a "same as the default" meaning that would
-// make omitting it lossless — a record with `consecutive` missing is a record
+// make omitting it lossless - a record with `consecutive` missing is a record
 // that has lost the count its escalation depends on.
 static nlohmann::json failureToJson(const FailureRecord& f) {
     return nlohmann::json{
@@ -166,7 +166,7 @@ static uint64_t chunkFingerprint(const ChunkMeta& c) {
     return h;
 }
 
-// `includeChunks=false` omits the packed chunk table — used when the backing
+// `includeChunks=false` omits the packed chunk table - used when the backing
 // adapter is tier-2 (granularChunks), where chunks live in their own rows.
 nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
     nlohmann::json j = {
@@ -194,7 +194,7 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
         {"stale",               e.stale},
         {"swrExpiresAt",        e.swrExpiresAt}
     };
-    // Persisted request defaults — only include non-default values to keep
+    // Persisted request defaults - only include non-default values to keep
     // the index lean and stay backward-compatible with older readers.
     if (e.strategy != kCacheStrategyUnset) j["strategy"] = e.strategy;
     if (e.priority != -1) j["priority"] = e.priority;
@@ -268,7 +268,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("stale")) e.stale = j["stale"].get<bool>();
     if (j.contains("swrExpiresAt")) e.swrExpiresAt = j["swrExpiresAt"].get<int64_t>();
     // Persisted request defaults (introduced with cross-SDK put). Older entries
-    // omit these — leave at the struct's default (sentinel "unset" values).
+    // omit these - leave at the struct's default (sentinel "unset" values).
     if (j.contains("strategy") && j["strategy"].is_number_integer()) e.strategy = j["strategy"].get<int>();
     if (j.contains("priority") && j["priority"].is_number_integer()) e.priority = j["priority"].get<int>();
     if (j.contains("credentials") && j["credentials"].is_string()) e.credentials = j["credentials"].get<std::string>();
@@ -318,7 +318,7 @@ int64_t nowMs() {
 
 /**
  * The default backend, resolved by name through the same registry a host's own
- * adapter goes through — so the core holds no reference to a particular
+ * adapter goes through - so the core holds no reference to a particular
  * implementation and the filesystem is not privileged over anything else. A
  * host that registers its own `"filesystem"` factory replaces this.
  */
@@ -411,14 +411,14 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
         auto lit = lastReadAt_.find(key);
         if (lit != lastReadAt_.end() && now - lit->second < coherence_.staleMs) return;
     }
-    // A locally-dirty (un-flushed) key wins — our write is newer than the store.
+    // A locally-dirty (un-flushed) key wins - our write is newer than the store.
     if (dirtyKeys_.count(key) > 0 || removedKeys_.count(key) > 0) return;
 
     auto record = adapter_->getEntry(key);
     lastReadAt_[key] = now;
     if (!record) {
         // Cross-realm delete: drop the local copy without re-persisting the
-        // removal — the other realm already deleted the record.
+        // removal - the other realm already deleted the record.
         entries_.erase(key);
         chunkParentsStale_ = true;
         return;
@@ -575,7 +575,7 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
     double totalScore = 0.0;
 
     // Composite parents (HLS/DASH/byte-range) carry a packed chunk table rather
-    // than child rows — aggregate from it so cachedBytes/recency/score reflect
+    // than child rows - aggregate from it so cachedBytes/recency/score reflect
     // the cached members (design §6.4). Falls through to the child-row scan for
     // legacy progressive entries that still materialize one row per chunk.
     if (!parent.chunks.empty()) {
@@ -757,7 +757,7 @@ int64_t CacheIndex::getTotalCachedSize() const {
     // aggregateParent(): when a parent has child rows, its bytes are already
     // represented by the children, so skip the parent. Composite parents
     // (HLS/DASH/byte-range) carry a packed chunk table and NO child rows, so
-    // they fall through and are counted directly — as are plain leaf entries.
+    // they fall through and are counted directly - as are plain leaf entries.
     std::unordered_set<std::string> parentsWithChildRows;
     for (const auto& [k, v] : entries_) {
         if (!v.parentKey.empty()) parentsWithChildRows.insert(v.parentKey);
@@ -810,7 +810,7 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
         if (!adapter_->caps().query) return {};
         if (queryPushdownRetryAt_ > 0) {
             if (steadyNowMs() < queryPushdownRetryAt_) return {};
-            // Cooldown elapsed — try the backend again. If it throws, the catch
+            // Cooldown elapsed - try the backend again. If it throws, the catch
             // below suspends it for longer.
             queryPushdownRetryAt_ = 0;
             MC_DEBUG(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_RETRY,
@@ -818,7 +818,7 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
         }
     }
     // Freshness contract (§2.4): the backend must reflect every pending
-    // mutation before it ranks. Delta flush — O(changed), no-op when clean.
+    // mutation before it ranks. Delta flush - O(changed), no-op when clean.
     writeToDisk(/*fullSnapshot=*/false);
     try {
         // No index lock held around the backend query (it may be slow); raced
@@ -826,12 +826,12 @@ std::vector<std::string> CacheIndex::queryEvictionCandidates(
         auto candidates = adapter_->evictionCandidates(descriptor, count, filters);
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            queryPushdownFailures_ = 0;  // recovered — next fault starts from the base delay
+            queryPushdownFailures_ = 0;  // recovered - next fault starts from the base delay
         }
         return candidates;
     } catch (const std::exception& e) {
         // Eviction still works while suspended, by ranking in memory over the
-        // whole index — slower, and on a large cache noticeably so.
+        // whole index - slower, and on a large cache noticeably so.
         std::lock_guard<std::mutex> lock(mutex_);
         const int64_t forMs = suspendPushdownLocked();
         MC_WARN(log_, MC_LOG_EVENT_INDEX_PUSHDOWN_DISABLED, log::reason("adapter-threw"),
@@ -865,7 +865,7 @@ void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
     if (!granularChunks_) return;
     auto it = entries_.find(parentKey);
     if (it == entries_.end() || it->second.chunks.empty()) {
-        // Parent removed, or no longer a composite — drop any chunk rows we own.
+        // Parent removed, or no longer a composite - drop any chunk rows we own.
         auto sit = chunkShadow_.find(parentKey);
         if (sit != chunkShadow_.end()) {
             adapter_->removeChunks(parentKey);
@@ -895,7 +895,7 @@ void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
 
 bool CacheIndex::canClaimWholeSetLocked() const {
     // On a shared or read-through index another realm writes the same records,
-    // so "these are all of them" is not something this realm can say — and the
+    // so "these are all of them" is not something this realm can say - and the
     // backend would be entitled to drop everything it holds that we did not
     // list, including their entries.
     return !coherence_.shared && !coherence_.readThrough;
@@ -903,7 +903,7 @@ bool CacheIndex::canClaimWholeSetLocked() const {
 
 void CacheIndex::writeMetaLocked() {
     // Two scalars, indented: one tiny file, and the first thing worth reading by
-    // hand when an index looks wrong. It describes the index, not its contents —
+    // hand when an index looks wrong. It describes the index, not its contents -
     // entries live wherever the adapter chooses to put them.
     nlohmann::json meta = {
         {"lastActiveAt", lastActiveAt_},
@@ -922,7 +922,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
 
     // Entry records serialize compact (`dump()`, not `dump(2)`): nothing reads
     // them by eye, and indentation is paid on every write and every parse of
-    // every record — worst on a packed chunk table, which is the largest and
+    // every record - worst on a packed chunk table, which is the largest and
     // most-rewritten payload here. The chunk rows below were already compact,
     // so this makes the two agree. Whitespace-only, so an index written by an
     // older build still loads and vice versa; no migration, no format bump.
@@ -967,7 +967,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
                 CacheEntry e = jsonToEntry(j);
                 if (valid.count(e.key) == 0) orphans.push_back(e.key);
             } catch (...) {
-                // Left in place — a future put with the same key overwrites it.
+                // Left in place - a future put with the same key overwrites it.
                 // Until then it is a row nothing can read and nothing reclaims.
                 MC_WARN(log_, MC_LOG_EVENT_INDEX_RECORD_SKIPPED, log::reason("unparseable-on-snapshot"));
             }
@@ -1019,7 +1019,7 @@ void CacheIndex::setPersistConfig(const IndexPersistConfig& cfg) {
 
 void CacheIndex::schedulePersist() {
     // Through mode (design §9.6 / persistence doc §5): every mutation writes
-    // its dirty record(s) immediately — O(changed) on the caller thread, no
+    // its dirty record(s) immediately - O(changed) on the caller thread, no
     // debounce window to lose in a crash. Granular is guaranteed on native.
     bool through = false;
     {
@@ -1122,8 +1122,8 @@ void CacheIndex::load() {
     // purely a migration path: that is how the monolithic layout written by
     // builds predating per-entry records stored everything, and how a build
     // between it and this one stored its consolidated snapshot. Neither is
-    // written any more — how records are laid out on the backing store is the
-    // adapter's business now — but both must still load.
+    // written any more - how records are laid out on the backing store is the
+    // adapter's business now - but both must still load.
     //
     // The array is a *base* the records below overlay, which is correct for
     // either producer: such a doc says nothing about whether records exist
@@ -1134,7 +1134,7 @@ void CacheIndex::load() {
             // Staged, then committed only once the whole array has parsed. An
             // item that throws half way through would otherwise leave the
             // entries before it in memory, which the walk below overlays but
-            // cannot know to *remove* — phantom entries describing bytes no
+            // cannot know to *remove* - phantom entries describing bytes no
             // payload backs, counted against the budget forever.
             std::vector<CacheEntry> staged;
             if (j.is_array()) {
@@ -1153,7 +1153,7 @@ void CacheIndex::load() {
             }
         } catch (const std::exception& e) {
             // Starting fresh here loses `lastActiveAt`, which is what the idle
-            // decay sweep reads — so a corrupt meta doc silently changes
+            // decay sweep reads - so a corrupt meta doc silently changes
             // eviction behaviour on the next run.
             MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::reason("index-meta"),
                     log::str(MC_LOG_FIELD_ERROR, e.what()));
@@ -1170,8 +1170,8 @@ void CacheIndex::load() {
     adapter_->iterate([&](std::string_view, std::string_view recordJson) {
         auto j = nlohmann::json::parse(recordJson, nullptr, false);
         if (j.is_discarded()) {
-            // Skipping is right — one bad record must not cost the whole index
-            // — but the bytes it described are now unreachable and unaccounted,
+            // Skipping is right - one bad record must not cost the whole index
+            // - but the bytes it described are now unreachable and unaccounted,
             // so the cache is over budget by an amount nothing can see.
             ++skipped;
             return;

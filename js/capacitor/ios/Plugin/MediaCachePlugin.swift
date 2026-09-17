@@ -303,7 +303,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let negativeCache = parseNegativeCacheConfig(config["negativeCache"])
 
         // Pluggable storage/index backends (design §11): forward a type name +
-        // scalar map. MediaCacheKit serialises the map to JSON at the bridge —
+        // scalar map. MediaCacheKit serialises the map to JSON at the bridge -
         // only a name + scalars cross, never bytes.
         let storageAdapterType = (config["storageAdapterType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let storageAdapterConfig = config["storageAdapterConfig"] as? [String: Any]
@@ -447,7 +447,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // Change-detection re-render stamp on the entry (parity with put()); the
         // C++ core writes it via applyRequestDefaultsToEntry on every resolve.
         let version = opts["version"] as? String
-        // Byte-range slice get() — {fromBytes, toBytes}, toBytes exclusive. Absent ⇒ nil ⇒
+        // Byte-range slice get() - {fromBytes, toBytes}, toBytes exclusive. Absent ⇒ nil ⇒
         // whole-resource get. Routed into the C++ composite offset path
         // natively (bytes stay native-side; read back with readRange).
         var range: Range<Int64>?
@@ -460,13 +460,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             } else if let from = (r["fromSeconds"] as? NSNumber)?.doubleValue,
                       let to = (r["toSeconds"] as? NSNumber)?.doubleValue,
                       to > from {
-                // Progressive-MP4 seconds window — native resolves it via the moov.
+                // Progressive-MP4 seconds window - native resolves it via the moov.
                 rangeSeconds = from..<to
             }
         }
 
         // Top-level (not inside `options`) because it identifies the caller, not
-        // the request — see the JS `getLive`.
+        // the request - see the JS `getLive`.
         let requestId = UInt64(call.getInt("requestId") ?? 0)
 
         // `cache.get(...).value` is async, but `DispatchQueue.global().async`
@@ -524,7 +524,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
-        // url MAY be nil — that signals a key-only put. The JS proxy
+        // url MAY be nil - that signals a key-only put. The JS proxy
         // already guards `cacheKey` for url-less puts but we re-check
         // here so any direct native invocation gets the same error
         // shape every other SDK enforces.
@@ -539,7 +539,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let data = Data(base64Encoded: dataB64) ?? Data()
 
         let strategy = mapStrategy(opts["strategy"] as? String)
-        // See `get(...)` — JSObject bridges JS numbers as NSNumber, not Int64.
+        // See `get(...)` - JSObject bridges JS numbers as NSNumber, not Int64.
         let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
@@ -602,7 +602,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let move = call.getBool("move") ?? false
 
         let strategy = mapStrategy(opts["strategy"] as? String)
-        // See `get(...)` — JSObject bridges JS numbers as NSNumber, not Int64.
+        // See `get(...)` - JSObject bridges JS numbers as NSNumber, not Int64.
         let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
         let ignoreServerHeaders = opts["ignoreServerHeaders"] as? Bool ?? false
@@ -930,7 +930,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    /// Release the resources backing a resolved `src` — a web-only effect
+    /// Release the resources backing a resolved `src` - a web-only effect
     /// (revokes blob URLs minted by the web shim's `get()`). On iOS the
     /// resolved src is a `file://` path owned by the cache index, so there
     /// is nothing to free: resolve as a no-op so cross-platform code can
@@ -940,7 +940,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Reprioritise an in-flight download. Args: `cacheId`, `key`,
-    /// `priority` (0=high, 1=normal, 2=low, 3=background — same int
+    /// `priority` (0=high, 1=normal, 2=low, 3=background - same int
     /// mapping the rest of the cross-platform bindings use).
     /// No-op when the key has no in-flight download (engine guard).
     /// Used by `Handle.setPriority(...)` from the JS proxy.
@@ -1125,7 +1125,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     "bytesReceived": event.bytesReceived,
                     "totalBytes": event.totalBytes,
                 ]
-                // Set only on the event types that carry them — JS
+                // Set only on the event types that carry them - JS
                 // zero-defaults what is absent, so the common progress
                 // payload keeps its old wire shape. `reason` is the failure
                 // discriminant on the negative-cache types and the cause on
@@ -1289,7 +1289,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let bridgePrefix = "/_capacitor_file_"
         // `URLComponents.path` is already percent-decoded, which is what
-        // `URL(fileURLWithPath:)` wants — `toWebViewSrc` encodes each segment.
+        // `URL(fileURLWithPath:)` wants - `toWebViewSrc` encodes each segment.
         guard let comps = URLComponents(string: src),
               comps.path.hasPrefix(bridgePrefix) else { return src }
         return String(comps.path.dropFirst(bridgePrefix.count))
@@ -1307,8 +1307,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let rawPosition = call.getString("playerPosition")
         let isBehind = rawPosition == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
-        // is the finished local file. Play it with a plain AVPlayerItem — no
-        // resource loader / cache data source — but reuse the same overlay
+        // is the finished local file. Play it with a plain AVPlayerItem - no
+        // resource loader / cache data source - but reuse the same overlay
         // (hole-punch) stacking as streaming.
         let isDownload = call.getString("playbackMode") == "download"
         let localSrc = call.getString("localSrc")
@@ -1316,7 +1316,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // the `get()` request shape plus the streaming-only fields (downloadMode,
         // prefetch*, fetchAheadSeconds, videoStorageMode, videoEvictionMode,
         // chunkSizeBytes) and makes the streamed video a first-class cache entry.
-        // Signed-URL resolvers can't cross the bridge — resolve in JS and pass
+        // Signed-URL resolvers can't cross the bridge - resolve in JS and pass
         // the resolved `url`.
         var streamOptions: StreamingSessionOptions?
         if !isDownload {
@@ -1411,7 +1411,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
             // Playhead loop: AVPlayer position isn't event-driven, so the playback
             // tick (currentTime/duration/isPlaying) stays a light poll. Cache
-            // progress is NOT polled here — it rides the push subscription below.
+            // progress is NOT polled here - it rides the push subscription below.
             let timeToken = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
                 queue: .main
@@ -1429,7 +1429,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 ])
             }
 
-            // Cache progress (byte ranges) — streaming tier only; the download
+            // Cache progress (byte ranges) - streaming tier only; the download
             // tier plays a finished local file with no live cache. Push-based:
             // the core emits coalesced .cacheProgress as bytes land, keyed by the
             // resolved cacheKey (no polling).
@@ -1766,7 +1766,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: - Helpers
 
     // Marshals a [MediaCacheKit.CacheEntry] (the cache index/listing
-    // metadata record — `key`, `url`, `totalSize`, `cachedBytes`, …) into
+    // metadata record - `key`, `url`, `totalSize`, `cachedBytes`, …) into
     // the JS-side wire format. NOT the resolved [MediaCacheKit.CachedMedia]
     // returned by `(try await cache.get().value)`, which only carries `{ src, fromCache,
     // sizeBytes, key }`.
@@ -2008,14 +2008,14 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    // Warm a SECTION of an HLS/DASH video into the store's composite entry —
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry -
     // the native control-plane: bytes never cross the bridge. `fromSeconds`/`toSeconds`
     // omitted (or toSeconds <= fromSeconds) warm the whole video.
     @objc func warmVideoSection(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId] else {
             call.reject("cacheId required"); return
         }
-        // The member store is optional — omit `storeId` for the implicit-store form.
+        // The member store is optional - omit `storeId` for the implicit-store form.
         guard let url = call.getString("url") else {
             call.reject("url required"); return
         }
@@ -2051,7 +2051,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     // (fromBytes < 0 or toBytes <= fromBytes) → no range; otherwise a closed
     // half-open `[fromBytes, toBytes)`. The Capacitor tier supports closed byte
-    // ranges only — open-ended (`#fromBytes-`) member ids are a documented follow-up
+    // ranges only - open-ended (`#fromBytes-`) member ids are a documented follow-up
     // (native players address segments with closed ranges).
     private func rangeFromInts(_ call: CAPPluginCall) -> Range<Int64>? {
         let s = Int64(call.getInt("fromBytes") ?? -1)
@@ -2138,7 +2138,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// The log for a cache — the cache's own, so plugin-side records share its
+    /// The log for a cache - the cache's own, so plugin-side records share its
     /// sink, threshold and redaction. Silent for calls naming a cache that is
     /// already gone, which teardown races produce and which must not crash.
     private func logFor(_ cacheId: String?) -> MediaCacheKit.MediaCacheLog {
@@ -2214,8 +2214,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Build a ``StreamingSessionOptions`` from a JS-facing streaming option
-    /// bundle (the `get()` request shape — strategy/priority as strings, headers
-    /// as an object, retry as an object — plus the streaming-only fields
+    /// bundle (the `get()` request shape - strategy/priority as strings, headers
+    /// as an object, retry as an object - plus the streaming-only fields
     /// `downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
     /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). Shared by
     /// `createStreamingSession`, `prefetchStream`, and the `createPlayer`

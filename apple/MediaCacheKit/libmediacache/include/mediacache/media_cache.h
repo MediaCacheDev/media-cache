@@ -38,7 +38,7 @@ struct VideoPrefetchDefaults {
     /**
      * Seconds of video to prefetch before playback starts. Resolved to bytes
      * via the first track's duration/timescale once the session has parsed
-     * moov. Used only when `prefetchBytes == 0` — explicit bytes win.
+     * moov. Used only when `prefetchBytes == 0` - explicit bytes win.
      * Use `mediacache::resolvePrefetchSecondsToBytes()` to perform the
      * conversion inside a platform adapter.
      */
@@ -51,7 +51,7 @@ struct VideoPrefetchDefaults {
  * Convert a seconds-of-video prefetch target into a byte offset, using the
  * first track's duration and the discovered total size. Returns 0 when
  * metadata is insufficient (no tracks, zero duration/timescale, zero total
- * size) — the caller should fall back to a probe-only prefetch in that case.
+ * size) - the caller should fall back to a probe-only prefetch in that case.
  *
  * Mirrors the JS `resolveSecondsToBytes()` helper in `mse-session.ts` so that
  * the per-platform adapters (Android MediaCacheDataSource, iOS AVAssetResourceLoader,
@@ -73,7 +73,7 @@ struct MediaCacheConfig {
      * Default entry lifetime in seconds. `kTtlUnset` (-1, the default, and any
      * other negative) means "not specified": `Cache-Control` / `Expires`
      * decide, and an entry with no headers never expires. `0` means "expire
-     * immediately" — written, readable, but stale from the first read. `> 0` is
+     * immediately" - written, readable, but stale from the first read. `> 0` is
      * an explicit lifetime and server headers are not consulted.
      */
     int64_t defaultTTL = kTtlUnset;
@@ -85,7 +85,7 @@ struct MediaCacheConfig {
     StorageLayout layout = StorageLayout::Mirror;
     /**
      * Default {@link NamingStrategy} (as a string for ABI compatibility with
-     * the JS surface): `"original"` (default — URL basename), `"uuid"`,
+     * the JS surface): `"original"` (default - URL basename), `"uuid"`,
      * or `"custom"`. Per-call `GetOptions::naming` always wins; this is the
      * fallback when the call-level value is empty. Mirrors
      * `MediaCacheConfig.defaultNaming` on every other binding.
@@ -94,7 +94,7 @@ struct MediaCacheConfig {
     /**
      * Cap on concurrent in-flight downloads.
      *
-     * `<= 0` (the default) means "unlimited" — internally clamped by the
+     * `<= 0` (the default) means "unlimited" - internally clamped by the
      * `DownloadManager` to a generous safety ceiling so the worker pool stays
      * bounded on memory-constrained devices (see
      * `DownloadManager::kUnlimitedConcurrencyCap`). HTTP/2 multiplexes over
@@ -106,7 +106,7 @@ struct MediaCacheConfig {
     int64_t cleanupIntervalMs = 3600000;
     /**
      * Where structured log records go, and how much of them. Nothing is emitted
-     * until `logCallback` is set — a library that writes to a host app's
+     * until `logCallback` is set - a library that writes to a host app's
      * console uninvited is a nuisance. `logLevel` is an `mc_log_level_t`; 0
      * means unset, which inherits the process-wide level (default warn), so a
      * host can raise verbosity globally without touching each instance.
@@ -116,12 +116,12 @@ struct MediaCacheConfig {
     void* logCallbackUserData = nullptr;
     /**
      * Names this instance in the `cacheId` field of every record it emits. Only
-     * matters when a process runs more than one cache — and when it does,
+     * matters when a process runs more than one cache - and when it does,
      * nothing else tells the two apart in a log. Defaults to `cache-<n>`.
      */
     std::string name;
     /// Strip query strings and userinfo from logged URLs (design §9). Off only
-    /// for local debugging — we cache signed URLs.
+    /// for local debugging - we cache signed URLs.
     bool redactUrls = true;
     bool ignoreServerHeaders = false;
     /**
@@ -134,7 +134,7 @@ struct MediaCacheConfig {
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     /**
-     * Negative caching — stop re-requesting an asset that keeps failing.
+     * Negative caching - stop re-requesting an asset that keeps failing.
      * Off until `enabled` is set; see {@link NegativeCachePolicy}.
      */
     NegativeCachePolicy negativeCache;
@@ -154,8 +154,8 @@ struct MediaCacheConfig {
     StoragePressureConfig storagePressure;
     /**
      * How a streamed video's bytes are laid out. `std::nullopt` (default) means
-     * "not specified", which resolves to {@link VideoShape::Whole} — one
-     * growable file — except where the storage adapter cannot honour it or
+     * "not specified", which resolves to {@link VideoShape::Whole} - one
+     * growable file - except where the storage adapter cannot honour it or
      * `videoEvictionMode` asks for `Chunk` (see `MediaCache::resolveVideoShapes`).
      *
      * Not applicable to HLS/DASH: adaptive segments are already separate member
@@ -165,7 +165,7 @@ struct MediaCacheConfig {
     std::optional<VideoShape> videoStorageMode;
     /**
      * What unit eviction reclaims from a video. `std::nullopt` (default) means
-     * "not specified", resolving to {@link VideoShape::Whole} — the whole video
+     * "not specified", resolving to {@link VideoShape::Whole} - the whole video
      * is one eviction candidate. `Chunk` makes individual chunks candidates and
      * is what turns on the per-write chunk-row bookkeeping, so it costs nothing
      * unless asked for.
@@ -175,7 +175,7 @@ struct MediaCacheConfig {
      * The chunk unit in bytes: segment-file size for chunked storage, and the
      * granularity at which chunk eviction reclaims. Exact on any random-access
      * store; on key/value web adapters that fall back to blob-per-range it is a
-     * target rather than a grid. Progressive video only — adaptive segment sizes
+     * target rather than a grid. Progressive video only - adaptive segment sizes
      * come from the manifest.
      */
     int64_t chunkSizeBytes = 4 * 1024 * 1024;
@@ -212,7 +212,7 @@ struct MediaCacheConfig {
     /**
      * Ordered list of cache plugins. Hooks fire in registration order
      * (see `CachePlugin` for the 6-hook surface). Keep data-heavy logic in
-     * C++ plugins — hybrid SDK users should register plugins via
+     * C++ plugins - hybrid SDK users should register plugins via
      * `registerCachePluginFactory()` from a .cpp dropped into their native
      * target and reference them by type name from their host language. No
      * byte buffers cross the bridge.
@@ -221,15 +221,15 @@ struct MediaCacheConfig {
 
     // ── Host-swappable persistence backends (design §11.5) ─────────────────
     // Two ways to select a backend, mirroring the eviction-policy precedent:
-    //   1. An explicit C++ object (in-process) — highest precedence.
-    //   2. A type name + ScalarConfig resolved via the factory registry — used
+    //   1. An explicit C++ object (in-process) - highest precedence.
+    //   2. A type name + ScalarConfig resolved via the factory registry - used
     //      by the C ABI / hybrid bridges (the host forwards a string + a small
     //      scalar map; no bytes cross the bridge). The bundled SQLite backend
     //      self-registers as "sqlite". `basePath` is injected into the scalar
     //      config automatically so factory backends can root their files.
     // Resolution order per surface: explicit object > type-name factory >
     // filesystem default. An unknown type name is a hard error at construction
-    // (no silent fallback — a host asking for an encrypted store must not get
+    // (no silent fallback - a host asking for an encrypted store must not get
     // plaintext filesystem).
 
     /** Raw-bytes backend. Null → inline filesystem I/O (mmap + rename). */
@@ -255,7 +255,7 @@ struct MediaCacheConfig {
     /**
      * Cross-realm index coherence (persistence doc §5): `readThrough` /
      * `staleMs` re-read keys from the shared backend on reads; `shared` marks
-     * this holder as a secondary realm — implies read-through and turns local
+     * this holder as a secondary realm - implies read-through and turns local
      * periodic sweeps OFF (the designated eviction owner uses
      * `readThrough=true` without `shared`). Mirrors web `indexCoherence`.
      */
@@ -282,7 +282,7 @@ struct ResolvedVideoShape {
  * reconcile the one combination that cannot be honoured.
  *
  * Chunk eviction requires chunked storage. When eviction is `Chunk` and the
- * storage mode was merely *defaulted*, storage is promoted to `Chunk` — asking
+ * storage mode was merely *defaulted*, storage is promoted to `Chunk` - asking
  * for chunk eviction is taken as asking for what makes it work. When storage
  * was *explicitly* `Whole`, the caller stated two incompatible things, so the
  * explicit storage choice wins and eviction is downgraded (flagged for a warn).
@@ -323,7 +323,7 @@ public:
      *
      *   1. Subscribe to per-key events via
      *      `cache.eventEmitter().onForKey(type, key, fn)` *before* calling
-     *      `get()` — avoids the race where a fast cache-hit fires events
+     *      `get()` - avoids the race where a fast cache-hit fires events
      *      between `get()` returning and the listener attaching.
      *
      *   2. Build a stable identifier for the request that survives across
@@ -339,7 +339,7 @@ public:
      * fetch path. Mirrors `MediaCache.put` on every other binding.
      *
      * `urlOrEmpty` may be empty for "URL-less" puts. In that case `opts.cacheKey`
-     * is REQUIRED — the call returns an empty key with `result.error` set
+     * is REQUIRED - the call returns an empty key with `result.error` set
      * otherwise.
      *
      * `opts` is the same `GetOptions` used by `get()`. The persistable subset
@@ -358,7 +358,7 @@ public:
      * Variant of `put()` that adopts an existing on-disk file rather than
      * accepting bytes in memory. Hot-path optimisation for the
      * "I just downloaded a video to disk and want to register it" use case
-     * — the bytes never enter user-space buffers (no read + re-write).
+     * - the bytes never enter user-space buffers (no read + re-write).
      *
      * `srcPath` MUST be an absolute path to a regular file outside of this
      * cache's storage tree (`getBaseDir()`).
@@ -387,12 +387,12 @@ public:
      * URL. For a default-derived key those are the same string, so passing the
      * URL you called `get()` with is always correct.
      *
-     * Existence only — it does not mean fresh (an expired entry answers true)
+     * Existence only - it does not mean fresh (an expired entry answers true)
      * and it does not mean complete (a video with one range cached answers
      * true). For "can I play this offline?" ask about coverage instead.
      *
      * A cancelled or failed whole-asset download leaves nothing behind, so it
-     * answers false — the partial bytes are discarded rather than kept as an
+     * answers false - the partial bytes are discarded rather than kept as an
      * entry that looks cached (docs/partial-bytes-cancellation-and-coverage.md).
      */
     bool has(const std::string& urlOrKey);
@@ -422,15 +422,15 @@ public:
     /**
      * What is known about this key's failures, or `nullopt` if nothing is.
      *
-     * Suppression is invisible by construction — no request leaves, no server
-     * answers — so this is how a UI explains itself: `suppressUntil` turns a
+     * Suppression is invisible by construction - no request leaves, no server
+     * answers - so this is how a UI explains itself: `suppressUntil` turns a
      * dead icon into "unavailable, retrying in 2 min".
      */
     std::optional<FailureRecord> getFailure(const std::string& urlOrKey) const;
 
     /**
      * Forget this key's failures, so the next request goes to the network
-     * whatever the window said — the "try again" button. Returns false when
+     * whatever the window said - the "try again" button. Returns false when
      * there was nothing to forget.
      */
     bool clearFailure(const std::string& urlOrKey);
@@ -446,14 +446,14 @@ public:
     /**
      * Feed-style prefetch: register `key` as a first-class cache entry (same
      * entry policy/storage shape as `createStreamingSession`) and warm just its
-     * head — `bytes` (preferred) or `seconds` of the fromBytes — then forget it. No
+     * head - `bytes` (preferred) or `seconds` of the fromBytes - then forget it. No
      * live session is returned; the warm continues in the DownloadManager and a
      * later `createStreamingSession`/player for the same key resumes from the
      * cached head instantly.
      *
      * This is the native analogue of web `cache.stream()` called *without*
      * `attach()`: it always creates the cache entry (so the bytes are tracked
-     * by eviction/TTL and the manifest/totalSize are written) — it never leaves
+     * by eviction/TTL and the manifest/totalSize are written) - it never leaves
      * orphaned bytes. The difference from `createStreamingSession` is purely the
      * session lifecycle: this auto-releases its session once the head-warm is in
      * flight, rather than handing back a handle to keep open for playback.
@@ -464,7 +464,7 @@ public:
      * `variantPreference`/`maxBitrate` mirror {@link VariantSelector} as the
      * boundary-safe int pair (0 = highest, 1 = lowest, 2 = cap at `maxBitrate`
      * bits/sec). For an **adaptive** (`.m3u8`/`.mpd`) `url` the prefetch routes
-     * to {@link warmVideoSection} on a detached background thread — warming the
+     * to {@link warmVideoSection} on a detached background thread - warming the
      * selected rendition's segment window (`seconds`, or the whole video when
      * `0`) so the pre-warmed rendition matches the one the player's ABR cap
      * selects (warm⇄playback coherence, design §5). Ignored for progressive URLs.
@@ -517,7 +517,7 @@ public:
      * "whatever `SyncConfig::removeOrphanedFiles` says", which defaults to not
      * deleting. Pass a value to override the configuration for this one call.
      * The nullable default is what keeps a bare `sync()` honest for a host who
-     * *did* configure deletion — a plain `false` default would quietly ignore them.
+     * *did* configure deletion - a plain `false` default would quietly ignore them.
      */
     SyncResult sync(std::optional<bool> removeOrphans = std::nullopt);
 
@@ -533,7 +533,7 @@ public:
     std::function<void()> on(EventType type, EventListener listener);
 
     /**
-     * Flush coalesced index changes to the backing store NOW — the explicit
+     * Flush coalesced index changes to the backing store NOW - the explicit
      * lifecycle durability point (persistence doc §5.6). C++ has no
      * `visibilitychange`; apps call this from their own lifecycle callbacks
      * (onPause / applicationDidEnterBackground). Clean shutdown already
@@ -583,7 +583,7 @@ public:
      *
      * This is the imperative form: it aborts the transfer and discards its
      * partial bytes even when other `get()` callers are still waiting on them,
-     * and they receive a cancelled result. That is deliberate — a caller
+     * and they receive a cancelled result. That is deliberate - a caller
      * reaching for `cache.cancelDownload(url)` is making a statement about the
      * download, not about their own interest in it. The form that expresses
      * waning interest is the two-argument overload below, which is what an
@@ -598,7 +598,7 @@ public:
      *
      * K concurrent `get()` calls for one key share a single transfer. Without an
      * identity, "cancel" can only mean "cancel the key", so closing one screen
-     * would abandon the same image in the nav bar and the menu — and, since a
+     * would abandon the same image in the nav bar and the menu - and, since a
      * cancelled whole-asset transfer discards its bytes, make them refetch from
      * zero. With one, the transfer survives until its last interested caller
      * lets go, at which point this behaves exactly like the single-argument form
@@ -627,7 +627,7 @@ public:
     /**
      * Build a per-video {@link VideoMemberStore} bound to this cache's
      * composite/range storage, HTTP client and signed-URL policy. One instance
-     * per video (per manifest parent key) — the HLS/DASH adapters and the iOS
+     * per video (per manifest parent key) - the HLS/DASH adapters and the iOS
      * `HlsProxyServer` create one to read/write/fetch segments as members.
      *
      * The returned store references cache-owned subsystems (`compositeStore()`,
@@ -635,7 +635,7 @@ public:
      * `MediaCache`.
      *
      * Signed-URL fallback: if `config.resolveSignedUrl` is unset, the cache-level
-     * resolver (`MediaCacheConfig::resolveSignedUrl`) is inherited — same 3-tier
+     * resolver (`MediaCacheConfig::resolveSignedUrl`) is inherited - same 3-tier
      * inheritance as `get()`/`stream()` (per-call > member-store > cache config).
      */
     std::unique_ptr<VideoMemberStore> createVideoMemberStore(
@@ -651,7 +651,7 @@ public:
     };
 
     /**
-     * Which rendition {@link warmVideoSection} materialises — the boundary-safe
+     * Which rendition {@link warmVideoSection} materialises - the boundary-safe
      * (no std::function) subset of the web `VariantSelector`. The JS predicate
      * form stays web-only; native exposes the declarative selectors that cross
      * the C / FFI / bridge boundary.
@@ -676,13 +676,13 @@ public:
      *   2. detect HLS vs DASH (content-type → extension);
      *   3. pick a variant/representation per `variant` (default highest-bitrate;
      *      also `Lowest` or a `BitrateCap` ceiling) and fetch its media
-     *      playlist (HLS) — the cache never plays, it only materialises members;
+     *      playlist (HLS) - the cache never plays, it only materialises members;
      *   4. window the variant's segments to `[fromSeconds, toSeconds)` (boundaries snap
      *      outward to whole segments; `fromSeconds < 0` / `toSeconds <= fromSeconds` warms
      *      the whole video), always including the init/map segment and each
      *      distinct AES key once;
      *   5. `fetchThrough` every planned member into `store` (honours strategy +
-     *      signed-URL re-sign; best-effort — a single bad member is counted in
+     *      signed-URL re-sign; best-effort - a single bad member is counted in
      *      `membersFailed`, not fatal).
      *
      * The bytes never leave native: a later player or `get({ range })` for the
@@ -693,7 +693,7 @@ public:
                                        const std::string& manifestUrl,
                                        double fromSeconds, double toSeconds,
                                        VariantSelector variant);
-    // Convenience overload — defaults to the highest-bitrate variant (the JS
+    // Convenience overload - defaults to the highest-bitrate variant (the JS
     // "auto"). Split from the selector form because a `= {}` default argument
     // can't reference VariantSelector's in-class member initializers here.
     WarmSectionResult warmVideoSection(VideoMemberStore& store,
@@ -726,7 +726,7 @@ public:
 private:
     // Builds the streaming session for `key`/`url`: signed-URL resolve, entry
     // registration (TTL/tags/pinned/priority/granularity/storage-mode) and
-    // construction — everything `createStreamingSession` does *except* kicking
+    // construction - everything `createStreamingSession` does *except* kicking
     // the head-warm. Shared by `createStreamingSession` and `prefetchStream`,
     // which differ only in how they drive/own the prefetch afterwards.
     // Resolves the effective prefetch bytes/seconds (session override over the
@@ -736,7 +736,7 @@ private:
         int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds);
 
     // Upsert + stamp the parent CacheEntry for a VideoMemberStore when its
-    // first member is materialised — the native mirror of the web composite
+    // first member is materialised - the native mirror of the web composite
     // `onParent` hook. Applies the config's request defaults (TTL/tags/pin/
     // priority/retry/credentials/headers/strategy) through the same
     // `applyRequestDefaultsToEntry` path get()/stream() use, so the video obeys
@@ -747,7 +747,7 @@ private:
 
     // Coverage hook for composite parents: keeps cachedBytes in step with
     // Layer-1 coverage AND maintains the parent's packed chunk table (design §6 /
-    // §8.1) incrementally — a write upserts one ChunkMeta, an evict drops it.
+    // §8.1) incrementally - a write upserts one ChunkMeta, an evict drops it.
     // No-op until the parent entry is registered (first member write registers it
     // via applyVideoParentEntry, which seeds the table from current members).
     void onCompositeCoverageChanged(const std::string& parentKey,
@@ -760,7 +760,7 @@ private:
     // rates. The terminal state (cachedBytes >= totalSize) always flushes. Cheap
     // no-op when nobody is subscribed. The full merged buffered range set is
     // attached to the payload only when a subscriber for `key` asked for ranges
-    // (see EventEmitter::keyWantsRanges) — otherwise scalars + delta only.
+    // (see EventEmitter::keyWantsRanges) - otherwise scalars + delta only.
     void maybeEmitCacheProgress(const std::string& key,
                                 int64_t fromBytes, int64_t rangeLength);
 
@@ -830,7 +830,7 @@ private:
     // warmVideoSection() / prefetchStream() on their own worker threads or GCD
     // queues while holding only a raw pointer to this cache. If the host frees
     // the cache (delete / destroyCache / dictionary drop) while such a call is
-    // still on the wire, the native call dereferences freed subsystems — a
+    // still on the wire, the native call dereferences freed subsystems - a
     // use-after-free (the crash the Android Kotlin `backgroundJob` drain
     // fixed, here at the shared-core layer so every binding is covered).
     // `inflightOps_` counts in-flight synchronous public calls; `~MediaCache`
@@ -839,7 +839,7 @@ private:
     std::mutex opsMutex_;
     std::condition_variable opsCv_;
     int inflightOps_ = 0;
-    // RAII counter for the barrier above — one instance per guarded method.
+    // RAII counter for the barrier above - one instance per guarded method.
     class OpGuard {
     public:
         explicit OpGuard(MediaCache& cache);

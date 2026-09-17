@@ -82,7 +82,7 @@ describe("adaptive cacheProgress producer", () => {
     // the bytes behind it were never fetched.
     expect(events[0].cachedBytes).toBe(15);
     // A manifest states segment counts and durations, never byte lengths, so
-    // there is no total to report — the native core says the same for a
+    // there is no total to report - the native core says the same for a
     // composite parent. `percent` follows it rather than dividing by zero.
     expect(events[0].totalSize).toBe(0);
     expect(events[0].percent).toBe(0);

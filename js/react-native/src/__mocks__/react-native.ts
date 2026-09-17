@@ -26,13 +26,13 @@ const mockNm: Record<string, any> = {
   getEntry: vi.fn().mockResolvedValue({
     key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
   }),
-  // Bridge fallback for `cache.put(url, bytes, opts)` — receives bytes
+  // Bridge fallback for `cache.put(url, bytes, opts)` - receives bytes
   // as a base64 string. Resolves with the entry key the JS layer
   // computed for the URL/cacheKey. Tests assert on the args passed.
   put: vi.fn().mockResolvedValue("https://cdn.test/put.bin"),
   putFromPath: vi.fn().mockResolvedValue("https://cdn.test/putfromfile.bin"),
   // Synchronous blocking-sync TurboModule method on the real native
-  // side — vitest defaults it to `true` so the JSI-write dispatch
+  // side - vitest defaults it to `true` so the JSI-write dispatch
   // tests below can prime the install state without needing a real
   // C++ host fn registration. Per-test code can override this.
   installJSI: vi.fn(() => true),
@@ -54,7 +54,7 @@ const mockNm: Record<string, any> = {
   getTotalSize: vi.fn().mockResolvedValue(65536),
   requestRange: vi.fn(),
   sessionPlayerIdle: vi.fn(),
-  // Byte-range read + composite members — base64 bridge fallbacks. Default
+  // Byte-range read + composite members - base64 bridge fallbacks. Default
   // to "present" base64 payloads; per-test code overrides as needed.
   readRange: vi.fn().mockResolvedValue(Buffer.from([0xaa, 0xbb]).toString("base64")),
   compositeWriteMember: vi.fn().mockResolvedValue(undefined),

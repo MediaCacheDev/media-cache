@@ -139,7 +139,7 @@ fun EventsScreen(cache: MediaCache) {
                     if (events.size > 200) events.removeAt(events.lastIndex)
                 }
                 // Refresh the aggregate metrics card (coalesced), but skip the
-                // progress firehoses — per-chunk ticks don't move hit/miss/
+                // progress firehoses - per-chunk ticks don't move hit/miss/
                 // download totals, so re-pulling metrics on each is waste.
                 if (type != MediaCache.EventType.DOWNLOAD_PROGRESS &&
                     type != MediaCache.EventType.CACHE_PROGRESS &&
@@ -203,7 +203,7 @@ fun EventsScreen(cache: MediaCache) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     // Real cacheHit/cacheMiss/download events flow back through
-                    // the subscription — no synthetic log entries needed.
+                    // the subscription - no synthetic log entries needed.
                     scope.launch {
                         DemoConfig.IMAGE_URLS.forEach { url ->
                             try { cache.get(url).await() } catch (_: Exception) {}
@@ -308,7 +308,7 @@ private fun EventCard(event: CacheEvent, timeFormat: SimpleDateFormat) {
                     )
                 }
                 Text(
-                    if (event.key.isEmpty()) "—" else event.key.take(60),
+                    if (event.key.isEmpty()) "-" else event.key.take(60),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

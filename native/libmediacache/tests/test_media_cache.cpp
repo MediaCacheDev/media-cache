@@ -73,8 +73,8 @@ TEST_F(MediaCacheTest, Has) {
     EXPECT_TRUE(cache->has(url));
 }
 
-// `has` takes a URL or a key. A URL the caller has not normalized — a fragment,
-// query params in another order — resolves to the same key `get` stored under,
+// `has` takes a URL or a key. A URL the caller has not normalized - a fragment,
+// query params in another order - resolves to the same key `get` stored under,
 // so asking with the URL you fetched with is always right.
 TEST_F(MediaCacheTest, HasAcceptsAnUnnormalizedUrl) {
     std::string url = "https://example.com/has-raw.mp4?b=2&a=1";
@@ -87,7 +87,7 @@ TEST_F(MediaCacheTest, HasAcceptsAnUnnormalizedUrl) {
 }
 
 // A custom cache key is stored verbatim, so it answers to itself and not to the
-// URL it was fetched from — the URL resolves to a derived key nothing wrote.
+// URL it was fetched from - the URL resolves to a derived key nothing wrote.
 TEST_F(MediaCacheTest, HasFindsACustomKeyButNotItsUrl) {
     std::string url = "https://example.com/has-custom.mp4";
     setMockResponse(url, {1, 2, 3});
@@ -318,7 +318,7 @@ TEST_F(MediaCacheTest, StreamingSessionReusesValidStoredSignedUrl) {
         "reuse-stream-key", "https://example.com/origin.mp4", config);
     EXPECT_EQ(calls, 1);
 
-    // Second creation should reuse the still-valid stored URL — no new resolve.
+    // Second creation should reuse the still-valid stored URL - no new resolve.
     cache->createStreamingSession(
         "reuse-stream-key", "https://example.com/origin.mp4", config);
     EXPECT_EQ(calls, 1);
@@ -331,9 +331,9 @@ TEST_F(MediaCacheTest, StreamingSessionReusesValidStoredSignedUrl) {
 // ── cache.get() leader: signed-URL 403 recovery model ────────────────
 //
 // Mirrors the JS `cache.get()` two-layer model:
-//   Layer 1 — a 403 on a *reused* signed URL earns ONE free re-resolve (does
+//   Layer 1 - a 403 on a *reused* signed URL earns ONE free re-resolve (does
 //             not consume the retry budget; the stale URL is hit exactly once).
-//   Layer 2 — a 403 on a *freshly* signed URL is a real status: no free
+//   Layer 2 - a 403 on a *freshly* signed URL is a real status: no free
 //             re-resolve, governed by `perStatusCode`/defaults, and retries
 //             reuse that same fresh URL (never re-resolve per attempt).
 
@@ -427,7 +427,7 @@ TEST_F(MediaCacheTest, GetReusedSignedUrl403FailsFastEvenWhenPolicyRetries403) {
     GetResult second = cache->get(logical, opts);
     EXPECT_EQ(second.sizeBytes, 3);
     EXPECT_EQ(calls, 2);
-    // The reused (stale) URL must NOT consume the retry budget — exactly one
+    // The reused (stale) URL must NOT consume the retry budget - exactly one
     // stale hit on top of the seed, never `1 + maxRetries`.
     EXPECT_EQ(mockHttp->getRequestCount(urlA), 2);
     EXPECT_EQ(mockHttp->getRequestCount(urlB), 1);
@@ -498,7 +498,7 @@ TEST_F(MediaCacheTest, GetFreshSignedUrl403ObeysPerStatusRetryReusingFreshUrl) {
     GetResult r = cache->get(logical, opts);
     EXPECT_EQ(r.sizeBytes, 0);
     // Fresh URL: resolved exactly once (never re-resolved per attempt), and the
-    // 403 obeys the opted-in budget — 1 initial + 2 retries against the SAME URL.
+    // 403 obeys the opted-in budget - 1 initial + 2 retries against the SAME URL.
     EXPECT_EQ(calls, 1);
     EXPECT_EQ(mockHttp->getRequestCount(urlA), 3);
 }
@@ -745,7 +745,7 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
     // SWR request can serve them stale + background revalidate.
     //
     // We use two unrelated keys so the timing of the FIRST get's internal
-    // eviction sweep is irrelevant — the expiry has already elapsed by the
+    // eviction sweep is irrelevant - the expiry has already elapsed by the
     // time the SECOND get triggers its inline eviction.
     std::string urlA = "https://example.com/swr-stale.bin";
     std::string urlB = "https://example.com/unrelated.bin";
@@ -760,7 +760,7 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 
-    // Unrelated get — with the old bug, this would run evict() ->
+    // Unrelated get - with the old bug, this would run evict() ->
     // evictExpired() and wipe urlA from the index.
     GetResult rB = cache->get(urlB);
     ASSERT_TRUE(rB.error.empty());
@@ -768,7 +768,7 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
     EXPECT_TRUE(cache->has(urlA))
         << "Expired entry urlA must not be reaped by an unrelated get(). "
            "If this fails, MediaCache::get() is calling eviction_->evict() "
-           "instead of eviction_->enforceSizeLimit() after each fetch — the "
+           "instead of eviction_->enforceSizeLimit() after each fetch - the "
            "SWR 3-state model requires expired entries to stay available "
            "for stale serving.";
 
@@ -788,7 +788,7 @@ TEST_F(MediaCacheTest, GetDoesNotReapExpiredEntriesFromUnrelatedKeys) {
 // The `StrategyEngine`-level behaviour is covered exhaustively in
 // test_ttl.cpp. These tests lock in the *public-API threading contract* for
 // `ignoreServerHeaders` (cache-level vs per-request). Note `Cache-Control:
-// no-store` is always ignored regardless of these flags — fetching through
+// no-store` is always ignored regardless of these flags - fetching through
 // MediaCache is intent to cache; use `network-only` to opt out of storage.
 
 namespace {
@@ -919,7 +919,7 @@ TEST(IgnoreServerHeadersThreading, CacheFirstOnPrefetchedData) {
 
     auto cache = std::make_unique<MediaCache>(cfg);
     const std::string url = "https://example.com/ish-maxage-override.bin";
-    // Server advertises a valid short TTL but user asked to ignore headers —
+    // Server advertises a valid short TTL but user asked to ignore headers -
     // entry should be kept indefinitely until invalidate/evict.
     setResponseWithHeader(http, url, {9, 9, 9}, "max-age=1");
 
@@ -964,7 +964,7 @@ TEST_F(MediaCacheTest, CacheFirstOnExpiredEntryWithoutTokensStillRefetches) {
 
 // Design §9.7 #4: lazy self-heal on access. When a "hit" whose blob was deleted
 // out from under the index is accessed, the phantom entry must be pruned and the
-// content refetched — never served as a broken hit or kept as a stale claim.
+// content refetched - never served as a broken hit or kept as a stale claim.
 TEST_F(MediaCacheTest, SelfHealsPhantomWhenBlobDeletedUnderIndex) {
     std::string url = "https://example.com/phantom.mp4";
     setMockResponse(url, {1, 2, 3, 4, 5, 6, 7, 8});

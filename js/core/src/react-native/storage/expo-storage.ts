@@ -95,7 +95,7 @@ export class ExpoStorageAdapter implements StorageAdapter {
       }
     }
 
-    // `moveAsync` won't overwrite an existing destination — clear it first so
+    // `moveAsync` won't overwrite an existing destination - clear it first so
     // the commit atomically replaces any prior cached file.
     await this.fs.deleteAsync(to, { idempotent: true });
     await this.fs.moveAsync({ from, to });
@@ -137,7 +137,7 @@ export class ExpoStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * Native fetch-to-disk via `FileSystem.downloadAsync` — the response body
+   * Native fetch-to-disk via `FileSystem.downloadAsync` - the response body
    * streams straight to the cache file, never entering the JS heap or crossing
    * the bridge.
    *

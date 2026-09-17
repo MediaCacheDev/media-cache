@@ -1,6 +1,6 @@
 # Dispatches op 'negative-cache-consult-false' via deep link (mctest://run/<id>).
 # `consult: false` still records failures but never reads them back, so both
-# gets reach the origin — the shape a "try again" button wants.
+# gets reach the origin - the shape a "try again" button wants.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

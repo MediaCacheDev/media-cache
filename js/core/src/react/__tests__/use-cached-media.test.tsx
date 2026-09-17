@@ -85,7 +85,7 @@ describe("useCachedMedia", () => {
   });
 
   it("serves from cache on second render", async () => {
-    // First render — fetches
+    // First render - fetches
     const { result, rerender } = renderHook(
       () => useCachedMedia("https://cdn.example.com/hero.jpg"),
       { wrapper: wrapper(cache) }
@@ -97,7 +97,7 @@ describe("useCachedMedia", () => {
 
     expect(fetcher).toHaveBeenCalledOnce();
 
-    // Rerender — should get cache hit
+    // Rerender - should get cache hit
     rerender();
 
     await waitFor(() => {
@@ -115,7 +115,7 @@ describe("useCachedMedia", () => {
   });
 
   it("revokes the handle's blob URL on unmount", async () => {
-    // jsdom has no createObjectURL — install one so the non-SW blob path
+    // jsdom has no createObjectURL - install one so the non-SW blob path
     // runs. Unique URL per call: released handles from other tests may
     // resolve late during this test and revoke their own (guarded) blobs.
     let n = 0;

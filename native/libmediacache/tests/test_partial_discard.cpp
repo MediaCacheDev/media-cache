@@ -2,13 +2,13 @@
 //
 // The rule these tests pin down: a whole-asset transfer either produces the
 // whole asset or produces nothing. Bytes that arrive are written straight over
-// the key's object (no staging on native — the status gate already keeps error
+// the key's object (no staging on native - the status gate already keeps error
 // bodies out, which is what staging buys the JS core), so a transfer that is
 // cancelled or dies mid-body leaves a truncated copy that nothing can resume
 // from. It is discarded, along with any row created for it.
 //
 // Before this, those bytes stayed and the cache-hit gate asked only "does
-// coverage claim bytes" — so the key reported `fromCache = true` with an empty
+// coverage claim bytes" - so the key reported `fromCache = true` with an empty
 // URI on every later call, forever, and never went back to the network. Three
 // routes reached that state and all three are here.
 //
@@ -133,7 +133,7 @@ TEST_F(PartialDiscardTest, AnInterruptedDownloadDoesNotPoisonTheKey) {
     cache->get(url, noRetries());
     ASSERT_FALSE(cache->has(url));
 
-    // The origin recovers. The next call must go back to the network — the
+    // The origin recovers. The next call must go back to the network - the
     // symptom of the old behaviour was `requestCount` never moving again.
     heal(url);
     GetResult ok = cache->get(url, noRetries());
@@ -188,7 +188,7 @@ TEST_F(PartialDiscardTest, PlainGetAfterAPartialRangeWarmFetchesTheWholeAsset) {
     ASSERT_EQ(cache->getBufferedRanges(url).size(), 1u);
     ASSERT_EQ(cache->getBufferedRanges(url)[0].toBytes, 40);
 
-    // The warm is real cached data, so `has()` still answers true — the same
+    // The warm is real cached data, so `has()` still answers true - the same
     // answer the web core gives for a partially warmed key.
     EXPECT_TRUE(cache->has(url));
 
@@ -212,7 +212,7 @@ TEST_F(PartialDiscardTest, InterruptedRefetchDoesNotSpliceTwoVersions) {
 
     // v2 replaces v1 and dies at 40. Without the reset-before-first-byte, the
     // key would hold 40 bytes of v2 followed by 60 bytes of v1, with coverage
-    // and `complete` unchanged — a corrupt file served as a valid hit.
+    // and `complete` unchanged - a corrupt file served as a valid hit.
     serve(url, 0xDD, 100);
     breakBodyAt(url, 40);
     GetResult failed = cache->get(url, networkFirst());
@@ -264,7 +264,7 @@ TEST_F(PartialDiscardTest, AFailureBeforeTheBodyKeepsTheCachedCopy) {
     serve(url, 0xCC, 100);
     ASSERT_EQ(cache->get(url).sizeBytes, 100);
 
-    // A 500 never becomes writable, so it never resets the object — which is
+    // A 500 never becomes writable, so it never resets the object - which is
     // the whole reason the reset waits for the first body byte. stale-if-error
     // then has something to serve.
     HttpResponse err;
@@ -292,7 +292,7 @@ TEST_F(PartialDiscardTest, ACompletedDownloadWithNoContentLengthIsStillAHit) {
     ASSERT_EQ(cache->get(url).sizeBytes, 64);
 
     // `totalSize` is back-filled from the bytes received, so "unknown total"
-    // must not read as "incomplete" — otherwise every chunked-transfer-encoding
+    // must not read as "incomplete" - otherwise every chunked-transfer-encoding
     // response would refetch on every call.
     GetResult second = cache->get(url);
     EXPECT_TRUE(second.fromCache);

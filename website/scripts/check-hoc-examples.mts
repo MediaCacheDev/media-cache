@@ -2,7 +2,7 @@
  * Guards the Configurator's `with*` HOC examples against the real library.
  *
  * The snippets are untyped JS/JSX, like every other example in the picker, so
- * a type-check isn't the right tool — an untyped `class X extends Component`
+ * a type-check isn't the right tool - an untyped `class X extends Component`
  * has props `{}` and would fail on every injected prop by construction.
  * What broke before was cruder and this catches it:
  *
@@ -10,7 +10,7 @@
  *   and returned `<Spinner />` while importing neither, so the snippet
  *   couldn't run as shown.
  *
- *   Call-shape drift. Four HOCs are curried — `withCachedMedia(url)(Comp)` —
+ *   Call-shape drift. Four HOCs are curried - `withCachedMedia(url)(Comp)` -
  *   and three take the component directly. Getting that backwards is exactly
  *   the confusion the examples exist to prevent, so the shape is asserted
  *   against the live export signatures.
@@ -77,7 +77,7 @@ for (const platform of ["react", "preact", "react-native"] as const) {
       fail(`${where}: extends Component without importing it`);
     }
 
-    // 2. No unbound capitalised identifier — JSX tags and referenced values
+    // 2. No unbound capitalised identifier - JSX tags and referenced values
     //    have to be imported, declared locally, or a known global.
     const declared = new Set([
       ...[...scannable.matchAll(/\bclass (\w+)/g)].map((m) => m[1]),
@@ -101,12 +101,12 @@ for (const platform of ["react", "preact", "react-native"] as const) {
       fail(`${where}: non-curried HOC must be called as ${h.id}(Comp)`);
     }
     if (!contract.curried && curriedUse) {
-      fail(`${where}: ${h.id} takes the component directly — it is not curried`);
+      fail(`${where}: ${h.id} takes the component directly - it is not curried`);
     }
 
     // 4. A curried example has to show its render site, with the prop name
     //    the selector reads. Without it the reader can't tell where the URL
-    //    goes — the selector runs against the WRAPPER's props, so
+    //    goes - the selector runs against the WRAPPER's props, so
     //    `(p) => p.url` means `<Wrapper url="…" />` and nothing else.
     if (contract.curried) {
       const selected = [...scannable.matchAll(/\(p\) => p\.(\w+)/g)].map((m) => m[1]);
@@ -153,4 +153,4 @@ if (failures.length > 0) {
   console.error(`\n${failures.length} problem(s).`);
   process.exit(1);
 }
-console.log("OK — 21 HOC examples: identifiers bound, call shapes and injected props correct.");
+console.log("OK - 21 HOC examples: identifiers bound, call shapes and injected props correct.");

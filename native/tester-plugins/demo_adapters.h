@@ -12,13 +12,13 @@
 //   "demo-counting"  | in-memory record map | (none; basePath injected, unused)
 //
 // It implements the six mandatory tier-1 `IIndexAdapter` methods over an
-// in-memory `unordered_map<string,string>` of opaque record JSON — the core
+// in-memory `unordered_map<string,string>` of opaque record JSON - the core
 // owns all serialization, so the adapter is a dumb record store. Every method
 // bumps a counter so a host-language test can prove the index actually routed
 // through the custom backend (not the filesystem default).
 //
 // The factory auto-registers at library-load time via
-// __attribute__((constructor)) alongside the plugin + policy factories — same
+// __attribute__((constructor)) alongside the plugin + policy factories - same
 // shared-library / Podspec / SwiftPM target, so a host test loads one target
 // to exercise all three subsystems.
 //
@@ -33,7 +33,7 @@
 extern "C" {
 #endif
 
-// Smoke-check entry point — returns 1 iff the demo-adapters
+// Smoke-check entry point - returns 1 iff the demo-adapters
 // __attribute__((constructor)) has fired (i.e. the tester-plugin library is
 // loaded). Use as the first assertion in every index-adapter e2e test so a
 // misconfigured CMake / Podspec fails fast rather than silently producing a
@@ -47,7 +47,7 @@ int mc_demo_adapters_loaded(void);
 int mc_demo_adapter_created_count(const char* typeName);
 
 // How many `putEntry` writes the "demo-counting" adapter has serviced since the
-// last reset — proves records actually persisted through the custom backend.
+// last reset - proves records actually persisted through the custom backend.
 int mc_demo_adapter_put_count(void);
 
 // How many `getEntry` reads the "demo-counting" adapter has serviced since the

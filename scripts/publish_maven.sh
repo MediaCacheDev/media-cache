@@ -4,7 +4,7 @@
 # Maven Central via Sonatype's Central Portal API.
 #
 # This is the analogue of `pod trunk push` for the Android consumer
-# surface — once it lands, downstream consumers resolve the SDK with
+# surface - once it lands, downstream consumers resolve the SDK with
 # `implementation 'dev.mediacache:media-cache:<v>'` from
 # `mavenCentral()`, no extra repository declarations required.
 #
@@ -14,23 +14,23 @@
 #  2. Verifies env-var-based credentials + signing material are present.
 #  3. Bumps versions (delegates to scripts/bump_versions.sh).
 #  4. Runs `./gradlew :media-cache:publishAndReleaseToMavenCentral`
-#     — the Vanniktech plugin's all-in-one task. It:
+#     - the Vanniktech plugin's all-in-one task. It:
 #       (a) builds AAR + sources jar + javadoc jar,
 #       (b) GPG-signs every artifact,
 #       (c) creates a Sonatype "deployment" (the modern Central Portal
 #           equivalent of the old OSSRH staging repo),
 #       (d) uploads everything,
 #       (e) waits for Sonatype to validate (POM completeness, signatures,
-#           sources/javadoc presence — typical 30–120 s), and
+#           sources/javadoc presence - typical 30–120 s), and
 #       (f) auto-promotes the deployment to Maven Central.
 #  5. Polls the Maven Central search index until the new version
 #     appears (typically 15–60 minutes after publish).
 #
-# Pre-requisites — one-time setup (NOT scripted)
+# Pre-requisites - one-time setup (NOT scripted)
 # ──────────────────────────────────────────────
 #
 # 1. Sonatype Central Portal account at https://central.sonatype.com.
-#    Sign up (free). Note: Central Portal is the new flow — the legacy
+#    Sign up (free). Note: Central Portal is the new flow - the legacy
 #    OSSRH (oss.sonatype.org) was retired in mid-2025. This script
 #    targets Central Portal exclusively.
 #
@@ -45,14 +45,14 @@
 #        Click Verify in the portal. Typical propagation 30 min.
 #
 #    (b) Switch to a `io.github.danielkpl2` namespace (no DNS
-#        verification needed — Sonatype just confirms you own the
+#        verification needed - Sonatype just confirms you own the
 #        GitHub username `danielkpl2`). If choosing this path, edit
 #        android/media-cache/build.gradle to change the coordinates +
 #        update the package coordinates in README.md and dependent
 #        projects' `implementation '…'` lines.
 #
 # 3. Generate user tokens. In the Central Portal: Account → User Tokens
-#    → Generate Token. Save the username + password — they are only
+#    → Generate Token. Save the username + password - they are only
 #    shown once.
 #
 # 4. Generate a GPG key for signing. One-time:
@@ -61,7 +61,7 @@
 #       gpg --list-secret-keys --keyid-format=long
 #       # Note your KEYID from the output (the long form after `sec rsa4096/`)
 #       gpg --keyserver keys.openpgp.org --send-keys $KEYID
-#       # Wait ~5 minutes for the key to propagate to keys.openpgp.org —
+#       # Wait ~5 minutes for the key to propagate to keys.openpgp.org -
 #       # Sonatype validates against this keyserver at publish time.
 #
 #    Export the secret key into the format Vanniktech expects (raw
@@ -81,7 +81,7 @@
 #       # ── Signing (GPG key from step 4) ──────────────────────────
 #       export ORG_GRADLE_PROJECT_signingInMemoryKey="$(cat /tmp/mediacache-signing-key.asc)"
 #       export ORG_GRADLE_PROJECT_signingInMemoryKeyPassword="<passphrase>"
-#       # Optional — only needed if your keyring has multiple secret keys:
+#       # Optional - only needed if your keyring has multiple secret keys:
 #       # export ORG_GRADLE_PROJECT_signingInMemoryKeyId="$KEYID"
 #
 #       # ── Cleanup ────────────────────────────────────────────────
@@ -95,9 +95,9 @@
 #
 # Exit codes
 # ──────────
-#    0 — published; new version visible in Maven Central search
-#    1 — credentials missing, signing failed, validation rejected, or upload failed
-#    2 — usage error
+#    0 - published; new version visible in Maven Central search
+#    1 - credentials missing, signing failed, validation rejected, or upload failed
+#    2 - usage error
 
 set -euo pipefail
 
@@ -130,7 +130,7 @@ VERSION="${MEDIA_CACHE_NATIVE_VERSION:?versions.env did not set MEDIA_CACHE_NATI
 
 echo "🔍  Pre-flight checks..."
 
-# Credentials / signing material — only enforced for non-dry-run.
+# Credentials / signing material - only enforced for non-dry-run.
 if [ "$DRY_RUN" -eq 0 ]; then
   missing=()
   for var in \
@@ -190,7 +190,7 @@ fi
 echo ""
 echo "🚀  Publishing dev.mediacache:media-cache:$VERSION to Maven Central..."
 echo "    (Vanniktech's publishAndReleaseToMavenCentral handles upload,"
-echo "    validation poll, and auto-release in one go — typical 60–180 s.)"
+echo "    validation poll, and auto-release in one go - typical 60–180 s.)"
 echo ""
 
 ./gradlew \
@@ -215,7 +215,7 @@ echo "✅  Sonatype accepted + released the deployment."
 if [ "$WAIT_FOR_INDEX" -eq 0 ]; then
   echo ""
   echo "🟡  --no-wait: skipping search-index poll. The artifact is live in"
-  echo "   the Maven repo immediately — only the search index lags."
+  echo "   the Maven repo immediately - only the search index lags."
   echo "   Verify with:  curl -fI https://repo.maven.apache.org/maven2/dev/mediacache/media-cache/$VERSION/media-cache-.aar"
   exit 0
 fi
@@ -230,7 +230,7 @@ while [ "$attempt" -le "$max_attempts" ]; do
     echo "    ✅ $ARTIFACT_URL is live (after ${attempt}0 s)"
     break
   fi
-  printf "    poll %d/%d — not yet, retrying in 10 s\n" "$attempt" "$max_attempts"
+  printf "    poll %d/%d - not yet, retrying in 10 s\n" "$attempt" "$max_attempts"
   sleep 10
   attempt=$((attempt + 1))
 done
@@ -239,7 +239,7 @@ if [ "$attempt" -gt "$max_attempts" ]; then
   echo ""
   echo "⚠️   Timed out waiting for $ARTIFACT_URL after 5 min." >&2
   echo "    The publish itself succeeded (Sonatype reported promoted). The artifact" >&2
-  echo "    is almost certainly live — Maven Central's CDN sometimes lags. Verify" >&2
+  echo "    is almost certainly live - Maven Central's CDN sometimes lags. Verify" >&2
   echo "    manually and re-run publish_npm.sh / publish_pods.sh once you see it." >&2
   exit 1
 fi

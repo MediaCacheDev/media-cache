@@ -4,7 +4,7 @@ import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { MediaCache } from "../types.js";
 
 // ─────────────────────────────────────────────────────────────────────────
-// Phase 4 — canonical video-prefetch verbs on the JS core:
+// Phase 4 - canonical video-prefetch verbs on the JS core:
 //   cache.prefetchStream(url, options?)   → head-warm + release (progressive)
 //   cache.warmVideoSection(url, options?) → explicit-window adaptive warm
 // ─────────────────────────────────────────────────────────────────────────
@@ -113,7 +113,7 @@ function rangeFetcher(data: ArrayBuffer) {
 const maxEnd = (ranges: Array<{ start: number; end: number }>) =>
   ranges.reduce((acc, r) => Math.max(acc, r.end), 0);
 
-describe("cache.warmVideoSection() — canonical adaptive warm", () => {
+describe("cache.warmVideoSection() - canonical adaptive warm", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof manifestFetcher>;
   let cache: MediaCache;
@@ -155,7 +155,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
     expect(fetcher.seen).not.toContain(`${HLS_BASE}high.m3u8`);
   });
 
-  it("is idempotent — a second warm does no new network", async () => {
+  it("is idempotent - a second warm does no new network", async () => {
     await cache.warmVideoSection(MASTER);
     const count = fetcher.seen.length;
     const res = await cache.warmVideoSection(MASTER);
@@ -163,7 +163,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
     expect(res.membersFailed).toBe(0);
   });
 
-  it("is tolerant — one unreachable segment is tallied, not thrown", async () => {
+  it("is tolerant - one unreachable segment is tallied, not thrown", async () => {
     const failing = manifestFetcher(["seg1.m4s"]);
     const c = createMediaCache({ storage: new MemoryStorageAdapter(), request: failing });
 
@@ -193,7 +193,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
   it("accepts an explicit format for an extensionless manifest URL", async () => {
     // format overrides sniffing; the fetcher serves the master body for the
     // extensionless URL too (path doesn't end with .m3u8, so it falls through
-    // to the binary branch) — so assert on the routing, not the body.
+    // to the binary branch) - so assert on the routing, not the body.
     const res = await cache.warmVideoSection(`${HLS_BASE}master.m3u8`, {
       format: "hls",
     });
@@ -201,7 +201,7 @@ describe("cache.warmVideoSection() — canonical adaptive warm", () => {
   });
 });
 
-describe("cache.prefetchStream() — canonical progressive head-warm", () => {
+describe("cache.prefetchStream() - canonical progressive head-warm", () => {
   it("warms the head and registers a first-class entry (does not pull the whole file)", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
@@ -211,7 +211,7 @@ describe("cache.prefetchStream() — canonical progressive head-warm", () => {
 
     // Entry is registered (a later stream() resumes from the warmed head).
     expect(cache.getEntrySync(MP4_URL)).not.toBeNull();
-    // Only the head was fetched — not the whole 256 KB file.
+    // Only the head was fetched - not the whole 256 KB file.
     expect(ranges.length).toBeGreaterThan(0);
     expect(maxEnd(ranges)).toBeLessThan(FILE_SIZE);
     cache.destroy();

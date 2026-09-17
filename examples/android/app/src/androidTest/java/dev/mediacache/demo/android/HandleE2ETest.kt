@@ -27,7 +27,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * E2E coverage for the Kotlin `Handle` facade — the per-item event
+ * E2E coverage for the Kotlin `Handle` facade - the per-item event
  * surface that bundles a resolved cache key with the originating cache.
  *
  * Driven by `cache.put()` (which emits `CACHE_STORED`) rather than HTTP
@@ -78,7 +78,7 @@ class HandleE2ETest {
     // Mirrors the iOS test of the same name. Proves that when a user
     // provides BOTH a URL and an explicit `cacheKey`, the Handle's `key`,
     // the listener routing, and the put-time storage key all agree on
-    // the explicit key — never the URL-derived one.
+    // the explicit key - never the URL-derived one.
 
     @Test
     fun handle_withExplicitCacheKey_routesEventsCorrectly() = runBlocking {
@@ -96,7 +96,7 @@ class HandleE2ETest {
 
         val explicitEvents = CopyOnWriteArrayList<CacheEvent>()
         val urlEvents = CopyOnWriteArrayList<CacheEvent>()
-        // `Handle.on` now returns the unsubscribe lambda directly —
+        // `Handle.on` now returns the unsubscribe lambda directly -
         // mirrors the JS `const off = handle.on(...)` shape so the
         // cleanup pattern is identical across platforms.
         val off1 = handleExplicit.on(EventType.CACHE_STORED) { explicitEvents += it }
@@ -243,14 +243,14 @@ class HandleE2ETest {
         cache.removeEventListener(cacheLevelId)
     }
 
-    // ─── Throttling — SubscribeOptions ───────────────────────────────────
+    // ─── Throttling - SubscribeOptions ───────────────────────────────────
     //
     // The throttle / `SubscribeOptions` suite lives in the SDK's own
     // instrumented tests
     // (`media-cache-android/src/androidTest/java/dev/mediacache/
     //   HandleThrottleInstrumentedTest.kt`) so it runs via
     // `make e2e-native-android` against the same `MockWebServer`-based
-    // harness as the rest of the SDK suite — keeps the demo-app
+    // harness as the rest of the SDK suite - keeps the demo-app
     // androidTest target focused on prefab / plugin / Handle-routing
     // contracts and avoids re-uploading the test APK just to exercise
     // a pure-SDK feature.

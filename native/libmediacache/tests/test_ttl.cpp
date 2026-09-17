@@ -33,7 +33,7 @@ TEST(ResolveTtl, ExplicitOptsTtlZeroMeansExpireImmediately) {
     EXPECT_FALSE(r.stale);
 }
 
-// Every negative means "not specified", not "expired five seconds ago" — so a
+// Every negative means "not specified", not "expired five seconds ago" - so a
 // stray one falls through to the headers rather than backdating the entry.
 TEST(ResolveTtl, NegativeOptsTtlIsUnsetAndFallsThroughToHeaders) {
     Headers h{{"cache-control", "max-age=3600"}};
@@ -68,7 +68,7 @@ TEST(ResolveTtl, IgnoreServerHeadersReturnsUnset) {
 TEST(ResolveTtl, IgnoreServerHeadersPlusDefaultTtl_UserTtlWinsOverMaxAge) {
     // Contract: when the server sends its own TTL (max-age=10) but the user
     // has asked to ignore server headers AND supplied a defaultTtl of 3600,
-    // we must honour 3600 — not the server's 10, and not "unset/forever".
+    // we must honour 3600 - not the server's 10, and not "unset/forever".
     Headers h{{"cache-control", "max-age=10"}};
     auto r = resolveTtl(h, kTtlUnset, 3600, true);
     EXPECT_EQ(r.ttl, 3600);
@@ -89,7 +89,7 @@ TEST(ResolveTtl, MaxAgeParseSimple) {
 }
 
 TEST(ResolveTtl, NoStoreIsIgnored) {
-    // `no-store` is intentionally not honoured — fetching through MediaCache is
+    // `no-store` is intentionally not honoured - fetching through MediaCache is
     // intent to cache. The header is a no-op → cache-forever (ttl unset).
     Headers h{{"cache-control", "no-store"}};
     auto r = resolveTtl(h, kTtlUnset, kTtlUnset, false);

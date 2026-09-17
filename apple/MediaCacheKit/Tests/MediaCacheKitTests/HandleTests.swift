@@ -1,7 +1,7 @@
 import XCTest
 @testable import MediaCacheKit
 
-/// Verifies the Swift `Handle` facade — the per-item event surface that
+/// Verifies the Swift `Handle` facade - the per-item event surface that
 /// bundles a resolved cache key with the cache so callers can subscribe
 /// without juggling key strings.
 ///
@@ -38,7 +38,7 @@ final class HandleTests: XCTestCase {
         let resolvedKey = cache.cacheKey(forUrl: url)
         XCTAssertFalse(resolvedKey.isEmpty)
 
-        // `put()` returns the cache key it stored under — must match.
+        // `put()` returns the cache key it stored under - must match.
         let stored = try? cache.put(url, data: Data([1, 2, 3]))
         XCTAssertEqual(stored, resolvedKey,
                        "cacheKey(forUrl:) must match the key used by put()")
@@ -91,7 +91,7 @@ final class HandleTests: XCTestCase {
                        "URL-derived Handle wrongly received event for explicit cacheKey")
     }
 
-    // ─── Handle.on() — per-key fan-out ───────────────────────────────────
+    // ─── Handle.on() - per-key fan-out ───────────────────────────────────
 
     func testHandleOn_ReceivesPerKeyEvents() {
         let cache = makeCache()
@@ -157,7 +157,7 @@ final class HandleTests: XCTestCase {
         XCTAssertEqual(counter.value, 1, "Cancelled listener still fired")
     }
 
-    // ─── once() — async one-shot wait ────────────────────────────────────
+    // ─── once() - async one-shot wait ────────────────────────────────────
 
     func testHandleOnce_ResolvesWithFirstMatchingEvent() async throws {
         let cache = makeCache()
@@ -200,7 +200,7 @@ final class HandleTests: XCTestCase {
 //
 // `cache.on()` callbacks fire from the C++ event-emitter thread, so the
 // closures the listeners install are `@Sendable`. Mutating a captured `var`
-// from those closures is a hard error under Swift 6 — even if a manual
+// from those closures is a hard error under Swift 6 - even if a manual
 // `NSLock` guards the mutation, the compiler can't see that. Wrapping the
 // state in a small `final class @unchecked Sendable` reference type with
 // a private lock makes the mutation a method call on a reference (no

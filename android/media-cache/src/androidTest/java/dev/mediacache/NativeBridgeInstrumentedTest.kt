@@ -278,7 +278,7 @@ class NativeBridgeInstrumentedTest {
     @Test
     fun createCacheWithUnknownPluginHandlesIsTolerant() {
         // Passing a LongArray whose entries are all zero (unregistered factories)
-        // must not crash — the JNI layer should skip zero entries.
+        // must not crash - the JNI layer should skip zero entries.
         // Zero-valued plugin handles must be skipped by the JNI layer.
         val json = JSONObject().apply {
             put("basePath", File(basePath, "with_zero_plugins").absolutePath)

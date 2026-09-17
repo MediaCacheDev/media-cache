@@ -16,14 +16,14 @@
  * Why this exists: the C ABI has populated `retry_config_json`, `tags_json`
  * and `version` on every entry for every platform since they were added, and
  * each of the six facades independently dropped a different subset on the way
- * out — `retry` reached two of them, `tags` reached one, `version` four. None
+ * out - `retry` reached two of them, `tags` reached one, `version` four. None
  * of it failed anywhere, because a field a facade never declares is not a type
  * error, it is just absent. The same silence let two hand-written JS→facade
  * mappers disagree about six fields (see docs/js-facade-entry-mapping.md).
  *
  * So the check is deliberately dumb: it reads the declarations as text and
- * compares name sets. It cannot tell whether a declared field is *populated* —
- * `retry` was declared and left null in two places — but a missing name is
+ * compares name sets. It cannot tell whether a declared field is *populated* -
+ * `retry` was declared and left null in two places - but a missing name is
  * the failure mode that actually recurred, and this catches that.
  *
  * An intentional absence goes in that binding's `absent` map with a reason,
@@ -139,7 +139,7 @@ const EXTRACT = {
   // `  public let name: Type`
   swift: (body) =>
     names(body, /^[ \t]*public[ \t]+(?:let|var)[ \t]+([A-Za-z_]\w*)[ \t]*:/gm),
-  // `  final Type name;` — the type may itself be generic, so take the last
+  // `  final Type name;` - the type may itself be generic, so take the last
   // identifier before the semicolon.
   dart: (body) => names(body, /^[ \t]*final[ \t]+[^;]*?([A-Za-z_]\w*)[ \t]*;/gm),
 };
@@ -157,7 +157,7 @@ const FACADES = [
     name: "JS core",
     file: "js/core/src/types.ts",
     lang: "ts",
-    // The core keeps the defaults flat on its own `CacheEntry` — the nesting
+    // The core keeps the defaults flat on its own `CacheEntry` - the nesting
     // is a facade shape, and `toFacadeEntry` is what applies it. So only the
     // envelope type is comparable here.
     entry: null,
@@ -238,12 +238,12 @@ for (const facade of FACADES) {
     try {
       found = extract(block(source, spec.declaration, spec.open, spec.close));
     } catch (err) {
-      problems.push(`${facade.name}: could not read ${kind} — ${err.message}`);
+      problems.push(`${facade.name}: could not read ${kind} - ${err.message}`);
       continue;
     }
     if (found.length === 0) {
       problems.push(
-        `${facade.name}: ${kind} parsed to zero fields — the extractor for ` +
+        `${facade.name}: ${kind} parsed to zero fields - the extractor for ` +
           `${facade.lang} no longer matches ${facade.file}`,
       );
       continue;
@@ -255,7 +255,7 @@ for (const facade of FACADES) {
         if (absent[field]) {
           problems.push(
             `${facade.name}: \`${field}\` is listed as absent ("${absent[field]}") ` +
-              `but ${facade.file} declares it — drop it from the \`absent\` map`,
+              `but ${facade.file} declares it - drop it from the \`absent\` map`,
           );
         }
         continue;
@@ -272,7 +272,7 @@ for (const facade of FACADES) {
 
 if (LIST) {
   for (const row of matrix) {
-    console.log(`${row.facade} — ${row.kind} (${row.found.length})`);
+    console.log(`${row.facade} - ${row.kind} (${row.found.length})`);
     console.log(`  ${row.found.join(", ")}`);
   }
 }
@@ -287,7 +287,7 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `facade field parity: ok — ${ENTRY_FIELDS.length} entry + ` +
+  `facade field parity: ok - ${ENTRY_FIELDS.length} entry + ` +
     `${DEFAULTS_FIELDS.length} requestDefaults + ${METRICS_FIELDS.length} ` +
     `metrics fields across ${FACADES.length} facades`,
 );

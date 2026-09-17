@@ -25,7 +25,7 @@ object DemoPluginCountersPlugin {
         try {
             System.loadLibrary("mediacache_jni")
         } catch (_: Throwable) {
-            // Already loaded by media_cache — ignore.
+            // Already loaded by media_cache - ignore.
         }
         System.loadLibrary("tester_plugins")
         loaded = true

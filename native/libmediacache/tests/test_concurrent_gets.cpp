@@ -1,11 +1,11 @@
-// §P1.5g — Event vs. work deduplication semantics.
+// §P1.5g - Event vs. work deduplication semantics.
 //
 // Verifies the target model at the C++ layer:
 //   - K concurrent `StrategyEngine::get()` calls on the same cold key
 //     trigger exactly 1 HTTP fetch, 1 storage write, and 1 set of
 //     download-lifecycle events (DownloadStarted / DownloadCompleted /
-//     CacheStored) — the *work* is coalesced.
-//   - But all K callers see their own MediaRequested + CacheMiss events —
+//     CacheStored) - the *work* is coalesced.
+//   - But all K callers see their own MediaRequested + CacheMiss events -
 //     the *observability* is per-caller.
 //   - K subsequent concurrent gets on the now-warm key are all cache hits
 //     with zero extra network / storage work and zero lifecycle events.
@@ -44,7 +44,7 @@ namespace {
 
 // Hermetic blocking HTTP: every execute() parks until release() is invoked.
 // Tracks request count (should be exactly 1 for a K-way leader-gated fetch)
-// and peak concurrency (should be 1 — only the leader ever reaches HTTP).
+// and peak concurrency (should be 1 - only the leader ever reaches HTTP).
 class BlockingHttp : public PlatformHttp {
 public:
     std::atomic<int> requestsReceived{0};
@@ -133,7 +133,7 @@ protected:
         store = std::make_unique<RangeStore>(tmpDir / "data");
         teeBuffer = std::make_unique<TeeBuffer>();
         http = std::make_shared<BlockingHttp>();
-        // 8 worker threads — must be > K so nothing serializes at the DM queue level.
+        // 8 worker threads - must be > K so nothing serializes at the DM queue level.
         downloads = std::make_unique<DownloadManager>(*store, *teeBuffer, http, 8);
         eviction = std::make_unique<EvictionManager>(*index, *store);
         emitter = std::make_unique<EventEmitter>();
@@ -198,7 +198,7 @@ TEST_F(ConcurrentGetsTest, ColdKey_KCallersShareOneFetchAndStore) {
     // At this point only one HTTP request should be in flight.
     EXPECT_EQ(http->inFlight.load(), 1);
 
-    // Release the fetch — leader drains, subscribers wake up.
+    // Release the fetch - leader drains, subscribers wake up.
     http->release();
 
     std::vector<GetResult> results;
@@ -232,7 +232,7 @@ TEST_F(ConcurrentGetsTest, WarmKey_KCallersAllHitCacheNoExtraWork) {
     const std::string url = "https://example.test/warm.bin";
     http->setBody(std::vector<uint8_t>(128, 0x7E));
 
-    // Phase 1 — populate the cache with a single blocking fetch.
+    // Phase 1 - populate the cache with a single blocking fetch.
     std::thread releaser([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         http->release();
@@ -249,7 +249,7 @@ TEST_F(ConcurrentGetsTest, WarmKey_KCallersAllHitCacheNoExtraWork) {
     const int httpRequestsAfterPhase1 = http->requestsReceived.load();
     clearEvents();
 
-    // Phase 2 — K concurrent gets on the now-warm key.
+    // Phase 2 - K concurrent gets on the now-warm key.
     std::vector<std::future<GetResult>> futures;
     futures.reserve(K);
     for (int i = 0; i < K; i++) {

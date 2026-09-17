@@ -17,7 +17,7 @@ const KEY = "https://cdn.example.com/video/movie.mp4";
 const text = (buf: ArrayBuffer | null) => (buf ? new TextDecoder().decode(buf) : null);
 const buf = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
 
-describe("FilesystemStorageAdapter — random access", () => {
+describe("FilesystemStorageAdapter - random access", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 
@@ -75,7 +75,7 @@ describe("FilesystemStorageAdapter — random access", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — move", () => {
+describe("FilesystemStorageAdapter - move", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 
@@ -119,7 +119,7 @@ describe("FilesystemStorageAdapter — move", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — downloadToStorage", () => {
+describe("FilesystemStorageAdapter - downloadToStorage", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 
@@ -227,7 +227,7 @@ describe("FilesystemStorageAdapter — downloadToStorage", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — durability and paths", () => {
+describe("FilesystemStorageAdapter - durability and paths", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
 

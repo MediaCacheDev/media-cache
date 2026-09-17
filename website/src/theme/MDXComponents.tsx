@@ -1,5 +1,5 @@
 /**
- * Global MDX component registry — every doc page can use these without
+ * Global MDX component registry - every doc page can use these without
  * imports. Keep this list tiny: it's the vocabulary of the conditional
  * content system (plus Tabs/TabItem for convenience).
  */

@@ -10,7 +10,7 @@ namespace mediacache::boundary {
 namespace {
 
 // Thread-local so that two threads failing at once do not overwrite each
-// other's explanation — the C ABI is called concurrently from every host.
+// other's explanation - the C ABI is called concurrently from every host.
 thread_local std::string g_message;
 thread_local std::string g_code;
 

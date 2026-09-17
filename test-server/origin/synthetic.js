@@ -4,7 +4,7 @@
  *     const origin = createSyntheticOrigin();
  *     const response = await origin.handle(new Request(url, init));  // or null
  *
- * No `http`, no `fs`, no `Buffer` — `Request` in, `Response` out — so the same
+ * No `http`, no `fs`, no `Buffer` - `Request` in, `Response` out - so the same
  * routes serve three callers: `test-server` behind a Node adapter, the browser
  * e2e suites through Vite's proxy to it, and the docs playground, which calls
  * this directly as a `MediaCacheConfig.request` fetcher with no server at all.
@@ -26,7 +26,7 @@ const VALID_SESSION_COOKIE = 'sid=e2e-session-xyz';
 
 const encoder = new TextEncoder();
 
-/** `Buffer.byteLength` without Buffer — UTF-8 bytes, not characters. */
+/** `Buffer.byteLength` without Buffer - UTF-8 bytes, not characters. */
 function byteLength(text) {
   return encoder.encode(text).byteLength;
 }
@@ -60,7 +60,7 @@ function createSyntheticOrigin() {
   // included) so a test isolates its flow with `?t=<timestamp>`.
   const flakyAttempts = new Map();
   // Tokens revoked at runtime. Lets a test seed an entry with a then-valid
-  // token and have the server 403 that same token later — the "reused signed
+  // token and have the server 403 that same token later - the "reused signed
   // URL went stale" path that earns one free re-resolution. Shared with the
   // media route in cdn-routes.js, which is why it is exposed below.
   const revokedTokens = new Set();
@@ -73,7 +73,7 @@ function createSyntheticOrigin() {
     if (!pathname.startsWith('/cdn/')) return null;
 
     const method = request.method;
-    // The full URL as the caller wrote it — the flaky counter keys on it, so
+    // The full URL as the caller wrote it - the flaky counter keys on it, so
     // `?t=` isolation has to survive.
     const rawUrl = pathname + url.search;
 
@@ -191,7 +191,7 @@ function createSyntheticOrigin() {
     }
 
     // ── Signed VIDEO: Range-aware + token-gated (/cdn/svideo/*?size=N&token=X) ──
-    // Exactly /cdn/video/ but behind a signature — signed-URL resolvers on the
+    // Exactly /cdn/video/ but behind a signature - signed-URL resolvers on the
     // streaming (RangeManifest) path, page (MSE) and SW. The full URL including
     // ?token= reaches the request log, so a test can assert which resolver tier
     // minted it.
@@ -215,7 +215,7 @@ function createSyntheticOrigin() {
     }
 
     // ── JSON / text bodies ──
-    // The path after the prefix only has to be unique — it is the cache key.
+    // The path after the prefix only has to be unique - it is the cache key.
     if (pathname.startsWith('/cdn/json/')) {
       return text(searchParams.get('body') ?? '{"version":1,"feature":"test"}', 200, {
         'Content-Type': searchParams.get('ct') ?? 'application/json',
@@ -269,7 +269,7 @@ function createSyntheticOrigin() {
 
   return {
     handle,
-    /** Make a token 403 from now on — see the note on `revokedTokens`. */
+    /** Make a token 403 from now on - see the note on `revokedTokens`. */
     revokeToken: (token) => revokedTokens.add(token),
     clearRevokedTokens: () => revokedTokens.clear(),
     isTokenRevoked: (token) => revokedTokens.has(token),

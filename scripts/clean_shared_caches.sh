@@ -3,7 +3,7 @@
 # `make clean-all`: this repo's build caches, and then the ones it shares with
 # every other project on the machine.
 #
-# `make clean` deliberately stops at this repo's boundary — its build
+# `make clean` deliberately stops at this repo's boundary - its build
 # directories, its Pods, its Gradle state, its Metro cache, and the Xcode
 # DerivedData belonging to its own workspaces. That is the right default, and it
 # is not always enough: Xcode, Metro, CocoaPods and Gradle all keep a cache
@@ -26,7 +26,7 @@
 # our own group id (dev.mediacache) from it, which is the part we put there.
 #
 # The prompt precedes every deletion, `make clean` included, so declining leaves
-# the machine exactly as it was — which is why this lives in a script. A
+# the machine exactly as it was - which is why this lives in a script. A
 # Makefile recipe runs each line in its own shell, so a declined prompt there
 # cannot stop the lines that follow it.
 set -euo pipefail
@@ -113,7 +113,7 @@ fi
 # guaranteed stale: its transform cache and file map are about to be deleted and
 # its watchman watch dropped, all underneath a live process. And it will not be
 # replaced on the next run, because `make start-metro` reuses whatever answers
-# on :8081 — by design, so an e2e run does not kill a Metro you started
+# on :8081 - by design, so an e2e run does not kill a Metro you started
 # yourself. The result is a fresh APK bundled against a pre-wipe module graph,
 # which fails as stale JS rather than as anything naming Metro. Stopping it here
 # costs a ~30 s restart.
@@ -130,7 +130,7 @@ fi
 # Metro and Expo both default to `os.tmpdir()/metro-cache` for transforms and
 # `os.tmpdir()/metro-file-map-<hash>` for the file map: one set of directories
 # for every React Native project on the machine. (This repo's tester app is
-# pointed at examples/rn/.metro-cache instead — see its metro.config.js — so
+# pointed at examples/rn/.metro-cache instead - see its metro.config.js - so
 # `make clean` can clear ours without touching these.) /tmp as well, for a Linux
 # TMPDIR or an older Metro's `haste-map-*` naming.
 metro_paths=()
@@ -163,8 +163,8 @@ if command -v watchman >/dev/null 2>&1; then
   if [ "$DRY_RUN" = "1" ]; then
     echo "    would run: watchman watch-del-all"
   else
-    # `sh -c` so that a watchman which aborts — it does when its service is not
-    # running — is reported by that shell, whose stderr we drop.
+    # `sh -c` so that a watchman which aborts - it does when its service is not
+    # running - is reported by that shell, whose stderr we drop.
     sh -c 'watchman watch-del-all >/dev/null 2>&1' 2>/dev/null || true
     echo "    🗑   watchman watches dropped"
   fi
@@ -191,7 +191,7 @@ fi
 # Asking only one is not a partial fix, it is a trap: the survivor keeps
 # in-memory state pointing into a cache that no longer exists, the next build
 # connects to it rather than starting fresh, and it fails on something like
-# "Could not read workspace metadata from .../metadata.bin" — a file the build
+# "Could not read workspace metadata from .../metadata.bin" - a file the build
 # never wrote and a path that is simply absent. Nothing about that names the
 # daemon, so it reads as a corrupt cache and survives another `clean-all`.
 if [ -d "$HOME/.gradle/caches" ]; then
@@ -223,7 +223,7 @@ fi
 
 echo
 if [ "$DRY_RUN" = "1" ]; then
-  echo "✅  Dry run complete — nothing was removed."
+  echo "✅  Dry run complete - nothing was removed."
 else
   echo "✅  Shared caches cleared too. The next build of anything on this machine is cold."
 fi

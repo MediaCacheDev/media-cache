@@ -1,5 +1,5 @@
 # Dispatches op 'put-from-file-move'. Same as 62-put-from-file-copy
-# but with `move: true` — the native side uses `rename(2)` semantics
+# but with `move: true` - the native side uses `rename(2)` semantics
 # (atomic when source + cache live on the same filesystem; copy +
 # unlink fallback across filesystems). After the install, the source
 # MUST be unlinked (`Filesystem.stat` throws) and the entry MUST hold

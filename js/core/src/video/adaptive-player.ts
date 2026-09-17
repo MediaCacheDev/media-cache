@@ -3,7 +3,7 @@
  *
  * Bridges an app-provided (or lazily imported) `hls.js` / `dash.js` player to a
  * `MediaCache` instance so every manifest, playlist and segment request is
- * served-and-filled through the cache — one composite entry per video (the same
+ * served-and-filled through the cache - one composite entry per video (the same
  * `VideoMemberStore` the native players use).
  *
  * The returned {@link AdaptiveStreamHandle} intentionally mirrors the subset of
@@ -13,7 +13,7 @@
  * web path can route HLS/DASH URLs through here with a single branch and keep
  * the rest of their wiring unchanged.
  *
- * `hls.js` / `dashjs` are **optional** — they are only needed when an adaptive
+ * `hls.js` / `dashjs` are **optional** - they are only needed when an adaptive
  * URL is actually played. When absent, HLS falls back to native playback on
  * Safari (uncached) and otherwise throws a descriptive error; DASH throws.
  */
@@ -46,7 +46,7 @@ export interface AdaptiveStreamConfig {
   /** Stable cache key for the composite entry. Defaults to the URL. */
   cacheKey?: string;
   /**
-   * Explicit format. When omitted it is sniffed from the URL extension — pass
+   * Explicit format. When omitted it is sniffed from the URL extension - pass
    * this for signed / extensionless manifest URLs.
    */
   format?: AdaptiveFormat;
@@ -89,7 +89,7 @@ export interface AdaptiveEventMap {
   error: { error: Error };
   /**
    * The cache's coverage of the composite as members land. `totalSize` and
-   * `percent` are always 0 — a manifest never states byte lengths, and the
+   * `percent` are always 0 - a manifest never states byte lengths, and the
    * native core reports the same for a composite parent.
    */
   cacheProgress: {
@@ -191,7 +191,7 @@ function applyDashCap(player: any, pref: BitratePreference): void {
   //
   // Not expressible as `maxBitrate: 1` either: a cap is a filter, and dash.js
   // answers a filter that excludes every representation by disregarding it and
-  // choosing its default — the *highest* rendition, the exact opposite of what
+  // choosing its default - the *highest* rendition, the exact opposite of what
   // was asked for. `initialBitrate` is a target rather than a filter, and its
   // "nothing qualifies" case resolves downwards to the lowest representation,
   // which is the behaviour wanted. Turning off `autoSwitchBitrate` then keeps
@@ -252,7 +252,7 @@ export function createAdaptiveStream(
   const listeners = new Map<keyof AdaptiveEventMap, Set<Listener>>();
   // Producer cadence for `cacheProgress`, fed by the subscriptions themselves
   // (design §10). Deliberately not on the cache bus: `event-emitter.ts` records
-  // why — the gate is subscription-driven, so a bus subscriber would resolve to
+  // why - the gate is subscription-driven, so a bus subscriber would resolve to
   // "every write" and pay a coverage read per segment.
   const progressCadence = createCacheProgressCadence();
   // Resolved lazily: the composite parent identity is the member store's to
@@ -264,7 +264,7 @@ export function createAdaptiveStream(
   /**
    * Adaptive `cacheProgress`: bytes and coverage, no total.
    *
-   * `totalSize` stays 0, which is not a shortfall on this platform — the native
+   * `totalSize` stays 0, which is not a shortfall on this platform - the native
    * core reports the same for a composite parent, because a manifest gives
    * segment counts and durations and never byte lengths, and under ABR the set
    * of variants is not even fixed. `percent` follows `totalSize` for the same
@@ -410,7 +410,7 @@ export function createAdaptiveStream(
         field: "hls",
         reason: "hls.js-not-installed",
         message:
-          "falling back to native HLS, which bypasses the cache entirely — install hls.js to route HLS through it",
+          "falling back to native HLS, which bypasses the cache entirely - install hls.js to route HLS through it",
       });
       el.src = config.url;
       return;
@@ -419,7 +419,7 @@ export function createAdaptiveStream(
     throw new Error(
       "HLS playback requires hls.js. Pass it as `hlsLib` (React Native: " +
             "`<AdaptiveLibsProvider>`). Installing it is not enough in a " +
-            "browser bundle — the fallback import uses a bare specifier, " +
+            "browser bundle - the fallback import uses a bare specifier, " +
             "which nothing resolves at runtime.",
     );
   }
@@ -434,7 +434,7 @@ export function createAdaptiveStream(
         throw new Error(
           "DASH playback requires dashjs. Pass it as `dashLib` (React Native: " +
             "`<AdaptiveLibsProvider>`). Installing it is not enough in a " +
-            "browser bundle — the fallback import uses a bare specifier, " +
+            "browser bundle - the fallback import uses a bare specifier, " +
             "which nothing resolves at runtime.",
         );
       }
@@ -525,7 +525,7 @@ export function createAdaptiveStream(
       if (video) video.currentTime = timeMs / 1000;
     },
     async getBufferedRanges() {
-      // The cache's coverage of the composite, not the MSE buffer — hls.js and
+      // The cache's coverage of the composite, not the MSE buffer - hls.js and
       // dash.js own that one and it is in time, not bytes. Empty until the
       // first member lands, which is also the honest answer before then.
       if (!readCoverage) return [];

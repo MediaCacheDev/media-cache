@@ -7,7 +7,7 @@ const CACHE_NAME = 'media-cache';
 
 const handler = createMediaCacheSWHandler({
   cacheName: CACHE_NAME,
-  // Only intercept the demo gallery images — video is handled by the MSE
+  // Only intercept the demo gallery images - video is handled by the MSE
   // session (which tags its requests with X-MediaCache-MSE for bypass).
   urlPatterns: [/\/media\/images\//],
 });

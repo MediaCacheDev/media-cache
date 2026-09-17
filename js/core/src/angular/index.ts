@@ -2,7 +2,7 @@
  * Angular binding for MediaCache.
  *
  * Provides a framework-agnostic service wrapper, injection token,
- * and provider factory. Does NOT depend on @angular/core at compile time —
+ * and provider factory. Does NOT depend on @angular/core at compile time -
  * uses plain TypeScript with documented Angular patterns.
  *
  * The consumer provides the Angular DI wiring; this module provides

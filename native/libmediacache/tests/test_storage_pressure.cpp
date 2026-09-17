@@ -150,7 +150,7 @@ TEST_F(StoragePressureTest, GentleCapsRoundAtQuarterOfCache) {
     StoragePressureConfig sp;
     sp.enabled = true;
     sp.thresholdBytes = 1 * GB;
-    sp.targetFreeBytes = 10 * GB;  // huge deficit — the cap must bind
+    sp.targetFreeBytes = 10 * GB;  // huge deficit - the cap must bind
     sp.minBudgetBytes = 0;
     sp.aggressiveness = StoragePressureAggressiveness::Gentle;
     auto em = makeManager(sp);
@@ -350,7 +350,7 @@ TEST(StoragePressureMediaCache, PushCheckEvictsAndPersistsIndex) {
         EXPECT_FALSE(cache.has("https://example.com/sp-b"));
     }
 
-    // The pressure round persists the index immediately — a fresh instance
+    // The pressure round persists the index immediately - a fresh instance
     // must see the trimmed truth, not phantom entries.
     {
         MediaCacheConfig cfg;
@@ -373,7 +373,7 @@ TEST(StoragePressureMediaCache, SharedIndexRealmDisablesPressureEviction) {
     cfg.storagePressure.targetFreeBytes = 10 * GB;
     cfg.storagePressure.minBudgetBytes = 0;
     cfg.storagePressure.aggressiveness = StoragePressureAggressiveness::Aggressive;
-    cfg.indexCoherence.shared = true;  // secondary realm — eviction owner elsewhere
+    cfg.indexCoherence.shared = true;  // secondary realm - eviction owner elsewhere
     MediaCache cache(cfg);
 
     std::vector<uint8_t> data(10 * KB, 0x42);

@@ -16,7 +16,7 @@ struct StatusCodeRetryPolicy {
 };
 
 /**
- * HTTP-lane retry policy — retries for requests that **completed** but came
+ * HTTP-lane retry policy - retries for requests that **completed** but came
  * back with a retryable HTTP error status (5xx / 408 / 429 by default,
  * per-code overrides via `perStatusCode`).
  *
@@ -38,7 +38,7 @@ struct HttpRetryPolicy {
 };
 
 /**
- * Transport-lane retry policy — retries for requests that **never completed**
+ * Transport-lane retry policy - retries for requests that **never completed**
  * (offline, DNS, TCP reset, timeout). Enabled by default so a download
  * resumes automatically when connectivity returns.
  */
@@ -54,7 +54,7 @@ struct TransportRetryPolicy {
     /**
      * When `true` (default) and a `ConnectivityObserver` is wired, transport
      * failures **wait for an `online` event** between retries (bounded by
-     * `reconnectWaitMs`). When `false`, retries still happen — but they skip
+     * `reconnectWaitMs`). When `false`, retries still happen - but they skip
      * the online-wait and just sleep the backoff curve.
      */
     bool waitForReconnect = true;
@@ -68,10 +68,10 @@ struct TransportRetryPolicy {
 
 /**
  * Two-lane retry policy. Identical shape at the cache level (MediaCacheConfig)
- * and the per-request level (GetOptions) — the caller resolves/merges the two
+ * and the per-request level (GetOptions) - the caller resolves/merges the two
  * before handing a fully-populated RetryPolicy to the engine.
  *
- * The lanes are fully independent — each has its own `enabled` switch,
+ * The lanes are fully independent - each has its own `enabled` switch,
  * attempt counter, retry cap, and backoff curve:
  *   - `http`      (httpStatus > 0): retryable error statuses. Off by default.
  *   - `transport` (httpStatus == 0, e.g. offline / DNS / TCP): connectivity

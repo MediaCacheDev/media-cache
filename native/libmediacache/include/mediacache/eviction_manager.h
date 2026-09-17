@@ -38,7 +38,7 @@ enum class StoragePressureAggressiveness { Gentle, Moderate, Aggressive };
  * Storage-pressure eviction (storage-pressure design §2): opt-in, reacts to
  * low device free space by evicting the least important entries (via the
  * configured eviction policy) instead of letting the OS delete files blindly.
- * The core never reads platform storage APIs — free bytes are pushed in
+ * The core never reads platform storage APIs - free bytes are pushed in
  * (`checkStoragePressure`) or polled from an installed provider on the
  * background-cleanup tick.
  */
@@ -79,7 +79,7 @@ public:
     ~EvictionManager();
 
     int evict();
-    // Size-based eviction only — preserves expired entries so SWR callers can
+    // Size-based eviction only - preserves expired entries so SWR callers can
     // still serve them stale. Mirrors the JS `enforceSizeLimit()` behavior.
     // Called inline after `MediaCache::get()` / `put()`. Full expiry-based
     // eviction runs in the background sweep (`runBackgroundSweep`).
@@ -100,7 +100,7 @@ public:
     int64_t lastActiveAt() const;
 
     // Reclaim down to `proactiveSweep.targetPercent` of maxSizeBytes. Runs
-    // on demand regardless of `proactiveSweep.enabled` — that flag only
+    // on demand regardless of `proactiveSweep.enabled` - that flag only
     // controls the automatic timer (runBackgroundSweep / background cleanup).
     int runProactiveSweep();
     int runIdleSweep();
@@ -113,7 +113,7 @@ public:
      * Storage-pressure check (storage-pressure design §2.2). `deviceFreeBytes`
      * is the free space on the volume holding the cache, as measured by the
      * platform layer. `signalled = true` means the OS itself flagged low
-     * storage (Android ACTION_DEVICE_STORAGE_LOW) — the OS signal is
+     * storage (Android ACTION_DEVICE_STORAGE_LOW) - the OS signal is
      * authoritative and bypasses our own thresholdBytes comparison; the
      * deficit math, aggressiveness caps, and cooldown still apply.
      * Pass a NEGATIVE `deviceFreeBytes` to have the installed provider
@@ -125,7 +125,7 @@ public:
     /**
      * Optional free-bytes provider. When set AND storagePressure.enabled, the
      * background-cleanup thread calls `checkStoragePressure(provider())` on
-     * its normal tick — periodic coverage with no extra platform wiring. The
+     * its normal tick - periodic coverage with no extra platform wiring. The
      * SDKs install this at create time (std::filesystem::space on the base
      * path by default; iOS overrides with volumeAvailableCapacityFor-
      * ImportantUsage which includes system-purgeable space).
@@ -150,7 +150,7 @@ public:
     void setEventEmitter(EventEmitter* events) { events_ = events; }
 
     /** Predicate identifying keys that must never be evicted right now
-        (e.g. a resource with an in-flight download — deleting its bytes
+        (e.g. a resource with an in-flight download - deleting its bytes
         mid-write would corrupt the stream). Consulted by evictByPolicy for
         both parent entries and chunk rows. */
     void setKeyProtectedPredicate(std::function<bool(const std::string&)> pred) {

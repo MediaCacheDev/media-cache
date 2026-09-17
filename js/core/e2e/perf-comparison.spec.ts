@@ -5,13 +5,13 @@ import { test, expect, type Page } from "@playwright/test";
  *
  * Measures real browser latency for:
  *   1. Control: plain fetch() (no caching layer)
- *   2. MediaCache + Cache API (with SW — zero-copy serving)
- *   3. MediaCache + Cache API (no SW — blob URL path)
- *   4. MediaCache + OPFS (no SW — blob URL path)
- *   5. MediaCache + IndexedDB (no SW — blob URL path)
+ *   2. MediaCache + Cache API (with SW - zero-copy serving)
+ *   3. MediaCache + Cache API (no SW - blob URL path)
+ *   4. MediaCache + OPFS (no SW - blob URL path)
+ *   5. MediaCache + IndexedDB (no SW - blob URL path)
  *
  * Each test populates the cache (warm), then measures repeated cache-hit reads.
- * Network latency is excluded from cache-hit measurements — we're testing
+ * Network latency is excluded from cache-hit measurements - we're testing
  * the overhead of our caching layer + storage backend.
  *
  * Run: npx playwright test e2e/perf-comparison.spec.ts
@@ -90,7 +90,7 @@ test.describe("Performance comparison", () => {
         ? `${(size / 1024).toFixed(0)}KB`
         : `${size}B`;
 
-    test(`Control: plain fetch() — ${label}`, async ({ page }) => {
+    test(`Control: plain fetch() - ${label}`, async ({ page }) => {
       await setupPage(page, false);
 
       const result = await page.evaluate(
@@ -135,7 +135,7 @@ test.describe("Performance comparison", () => {
       expect(s.avg).toBeLessThan(500);
     });
 
-    test(`SW + Cache API — ${label}`, async ({ page }) => {
+    test(`SW + Cache API - ${label}`, async ({ page }) => {
       await setupPage(page, true);
 
       const result = await page.evaluate(
@@ -152,7 +152,7 @@ test.describe("Performance comparison", () => {
           await cache.get(url, { strategy: "cache-first" });
           const coldMs = performance.now() - t0;
 
-          // Warm cache hits — SW serves from Cache API (zero-copy)
+          // Warm cache hits - SW serves from Cache API (zero-copy)
           const times: number[] = [];
           for (let i = 0; i < iterations; i++) {
             const t1 = performance.now();
@@ -174,7 +174,7 @@ test.describe("Performance comparison", () => {
       expect(s.avg).toBeLessThan(500);
     });
 
-    test(`No-SW + Cache API (blob URL) — ${label}`, async ({ page }) => {
+    test(`No-SW + Cache API (blob URL) - ${label}`, async ({ page }) => {
       await setupPage(page, false);
 
       const result = await page.evaluate(
@@ -215,7 +215,7 @@ test.describe("Performance comparison", () => {
       expect(s.avg).toBeLessThan(500);
     });
 
-    test(`No-SW + OPFS (blob URL) — ${label}`, async ({ page }) => {
+    test(`No-SW + OPFS (blob URL) - ${label}`, async ({ page }) => {
       await setupPage(page, false);
 
       const result = await page.evaluate(
@@ -256,7 +256,7 @@ test.describe("Performance comparison", () => {
       expect(s.avg).toBeLessThan(500);
     });
 
-    test(`No-SW + IndexedDB (blob URL) — ${label}`, async ({ page }) => {
+    test(`No-SW + IndexedDB (blob URL) - ${label}`, async ({ page }) => {
       await setupPage(page, false);
 
       const result = await page.evaluate(
@@ -339,7 +339,7 @@ test.describe("Performance comparison", () => {
   test("SW interception overhead (same Cache API, with vs without SW)", async ({
     page,
   }) => {
-    // Phase 1: No SW — populate cache, measure reads
+    // Phase 1: No SW - populate cache, measure reads
     await setupPage(page, false);
 
     const noSwTimes = await page.evaluate(async () => {
@@ -364,7 +364,7 @@ test.describe("Performance comparison", () => {
       return times;
     });
 
-    // Phase 2: With SW — new context, populate cache, measure reads
+    // Phase 2: With SW - new context, populate cache, measure reads
     const page2 = await page.context().newPage();
     await setupPage(page2, true);
 
@@ -398,7 +398,7 @@ test.describe("Performance comparison", () => {
       `SW avg=${swAvg.toFixed(2)}ms, delta=${overhead.toFixed(2)}ms`,
     );
 
-    // SW should add minimal overhead — less than 50ms on average
+    // SW should add minimal overhead - less than 50ms on average
     expect(Math.abs(overhead)).toBeLessThan(50);
   });
 });

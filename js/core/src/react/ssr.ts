@@ -1,6 +1,6 @@
 /**
  * Detects whether the current environment is server-side rendering.
- * MediaCache is a client-side library — it no-ops gracefully during SSR.
+ * MediaCache is a client-side library - it no-ops gracefully during SSR.
  */
 export function isSSR(): boolean {
   return (

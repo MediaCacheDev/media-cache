@@ -85,7 +85,7 @@ import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
  *   - Anywhere else            → {@link MemoryStorageAdapter} (volatile).
  *
  * Falling back to memory means nothing survives a reload, which off the web is
- * almost always a mistake rather than a choice — so each cache that lands here
+ * almost always a mistake rather than a choice - so each cache that lands here
  * reports it (see `config.option_downgraded` in the factory below).
  */
 function hasCacheApi(): boolean {
@@ -106,7 +106,7 @@ function resolveDefaultStorage(): StorageAdapter {
 export const DEFAULT_MAX_CACHE_SIZE_BYTES = 500 * 1024 * 1024;
 
 /**
- * Default cadence for the eviction manager's maintenance pass — one hour.
+ * Default cadence for the eviction manager's maintenance pass - one hour.
  * Aligned with every native binding (Swift / Kotlin / Capacitor / Flutter
  * / React Native).
  */
@@ -178,7 +178,7 @@ function contiguousFrom(coverage: ByteRange[], fromBytes: number): number {
 }
 
 /**
- * Creates a MediaCache instance — the one cache engine to serve them all.
+ * Creates a MediaCache instance - the one cache engine to serve them all.
  *
  * Calling with no arguments is supported and picks runtime-appropriate
  * defaults:
@@ -203,7 +203,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     defaults: config.name ? { cacheId: config.name } : undefined,
   });
 
-  // Adapters are built by the app, so they cannot ask us for a log — we hand
+  // Adapters are built by the app, so they cannot ask us for a log - we hand
   // them one, and their records then carry this cache's id and level.
   attachLog(storageInitial, log);
 
@@ -214,7 +214,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       field: "storage",
       reason: "no-adapter-and-no-cache-api",
       message:
-        "no `storage` adapter was passed and the Cache API is unavailable here, so caching is in memory only and will not survive a reload — pass an explicit adapter for persistence",
+        "no `storage` adapter was passed and the Cache API is unavailable here, so caching is in memory only and will not survive a reload - pass an explicit adapter for persistence",
     });
   }
 
@@ -257,7 +257,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     log,
   );
   // Cross-realm `shared` rule (index-persistence design §5.7): local periodic
-  // sweeps default OFF — one designated holder owns eviction. Explicit config
+  // sweeps default OFF - one designated holder owns eviction. Explicit config
   // still wins.
   const sharedIndex = config.indexCoherence?.shared === true;
   const plugins = new PluginRunner(config.plugins ?? [], log);
@@ -297,7 +297,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   );
 
   // In-flight protection for eviction. Streamed writes trigger size enforcement
-  // (see `_registerVideoChunk`), and `get`/`put` already do — but eviction must
+  // (see `_registerVideoChunk`), and `get`/`put` already do - but eviction must
   // never delete a resource whose bytes are still being written. `get`/`put`
   // downloads live in `queue`; video streams bypass it, so we additionally
   // treat a key as protected for a short window after its last streamed write.
@@ -331,7 +331,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   // Composite/member primitive (cache.composite). Reuses the same storage,
   // RangeStore machinery, and metadata-backed parent/chunk eviction as
-  // streaming entries — members are just id-addressed chunks under one parent.
+  // streaming entries - members are just id-addressed chunks under one parent.
   const compositeManager = createCompositeManager({
     storage: config.storage,
     log,
@@ -372,7 +372,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         entry.ttl = ttlSec;
         // Not `ttlSec > 0 ? … : null`: a TTL of 0 is a freshness window of zero
         // ("expire immediately"), and mapping it to a null expiry said the
-        // opposite — never expires — so a cache built to revalidate on every
+        // opposite - never expires - so a cache built to revalidate on every
         // read would pin its videos forever. Absent is already ruled out by
         // ttlIsSet, which is what createEntry() relies on too.
         entry.expiresAt = Date.now() + ttlSec * 1000;
@@ -381,7 +381,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     },
     onChunkWritten(parentKey, fromBytes, toBytes, ttlSec) {
       // Packed chunk table on the parent (design §6, §9): one record per cached
-      // chunk keyed by byte-window, carrying full eviction stats — the SINGLE
+      // chunk keyed by byte-window, carrying full eviction stats - the SINGLE
       // source of truth for chunk metadata (no per-chunk child rows). Eviction
       // candidates and listChunks() are synthesized from it; tier-2 index
       // adapters persist each record O(1) via putChunk.
@@ -425,7 +425,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     log,
     // `totalRetries` was declared on `CacheMetrics` from the start and never
     // written, so it read 0 on every JS-core surface while the C++ core counted
-    // it properly. Counted here rather than off the bus — see
+    // it properly. Counted here rather than off the bus - see
     // `StrategyContext.onRetryScheduled` for why the event won't do.
     onRetryScheduled: () => {
       metrics.totalRetries++;
@@ -456,8 +456,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   emitter.on("cacheMiss", (event) => {
     metrics.cacheMisses++;
     metrics.totalRequests++;
-    // A streaming session that opens on a partly-cached video is a miss — it
-    // still needs the network — but the bytes already on disk are served
+    // A streaming session that opens on a partly-cached video is a miss - it
+    // still needs the network - but the bytes already on disk are served
     // locally and would otherwise vanish from `bandwidthSaved`.
     const e = event as import("./types.js").CacheMissEvent;
     if (e.bytesFromCache && e.bytesFromCache > 0) {
@@ -487,13 +487,13 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   emitter.on("fetchSuppressed", () => {
     // Not a `totalError`: nothing went wrong here, a known failure was replayed.
     // Counted separately because it is the number that says what the feature is
-    // worth — origin requests that did not happen.
+    // worth - origin requests that did not happen.
     metrics.suppressedRequests++;
   });
 
   // Lifecycle records come off the bus rather than from each producer, so they
   // are emitted once and in one auditable place. Attaches only the listeners the
-  // configured level would actually use — see logging/bus-log.ts.
+  // configured level would actually use - see logging/bus-log.ts.
   // Keys currently being traced above the cache's level, by `logLevel` on a
   // single call. Ref-counted, because two concurrent gets for one key may ask
   // for different levels and the more verbose one should win while it lasts.
@@ -505,7 +505,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   /**
    * Trace one key above the cache's level for the life of one request. Returns
-   * the release, which must run whatever the request's outcome — a leaked claim
+   * the release, which must run whatever the request's outcome - a leaked claim
    * would leave the cache permanently verbose for that key.
    */
   function traceKey(key: string, level: LogLevel): () => void {
@@ -571,7 +571,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const log = requestLog(options);
     // Dead-argument guard: when a resolver is active it mints the fetch URL
     // from the (cacheKey-derived) key, so a URL passed alongside an explicit
-    // cacheKey is used by nobody — not for the key (cacheKey wins) and not for
+    // cacheKey is used by nobody - not for the key (cacheKey wins) and not for
     // the fetch (the resolver overrides it). Flag the redundant call.
     if (url && options.cacheKey && (options.resolveSignedUrl ?? config.resolveSignedUrl)) {
       log.warn("api.misuse", {
@@ -580,12 +580,12 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         cacheKey: options.cacheKey,
         url,
         message:
-          "a signed-URL resolver is active, so the URL argument is ignored — the resolver mints " +
+          "a signed-URL resolver is active, so the URL argument is ignored - the resolver mints " +
           "the fetch URL from the cacheKey. Use get({ cacheKey }) for key-addressed requests, " +
           "or drop the cacheKey to fetch this URL.",
       });
     }
-    // Note: don't synthesize a default priority here — that would clobber a
+    // Note: don't synthesize a default priority here - that would clobber a
     // stored entry.priority via applyRequestDefaultsToEntry on a bare get().
     // The strategy engine + queue resolve the effective priority via
     // resolveFetchContext (call > entry > "normal"). Forwarding stays explicit
@@ -595,7 +595,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     const revalidation: { promise?: Promise<import("./types.js").CachedMedia | null> } = {};
 
-    // §P1.5g: `mediaRequested` is per-caller observability — emit here,
+    // §P1.5g: `mediaRequested` is per-caller observability - emit here,
     // outside the in-flight-dedup path inside `fetchAndStore`. K concurrent
     // `get()` calls for the same key all record their `mediaRequested`.
     emitter.emit({
@@ -606,7 +606,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     });
 
     // §Manifest: an HLS/DASH manifest URL (by extension/format override, or an
-    // explicit `composite` block) routes into the member path — bare manifest =
+    // explicit `composite` block) routes into the member path - bare manifest =
     // text-only; `variant`/`range` warm the covering segments. Branches above
     // the generic byte-range path because here `range` means *seconds → segments*.
     const manifestKind: ManifestKind | null =
@@ -615,14 +615,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       return getManifest(url, key, manifestKind, options);
     }
 
-    // §Range: a `range` window routes `get()` into the composite offset path —
+    // §Range: a `range` window routes `get()` into the composite offset path -
     // resolve to exactly the requested bytes (cache-first, gap-fill from the
     // network) instead of the whole-asset strategy engine.
     if (options.range) {
       return getRange(url, key, options);
     }
 
-    // Outer cancel/priority controller — forwarded to the queue handle when
+    // Outer cancel/priority controller - forwarded to the queue handle when
     // the strategy path decides to do a coalesced fetch. Every caller gets
     // its own outer AbortController so caller-level `cancel()` stays
     // subscriber-aware (see DownloadQueue.enqueue: dec subscribers, only
@@ -631,7 +631,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const outerAbort = new AbortController();
     // When the caller aborts their `options.signal` directly (as opposed to
     // calling `handle.cancel()`), we must ALSO tell the queue this
-    // subscriber is leaving — otherwise the queue's own internal signal
+    // subscriber is leaving - otherwise the queue's own internal signal
     // (which replaces `options.signal` inside the leader, see
     // `fetchAndStore` in strategies.ts) keeps the work alive and the
     // waiting promise never settles. Resolves a class of hangs where
@@ -727,15 +727,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * Ranged `get()` — resolve a single asset to exactly the requested byte
+   * Ranged `get()` - resolve a single asset to exactly the requested byte
    * window, served from (and persisted into) the composite offset store under
    * the same parent `key` a whole-asset `get()`/`stream()` would use.
    *
-   * - **`{ fromBytes, toBytes }`** — exact. Cache-first: serve cached coverage,
+   * - **`{ fromBytes, toBytes }`** - exact. Cache-first: serve cached coverage,
    *   gap-fill the missing sub-ranges with `Range` requests, write them back,
    *   then resolve the contiguous window from `fromBytes` (clamped to what the
    *   server could serve, so a window past EOF degrades gracefully).
-   * - **`{ fromSeconds, toSeconds }`** — a generic asset is not time-addressable here
+   * - **`{ fromSeconds, toSeconds }`** - a generic asset is not time-addressable here
    *   (HLS/DASH seconds land in the manifest path, Phase 1.5), so this is a
    *   **soft reject**: `warn` + `handle.error`, no network, no throw.
    *
@@ -747,7 +747,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   /**
    * Resolve a `{ fromSeconds, toSeconds }` window to a `[fromBytes, toBytes)` byte range
    * for a progressive (single-file) MP4, using the asset's moov via a transient
-   * {@link createStreamingSession} — keyframe-aligned where the sample table is
+   * {@link createStreamingSession} - keyframe-aligned where the sample table is
    * present, proportional (duration↔size) otherwise. This is the same offset
    * machinery `stream()`/prefetch use, so a section warmed by `get({ range })`
    * lines up with what the player reads back.
@@ -757,7 +757,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    * `cache-only` miss, or no URL/resolver to fetch the moov. The transient
    * session reads/writes the *same* `config.storage` under `key` as the
    * composite entry, so a moov region it fetches is reused (default storage
-   * mode; a `segmented`-mode entry may refetch the moov region once — harmless).
+   * mode; a `segmented`-mode entry may refetch the moov region once - harmless).
    */
   async function resolveSecondsWindow(
     url: string,
@@ -851,7 +851,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Resolve the byte window. An exact `{ fromBytes, toBytes }` passes straight
       // through; a `{ fromSeconds, toSeconds }` window is resolved against the asset's
       // moov (keyframe-aligned, with a proportional fallback) via a transient
-      // streaming session — the same machinery stream()/prefetch use. When the
+      // streaming session - the same machinery stream()/prefetch use. When the
       // asset isn't time-addressable (no reachable moov / not range-capable, or
       // a cache-only miss), it's a soft miss: warn + null, no throw, no fetch.
       let fromBytes: number;
@@ -873,7 +873,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
             url,
             fromBytes: range.fromSeconds,
             message:
-              `range { fromSeconds: ${range.fromSeconds}, toSeconds: ${range.toSeconds} } is not resolvable — ` +
+              `range { fromSeconds: ${range.fromSeconds}, toSeconds: ${range.toSeconds} } is not resolvable - ` +
               "needs a time-addressable asset (an indexed MP4 with a reachable moov, or an " +
               "HLS/DASH manifest). No bytes fetched.",
           });
@@ -889,7 +889,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       if (toBytes <= fromBytes) {
         throw new ConfigError(
-          `range { fromBytes: ${fromBytes}, toBytes: ${toBytes} } is empty — toBytes must exceed fromBytes`,
+          `range { fromBytes: ${fromBytes}, toBytes: ${toBytes} } is empty - toBytes must exceed fromBytes`,
         );
       }
 
@@ -976,7 +976,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Aggregated, not the raw row: a ranged read's bytes live in the packed
       // chunk table, so the row itself reports 0. `list()` and `getEntry()`
       // already aggregate for exactly this reason and say they must not
-      // disagree about the same entry — this path was the one that did, which
+      // disagree about the same entry - this path was the one that did, which
       // is why a window that did arrive was reported as zero bytes by every
       // facade mapping a size off the returned entry.
       const entry =
@@ -1079,7 +1079,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         signal: ctx.signal,
       });
       if (!resp.ok) {
-        throw new Error(`Failed to fetch member "${plan.id}" — HTTP ${resp.status}`);
+        throw new Error(`Failed to fetch member "${plan.id}" - HTTP ${resp.status}`);
       }
       data = await resp.arrayBuffer();
     }
@@ -1089,11 +1089,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * Manifest-aware `get()` — HLS/DASH. A **bare** manifest get caches just the
+   * Manifest-aware `get()` - HLS/DASH. A **bare** manifest get caches just the
    * manifest text (one member, classified `manifest`) and never downloads video.
    * When `variant` and/or `range` is given it parses the manifest, selects a
    * variant (highest-bitrate default), windows the covering segments, and warms
-   * them — plus init/map + (HLS) AES keys — into the member store of the parent
+   * them - plus init/map + (HLS) AES keys - into the member store of the parent
    * `key`. Resolves to a {@link CachedMedia} over the manifest text; the parent
    * key is what the player/adapter reads from.
    */
@@ -1145,14 +1145,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         // Cache-level credentials count here too. Every member of a composite
         // goes to the same origin as the `get()` that would have fetched it
         // whole, so an `Authorization` set once on the cache has to reach the
-        // manifest and segments as well — otherwise auth appears to work until
+        // manifest and segments as well - otherwise auth appears to work until
         // the asset happens to be HLS.
         headers: { ...config.headers, ...options.headers },
         credentials: options.credentials ?? config.credentials,
         signal: outerAbort.signal,
       };
 
-      // 1. Manifest text member (always) — classified for a short TTL.
+      // 1. Manifest text member (always) - classified for a short TTL.
       const manifest = await warmMember(
         entry,
         { id: "manifest", url: manifestUrl, kind: "manifest" },
@@ -1182,7 +1182,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
                 : segmentTtl;
           if (warm) {
             // Tolerant warm: a single unreachable segment shouldn't sink the
-            // whole section — tally it and keep warming the rest.
+            // whole section - tally it and keep warming the rest.
             try {
               const res = await warmMember(entry, p, { ...baseCtx, ttl });
               if (res.fetched) downloaded = true;
@@ -1313,7 +1313,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       return planHlsMediaMembers(media, range);
     }
 
-    // DASH — single MPD carries everything.
+    // DASH - single MPD carries everything.
     const mpd = parseDashMpd(manifestText, manifestUrl);
     const reps = collectDashVideoReps(mpd);
     if (reps.length === 0) return [];
@@ -1389,7 +1389,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   /** Normalise binary / base64 input to a clean ArrayBuffer slice. */
   function toArrayBuffer(data: Exclude<PutData, PutFilePath>): ArrayBuffer {
     if (typeof data === "string") {
-      // Base64 — `string` is unambiguously base64 at put-time (file paths
+      // Base64 - `string` is unambiguously base64 at put-time (file paths
       // go through the `{ path }` shape).
       return decodeBase64(data);
     }
@@ -1406,7 +1406,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
    * Adopt a file from disk into storage. Uses the storage adapter's optional
    * `writeFromPath` for zero-copy when available (Node FS), otherwise falls
    * back to `fs.readFile` + `write`. Throws a clear error when no Node fs is
-   * reachable (browser / service worker) — the file-path variant has no
+   * reachable (browser / service worker) - the file-path variant has no
    * web equivalent.
    */
   async function installFromPath(
@@ -1437,7 +1437,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     if (!fs) {
       throw new Error(
         "put: file-path input ({ path }) is not supported on this " +
-          "platform — pass an ArrayBuffer / Uint8Array / base64 string " +
+          "platform - pass an ArrayBuffer / Uint8Array / base64 string " +
           "instead. (Browsers and service workers have no real-FS path " +
           "the cache can rename or copy from.)",
       );
@@ -1466,7 +1466,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   /**
    * Merge a batch's `sharedOptions` with one item's `options`: shallow,
-   * item-wins per field — except `tags`, which are UNIONED (deduped) so a
+   * item-wins per field - except `tags`, which are UNIONED (deduped) so a
    * shared batch tag survives alongside per-item tags. `priority` defaults to
    * `"low"` when neither layer set it.
    */
@@ -1503,7 +1503,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       items = input as PrefetchItem[];
     }
 
-    // `cacheKey` can't be shared across a batch — every URL would collide onto
+    // `cacheKey` can't be shared across a batch - every URL would collide onto
     // the same key. Strip it from the shared layer (dev-mode warn); per-item
     // `cacheKey` is honored below.
     if (shared.cacheKey !== undefined) {
@@ -1512,7 +1512,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
         reason: "shared-cache-key",
         cacheKey: shared.cacheKey,
         message:
-          "'cacheKey' cannot be set on shared options — it would collide across URLs. Ignoring " +
+          "'cacheKey' cannot be set on shared options - it would collide across URLs. Ignoring " +
           "it. Set a per-item cacheKey via prefetch([{ url, options: { cacheKey } }]).",
       });
       const { cacheKey: _ignored, ...rest } = shared;
@@ -1537,7 +1537,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.markStale(key);
       // Forget any remembered failure too. A soft invalidation says "check this
       // again next time", and an active suppression window would answer that
-      // request from the record instead — the caller would have asked for a
+      // request from the record instead - the caller would have asked for a
       // refresh and got silence. (A hard invalidation drops the whole row, so
       // the record goes with it.)
       metadata.clearFailure(key);
@@ -1640,8 +1640,8 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   function resetMetrics(): void {
     // Only the accumulated counters are cleared. The three gauges `getMetrics`
-    // derives from live sources — `activeDownloads`, `queuedDownloads` and
-    // `activeFailures` — are overwritten on every read, so a reset cannot and
+    // derives from live sources - `activeDownloads`, `queuedDownloads` and
+    // `activeFailures` - are overwritten on every read, so a reset cannot and
     // must not claim a busy queue is empty.
     Object.assign(metrics, createMetricsCounter());
     _cacheLatencySum = 0;
@@ -1656,16 +1656,16 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function has(urlOrKey: string): Promise<boolean> {
     await ensureInitialized();
-    // Either form is accepted. The argument is tried as a key first — for a
+    // Either form is accepted. The argument is tried as a key first - for a
     // default-derived key it *is* the normalized URL, so that single read
-    // answers the common case — and only a miss pays for resolving it as a URL.
+    // answers the common case - and only a miss pays for resolving it as a URL.
     // A custom cacheKey is stored verbatim and would not survive normalization,
     // which is why the raw lookup comes first rather than second.
     //
     // Coherent read (§9.6): reflects a cross-realm create/delete.
     //
     // A row holding nothing but a failure record is a note about an asset, not
-    // the asset — answering `true` here would make a permanently broken URL
+    // the asset - answering `true` here would make a permanently broken URL
     // read as cached.
     const present = (entry: import("./types.js").CacheEntry | null): boolean =>
       entry !== null && !isFailureOnlyEntry(entry);
@@ -1727,14 +1727,14 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     listener: CacheEventListener<T>,
     opts?: HandleSubscribeOptions,
   ): () => void {
-    // Same throttle semantics as `handle.on(...)` — coalesce high-frequency
+    // Same throttle semantics as `handle.on(...)` - coalesce high-frequency
     // streams (downloadProgress / cacheProgress) at the cache level too, so a
     // long-lived cache-wide observer can rate-limit without hand-rolling a
     // debounce. No opts → the raw listener is registered unchanged.
     const wrapped = (opts ? makeThrottled<T>(listener, opts) : listener) as CacheEventListener<T>;
     const off = emitter.on(type, wrapped);
     // A keyless cache-level progress subscriber contributes a *global* cadence
-    // floor — it retunes the source producer for every key (progress events
+    // floor - it retunes the source producer for every key (progress events
     // only; no-op otherwise). See §10.3/§10.8-A.
     const offCadence = emitter.registerProgressCadence(type, null, opts?.everyMs);
     return () => {
@@ -1751,15 +1751,15 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * Tear down the cache. Detachment is synchronous — timers are cancelled and
-   * listeners dropped before this returns, so nothing fires afterwards — while
+   * Tear down the cache. Detachment is synchronous - timers are cancelled and
+   * listeners dropped before this returns, so nothing fires afterwards - while
    * the returned promise settles once the final writes have landed.
    *
    * Awaiting is optional and old fire-and-forget calls keep working, so the
    * promise never rejects: a failed flush is logged rather than thrown, since
    * an unhandled rejection from an un-awaited `destroy()` would be a worse
    * outcome than the flush already being lost. Await it when what happens next
-   * touches the same storage — removing the cache directory, most obviously,
+   * touches the same storage - removing the cache directory, most obviously,
    * which otherwise races the last write.
    */
   function destroy(): Promise<void> {
@@ -1774,7 +1774,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       try {
         // Startup reconciliation and sweeps first: either can still be writing,
         // and flushing before they settle would persist a state that is already
-        // stale — or worse, let a delete land after the final flush.
+        // stale - or worse, let a delete land after the final flush.
         await startupSync;
         await eviction.drain();
         // Lifecycle flush (design §9.6): write back any coalesced index changes.
@@ -1801,21 +1801,21 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const entry = metadata.get(key);
     // A streamed parent keeps its bytes in the packed chunk table rather than
     // on the row, so the raw row reports a fully cached video as 0 B. Matches
-    // what `list()` reports — the two must not disagree about the same entry.
+    // what `list()` reports - the two must not disagree about the same entry.
     if (entry?.chunks) return metadata.aggregateParent(key) ?? entry;
     return entry;
   }
 
   // The async name is the one the framework bindings expose, so it is the one
   // most code should reach for; `getEntrySync` stays for callers that cannot
-  // await. The `await` buys initialization — the lookup itself is a map read.
+  // await. The `await` buys initialization - the lookup itself is a map read.
   async function getEntry(key: string): Promise<import("./types.js").CacheEntry | null> {
     await ensureInitialized();
     return getEntrySync(key);
   }
 
   // Coverage for a streamed/composite entry, read straight off the range
-  // manifest — the same source `measureCoverage` totals for `sync()` and the
+  // manifest - the same source `measureCoverage` totals for `sync()` and the
   // stream handle's own `getBufferedRanges()` reports. Having it here as well
   // is what lets a caller ask about a video it is not currently playing:
   // after `prefetchStream()`, or on the next page load, there is no handle to
@@ -1828,7 +1828,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // the interface docs before reaching for this in a render loop.
   //
   // A key with no manifest reads as `[]` rather than throwing, which is the
-  // honest answer — nothing of it is cached.
+  // honest answer - nothing of it is cached.
   async function getBufferedRanges(key: string): Promise<ByteRange[]> {
     await ensureInitialized();
     const map = await evictionRangeStore.getRangeMap(key);
@@ -1878,7 +1878,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   const RANGEMAP_SUFFIX = ":rangemap";
-  // Owned by a parent entry — these hold the actual video/range bytes and
+  // Owned by a parent entry - these hold the actual video/range bytes and
   // sidecars, NOT independent files. Orphan GC must treat them as internal so it
   // never deletes a valid HLS/DASH/range entry's data (design §9.7 gap #1/#2).
   const RANGE_BLOB_RE = /:range:\d+-\d+$/;
@@ -1903,7 +1903,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * How many bytes a chunked/composite parent actually holds — measured from
+   * How many bytes a chunked/composite parent actually holds - measured from
    * RangeStore coverage / the packed chunk table rather than a blob at
    * `entry.key` (whose bytes live under `:range:*` / `:seg:*` / `:members`).
    * This is what makes `sync()` composite/range-aware (design §9.7).
@@ -1917,7 +1917,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       return map.getTotalBytes();
     } catch (err) {
       // Null rather than 0, because sync reads a zero as "the payload is gone"
-      // and drops the index record — so an unreadable range map would cost a
+      // and drops the index record - so an unreadable range map would cost a
       // re-download of a video that is in fact still on disk.
       log.warn("storage.read_failed", {
         reason: "coverage-probe",
@@ -1960,7 +1960,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     };
 
     const syncConfig = config.sync ?? {};
-    // Absent means "use my config", not "false" — an app that asked for deletion
+    // Absent means "use my config", not "false" - an app that asked for deletion
     // should still get it from a bare sync().
     const removeOrphanedFiles =
       options?.removeOrphans ?? syncConfig.removeOrphanedFiles ?? false;
@@ -1969,11 +1969,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     const allEntries = metadata.getAll();
     for (const entry of allEntries) {
       // Child chunk rows are owned by their parent (their bytes are parent
-      // coverage, never a blob at the child key) — never orphan-check them
+      // coverage, never a blob at the child key) - never orphan-check them
       // directly; they're reclaimed with the parent.
       if (entry.parentKey) continue;
 
-      // Never judge a key something is writing right now — between a row being
+      // Never judge a key something is writing right now - between a row being
       // registered and its bytes landing it is indistinguishable from a dead
       // one. Same predicate eviction uses, for the same reason.
       if (automatic && isLiveKey(entry.key)) continue;
@@ -1983,7 +1983,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // wrongly deletes valid videos (design §9.7 gap #1). Check coverage.
       //
       // Measure rather than merely probe: the byte count is what lets us repair
-      // an entry whose accounting has drifted, and it costs nothing extra — the
+      // an entry whose accounting has drifted, and it costs nothing extra - the
       // range map is fetched either way, and getSize sits next to the exists()
       // call it replaces.
       let measured: number;
@@ -2002,7 +2002,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       if (measured === 0) {
         // An automatic pass repairs; it deletes only if the app asked it to.
-        // Dropping a row is not free — the next request re-downloads — and no
+        // Dropping a row is not free - the next request re-downloads - and no
         // guard can fully distinguish "the bytes are gone" from "the bytes have
         // not arrived yet" while the app is running. An entry whose payload is
         // genuinely missing is caught and refetched on its next read anyway, so
@@ -2024,7 +2024,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // a cache believe it is fuller (or emptier) than it is.
       if (measured !== entry.size) {
         // In place, not a replacement object. `getAll()` hands back live records,
-        // and there is an await between reading one and writing it back — long
+        // and there is an await between reading one and writing it back - long
         // enough for a member write to have added a packed chunk to the very
         // record we would be overwriting with our older copy of it.
         entry.size = measured;
@@ -2153,7 +2153,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     clearFailure,
     clearFailures,
     // Wrapped rather than passed through, so the internal `automatic` flag stays
-    // internal — a caller reaching it would be asking sync to skip their own
+    // internal - a caller reaching it would be asking sync to skip their own
     // session's records without any way to know that is what they did.
     sync: (options?: { removeOrphans?: boolean }) => sync(options),
     defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
@@ -2167,7 +2167,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     isServiceWorkerControlled: swControlled,
     _registerVideoChunk(parentKey: string, url: string, fromBytes: number, toBytes: number, _chunkIndex: number, totalSize?: number | null): void {
       // Packed table only (§9): the progressive/MSE path now records chunks the
-      // same way the composite path does — previously it materialised child
+      // same way the composite path does - previously it materialised child
       // rows and never populated the packed table, leaving the two video paths
       // inconsistent.
       // No eviction mode here: the packed table records what is cached, which
@@ -2199,11 +2199,11 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       urlOrOptions: string | StreamOptions,
       options?: StreamOptions,
     ): StreamHandle {
-      // Overload 1 — regular video: stream(url, options?).
+      // Overload 1 - regular video: stream(url, options?).
       if (typeof urlOrOptions === "string") {
         return createStream(cache, urlOrOptions, options);
       }
-      // Overload 2 — URL-less (signed) video: stream({ cacheKey, resolveSignedUrl }).
+      // Overload 2 - URL-less (signed) video: stream({ cacheKey, resolveSignedUrl }).
       // Mirrors get()'s overload 2; the real URL is obtained from the resolver.
       const opts = urlOrOptions;
       if (!opts.cacheKey) {
@@ -2229,7 +2229,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Canonical everyday video-prefetch verb (parity with the native SDKs and
       // the file `prefetch`): register the entry + warm the head, then release
       // the session. A later `stream()` for the same key resumes from the warmed
-      // head. On web this is `stream()` without `attach()`. Fire-and-forget —
+      // head. On web this is `stream()` without `attach()`. Fire-and-forget -
       // never throws (mirrors `prefetch`'s `allSettled` contract).
       const handle = cache.stream(url, options);
       try {
@@ -2310,7 +2310,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
           reason: "warm-section-manifest",
           error: asError(err),
         });
-        // A hard failure (e.g. the manifest itself is unreachable) — surface it
+        // A hard failure (e.g. the manifest itself is unreachable) - surface it
         // as a failed member rather than throwing; per-segment failures are
         // already tallied inside getManifest.
         if (warm.warmed === 0 && warm.failed === 0) warm.failed++;
@@ -2351,7 +2351,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       const ttlSec = options.ttl ?? config.defaultTTL;
       if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
-        // 0 means "expire immediately", as it does for get() — see onParent.
+        // 0 means "expire immediately", as it does for get() - see onParent.
         entry.expiresAt = Date.now() + ttlSec * 1000;
       }
 
@@ -2364,7 +2364,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       key: string,
       scope?: "item" | "cache",
     ): Promise<SignedUrlResult | null> {
-      // `item` scope must use the per-key resolver only — falling back to the
+      // `item` scope must use the per-key resolver only - falling back to the
       // cache-level one would mint the wrong URL for that item. `cache` scope
       // (or unspecified) uses the per-key resolver if present, else config.
       const resolver =

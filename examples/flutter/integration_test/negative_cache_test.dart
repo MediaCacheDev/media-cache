@@ -4,15 +4,15 @@
 ///
 /// Every assertion here is anchored on the origin's own request counter
 /// (`/_counts`), because "was the failure remembered" is only observable as an
-/// absence — the request that did not happen. The events are checked too, but
+/// absence - the request that did not happen. The events are checked too, but
 /// an event without the counter would not distinguish suppression from a
 /// second fetch that happened to fail the same way.
 ///
 /// The defaults do the work: a 404 is `kDeterministic` in the core, meaning
 /// `after: 1` and a five-minute window, so one failure is enough to suppress
-/// and no test needs to wait. 401 and 403 are `kNever` — they describe the
+/// and no test needs to wait. 401 and 403 are `kNever` - they describe the
 /// caller, not the asset, and an app that re-authenticates must not stay
-/// broken — which is its own test below.
+/// broken - which is its own test below.
 ///
 /// Run with:
 ///   flutter test integration_test/negative_cache_test.dart -d <device_id>
@@ -83,7 +83,7 @@ void main() {
   }
 
   /// A `get` that is expected not to produce an entry. Returns whatever the
-  /// SDK used to say no — an exception or a null — so a test can assert the
+  /// SDK used to say no - an exception or a null - so a test can assert the
   /// request was refused without pinning which of the two it was.
   Future<Object?> failingGet(MediaCache c, String url,
       {GetOptions? options}) async {
@@ -112,7 +112,7 @@ void main() {
   });
 
   group('Negative cache', () {
-    testWidgets('off by default — every caller gets its own 404',
+    testWidgets('off by default - every caller gets its own 404',
         (tester) async {
       // The feature is opt-in, so an SDK that suddenly started suppressing
       // would be a breaking change for anyone relying on retry-by-refetch.
@@ -256,7 +256,7 @@ void main() {
       expect(await failingGet(cache!, url), isNotNull);
 
       expect(await originHits(url), 2,
-          reason: 'a 401/403 must not be remembered — credentials can change '
+          reason: 'a 401/403 must not be remembered - credentials can change '
               'between the two calls');
     });
 

@@ -1,17 +1,17 @@
 /**
- * Composite entries + members — the reusable "one cache entry, many parts"
+ * Composite entries + members - the reusable "one cache entry, many parts"
  * primitive that underpins HLS/DASH caching and byte-range `get()`.
  *
  * Two layers, both built on the existing {@link RangeStore} (so every
- * StorageAdapter works unchanged — only the physical mode availability differs):
+ * StorageAdapter works unchanged - only the physical mode availability differs):
  *
- * - **Layer 1 — composite entry (offset-addressed):** one parent key whose
+ * - **Layer 1 - composite entry (offset-addressed):** one parent key whose
  *   bytes are written/read by byte offset, with chunk-level eviction
  *   (`writeChunk` / `readChunk` / `ranges` / `evictChunk`). The general
- *   primitive — useful well beyond HLS/DASH (model shards, tiled assets,
+ *   primitive - useful well beyond HLS/DASH (model shards, tiled assets,
  *   sprite atlases, any grouped multi-part resource).
  *
- * - **Layer 2 — members (id-addressed):** a thin allocator + member map
+ * - **Layer 2 - members (id-addressed):** a thin allocator + member map
  *   (`id → {offset,len,ttl?}`) on top of Layer 1. A member's first write
  *   appends at the parent's `nextOffset`; presence is **derived from Layer-1
  *   coverage** (no second source of truth) so evicting a chunk simply makes the
@@ -52,13 +52,13 @@ interface MemberRecord {
   offset: number;
   len: number;
   ttl?: number;
-  /** Epoch ms of the last write — the reference point for `ttl`. */
+  /** Epoch ms of the last write - the reference point for `ttl`. */
   writtenAt?: number;
 }
 
 /**
  * A member past its TTL reads as absent so callers refetch it (live HLS
- * playlists depend on this — `manifestTtl` must actually expire the cached
+ * playlists depend on this - `manifestTtl` must actually expire the cached
  * playlist, not just mark it for the next eviction sweep). Its bytes stay on
  * disk until the sweep or an overwrite reclaims them. Records persisted before
  * `writtenAt` existed never expire here (sweep-only), preserving old entries.
@@ -89,7 +89,7 @@ export interface CompositeManagerDeps {
   videoShapeDefaults?: VideoShapeOptions;
   /**
    * Register/refresh the parent (video) entry so it obeys the same TTL / tags /
-   * pinned / eviction rules as a `get()` entry. Optional — omitted in isolation
+   * pinned / eviction rules as a `get()` entry. Optional - omitted in isolation
    * unit tests that exercise only the storage primitive.
    */
   onParent?(parentKey: string, options: CompositeOptions): void;
@@ -182,7 +182,7 @@ export function createCompositeManager(
       };
     } catch (err) {
       // The parent still has its bytes on disk, but the map naming its members
-      // is gone — so members will be re-appended rather than reused.
+      // is gone - so members will be re-appended rather than reused.
       log.warn("storage.corrupt", {
         cacheKey: parentKey,
         reason: "member-map-unreadable",

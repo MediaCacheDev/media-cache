@@ -81,7 +81,7 @@ class _BasicCacheScreenState extends State<BasicCacheScreen> {
       try {
         result = await widget.cache.get(url);
       } on MediaCacheException {
-        // Failed fetch with nothing servable cached now throws — skip it.
+        // Failed fetch with nothing servable cached now throws - skip it.
         continue;
       }
       sw.stop();

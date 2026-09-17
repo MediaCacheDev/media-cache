@@ -51,7 +51,7 @@ struct StrategiesView: View {
 
             Picker("Image URL", selection: $selectedURLIndex) {
                 ForEach(0..<DemoConfig.imageURLs.count, id: \.self) { i in
-                    Text("Image \(i + 1) — id/\(( i + 1) * 10)").tag(i)
+                    Text("Image \(i + 1) - id/\(( i + 1) * 10)").tag(i)
                 }
             }
 
@@ -88,7 +88,7 @@ struct StrategiesView: View {
                     LabeledContent("Latency", value: String(format: "%.1f ms", ms))
                 }
             } else {
-                Text("No result yet — tap Fetch")
+                Text("No result yet - tap Fetch")
                     .foregroundStyle(.secondary)
             }
         } header: {
@@ -167,7 +167,7 @@ struct StrategiesView: View {
                             error: nil
                         ), at: 0)
                     } else {
-                        // Soft miss only — hard failures (cache-only miss,
+                        // Soft miss only - hard failures (cache-only miss,
                         // failed fetch with nothing servable) throw
                         // MediaCacheError and land in the catch below.
                         history.insert(StrategyLogEntry(

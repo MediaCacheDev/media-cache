@@ -179,7 +179,7 @@ final class NativeLoggingBridgeTests: XCTestCase {
         // Construction is logged from inside the C++ constructor, which is why
         // the logger is installed before the cache exists rather than after.
         let created = sink.waitFor(LogEvents.lifecycleCreated)
-        XCTAssertNotNil(created, "no lifecycle.created — the callback was not installed in time")
+        XCTAssertNotNil(created, "no lifecycle.created - the callback was not installed in time")
         XCTAssertEqual(created?.level, .info)
         XCTAssertEqual(created?.context[LogFields.basePath] as? String, basePath)
 

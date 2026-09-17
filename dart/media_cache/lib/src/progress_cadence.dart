@@ -3,8 +3,8 @@
 // A straight port of the React Native `NativeProgressCadence` and the Swift /
 // Kotlin `ProgressCadence` aggregators, so every binding behaves identically.
 // It collapses many `handle.on(…, everyMs: …)` subscriptions into a single
-// resolved interval per `(kind, key)` — the finest (min) across that key's
-// subscribers combined with the global floor — and pushes only the *diffs* to
+// resolved interval per `(kind, key)` - the finest (min) across that key's
+// subscribers combined with the global floor - and pushes only the *diffs* to
 // native, so a burst of subscribe/unsubscribe churns at most one native call
 // per key whose resolved value actually moved. The native side stays dumb: it
 // stores the pushed value and feeds it to the coalescer. Each subscriber still

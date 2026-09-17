@@ -13,8 +13,8 @@
 /* ── Infima scales the theme leaves unmapped ───────────────────────────────
    The theme maps 39 Infima variables; the site uses 20 more that it does not,
    and the important ones are the neutral `emphasis` ramp. Infima uses that
-   ramp for borders, secondary text and hover washes, and — more to the point
-   — the configurator builds its entire token layer on it:
+   ramp for borders, secondary text and hover washes, and - more to the point
+   - the configurator builds its entire token layer on it:
 
      --border:         var(--ifm-color-emphasis-300)
      --text-secondary: var(--ifm-color-emphasis-700)
@@ -51,7 +51,7 @@
   --ifm-color-success-contrast-background: color-mix(in srgb, var(--otoe-success) 14%, transparent);
   --ifm-color-success-contrast-foreground: var(--otoe-success);
 
-  /* "Hairline borders replace elevation" — the guide says so in one of its own
+  /* "Hairline borders replace elevation" - the guide says so in one of its own
      admonitions, and its panels carry no visible shadow. These two variables
      are consumed as `box-shadow` values by the configurator, so rather than
      hunt down each call site they are redefined as hairline rings. The call
@@ -61,7 +61,7 @@
 
   /* The edge of anything you can operate. `--otoe-line-strong` reads as
      2.2:1 on the dark surface and 2.5:1 on the light one, under the 3:1 that
-     WCAG 1.4.11 asks of a control boundary — a field's border is the only
+     WCAG 1.4.11 asks of a control boundary - a field's border is the only
      thing saying where the field is. An ink hairline clears it in both
      variants (3.2–4.1:1) without becoming a rule. Decorative card edges keep
      the fainter gold line, which is exempt and is what the guide shows.
@@ -73,8 +73,8 @@
    Where `otoe-theme.css` and the style guide it came from disagree, or where
    the guide had nothing to say about a surface this site actually has. */
 
-/* Admonitions, per type. The guide's screenshot shows four colours — blue
-   note, green tip, gold caution, red danger — but the stylesheet forces gold
+/* Admonitions, per type. The guide's screenshot shows four colours - blue
+   note, green tip, gold caution, red danger - but the stylesheet forces gold
    on all of them:
 
      .theme-admonition { border-left: var(--otoe-rule) solid var(--otoe-gold); }
@@ -117,14 +117,14 @@
 }
 
 /* The footer. The theme maps `--ifm-footer-background-color`, but Infima's
-   `.footer--dark` — which `themeConfig.footer.style: "dark"` asks for —
+   `.footer--dark` - which `themeConfig.footer.style: "dark"` asks for -
    redefines it on the footer element itself, so the theme's value never gets
    a look and the footer stays Infima's slate blue, #303846, under a gold and
    parchment page. The title and link colours come from the same block and
    have the same problem: `--ifm-color-white` and `--ifm-color-secondary`.
 
    Overridden rather than switching the config to `style: "light"`, because
-   the footer being a darker ground than the page is right in both variants —
+   the footer being a darker ground than the page is right in both variants -
    it is the sunk colour the theme provides for exactly this. */
 .footer--dark {
   --ifm-footer-background-color: var(--otoe-bg-sunk);
@@ -135,7 +135,7 @@
   border-top: var(--otoe-hairline) solid var(--otoe-line);
 }
 
-/* Controls get the ink edge — see `--mc-control-edge`. Bare elements only;
+/* Controls get the ink edge - see `--mc-control-edge`. Bare elements only;
    the configurator and playground style their own and take the token
    directly, so this does not need to outrank them. */
 :where(input, select, textarea, .otoe-input) {
@@ -163,7 +163,7 @@
 /* ── Navbar GitHub link ────────────────────────────────────────────────────
    The mark instead of the word "GitHub". The glyph lives in
    static/img/github-mark.svg (Simple Icons, CC0) and is applied as a mask
-   rather than an <img> so it paints in `currentColor` — the mark itself is
+   rather than an <img> so it paints in `currentColor` - the mark itself is
    solid black, which would vanish against the dark navbar, and a mask avoids
    shipping a second asset for dark mode.
 
@@ -172,7 +172,7 @@
 
    The external-link arrow needs no rule to suppress: Docusaurus renders it
    beside the label text, so omitting `label` in the navbar config drops it.
-   The footer's GitHub link still has both, which is right — it is a list of
+   The footer's GitHub link still has both, which is right - it is a list of
    words, not icons. */
 .navbar-github-link {
   display: flex;
@@ -206,7 +206,7 @@
 
    One accent for both kinds, where this used to run gold against amber. The
    house rule allows a single accent, and the rail was never what told the two
-   apart anyway — the badge says "iOS" or "v1.0.0" in words. */
+   apart anyway - the badge says "iOS" or "v1.0.0" in words. */
 .mc-platform-section,
 .mc-version-block {
   border-left: var(--otoe-rule) solid var(--otoe-gold-deep);
@@ -295,7 +295,7 @@ button.mc-selector-group-btn--active::after {
 }
 
 /* Multi-select rows: the checkbox zone sits beside the row button (a sibling,
-   not a child — inputs can't nest inside buttons). Toggling checkboxes
+   not a child - inputs can't nest inside buttons). Toggling checkboxes
    composes an exact platform set; clicking a platform row's label stays
    single-select, while a family row's label checks or unchecks the family.
 
@@ -330,7 +330,7 @@ button.mc-selector-group-btn--active::after {
   background: var(--ifm-color-emphasis-200);
 }
 
-/* Empty stand-in for rows without a checkbox — same outer width as the zone
+/* Empty stand-in for rows without a checkbox - same outer width as the zone
    (checkbox + its horizontal padding) so their labels align, but inert. */
 .mc-selector-checkbox-spacer {
   flex: none;
@@ -368,7 +368,7 @@ button.mc-selector-group-btn--active::after {
   align-items: stretch;
 }
 
-/* Package headers keep their literal casing — they are the real npm/pub/
+/* Package headers keep their literal casing - they are the real npm/pub/
    SwiftPM identifiers users will type. Names never break mid-word: the
    longest token defines the column's minimum width (which is what makes
    horizontal scrolling kick in instead of mangled names). */
@@ -379,7 +379,7 @@ button.mc-selector-group-btn--active::after {
   font-size: 0.72rem;
 }
 
-/* Package name never wraps — its full length is the column's floor, which
+/* Package name never wraps - its full length is the column's floor, which
    is what makes the menu scroll instead of mangling names. */
 .mc-selector-group-name {
   white-space: nowrap;
@@ -395,7 +395,7 @@ button.mc-selector-group-btn--active::after {
   color: var(--ifm-color-emphasis-500);
 }
 
-/* The Versions menu lists packages + an expandable dep tree — scannable.
+/* The Versions menu lists packages + an expandable dep tree - scannable.
    Anchored to the right edge of the trigger so multi-column menus grow
    leftwards instead of off-screen. */
 /* Infima caps dropdown menus at 80vh, which clips the platform list's last
@@ -503,7 +503,7 @@ button.mc-selector-item {
   /* Was two pinned literals, because Infima leaves --ifm-background-color
      `transparent` in light mode and a gradient built on it is invisible. The
      theme sets a real colour for both variants, so the fade can read the
-     ground again — and has to, since a white fade over parchment would show
+     ground again - and has to, since a white fade over parchment would show
      as a bright smear. */
   --mc-page-bg: var(--otoe-bg);
 }
@@ -527,7 +527,7 @@ button.mc-selector-item {
   flex: 0 0 auto;
 }
 
-/* Edge fades — a gradient layer behind the round buttons, shown only when
+/* Edge fades - a gradient layer behind the round buttons, shown only when
    there's hidden content on that side. Pointer-events off so clicks fall
    through to the tabs underneath. */
 .mc-tabscroll::before,
@@ -572,7 +572,7 @@ button.mc-selector-item {
   padding: 0;
   /* Square and unshadowed: round corners and drop shadows are both against
      the house rules, and the button no longer needs elevation to read as a
-     control — an ink edge on a solid surface does it, against a ground that
+     control - an ink edge on a solid surface does it, against a ground that
      is now a real colour rather than white-on-white. */
   border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--ifm-background-surface-color);
@@ -589,7 +589,7 @@ button.mc-selector-item {
 .mc-tabscroll__arrow:hover {
   color: var(--otoe-bg);
   border-color: var(--otoe-gold);
-  /* Fills with gold, like `.otoe-button` — the theme's one hover gesture. */
+  /* Fills with gold, like `.otoe-button` - the theme's one hover gesture. */
   background: var(--otoe-gold);
 }
 .mc-tabscroll__arrow--left {

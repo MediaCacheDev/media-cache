@@ -1,7 +1,7 @@
 {
   "name": "media-cache",
   "version": "0.0.1",
-  "description": "Reserved name for the MediaCache project — a streaming media cache for images, video, and audio. The real release lands at 1.0.0. See https://mediacache.dev.",
+  "description": "Reserved name for the MediaCache project - a streaming media cache for images, video, and audio. The real release lands at 1.0.0. See https://mediacache.dev.",
   "keywords": ["media", "cache", "streaming", "video", "audio", "placeholder"],
   "license": "MIT",
   "author": "MediaCache <dev@mediacache.dev>",

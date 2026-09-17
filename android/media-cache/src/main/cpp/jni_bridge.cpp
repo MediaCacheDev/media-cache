@@ -42,7 +42,7 @@ static mediacache::MediaCache* toCache(jlong ptr) {
 }
 
 /// Kotlin passes video shapes as their wire strings, with null/"" meaning "the
-/// caller did not choose" — which the core must be able to tell apart from an
+/// caller did not choose" - which the core must be able to tell apart from an
 /// explicit "whole".
 static std::optional<mediacache::VideoShape> videoShapeFromWire(const std::string& s) {
     if (s == "whole") return mediacache::VideoShape::Whole;
@@ -56,8 +56,8 @@ static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolve
 
 // ─── Logging bridge ──────────────────────────────────────────────────────────
 //
-// Records are produced on whichever native thread did the work — download
-// workers, the index flusher, eviction, sync, detached prefetch threads — and
+// Records are produced on whichever native thread did the work - download
+// workers, the index flusher, eviction, sync, detached prefetch threads - and
 // have to reach a Kotlin object. Two things make that affordable: the level
 // gate lives in C++ (so a disabled record costs one atomic read and never gets
 // here), and each thread attaches to the JVM once rather than once per record.
@@ -99,7 +99,7 @@ private:
 
 /**
  * Everything the sink needs, owned per cache and freed with it. The class and
- * method ids are resolved once at registration — looking them up per record
+ * method ids are resolved once at registration - looking them up per record
  * would be several JNI calls before any work happens.
  */
 struct LogBridge {
@@ -163,7 +163,7 @@ void logcatSink(int level, const char* event, const mc_log_field_t* fields, int 
 /**
  * Forwards one record to the Kotlin logger as a `Map<String, Any?>`.
  *
- * Called on arbitrary native threads, so the Kotlin sink must be thread-safe —
+ * Called on arbitrary native threads, so the Kotlin sink must be thread-safe -
  * documented on `MediaCacheLogger`. A sink that throws is reported and
  * swallowed rather than left as a pending exception, which would explode at the
  * next JNI call on this thread, arbitrarily far from the logger that caused it.
@@ -224,7 +224,7 @@ void kotlinSink(int level, const char* event, const mc_log_field_t* fields, int 
     jstring jEvent = env->NewStringUTF(event != nullptr ? event : "");
     env->CallVoidMethod(bridge->callback, bridge->logMethod, level, jEvent, map);
     if (env->ExceptionCheck()) {
-        // Nowhere to report this but logcat — the thing that would report it is
+        // Nowhere to report this but logcat - the thing that would report it is
         // the sink that just threw.
         env->ExceptionDescribe();
         env->ExceptionClear();
@@ -238,8 +238,8 @@ void kotlinSink(int level, const char* event, const mc_log_field_t* fields, int 
 /**
  * Reports a Kotlin listener that threw, rather than dropping what it said.
  *
- * The throw still has to be contained — a listener must not abort the emit loop
- * or leave an exception pending for the next JNI call on this thread — but
+ * The throw still has to be contained - a listener must not abort the emit loop
+ * or leave an exception pending for the next JNI call on this thread - but
  * containment and silence are different things. A listener that throws on every
  * event otherwise looks exactly like a cache that never emits any.
  */
@@ -320,7 +320,7 @@ Java_dev_mediacache_NativeBridge_createCacheFromJson(
     JavaVM* jvm = nullptr;
     env->GetJavaVM(&jvm);
     // The sink has to exist before the cache does, or the records explaining a
-    // rejected config have nowhere to go — which is exactly the case where
+    // rejected config have nowhere to go - which is exactly the case where
     // somebody needs them.
     if (g_jvm == nullptr) g_jvm = jvm;
 
@@ -339,7 +339,7 @@ Java_dev_mediacache_NativeBridge_createCacheFromJson(
         }
     }
 
-    // Platform HTTP (OkHttp) — always native, never crosses as JSON.
+    // Platform HTTP (OkHttp) - always native, never crosses as JSON.
     config.http = std::shared_ptr<mediacache::PlatformHttp>(
         new mediacache::OkHttpPlatformHttp(jvm, httpExecutor));
 
@@ -410,7 +410,7 @@ JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_destroyCache(JNIEnv* env, jobject, jlong ptr) {
     // The cache goes first: its destructor logs, and its subsystems may log as
     // they drain, so the sink has to outlive it. Only then are the global refs
-    // released — freeing them earlier would leave the sink holding a dangling
+    // released - freeing them earlier would leave the sink holding a dangling
     // jobject for the length of teardown.
     delete toCache(ptr);
 
@@ -522,7 +522,7 @@ Java_dev_mediacache_NativeBridge_readBlocking(JNIEnv* env, jobject, jlong ptr,
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, key);
 
-    // Get direct pointer to the JNI array — zero intermediate allocation
+    // Get direct pointer to the JNI array - zero intermediate allocation
     jbyte* arrayPtr = env->GetByteArrayElements(buffer, nullptr);
     if (!arrayPtr) return -1;
 
@@ -729,7 +729,7 @@ Java_dev_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
 
 // Inline-only helper: serialize the persistable request-defaults bucket
 // onto an existing JSON entry object. Mirrors the new mc_entry_t fields
-// in the C API and the JS `entry.requestDefaults` shape — Kotlin `CacheEntry`
+// in the C API and the JS `entry.requestDefaults` shape - Kotlin `CacheEntry`
 // builds a `RequestDefaults` from these keys.
 static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e) {
     if (e.strategy != mediacache::kCacheStrategyUnset) obj["strategy"] = e.strategy;
@@ -891,7 +891,7 @@ Java_dev_mediacache_NativeBridge_setPriority(
     // `MCNativeCache.setPriority(_:priority:)` on iOS and the JS
     // `Handle.setPriority(...)`. The C++ engine clamps `priority` into
     // its valid `DownloadPriority` range, so any out-of-range value is
-    // safe — we just hand the int through verbatim.
+    // safe - we just hand the int through verbatim.
     auto* cache = toCache(ptr);
     const char* keyStr = env->GetStringUTFChars(key, nullptr);
     cache->setPriority(keyStr, static_cast<mediacache::DownloadPriority>(priority));
@@ -1099,7 +1099,7 @@ Java_dev_mediacache_NativeBridge_get(
     opts.requestId = static_cast<uint64_t>(requestId);
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
-    // Change-detection re-render stamp — the C++ core writes it onto the entry
+    // Change-detection re-render stamp - the C++ core writes it onto the entry
     // via applyRequestDefaultsToEntry on every resolve (hit or download).
     if (version) opts.version = jstringToString(env, version);
 
@@ -1292,7 +1292,7 @@ Java_dev_mediacache_NativeBridge_putFromPath(
     return env->NewStringUTF(key.c_str());
 }
 
-// Streaming with the full per-request option bundle — makes the streamed video
+// Streaming with the full per-request option bundle - makes the streamed video
 // a first-class cache entry (ttl/tags/headers/credentials/priority/retry/
 // resolveSignedUrl), plus an optional per-call eviction granularity. Reuses the
 // shared `buildPutOptionsJni` marshaller for the persisted-defaults subset and
@@ -1539,7 +1539,7 @@ static void invokeKeyedCallback(JNIEnv* env, jobject callback,
     jstring key = env->NewStringUTF(event.key.c_str());
     if (m.wide) {
         // Null rather than "" where the core left `reason` unset, so the
-        // common case — a progress tick — still allocates just the one string.
+        // common case - a progress tick - still allocates just the one string.
         jstring reason = event.reason.empty()
                              ? nullptr
                              : env->NewStringUTF(event.reason.c_str());
@@ -1565,7 +1565,7 @@ static void invokeKeyedCallback(JNIEnv* env, jobject callback,
 // Cache-level subscription that delivers the *full* event shape via the
 // `KeyedEventCallback` JVM interface (adds `bytesReceived` /
 // `totalBytes`). Functionally identical to `onEvent` apart from the
-// callback signature — exposed so the React Native bridge and the
+// callback signature - exposed so the React Native bridge and the
 // `Handle` facade can subscribe through the richer marshalling without
 // a parallel native path.
 JNIEXPORT jint JNICALL
@@ -1824,7 +1824,7 @@ Java_dev_mediacache_NativeBridge_resolveCacheKey(
         env->ReleaseStringUTFChars(cacheKey, ckChars);
     }
     // C++ uses -1/0/1 sentinel (`-1` = inherit cache default). Forward
-    // verbatim — the Kotlin caller passes the same convention.
+    // verbatim - the Kotlin caller passes the same convention.
     opts.includeQueryString = static_cast<int>(includeQueryString);
 
     std::string resolved = cache->resolveCacheKey(urlStr, opts);
@@ -2154,8 +2154,8 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
         auto ck = jstringToString(env, cacheKey);
         if (!ck.empty()) cfg.cacheKey = ck;
     }
-    // Adaptive members are always segment-stored — the manifest has already
-    // split them — so only the eviction unit crosses over.
+    // Adaptive members are always segment-stored - the manifest has already
+    // split them - so only the eviction unit crosses over.
     cfg.storageMode = mediacache::VideoStorageMode::Segmented;
     cfg.videoEvictionMode = videoShapeFromWire(jstringToString(env, videoEvictionMode));
     cfg.segmentSize = chunkSizeBytes;
@@ -2166,7 +2166,7 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
     // Straight through, like manifestTtl/segmentTtl/keyTtl above: Kotlin has
     // already encoded the absent case as `-1` (`config.ttl ?: -1L`), so the
     // three states arrive distinguishable and a `> 0` test here would fold
-    // `0` — "expire immediately" — back into "no TTL set, use server headers".
+    // `0` - "expire immediately" - back into "no TTL set, use server headers".
     cfg.ttl = ttl;
     if (tags) {
         int tagCount = env->GetArrayLength(tags);
@@ -2202,7 +2202,7 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
                 return callJavaResolver(jvm, globalResolver, key);
             };
     }
-    // else: leave empty — createVideoMemberStore inherits the cache-level resolver.
+    // else: leave empty - createVideoMemberStore inherits the cache-level resolver.
 
     auto store = cache->createVideoMemberStore(std::move(cfg));
     return reinterpret_cast<jlong>(

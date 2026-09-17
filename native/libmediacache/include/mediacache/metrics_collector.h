@@ -29,7 +29,7 @@ struct CacheMetrics {
     int queuedDownloads = 0;
     int completedDownloads = 0;
     /**
-     * Requests the negative cache answered from a remembered failure — the
+     * Requests the negative cache answered from a remembered failure - the
      * origin round-trips this feature saved. Stays 0 while `negativeCache` is
      * disabled.
      */

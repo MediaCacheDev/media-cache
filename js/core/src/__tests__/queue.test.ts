@@ -35,7 +35,7 @@ describe("Download Queue", () => {
       // Only ONE network request should have occurred
       expect(getFetchCount()).toBe(1);
 
-      // All three should have resolved — checked on the bytes rather than on
+      // All three should have resolved - checked on the bytes rather than on
       // `src`, which is empty for memory storage off the web and was passing
       // this assertion trivially either way.
       for (const r of [r1, r2, r3]) {

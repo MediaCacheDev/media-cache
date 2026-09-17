@@ -1,5 +1,5 @@
 /* ============================================================
-   OTOE — Illuminated Manuscript Style Scheme
+   OTOE - Illuminated Manuscript Style Scheme
    Design tokens for a Docusaurus theme (dark + light variants)
    Drop into src/css/custom.css (or @import it there).
    ============================================================ */
@@ -10,7 +10,7 @@
   --otoe-font-sans: 'Inter Tight', 'Helvetica Neue', Arial, sans-serif;
   --otoe-font-mono: 'IBM Plex Mono', 'SFMono-Regular', Menlo, monospace;
 
-  /* Type scale — serif display, sans/mono for UI + code */
+  /* Type scale - serif display, sans/mono for UI + code */
   --otoe-size-display: 46px;
   --otoe-size-h1: 38px;
   --otoe-size-h2: 27px;
@@ -26,7 +26,7 @@
   --otoe-tracking-label: 0.24em;
   --otoe-tracking-button: 0.2em;
 
-  /* Rhythm — no rounded corners anywhere; this is engraved, not soft */
+  /* Rhythm - no rounded corners anywhere; this is engraved, not soft */
   --otoe-radius: 0px;
   --otoe-hairline: 1px;
   --otoe-rule: 2px;
@@ -201,7 +201,7 @@
   transform: rotate(45deg);
 }
 
-/* Buttons — hairline box, letterspaced caps, fills with gold on hover */
+/* Buttons - hairline box, letterspaced caps, fills with gold on hover */
 .otoe-button {
   font-family: var(--otoe-font-serif);
   font-size: var(--otoe-size-caption);

@@ -10,7 +10,7 @@ import type { ByteRange, MediaCache } from "../../types.js";
  * Run against a real cache rather than a mock, because the part worth proving
  * is that the getter resolves through the composite to real bytes.
  */
-describe("VideoMemberStore — coverage hook", () => {
+describe("VideoMemberStore - coverage hook", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
@@ -39,7 +39,7 @@ describe("VideoMemberStore — coverage hook", () => {
 
     await store.write(SEG_B, eight(), "segment");
     expect(seen).toHaveLength(2);
-    // Coverage is the parent's, not the member's — the point of reading it
+    // Coverage is the parent's, not the member's - the point of reading it
     // through the composite rather than summing what went past.
     expect(bytesIn(await seen[1]())).toBe(16);
   });
@@ -74,7 +74,7 @@ describe("VideoMemberStore — coverage hook", () => {
     expect(onMemberWritten).not.toHaveBeenCalled();
   });
 
-  it("is optional — a store without the hook still writes", async () => {
+  it("is optional - a store without the hook still writes", async () => {
     const store = new VideoMemberStore({ cache, format: "hls" });
     store.note(MASTER, true);
     await expect(store.write(SEG_A, eight(), "segment")).resolves.toBeUndefined();

@@ -20,14 +20,14 @@ export interface PlatformStorageConfig {
  *
  * Resolution order:
  *
- * 1. **`globalThis.__MEDIA_CACHE_PLATFORM__`** — published by
+ * 1. **`globalThis.__MEDIA_CACHE_PLATFORM__`** - published by
  *    `media-cache-react-native` at module init (both native `index.ts`
  *    and web `index.web.ts` set it), so any consumer that imports the
  *    binding eagerly has the answer before the first `useEffect` runs.
  *    {@link detectPlatformAsync} also writes it once it works the platform
  *    out, so a single `await` anywhere is enough to settle every later
  *    synchronous call.
- * 2. **Browser DOM heuristic** — `window` + `document` defined →
+ * 2. **Browser DOM heuristic** - `window` + `document` defined →
  *    plain web (e.g. raw browser, no `react-native-web`). Web RN apps
  *    going through `react-native-web` set the global in step 1 via
  *    `index.web.ts`; this step catches the case where someone imports
@@ -35,8 +35,8 @@ export interface PlatformStorageConfig {
  * 3. Fall through to `"unknown"`.
  *
  * Asking `react-native` directly is deliberately not among these. A
- * `require()` of it takes a release app down rather than throwing — see
- * `../platform-tag.ts` — and the `import()` that does work cannot be awaited
+ * `require()` of it takes a release app down rather than throwing - see
+ * `../platform-tag.ts` - and the `import()` that does work cannot be awaited
  * from here. That leaves step 1 for an app that defers
  * `require("media-cache-react-native")` into a backend factory, the
  * arrangement this package recommends, since the point of the
@@ -98,7 +98,7 @@ function isReactNativeRuntime(): boolean {
  * hard dependency of a package that also runs on the server and in browsers.
  * `import()` also survives tsup verbatim, where a `require()` would be rewritten
  * into a `__require()` helper whose string argument reaches Metro's runtime
- * resolver — fatal in a release build, for the reasons in `../platform-tag.ts`.
+ * resolver - fatal in a release build, for the reasons in `../platform-tag.ts`.
  * Metro resolves this specifier at bundle time into a numeric id instead, so it
  * works without the app importing `media-cache-react-native` first.
  */
@@ -117,8 +117,8 @@ export async function detectPlatformAsync(): Promise<
     const os = rn.Platform?.OS ?? rn.default?.Platform?.OS;
     if (os) {
       // Tag the global the way `media-cache-react-native` does at module init,
-      // so the synchronous detector — which `resolvePlatformStorage` is stuck
-      // with — stops answering "unknown" and starts agreeing with whatever
+      // so the synchronous detector - which `resolvePlatformStorage` is stuck
+      // with - stops answering "unknown" and starts agreeing with whatever
       // backend was just built on the strength of this answer.
       tagPlatform(os);
       return os as "ios" | "android" | "web" | "macos" | "windows";

@@ -15,8 +15,8 @@ namespace mediacache {
 /**
  * Host-swappable raw-bytes backend (design §7.1 / §11.2).
  *
- * `RangeStore` keeps ALL the valuable logic — `RangeMap` coverage, sparse vs
- * segmented bookkeeping, missing-range math, assembly — and derives an
+ * `RangeStore` keeps ALL the valuable logic - `RangeMap` coverage, sparse vs
+ * segmented bookkeeping, missing-range math, assembly - and derives an
  * already-namespaced *physical key* per object: sparse → `<key>`, segmented →
  * `<key>#seg<N>`. The adapter never sees a `RangeMap`; it is a dumb random-
  * access blob store keyed by that physical key. A custom backend therefore
@@ -24,10 +24,10 @@ namespace mediacache {
  * range maps.
  *
  * The default backend is {@link FilesystemStorageAdapter}: `RangeStore` always
- * holds an `IStorageAdapter` (never null — same model as `CacheIndex` +
+ * holds an `IStorageAdapter` (never null - same model as `CacheIndex` +
  * `IIndexAdapter`), and constructs the FS one when the host injects nothing. It
  * advertises `caps{mmap, installFile}` so the zero-copy mmap read path and the
- * `rename(2)` install fast path are preserved — behaviour is byte-for-byte the
+ * `rename(2)` install fast path are preserved - behaviour is byte-for-byte the
  * pre-adapter inline code, just routed through the interface. A custom backend
  * (SQLite, encrypted KV, …) replaces it wholesale via config.
  */
@@ -35,7 +35,7 @@ struct IStorageAdapter {
     virtual ~IStorageAdapter() = default;
 
     /// Maps a physical object key (`<key>` sparse, `<key>#seg<N>` segmented) to
-    /// an on-disk path. nullopt only when the key is unresolvable — never
+    /// an on-disk path. nullopt only when the key is unresolvable - never
     /// existence-checked, see `filePath`.
     using PathResolver =
         std::function<std::optional<std::filesystem::path>(std::string_view physKey)>;
@@ -44,7 +44,7 @@ struct IStorageAdapter {
      * Optionally receives the owning cache's logger. Adapters are built by the
      * app and handed to the cache, so they cannot ask for one; the cache offers
      * it here instead. Default no-op, so an adapter written before this existed
-     * — or used standalone — is unaffected and stays silent.
+     * - or used standalone - is unaffected and stays silent.
      */
     virtual void attachLog(const log::Logger&) {}
 
@@ -55,7 +55,7 @@ struct IStorageAdapter {
      * Only a filesystem-backed adapter has any use for it, hence the no-op
      * default: a SQLite or network backend keys blobs directly and never sees a
      * path. It is offered *after* construction because the policy is not a
-     * function of configuration alone — resolving a key under the `mirror`
+     * function of configuration alone - resolving a key under the `mirror`
      * layout also depends on the actual filename a download landed under, which
      * `RangeStore` learns at runtime. That is what keeps the policy there and
      * lets this adapter be built by a factory from a `ScalarConfig` like any
@@ -72,10 +72,10 @@ struct IStorageAdapter {
     virtual int64_t size(std::string_view key) = 0;
     /// Remove object `key` (no-op if absent).
     virtual void remove(std::string_view key) = 0;
-    /// Total bytes across every object — drives the disk/budget accounting.
+    /// Total bytes across every object - drives the disk/budget accounting.
     virtual int64_t totalBytes() = 0;
 
-    /// Capability flags — the core degrades gracefully when false (§9.4/§11.2).
+    /// Capability flags - the core degrades gracefully when false (§9.4/§11.2).
     struct Caps {
         bool mmap = false;         ///< zero-copy mmap of a whole object (FS only)
         bool installFile = false;  ///< adopt an on-disk file via rename(2) (FS only)
@@ -102,7 +102,7 @@ struct IStorageAdapter {
 };
 
 /**
- * Default filesystem storage adapter — the byte-surface mirror of
+ * Default filesystem storage adapter - the byte-surface mirror of
  * {@link FilesystemIndexAdapter}. Reproduces RangeStore's former inline
  * filesystem I/O (mmap zero-copy reads via `filePath`, `rename(2)` installs)
  * exactly, so injecting nothing keeps behaviour identical.
@@ -113,7 +113,7 @@ struct IStorageAdapter {
  * the Mirror layout depends on the filename a download actually landed under,
  * which `RangeStore` accumulates at runtime, so the policy cannot be reduced to
  * configuration and handed over at construction. Keeping it there leaves this
- * class buildable from a `ScalarConfig` — which is what lets it be registered
+ * class buildable from a `ScalarConfig` - which is what lets it be registered
  * under the type name `"filesystem"` and resolved through the same factory
  * registry as a host's own adapter, rather than being constructed by name-free
  * special case.

@@ -33,14 +33,14 @@ flutter_ios_podfile_setup
 # media-cache-local = iOS analog of mavenLocal() (see
 # scripts/build_xcframework.sh). media_cache.podspec
 # declares `s.dependency 'MediaCacheKit'` which resolves through
-# this local spec repo — zero explicit MediaCacheKit reference in
+# this local spec repo - zero explicit MediaCacheKit reference in
 # the consumer Podfile, matching the downstream-user experience.
 source 'https://cdn.cocoapods.org/'
 source File.expand_path(ENV['COCOAPODS_LOCAL_REPO'] || '~/.cocoapods/repos/media-cache-local')
 
 target 'Runner' do
   # :linkage => :static keeps Flutter's module-map isolation (needed
-  # for Swift `import`) while linking statically — which matches our
+  # for Swift `import`) while linking statically - which matches our
   # vendored MediaCacheKit / CMediaCache xcframeworks (static mach-O
   # binaries). Without :static, CocoaPods rejects the graph with
   # "transitive dependencies that include statically linked binaries"

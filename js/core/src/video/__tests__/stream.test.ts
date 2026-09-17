@@ -75,7 +75,7 @@ describe("cache.stream()", () => {
     await handle.ready;
 
     // Manifest persisted under the cache's namespace (`${ns}::${key}:rangemap`)
-    // — the SW discovers the prefix via listKeys (see sw/handler.ts).
+    // - the SW discovers the prefix via listKeys (see sw/handler.ts).
     const manifest = await storage.read(`default::${handle.key}:rangemap`);
     expect(manifest).not.toBeNull();
 
@@ -95,7 +95,7 @@ describe("cache.stream()", () => {
 
     // Head is warm.
     expect(await handle.session.hasRange(0, 1)).toBe(true);
-    // The tail was NOT pulled — prefetch-only stops after the head.
+    // The tail was NOT pulled - prefetch-only stops after the head.
     expect(await handle.session.hasRange(FILE_SIZE - 2, FILE_SIZE - 1)).toBe(false);
     expect(maxFetchedEnd(ranges)).toBeLessThanOrEqual(64 * 1024);
     cache.destroy();
@@ -251,7 +251,7 @@ describe("cache.stream()", () => {
     // Unthrottled sibling keeps the producer emitting on every warm write…
     const offFast = handle.on("cacheProgress", (e) => fast.push(e.cachedBytes));
     // …while this coarse subscriber only sees its own leading frame within the
-    // short (<100 s) warm window — the per-subscription everyMs gate.
+    // short (<100 s) warm window - the per-subscription everyMs gate.
     const offSlow = handle.on("cacheProgress", (e) => slow.push(e.cachedBytes), {
       everyMs: 100_000,
     });

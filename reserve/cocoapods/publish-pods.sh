@@ -10,7 +10,7 @@
 #   # then click the link in the confirmation email
 #   pod trunk me        # verify you're registered
 #
-# PREREQUISITE — the podspecs source from a git tag that must exist & be
+# PREREQUISITE - the podspecs source from a git tag that must exist & be
 # fetchable at push time (CocoaPods clones it during lint):
 #   git tag reserve-v0.0.1 && git push origin reserve-v0.0.1
 #
@@ -38,7 +38,7 @@ CONFIRM="${CONFIRM:-0}"
 
 if [ "$CONFIRM" = "1" ]; then
   echo "🔎  trunk identity:"
-  pod trunk me 2>/dev/null || { echo "❌  not registered — run 'pod trunk register …' first"; exit 1; }
+  pod trunk me 2>/dev/null || { echo "❌  not registered - run 'pod trunk register …' first"; exit 1; }
   echo
 fi
 
@@ -49,7 +49,7 @@ for spec in "${SPECS[@]}"; do
     echo "✅  pushed $spec"
   else
     pod spec lint "$spec" --allow-warnings --quick
-    echo "ℹ️   lint only — set CONFIRM=1 (and push the git tag) to reserve $spec"
+    echo "ℹ️   lint only - set CONFIRM=1 (and push the git tag) to reserve $spec"
   fi
   echo
 done

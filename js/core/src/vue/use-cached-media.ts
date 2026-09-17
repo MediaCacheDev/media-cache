@@ -19,7 +19,7 @@ export interface UseCachedMediaResult {
   error: Ref<Error | null>;
   status: Ref<HandleStatus | "idle">;
   /**
-   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * Resolved cache entry - same shape as the JS-core {@link CachedMedia}
    * (with `data()` / `text()` / `json()` body-reader methods). `null` while
    * loading, after an error, or when the request was cancelled.
    *
@@ -28,7 +28,7 @@ export interface UseCachedMediaResult {
    */
   entry: Ref<CachedMedia | null>;
   cancel: () => void;
-  /** Re-issue `cache.get(url, options)` — for pull-to-refresh / retry. */
+  /** Re-issue `cache.get(url, options)` - for pull-to-refresh / retry. */
   refresh: () => void;
 }
 
@@ -112,7 +112,7 @@ export function useCachedMedia(
 }
 
 /**
- * Convenience composable — same flow as {@link useCachedMedia} but
+ * Convenience composable - same flow as {@link useCachedMedia} but
  * returns just the resolved-URL ref (`null` while resolving). Drop
  * straight into a template binding:
  *

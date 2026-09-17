@@ -5,7 +5,7 @@
  * Module umbrella for the DemoPlugins SwiftPM target inside test-app-ios.
  *
  * The implementation lives in `demo_plugins.cpp` and
- * `demo_eviction_policies.cpp` — both symlinks into the shared repo-root
+ * `demo_eviction_policies.cpp` - both symlinks into the shared repo-root
  * `tester-plugins/` source tree. The matching private headers sit next
  * to the .cpp files so they can `#include "demo_plugins.h"` /
  * `#include "demo_eviction_policies.h"` at compile time. We re-declare

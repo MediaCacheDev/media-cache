@@ -167,7 +167,7 @@ export function parseMoov(
 }
 
 /**
- * Detect whether a `moov` atom declares movie fragments — i.e. contains an
+ * Detect whether a `moov` atom declares movie fragments - i.e. contains an
  * `mvex` (movie extends) box. A fragmented MP4 (fMP4) carries its media as a
  * sequence of `moof + mdat` pairs after `moov`, with an empty `stbl` sample
  * table in `moov`, so it must NOT go through the (non-fragmented) transmuxer:
@@ -515,7 +515,7 @@ function sampleIndexToTimeMs(
 
 /**
  * Estimate the byte offset of a sample using chunk offsets and sample sizes.
- * This is a simplified mapping — for full accuracy, stsc (sample-to-chunk) should
+ * This is a simplified mapping - for full accuracy, stsc (sample-to-chunk) should
  * also be parsed. For keyframe-aligned range fetching, this estimate is sufficient
  * as ranges are typically fetched with generous padding.
  */
@@ -600,7 +600,7 @@ export function computeSeekRange(
  * every absolute chunk offset must be shifted by +moov.size so the
  * offsets point to the correct positions within the rearranged stream.
  *
- * Returns a new buffer — the original is not modified.
+ * Returns a new buffer - the original is not modified.
  */
 export function rewriteChunkOffsets(
   moovData: ArrayBuffer,

@@ -13,7 +13,7 @@
 
 #include "demo_eviction_policies.h"
 
-// Same conditional-include pattern as demo_plugins.cpp — see the comment
+// Same conditional-include pattern as demo_plugins.cpp - see the comment
 // there for the full rationale (iOS xcframework vs Android NDK source
 // build). Pulls in the public `IEvictionPolicy` / factory registry /
 // `ScalarConfig` helpers.
@@ -68,7 +68,7 @@ PolicyCounters& counters(const std::string& typeName) {
 
 // ─── Policy 1: FIFO ────────────────────────────────────────────────────────
 //
-// Evicts in insertion order. Simplest possible behavioral factory test —
+// Evicts in insertion order. Simplest possible behavioral factory test -
 // no config, deterministic ordering, trivial to assert against.
 
 class FIFOEvictionPolicy final : public mediacache::IEvictionPolicy {
@@ -165,7 +165,7 @@ private:
 // ─── Policy 3: Never-evict ─────────────────────────────────────────────────
 //
 // Returns an empty candidate list no matter what. Proves that the engine
-// genuinely honours the policy's decision — a `maxSizeBytes`-overflow
+// genuinely honours the policy's decision - a `maxSizeBytes`-overflow
 // scenario with this policy MUST leave every entry intact, or the test
 // fails. Also forms a useful "does the policy even get called?" smoke
 // check: if the test is red, either the factory didn't register or the
@@ -183,7 +183,7 @@ public:
         const std::unordered_map<std::string, mediacache::CacheEntry>& /*entries*/,
         int /*count*/) override {
         // Deliberately empty. We deliberately do NOT bump the `candidates`
-        // counter here — the contract is "non-empty returns" — but the
+        // counter here - the contract is "non-empty returns" - but the
         // `created` counter still confirms the factory was called.
         return {};
     }
@@ -195,7 +195,7 @@ public:
 // Because both files are compiled into the same shared library (Android)
 // / static pod (iOS), both constructors fire during the same dyld /
 // linker load, so by the time the host-language MediaCache constructor
-// runs, every factory — plugins and policies alike — is known to the
+// runs, every factory - plugins and policies alike - is known to the
 // registry.
 
 std::atomic<bool> g_loaded{false};

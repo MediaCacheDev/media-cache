@@ -1,7 +1,7 @@
 // Implementation of the four demo plugins + counter C API. See
 // demo_plugins.h for the contract.
 //
-// This file intentionally stands alone — it only depends on the public
+// This file intentionally stands alone - it only depends on the public
 // libmediacache headers (cache_plugin.h, eviction_policy.h for the scalar
 // config helpers). It is meant to be dropped into a tester app's native
 // build target with a single `.cpp` line.
@@ -20,7 +20,7 @@
 //         reachable as  #include <mediacache/…>
 //
 // __has_include (C++17) picks the right form at preprocess time so the
-// same .cpp compiles unchanged on both platforms — this is the shape
+// same .cpp compiles unchanged on both platforms - this is the shape
 // downstream plugin authors will copy when their own plugin .cpp needs
 // to support both targets.
 #if __has_include(<CMediaCache/mediacache/cache_plugin.h>)
@@ -169,7 +169,7 @@ private:
 // ─── Plugin 4: Eviction veto ───────────────────────────────────────────────
 //
 // Vetoes eviction of any key that starts with a configured prefix. Mirrors
-// the real-world "pin this asset" use case — far cleaner than adding a
+// the real-world "pin this asset" use case - far cleaner than adding a
 // dedicated `isPinned` flag to the cache schema.
 
 class EvictionVetoPlugin final : public mediacache::CachePlugin {

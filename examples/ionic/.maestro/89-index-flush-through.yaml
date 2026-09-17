@@ -1,7 +1,7 @@
 # Dispatches op 'index-flush-through' via deep link. Creates a cache with
 # indexPersistence.mode = 'through', fetches a URL, calls flushIndex(), then
 # opens a SECOND instance on the same name WITHOUT destroying the writer and
-# asserts the entry is visible — i.e. index records were durable in the shared
+# asserts the entry is visible - i.e. index records were durable in the shared
 # backend before any shutdown flush.
 appId: ${APP_ID}
 ---

@@ -9,7 +9,7 @@ import {
 import { createLog, createRecordingLogger } from "../logging/index.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
-/** A KV adapter with no writeAt/readAt — exercises the RMW segment path. */
+/** A KV adapter with no writeAt/readAt - exercises the RMW segment path. */
 class KvOnlyAdapter extends MemoryStorageAdapter {
   writeAt = undefined as any;
   readAt = undefined as any;
@@ -188,7 +188,7 @@ describe("RangeStore", () => {
   });
 });
 
-describe("RangeStore — segmented mode", () => {
+describe("RangeStore - segmented mode", () => {
   let storage: MemoryStorageAdapter;
   let store: RangeStore;
   const SEG = 16;
@@ -262,7 +262,7 @@ describe("RangeStore — segmented mode", () => {
   });
 });
 
-describe("RangeStore — sparse mode", () => {
+describe("RangeStore - sparse mode", () => {
   let storage: MemoryStorageAdapter;
   let store: RangeStore;
 
@@ -331,7 +331,7 @@ describe("RangeStore — sparse mode", () => {
     // same adapter with no mode at all, then fills the gaps the page left. If
     // it wrote those gaps in its own default mode it would stamp the manifest
     // `chunked`, and every byte the page had written into the sparse file would
-    // become unreachable — reads would report full coverage and hand back
+    // become unreachable - reads would report full coverage and hand back
     // holes, which a demuxer sees as a corrupt file rather than a missing one.
     await store.writeRange("v", 0, ramp(10));
     await store.writeRange("v", 30, ramp(10, 30));
@@ -366,12 +366,12 @@ describe("RangeStore — sparse mode", () => {
   });
 });
 
-describe("RangeStore — concurrent manifest updates", () => {
+describe("RangeStore - concurrent manifest updates", () => {
   // Concurrent writes to one video are the normal case: the MSE feeder fills
   // its playback window while an explicit `requestRange` fills the rest, and
   // the Service Worker fills gaps of its own off-thread. Each one is a
   // read-modify-write of the same coverage map, so without serialisation the
-  // later save drops the earlier one's range — and because the bytes really
+  // later save drops the earlier one's range - and because the bytes really
   // are on disk, nothing ever notices except the next session, which
   // re-downloads a range it already has.
   for (const mode of ["chunked", "segmented", "sparse"] as const) {

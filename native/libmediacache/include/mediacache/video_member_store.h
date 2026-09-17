@@ -17,7 +17,7 @@
 namespace mediacache {
 
 /**
- * Per-video member store — the native mirror of the web `VideoMemberStore`
+ * Per-video member store - the native mirror of the web `VideoMemberStore`
  * (`packages/media-cache/src/video/video-member-store.ts`). One per video: it
  * captures the parent key from the first manifest/segment request and serves /
  * writes every other request as a **member** under that single composite entry
@@ -35,7 +35,7 @@ namespace mediacache {
  *   `EXT-X-BYTERANGE` / SegmentBase sub-ranges (open-ended → `#fromBytes-`).
  */
 
-/** What a cached request is — drives per-class TTL. */
+/** What a cached request is - drives per-class TTL. */
 enum class MemberKind { Manifest, Segment, Key };
 
 /** A byte sub-range of a backing file. `toBytes` exclusive; open-ended when absent. */
@@ -61,7 +61,7 @@ public:
 
 struct VideoMemberStoreConfig {
     CacheStrategy strategy = CacheStrategy::CacheFirst;
-    /** Effective resolver (per-item over cache-level — resolved by the caller). */
+    /** Effective resolver (per-item over cache-level - resolved by the caller). */
     SignedUrlResolver resolveSignedUrl;
     /** Per-class TTLs in seconds; -1 = unset. */
     int64_t manifestTtl = -1;
@@ -103,7 +103,7 @@ struct VideoMemberStoreConfig {
     int64_t ttl = -1;
     /** Tags stamped on the parent entry (empty = unset). */
     std::vector<std::string> tags;
-    /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+    /** Pin the parent entry - survives eviction sweeps (offline downloads). */
     bool pinned = false;
     /** Download priority for the parent entry; honoured only when `prioritySet`. */
     DownloadPriority priority = DownloadPriority::Normal;
@@ -192,7 +192,7 @@ public:
 
     /**
      * Callback fired once, when the first member is materialised under the
-     * parent key — the native mirror of the web composite `onParent` hook. Set
+     * parent key - the native mirror of the web composite `onParent` hook. Set
      * by {@link MediaCache::createVideoMemberStore} to upsert + apply the
      * parent CacheEntry's request defaults (TTL/tags/pin/priority/retry/…).
      * Args: `(parentKey, masterUrl)`.

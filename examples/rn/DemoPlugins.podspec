@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
     native module `DemoPluginCounters` that lets Detox tests query and
     reset the per-hook counters from JavaScript.
 
-    Only consumed by the test app — never shipped to end users.
+    Only consumed by the test app - never shipped to end users.
   DESC
   s.homepage     = "https://github.com/MediaCacheDev/media-cache"
   s.license      = "MIT"
@@ -32,7 +32,7 @@ Pod::Spec.new do |s|
   s.dependency "media-cache-react-native"
   s.dependency "MediaCacheKit"
 
-  # NOTE: do NOT set `s.static_framework = true` here — same trap we
+  # NOTE: do NOT set `s.static_framework = true` here - same trap we
   # sidestep in `media-cache-react-native.podspec`. This is a *source*
   # pod that depends on React-Core; marking it a static framework
   # flips React-Core into modular-headers mode for this subgraph, so

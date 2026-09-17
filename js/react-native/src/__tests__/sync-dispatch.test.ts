@@ -2,7 +2,7 @@
  * Dispatch tests for index sync.
  *
  * Two things have to survive the bridge. The `sync` config group must always
- * cross — unlike the other optional groups its defaults are "do something", so
+ * cross - unlike the other optional groups its defaults are "do something", so
  * an absent group would leave the native side guessing. And `sync()`'s
  * `removeOrphans` has three states where the bridge only carries numbers:
  * negative means "inherit the configured policy", which is what a bare call

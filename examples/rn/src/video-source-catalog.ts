@@ -41,7 +41,7 @@ export interface VideoAsset {
   label: string;
   /** Path under `/media/`. */
   file: string;
-  /** RFC-6381 mime+codecs — required for the web MSE path. */
+  /** RFC-6381 mime+codecs - required for the web MSE path. */
   mimeType?: string;
   /** Adaptive container hint (progressive when omitted). */
   format?: 'hls' | 'dash';
@@ -55,13 +55,13 @@ export interface VideoAsset {
  * `scripts/generate_test_media.sh` re-encodes the fixtures with whatever ffmpeg
  * the machine has, and two ffmpeg builds do not agree on the byte count for
  * identical input. The literals this replaces (1172481 and friends) matched
- * neither this laptop's ffmpeg (1200471) nor the CI runner's (1189444) — which
+ * neither this laptop's ffmpeg (1200471) nor the CI runner's (1189444) - which
  * is how `video-multi-concurrent` came to report cross-talk between two videos
  * that were in fact perfectly separate.
  */
 let fixtureBytesPromise: Promise<Record<string, number>> | null = null;
 
-/** Fetch `/media/manifest.json` once — the generator writes it beside the media it made. */
+/** Fetch `/media/manifest.json` once - the generator writes it beside the media it made. */
 export function loadFixtureBytes(): Promise<Record<string, number>> {
   if (!fixtureBytesPromise) {
     fixtureBytesPromise = fetch(`${TEST_SERVER}/media/manifest.json`)
@@ -92,7 +92,7 @@ export async function assetBytes(id: VideoAssetId): Promise<number> {
   const bytes = (await loadFixtureBytes())[file];
   if (bytes == null) {
     throw new Error(
-      `fixture "${file}" is not in /media/manifest.json — regenerate with ` +
+      `fixture "${file}" is not in /media/manifest.json - regenerate with ` +
         '`make fixtures` (delete test-server/media/.stamp to force)',
     );
   }

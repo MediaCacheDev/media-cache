@@ -4,19 +4,19 @@
  * (whole-page gating via `sidebar_custom_props`).
  *
  * Gate semantics:
- *   platforms — target list at ANY granularity (family / platform / core);
+ *   platforms - target list at ANY granularity (family / platform / core);
  *               matches when it intersects the selected platform's expanded
  *               attribute set.
- *   since     — visible when the resolved version >= since (inclusive).
- *   until     — visible when the resolved version <  until (exclusive).
- *   pkg       — which package's version to compare against; defaults to the
+ *   since     - visible when the resolved version >= since (inclusive).
+ *   until     - visible when the resolved version <  until (exclusive).
+ *   pkg       - which package's version to compare against; defaults to the
  *               selected platform's primary (top-level) package. Non-top
  *               packages are RESOLVED through the selected release's pinned
- *               dependency tree (users don't pick sub-dependency versions) —
+ *               dependency tree (users don't pick sub-dependency versions) -
  *               a package absent from the tree fails the gate.
  *
  * `platforms` is used throughout the generated doc set. `since` / `until`
- * are currently used by NOTHING — the fixture page that exercised them went
+ * are currently used by NOTHING - the fixture page that exercised them went
  * with `docs/docs-toolkit/`. Kept on purpose, for the first "new in x.y"
  * section at the next release; this note exists so it doesn't read as dead
  * code and get swept.

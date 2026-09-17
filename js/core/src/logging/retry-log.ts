@@ -2,8 +2,8 @@
  * Turns `withRetry`'s event callback into log records.
  *
  * `retry.ts` stays free of logging on purpose: it is a self-contained utility
- * that already reports every transition through `onEvent`, so the caller — which
- * knows the key, the URL and the configured cap — does the translating. This
+ * that already reports every transition through `onEvent`, so the caller - which
+ * knows the key, the URL and the configured cap - does the translating. This
  * helper is that translation, shared by the fetch paths so all of them report
  * retries the same way instead of each handling the one event kind it
  * remembered.
@@ -90,7 +90,7 @@ export function createRetryLog(
           break;
         }
 
-        // Terminal — the caller's catch owns it. See the file comment.
+        // Terminal - the caller's catch owns it. See the file comment.
         case "exhausted":
           break;
       }

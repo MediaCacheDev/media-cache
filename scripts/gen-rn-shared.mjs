@@ -6,7 +6,7 @@
  * (docs/react-native-core-peer-dependency.md §11), and neither may import the
  * other: a native-only app installs the binding alone, and a react-native-web
  * app installs the core alone. A handful of things are still needed on both
- * sides, so they are copied — and generated rather than hand-copied, because
+ * sides, so they are copied - and generated rather than hand-copied, because
  * the copies have to stay identical and nothing else would make sure of it.
  *
  *   node scripts/gen-rn-shared.mjs            # write
@@ -57,7 +57,7 @@ const SOURCES = [
     target: "js/react-native/src/backend-context.ts",
     note:
       "The provider both packages' components read. Copied rather than\n" +
-      "// imported — the context itself is shared through a global, see the file\n" +
+      "// imported - the context itself is shared through a global, see the file\n" +
       "// and docs/react-native-core-peer-dependency.md §15.",
     specifiers: { "./backend.js": "./backend-contract" },
   },
@@ -65,7 +65,7 @@ const SOURCES = [
     source: "js/react-native/src/buffer-timeline.ts",
     target: "js/core/src/react-native/buffer-timeline.ts",
     note:
-      "Pure functions over byte ranges — no engine, wanted by both packages.\n" +
+      "Pure functions over byte ranges - no engine, wanted by both packages.\n" +
       "// The binding owns the original; see docs/react-native-core-peer-dependency.md §11.3.",
     specifiers: { "./types": "../types.js" },
   },
@@ -73,7 +73,7 @@ const SOURCES = [
     source: "js/react-native/src/CacheBufferBar.tsx",
     target: "js/core/src/react-native/CacheBufferBar.tsx",
     note:
-      "A view over props with no cache in it — no engine, wanted by both\n" +
+      "A view over props with no cache in it - no engine, wanted by both\n" +
       "// packages. The binding owns the original; see\n" +
       "// docs/react-native-core-peer-dependency.md §11.3.",
     specifiers: { "./buffer-timeline": "./buffer-timeline.js" },
@@ -89,7 +89,7 @@ function fail(message) {
 
 function banner(entry) {
   return `// ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     ${entry.source}
 //   regenerate: make gen-rn-shared

@@ -138,7 +138,7 @@ TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
 // Cancellation is keyed, not refcounted: `cancel(key)` bumps the key's cancel
 // epoch unconditionally, so one subscriber's cancel ends the shared download for
 // all of them. Whatever the outcome, every registered completion callback still has
-// to fire exactly once — that fan-out through `inFlight_` is what wakes a leader
+// to fire exactly once - that fan-out through `inFlight_` is what wakes a leader
 // parked in `future.get()`, and orphaning those callbacks is what once turned a
 // `handle.cancel()` into an indefinite teardown hang (`download_manager.cpp:817`).
 TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
@@ -157,7 +157,7 @@ TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
     manager->enqueue(req, nullptr,
         [&](const DownloadResult&) { completionCount.fetch_add(1); });
 
-    // The second cancel is a no-op, not a second decrement — there is no count
+    // The second cancel is a no-op, not a second decrement - there is no count
     // to decrement.
     manager->cancel(key);
     manager->cancel(key);

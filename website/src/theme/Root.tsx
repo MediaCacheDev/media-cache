@@ -1,5 +1,5 @@
 /**
- * Theme Root — wraps the entire app (never unmounts across navigations) with
+ * Theme Root - wraps the entire app (never unmounts across navigations) with
  * the global platform/version selection provider.
  * https://docusaurus.io/docs/swizzling#wrapper-your-site-with-root
  */

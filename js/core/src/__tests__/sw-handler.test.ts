@@ -99,7 +99,7 @@ describe("keyToUrl / urlToKey", () => {
     const key = "https://cdn.example.com/video.mp4";
     // The synthetic URL preserves the URL hierarchy as real path segments
     // so the Cache API can group entries by path. The scheme is intentionally
-    // stripped — `urlToKey` is documented as a listing helper, not a perfect
+    // stripped - `urlToKey` is documented as a listing helper, not a perfect
     // inverse of the original input string.
     expect(urlToKey(keyToUrl(key))).toBe("cdn.example.com/video.mp4");
   });

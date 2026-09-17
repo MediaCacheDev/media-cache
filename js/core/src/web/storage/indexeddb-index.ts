@@ -17,15 +17,15 @@ export interface IndexedDBIndexConfig {
  *
  * Unlike the blob-tier {@link StorageBackedIndexAdapter} (one giant JSON value
  * rewritten on every mutation), this stores **one record per cache entry** so a
- * single segment/access touches exactly one row — no whole-index rewrite. The
+ * single segment/access touches exactly one row - no whole-index rewrite. The
  * core (`MetadataStore`) detects `capabilities.granularEntries` and switches to
  * per-entry write-back + `iterate()`-based load automatically.
  *
  * Stores:
- *  - `blobs`   — tier-0 string KV (sidecars, the legacy index blob key).
- *  - `entries` — tier-1, one `CacheEntry` per key, indexed on `lastAccessedAt`
+ *  - `blobs`   - tier-0 string KV (sidecars, the legacy index blob key).
+ *  - `entries` - tier-1, one `CacheEntry` per key, indexed on `lastAccessedAt`
  *                (for future query/eviction pushdown, design §9.4 tier 3).
- *  - `chunks`  — tier-2, keyed `[parentKey, chunkId]`, indexed on `parentKey`.
+ *  - `chunks`  - tier-2, keyed `[parentKey, chunkId]`, indexed on `parentKey`.
  */
 export class IndexedDBIndexAdapter implements IndexAdapter {
   readonly capabilities: IndexCapabilities = {
@@ -82,7 +82,7 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
     });
   }
 
-  // ── Tier 0 — blob KV (sidecars, legacy index key) ──
+  // ── Tier 0 - blob KV (sidecars, legacy index key) ──
   async getBlob(key: string): Promise<string | null> {
     const store = await this.store(BLOBS_STORE, "readonly");
     const value = await this.wrap(store.get(key));
@@ -99,7 +99,7 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
     await this.wrap(store.delete(key));
   }
 
-  // ── Tier 1 — per-entry records ──
+  // ── Tier 1 - per-entry records ──
   async getEntry(key: string): Promise<CacheEntry | null> {
     const store = await this.store(ENTRIES_STORE, "readonly");
     const value = await this.wrap(store.get(key));
@@ -119,13 +119,13 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
 
   async *iterate(): AsyncIterable<CacheEntry> {
     const store = await this.store(ENTRIES_STORE, "readonly");
-    // getAll() reads the whole store in one transaction — safe across the awaits
+    // getAll() reads the whole store in one transaction - safe across the awaits
     // an async generator introduces (a live cursor's tx would auto-close).
     const all = await this.wrap(store.getAll());
     for (const entry of all as CacheEntry[]) yield entry;
   }
 
-  // ── Tier 2 — per-chunk records ──
+  // ── Tier 2 - per-chunk records ──
   async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
     const store = await this.store(CHUNKS_STORE, "readwrite");
     await this.wrap(store.put({ parentKey, chunkId, ...meta }));

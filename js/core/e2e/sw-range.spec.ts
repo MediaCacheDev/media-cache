@@ -211,13 +211,13 @@ test.describe("SW OPFS Range Serving", () => {
         { totalSize, contentType: "video/mp4" },
       );
 
-      // Request within cached portion — should return 206
+      // Request within cached portion - should return 206
       const r1 = await fetch("/range-video/progressive.mp4", {
         headers: { Range: "bytes=0-1023" },
       });
       const body1 = await r1.arrayBuffer();
 
-      // Request beyond cached portion — should fall through to network
+      // Request beyond cached portion - should fall through to network
       // (which will 404 or return something else from Vite)
       const r2 = await fetch("/range-video/progressive.mp4", {
         headers: { Range: "bytes=150000-160000" },
@@ -319,7 +319,7 @@ test.describe("SW OPFS Range Serving", () => {
         { totalSize: 1000, contentType: "video/mp4" },
       );
 
-      // No Range header — file is incomplete, should fall through
+      // No Range header - file is incomplete, should fall through
       const response = await fetch("/range-video/incomplete.mp4");
       return {
         // Falls through to Vite, which returns 200 for SPA

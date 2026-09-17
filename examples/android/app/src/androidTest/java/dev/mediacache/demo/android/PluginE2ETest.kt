@@ -24,8 +24,8 @@ import java.util.UUID
  * End-to-end plugin tests for test-app-android.
  *
  * Mirrors `test-app-ios/Tests/DemoPluginsE2ETests/DemoPluginsE2ETests.swift`
- * so the same four cases — sanity / XOR round-trip / key-prefix / eviction
- * veto — run bit-identically against the same shared C++ plugin sources
+ * so the same four cases - sanity / XOR round-trip / key-prefix / eviction
+ * veto - run bit-identically against the same shared C++ plugin sources
  * (`tester-plugins/demo_plugins.cpp`).
  *
  * The plugin .so is built by `app/src/main/cpp/CMakeLists.txt` (linked

@@ -30,7 +30,7 @@ using HeadersCallback = std::function<void(int statusCode,
  * Case-insensitive header lookup. HTTP header names are case-insensitive
  * by RFC 7230 §3.2, but our `headers` map is a plain
  * `unordered_map<string, string>` (case-sensitive) so different platform
- * adapters can — and do — emit headers with different casings:
+ * adapters can - and do - emit headers with different casings:
  *
  *   • CFNetwork / NSURLSession typically lowercase ("content-length")
  *   • OkHttp lowercases on HTTP/2, mixed-case on HTTP/1.1
@@ -82,7 +82,7 @@ public:
     /// response cannot express. Takes precedence over `setResponse` and
     /// `setRangeResponse` for the same URL.
     ///
-    /// Returning a response with `statusCode == 0` means "I have no opinion" —
+    /// Returning a response with `statusCode == 0` means "I have no opinion" -
     /// the canned response and range machinery then handle the request as
     /// usual, so a responder can gate on credentials without also
     /// reimplementing 206 slicing.
@@ -90,7 +90,7 @@ public:
                       std::function<HttpResponse(const HttpRequest&)> responder);
 
     /// Streams the canned body for `url` up to `bytesBeforeFailure` and then
-    /// completes carrying `error` — headers intact, body cut short, which is
+    /// completes carrying `error` - headers intact, body cut short, which is
     /// what a dropped connection looks like from the download manager's side.
     /// Affects `executeStreaming` only; `execute` still returns the whole body.
     void setStreamFailure(const std::string& url, size_t bytesBeforeFailure,
@@ -98,7 +98,7 @@ public:
 
     /// Makes every request for `url` take at least `ms` before answering, so a
     /// test can tell a per-request latency apart from the span of an operation
-    /// that issued several requests. Default 0 — no sleep, no behaviour change.
+    /// that issued several requests. Default 0 - no sleep, no behaviour change.
     void setRequestDelay(const std::string& url, int ms);
     HttpResponse execute(const HttpRequest& request) override;
     void executeStreaming(

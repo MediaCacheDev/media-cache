@@ -13,8 +13,8 @@ import {
  * Solid context that supplies one or more {@link MediaCache}
  * instances to descendants. Two valid `value` shapes:
  *
- *   - **Single cache** — `<CacheProvider value={cache}>`.
- *   - **Named registry** — `<CacheProvider value={{ default,
+ *   - **Single cache** - `<CacheProvider value={cache}>`.
+ *   - **Named registry** - `<CacheProvider value={{ default,
  *     thumbs, videos }}>`. Primitives accept `{ cache: "thumbs" }`
  *     to pick a specific cache.
  */

@@ -8,7 +8,7 @@
  *
  * On web there is no native module, so `createNativeBackend` /
  * `NativeBackend` / `MediaCache` are stubs that throw with a clear
- * message — they should only be reached if user code calls them
+ * message - they should only be reached if user code calls them
  * directly. The intended pattern is to pass factory functions to
  * `createReactNativeCache` so each platform only resolves its own
  * backend:
@@ -27,20 +27,20 @@
  * ```
  *
  * The `ios` / `android` factories above are never invoked on web, so
- * `createNativeBackend` is never called — and these stubs never throw.
+ * `createNativeBackend` is never called - and these stubs never throw.
  * That's the contract: imports succeed everywhere; the runtime guard
  * only fires if the native backend is invoked from a web execution
  * context.
  *
  * The video components are forwarded from `media-cache/react-native`
- * rather than implemented here — see the note above their export. An
+ * rather than implemented here - see the note above their export. An
  * app that only ships react-native-web does not need this package at
  * all and can import them from the core directly.
  */
 
 // ── Platform marker for media-cache/react-native ──────────────────
 //
-// Mirrors `./index.ts` — see that file for the full rationale. tsup
+// Mirrors `./index.ts` - see that file for the full rationale. tsup
 // ships `media-cache/react-native` with a wrapped `__require` for
 // `react-native`, which Metro can't statically analyse, so
 // `detectPlatform()` reads this global tag instead. On web there's
@@ -62,7 +62,7 @@ export * from "./types";
 // native player on a device and to the core's DOM player here.
 //
 // Reaching this file already means a web bundler picked the `"browser"` field,
-// where `media-cache` is present by definition — the forward costs the native
+// where `media-cache` is present by definition - the forward costs the native
 // entry nothing.
 export { CachedVideo, StreamingVideo } from "media-cache/react-native";
 export type {
@@ -89,11 +89,11 @@ export type { AdaptiveLibs } from "media-cache/react-native";
 
 // The provider, kept in step with `./index.ts`. Local rather than forwarded:
 // both packages create it through the same global, so this *is* the core's
-// provider — see ./backend-context.ts.
+// provider - see ./backend-context.ts.
 export { CacheProvider, CacheBackendContext, resolveBackend } from "./backend-context";
 export type { CacheBackendProviderValue } from "./backend-context";
 
-// `createJSBackend` is not re-exported — on web or anywhere else. Keeping the
+// `createJSBackend` is not re-exported - on web or anywhere else. Keeping the
 // surface identical on both entries is the point: a symbol that exists here and
 // not in `./index.ts` would compile on web and fail on device. The JS engine is
 // imported from its own package:
@@ -101,7 +101,7 @@ export type { CacheBackendProviderValue } from "./backend-context";
 //   import { createReactNativeCache, createJSBackend } from "media-cache/react-native";
 
 // The bar and the byte→timeline mapping have no engine in them, so the local
-// copies (generated from the same source as the core's — see
+// copies (generated from the same source as the core's - see
 // scripts/gen-rn-shared.mjs) serve both platforms and this entry keeps them.
 export { CacheBufferBar } from "./CacheBufferBar";
 export type { CacheBufferBarProps } from "./CacheBufferBar";
@@ -148,7 +148,7 @@ export async function createNativeBackend(): Promise<never> {
 
 /**
  * Stub class for the low-level `MediaCache` wrapper on web. Same throw
- * behaviour as `NativeBackend` — kept exported for type compatibility
+ * behaviour as `NativeBackend` - kept exported for type compatibility
  * with the native entry.
  */
 export class MediaCache {

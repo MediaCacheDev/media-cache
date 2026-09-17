@@ -7,7 +7,7 @@
 /// Backed by a single MethodChannel registered by the platform layer
 /// (see `AppDelegate.swift` on iOS and `MainActivity.kt` / `DemoPluginCountersPlugin.kt`
 /// on Android). The channel forwards straight to the C API from
-/// `tester-plugins/demo_plugins.cpp` — no Dart-side plugin logic runs.
+/// `tester-plugins/demo_plugins.cpp` - no Dart-side plugin logic runs.
 library demo_plugin_counters;
 
 import 'package:flutter/services.dart';
@@ -18,7 +18,7 @@ class DemoPluginCounters {
   );
 
   /// `true` when libtester_plugins has been dynamically linked and its
-  /// `__attribute__((constructor))` has fired — which is the signal that
+  /// `__attribute__((constructor))` has fired - which is the signal that
   /// the four demo factories (xor-encrypt / hook-counter / key-prefix /
   /// evict-veto) are registered in the C++ `CachePluginRegistry`.
   static Future<bool> pluginsLoaded() async {
@@ -49,13 +49,13 @@ class DemoPluginCounters {
   // ─── Eviction-policy counter surface ───────────────────────────────
   //
   // Backed by the same MethodChannel / JNI library / xcframework as
-  // the plugin surface above — the shared
+  // the plugin surface above - the shared
   // `tester-plugins/demo_eviction_policies.cpp` registers three
   // `IEvictionPolicy` factories (`fifo`, `priority-prefix`,
   // `evict-none`) at library-load time.
 
   /// `true` when the demo eviction-policy library has been dynamically
-  /// linked and its `__attribute__((constructor))` has fired — i.e. the
+  /// linked and its `__attribute__((constructor))` has fired - i.e. the
   /// three custom factories are registered in the C++ registry.
   static Future<bool> policiesLoaded() async {
     final result = await _channel.invokeMethod<bool>('policiesLoaded');
@@ -90,7 +90,7 @@ class DemoPluginCounters {
 
   // ─── Example SQLite storage/index backend surface ──────────────────
   //
-  // Backed by the same MethodChannel / native library as above — the
+  // Backed by the same MethodChannel / native library as above - the
   // shared `tester-plugins/sqlite_adapters_example.cpp` registers the
   // `"sqlite"` storage + index factories at library-load time. This is a
   // host-authored CUSTOM backend (NOT part of the cache core), selectable

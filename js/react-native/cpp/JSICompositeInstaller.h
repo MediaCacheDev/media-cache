@@ -13,11 +13,11 @@ namespace mediacache::rn {
  *
  * Globals installed:
  *   - `__mc_readRange(instanceId: number, key: string, start: number,
- *       end: number) -> ArrayBuffer | null` — canonical cross-mode range read
+ *       end: number) -> ArrayBuffer | null` - canonical cross-mode range read
  *       (spans segments in Segmented storage). `null` when the slice isn't
  *       fully present (no implicit network fetch).
  *   - `__mc_compositeReadMember(instanceId: number, parentKey: string,
- *       memberId: string) -> ArrayBuffer | null` — member bytes or `null`.
+ *       memberId: string) -> ArrayBuffer | null` - member bytes or `null`.
  *   - `__mc_compositeWriteMember(instanceId: number, parentKey: string,
  *       memberId: string, data: ArrayBuffer, ttlSec: number) -> undefined`.
  *

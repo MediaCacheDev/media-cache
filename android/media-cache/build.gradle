@@ -3,7 +3,7 @@ plugins {
     id 'org.jetbrains.kotlin.android'
     // `maven-publish` is needed alongside Vanniktech's plugin because we
     // *also* publish to mavenLocal() for the in-repo dev flow (test apps
-    // resolve the AAR from `~/.m2/repository` — see README §Packaging &
+    // resolve the AAR from `~/.m2/repository` - see README §Packaging &
     // Distribution). Vanniktech extends this plugin rather than replacing
     // it, so both publication targets share the same artifact set.
     id 'maven-publish'
@@ -18,7 +18,7 @@ plugins {
 // Coordinate for downstream consumers. Published to the user's local Maven
 // repo via `./gradlew :media-cache:publishToMavenLocal`
 // (invoked by `make build-aar`). Consumers then resolve the AAR as a normal
-// Maven dep — identical to how they'll pick up the package after it's
+// Maven dep - identical to how they'll pick up the package after it's
 // released publicly. Shipping a pre-built AAR also sidesteps the prefab /
 // CMake task-ordering race we hit when the 4 hybrid test apps built
 // `:media-cache-android` from source in parallel with their own native
@@ -73,7 +73,7 @@ android {
     // subclasses compiled into their own app's libtester_plugins.so).
     //
     // This is the Android-equivalent of MediaCacheKit's
-    // Sources/CMediaCache/include/mediacache SPM symlink — both ship the
+    // Sources/CMediaCache/include/mediacache SPM symlink - both ship the
     // same public C++ API to plugin authors without dragging C++ types into
     // the Kotlin / Swift module surface.
     //
@@ -114,7 +114,7 @@ android {
     // `mavenPublishing` block below via `configure(AndroidSingleVariantLibrary(
     // "release", sourcesJar = true, publishJavadocJar = true))`. Declaring
     // `publishing { singleVariant('release') { ... } }` here too is a hard
-    // error — AGP rejects two callers registering the same variant against
+    // error - AGP rejects two callers registering the same variant against
     // the same component.
     //
     // `prefabPublishing` is on (above) so the .so + C++ headers ship inside
@@ -125,15 +125,15 @@ android {
 //
 // Reads credentials/signing material from one of (in priority order):
 //   1. ORG_GRADLE_PROJECT_mavenCentralUsername + …Password env vars
-//      (preferred for CI — no plaintext secrets on disk).
+//      (preferred for CI - no plaintext secrets on disk).
 //   2. mavenCentralUsername / mavenCentralPassword in ~/.gradle/gradle.properties
 //   3. mavenCentralUsername / mavenCentralPassword in ./gradle.properties
-//      (NEVER commit this file — it's in .gitignore).
+//      (NEVER commit this file - it's in .gitignore).
 //
 // Signing uses an in-memory ASCII-armored GPG key set via:
 //   ORG_GRADLE_PROJECT_signingInMemoryKey  (the full ----BEGIN PGP… armor block)
 //   ORG_GRADLE_PROJECT_signingInMemoryKeyPassword  (passphrase)
-//   ORG_GRADLE_PROJECT_signingInMemoryKeyId        (optional — short key id, used when the keyring contains multiple keys)
+//   ORG_GRADLE_PROJECT_signingInMemoryKeyId        (optional - short key id, used when the keyring contains multiple keys)
 //
 // Generate the env vars from a local key with:
 //   gpg --armor --export-secret-keys <key-id> | base64 | pbcopy   # paste into env
@@ -143,7 +143,7 @@ android {
 mavenPublishing {
     // Configure a single-variant Android library publication for the
     // `release` variant. `sourcesJar = true` + `publishJavadocJar = true`
-    // matches Maven Central's hard requirements — Sonatype hard-rejects
+    // matches Maven Central's hard requirements - Sonatype hard-rejects
     // any artifact submitted without `*-sources.jar` AND `*-javadoc.jar`.
     // mavenLocal() doesn't care, but we always produce both so the dev
     // artifact is byte-identical to what ships publicly. This is also
@@ -164,7 +164,7 @@ mavenPublishing {
 
     // Sign all publications. The actual signing tasks are *additionally*
     // gated by the `tasks.withType(Sign)` block below to a no-op when no
-    // signing key is configured — that lets `publishToMavenLocal` work
+    // signing key is configured - that lets `publishToMavenLocal` work
     // out of the box for local dev (the vast majority of contributors
     // never set up a GPG key), while keeping signatures on for any
     // `publishAndReleaseToMavenCentral` flow where the env vars *are*
@@ -175,7 +175,7 @@ mavenPublishing {
 
     pom {
         name = 'media-cache'
-        description = 'Android SDK for libmediacache — cross-platform streaming media cache powered by a C++17 core'
+        description = 'Android SDK for libmediacache - cross-platform streaming media cache powered by a C++17 core'
         // Same reasoning as the legacy POM block below: artifact page links
         // to the Android subfolder of the monorepo so users land on the
         // Android-specific README.
@@ -205,7 +205,7 @@ mavenPublishing {
 }
 
 // The legacy hand-rolled `afterEvaluate { publishing { ... } }` block was
-// removed when the `com.vanniktech.maven.publish` plugin was introduced —
+// removed when the `com.vanniktech.maven.publish` plugin was introduced -
 // the plugin's `mavenPublishing { coordinates / pom / signAllPublications }`
 // DSL above writes a more complete POM (matching Maven Central's required
 // fields) AND auto-publishes to both `mavenLocal()` and Sonatype's Central
@@ -214,7 +214,7 @@ mavenPublishing {
 // Skip signing tasks when no signing material is configured. Vanniktech's
 // `signAllPublications()` registers Sign tasks unconditionally, which
 // fail with "no configured signatory" the moment any publish task runs
-// — even `publishToMavenLocal`, where signatures aren't needed.
+// - even `publishToMavenLocal`, where signatures aren't needed.
 //
 // In CI / when releasing to Maven Central, one of the following is set,
 // the predicate becomes true, and signing runs normally:

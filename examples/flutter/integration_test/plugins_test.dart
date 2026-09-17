@@ -104,7 +104,7 @@ void main() {
     expect(first!.fromCache, isFalse);
 
     final writtenBytes = await File(first.src).readAsBytes();
-    // The shared test server serves 'image/a' — we can't assume its
+    // The shared test server serves 'image/a' - we can't assume its
     // exact plaintext, but we CAN assert the XOR hooks fired as
     // expected and that the bytes are NOT identical to the raw HTTP
     // body (checked indirectly via the re-read below).

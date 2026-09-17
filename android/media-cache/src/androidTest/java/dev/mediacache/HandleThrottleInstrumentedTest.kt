@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * single source of truth that the Kotlin throttle wrapper actually
  * coalesces emissions on a live download.
  *
- * Sibling suites (kept in lockstep — a contract change here flags
+ * Sibling suites (kept in lockstep - a contract change here flags
  * cross-platform):
  *   • iOS Swift: `MediaCacheKit/.../MediaCacheTests.swift`
  *                (`testProgressThrottle_*`,
@@ -60,7 +60,7 @@ class HandleThrottleInstrumentedTest {
         server.shutdown()
     }
 
-    // ─── everyMs — time-based gate ──────────────────────────────────────
+    // ─── everyMs - time-based gate ──────────────────────────────────────
 
     /**
      * `everyMs = 100` against a paced 32 KiB download (8 chunks at
@@ -70,7 +70,7 @@ class HandleThrottleInstrumentedTest {
      * apart.
      *
      * Body sizes / throttle rates are sized to keep the whole download
-     * under ~500 ms — enough chunks to exercise the throttle wrapper
+     * under ~500 ms - enough chunks to exercise the throttle wrapper
      * meaningfully, but quick enough not to bloat the suite. Earlier
      * iterations used 256 KiB at 32 KiB/s (~8 s each) which made the
      * SDK androidTest run unusably slow on the emulator.
@@ -118,7 +118,7 @@ class HandleThrottleInstrumentedTest {
         }
     }
 
-    // ─── deltaPercent — percent-jump gate ───────────────────────────────
+    // ─── deltaPercent - percent-jump gate ───────────────────────────────
 
     /**
      * `deltaPercent = 50` with `everyMs` blocked (60 s window over a
@@ -165,7 +165,7 @@ class HandleThrottleInstrumentedTest {
         }
     }
 
-    // ─── deltaBytes — byte-jump gate ────────────────────────────────────
+    // ─── deltaBytes - byte-jump gate ────────────────────────────────────
 
     /**
      * `deltaBytes = 16384` with `everyMs` blocked and `leading = false`
@@ -216,7 +216,7 @@ class HandleThrottleInstrumentedTest {
 
     /**
      * An absurd `everyMs` MUST NOT swallow a `DOWNLOAD_COMPLETED`
-     * event — consumers rendering a progress bar would otherwise miss
+     * event - consumers rendering a progress bar would otherwise miss
      * the final tick. Mirrors iOS `testTerminalEventsBypassThrottle`
      * and the JS `terminal events bypass throttle` Playwright case.
      */
@@ -242,7 +242,7 @@ class HandleThrottleInstrumentedTest {
             handle.await()
             assertTrue(
                 "DOWNLOAD_COMPLETED was swallowed by an absurd everyMs " +
-                    "throttle — terminal-bypass rule is broken",
+                    "throttle - terminal-bypass rule is broken",
                 completed.await(5, TimeUnit.SECONDS),
             )
         } finally {
@@ -255,13 +255,13 @@ class HandleThrottleInstrumentedTest {
     /**
      * Pre-harmonisation, the Kotlin throttle wrapper lumped
      * `CACHE_STORED` and `CACHE_HIT` into the terminal-bypass list
-     * — which made it impossible to throttle them and diverged from
+     * - which made it impossible to throttle them and diverged from
      * the Swift / JS contract. After the harmonisation the
      * terminal-bypass list is just `DOWNLOAD_COMPLETED / FAILED /
      * CANCELLED`, so an absurd `everyMs` MUST collapse rapid
      * `CACHE_STORED` emissions down to (at most) the leading edge.
      *
-     * Driven via `cache.put()` so the test stays hermetic — no HTTP.
+     * Driven via `cache.put()` so the test stays hermetic - no HTTP.
      */
     @Test
     fun handleOnThrottle_cacheStoredIsThrottleable() = runBlocking {
@@ -296,7 +296,7 @@ class HandleThrottleInstrumentedTest {
             }
             assertTrue(
                 "CACHE_STORED leading-edge delivery never arrived within " +
-                    "5 s — JNI event bridge likely broken (this is NOT a " +
+                    "5 s - JNI event bridge likely broken (this is NOT a " +
                     "throttle assertion; firstDelivery.countDown() runs " +
                     "before the throttle gate is consulted)",
                 firstDelivery.await(5, TimeUnit.SECONDS),
@@ -323,7 +323,7 @@ class HandleThrottleInstrumentedTest {
     // below prove the *native producer* itself retunes: a coarse cache-wide
     // default (10 s) is tightened by a fine `handle.on(everyMs)` subscription,
     // and the effect is visible to a RAW sibling listener that requested no
-    // cadence of its own — so the extra ticks can only come from the source
+    // cadence of its own - so the extra ticks can only come from the source
     // emit rate, not consumer-side filtering. Exercised through the full
     // Kotlin facade → JNI → native `DownloadManager` bridge.
     //
@@ -349,7 +349,7 @@ class HandleThrottleInstrumentedTest {
         val cache = makeCoarseCache()
         val handle = cache.get(server.url("/cadence-fine.bin").toString())
 
-        // Raw sibling: no options ⇒ no throttle AND no cadence request — a
+        // Raw sibling: no options ⇒ no throttle AND no cadence request - a
         // pure window onto the producer's emit rate.
         val raw = CopyOnWriteArrayList<Long>()
         val offRaw = handle.on(MediaCache.EventType.DOWNLOAD_PROGRESS) {
@@ -389,7 +389,7 @@ class HandleThrottleInstrumentedTest {
     fun handleCadence_relaxesToDefaultAfterFineSubscriberLeaves() = runBlocking {
         val cache = makeCoarseCache()
 
-        // Phase 1 — fine subscriber live during the first download.
+        // Phase 1 - fine subscriber live during the first download.
         val body1 = ByteArray(64 * 1024) { (it and 0xFF).toByte() }
         server.enqueue(
             MockResponse()
@@ -412,7 +412,7 @@ class HandleThrottleInstrumentedTest {
             fine.size >= 6,
         )
 
-        // Phase 2 — fresh key, only a raw observer. Producer has relaxed.
+        // Phase 2 - fresh key, only a raw observer. Producer has relaxed.
         val body2 = ByteArray(64 * 1024) { (it and 0xFF).toByte() }
         server.enqueue(
             MockResponse()

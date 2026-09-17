@@ -1,5 +1,5 @@
 /**
- * StreamingVideo on the JS core — the streaming tier (stream-while-cache).
+ * StreamingVideo on the JS core - the streaming tier (stream-while-cache).
  *
  * Drives a `<video>` element via `cache.stream()`, which handles fMP4
  * transmuxing, buffer-window feeding, seek recovery, stall detection, and
@@ -35,7 +35,7 @@ export interface StreamingVideoSource {
   /** MIME type for MSE on web (e.g. 'video/mp4; codecs="avc1.42E01E"'). Ignored on native. */
   mimeType?: string;
   /**
-   * Full streaming option bundle forwarded to `cache.stream()` — the streaming
+   * Full streaming option bundle forwarded to `cache.stream()` - the streaming
    * knobs (`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/`downloadMode`)
    * plus the request set (ttl/tags/headers/priority/retry/pinned/strategy) that
    * makes the streamed video a first-class cache entry. The native
@@ -51,11 +51,11 @@ export interface StreamingVideoSource {
   videoEvictionMode?: VideoShape;
   /**
    * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
-   * through hls.js / dash.js with cache interception — supply the library via
+   * through hls.js / dash.js with cache interception - supply the library via
    * `<AdaptiveLibsProvider>` or the `hlsLib` / `dashLib` prop, as installing
    * it is not on its own enough (see {@link StreamingVideoProps.hlsLib}).
    * When omitted, the format is sniffed from the URL extension
-   * (`.m3u8`/`.mpd`) — set this for signed / extensionless manifest URLs.
+   * (`.m3u8`/`.mpd`) - set this for signed / extensionless manifest URLs.
    * Ignored on native, which detects HLS/DASH from the URL/streamOptions.
    */
   format?: 'hls' | 'dash';
@@ -84,7 +84,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
    * When `false`, attach the stream but don't proactively run the fetch-ahead
    * loop until the user plays (the element's `play` event resumes it). Combine
    * with `source.options.prefetchSeconds` for "warm head, then idle". Defaults
-   * to `true`. **Web only** — native players pre-buffer per their own load
+   * to `true`. **Web only** - native players pre-buffer per their own load
    * control, so this is a no-op there.
    */
   autoStart?: boolean;
@@ -98,7 +98,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
     playableDuration: number;
   }) => void;
   /**
-   * **Cache** progress push event — cached bytes / percent / byte `ranges`.
+   * **Cache** progress push event - cached bytes / percent / byte `ranges`.
    * Forwarded from the web `cacheProgress` event. Use with
    * `mapBytesToTimeline()` + `<CacheBufferBar>` for a cached-range bar.
    */
@@ -124,7 +124,7 @@ const RESIZE_MODE_TO_OBJECT_FIT: Record<string, string> = {
   stretch: 'fill',
 };
 
-// A plain import now that this lives beside the provider — from the binding it
+// A plain import now that this lives beside the provider - from the binding it
 // had to be a `require()` in a try/catch, because the core might not have been
 // installed at all.
 const BackendContext = CacheBackendContext;
@@ -298,7 +298,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         handle.on('ended', () => onEndRef.current?.());
         handle.on('complete', () => onEndRef.current?.());
 
-        // Cache progress (byte ranges) — only subscribe when a consumer wants
+        // Cache progress (byte ranges) - only subscribe when a consumer wants
         // it, so the underlying session doesn't compute ranges needlessly.
         if (onCacheProgressRef.current) {
           handle.on('cacheProgress', (evt: any) => {
@@ -338,14 +338,14 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         // The fallback below is an *uncached* element with none of the
         // `onLoad` / `onProgress` / `onCacheProgress` wiring, so a silent
         // catch here degrades playback to "plays from the network, reports
-        // nothing" — indistinguishable from a stalled player. Say so.
+        // nothing" - indistinguishable from a stalled player. Say so.
         console.error(
           '[MediaCache] StreamingVideo (web): cache-backed playback failed, ' +
             'falling back to direct network playback (no caching, no events).',
           err,
         );
         if (!destroyed && containerRef.current) {
-          // Drop the half-attached element first — otherwise the container
+          // Drop the half-attached element first - otherwise the container
           // ends up with two <video>s, the dead one still holding the
           // `loadedmetadata` listener that will now never fire.
           containerRef.current.innerHTML = '';

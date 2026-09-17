@@ -1,6 +1,6 @@
-# MediaCache — Follow-Up Instructions (Session 2)
+# MediaCache - Follow-Up Instructions (Session 2)
 
-These are follow-up tasks for the MediaCache project. The initial implementation is complete — this session addresses gaps, refinements, expanded platform support, and a comprehensive test project.
+These are follow-up tasks for the MediaCache project. The initial implementation is complete - this session addresses gaps, refinements, expanded platform support, and a comprehensive test project.
 
 Read the design specification (`media-cache-design.md`) and the existing codebase before proceeding.
 
@@ -8,7 +8,7 @@ Read the design specification (`media-cache-design.md`) and the existing codebas
 
 ## 1. Cache-and-Play (Simultaneous Streaming + Caching)
 
-Verify and ensure the library supports **cache-and-play**: the ability to start playing media immediately while simultaneously writing it to cache. The stream should fork — one branch goes to the player, one branch goes to storage. Future playback should serve entirely from cache.
+Verify and ensure the library supports **cache-and-play**: the ability to start playing media immediately while simultaneously writing it to cache. The stream should fork - one branch goes to the player, one branch goes to storage. Future playback should serve entirely from cache.
 
 If this is not yet implemented, implement it. If it is, show where in the code this happens and confirm it works for both browser and React Native.
 
@@ -40,14 +40,14 @@ The library should detect the current platform and use the appropriate adapter a
 
 ---
 
-## 3. Cache Synchronisation — External File Deletion
+## 3. Cache Synchronisation - External File Deletion
 
-Files in the cache may be deleted outside the library's knowledge — by the OS (cache clearing), by the user, or by other processes. The cache index can become stale.
+Files in the cache may be deleted outside the library's knowledge - by the OS (cache clearing), by the user, or by other processes. The cache index can become stale.
 
 Implement **cache synchronisation** that reconciles the index with actual storage:
 
 - **On startup**: Optionally verify that all indexed files still exist on disk/storage.
-- **Manual trigger**: `cache.sync()` — re-scan storage and remove orphaned index entries.
+- **Manual trigger**: `cache.sync()` - re-scan storage and remove orphaned index entries.
 - **Periodic**: Configurable interval to run sync automatically.
 
 All sync behaviour should be **configurable and disableable**:
@@ -58,7 +58,7 @@ createMediaCache({
     onStartup: true,           // run sync when cache initialises (default: false)
     periodic: true,            // enable periodic sync (default: false)
     intervalMs: 60_000,        // sync every 60 seconds (only if periodic: true)
-    enabled: true,             // master switch — set false to disable all sync
+    enabled: true,             // master switch - set false to disable all sync
   }
 })
 ```
@@ -66,15 +66,15 @@ createMediaCache({
 - `enabled: false` disables all automatic sync (startup + periodic). Manual `cache.sync()` still works.
 - `onStartup: true` runs a full sync when `createMediaCache()` initialises. This adds startup latency so it should be opt-in.
 - `periodic: true` + `intervalMs` controls the background sync interval. Reasonable default if enabled: 5 minutes.
-- All options are optional — sensible defaults should apply if omitted.
+- All options are optional - sensible defaults should apply if omitted.
 
 When a file is missing from storage but present in the index, remove the index entry and emit an event (`cacheSyncOrphaned`). When files exist on disk but are not in the index (truly orphaned files), optionally clean them up too (configurable: `sync.removeOrphanedFiles: true`).
 
 ---
 
-## 4. Index Storage — Persistence and Configurability
+## 4. Index Storage - Persistence and Configurability
 
-The cache index (metadata about all cached items) must be **persisted to storage** — not just held in memory. If the app restarts, the index must survive.
+The cache index (metadata about all cached items) must be **persisted to storage** - not just held in memory. If the app restarts, the index must survive.
 
 Allow the user to **choose where the index is stored**. Good candidates for key/value metadata:
 
@@ -117,15 +117,15 @@ Create a **full test project** that demonstrates and tests every feature of Medi
 
 The test project should include:
 
-- **A test server** — serves media files (images, videos, audio, documents), supports range requests, simulates signed URLs (similar to S3 pre-signed URLs but without depending on S3), supports configurable latency/error simulation
-- **React Native client** — tested on Android, iOS, and Web (react-native-web)
-- **React (web) client** — standalone React app
-- **Node client** — CLI/script demonstrating Node usage
+- **A test server** - serves media files (images, videos, audio, documents), supports range requests, simulates signed URLs (similar to S3 pre-signed URLs but without depending on S3), supports configurable latency/error simulation
+- **React Native client** - tested on Android, iOS, and Web (react-native-web)
+- **React (web) client** - standalone React app
+- **Node client** - CLI/script demonstrating Node usage
 
 ### Requirements
 
-- The app should be **fully functional** — a user should be able to explore it and interact with all caching functionality: streaming, cache-and-play, diagnostics, state inspection, eviction controls, offline mode, prefetching, buffer visualisation, etc.
-- **Signed URL simulation**: The test server should issue time-limited signed URLs (JWT or HMAC-based) that expire, requiring the client to resolve fresh URLs — mimicking S3 pre-signed URL behaviour without depending on AWS.
+- The app should be **fully functional** - a user should be able to explore it and interact with all caching functionality: streaming, cache-and-play, diagnostics, state inspection, eviction controls, offline mode, prefetching, buffer visualisation, etc.
+- **Signed URL simulation**: The test server should issue time-limited signed URLs (JWT or HMAC-based) that expire, requiring the client to resolve fresh URLs - mimicking S3 pre-signed URL behaviour without depending on AWS.
 - **Automated integration tests**: Use **Playwright** (for browser/web tests) and appropriate mobile testing tools. Tests should cover every feature end-to-end.
 - Demonstrate: cache hits/misses, eviction, range caching, streaming, signed URL refresh, offline mode, concurrent deduplication, priority queue, cache sync, integrity verification, event system, state manager integration.
 
@@ -152,10 +152,10 @@ If no `cacheKey` is provided, the URL should be used as the key by default. Clar
 Clarify and implement the signed URL resolution flow:
 
 - The **user provides**: a `cacheKey` (stable identifier) and a `resolveSignedUrl` function.
-- The **user does NOT provide** the signed URL itself — it comes from `resolveSignedUrl`.
+- The **user does NOT provide** the signed URL itself - it comes from `resolveSignedUrl`.
 - The `resolveSignedUrl` function is called by the library when it needs a fresh URL (initial fetch, or when the previous signed URL has expired).
 
-The `originalUrl` concept may not be needed — evaluate whether it serves a purpose. The flow should be:
+The `originalUrl` concept may not be needed - evaluate whether it serves a purpose. The flow should be:
 
 ```typescript
 cache.get({
@@ -168,7 +168,7 @@ cache.get({
 })
 ```
 
-The library handles when to call `resolveSignedUrl` — the user never manages signed URLs directly.
+The library handles when to call `resolveSignedUrl` - the user never manages signed URLs directly.
 
 ---
 
@@ -182,7 +182,7 @@ The Cache API is well-suited for HTTP response caching and is available in brows
 
 ## 10. Metadata in State Manager
 
-Allow the cache metadata (index) to optionally reside in a **state manager** (Redux, MobX, Zustand, etc.) rather than — or in addition to — separate storage.
+Allow the cache metadata (index) to optionally reside in a **state manager** (Redux, MobX, Zustand, etc.) rather than - or in addition to - separate storage.
 
 This lets the user have all cache metadata available in their application state. Benefits:
 
@@ -208,7 +208,7 @@ Implement a configurable retry system with **sensible defaults**. Key considerat
 
 ### Default Behaviour
 
-- **Retries should be disabled by default** — to prevent flooding the backend with unnecessary requests.
+- **Retries should be disabled by default** - to prevent flooding the backend with unnecessary requests.
 - If the device has **no internet connection**, do NOT retry. Queue the request and resume only **after reconnecting**.
 - Only retry when connected and the fetch genuinely fails (e.g., timeout, 5xx).
 
@@ -261,21 +261,21 @@ Store the **signed URL expiry time** (`expiresAt`) in cache metadata when provid
 
 The expiry can come from multiple sources depending on the setup:
 
-1. **The signed URL itself** — S3 pre-signed URLs embed the expiry in the query string (e.g., `X-Amz-Expires` or `X-Amz-Date` + duration). The library could optionally **parse known signed URL formats** (AWS S3, GCS, Azure Blob) to extract expiry automatically.
-2. **The backend response** — When the backend calls S3's `getSignedUrl()`, S3 returns the signed URL with the expiry baked in. The backend can extract and forward the `expiresAt` alongside the URL in its API response.
-3. **Explicitly provided by the user** — The `resolveSignedUrl` function returns `{ url, expiresAt }` where `expiresAt` is whatever the user/backend provides.
+1. **The signed URL itself** - S3 pre-signed URLs embed the expiry in the query string (e.g., `X-Amz-Expires` or `X-Amz-Date` + duration). The library could optionally **parse known signed URL formats** (AWS S3, GCS, Azure Blob) to extract expiry automatically.
+2. **The backend response** - When the backend calls S3's `getSignedUrl()`, S3 returns the signed URL with the expiry baked in. The backend can extract and forward the `expiresAt` alongside the URL in its API response.
+3. **Explicitly provided by the user** - The `resolveSignedUrl` function returns `{ url, expiresAt }` where `expiresAt` is whatever the user/backend provides.
 
 The library should support all three approaches in priority order:
 
 1. If `resolveSignedUrl` returns an explicit `expiresAt`, use that.
 2. If no `expiresAt` is returned, optionally attempt to parse the signed URL query string for known expiry parameters (`X-Amz-Date`, `X-Amz-Expires`, `X-Goog-Expires`, `se` for Azure SAS tokens, etc.).
-3. If neither is available, the library has no knowledge of expiry — just try the URL, and if it returns 403, attempt to resolve a fresh URL.
+3. If neither is available, the library has no knowledge of expiry - just try the URL, and if it returns 403, attempt to resolve a fresh URL.
 
 ### Expiry Check Flow
 
 Before making a request with a signed URL:
 
-1. Check if the stored signed URL has expired (compare `expiresAt` to current time, with a small buffer — e.g., refresh 30 seconds before actual expiry to avoid race conditions).
+1. Check if the stored signed URL has expired (compare `expiresAt` to current time, with a small buffer - e.g., refresh 30 seconds before actual expiry to avoid race conditions).
 2. If expired: call `resolveSignedUrl` to get a fresh URL before fetching.
 3. If not expired: reuse the existing signed URL.
 4. If no `expiresAt` was available: just try the URL. If it fails with 403, fall back to the signed URL retry flow (see item 11).
@@ -287,10 +287,10 @@ Before making a request with a signed URL:
 
 Prepare test media files for the test project. Use FFmpeg to re-encode a source video into the formats needed for testing:
 
-- MP4 (H.264 + AAC) — standard web/mobile video
-- WebM (VP9 + Opus) — browser alternative
-- HLS segments (.m3u8 + .ts) — adaptive streaming
-- DASH segments (.mpd + .m4s) — adaptive streaming
+- MP4 (H.264 + AAC) - standard web/mobile video
+- WebM (VP9 + Opus) - browser alternative
+- HLS segments (.m3u8 + .ts) - adaptive streaming
+- DASH segments (.mpd + .m4s) - adaptive streaming
 - Various image formats: JPEG, PNG, WebP, AVIF
 - Audio: MP3, AAC, OGG
 - A large file (100MB+) for range request testing
@@ -304,10 +304,10 @@ Include a script that generates all test media from a single source file.
 
 Once the core functionality is end-to-end tested, expand to additional frameworks:
 
-- **Vue** — adapter + composables (`useMediaCache`)
-- **Angular** — adapter + service
-- **Svelte** — adapter + stores
-- **Next.js** — test with SSR to verify the SSR guard works correctly (Next.js is React but with SSR, so MediaCache must not initialise on the server)
+- **Vue** - adapter + composables (`useMediaCache`)
+- **Angular** - adapter + service
+- **Svelte** - adapter + stores
+- **Next.js** - test with SSR to verify the SSR guard works correctly (Next.js is React but with SSR, so MediaCache must not initialise on the server)
 
 Each framework adapter should follow the same pattern: thin wrapper around `media-cache-core` with framework-idiomatic APIs.
 
@@ -317,7 +317,7 @@ Each framework adapter should follow the same pattern: thin wrapper around `medi
 
 ### Important: Always Store the Full URL
 
-The **full URL including query string** must always be stored in metadata, regardless of cache key strategy. The query string may contain anything — access tokens, format parameters, pagination, CDN parameters — and the library needs the complete URL to make requests. Never strip the query string from the stored URL.
+The **full URL including query string** must always be stored in metadata, regardless of cache key strategy. The query string may contain anything - access tokens, format parameters, pagination, CDN parameters - and the library needs the complete URL to make requests. Never strip the query string from the stored URL.
 
 The cache key question is **separate** from URL storage: the cache key determines how items are **deduplicated and looked up**, but the full URL is always preserved for the actual HTTP request.
 
@@ -361,7 +361,7 @@ If `includeQueryString` is true, `?page=1` and `?page=2` are different cache ent
 
 ---
 
-## 16. Logging — No Error Swallowing, Custom Logger
+## 16. Logging - No Error Swallowing, Custom Logger
 
 Verify that **no errors are silently swallowed** anywhere in the codebase. All errors must be logged at appropriate levels.
 
@@ -466,7 +466,7 @@ Go through the entire codebase and:
 
 Every public cache operation must provide **both a synchronous and an asynchronous version**.
 
-The async version is the default API — it returns a `Promise` and is non-blocking. The sync version performs the **same full operation** but blocks until complete. The user decides which behaviour they want.
+The async version is the default API - it returns a `Promise` and is non-blocking. The sync version performs the **same full operation** but blocks until complete. The user decides which behaviour they want.
 
 ### Naming Convention
 
@@ -481,28 +481,28 @@ The async version is the default API — it returns a `Promise` and is non-block
 
 ### Behaviour
 
-Both versions perform the **same operation** — the only difference is blocking vs non-blocking:
+Both versions perform the **same operation** - the only difference is blocking vs non-blocking:
 
 - **Async versions** (`cache.get()`): Returns a `Promise`. Non-blocking. The standard API for most use cases.
-- **Sync versions** (`cache.getSync()`): Blocks the calling thread until the operation completes — including network fetches, disk reads, strategy evaluation, and cache writes. Returns the result directly.
+- **Sync versions** (`cache.getSync()`): Blocks the calling thread until the operation completes - including network fetches, disk reads, strategy evaluation, and cache writes. Returns the result directly.
 
-A sync `getSync(url)` on an uncached item **will download the file and block until it's available**. The user is choosing to block — that's their decision.
+A sync `getSync(url)` on an uncached item **will download the file and block until it's available**. The user is choosing to block - that's their decision.
 
 ### Sync Return Types
 
 Sync methods return the value directly (not wrapped in a Promise).
 
 ```typescript
-// Async — non-blocking, returns a Promise
+// Async - non-blocking, returns a Promise
 const uri = await cache.get(url)
 
-// Sync — blocks until the item is available (downloads if needed)
+// Sync - blocks until the item is available (downloads if needed)
 const uri = cache.getSync(url)
 ```
 
 ### When Sync Is Useful
 
-- **Scripts and CLI tools**: A Node.js script that needs a file before proceeding — no async context needed.
+- **Scripts and CLI tools**: A Node.js script that needs a file before proceeding - no async context needed.
 - **Initialisation sequences**: Code that must have a resource available before continuing and doesn't want to deal with `await` chains.
 - **Simple consumers**: Developers who want straightforward blocking behaviour without Promises.
 - **Render-time decisions**: `cache.hasSync(url)` answers instantly whether something is cached.
@@ -510,7 +510,7 @@ const uri = cache.getSync(url)
 
 ### Implementation Notes
 
-- Sync methods must support the **full operation lifecycle** — cache lookup, network fetch (if needed), cache write, and return. They are not a reduced API surface.
+- Sync methods must support the **full operation lifecycle** - cache lookup, network fetch (if needed), cache write, and return. They are not a reduced API surface.
 - On platforms where true synchronous I/O is not possible (e.g., browser main thread), the sync methods may need to be implemented differently per platform adapter. Document any platform-specific limitations clearly.
 - Both sync and async versions should emit the same events, update the same index, and respect the same strategies and policies.
 
@@ -518,7 +518,7 @@ const uri = cache.getSync(url)
 
 ## 18. Interactive Demo Site & Playground
 
-Build a **comprehensive demo site** that showcases all MediaCache functionality to potential users. This is a playground — interactive, explorable, and designed to impress. It should make the library's capabilities immediately visible and tangible.
+Build a **comprehensive demo site** that showcases all MediaCache functionality to potential users. This is a playground - interactive, explorable, and designed to impress. It should make the library's capabilities immediately visible and tangible.
 
 ### Architecture
 
@@ -531,11 +531,11 @@ Build a **comprehensive demo site** that showcases all MediaCache functionality 
   - Signed URL simulation (URLs that expire after N seconds)
   - Range request support (proper `206 Partial Content` responses)
 
-This means the demo is **fully self-contained** — no external server needed. Clone, install, run.
+This means the demo is **fully self-contained** - no external server needed. Clone, install, run.
 
 ### Modularised Server Simulator
 
-The server simulation logic (latency, throttling, headers, errors, signed URLs, range responses) should be implemented as a **standalone, platform-agnostic module** — not embedded directly in the Service Worker. The Service Worker and a real Node.js server should both import and use the same module:
+The server simulation logic (latency, throttling, headers, errors, signed URLs, range responses) should be implemented as a **standalone, platform-agnostic module** - not embedded directly in the Service Worker. The Service Worker and a real Node.js server should both import and use the same module:
 
 ```
 packages/
@@ -562,9 +562,9 @@ A **persistent drawer / sidebar** that is visible from every section of the demo
 - **Total cached size** (with a visual bar showing usage vs budget)
 - **Number of cached items** by type (images, video, audio, other)
 - **Active downloads** with progress bars, priority labels, and cancel buttons
-- **Download queue** — queued items with their priority, position, and an option to escalate
-- **Recent events** — a live-scrolling event log showing cache hits, misses, evictions, downloads, errors
-- **LRU order** — visual list of items sorted by last access time, showing which would be evicted first
+- **Download queue** - queued items with their priority, position, and an option to escalate
+- **Recent events** - a live-scrolling event log showing cache hits, misses, evictions, downloads, errors
+- **LRU order** - visual list of items sorted by last access time, showing which would be evicted first
 
 The drawer should be **collapsible** but always accessible (e.g., a floating button or edge tab).
 
@@ -580,8 +580,8 @@ Each major feature gets its own section/page with dedicated UI:
 #### Storage Explorer
 - Browse all cached items in a **file-explorer-like UI**
 - Show per-item metadata: key, size, TTL, last accessed, tags, integrity hash, byte ranges (for video)
-- **Delete individual items** with a button — watch the cache state update in real-time
-- **Bulk delete** — by tag, by pattern, by age
+- **Delete individual items** with a button - watch the cache state update in real-time
+- **Bulk delete** - by tag, by pattern, by age
 - **Clear all** button
 
 #### Download Manager
@@ -592,9 +592,9 @@ Each major feature gets its own section/page with dedicated UI:
 - **Bandwidth throttle**: slider to simulate slow connections
 
 #### Streaming & Range Caching
-- Video player that demonstrates **cache-and-play** — stream starts immediately, cache fills in background
+- Video player that demonstrates **cache-and-play** - stream starts immediately, cache fills in background
 - Visual **byte-range map** showing which parts of a video are cached (the cache buffer visualisation from the design spec)
-- Seek to an uncached position — watch the range request fire and fill the gap
+- Seek to an uncached position - watch the range request fire and fill the gap
 - Show sparse cache state: `[0-500KB ████░░░░ 1.2MB-1.8MB ████░░░░░░]`
 
 #### Eviction Playground
@@ -623,23 +623,23 @@ Each major feature gets its own section/page with dedicated UI:
 #### Prefetch
 - Button to prefetch a list of URLs
 - Watch them download in the background with progress
-- Then navigate to a "gallery" page that uses them — instant load, zero spinners
+- Then navigate to a "gallery" page that uses them - instant load, zero spinners
 
 #### Invalidation
 - Buttons for each invalidation type: key-based, pattern-based, tag-based, versioned
 - Watch items disappear from the storage explorer
-- Soft vs hard invalidation toggle — show the difference in behaviour
+- Soft vs hard invalidation toggle - show the difference in behaviour
 
 ### State & Logs Everywhere
 
-- Every section should show **relevant logs inline** — not just in the drawer. When you trigger a cache-first fetch, show the log output right there: what the library checked, what it decided, what it fetched, how long it took.
-- Use the **namespaced logging system** (item 16) — show how `CACHE_DEBUG=storage,network` filters work by letting the user toggle namespaces in the UI.
+- Every section should show **relevant logs inline** - not just in the drawer. When you trigger a cache-first fetch, show the log output right there: what the library checked, what it decided, what it fetched, how long it took.
+- Use the **namespaced logging system** (item 16) - show how `CACHE_DEBUG=storage,network` filters work by letting the user toggle namespaces in the UI.
 - Colour-coded log levels: grey for debug, blue for info, orange for warn, red for error.
 
 ### Design Principles
 
-- **No external dependencies for the server** — the SW simulator handles everything.
-- **Instant startup** — clone, `npm install`, `npm run dev`, open browser. No Docker, no backend, no database.
-- **Mobile-responsive** — should work on phone browsers too (since MediaCache targets React Native, showing the web demo on mobile is a good signal).
+- **No external dependencies for the server** - the SW simulator handles everything.
+- **Instant startup** - clone, `npm install`, `npm run dev`, open browser. No Docker, no backend, no database.
+- **Mobile-responsive** - should work on phone browsers too (since MediaCache targets React Native, showing the web demo on mobile is a good signal).
 - **Dark mode** by default (developer tool aesthetic).
-- **Shareable URLs** — each section should have its own route so you can link someone directly to e.g. `/demo/streaming` or `/demo/eviction`.
+- **Shareable URLs** - each section should have its own route so you can link someone directly to e.g. `/demo/streaming` or `/demo/eviction`.

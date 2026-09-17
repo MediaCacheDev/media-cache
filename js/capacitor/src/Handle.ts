@@ -15,7 +15,7 @@ import { LogEvent } from './log-vocabulary';
 
 // `GetOptions` is referenced via `HandleInit.options` for callers that
 // need to re-read the original request options off the handle, but the
-// Handle implementation itself never inspects them — keep the type
+// Handle implementation itself never inspects them - keep the type
 // import so the public `HandleInit` shape stays inferrable.
 
 // ─── Handle for media-cache-capacitor ──────────────────────────────────────
@@ -23,7 +23,7 @@ import { LogEvent } from './log-vocabulary';
 // Mirrors the canonical `DownloadHandle` from `js/core` and
 // its Swift / Kotlin / RN / Flutter twins. Same throttling semantics
 // (leading/trailing, ORed time/percent/byte gates), same terminal-event
-// teardown rules — Configurator snippets and cross-platform tests
+// teardown rules - Configurator snippets and cross-platform tests
 // compare without translation.
 //
 // Two design notes specific to Capacitor:
@@ -161,7 +161,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   private _plugin: MediaCachePlugin;
   private _cacheId: string;
   /**
-   * The promise actually exposed via {@link then} — a race between the
+   * The promise actually exposed via {@link then} - a race between the
    * native plugin's `get()` promise and a cancellation deferred that is
    * resolved by {@link cancel}. Mirrors the RN Handle: `cancelDownload`
    * is best-effort on both Capacitor backends (Android can finish the
@@ -208,7 +208,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     });
     this._promise = Promise.race([init.promise, cancelDeferred]);
     // Swallow the native promise's unhandled-rejection if cancel() wins
-    // the race — consumers observe failures via handle.error / state.
+    // the race - consumers observe failures via handle.error / state.
     init.promise.catch(() => {});
 
     this._setState({ status: 'loading' });
@@ -232,7 +232,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
           });
         } else {
           // `null` from `cache.get` is a SOFT miss only (e.g. an
-          // unresolvable seconds-range window) — hard failures, including
+          // unresolvable seconds-range window) - hard failures, including
           // cache-only misses, reject with the real native error and land
           // in the rejection branch below. Mirrors the web core's
           // download-handle null path (settles idle, no synthetic error).
@@ -303,7 +303,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   /**
    * Cancel this caller's fetch. The handle reports `cancelled` immediately; the
-   * *download* stops only if no other caller is still waiting on it — several
+   * *download* stops only if no other caller is still waiting on it - several
    * `getLive()` calls for one key share a single transfer, so closing one screen
    * must not abandon the same asset for the rest of the UI. Use
    * `MediaCache.cancelDownload` to stop a download regardless of who is waiting.
@@ -318,7 +318,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         ...(this._requestId !== 0 ? { requestId: this._requestId } : {}),
       })
       .catch((error: unknown) => {
-        // The handle is cancelled from the caller's point of view either way —
+        // The handle is cancelled from the caller's point of view either way -
         // most of these are a download that finalised first. Worth a line for
         // the case where it is not, and bytes keep arriving after a cancel.
         this._log.debug(LogEvent.bridgeCallFailed, {
@@ -331,14 +331,14 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       status: 'cancelled',
       error: new Error('cancelled'),
     });
-    // Unblock any `await handle` callers — see _promise comment.
+    // Unblock any `await handle` callers - see _promise comment.
     this._resolveCancelled?.();
     this._resolveCancelled = null;
   }
 
   /**
    * Reprioritise an in-flight download. No-op when the bridge is too
-   * old to expose `setPriority` — calls fall through silently to keep
+   * old to expose `setPriority` - calls fall through silently to keep
    * app code forward-compatible.
    */
   setPriority(priority: 'high' | 'normal' | 'low' | 'background'): void {
@@ -356,7 +356,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       priority: PRIORITY_MAP[priority] ?? 1,
     }).catch((error: unknown) => {
       // Priority is advisory, so the download continues at its old one. The
-      // symptom — a "high" request that never overtakes anything — is
+      // symptom - a "high" request that never overtakes anything - is
       // otherwise invisible.
       this._log.debug(LogEvent.bridgeCallFailed, {
         method: 'setPriority',
@@ -376,7 +376,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    * short-lived handles don't accumulate dead subscribers on the
    * cache-level event channel.
    *
-   * Returns a synchronous unsubscribe — the underlying Capacitor
+   * Returns a synchronous unsubscribe - the underlying Capacitor
    * `PluginListenerHandle.remove` is async and runs in the
    * background.
    */
@@ -410,7 +410,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
     // Retune the per-key native producer to this subscriber's requested rate
     // (progress events only; no-op otherwise). `throttled` still filters this
-    // view on top — the producer just emits at the finest rate any live
+    // view on top - the producer just emits at the finest rate any live
     // observer of the key wants, and relaxes when they leave (design §10).
     const offCadence = this._registerCadence(eventType, options?.everyMs);
 
@@ -423,7 +423,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         listenerHandle = null;
         return;
       }
-      // Listener still attaching — race the install: the `then`
+      // Listener still attaching - race the install: the `then`
       // above will see `removed === true` and tear it down.
       void handlePromise.then((h) => h.remove()).catch(() => {});
     };

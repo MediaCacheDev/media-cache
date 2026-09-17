@@ -1,13 +1,13 @@
 /**
- * CachedVideo on the JS core — the simple tier (download-then-play).
+ * CachedVideo on the JS core - the simple tier (download-then-play).
  *
- * Downloads the whole file via the cache's `get()` (a first-class cache entry —
+ * Downloads the whole file via the cache's `get()` (a first-class cache entry -
  * TTL / tags / pinned / eviction parity), then plays the resulting local blob
  * URL in a plain `<video>` element. No MSE / streaming machinery is involved in
  * playback. For progressive stream-while-cache, use `<StreamingVideo>` instead.
  *
  * A `<video>` element means react-native-web, which means the JS engine, which
- * is why this lives here rather than in `media-cache-react-native` — that
+ * is why this lives here rather than in `media-cache-react-native` - that
  * package is the C++ engine's, and its `<CachedVideo>` renders the native view
  * (docs/react-native-core-peer-dependency.md §11). The props are declared to
  * match, so app code moves between the two.
@@ -31,7 +31,7 @@ import { detectAdaptiveFormat } from '../video/adaptive-format.js';
 export interface CachedVideoSource {
   key: string;
   url: string;
-  /** Retained for API symmetry with `<StreamingVideo>`; ignored here — the
+  /** Retained for API symmetry with `<StreamingVideo>`; ignored here - the
    * simple tier always downloads the full file before playback. */
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
@@ -49,7 +49,7 @@ export interface CachedVideoHandle {
 export interface CachedVideoProps extends VideoPlaybackProps {
   source: CachedVideoSource;
   /**
-   * Full passthrough of `get()` options for the underlying download —
+   * Full passthrough of `get()` options for the underlying download -
    * `retry`, `strategy`, `ttl`, `tags`, `priority`, `pinned`, `headers`,
    * `resolveSignedUrl`, `ignoreServerHeaders`, `includeQueryString`, …
    * Merged over the convenience fields on `source` (an explicit
@@ -133,7 +133,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
     },
     // The cache's byte coverage for this key, which is what the native tier
     // reports from `NativeMediaCache.getBufferedRanges`. This used to read the
-    // video element's `buffered` instead and hand back *seconds* — the same
+    // video element's `buffered` instead and hand back *seconds* - the same
     // method on the same public component meaning two different things
     // depending on the platform it ran on. Both sides declared an anonymous
     // `{ start, end }`, so neither the types nor the cross-package parity
@@ -182,13 +182,13 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
       // text and hand its blob URL to `<video>`, which cannot play it (no
       // browser plays HLS natively bar Safari, and the segment URLs inside are
       // relative to the *origin* URL, not to a blob:). The result is a black
-      // element and no error — so raise one.
+      // element and no error - so raise one.
       const adaptive = detectAdaptiveFormat(sourceRef.current.url);
       if (adaptive) {
         console.error(
           `[MediaCache] CachedVideo: "${sourceRef.current.url}" is ${adaptive.toUpperCase()}. ` +
             'This component downloads a whole file and then plays it, so it cannot ' +
-            'play a manifest. Use <StreamingVideo> instead — it routes HLS/DASH ' +
+            'play a manifest. Use <StreamingVideo> instead - it routes HLS/DASH ' +
             'through hls.js / dash.js with the same caching.',
         );
         return;

@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 using namespace mediacache;
 
 // ---------------------------------------------------------------------------
-// Exercises MediaCache::prefetchStream — the detached, feed-style head-warm
+// Exercises MediaCache::prefetchStream - the detached, feed-style head-warm
 // verb (native analogue of web `cache.stream()` without `attach()`). Reuses the
 // synthetic-MP4 builders from the auto-prefetch suite against a range-serving
 // mock HTTP. The key invariants under test:
@@ -154,7 +154,7 @@ TEST_F(PrefetchStreamTest, RegistersEntryAndWarmsHeadByBytes) {
 
     cache->prefetchStream(url, url, /*bytes=*/120000, /*seconds=*/0);
 
-    // The entry is registered immediately — never orphaned bytes.
+    // The entry is registered immediately - never orphaned bytes.
     EXPECT_TRUE(cache->getMetadata(url).has_value());
     // …and the head warms in the background.
     EXPECT_TRUE(waitFor([&] { return headBytes(*cache, url) >= 110000; }));

@@ -11,7 +11,7 @@ import { silentLog, type Log } from "./logging/index.js";
  * Resolves the cache key for a given URL and request options.
  *
  * Key resolution order:
- * 1. Explicit `cacheKey` option — highest priority
+ * 1. Explicit `cacheKey` option - highest priority
  * 2. Derived from URL using `includeQueryString` (per-request > global config > true)
  * 3. For non-GET methods without explicit cacheKey, warn
  */
@@ -19,8 +19,8 @@ export function resolveCacheKey(
   url: string,
   options?: CacheRequestOptions,
   // Only `includeQueryString` is read, and saying so lets a caller that holds
-  // just the cache's settings — the Capacitor web shim, which keeps the
-  // resolved config beside each engine handle — pass them without a cast. A
+  // just the cache's settings - the Capacitor web shim, which keeps the
+  // resolved config beside each engine handle - pass them without a cast. A
   // full `MediaCacheConfig` still satisfies this.
   debugOrConfig?: boolean | Pick<MediaCacheConfig, "includeQueryString">,
   log: Log = silentLog
@@ -71,11 +71,11 @@ export function normalizeUrl(url: string, includeQueryString = false): string {
  * Derives a filename from a URL and options.
  *
  * Resolution order:
- * 1. Explicit `options.filename` — wins regardless of `naming`.
- * 2. Per-call `options.naming` — `"uuid"` mints a UUID with the URL's
+ * 1. Explicit `options.filename` - wins regardless of `naming`.
+ * 2. Per-call `options.naming` - `"uuid"` mints a UUID with the URL's
  *    extension; `"original"` and `"custom"` (without `filename`) fall
  *    through to the URL basename.
- * 3. `cacheConfig.defaultNaming` — same semantics as (2), used only
+ * 3. `cacheConfig.defaultNaming` - same semantics as (2), used only
  *    when the per-call `naming` is absent.
  * 4. URL basename (default behaviour).
  */
@@ -142,7 +142,7 @@ function generateUuid(): string {
 /**
  * Sanitises a single path segment so it is safe on every platform's filesystem
  * (Windows reserved chars, POSIX null bytes, leading dots that hide files).
- * Slashes inside `seg` are *not* preserved — use {@link mirrorPath} to keep the
+ * Slashes inside `seg` are *not* preserved - use {@link mirrorPath} to keep the
  * hierarchy.
  */
 export function sanitizeKeySegment(seg: string): string {
@@ -153,7 +153,7 @@ export function sanitizeKeySegment(seg: string): string {
 }
 
 /**
- * `"mirror"` layout — sanitised cacheKey path segments preserved as folder
+ * `"mirror"` layout - sanitised cacheKey path segments preserved as folder
  * hierarchy.
  *
  * Behaviour:
@@ -186,7 +186,7 @@ export function mirrorPath(key: string, filename: string): string {
 }
 
 /**
- * `"flat"` layout — single-directory layout, basename only.
+ * `"flat"` layout - single-directory layout, basename only.
  *
  * Returns just `<safeFilename>`. When the same `filename` would be shared by
  * two distinct keys (collision), pass the key in via {@link flatPathSafe} to
@@ -201,7 +201,7 @@ export function flatPath(_key: string, filename: string): string {
  * Collision-safe variant of {@link flatPath}: appends `-<8-hex-chars>` of the
  * key's hash before the extension when callers detect a basename clash.
  *
- * Pure helper — adapters call it after observing that the plain `flatPath`
+ * Pure helper - adapters call it after observing that the plain `flatPath`
  * would overwrite an entry stored under a different key.
  */
 export function flatPathSafe(key: string, filename: string): string {
@@ -213,7 +213,7 @@ export function flatPathSafe(key: string, filename: string): string {
 }
 
 /**
- * `"hashed"` layout — `<fnv1a64-hex(key)>/<filename>`. Mirrors the original
+ * `"hashed"` layout - `<fnv1a64-hex(key)>/<filename>`. Mirrors the original
  * libmediacache C++ on-disk layout, ported to JS so all bindings agree.
  */
 export function hashedPath(key: string, filename: string): string {
@@ -221,7 +221,7 @@ export function hashedPath(key: string, filename: string): string {
 }
 
 /**
- * Layout dispatcher — single entry point used by every storage adapter so
+ * Layout dispatcher - single entry point used by every storage adapter so
  * the per-mode logic lives in one place.
  */
 export function resolvePhysicalPath(

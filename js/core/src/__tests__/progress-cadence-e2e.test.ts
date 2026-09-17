@@ -4,7 +4,7 @@ import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { CacheDownloadProgressEvent, MediaCache } from "../types.js";
 
 /**
- * Subscription-driven producer cadence — end-to-end through the real facade.
+ * Subscription-driven producer cadence - end-to-end through the real facade.
  *
  * The unit tests in `event-emitter.test.ts` assert the cadence *registry*
  * (min-aggregation / relax). These tests instead drive a **real streaming
@@ -14,7 +14,7 @@ import type { CacheDownloadProgressEvent, MediaCache } from "../types.js";
  * by a **raw, unthrottled sibling listener that requested no cadence at all**.
  *
  * Because the sibling has no throttle of its own, any change in how many
- * events it receives can only come from the source emit rate — i.e. the
+ * events it receives can only come from the source emit rate - i.e. the
  * producer, not consumer-side filtering. This mirrors the C++ core suite
  * `test_download_progress.cpp` (`PerKeyCadence_MakesInFlightProducerFiner` /
  * `ClearCadence_RelaxesBackToDefault`) at the JS SDK boundary.
@@ -69,7 +69,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
     fetcher = vi.fn(async () => timedStreamingResponse(CHUNKS, CHUNK, GAP_MS));
   });
 
-  it("a fine handle.on({ everyMs }) retunes the producer finer — a raw sibling observer sees the extra ticks", async () => {
+  it("a fine handle.on({ everyMs }) retunes the producer finer - a raw sibling observer sees the extra ticks", async () => {
     // Wide cache-wide default: on its own the producer collapses to
     // leading + terminal for the whole ~225 ms download.
     const cache: MediaCache = createMediaCache({
@@ -80,7 +80,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
 
     const handle = cache.get(URL_A);
 
-    // Raw, unthrottled, cadence-less observer — a pure window into the
+    // Raw, unthrottled, cadence-less observer - a pure window into the
     // producer's emit rate. It registers NO everyMs, so it cannot filter.
     const rawEvents: CacheDownloadProgressEvent[] = [];
     const offRaw = cache.on<CacheDownloadProgressEvent>(
@@ -88,7 +88,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
       (e) => rawEvents.push(e),
     );
 
-    // Fine subscriber on the SAME key — this is what tightens the producer.
+    // Fine subscriber on the SAME key - this is what tightens the producer.
     const offFine = handle.on<CacheDownloadProgressEvent>(
       "downloadProgress",
       () => {},
@@ -100,7 +100,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
     offRaw();
 
     // With the producer retuned to ~5 ms (finer than the 25 ms chunk gap),
-    // the raw sibling sees roughly one tick per chunk — far more than the
+    // the raw sibling sees roughly one tick per chunk - far more than the
     // leading+terminal pair it would get at the 10 s default.
     expect(rawEvents.length).toBeGreaterThanOrEqual(6);
     // Terminal is always flushed with the final byte count / 100%.

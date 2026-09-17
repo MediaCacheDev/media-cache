@@ -75,7 +75,7 @@ class MediaCacheDataSourceInstrumentedTest {
         return out.toByteArray()
     }
 
-    // ─── Basic open / read / close — FULL prefetch ──────────────
+    // ─── Basic open / read / close - FULL prefetch ──────────────
 
     @Test
     fun openReadCloseFullPrefetch() {
@@ -96,7 +96,7 @@ class MediaCacheDataSourceInstrumentedTest {
         factory.destroyBackgroundSession()
     }
 
-    // ─── Basic open / read / close — PROGRESSIVE prefetch ───────
+    // ─── Basic open / read / close - PROGRESSIVE prefetch ───────
 
     @Test
     fun openReadCloseProgressivePrefetch() {
@@ -189,7 +189,7 @@ class MediaCacheDataSourceInstrumentedTest {
         readAll(ds1)
         ds1.close()
 
-        // Now open at offset 1024 — should read from cached data
+        // Now open at offset 1024 - should read from cached data
         val ds2 = factory.createDataSource() as MediaCacheDataSource
         val offset = 1024L
         val spec = DataSpec(Uri.parse(url()), offset, C.LENGTH_UNSET.toLong())
@@ -242,7 +242,7 @@ class MediaCacheDataSourceInstrumentedTest {
         readAll(ds1)
         ds1.close()
 
-        // Second open at different offset — no new server response needed
+        // Second open at different offset - no new server response needed
         val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url()), 2048, 1024))
         val data2 = readAll(ds2)
@@ -260,7 +260,7 @@ class MediaCacheDataSourceInstrumentedTest {
         assertArrayEquals(mediumBody.copyOfRange(0, 512), data3)
     }
 
-    // ─── Factory background session — FULL mode ─────────────────
+    // ─── Factory background session - FULL mode ─────────────────
 
     @Test
     fun factoryCreatesBackgroundSessionForFull() {
@@ -293,7 +293,7 @@ class MediaCacheDataSourceInstrumentedTest {
         val ptr1 = factory.bgSessionPtr
         ds1.close()
 
-        // Reopen same key — bg session should be reused
+        // Reopen same key - bg session should be reused
         val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url())))
         val ptr2 = factory.bgSessionPtr
@@ -330,7 +330,7 @@ class MediaCacheDataSourceInstrumentedTest {
             downloadMode = VideoDownloadMode.FULL
         ) as MediaCacheDataSourceFactory
 
-        // First read — fetches from network
+        // First read - fetches from network
         val ds1 = factory.createDataSource() as MediaCacheDataSource
         ds1.open(DataSpec(Uri.parse(url())))
         val data1 = readAll(ds1)
@@ -340,7 +340,7 @@ class MediaCacheDataSourceInstrumentedTest {
         // Verify server received exactly one request
         assertEquals("Should have made exactly 1 request", 1, server.requestCount)
 
-        // Second read — no response enqueued, must come from cache
+        // Second read - no response enqueued, must come from cache
         val ds2 = factory.createDataSource() as MediaCacheDataSource
         ds2.open(DataSpec(Uri.parse(url())))
         val data2 = readAll(ds2)

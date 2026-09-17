@@ -1,6 +1,6 @@
 // End-to-end eviction-policy tests for test-app-ios.
 //
-// Sibling to `DemoPluginsE2ETests.swift` — exercises the custom
+// Sibling to `DemoPluginsE2ETests.swift` - exercises the custom
 // `IEvictionPolicy` factory registry instead of the `CachePlugin` hook
 // path, but using the exact same distribution-faithful integration
 // shape: `MediaCacheKit` consumed purely as a SwiftPM package, demo
@@ -96,7 +96,7 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
         _ = try await cache.get(server.url("/c"), options: GetOptions(cacheKey: "c")).value
         _ = try await cache.get(server.url("/d"), options: GetOptions(cacheKey: "d")).value
 
-        // All four MUST remain — the policy refuses to surrender any
+        // All four MUST remain - the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even
         // though we're over the size budget.
         for key in ["a", "b", "c", "d"] {
@@ -147,7 +147,7 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
 
 // ───────────────────────── Lightweight HTTP server ─────────────────────────
 //
-// Kept local to this suite — same shape as the plugin tests' embedded
+// Kept local to this suite - same shape as the plugin tests' embedded
 // server, separate instance so the two suites can run in parallel
 // without port sharing.
 

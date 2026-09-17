@@ -3,9 +3,9 @@
  * the SDK facades expose.
  *
  * It lives in the core because it is the core's own storage layout being
- * translated. It used to live in the bindings — `metadataToEntry` in
+ * translated. It used to live in the bindings - `metadataToEntry` in
  * `react-native/js-backend.ts` and `serializeJsEntry` in the Capacitor web
- * shim — which meant two hand-written mappings that were supposed to agree and
+ * shim - which meant two hand-written mappings that were supposed to agree and
  * did not. The RN one filled 9 of the 15 fields RN's public `CacheEntry`
  * declares, so `requestDefaults`, `filename`, `chunkIndex`, `chunkCount`,
  * `cachedChunkCount` and `videoEvictionMode` were absent on web and nothing
@@ -37,14 +37,14 @@ export interface FacadeCacheEntry {
   expiresAt: number;
   pinned: boolean;
   /**
-   * A property of the entry, not a request default — an item carries tags
+   * A property of the entry, not a request default - an item carries tags
    * regardless of what request shape created it. Top-level here because that
    * is where both cores keep it, and where Kotlin's facade already exposes it.
    */
   tags: string[];
   chunkIndex?: number;
   /**
-   * Expected chunk total. Always undefined from this mapper — the JS core
+   * Expected chunk total. Always undefined from this mapper - the JS core
    * tracks only the chunks it has, not how many to expect. Declared because
    * the facades promise it and the native cores fill it.
    */
@@ -113,8 +113,8 @@ export function toFacadeEntry(e: CacheEntry): FacadeCacheEntry {
     tags: e.tags ? [...e.tags] : [],
     chunkIndex: e.chunkIndex,
     // The packed chunk table is authoritative for what is cached (design §6),
-    // so this is a count of it rather than a stored counter. `chunkCount` — the
-    // *expected* total the native cores carry — has no JS-core equivalent: the
+    // so this is a count of it rather than a stored counter. `chunkCount` - the
+    // *expected* total the native cores carry - has no JS-core equivalent: the
     // table only knows what arrived. Left undefined rather than guessed at;
     // both fields read `undefined` before this mapper existed, the difference
     // is that now only one of them does, and on purpose.

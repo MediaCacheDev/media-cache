@@ -17,7 +17,7 @@ describe("Preact bindings", () => {
       .respond({ body: "photo-data", headers: { "Content-Type": "image/jpeg", "Content-Length": "10" } });
   });
 
-  describe("useCachedMedia (no hooks — passthrough mode)", () => {
+  describe("useCachedMedia (no hooks - passthrough mode)", () => {
     it("returns passthrough when no hooks are provided", () => {
       const result = useCachedMedia(cache, "https://cdn.example.com/photo.jpg");
       expect(result.status).toBe("passthrough");
@@ -32,7 +32,7 @@ describe("Preact bindings", () => {
     });
   });
 
-  describe("useCacheState (no hooks — snapshot mode)", () => {
+  describe("useCacheState (no hooks - snapshot mode)", () => {
     it("returns current snapshot without hooks", () => {
       const snap = useCacheState(cache);
       expect(snap.metrics).toBeDefined();
@@ -40,7 +40,7 @@ describe("Preact bindings", () => {
     });
   });
 
-  describe("useCacheDownload (no hooks — snapshot mode)", () => {
+  describe("useCacheDownload (no hooks - snapshot mode)", () => {
     it("returns null for unknown download key", () => {
       const dl = useCacheDownload(cache, "nonexistent");
       expect(dl).toBeNull();

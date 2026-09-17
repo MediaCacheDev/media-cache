@@ -11,7 +11,7 @@ export const MSE_BYPASS_HEADER = "X-MediaCache-MSE";
 
 /**
  * Thrown by {@link fetchRange} / {@link probeRangeSupport} on a non-2xx range
- * response. Carries the HTTP `status` so callers can branch — e.g. re-resolve a
+ * response. Carries the HTTP `status` so callers can branch - e.g. re-resolve a
  * signed URL on `401`/`403` rather than retrying the dead one.
  */
 export class RangeHttpError extends Error {
@@ -70,7 +70,7 @@ export async function probeRangeSupport(
 
     // The consequential case, and the one that was previously silent: the probe
     // succeeded and the server simply doesn't do ranges, so every plan built on
-    // ranged reads — windowed video, resumable downloads — degrades to whole-file
+    // ranged reads - windowed video, resumable downloads - degrades to whole-file
     // downloads. Worth being able to see when playback behaves unexpectedly.
     if (acceptRanges !== "bytes") {
       log.debug("http.range_unsupported", {
@@ -151,7 +151,7 @@ export async function fetchRange(
   }
 
   if (response.status === 200) {
-    // Server ignored Range header — returned full file
+    // Server ignored Range header - returned full file
     const data = await response.arrayBuffer();
     const contentLength = response.headers.get("Content-Length");
 
@@ -205,7 +205,7 @@ export async function fetchRanges(
     results.push(result);
     options.onRangeFetched?.(result);
 
-    // If server doesn't support ranges, we got the full file — stop
+    // If server doesn't support ranges, we got the full file - stop
     if (!result.supportsRanges) break;
   }
 

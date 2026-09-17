@@ -1,4 +1,4 @@
-# V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition ≤ cap:
+# V3.14 - numeric bitrate cap ("500k") selects the highest HLS rendition ≤ cap:
 # 380k (v240) < 500k < 900k (v480), so v480 is never fetched. Proves numeric
 # bitrate parsing threads through to real ABR selection. Runs on both platforms.
 appId: ${APP_ID}

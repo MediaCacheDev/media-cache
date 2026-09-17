@@ -18,7 +18,7 @@ namespace mediacache::rn {
  * would add a pthread hop (and JNI-attach on Android) per put, which
  * defeats the point of the JSI fast path. Threading a `std::function`
  * lookup through the installer also works but spreads ownership across
- * Obj-C `__weak` captures and JNI globals — the registry keeps the
+ * Obj-C `__weak` captures and JNI globals - the registry keeps the
  * lifecycle accounting in one place.
  *
  * Lifetime contract: the platform layer MUST call `unregisterCache` on

@@ -1,17 +1,17 @@
 #pragma once
 //
 // JSON ↔ RetryPolicy helpers. Declared here, defined in
-// src/retry_policy_json.cpp — that translation unit owns the
+// src/retry_policy_json.cpp - that translation unit owns the
 // nlohmann/json dependency so this public header stays free of it.
 //
 // External consumers of CMediaCache.xcframework (the React Native iOS
 // module, the Flutter iOS plugin, the Capacitor iOS plugin, …) include
 // this header to round-trip the canonical RetryConfig JSON shape into a
 // `mediacache::RetryPolicy`. They do *not* have nlohmann on their
-// include path — the implementation lives inside libmediacache /
+// include path - the implementation lives inside libmediacache /
 // CMediaCache.framework and is linked in.
 //
-// Schema — two independent lane objects, all fields optional (missing keys
+// Schema - two independent lane objects, all fields optional (missing keys
 // leave the corresponding `out` field untouched, so callers get a sparse
 // per-field merge onto whatever defaults `out` already carries):
 // {
@@ -50,7 +50,7 @@ namespace mediacache {
 bool parseRetryPolicyJson(std::string_view json, RetryPolicy& out);
 
 /**
- * Emit the schema above — the inverse of `parseRetryPolicyJson`, and dense
+ * Emit the schema above - the inverse of `parseRetryPolicyJson`, and dense
  * rather than sparse: every field is written, since a read-back is describing
  * a policy that is already fully resolved.
  *

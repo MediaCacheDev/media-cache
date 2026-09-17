@@ -61,7 +61,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
     private val streamOptions: StreamingSessionOptions? = null,
     /**
      * Resolved cache key for the streamed entry. When set, it is used as the
-     * native cache key (writes/reads/events) instead of the request URL — so a
+     * native cache key (writes/reads/events) instead of the request URL - so a
      * user-supplied `cacheKey` is honored end-to-end, identically to `get()` and
      * to iOS. `null` falls back to the URL (URL-keyed default).
      */
@@ -76,7 +76,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
     @Volatile var activeDataSource: MediaCacheDataSource? = null
         private set
 
-    // Persistent background session for FULL mode — survives seek close/open cycles
+    // Persistent background session for FULL mode - survives seek close/open cycles
     @Volatile internal var bgSessionPtr: Long = 0L
         private set
     @Volatile internal var bgKey: String = ""
@@ -119,7 +119,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
             // session must cancel its whole-file download. playerIdle() is a
             // no-op in FULL mode by design (a paused player keeps buffering), so
             // without this the download stays registered in-flight and every
-            // cached byte of the key remains eviction-protected forever —
+            // cached byte of the key remains eviction-protected forever -
             // starving the proactive sweep of candidates.
             NativeBridge.sessionAbort(bgSessionPtr)
             NativeBridge.destroySession(bgSessionPtr)
@@ -228,7 +228,7 @@ class MediaCacheDataSource(
         // resolved key (writes/reads/CacheProgress all agree), while the URL is
         // used only for fetching. Falls back to the URL when no key is set
         // (URL-keyed default). This is the key-alignment fix behind the V1.1
-        // cache-progress bug — writes previously landed under the URL while JS
+        // cache-progress bug - writes previously landed under the URL while JS
         // read under the resolved key.
         currentUrl = dataSpec.uri.toString()
         currentKey = explicitKey?.takeIf { it.isNotEmpty() } ?: currentUrl
@@ -387,7 +387,7 @@ class MediaCacheDataSource(
         }
 
         if (bytesRead <= 0) {
-            // Ending with bytes still owed is a truncated stream, not an end —
+            // Ending with bytes still owed is a truncated stream, not an end -
             // the player will simply stop, so the distinction is the whole
             // diagnostic value here.
             if (remainingBytes > 0) {

@@ -1,7 +1,7 @@
 {
   "name": "media-cache",
   "version": "1.0.0",
-  "description": "Streaming media cache — images, video, audio. Cache-while-playing, range requests, resumable downloads.",
+  "description": "Streaming media cache - images, video, audio. Cache-while-playing, range requests, resumable downloads.",
   "keywords": [
     "cache",
     "media",

@@ -68,9 +68,9 @@ describe("useCachedSrc", () => {
   });
 });
 
-// ─── useCachedMedia — extended ─────────────────────────────
+// ─── useCachedMedia - extended ─────────────────────────────
 
-describe("useCachedMedia — extended", () => {
+describe("useCachedMedia - extended", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
   let cache: MediaCache;
@@ -81,7 +81,7 @@ describe("useCachedMedia — extended", () => {
     cache = createMediaCache({ storage, request: fetcher });
   });
 
-  it("handles undefined URL — stays idle", () => {
+  it("handles undefined URL - stays idle", () => {
     const { result } = renderHook(
       () => useCachedMedia(undefined),
       { wrapper: wrapper(cache) }
@@ -123,9 +123,9 @@ describe("useCachedMedia — extended", () => {
   });
 });
 
-// ─── useCachedVideo — extended ─────────────────────────────
+// ─── useCachedVideo - extended ─────────────────────────────
 
-describe("useCachedVideo — extended", () => {
+describe("useCachedVideo - extended", () => {
   let cache: MediaCache;
   let fetcher: ReturnType<typeof createMockFetcher>;
 

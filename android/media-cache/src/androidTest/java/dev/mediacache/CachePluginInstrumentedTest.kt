@@ -44,7 +44,7 @@ private object TestCachePluginProbe {
  *
  * Not the only Kotlin coverage, and worth knowing before adding here:
  * `examples/android/…/PluginE2ETest.kt` runs the four demo plugins through the
- * *consumer* path — a demo app linking the prefab and loading
+ * *consumer* path - a demo app linking the prefab and loading
  * `libtester_plugins.so`, which is what a real plugin author's build looks
  * like. Four tests below are deliberate duplicates of it. What this file adds
  * is that the SDK module can test plugins without a demo app at all, plus the
@@ -102,7 +102,7 @@ class CachePluginInstrumentedTest {
     @Test
     fun fixturePluginsAreRegisteredBeforeAnyCacheExists() {
         // The factories self-register at dlopen, so the registry is populated
-        // before Kotlin can ask — which is what makes a name in a config
+        // before Kotlin can ask - which is what makes a name in a config
         // resolvable at construction time.
         assertTrue("test fixtures did not load", TestCachePluginProbe.nativeFixturesLoaded())
         assertTrue(NativeCustomCachePlugin.isRegistered("test-hook-counter"))
@@ -115,7 +115,7 @@ class CachePluginInstrumentedTest {
     fun anUnregisteredNameIsNotRegisteredAndYieldsNoHandle() {
         assertFalse(NativeCustomCachePlugin.isRegistered("no-such-plugin"))
         // 0L is the documented "no factory" answer; the cache drops the entry
-        // rather than failing construction — see the next test.
+        // rather than failing construction - see the next test.
         assertEquals(0L, NativeCustomCachePlugin("no-such-plugin").createNativeHandle())
     }
 
@@ -146,7 +146,7 @@ class CachePluginInstrumentedTest {
         assertNotNull("second get returned null", second)
         assertTrue("second get should be a hit", second!!.fromCache)
         assertEquals("read once, on the hit", 1, counter("cacheWillRead"))
-        // Once per call either way — the hook exists to see the request, not
+        // Once per call either way - the hook exists to see the request, not
         // the download.
         assertEquals(2, counter("requestWillStart"))
         assertTrue(counter("cacheKeyWillResolve") >= 1)
@@ -208,7 +208,7 @@ class CachePluginInstrumentedTest {
     fun theVetoHookProtectsItsKeysAndEvictionContinuesPastThem() {
         // Two protected entries plus enough unprotected ones to blow a tight
         // budget. A veto has to skip the candidate rather than end the sweep,
-        // or the cache silently stops honouring its own limit — which the JS
+        // or the cache silently stops honouring its own limit - which the JS
         // core did until this behaviour, long asserted here on the C++ side
         // (and in `examples/android/…/PluginE2ETest.kt`), was compared to it.
         enqueue(count = 4)

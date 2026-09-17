@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     js/react-native/src/NativeMediaCache.ts
 //   regenerate: make gen-rn-oldarch-spec

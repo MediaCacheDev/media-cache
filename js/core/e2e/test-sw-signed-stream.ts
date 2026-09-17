@@ -9,11 +9,11 @@ declare const self: ServiceWorkerGlobalScope;
  * serve-and-fill path. One routed instance per tier (`?__mc=<id>`), each with
  * its own OPFS directory the page seeds a manifest into:
  *
- *  - `bykey`   — Tier 1: SW per-key static map (`resolveSignedUrlByKey`).
- *  - `swcfg`   — Tier 3a: SW cache-level `resolveSignedUrl` (dynamic key).
- *  - `pm`      — Tiers 2 / 3b: client round-trip (`clientResolveFallback`),
- *                no SW-side resolver — the page answers via the message bridge.
- *  - `persist` — no SW resolver: serves a signed URL-less stream purely from
+ *  - `bykey`   - Tier 1: SW per-key static map (`resolveSignedUrlByKey`).
+ *  - `swcfg`   - Tier 3a: SW cache-level `resolveSignedUrl` (dynamic key).
+ *  - `pm`      - Tiers 2 / 3b: client round-trip (`clientResolveFallback`),
+ *                no SW-side resolver - the page answers via the message bridge.
+ *  - `persist` - no SW resolver: serves a signed URL-less stream purely from
  *                the page-persisted manifest URL.
  *
  * Each resolver mints a `/cdn/svideo/<name>.mp4?token=<tier-token>` URL whose
@@ -35,7 +35,7 @@ const handler = createMediaCacheSWHandler({
   cacheName: "e2e-signed-stream",
   resolveKey,
   instances: {
-    // Tier 1 — SW per-key static map. Wins regardless of manifest scope.
+    // Tier 1 - SW per-key static map. Wins regardless of manifest scope.
     bykey: {
       cacheName: "e2e-ss-bykey",
       rangeStorage: {
@@ -50,7 +50,7 @@ const handler = createMediaCacheSWHandler({
         },
       },
     },
-    // Tier 3a — SW cache-level resolver, keyed dynamically off the cache key.
+    // Tier 3a - SW cache-level resolver, keyed dynamically off the cache key.
     swcfg: {
       cacheName: "e2e-ss-swcfg",
       rangeStorage: {
@@ -63,7 +63,7 @@ const handler = createMediaCacheSWHandler({
         }),
       },
     },
-    // Tiers 2 / 3b — client round-trip. No SW resolver: the page answers.
+    // Tiers 2 / 3b - client round-trip. No SW resolver: the page answers.
     pm: {
       cacheName: "e2e-ss-pm",
       rangeStorage: {
@@ -73,7 +73,7 @@ const handler = createMediaCacheSWHandler({
         clientResolveFallback: true,
       },
     },
-    // No SW resolver — serves a URL-less signed stream from the page-persisted
+    // No SW resolver - serves a URL-less signed stream from the page-persisted
     // manifest URL alone.
     persist: {
       cacheName: "e2e-ss-persist",

@@ -6,7 +6,7 @@
  * it is how anyone will actually use it: pressing "Warm replay" is a reasonable
  * thing to do on a train, and setting thirty inputs is not.
  *
- * A story does only things a reader could do by hand — that constraint is what
+ * A story does only things a reader could do by hand - that constraint is what
  * keeps them honest.
  *
  * Two rules learned the hard way. A story **narrates** each step, because a
@@ -49,8 +49,8 @@ async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     // The cache, not the element's decode buffer. The element reports itself
-    // buffered to the end while the last of the file is still outstanding —
-    // the tail is not all media — and a story that goes on to cut the origin
+    // buffered to the end while the last of the file is still outstanding -
+    // the tail is not all media - and a story that goes on to cut the origin
     // off then strands the bytes it never fetched.
     const { bytes, total } = video?.cached() ?? { bytes: 0, total: 0 };
     if (total > 0 && bytes >= total) return;
@@ -61,7 +61,7 @@ async function waitForFullBuffer(video: VideoHandle | null, timeoutMs = 20000) {
 /**
  * Slow the origin to a few times the video's own bitrate. Unthrottled, the
  * whole 720 KB arrives within a second of pressing play and there is nothing
- * to watch — the buffer bar is simply full. At 600 kbps against a ~190 kbps
+ * to watch - the buffer bar is simply full. At 600 kbps against a ~190 kbps
  * encode it fills visibly ahead of the playhead, which is what fetch-ahead
  * actually looks like.
  */
@@ -82,7 +82,7 @@ const STORIES: Story[] = [
     label: "Cold play",
     stage: "video",
     claim:
-      "Every line in the log is a Range request for a slice of the file, issued as the player needed it — and the buffer bar shows exactly what arrived.",
+      "Every line in the log is a Range request for a slice of the file, issued as the player needed it - and the buffer bar shows exactly what arrived.",
     async run(actions, say) {
       actions.setStage("video");
       await settle();
@@ -101,7 +101,7 @@ const STORIES: Story[] = [
       await settle();
       actions.clearLog();
       say(
-        `Playing from cold at ${STREAMING_KBPS} kbps — it takes a moment to start, then the buffer bar runs ahead of the playhead.`,
+        `Playing from cold at ${STREAMING_KBPS} kbps - it takes a moment to start, then the buffer bar runs ahead of the playhead.`,
       );
       await video?.play();
       await wait(4000);
@@ -128,7 +128,7 @@ const STORIES: Story[] = [
       await video?.load();
       await settle();
 
-      say("First, filling the cache — this part is the setup, not the point.");
+      say("First, filling the cache - this part is the setup, not the point.");
       await video?.play();
       await waitForFullBuffer(video);
 
@@ -148,7 +148,7 @@ const STORIES: Story[] = [
     label: "Seek ahead",
     stage: "video",
     claim:
-      "The fetch position jumped with the playhead — it went after the bytes around 60%, not everything leading up to them.",
+      "The fetch position jumped with the playhead - it went after the bytes around 60%, not everything leading up to them.",
     async run(actions, say) {
       actions.setStage("video");
       await settle();
@@ -169,7 +169,7 @@ const STORIES: Story[] = [
       await video?.play();
       await wait(1500);
 
-      say("Jumping to 60% — watch where the next requests land.");
+      say("Jumping to 60% - watch where the next requests land.");
       actions.clearLog();
       video?.seekFraction(0.6);
       await wait(3000);
@@ -215,7 +215,7 @@ const STORIES: Story[] = [
     label: "Stale-while-revalidate",
     stage: "data",
     claim:
-      "The stale copy rendered instantly — that is the first badge — and the version swapped underneath you a moment later, off the back of one background request.",
+      "The stale copy rendered instantly - that is the first badge - and the version swapped underneath you a moment later, off the back of one background request.",
     async run(actions, say) {
       actions.setStage("data");
       actions.setRequest({ strategy: "stale-while-revalidate" });
@@ -240,7 +240,7 @@ const STORIES: Story[] = [
       say("Waiting for the two-second freshness window to lapse…");
       await wait(2400);
 
-      say("Fetching again — watch the version number.");
+      say("Fetching again - watch the version number.");
       actions.fetchJson();
       await wait(2500);
     },
@@ -250,7 +250,7 @@ const STORIES: Story[] = [
     label: "Broken asset, remembered",
     stage: "data",
     claim:
-      "Ten requests for a file the origin already said does not exist, and only one of them reached it. The other nine were answered from the failure record — no request left the tab, which is why the server log has nothing to show for them.",
+      "Ten requests for a file the origin already said does not exist, and only one of them reached it. The other nine were answered from the failure record - no request left the tab, which is why the server log has nothing to show for them.",
     async run(actions, say) {
       actions.setStage("data");
       actions.setKnobs({
@@ -265,7 +265,7 @@ const STORIES: Story[] = [
       // contrast is not off-vs-on, it is what the *repeat* costs. Turning it
       // off midway would need a rebuild, and a rebuild in the middle of a
       // story reads as the page resetting itself.
-      say("Switching negative caching on — it ships off, so this is the opt-in…");
+      say("Switching negative caching on - it ships off, so this is the opt-in…");
       actions.setDraft({ negativeCache: true, negativeCacheConsult: true });
       actions.applyConfig();
       await settle();
@@ -280,7 +280,7 @@ const STORIES: Story[] = [
       actions.fetchBroken(5);
       await wait(2500);
 
-      say("And five more, a moment later — the window has not lapsed.");
+      say("And five more, a moment later - the window has not lapsed.");
       actions.fetchBroken(5);
       await wait(2500);
     },
@@ -304,7 +304,7 @@ const STORIES: Story[] = [
       await actions.clearData();
       await settle();
 
-      say("Loading six images cold — six requests.");
+      say("Loading six images cold - six requests.");
       actions.clearLog();
       actions.reloadGallery();
       await wait(2500);

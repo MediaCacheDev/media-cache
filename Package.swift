@@ -1,6 +1,6 @@
 // swift-tools-version: 5.9
 //
-// SwiftPM root manifest — public binary distribution
+// SwiftPM root manifest - public binary distribution
 // ───────────────────────────────────────────────────
 //
 // This is the root `Package.swift` consumed by SwiftPM users that add
@@ -14,7 +14,7 @@
 // matching GitHub Release. Mirrors the Firebase-iOS / Sentry-iOS layout
 // of "monorepo with a thin root manifest that wraps prebuilt
 // xcframeworks". Source-form Swift development still happens against
-// `MediaCacheKit/Package.swift` — that's where contributors run
+// `MediaCacheKit/Package.swift` - that's where contributors run
 // `swift test` and where the source of truth for the Swift API lives.
 //
 // ── How this file is maintained ────────────────────────────────────
@@ -31,17 +31,17 @@
 //   6. Creates the GitHub Release with both zips attached as assets.
 //
 // HEAD between releases therefore always pins the *most recently
-// published* version's URL + checksum — which is what you want, because
+// published* version's URL + checksum - which is what you want, because
 // `swift package resolve` against any commit reachable from `main`
 // downloads a real, verifiable artefact. When working against an
 // in-repo checkout, contributors point at `MediaCacheKit/Package.swift`
-// (source form, no binary download) — see the test apps under
+// (source form, no binary download) - see the test apps under
 // `examples/ios/` for an example.
 //
 // ── Pre-1.0.0 placeholders ────────────────────────────────────────
 //
 // Until `scripts/publish_release.sh 1.0.0` lands the first real GitHub
-// Release, the URLs below 404 and the checksums are zeros — `swift
+// Release, the URLs below 404 and the checksums are zeros - `swift
 // package resolve` will fail with a checksum mismatch. This is the
 // desired pre-release state: there is no consumer-facing distribution
 // to download yet. The publish script flips this to a real release on
@@ -52,7 +52,7 @@ import PackageDescription
 // Bumped by `scripts/publish_release.sh` on every release.
 private let mediaCacheVersion = "1.0.0"
 
-// `https://github.com/<owner>/<repo>` — the canonical SwiftPM consumer
+// `https://github.com/<owner>/<repo>` - the canonical SwiftPM consumer
 // URL. Hard-coded rather than read from the env so this manifest is
 // fully self-contained when SwiftPM clones the repo into its checkouts
 // directory.
@@ -64,7 +64,7 @@ private func binaryTargetURL(_ artifact: String) -> String {
 }
 
 // ── Checksums ──────────────────────────────────────────────────────
-// REPLACE-ME-ON-RELEASE — overwritten by scripts/publish_release.sh.
+// REPLACE-ME-ON-RELEASE - overwritten by scripts/publish_release.sh.
 // To compute manually:  swift package compute-checksum <artifact>.xcframework.zip
 private let cmediacacheChecksum  =
     "0000000000000000000000000000000000000000000000000000000000000000"
@@ -79,7 +79,7 @@ let package = Package(
         .tvOS(.v15),
     ],
     products: [
-        // Default consumer entry — `MediaCacheKit` pulls `CMediaCache` in
+        // Default consumer entry - `MediaCacheKit` pulls `CMediaCache` in
         // transitively. Most users only need this one product.
         .library(
             name: "MediaCacheKit",

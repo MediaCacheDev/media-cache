@@ -95,10 +95,10 @@ private fun Bitrate.toOption(): String = when (this) {
 }
 
 /**
- * Video-tab showcase — drives the whole native video surface from the shared
+ * Video-tab showcase - drives the whole native video surface from the shared
  * [VideoSourceCatalog]: tier (stream-while-cache vs download-then-play),
  * progressive MP4 formats + adaptive HLS, `bitrate` ABR cap, downloadMode
- * (progressive window vs full file), and one-shot prefetch — with a live cache
+ * (progressive window vs full file), and one-shot prefetch - with a live cache
  * buffer bar, byte-range list, and push-driven `onCacheProgress` stats. WebM/DASH
  * are excluded from the catalog subset so the demo is uniform on every platform.
  */
@@ -134,7 +134,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
 
     val asset = VideoSourceCatalog.ASSETS.getValue(assetId)
     val hls = VideoSourceCatalog.isAdaptive(assetId)
-    // HLS is adaptive — download-then-play of a manifest is meaningless, so
+    // HLS is adaptive - download-then-play of a manifest is meaningless, so
     // adaptive sources are always the streaming tier.
     val effectiveTier = if (hls) Tier.STREAM else tier
     val url = VideoSourceCatalog.assetUrl(assetId)
@@ -174,7 +174,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                         try { cache.getBlocking(url, GetOptions(cacheKey = cacheKey)) } catch (_: Exception) { null }
                     } ?: return@launch
                     player = ExoPlayer.Builder(context).build().apply {
-                        volume = 0f // muted by default — demo asserts caching, not audio
+                        volume = 0f // muted by default - demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(entry.src))
                         playWhenReady = true
                         prepare()
@@ -190,7 +190,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     .applyBitrate(context, bitrate.toOption())
                     .build()
                     .apply {
-                        volume = 0f // muted by default — demo asserts caching, not audio
+                        volume = 0f // muted by default - demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(url))
                         playWhenReady = true
                         prepare()
@@ -215,7 +215,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     .applyBitrate(context, bitrate.toOption())
                     .build()
                     .apply {
-                        volume = 0f // muted by default — demo asserts caching, not audio
+                        volume = 0f // muted by default - demo asserts caching, not audio
                         setMediaItem(MediaItem.fromUri(url))
                         playWhenReady = true
                         prepare()
@@ -255,7 +255,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
     }
 
     // Poll cache-wide stats + player transport on a 250ms tick. Per-entry cache
-    // progress arrives via onCacheProgress (push) above — no per-tick polling.
+    // progress arrives via onCacheProgress (push) above - no per-tick polling.
     LaunchedEffect(player) {
         while (true) {
             val p = player
@@ -289,7 +289,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
     ) {
         Text("Video Streaming", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Manual showcase — cache-backed streaming, adaptive HLS, bitrate, prefetch, and live cache introspection.",
+            "Manual showcase - cache-backed streaming, adaptive HLS, bitrate, prefetch, and live cache introspection.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -322,7 +322,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                     onSelect = { tier = it },
                 )
                 if (hls) {
-                    Hint("HLS is adaptive — always stream-while-cache (segments cached as composite members).")
+                    Hint("HLS is adaptive - always stream-while-cache (segments cached as composite members).")
                 }
 
                 if (effectiveTier == Tier.STREAM && !hls) {
@@ -452,7 +452,7 @@ fun VideoStreamingScreen(cache: MediaCache) {
                 Text("Playback", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(4.dp))
                 InfoRow("Position", "${formatTime(position)} / ${formatTime(duration)}")
-                InfoRow("Buffered", if (totalFileSize > 0) String.format("%.1f%%", cachedPercent) else "—")
+                InfoRow("Buffered", if (totalFileSize > 0) String.format("%.1f%%", cachedPercent) else "-")
                 InfoRow("State", playerState)
                 InfoRow(
                     "Tier",

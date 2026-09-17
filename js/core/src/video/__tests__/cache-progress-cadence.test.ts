@@ -175,7 +175,7 @@ describe("createCacheProgressCadence", () => {
     c.add({ everyMs: 250 });
     c.add();
     // "As fast as the source produces" is not a rate, so it cannot be folded
-    // into the minimum — it wins outright.
+    // into the minimum - it wins outright.
     expect(c.gateMs()).toBe(0);
   });
 

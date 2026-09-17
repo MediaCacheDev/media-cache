@@ -27,7 +27,7 @@ export interface StreamingAdapterConfig extends StreamingCacheConfig {
 }
 
 export interface StreamingPlayerAdapter {
-  /** Local URI or original URL — the player consumes this. */
+  /** Local URI or original URL - the player consumes this. */
   getStreamUri(): string;
   /** Byte ranges that are currently cached. */
   getBufferedRanges(): Promise<ByteRange[]>;

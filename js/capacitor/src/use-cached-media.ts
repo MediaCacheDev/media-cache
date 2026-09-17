@@ -2,7 +2,7 @@
  * Reactive media watcher for the Capacitor MediaCache SDK.
  *
  * Bridges the gap between the native `entryRevalidated` event (event id 16,
- * emitted by the C++ core on every SWR background revalidation — 200 swap
+ * emitted by the C++ core on every SWR background revalidation - 200 swap
  * or 304 TTL refresh) and a framework-agnostic subscribable handle that
  * works with React (`useSyncExternalStore`), Vue (`customRef` / `watch`),
  * Angular (RxJS `from`), Solid (`createStore`), or any future reactive
@@ -50,20 +50,20 @@ import type {
 import { attachBodyMethods } from './attach-body-methods';
 
 /**
- * Lifecycle status for a watched media entry — mirrors the cross-platform
+ * Lifecycle status for a watched media entry - mirrors the cross-platform
  * enum used by the web `useCachedMedia` hooks (React/Vue/Solid/Svelte/
  * Angular), the React Native `useCachedMedia`, and the Flutter
  * `MediaCache.watch()` Stream.
  *
- * - `'idle'` — no URL bound, or resolution returned a null result.
- * - `'downloading'` — initial fetch in flight (cache miss / first read).
- * - `'cached'` — entry resolved, bytes available on the local URI.
- * - `'revalidating'` — SWR background revalidation in flight; previously
+ * - `'idle'` - no URL bound, or resolution returned a null result.
+ * - `'downloading'` - initial fetch in flight (cache miss / first read).
+ * - `'cached'` - entry resolved, bytes available on the local URI.
+ * - `'revalidating'` - SWR background revalidation in flight; previously
  *   resolved bytes remain available so the consumer keeps rendering.
- * - `'revalidated'` — revalidation produced fresh bytes (HTTP 200 swap);
+ * - `'revalidated'` - revalidation produced fresh bytes (HTTP 200 swap);
  *   the version stamp on `src` has changed so `<img>` / `<video>` reload.
- * - `'error'` — the most recent resolution failed; previously cached
- *   bytes (if any) are still served — `error` is informational.
+ * - `'error'` - the most recent resolution failed; previously cached
+ *   bytes (if any) are still served - `error` is informational.
  */
 export type CachedMediaStatus =
   | 'idle'
@@ -76,12 +76,12 @@ export type CachedMediaStatus =
 export interface CachedMediaState {
   /** Stamped local URI ready for direct binding to `<img>` / `<video>`. */
   src: string | null;
-  /** Version stamp — flips on every entry mutation so widgets reload. */
+  /** Version stamp - flips on every entry mutation so widgets reload. */
   version: string | null;
   /** True while a fetch / revalidation is in flight. */
   loading: boolean;
   /**
-   * Lifecycle status — see {@link CachedMediaStatus} for values.
+   * Lifecycle status - see {@link CachedMediaStatus} for values.
    *
    * Distinguishes a first-time download (`downloading`) from an in-flight
    * SWR revalidation (`revalidating`) and a "fresh bytes just landed"
@@ -94,19 +94,19 @@ export interface CachedMediaState {
   /**
    * The most recent failure, or `null`. Aligned with the cross-platform
    * web hooks (React/Vue/Solid/Svelte/Preact/Angular) which surface
-   * `Error | null` rather than a stringified message — preserves the
+   * `Error | null` rather than a stringified message - preserves the
    * original `Error.name` / cause chain for richer client error
    * handling.
    */
   error: Error | null;
   /**
-   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * Resolved cache entry - same shape as the JS-core {@link CachedMedia}
    * (with `data()` / `text()` / `json()` body-reader methods that read
    * straight from the on-disk file via `fetch(src)`). `null` while
    * loading, after an unrecoverable error, or when no URL is bound.
    *
    * Read `entry.sizeBytes` / `entry.fromCache` from this entry rather
-   * than maintaining duplicate top-level fields — matches the React
+   * than maintaining duplicate top-level fields - matches the React
    * hook's `entry: CachedMedia | null` contract exactly.
    */
   entry: CachedMedia | null;
@@ -160,7 +160,7 @@ export function deriveVersion(
 ): string | null {
   if (entry) {
     // cachedBytes flips on a 200 byte swap; lastAccessedAt flips on every
-    // touch (including a 304 TTL refresh) — the pair guarantees a fresh
+    // touch (including a 304 TTL refresh) - the pair guarantees a fresh
     // stamp on every meaningful mutation.
     return `${entry.cachedBytes}:${entry.lastAccessedAt}`;
   }
@@ -263,7 +263,7 @@ export function watchMedia(
         error: null,
         // Wrapped so consumers can call `.data()` / `.text()` / `.json()`
         // directly off `state.entry`. We deliberately surface the *raw*
-        // `result.sizeBytes` here — `entry.cachedBytes` from the metadata read
+        // `result.sizeBytes` here - `entry.cachedBytes` from the metadata read
         // may already include in-flight bytes from a simultaneous SWR
         // revalidation.
         entry: media,
@@ -281,7 +281,7 @@ export function watchMedia(
   //     infinite ping-pong with servers that flip bytes per ETag.
   // The on-disk URI is stable across revalidation (same key → same file),
   // so re-reading entry metadata is sufficient to emit a fresh
-  // `(src, version)` pair — `RCTImageLoader` / `<img>` invalidate their
+  // `(src, version)` pair - `RCTImageLoader` / `<img>` invalidate their
   // in-memory cache off the `#v=` fragment change, and the file reader
   // strips fragments before opening the file.
   async function emitRevalidated(): Promise<void> {
@@ -307,7 +307,7 @@ export function watchMedia(
       }
       if (destroyed) return;
 
-      // No entry means the cache invalidated mid-flight — surface a "gone"
+      // No entry means the cache invalidated mid-flight - surface a "gone"
       // snapshot rather than a stale `(src, version)` pair.
       if (!entry) {
         lastVersion = null;
@@ -319,7 +319,7 @@ export function watchMedia(
       const src = version ? stampUri(observedUri, version) : observedUri;
       // Distinguish a 200 byte swap from a 304 TTL refresh: a fresh
       // version stamp means new bytes landed (`revalidated`), an
-      // unchanged stamp means only `lastAccessedAt` was bumped — fall
+      // unchanged stamp means only `lastAccessedAt` was bumped - fall
       // back to `cached` so consumers can ignore no-op revalidations.
       const fresh = version != null && version !== lastVersion;
       lastVersion = version;
@@ -349,7 +349,7 @@ export function watchMedia(
 
   async function attachNativeListener(): Promise<void> {
     if (destroyed || pluginListener) return;
-    // 1. JS-side broadcast handler — fires for every event the plugin
+    // 1. JS-side broadcast handler - fires for every event the plugin
     //    publishes, so we filter on (cacheId, type, key) here.
     pluginListener = await plugin.addListener(
       'MediaCacheEvent',
@@ -358,7 +358,7 @@ export function watchMedia(
         if (evt.cacheId !== cacheId) return;
         if (evt.type !== 'entryRevalidated') return;
         if (!observedKey || evt.key !== observedKey) return;
-        // Fire-and-forget — emit() handles its own errors.
+        // Fire-and-forget - emit() handles its own errors.
         void emitRevalidated();
       },
     );
@@ -378,7 +378,7 @@ export function watchMedia(
       }
       listenerId = reg.listenerId;
     } catch {
-      // Native filter registration failed — leave the JS handler attached
+      // Native filter registration failed - leave the JS handler attached
       // anyway so platforms that emit unconditionally still work, but
       // surface no error: the watcher is best-effort reactive.
     }
@@ -419,7 +419,7 @@ export function watchMedia(
         try {
           await pluginListener.remove();
         } catch {
-          /* swallow — teardown is best-effort */
+          /* swallow - teardown is best-effort */
         }
         pluginListener = null;
       }
@@ -440,14 +440,14 @@ export function watchMedia(
         try {
           await plugin.release({ cacheId, key: observedKey });
         } catch {
-          /* swallow — teardown is best-effort */
+          /* swallow - teardown is best-effort */
         }
       }
     },
   };
 
   // Pre-bind subscribe so React's `useSyncExternalStore(watcher.subscribe, ...)`
-  // works without wrapping — useSyncExternalStore expects subscribe to be a
+  // works without wrapping - useSyncExternalStore expects subscribe to be a
   // stable reference per render to avoid re-subscribing on every commit.
   watcher.subscribe = watcher.subscribe.bind(watcher);
   watcher.getSnapshot = watcher.getSnapshot.bind(watcher);

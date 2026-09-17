@@ -1,5 +1,5 @@
 /**
- * `media-cache/react-native/hooks` — the reactive layer, without an engine.
+ * `media-cache/react-native/hooks` - the reactive layer, without an engine.
  *
  * Everything here works against the `MediaCacheBackend` interface, which both
  * engines implement, so an app running the C++ engine through
@@ -10,7 +10,7 @@
  * That distinction has to be enforced by the entry rather than by intent:
  * Metro does not tree-shake, so importing one name from `media-cache/react-native`
  * brings the whole graph, and `createJSBackend` puts `createMediaCache` in it
- * (§15.5 — 226 KB against the 18 KB an app in this position uses). Nothing here
+ * (§15.5 - 226 KB against the 18 KB an app in this position uses). Nothing here
  * may import `./js-backend.js`, `./factory.js`, `./storage/*`,
  * `./use-player-adapter.js` or the video components; `dist-graph.test.ts`
  * checks the built bundle rather than trusting this comment.
@@ -22,7 +22,7 @@
  */
 
 // App setup. `createReactNativeCache` picks a backend per platform and is
-// engine-free itself — it imports the interface, not an implementation — so an
+// engine-free itself - it imports the interface, not an implementation - so an
 // app can do its whole startup from here and reach for `createNativeBackend`
 // from `media-cache-react-native`. A config with a `web:` factory calls
 // `createJSBackend`, which comes from `media-cache/react-native` and brings the
@@ -48,7 +48,7 @@ export {
 export type { CacheBackendProviderValue } from "./context.js";
 export { createBackendCacheStore } from "./backend-store.js";
 
-// Hooks. `usePlayerAdapter` is absent by design — it takes a `MediaCache`, so
+// Hooks. `usePlayerAdapter` is absent by design - it takes a `MediaCache`, so
 // it is the JS engine's, and importing it here would drag the engine in.
 export { useCachedVideo, useBackendEvents } from "./hooks.js";
 export type { UseCachedVideoResult, BackendGetHandle } from "./hooks.js";
@@ -101,7 +101,7 @@ export type { BoundIndex, IndexHostObject } from "./jsi-index.js";
 export { createMemoryPressureHandler } from "./memory-pressure.js";
 export type { MemoryPressureHandler } from "./memory-pressure.js";
 
-// Types only — no runtime weight, and the hooks' signatures need them.
+// Types only - no runtime weight, and the hooks' signatures need them.
 export type {
   MediaCacheBackend,
   BackendGetOptions,

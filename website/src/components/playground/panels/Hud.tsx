@@ -1,7 +1,7 @@
 /**
  * One line: requests, bytes, hit rate, saved.
  *
- * Sticky under the stage on a phone, and that is the whole reason it exists —
+ * Sticky under the stage on a phone, and that is the whole reason it exists -
  * cause and effect have to stay on screen together while you scroll down to a
  * control and change it. The full instruments are below; this is the summary
  * you never lose sight of.

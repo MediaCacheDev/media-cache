@@ -77,7 +77,7 @@ function RequestLog({ log, onClear }: { log: LogEntry[]; onClear(): void }) {
     return (
       <Empty>
         The server saw nothing. On a warm cache that is the correct and
-        interesting result — press play or reload the gallery and see whether
+        interesting result - press play or reload the gallery and see whether
         this stays empty.
       </Empty>
     );
@@ -123,7 +123,7 @@ function Events({ events, onClear }: { events: PanelEvent[]; onClear(): void }) 
   if (events.length === 0) {
     return (
       <Empty>
-        Nothing yet. Cache events land here as they fire — for video too, which
+        Nothing yet. Cache events land here as they fire - for video too, which
         raises the same <code>cache.on()</code> events as anything else.
         Alongside them sit the stream handle's own events (phase changes,
         seeks), which are playback concerns the cache has no opinion about.
@@ -209,9 +209,9 @@ function Metrics() {
         ))}
       </dl>
       <p className={styles.footnote}>
-        Video counts here too. A streaming session is one request — so the hit
+        Video counts here too. A streaming session is one request - so the hit
         rate means the same thing for a video as for an image, rather than one
-        video's dozens of range fetches drowning out everything else — while
+        video's dozens of range fetches drowning out everything else - while
         each range it pulls is counted as its own download, so the byte totals
         move as playback proceeds.
       </p>
@@ -233,7 +233,7 @@ function Storage({ storageLabel }: { storageLabel: StorageId }) {
       />
       {rows.length === 0 ? (
         <Empty>
-          Nothing stored yet. Fetch an image, load the JSON, or play the video —
+          Nothing stored yet. Fetch an image, load the JSON, or play the video -
           a streamed video shows up here too, sized by how much of it is
           actually on disk, which grows as it buffers.
         </Empty>

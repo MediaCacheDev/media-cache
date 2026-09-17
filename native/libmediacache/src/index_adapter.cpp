@@ -56,7 +56,7 @@ std::optional<std::string> readFileIfPresent(const std::filesystem::path& p) {
  *
  * Length-prefixing the key rather than delimiting it means any key survives
  * verbatim, including one containing a space or a newline, and the record then
- * runs to the line end — safe because the core emits compact JSON, in which a
+ * runs to the line end - safe because the core emits compact JSON, in which a
  * literal newline cannot appear outside an escape. It also means this adapter
  * reads its own pack without parsing the records: `iterate` hands them over as
  * the opaque strings the contract says they are, and the core parses once, as
@@ -105,14 +105,14 @@ void forEachPackedRecord(
  * Write `content` to `target` via a sibling temp and a rename.
  *
  * `rename(2)` within a directory is atomic, so a reader sees either the whole
- * previous file or the whole new one — never a truncated prefix. A plain
+ * previous file or the whole new one - never a truncated prefix. A plain
  * truncating write can be interrupted, and both readers here treat a
  * half-written file as damaged: `load()` skips an unparseable record (leaving its
  * bytes unaccounted, so the cache sits over budget by an amount nothing can see)
  * and treats an unparseable meta doc as absent (silently resetting
  * `lastActiveAt`, which changes what the idle decay sweep evicts next run).
  *
- * The temp gets a `.tmp` suffix, which also keeps it out of `iterate()` — that
+ * The temp gets a `.tmp` suffix, which also keeps it out of `iterate()` - that
  * filters on `.json`, so a leftover temp is never mistaken for a record.
  *
  * Returns false if the content could not be durably placed, in which case
@@ -149,13 +149,13 @@ bool writeFileAtomically(const std::filesystem::path& target, std::string_view c
 void IIndexAdapter::replaceAll(
     const std::vector<std::pair<std::string, std::string>>& records) {
     // Write every record, then drop anything the store still holds that is not
-    // among them — what the core used to do inline, so an adapter that predates
+    // among them - what the core used to do inline, so an adapter that predates
     // this method behaves exactly as it did.
     //
     // Note the one requirement this places on `iterate`: it has to name the
     // records it yields. Adapters are permitted to yield an empty key (the
     // record carries it, and the core parses), and such an adapter must
-    // override this method — there is nothing here to name its orphans with.
+    // override this method - there is nothing here to name its orphans with.
     std::unordered_set<std::string_view> keep;
     keep.reserve(records.size());
     for (const auto& [key, _] : records) keep.insert(key);
@@ -307,7 +307,7 @@ void FilesystemIndexAdapter::iterate(
     forEachPackedRecord(packPath(gen), [&](std::string_view key, std::string_view record) {
         if (superseded.count(entryFileStem(key))) return;
         // The pack frames each record with the key it was handed, so unlike a
-        // tail file — whose name is a hash — this can report the real key.
+        // tail file - whose name is a hash - this can report the real key.
         //
         // Note that suppressing here is what carries the tail's precedence, not
         // the order these two loops run in: a key the tail covers is never
@@ -397,7 +397,7 @@ void FilesystemIndexAdapter::replaceAll(
  * The filesystem backend is registered here like any other, rather than being
  * reached by a special case in the core. That is what gives it a name callers
  * can ask for (`indexAdapterType = "filesystem"`), see reported by
- * `hasIndexAdapterFactory`, and — the reason it matters — override, since a
+ * `hasIndexAdapterFactory`, and - the reason it matters - override, since a
  * host that registers its own `"filesystem"` factory now replaces the default
  * instead of having no way to reach it.
  *

@@ -8,7 +8,7 @@ import { test, expect, type Page } from "@playwright/test";
  *   HLS
  *     parseHlsManifest, createHlsSession, createHlsCacheLoader
  *     (the hls.js-shaped Loader returned by createHlsCacheLoader is driven
- *      directly — we don't need to pull hls.js in; we just need the same
+ *      directly - we don't need to pull hls.js in; we just need the same
  *      context/callbacks shape it would invoke.)
  *
  *   DASH
@@ -23,8 +23,8 @@ import { test, expect, type Page } from "@playwright/test";
  * These used to be synthesised inline by the Vite plugin, which meant the
  * parsers were only ever tested against manifests we had written ourselves in
  * the shape we already believed they took. ffmpeg writes what a real packager
- * writes — SegmentTimeline rather than a `duration` attribute, `$Number%03d$`
- * rather than `$Number$`, EXT-X-PLAYLIST-TYPE, a real AES-128 key — so the
+ * writes - SegmentTimeline rather than a `duration` attribute, `$Number%03d$`
+ * rather than `$Number$`, EXT-X-PLAYLIST-TYPE, a real AES-128 key - so the
  * parsers now have to cope with a packager's output instead of ours.
  *
  * Ground truth (segment counts, byte sizes) comes from the fixture
@@ -55,7 +55,7 @@ async function bytesOf(
   const bytes = sizes[file];
   if (bytes == null) {
     throw new Error(
-      `fixture "${file}" is not in /media/manifest.json — regenerate with \`make fixtures\``,
+      `fixture "${file}" is not in /media/manifest.json - regenerate with \`make fixtures\``,
     );
   }
   return bytes;
@@ -312,7 +312,7 @@ test.describe("HLS integration", () => {
     page,
   }) => {
     // Contract: after abort(), onSuccess/onError are NOT invoked.
-    // See hls-cache-loader.ts — both the .then and .catch blocks guard on
+    // See hls-cache-loader.ts - both the .then and .catch blocks guard on
     // `this._destroyed || this.stats.aborted` and return silently.
     // Whether the underlying fetch beats abort to the disk is a timing
     // concern that the unit tests already cover; at the e2e layer we just

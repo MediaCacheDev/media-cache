@@ -33,7 +33,7 @@ const MC_QS_PARAM = "__mc";
  * are stripped from the returned `cleanUrl`.
  *
  * When `cacheKey` is present it overrides the instance's `resolveKey(cleanUrl)`
- * — the SW routes by the page-supplied key, so a custom key or a URL-less
+ * - the SW routes by the page-supplied key, so a custom key or a URL-less
  * (signed) stream works regardless of what the URL looks like.
  */
 export function parseInstanceTag(url: string): {
@@ -71,7 +71,7 @@ export function parseInstanceTag(url: string): {
 }
 
 /**
- * Resolved config for a single request — either from `instances[name]` or
+ * Resolved config for a single request - either from `instances[name]` or
  * the top-level config fields.
  */
 interface ResolvedInstanceConfig {
@@ -125,7 +125,7 @@ interface RangeManifestLike {
  * Find the physical store key holding `key`'s streaming manifest.
  *
  * The page-side `MediaCache` namespaces every write with its cache name
- * (`${name}::${key}`, design §9.2) so eviction/stats budgets stay per-cache —
+ * (`${name}::${key}`, design §9.2) so eviction/stats budgets stay per-cache -
  * but the SW only knows the logical key from the request URL. Probe order:
  *
  *  1. the raw key (legacy stores written before namespacing);
@@ -203,7 +203,7 @@ async function resolvePhysicalKey(
  * **filling** any missing ranges from the network as the player seeks.
  *
  * Returns `null` when no manifest exists for the key, so the caller can fall
- * through to the generic/cache/network paths — a bare `<video src>` that was
+ * through to the generic/cache/network paths - a bare `<video src>` that was
  * never streamed is never implicitly cached.
  */
 async function serveRangeIfManifest(
@@ -217,7 +217,7 @@ async function serveRangeIfManifest(
   const store = backend.store;
 
   // The manifest may live under the raw key or a page cache's `${ns}::` prefix
-  // — every subsequent store op (reads AND fills) must use the physical key so
+  // - every subsequent store op (reads AND fills) must use the physical key so
   // the page and the SW stay in one keyspace.
   const log = parentLog.child({ cacheKey: key });
   const resolved = await resolvePhysicalKey(backend, key, log);
@@ -230,7 +230,7 @@ async function serveRangeIfManifest(
   // cache-level resolver (SW-side, else client round-trip) → the request URL
   // (regular video). Synthetic URL-less srcs have no fetchable origin, so
   // without a resolver/persisted URL fills are impossible.
-  // Resolver lookups (`resolveSignedUrlByKey`) stay keyed by the LOGICAL key —
+  // Resolver lookups (`resolveSignedUrlByKey`) stay keyed by the LOGICAL key -
   // the namespace prefix is a storage detail the page never sees.
   const urlFor = makeFetchUrlResolver(store, physKey, key, cleanUrl, config, event.clientId, log);
 
@@ -283,7 +283,7 @@ async function serveRangeIfManifest(
  * Refresh precedence (most-specific → generic):
  *   1. SW per-key static map (`resolveSignedUrlByKey[key]`);
  *   2. per-item page resolver via the client round-trip (when the manifest marks
- *      the key `item`-scoped) — out-ranks cache-level so an item key never gets
+ *      the key `item`-scoped) - out-ranks cache-level so an item key never gets
  *      the wrong URL; if it can't refresh, we do NOT fall to cache-level;
  *   3a. SW-side cache-level `resolveSignedUrl(key)`, else
  *   3b. page cache-level resolver via the client round-trip;
@@ -419,7 +419,7 @@ async function requestUrlFromClient(
     }
     if (!client) {
       // Without a page to ask, a signed URL cannot be minted and the range
-      // cannot be filled — the request fails with nothing said otherwise.
+      // cannot be filled - the request fails with nothing said otherwise.
       log.warn("bridge.call_failed", {
         method: "resolveSignedUrl",
         cacheKey: key,
@@ -516,7 +516,7 @@ async function fillAndRead(
 /**
  * A fetch attempt: the response if one arrived, plus the transport error and the
  * URL if one did not. The caller is the only place that knows which key and
- * range the attempt belonged to, so it does the reporting — this shape exists so
+ * range the attempt belonged to, so it does the reporting - this shape exists so
  * it has something to report.
  */
 interface FetchAttempt {
@@ -614,7 +614,7 @@ async function fetchAndStoreRange(
   const ct = resp.headers.get("Content-Type");
 
   if (resp.status === 200) {
-    // Server ignored the Range — body is the whole file from offset 0.
+    // Server ignored the Range - body is the whole file from offset 0.
     await store.writeRange(key, 0, buf);
     await store.setMeta(key, {
       totalSize: buf.byteLength,
@@ -764,7 +764,7 @@ export function createMediaCacheSWHandler(
     if (event.request.method !== "GET") return;
 
     // Internal MediaCache fetches (strategy revalidation, network-first, etc.)
-    // must reach the origin — strip the marker header, skip the browser HTTP
+    // must reach the origin - strip the marker header, skip the browser HTTP
     // cache (cache:'no-store'), and forward a clean request. The response
     // still carries the original Cache-Control/ETag headers so the library
     // can compute TTL from them.
@@ -777,7 +777,7 @@ export function createMediaCacheSWHandler(
       return;
     }
 
-    // MSE sessions manage their own caching — let them through to the network
+    // MSE sessions manage their own caching - let them through to the network
     if (event.request.headers.get("X-MediaCache-MSE")) return;
 
     // Multi-instance routing: extract __mc / __mck tags, strip them from the
@@ -806,7 +806,7 @@ export function createMediaCacheSWHandler(
       (!!tagCacheKey || matchesPatterns(cleanUrl, inst.rangeStorage.urlPatterns));
 
     // Routing filter for the generic/Cache-API path. When __mc / __mck was
-    // present we already resolved the instance/key — skip urlPatterns. When
+    // present we already resolved the instance/key - skip urlPatterns. When
     // absent, apply urlPatterns. Range-eligible requests are always handled (the
     // range serving falls back to this same generic/cache/network logic on a miss).
     const genericEligible =
@@ -814,14 +814,14 @@ export function createMediaCacheSWHandler(
 
     if (!rangeEligible && !genericEligible) return;
 
-    // A `__mck` tag wins over resolveKey — the page routes by its own cache key.
+    // A `__mck` tag wins over resolveKey - the page routes by its own cache key.
     const cacheKey = tagCacheKey ?? inst.resolveKey(cleanUrl);
     const rangeStorage = inst.rangeStorage;
 
     event.respondWith(
       (async (): Promise<Response> => {
         // Path 1: manifest-driven Range serving (serve-and-fill). Returns null
-        // when the key has no streaming manifest — fall through, never auto-cache.
+        // when the key has no streaming manifest - fall through, never auto-cache.
         if (rangeEligible && rangeStorage) {
           const ranged = await serveRangeIfManifest(event, rangeStorage, cacheKey, cleanUrl, log);
           if (ranged) return ranged;

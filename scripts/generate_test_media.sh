@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Generate the real-media fixtures for the video e2e sweep (video-e2e-test-plan.md §3.1).
 #
-# Output goes to test-server/media/ (gitignored — this script is the source of
+# Output goes to test-server/media/ (gitignored - this script is the source of
 # truth; wire via `make fixtures`). All assets are synthetic (ffmpeg testsrc2 +
 # 1 kHz sine) so generation is deterministic-enough, offline, and license-free.
 #
 # Assets:
-#   testvideo-faststart.mp4   H.264+AAC, moov first      — primary progressive asset
-#   testvideo-slowstart.mp4   same encode, moov LAST     — probe / eager-moov path
-#   testvideo-frag.mp4        fragmented MP4             — MSE passthrough
-#   testvideo.webm            VP9 (video-only)           — WebM passthrough
-#   testvideo-long.mp4        ~30 s, bigger              — prefetch-window / eviction room
-#   hls/                  master + v480 + v240, TS segs  — HLS VOD
-#   hls-fmp4/             fMP4 segments + EXT-X-MAP      — init-segment handling
-#   hls-enc/              AES-128 variant + enc.key      — key-member caching
-#   dash/                 MPD + init + m4s, 2v + 1a reps — DASH VOD
-#   images/               5 distinct JPEGs               — demo galleries
-#   manifest.json         per-asset {bytes, durationSec} — assertion ground truth
+#   testvideo-faststart.mp4   H.264+AAC, moov first      - primary progressive asset
+#   testvideo-slowstart.mp4   same encode, moov LAST     - probe / eager-moov path
+#   testvideo-frag.mp4        fragmented MP4             - MSE passthrough
+#   testvideo.webm            VP9 (video-only)           - WebM passthrough
+#   testvideo-long.mp4        ~30 s, bigger              - prefetch-window / eviction room
+#   hls/                  master + v480 + v240, TS segs  - HLS VOD
+#   hls-fmp4/             fMP4 segments + EXT-X-MAP      - init-segment handling
+#   hls-enc/              AES-128 variant + enc.key      - key-member caching
+#   dash/                 MPD + init + m4s, 2v + 1a reps - DASH VOD
+#   images/               5 distinct JPEGs               - demo galleries
+#   manifest.json         per-asset {bytes, durationSec} - assertion ground truth
 #
 # Every encode uses ~1 s GOP (-g == fps, -sc_threshold 0) so seconds→bytes
 # mapping (prefetchSeconds, warmVideoSection) lands on keyframe boundaries,
@@ -35,13 +35,13 @@ if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
     *)      hint="sudo apt-get install -y ffmpeg" ;;
   esac
   # ffprobe ships with ffmpeg, so one hint covers both.
-  echo "ffmpeg/ffprobe not found — needed to build the video fixtures ($hint)" >&2
+  echo "ffmpeg/ffprobe not found - needed to build the video fixtures ($hint)" >&2
   exit 1
 fi
 
 # Skip regeneration when the script hasn't changed since the last run.
 STAMP="$OUT/.stamp"
-# sha256sum on Linux, shasum on macOS — the stamp only has to change when this
+# sha256sum on Linux, shasum on macOS - the stamp only has to change when this
 # file does, so either digest will do.
 if command -v sha256sum >/dev/null; then
   SELF_HASH=$(sha256sum "$0" | cut -d' ' -f1)
@@ -49,7 +49,7 @@ else
   SELF_HASH=$(shasum -a 256 "$0" | cut -d' ' -f1)
 fi
 if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$SELF_HASH" && -f "$OUT/manifest.json" ]]; then
-  echo "Fixtures up to date ($OUT) — delete $STAMP to force."
+  echo "Fixtures up to date ($OUT) - delete $STAMP to force."
   exit 0
 fi
 
@@ -58,33 +58,33 @@ mkdir -p "$OUT"
 cd "$OUT"
 
 # testsrc2 has enough motion/detail that encoders hit requested bitrates
-# (testsrc is too static — files come out far smaller than -b:v asks for).
+# (testsrc is too static - files come out far smaller than -b:v asks for).
 src() { # $1=duration $2=WxH
   echo "-f lavfi -i testsrc2=duration=$1:size=$2:rate=$FPS -f lavfi -i sine=frequency=1000:duration=$1"
 }
 
 # Pinned profile+level so the RFC-6381 codec string is a known constant
-# (Main@3.0 → avc1.4D401E) — MSE playback tests need the exact string.
+# (Main@3.0 → avc1.4D401E) - MSE playback tests need the exact string.
 V264="-c:v libx264 -profile:v main -level 3.0 -pix_fmt yuv420p -g $GOP -keyint_min $GOP -sc_threshold 0"
 AAAC="-c:a aac -b:a 64k"
 
 FF="ffmpeg -hide_banner -loglevel error -y"
 
 echo "── progressive MP4s ──"
-# 8 s @ ~1.4 Mbps video ≈ 1.5 MB — small but multi-chunk.
+# 8 s @ ~1.4 Mbps video ≈ 1.5 MB - small but multi-chunk.
 $FF $(src 8 320x180) $V264 -b:v 1400k $AAAC -movflags +faststart testvideo-faststart.mp4
 # Identical encode, but default mp4 muxing leaves moov at EOF.
 $FF $(src 8 320x180) $V264 -b:v 1400k $AAAC testvideo-slowstart.mp4
 # Fragmented MP4: moof/mdat pairs, playable by MSE without transmux.
 $FF $(src 8 320x180) $V264 -b:v 1400k $AAAC \
   -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 1000000 testvideo-frag.mp4
-# ~30 s @ ~2 Mbps ≈ 8 MB — room for window / eviction assertions.
+# ~30 s @ ~2 Mbps ≈ 8 MB - room for window / eviction assertions.
 $FF $(src 30 320x180) $V264 -b:v 2000k $AAAC -movflags +faststart testvideo-long.mp4
 
 echo "── WebM ──"
 # Video-only on purpose: with an Opus track, the codec-delay pre-skip yields a
 # negative first audio pts and ffmpeg's mkv muxer then (nondeterministically,
-# per encode) emits an audio block out of timecode order inside a cluster —
+# per encode) emits an audio block out of timecode order inside a cluster -
 # Chrome's MSE WebM demuxer hard-fails on that ("block with a timecode before
 # the previous block"). A single video track guarantees monotonic block order,
 # and the WebM passthrough feed has no audio-specific path to exercise (audio
@@ -93,7 +93,7 @@ $FF $(src 8 320x180) -map 0:v -c:v libvpx-vp9 -b:v 800k -g $GOP testvideo.webm
 
 echo "── still images ──"
 # The demo apps' Basic Cache, Strategies, Events and Downloads tabs show a
-# gallery of five images, and used to fetch them from picsum.photos — a live
+# gallery of five images, and used to fetch them from picsum.photos - a live
 # third-party host in a demo that is otherwise fully local. testsrc2 animates
 # and stamps a frame counter, so one frame per second gives five images that are
 # visibly different from each other, which is the whole point of a gallery.
@@ -200,7 +200,7 @@ echo "── docs playground asset ──"
 #
 # 30 s, because the fetch-ahead window defaults to 10 s: at the previous 10 s
 # the window covered the whole file, so playing at all fetched everything and
-# a seek could not land anywhere uncached — there was nothing left to
+# a seek could not land anywhere uncached - there was nothing left to
 # demonstrate. At 30 s a seek past the window leaves a real gap.
 #
 # 480x270 at 150 kbps keeps that ~720 KB, small enough to live in git. The
@@ -212,7 +212,7 @@ echo "── docs playground asset ──"
 # would show up as noise in every diff.
 DOCS_ASSET="$REPO_ROOT/website/static/media/playground-video.mp4"
 if [[ -f "$DOCS_ASSET" ]]; then
-  echo "playground-video.mp4 present — delete it to regenerate"
+  echo "playground-video.mp4 present - delete it to regenerate"
 else
   mkdir -p "$(dirname "$DOCS_ASSET")"
   $FF $(src 30 480x270) $V264 -b:v 150k -c:a aac -b:a 32k -movflags +faststart "$DOCS_ASSET"

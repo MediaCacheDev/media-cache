@@ -1,6 +1,6 @@
 # MediaCache Documentation Site
 
-Docusaurus 3 site. The **repository README is the canonical source** — every
+Docusaurus 3 site. The **repository README is the canonical source** - every
 page under `docs/` is generated from it by `scripts/sync-docs.mjs` and carries
 a banner saying so. Never hand-edit generated pages: edit the README (or
 `docs-map.json` for structure/gates) and re-run the sync. Hand-written
@@ -11,7 +11,7 @@ site-only pages without the banner coexist and are never touched.
 ```bash
 npm install          # once
 npm run sync         # regenerate docs/ from ../README.md + docs-map.json
-npm run sync:check   # CI guard — fails if docs/ is out of date with the README
+npm run sync:check   # CI guard - fails if docs/ is out of date with the README
 npm start            # dev server on http://localhost:3000
 npm run build        # production build into build/ (fails on broken links)
 npm run serve        # serve the production build locally
@@ -23,7 +23,7 @@ playground actually playing a video) run against a **served production build**,
 not the dev server. From the repo root:
 
 ```bash
-make docs-smoke            # builds must exist already — see below
+make docs-smoke            # builds must exist already - see below
 make docs docs-smoke       # clean checkout: build the site first
 DOCS_SMOKE_PORT=4001 make docs-smoke   # if 3777 is taken
 ```
@@ -58,11 +58,11 @@ release): confirmed behavior changes land as sidecar overlays in
 `version-overlays/*.json` (`{page, anchor, since, pkg?, previous}`), which the
 sync script merges into `<Version since/until>` branches at generation time.
 
-## Architecture — ONE docs instance, platform + version as dimensions
+## Architecture - ONE docs instance, platform + version as dimensions
 
 There is a single doc tree (`docs/`, served at `/docs`). Platform and version
 are **content dimensions** selected globally in the navbar, not separate doc
-trees — every page is visible for every platform; only marked fragments and
+trees - every page is visible for every platform; only marked fragments and
 explicitly gated pages adapt to the selection. (This replaced an earlier
 one-docs-instance-per-platform setup where the sidebar hid the other six
 platforms entirely.)
@@ -73,13 +73,13 @@ Defined in [`src/platforms.ts`](src/platforms.ts):
 
 | Level | Values | Notes |
 |---|---|---|
-| all | `all` | "All Platforms" — matches every target; tops = every platform's top packages |
+| all | `all` | "All Platforms" - matches every target; tops = every platform's top packages |
 | family | `web`, `hybrid`, `native` | dropdown group headers, ALSO selectable ("All Web" superset view: matches every member platform's targets, tops = union of member tops) |
 | platform | `react`, `vue`, `angular`, `svelte`, `solid`, `preact`, `vanilla`, `electron`, `react-native`, `ionic`, `ios`, `android`, `flutter`, `desktop` | what the user typically picks |
 | core | `js`, `cpp` | derived; hybrid platforms carry both |
 
 The selection expands to `{platform, family, ...cores}` and content can
-target ANY of those ids — `platforms="cpp"` matches everything running the
+target ANY of those ids - `platforms="cpp"` matches everything running the
 C++ core (native platforms + React Native / Ionic), `platforms="native"`
 matches only the native family.
 
@@ -88,18 +88,18 @@ matches only the native family.
 Versions attach to packages, not platforms (`PACKAGES` in
 `src/platforms.ts`, mirroring the repo-root `versions.env` with the native
 lockstep split per package). Users only choose versions of a platform's
-TOP-LEVEL package(s) (`PlatformDef.packages` — usually one; Flutter has two
+TOP-LEVEL package(s) (`PlatformDef.packages` - usually one; Flutter has two
 independent installables; family selections union their members' tops). Each
-`PackageRelease` pins exact `dependencies` versions — installing
+`PackageRelease` pins exact `dependencies` versions - installing
 `media-cache-react-native@1.2.0` gets you the `media-cache` /
 `media-cache-android` / `MediaCacheKit` (→ `CMediaCache`) versions that
 release declared, with no user choice. The navbar Versions dropdown is
 always visible: selectable versions per top package plus an expandable
 READ-ONLY dependency tree for the selected release. `<Version>` gates
 compare against the primary top package by default; `pkg="…"` pins any
-package — non-top packages resolve through the selected release's dependency
+package - non-top packages resolve through the selected release's dependency
 tree (absent from the tree = gate fails). Release history beyond 1.0.0 is
-DUMMY data (flagged in `platforms.ts`) so the machinery can be exercised —
+DUMMY data (flagged in `platforms.ts`) so the machinery can be exercised -
 trim when real releases ship.
 
 ### Authoring vocabulary (registered globally, no imports needed)
@@ -128,7 +128,7 @@ sidebar_custom_props:
 
 ### How the sync works
 
-- Selected platform lives in the storage slot `docusaurus.tab.platform` —
+- Selected platform lives in the storage slot `docusaurus.tab.platform` -
   the SAME slot `<Tabs groupId="platform">` uses, so navbar dropdown,
   in-article tabs, and conditional blocks stay in sync automatically.
 - Version selections live in `mediacache.version.<pkg>` slots.
@@ -154,7 +154,7 @@ sidebar_custom_props:
 ## Content
 
 `docs/` is generated from the repository README by
-`scripts/sync-docs.mjs` — a single manifest-owned tree, with platform
+`scripts/sync-docs.mjs` - a single manifest-owned tree, with platform
 grouping taken from the README's `(React Native)`-style heading
 convention and its `<!-- docs:platforms … -->` comment markers. Run
 `node scripts/sync-docs.mjs --check` to fail on drift; it is wired into
@@ -165,7 +165,7 @@ prove the gating framework in isolation are gone: the real doc set now
 exercises the same vocabulary on every page, and `scripts/docs-smoke.mjs`
 asserts against those rather than against fixtures.
 
-## API references (later phase — fully scriptable)
+## API references (later phase - fully scriptable)
 
 Reserved route namespace: `/api/<platform>`. One generator per ecosystem
 (typedoc, Doxygen+Moxygen, Dokka, DocC), wrapped in a single script so CI
@@ -178,7 +178,7 @@ The site is served by GitHub Pages at **https://mediacache.dev** from the
 `MediaCacheDev/media-cache` repo. `static/CNAME` carries the custom domain
 (Docusaurus copies `static/` verbatim, so it lands at the root of the
 build where Pages looks for it), and `url` / `baseUrl` in
-`docusaurus.config.ts` match it — `organizationName` and `projectName`
+`docusaurus.config.ts` match it - `organizationName` and `projectName`
 have to agree with the repo path or the Pages URL comes out wrong.
 
 Publishing is deliberately manual: run `make docs` (sync-docs + gen-api +

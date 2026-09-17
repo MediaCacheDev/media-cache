@@ -39,7 +39,7 @@ public:
      * predicate returns true, or the (optional) timeout elapses.
      *
      * @param timeoutMs  -1 (or any negative value) = unbounded wait;
-     *                    0 = fail-fast — return Timeout immediately if offline;
+     *                    0 = fail-fast - return Timeout immediately if offline;
      *                    >0 = bounded wait in milliseconds.
      * @param shouldAbort Optional predicate polled every ~50ms while waiting.
      *                    Returning true aborts the wait with `Aborted`. Useful

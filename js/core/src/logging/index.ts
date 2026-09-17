@@ -3,7 +3,7 @@
  *
  * Public surface for apps: the `Logger` sink interface, `LogContext`, the level
  * type, and the two reference sinks. `Log`, `createLog` and the redactor are
- * ours — an app configures logging through `createCache({ logLevel, logger })`
+ * ours - an app configures logging through `createCache({ logLevel, logger })`
  * and never constructs a log itself.
  */
 export type { EmittableLevel, Log, LogContext, LogEventName, Logger, LogLevel } from "./types.js";

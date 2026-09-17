@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     js/core/src/react-native/backend-context.ts
 //   regenerate: make gen-rn-shared
 //
 // The provider both packages' components read. Copied rather than
-// imported — the context itself is shared through a global, see the file
+// imported - the context itself is shared through a global, see the file
 // and docs/react-native-core-peer-dependency.md §15.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -18,21 +18,21 @@
  * this file exists to solve: two copies of `createContext()` are two different
  * contexts, and a provider mounted from one package would be invisible to a
  * component from the other. So the context object is created once and parked on
- * a global — whichever package loads first makes it, both then read the same
+ * a global - whichever package loads first makes it, both then read the same
  * one, and an app that has both installed has one provider tree rather than two
  * that silently ignore each other.
  *
  * The alternative was `require("media-cache/react-native")` in a try/catch,
  * which is what the binding's components used to do. It reads as optional and
  * is not: Metro resolves a literal `require()` at build time, so a native-only
- * app — the one the whole optional-peer arrangement is for — failed to bundle
+ * app - the one the whole optional-peer arrangement is for - failed to bundle
  * before the `catch` could run.
  */
 import { createContext } from "react";
 import type { MediaCacheBackend } from "./backend-contract";
 
 /**
- * Provider value shape for React Native — either a single backend
+ * Provider value shape for React Native - either a single backend
  * (the common case) or a name → backend registry for multi-cache
  * apps.
  */
@@ -73,7 +73,7 @@ export const CacheBackendContext: React.Context<CacheBackendProviderValue | null
  * </CacheProvider>
  * ```
  *
- * `createReactNativeCache` is async — wrap in `useEffect` /
+ * `createReactNativeCache` is async - wrap in `useEffect` /
  * top-level await and only render `<CacheProvider>` once the
  * backend resolves.
  */

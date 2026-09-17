@@ -4,7 +4,7 @@ import type { RNFS, RNFSDownloadOptions } from "../../types.js";
 import type { DownloadToStorageInit } from "../../../types.js";
 
 /**
- * Unit tests for `RNFSStorageAdapter.downloadToStorage` — the glue that maps
+ * Unit tests for `RNFSStorageAdapter.downloadToStorage` - the glue that maps
  * the adapter contract onto `RNFS.downloadFile(...)` + `stopDownload(...)`.
  * Mocks the library surface so the wiring (option names, begin/progress
  * callbacks, abort → stopDownload, result mapping) is verified without a device.

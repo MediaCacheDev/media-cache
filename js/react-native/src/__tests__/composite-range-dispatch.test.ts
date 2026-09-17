@@ -1,16 +1,16 @@
 /**
  * Dispatch tests for the byte-range read + composite-member surface added
  * for HLS/DASH "one cache entry per video" support:
- *   - `cache.get({ range })`        — top-level slice get (option marshalling)
- *   - `cache.readRange(key, s, e)`  — range read-back (bytes)
- *   - `cache.composite(parent)`     — fluent member handle (read/write/has/list/evict)
- *   - `MediaCache.byteRangeMemberId` — pure-JS id convention
+ *   - `cache.get({ range })`        - top-level slice get (option marshalling)
+ *   - `cache.readRange(key, s, e)`  - range read-back (bytes)
+ *   - `cache.composite(parent)`     - fluent member handle (read/write/has/list/evict)
+ *   - `MediaCache.byteRangeMemberId` - pure-JS id convention
  *
  * Every BINARY method follows the same two-tier wire format as `get`/`put`:
- *   1. New arch — synchronous JSI host fn (`__mc_readRange`,
+ *   1. New arch - synchronous JSI host fn (`__mc_readRange`,
  *      `__mc_compositeReadMember`, `__mc_compositeWriteMember`): zero-copy
  *      ArrayBuffer in/out, no base64, no bridge round-trip.
- *   2. Old arch — base64 bridge fallback (`nm.readRange`, `nm.composite*`).
+ *   2. Old arch - base64 bridge fallback (`nm.readRange`, `nm.composite*`).
  * Non-binary members (`has`/`list`/`evict`) use the plain bridge (no base64).
  *
  * These tests assert the JSI fast path is preferred when installed, the bridge
@@ -77,7 +77,7 @@ describe("HLS/DASH range + composite dispatch", () => {
   });
 
   // ── readRange ────────────────────────────────────────────────────────
-  describe("readRange — JSI fast path", () => {
+  describe("readRange - JSI fast path", () => {
     it("uses __mc_readRange and returns the ArrayBuffer zero-copy", async () => {
       const out = new Uint8Array([1, 2, 3, 4]).buffer;
       const fn = vi.fn(() => out);
@@ -96,7 +96,7 @@ describe("HLS/DASH range + composite dispatch", () => {
     });
   });
 
-  describe("readRange — bridge fallback", () => {
+  describe("readRange - bridge fallback", () => {
     it("decodes base64 from nm.readRange into an ArrayBuffer", async () => {
       (__mockNm.readRange as ReturnType<typeof vi.fn>).mockResolvedValueOnce(b64([0xaa, 0xbb, 0xcc]));
       const res = await cache.readRange("v.mp4", 8, 11);
@@ -111,7 +111,7 @@ describe("HLS/DASH range + composite dispatch", () => {
     });
   });
 
-  describe("readRange — validation", () => {
+  describe("readRange - validation", () => {
     it("throws on inverted / zero-length / negative ranges before dispatch", async () => {
       await expect(cache.readRange("k", 10, 10)).rejects.toThrow(/invalid range/);
       await expect(cache.readRange("k", 10, 5)).rejects.toThrow(/invalid range/);
@@ -121,7 +121,7 @@ describe("HLS/DASH range + composite dispatch", () => {
   });
 
   // ── composite().write ────────────────────────────────────────────────
-  describe("composite().write — JSI fast path", () => {
+  describe("composite().write - JSI fast path", () => {
     it("sends bytes zero-copy via __mc_compositeWriteMember (no base64, no bridge)", async () => {
       const fn = vi.fn();
       (globalThis as { __mc_compositeWriteMember?: unknown }).__mc_compositeWriteMember = fn;
@@ -153,7 +153,7 @@ describe("HLS/DASH range + composite dispatch", () => {
     });
   });
 
-  describe("composite().write — bridge fallback", () => {
+  describe("composite().write - bridge fallback", () => {
     it("base64-encodes bytes and forwards to nm.compositeWriteMember", async () => {
       const bytes = new Uint8Array([0xde, 0xad]);
       await cache.composite("video-1").write("seg-1", bytes); // default ttl -1

@@ -20,7 +20,7 @@ export default defineConfig({
     {
       // The origin. Vite proxies /cdn/* and the control plane here, so the
       // pages see same-origin URLs (which is what lets the test service
-      // workers intercept them) while one server does the work — the same one
+      // workers intercept them) while one server does the work - the same one
       // the device suites use.
       command: "node ../../test-server/index.js",
       port: 4567,

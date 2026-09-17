@@ -7,16 +7,16 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V8 — Storage adapter matrix (video-e2e-test-plan.md, group V8, web side).
+ * V8 - Storage adapter matrix (video-e2e-test-plan.md, group V8, web side).
  *
- * The CORE video subset — { V1.1 cold play, V1.2 warm replay, V1.3 offline
- * replay, V1.7 cold seek, V6.1 range get byte-exact, V7.1 chunk eviction } —
+ * The CORE video subset - { V1.1 cold play, V1.2 warm replay, V1.3 offline
+ * replay, V1.7 cold seek, V6.1 range get byte-exact, V7.1 chunk eviction } -
  * parameterised over OPFS / IndexedDB / Cache API, on both playback paths:
  *
  *  - MSE feed (no SW): real `<video>` + `cache.stream({ mimeType }).attach()`,
  *    combined cold → hard reload (V8.6 index round-trip) → warm (0 requests)
- *    → offline; requested `videoStorageMode: "sparse"` everywhere — OPFS keeps
- *    it (V8.1), IDB / Cache API fall back to `chunked` (V8.2/V8.3) — with the
+ *    → offline; requested `videoStorageMode: "sparse"` everywhere - OPFS keeps
+ *    it (V8.1), IDB / Cache API fall back to `chunked` (V8.2/V8.3) - with the
  *    persisted manifest mode asserted per adapter.
  *  - SW serve-and-fill (test-sw-video-adapters.ts): plain `<video src>` tagged
  *    `?__mc=<id>`, one SW instance per adapter over the shared store
@@ -51,7 +51,7 @@ const LONG = "testvideo-long.mp4";
 const ADAPTERS = ["opfs", "idb", "cacheapi"] as const;
 type AdapterId = (typeof ADAPTERS)[number] | "memory";
 
-/** Adapters with random-access writeAt() — `sparse` survives; others fall back. */
+/** Adapters with random-access writeAt() - `sparse` survives; others fall back. */
 const SPARSE_CAPABLE = new Set<AdapterId>(["opfs", "memory"]);
 
 const pageErrors = new WeakMap<Page, string[]>();
@@ -230,12 +230,12 @@ async function manifestMode(
 }
 
 // ===========================================================================
-// V8.1–V8.3 + V8.6 — CORE × {OPFS, IndexedDB, CacheAPI}
+// V8.1–V8.3 + V8.6 - CORE × {OPFS, IndexedDB, CacheAPI}
 // ===========================================================================
 for (const adapterId of ADAPTERS) {
   const expectedMode = SPARSE_CAPABLE.has(adapterId) ? "sparse" : "chunked";
 
-  test.describe(`V8 CORE — ${adapterId}`, () => {
+  test.describe(`V8 CORE - ${adapterId}`, () => {
     test(`[${adapterId}] MSE: cold play → reload → warm (0 requests) → offline; sparse → ${expectedMode}`, async ({ page }) => {
       test.setTimeout(60_000);
       const store = `v8-${adapterId}-core-${Date.now()}`;
@@ -273,7 +273,7 @@ for (const adapterId of ADAPTERS) {
       await cacheFully(page);
       await teardownPlayer(page);
 
-      // V8.6: hard reload — index + manifests must round-trip from the adapter.
+      // V8.6: hard reload - index + manifests must round-trip from the adapter.
       await page.reload();
       await page.waitForFunction(() => (window as any).HARNESS_READY === true);
 
@@ -356,7 +356,7 @@ for (const adapterId of ADAPTERS) {
       expect(res.everyByteExact).toBe(true);
       expect(res.secondFromCache).toBe(true);
 
-      // Exactly one ranged origin fetch — the warm repeat added none.
+      // Exactly one ranged origin fetch - the warm repeat added none.
       const hits = await mediaHits(page, `/cdn/video/${store}.mp4`);
       expect(hits.filter((h) => h.range !== null).length).toBe(1);
     });
@@ -468,7 +468,7 @@ for (const adapterId of ADAPTERS) {
       test.setTimeout(60_000);
       await setupPage(page, { withSW: true });
 
-      // Store + instance names are FIXED (e2e-v8-<id>) — they must match the
+      // Store + instance names are FIXED (e2e-v8-<id>) - they must match the
       // worker-side adapters in test-sw-video-adapters.ts.
       const playViaSw = async () => {
         await page.evaluate(
@@ -534,7 +534,7 @@ for (const adapterId of ADAPTERS) {
 }
 
 // ===========================================================================
-// V8.4 — Memory adapter: MSE-only; SW path falls through cleanly
+// V8.4 - Memory adapter: MSE-only; SW path falls through cleanly
 // ===========================================================================
 test.describe("V8.4 memory adapter", () => {
   test("MSE cold play decodes over the in-memory adapter", async ({ page }) => {
@@ -572,7 +572,7 @@ test.describe("V8.4 memory adapter", () => {
       await video.play().catch(() => {});
     }, FASTSTART);
 
-    // Playback works (network-served), and the origin WAS hit — the SW
+    // Playback works (network-served), and the origin WAS hit - the SW
     // correctly did not pretend to serve from a store it can't read.
     await assertLiveness(page, FASTSTART);
     expect((await mediaHits(page, `/cdn/media/${FASTSTART}`)).length).toBeGreaterThan(0);
@@ -580,11 +580,11 @@ test.describe("V8.4 memory adapter", () => {
 });
 
 // ===========================================================================
-// V8.7 — HLS composite parity: OPFS vs Cache API
+// V8.7 - HLS composite parity: OPFS vs Cache API
 // ===========================================================================
 test.describe("V8.7 HLS composite across adapters", () => {
   /**
-   * Play the v240 media playlist (variant-pinned by construction — no ABR
+   * Play the v240 media playlist (variant-pinned by construction - no ABR
    * ambiguity) through createHlsCacheLoader over the given adapter and return
    * the composite member ids once all 5 segments are cached.
    */
@@ -613,7 +613,7 @@ test.describe("V8.7 HLS composite across adapters", () => {
     );
 
     // All 5 TS segments (10 s / 2 s) become members as hls.js buffers ahead.
-    // Poll and return the SAME snapshot that satisfied the condition — a
+    // Poll and return the SAME snapshot that satisfied the condition - a
     // separate follow-up read can race a concurrent member-map write and see
     // an older state.
     const members = await page.evaluate(async () => {

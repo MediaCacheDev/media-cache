@@ -5,7 +5,7 @@ import Foundation
 /// to HLS segments automatically.
 ///
 /// All helpers are `async throws` since `MediaCache.get(_:)` returns a
-/// ``Handle`` that is awaited via `handle.value` — the underlying fetch
+/// ``Handle`` that is awaited via `handle.value` - the underlying fetch
 /// runs off-thread and surfaces failures through Swift's structured
 /// concurrency rather than a return-`nil` path.
 extension HlsProxyServer {
@@ -16,7 +16,7 @@ extension HlsProxyServer {
         guard cache.has(key) else { return nil }
         // Past `has`, absence is not an ordinary miss: the index says these
         // bytes exist. Falling through to a network fetch keeps playback going,
-        // so this reports rather than throws — but a run of them means the
+        // so this reports rather than throws - but a run of them means the
         // index and the disk disagree, and offline playback will not work.
         let entry: CachedMedia?
         do {

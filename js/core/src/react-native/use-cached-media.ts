@@ -24,7 +24,7 @@ export interface UseCachedMediaResult {
    * Carries a `#v=<stamp>` fragment derived from the entry's `etag`, plugin
    * `version`, or `(size, lastAccessedAt)` fallback. The fragment is stripped
    * by both Android (`File()`/Glide/Fresco) and iOS (`URL(fileURLWithPath:)`)
-   * before opening the file, so on-disk I/O is unaffected — but RN's
+   * before opening the file, so on-disk I/O is unaffected - but RN's
    * `RCTImageLoader` keys on the full URI string for its in-memory cache, so
    * a stamp change reliably forces a re-decode.
    *
@@ -34,19 +34,19 @@ export interface UseCachedMediaResult {
   /**
    * Raw version stamp (without the `#v=` prefix). Exposed for consumers that
    * forward `src` to a third-party component which normalises URIs and would
-   * strip the fragment — pass `version` as a `key` to force a remount instead.
+   * strip the fragment - pass `version` as a `key` to force a remount instead.
    */
   version: string | null;
   /** True while the entry is being resolved or downloaded. */
   loading: boolean;
   /**
-   * Lifecycle status — mirrors the cross-platform {@link HandleStatus} enum.
+   * Lifecycle status - mirrors the cross-platform {@link HandleStatus} enum.
    *
-   *  - `"idle"` — no URL bound, or URL bound but no resolution started yet.
-   *  - `"downloading"` — a request is in flight (any of: pending, started,
+   *  - `"idle"` - no URL bound, or URL bound but no resolution started yet.
+   *  - `"downloading"` - a request is in flight (any of: pending, started,
    *    progress events landing).
-   *  - `"cached"` — bytes are on disk and `src` is non-null.
-   *  - `"error"` — the most recent resolve attempt failed; consult `error`.
+   *  - `"cached"` - bytes are on disk and `src` is non-null.
+   *  - `"error"` - the most recent resolve attempt failed; consult `error`.
    */
   status: HandleStatus;
   /**
@@ -55,7 +55,7 @@ export interface UseCachedMediaResult {
    */
   error: Error | null;
   /**
-   * Resolved cache entry — same shape as the JS-core {@link CachedMedia}
+   * Resolved cache entry - same shape as the JS-core {@link CachedMedia}
    * (with `data()` / `text()` / `json()` body-reader methods). `null` while
    * loading, after an unrecoverable error, or when no URL is bound.
    */
@@ -71,7 +71,7 @@ export interface UseCachedMediaResult {
  * Derive a stable, change-detecting version stamp from a {@link StoreEntry}.
  *
  * Priority: `etag` → `version` → `size:lastAccessedAt`. Returns `null` until
- * the entry has been resolved — `src === null` means no resolve has happened
+ * the entry has been resolved - `src === null` means no resolve has happened
  * yet, while `""` means one has and the bytes simply live somewhere with no
  * URL (memory storage off the web), which is still worth a version stamp.
  */
@@ -95,7 +95,7 @@ function stampUri(uri: string, version: string): string {
  * Build a JS-core {@link CachedMedia} from a {@link StoreEntry} so the RN
  * hook can return the same `entry` shape as every other framework binding.
  *
- * The common path on RN is `<Image source={{ uri: src }} />` — the platform
+ * The common path on RN is `<Image source={{ uri: src }} />` - the platform
  * Image component reads bytes off disk itself, so the `data()` / `text()` /
  * `json()` methods on the returned entry are an escape hatch (kept around
  * for cross-platform shape parity) rather than the primary flow.
@@ -170,7 +170,7 @@ function deriveStatus(
  *   2. **Idiomatic shape.** `{ src, version, loading, error, entry, refresh }`
  *      mirrors the web `useCachedMedia(url)` API.
  *   3. **Live progress / status** derived from `downloads[key]` instead of
- *      sitting on the keyed entry — the entry only carries the durable
+ *      sitting on the keyed entry - the entry only carries the durable
  *      `src` + `error` fields.
  *
  * For consumers who want the raw {@link StoreEntry} (no URI stamping, no
@@ -200,7 +200,7 @@ export function useCachedMedia(
     [entry?.error],
   );
 
-  // Only build a CachedMedia once on-disk bytes are available — before that
+  // Only build a CachedMedia once on-disk bytes are available - before that
   // `entry?.src` is null and there's nothing for body methods to read. We
   // pass the *stamped* `src` so `entry.src === state.src`, matching the
   // JS-core / Capacitor / Flutter contract. The fragment is stripped by
@@ -218,7 +218,7 @@ export function useCachedMedia(
 }
 
 /**
- * Convenience hook — same flow as {@link useCachedMedia} but returns
+ * Convenience hook - same flow as {@link useCachedMedia} but returns
  * just the resolved URL (or `null` while resolving). Saves a destructure
  * for the common `<Image source={{ uri: cachedSrc }} />` case where only
  * the URL is needed.

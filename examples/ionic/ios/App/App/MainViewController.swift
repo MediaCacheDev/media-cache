@@ -12,7 +12,7 @@ import DemoPlugins
 // instantiates plugins whose class name appears in that list. `DemoPlugins`
 // is a *local* Podfile pod (see `test-app-ionic/DemoPlugins.podspec`) and
 // never makes it into `node_modules`, so its `DemoPluginCountersPlugin`
-// class is linked into the app binary but never registered with the bridge —
+// class is linked into the app binary but never registered with the bridge -
 // JS calls land in `CapacitorException: "DemoPluginCounters" plugin is not
 // implemented on ios`.
 //
@@ -24,7 +24,7 @@ import DemoPlugins
 //     }
 //
 // On iOS the equivalent hook is `capacitorDidLoad()`, called once the
-// bridge exists but before the web view starts loading — the right moment
+// bridge exists but before the web view starts loading - the right moment
 // to splice in plugins that aren't autolinked.
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {

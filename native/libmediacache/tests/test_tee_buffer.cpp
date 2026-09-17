@@ -21,7 +21,7 @@ static std::vector<uint8_t> makeSequence(size_t len, uint8_t startVal = 0) {
 TEST(TeeBuffer, WriteBeforeSetReadCursorIsIgnored) {
     TeeBuffer buf(1024);
     auto data = makeData(100);
-    // No setReadCursor called yet — no KeyBuffer exists
+    // No setReadCursor called yet - no KeyBuffer exists
     EXPECT_FALSE(buf.write("k", 0, data.data(), data.size()));
 }
 
@@ -173,7 +173,7 @@ TEST(TeeBuffer, WriteClipsToHotZoneAndFillsCapacity) {
     auto d1 = makeSequence(200, 0x10);
     buf.write("k", 0, d1.data(), d1.size());
 
-    // Write 100 bytes at offset 200 — hot zone is [0, 256), so only [200, 256) = 56 bytes get buffered
+    // Write 100 bytes at offset 200 - hot zone is [0, 256), so only [200, 256) = 56 bytes get buffered
     auto d2 = makeSequence(100, 0x50);
     buf.write("k", 200, d2.data(), d2.size());
 
@@ -379,7 +379,7 @@ TEST(TeeBuffer, ResizeShrinksTruncatesOldData) {
     auto data = makeSequence(800);
     buf.write("k", 0, data.data(), data.size());
 
-    // Shrink to 512 — oldest 288 bytes should be evicted
+    // Shrink to 512 - oldest 288 bytes should be evicted
     buf.resize("k", TEE_MIN_CAPACITY); // 512 KB is min, so 512 is below
     // Will clamp to TEE_MIN_CAPACITY
     EXPECT_GE(buf.capacityForKey("k"), TEE_MIN_CAPACITY);

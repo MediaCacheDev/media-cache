@@ -1,6 +1,6 @@
 name: media_cache_video_player
 description: >-
-  Reserved name for the MediaCache project — a Flutter video player with
+  Reserved name for the MediaCache project - a Flutter video player with
   built-in media caching (app-facing federated API). The real release
   supersedes this placeholder; see https://mediacache.dev.
 version: 0.0.1

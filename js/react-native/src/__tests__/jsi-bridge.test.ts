@@ -56,7 +56,7 @@ describe("tryInstallJSI", () => {
     expect(tryInstallJSI({ installJSI })).toBe(false);
   });
 
-  it("is idempotent — repeat calls don't reinvoke the native installer", () => {
+  it("is idempotent - repeat calls don't reinvoke the native installer", () => {
     const installJSI = vi.fn(() => {
       setReadBytes(() => new ArrayBuffer(0));
       return true;

@@ -204,7 +204,7 @@ describe("Content-Type preservation", () => {
       expect(parsed).toEqual({ ok: true });
     });
 
-    it("fresh download .data() uses pre-seeded data — no extra storage.read()", async () => {
+    it("fresh download .data() uses pre-seeded data - no extra storage.read()", async () => {
       storage = new SpyStorageAdapter();
       const readSpy = vi.spyOn(storage, "read");
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");

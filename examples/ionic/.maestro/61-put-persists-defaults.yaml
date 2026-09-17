@@ -4,7 +4,7 @@
 # `requestDefaults` and surfaced verbatim through `getEntry(key)`.
 # These defaults feed the 3-tier resolver
 # (call > entry.requestDefaults > cache config) on later refetches.
-# Capacitor parity test for the cross-SDK `.put()` rollout —
+# Capacitor parity test for the cross-SDK `.put()` rollout -
 # equivalent native cases live in MediaCachePutTests.swift,
 # MediaCachePutInstrumentedTest.kt, the Flutter `put_test.dart`
 # integration test, and the RN `put-persists-defaults` Detox op.

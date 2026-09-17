@@ -64,7 +64,7 @@ function nativeEventToBackend(
   // "Identically" was aspirational until the negative-cache payload went
   // through: this seam dropped `reason` and the three failure fields the
   // plugins had been sending all along, so a `createReactNativeCache`
-  // subscriber saw less on native than the same code saw on web — and less
+  // subscriber saw less on native than the same code saw on web - and less
   // than `MediaCache.on()` right beside it.
   return {
     type,
@@ -86,7 +86,7 @@ function nativeEventToBackend(
  *
  * Mirrors the JS backend's helper of the same name. The controls are defined
  * *on* the promise rather than wrapping it, so the result stays a real
- * `Promise` — `await`, `.catch()` and `.finally()` behave — while every control
+ * `Promise` - `await`, `.catch()` and `.finally()` behave - while every control
  * reads through to the live native handle rather than to a snapshot.
  *
  * The native `HandleStatus` and {@link BackendHandleStatus} are the same five
@@ -188,13 +188,13 @@ export class NativeBackend implements MediaCacheBackend {
       });
 
     // The handle is only `PromiseLike`, and `.then()` on it yields something
-    // plainer still — which is how the whole Handle surface used to be lost at
+    // plainer still - which is how the whole Handle surface used to be lost at
     // this seam: awaiting worked and nothing else did. `Promise.resolve` adopts
     // it into a real promise (so `.catch` / `.finally` work, as they do on the
     // JS backend), then the controls go back on.
     const promise = Promise.resolve(handle).then((r): BackendCachedMedia => {
       // The native handle resolves `null` on a cancel or a soft miss, where
-      // the JS core's is non-nullable and rejects — a real divergence between
+      // the JS core's is non-nullable and rejects - a real divergence between
       // the two cores. The unified contract is non-nullable, so the seam
       // settles it by rejecting, which is what a `await backend.get(...)`
       // caller can actually branch on. `cache.get()` used directly keeps its
@@ -454,7 +454,7 @@ export class NativeBackend implements MediaCacheBackend {
 }
 
 /**
- * Create a `NativeBackend` — a `MediaCacheBackend` backed by the C++ native module.
+ * Create a `NativeBackend` - a `MediaCacheBackend` backed by the C++ native module.
  *
  * @example
  * ```ts

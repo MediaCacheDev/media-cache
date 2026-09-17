@@ -1,20 +1,20 @@
 /**
  * JSI fast-path bridge for body reads AND blob writes.
  *
- * ## Read path — `CachedMedia.data() / .text() / .json()`
+ * ## Read path - `CachedMedia.data() / .text() / .json()`
  *
- * Three-tier priority chain — first available branch wins, re-checked
+ * Three-tier priority chain - first available branch wins, re-checked
  * on every call (so an async install completing after JS startup is
  * picked up automatically):
  *
  *   1. JSI fast path (`globalThis.__mc_readBytes`)
  *      - Installed by the native module via two complementary paths:
- *          a. Synchronous, on `tryInstallJSI()` — old arch (Paper) and
+ *          a. Synchronous, on `tryInstallJSI()` - old arch (Paper) and
  *             new arch with the legacy bridge present, where the
  *             runtime is reachable via `RCTBridge.runtime`
  *             (iOS) / `javaScriptContextHolder` (Android).
  *          b. Eager, scheduled from `getTurboModule:` via the
- *             TurboModule `CallInvoker` — covers **new arch
+ *             TurboModule `CallInvoker` - covers **new arch
  *             bridgeless** (iOS), where `RCTBridge` is nil and (a)
  *             returns false. The lambda runs on the JS thread before
  *             user code reaches its first awaited body read.
@@ -24,7 +24,7 @@
  *   2. Native bridge fallback (`nm.readBytes(instanceId, key)`)
  *      - Standard async TurboModule / RCT_EXPORT_METHOD returning a
  *        base64 string. JS decodes once on receipt.
- *      - Always correct — works on every RN runtime that loads the
+ *      - Always correct - works on every RN runtime that loads the
  *        TurboModule, including the (rare) microsecond window between
  *        module construction and the eager async JSI install landing.
  *      - Slower than JSI (+33% transit, base64 decode in JS); strictly a
@@ -33,12 +33,12 @@
  *   3. `fetch(src)` last-resort
  *      - Used when the native module isn't installed at all (vanilla web
  *        unit tests, Capacitor-style WebViews where local schemes work).
- *      - Does NOT work for `file://` on RN — the bridge fallback covers
+ *      - Does NOT work for `file://` on RN - the bridge fallback covers
  *        RN comprehensively.
  *
- * ## Write path — `MediaCache.put(url, bytes, options)`
+ * ## Write path - `MediaCache.put(url, bytes, options)`
  *
- * Two-tier dispatch — symmetric mirror of the read fast path:
+ * Two-tier dispatch - symmetric mirror of the read fast path:
  *
  *   1. JSI fast path (`globalThis.__mc_writeBytes`)
  *      - Same two install vectors as `__mc_readBytes` (sync `installJSI`
@@ -48,7 +48,7 @@
  *        from the platform module's `create()` / `destroy()` paths).
  *      - Zero-copy: reads the JS-heap `ArrayBuffer` directly via
  *        `jsi::ArrayBuffer::data(rt)`. No base64, no JSON marshalling.
- *      - Synchronous on the JS thread — but always strictly faster
+ *      - Synchronous on the JS thread - but always strictly faster
  *        than the bridge fallback (which also blocks the JS thread on
  *        the base64 encode before the bridge round-trip).
  *
@@ -135,10 +135,10 @@ let installResult = false;
 
 /**
  * Idempotently asks the native module to install the JSI host function.
- * Safe to call from anywhere — repeat calls return the cached result.
+ * Safe to call from anywhere - repeat calls return the cached result.
  *
  * Returns `true` if the JSI fast path is now active. Returns `false` if
- * the host fn couldn't be installed — body reads will go through the
+ * the host fn couldn't be installed - body reads will go through the
  * bridge fallback (`nm.readBytes`), which is always correct.
  */
 export function tryInstallJSI(nm: InstallableNativeModule, log: Log = silentLog): boolean {
@@ -157,7 +157,7 @@ export function tryInstallJSI(nm: InstallableNativeModule, log: Log = silentLog)
       log.debug(LogEvent.configOptionDowngraded, { field: 'jsi', reason: 'install-declined' });
     }
   } catch (error) {
-    // The fallback is transparent and correct, so this is not a failure — but
+    // The fallback is transparent and correct, so this is not a failure - but
     // it is the difference between reads costing a pointer dereference and
     // costing a base64 round-trip through the bridge, which is worth knowing
     // before someone goes looking for the slowdown elsewhere.
@@ -235,11 +235,11 @@ export function base64ToArrayBuffer(b64: string): ArrayBuffer {
  *
  * If the JSI path is installed but throws at call-time (e.g. file moved
  * out from under us between the native `get()` and the body read), we
- * deliberately do NOT silently fall back to the bridge — the error
+ * deliberately do NOT silently fall back to the bridge - the error
  * reflects a real corruption / lifecycle bug the caller needs to see.
  *
  * @param src           The `file://`-or-http(s) URI the native get() returned.
- * @param key           The canonical cache key — used for bridge reads.
+ * @param key           The canonical cache key - used for bridge reads.
  * @param bridgeReader  Optional async base64 reader bound to the current
  *                      cache instance. Pass `undefined` for environments
  *                      with no native module (web unit tests, Capacitor).
@@ -259,7 +259,7 @@ export async function readCachedBytes(
     const b64 = await bridgeReader(key);
     return base64ToArrayBuffer(b64);
   }
-  // Tier 3: fetch — last resort, web/Capacitor only. RN's fetch can't
+  // Tier 3: fetch - last resort, web/Capacitor only. RN's fetch can't
   // resolve `file://` on Android and is iffy on iOS, so this branch is
   // intentionally unreachable on RN once a native module is wired up.
   const res = await fetch(src);
@@ -356,6 +356,6 @@ export async function compositeWriteBytes(
     return;
   }
   throw new Error(
-    `[media-cache] composite write unavailable for member "${memberId}" — no JSI host fn and no bridge`,
+    `[media-cache] composite write unavailable for member "${memberId}" - no JSI host fn and no bridge`,
   );
 }

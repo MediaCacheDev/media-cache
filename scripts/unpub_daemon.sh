@@ -17,7 +17,7 @@
 # ────────────────────────────────────────────
 # unpub stores **package metadata** in MongoDB and **package tarballs**
 # on the filesystem. There is no built-in filesystem-only metadata
-# store — the `--database` flag accepts a MongoDB URI only.
+# store - the `--database` flag accepts a MongoDB URI only.
 #
 # One-time setup on macOS:
 #
@@ -25,12 +25,12 @@
 #     brew install mongodb-community
 #     brew services start mongodb-community     # daemonised; survives reboot
 #
-# Once-only — and you can stop with `brew services stop mongodb-community`
+# Once-only - and you can stop with `brew services stop mongodb-community`
 # whenever you want to free the ~200 MB resident process. unpub_daemon.sh
 # probes MongoDB before starting unpub and surfaces a clear error if it
 # isn't reachable on localhost:27017.
 #
-# Why not just use path: refs in pubspecs? — That works (`dependency_overrides`
+# Why not just use path: refs in pubspecs? - That works (`dependency_overrides`
 # is the standard Flutter monorepo pattern), but it doesn't simulate the
 # public install path. unpub does. The cost is one persistent local
 # MongoDB instance, which most Dart enterprise dev setups already have.
@@ -38,17 +38,17 @@
 # Same-version republish
 # ──────────────────────
 # unpub follows the pub protocol's "versions are immutable" rule (matches
-# pub.dev). To republish the same version locally — the dominant dev
-# loop — `scripts/publish_local_pub.sh --force` (default ON) wipes that
+# pub.dev). To republish the same version locally - the dominant dev
+# loop - `scripts/publish_local_pub.sh --force` (default ON) wipes that
 # package's MongoDB document + tarball directory before publishing fresh.
 # See that script for the wipe details. This script just runs unpub.
 #
 # Storage / config / state files
 # ──────────────────────────────
-#   .local-registries/unpub/                — gitignored tarball storage
-#   MongoDB collection `dart_pub.packages`  — package metadata (in your local mongod)
-#   .build-logs/unpub.pid                   — pid of the running daemon
-#   .build-logs/unpub.log                   — daemon stdout/stderr
+#   .local-registries/unpub/                - gitignored tarball storage
+#   MongoDB collection `dart_pub.packages`  - package metadata (in your local mongod)
+#   .build-logs/unpub.pid                   - pid of the running daemon
+#   .build-logs/unpub.log                   - daemon stdout/stderr
 #
 # Usage
 # ─────
@@ -65,7 +65,7 @@
 #   UNPUB_PORT      Default 4000.
 #   UNPUB_HOST      Default 0.0.0.0 (so device emulators can reach it
 #                   if you ever need to install Flutter packages over
-#                   the network — usually localhost is fine).
+#                   the network - usually localhost is fine).
 #   MONGO_URI       Default mongodb://localhost:27017/dart_pub.
 #                   Override if your mongod listens elsewhere.
 
@@ -104,17 +104,17 @@ is_listening() {
   # "the server is up and answering HTTP" response into a failure.
   #
   # `curl -s` (no -f) exits 0 on ANY HTTP response and non-zero only on
-  # connection-level errors (refused, timeout, DNS) — exactly the signal
+  # connection-level errors (refused, timeout, DNS) - exactly the signal
   # we want for a "is the daemon listening?" check.
   curl -s -o /dev/null --max-time 2 "$REGISTRY_URL/" 2>/dev/null
 }
 
-# We don't run the bundled `unpub` binary directly any more — its
+# We don't run the bundled `unpub` binary directly any more - its
 # default config calls `oauth2.googleapis.com/tokeninfo` to validate
 # every upload's bearer token, which makes a fully-offline local
 # registry impossible.
 #
-# Instead we run `tools/unpub_local/bin/unpub_local.dart` — a 30-line
+# Instead we run `tools/unpub_local/bin/unpub_local.dart` - a 30-line
 # wrapper around the same `unpub.App` class that passes
 # `overrideUploaderEmail`, short-circuiting the auth path. See
 # `tools/unpub_local/pubspec.yaml` for the rationale and a pointer
@@ -153,12 +153,12 @@ ensure_unpub_local_ready() {
 }
 
 # Probe MongoDB on the host:port encoded in MONGO_URI. We don't need
-# mongosh for this — a TCP connect handshake is enough to know mongod
+# mongosh for this - a TCP connect handshake is enough to know mongod
 # is alive. MongoDB's wire protocol responds to a no-op handshake on
 # the port even without auth; an HTTP probe (which curl will send by
 # default) will get a "It looks like you are trying to access MongoDB
 # over HTTP on the native driver port" 200 response, which is exactly
-# what we want — alive AND speaking the right protocol.
+# what we want - alive AND speaking the right protocol.
 mongo_probe() {
   # Extract host:port from MONGO_URI. URI shape: mongodb://host:port/db
   local hostport
@@ -233,10 +233,10 @@ start_daemon() {
     #
     # Auto-recover by killing anything bound to the port via lsof.
     # Safe because the daemon owns this port exclusively for our
-    # workflow — there's no other reasonable user of localhost:4000
+    # workflow - there's no other reasonable user of localhost:4000
     # in this repo's context.
     echo "⚠️   Port $UNPUB_PORT is in use but we have no PID file."
-    echo "    Likely an orphaned Dart VM from a previous run — clearing it..."
+    echo "    Likely an orphaned Dart VM from a previous run - clearing it..."
     if command -v lsof >/dev/null 2>&1; then
       local orphans
       orphans=$(lsof -ti :"$UNPUB_PORT" 2>/dev/null || true)
@@ -271,7 +271,7 @@ start_daemon() {
   # set to the wrapper project so `dart run` resolves package_config
   # correctly without a hot-reload race.
   #
-  # `nohup ... &` is enough — `setsid` isn't available on macOS by
+  # `nohup ... &` is enough - `setsid` isn't available on macOS by
   # default and isn't required to survive the parent shell exit
   # (nohup ignores SIGHUP). See verdaccio_daemon.sh for the same
   # rationale.
@@ -341,7 +341,7 @@ stop_daemon() {
   # Belt-and-braces: also reap any orphaned Dart VM still bound to
   # $UNPUB_PORT. `pub global run unpub` exec-chains through a shell
   # wrapper, and on macOS the child Dart VM occasionally outlives its
-  # wrapper parent — leaving a zombie process holding the port even
+  # wrapper parent - leaving a zombie process holding the port even
   # after we've "killed unpub". Without this, the next start_daemon
   # bails on the port-in-use pre-check.
   if command -v lsof >/dev/null 2>&1; then
@@ -392,7 +392,7 @@ case "$cmd" in
   status)
     if is_running && is_listening; then
       echo "✅  unpub running (pid $(cat "$PID_FILE"), $REGISTRY_URL)"
-      mongo_probe && echo "✅  MongoDB reachable ($MONGO_URI)" || echo "⚠️   MongoDB NOT reachable ($MONGO_URI) — publishes will fail"
+      mongo_probe && echo "✅  MongoDB reachable ($MONGO_URI)" || echo "⚠️   MongoDB NOT reachable ($MONGO_URI) - publishes will fail"
       exit 0
     fi
     echo "ℹ️   unpub not running"

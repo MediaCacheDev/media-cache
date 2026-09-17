@@ -18,15 +18,15 @@ export interface FilesystemIndexOptions {
   /**
    * How a record's logical key maps to its on-disk filename(s):
    *
-   * - `"hashed"` (default): `<fnv1a64-hex(key)>` — opaque, fixed-length, safe
+   * - `"hashed"` (default): `<fnv1a64-hex(key)>` - opaque, fixed-length, safe
    *   for any key (URLs, namespaced keys, query strings). No edge cases.
-   * - `"mirror"`: sanitized key path as nested folders — human-inspectable.
+   * - `"mirror"`: sanitized key path as nested folders - human-inspectable.
    *   Any single segment over the filename-length limit falls back to a hash
    *   for that segment only.
    * - `"flat"`: single directory, basename + `-<8hex>` disambiguator.
    *
    * The logical key is always stored *inside* each file, so the filename need
-   * not be reversible — this only affects readability/layout on disk.
+   * not be reversible - this only affects readability/layout on disk.
    */
   layout?: StorageLayout;
 }
@@ -36,7 +36,7 @@ export interface FilesystemIndexOptions {
  *
  * Without this, a Node cache falls back to `StorageBackedIndexAdapter`, which
  * serialises **the entire index** to JSON and rewrites one file on every flush
- * — so a cache with 10,000 entries pays 10,000 entries of I/O to record that
+ * - so a cache with 10,000 entries pays 10,000 entries of I/O to record that
  * one of them was read. A filesystem is a record store, so the index is laid
  * out as one file per record and a mutation touches only that record.
  *
@@ -44,9 +44,9 @@ export interface FilesystemIndexOptions {
  * per-entry write-back plus `iterate()`-based load automatically.
  *
  * Layout (under `directory`, filename derivation per the `layout` option):
- *  - `blobs/<key→name>`               — tier-0 string KV (sidecars, legacy blob)
- *  - `entries/<key→path>`             — tier-1, one JSON `CacheEntry` per key
- *  - `chunks/<parent→path>/<id→name>` — tier-2, one JSON `ChunkMeta` per chunk
+ *  - `blobs/<key→name>`               - tier-0 string KV (sidecars, legacy blob)
+ *  - `entries/<key→path>`             - tier-1, one JSON `CacheEntry` per key
+ *  - `chunks/<parent→path>/<id→name>` - tier-2, one JSON `ChunkMeta` per chunk
  */
 export class FilesystemIndexAdapter implements IndexAdapter {
   readonly capabilities: IndexCapabilities = {
@@ -130,7 +130,7 @@ export class FilesystemIndexAdapter implements IndexAdapter {
     try {
       return JSON.parse(text) as T;
     } catch (err) {
-      // One unparseable record must not take the whole index down on load —
+      // One unparseable record must not take the whole index down on load -
       // the entry is lost and its payload becomes an orphan that `sync()` will
       // find, which is a far better outcome than an empty cache.
       this.log.warn("storage.corrupt", {
@@ -167,7 +167,7 @@ export class FilesystemIndexAdapter implements IndexAdapter {
     }
   }
 
-  // ── Tier 0 — blob KV (sidecars, legacy index key) ──
+  // ── Tier 0 - blob KV (sidecars, legacy index key) ──
   async getBlob(key: string): Promise<string | null> {
     try {
       return await readFile(this.pathFor(BLOBS_DIR, this.keySegments(key)), "utf8");
@@ -190,7 +190,7 @@ export class FilesystemIndexAdapter implements IndexAdapter {
     await this.withLock(path, () => this.remove(path));
   }
 
-  // ── Tier 1 — per-entry records ──
+  // ── Tier 1 - per-entry records ──
   async getEntry(key: string): Promise<CacheEntry | null> {
     return this.readJson<CacheEntry>(this.pathFor(ENTRIES_DIR, this.keySegments(key)));
   }
@@ -216,7 +216,7 @@ export class FilesystemIndexAdapter implements IndexAdapter {
     }
   }
 
-  // ── Tier 2 — per-chunk records ──
+  // ── Tier 2 - per-chunk records ──
   async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
     const path = join(
       this.pathFor(CHUNKS_DIR, this.keySegments(parentKey)),

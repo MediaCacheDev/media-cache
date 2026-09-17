@@ -10,7 +10,7 @@
  * The dropdown is the source of truth: the URL does not change, and
  * `<Version since/until>` blocks and gated sidebar entries re-render against
  * the selection. Only the selected platform's TOP-LEVEL package(s) offer a
- * choice — installing e.g. media-cache-react-native pins the media-cache /
+ * choice - installing e.g. media-cache-react-native pins the media-cache /
  * media-cache-android / MediaCacheKit versions its release declared, so those
  * appear in a read-only, expandable "dependencies" tree under the version list
  * (nested: MediaCacheKit → CMediaCache). Most platforms have one top package;
@@ -152,7 +152,7 @@ function PackageVersionGroup({
 }
 
 /**
- * The `/api/**` mode: one package — the one the route names — and picking a
+ * The `/api/**` mode: one package - the one the route names - and picking a
  * version navigates rather than just re-rendering.
  */
 function ApiVersionDropdown({
@@ -192,7 +192,7 @@ function ApiVersionDropdown({
       window.location.assign(href);
       return;
     }
-    // A symbol need not exist in the version being switched to — added later,
+    // A symbol need not exist in the version being switched to - added later,
     // renamed, or removed since. Across a major that is the common case rather
     // than an error, so fall back to the package's own index instead of a 404.
     const exists = knownPaths.has(href.replace(/\/$/, ""));

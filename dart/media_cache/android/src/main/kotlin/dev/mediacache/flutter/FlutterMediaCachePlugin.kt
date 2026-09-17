@@ -40,7 +40,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     // MethodChannel delivers every `onMethodCall` on the Flutter platform
     // thread. If we block that thread inside `NativeBridge.get(...)` while
     // the C++ core is downloading, K "parallel" `cache.get(url)` calls from
-    // Dart get serialized behind the first — defeating the §P1.5g leader-
+    // Dart get serialized behind the first - defeating the §P1.5g leader-
     // gate dedup semantics (followers see cacheHit because the leader has
     // already stored before the follower's main-thread slot even runs).
     //
@@ -56,7 +56,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      *
      * `work` above is a cached pool: a thread per submitted task, created on demand
      * and never capped. That is right for the short calls, but a `get()` holds its
-     * thread for as long as the download it is waiting on — and since refcounted
+     * thread for as long as the download it is waiting on - and since refcounted
      * cancellation that wait is no longer cut short by the caller giving up (see
      * docs/refcounted-cancellation-design.md §4.3). A screen that mounts and cancels
      * the same URL through one long download therefore grows the pool without limit,
@@ -67,7 +67,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      * time out, so an idle app pays nothing for the ceiling.
      *
      * Safe against the teardown drain because `handleDestroy` runs on the platform
-     * thread — it needs no lane slot — and force-cancels downloads *before*
+     * thread - it needs no lane slot - and force-cancels downloads *before*
      * draining, so parked tasks return promptly and queued ones then run through.
      *
      * Two lanes, matching the RN modules: a long `warmVideoSection` must not be able
@@ -104,7 +104,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     //
     // The counter is bumped at *submission* (inside runOffThread, on the calling
     // platform thread) rather than when the pool thread actually starts, so the
-    // drain also waits for tasks still QUEUED behind a busy pool — the exact
+    // drain also waits for tasks still QUEUED behind a busy pool - the exact
     // "submitted before destroy, dereferences after free" window that the native
     // ~MediaCache gate cannot see (it only drains calls already inside JNI).
     private val workLock = Object()
@@ -154,7 +154,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         // native provider measures free space itself (-1).
                         NativeBridge.checkStoragePressure(cachePtr, -1L, true)
                     android.content.Intent.ACTION_DEVICE_STORAGE_OK ->
-                        // Healthy again — an above-threshold check resets the
+                        // Healthy again - an above-threshold check resets the
                         // native hysteresis state.
                         NativeBridge.checkStoragePressure(cachePtr, Long.MAX_VALUE, false)
                 }
@@ -185,7 +185,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         crossinline block: () -> T,
     ) {
         // Count from submission (on the calling thread) so a task still queued
-        // when destroy arrives is drained too — see the inflightWork comment.
+        // when destroy arrives is drained too - see the inflightWork comment.
         // Covers the bounded lanes for the same reason, and matters more there:
         // queueing is normal rather than incidental.
         beginBackgroundWork()
@@ -196,7 +196,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     mainHandler.post { result.success(value) }
                 } catch (e: Exception) {
                     // Dart gets the failure as a PlatformException, so this is
-                    // not the only route out — but a PlatformException carries
+                    // not the only route out - but a PlatformException carries
                     // a message and no stack, and the stack is the half that
                     // says which native call actually broke.
                     log.error(LogEvents.BRIDGE_CALL_FAILED) {
@@ -212,7 +212,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
         } catch (t: Throwable) {
-            // Pool rejected the task (e.g. already shut down) — balance the
+            // Pool rejected the task (e.g. already shut down) - balance the
             // counter so a later drain doesn't wait forever.
             endBackgroundWork()
             throw t
@@ -355,7 +355,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 // Negative cache (docs/negative-caching-design.md). `urlOrKey`
-                // takes either form — the core normalises before lookup.
+                // takes either form - the core normalises before lookup.
                 "getFailure" -> {
                     result.success(
                         NativeBridge.getFailureJSON(
@@ -426,7 +426,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 // Reprioritise an in-flight download. Args: cachePtr, key,
-                // priority (0=high, 1=normal, 2=low, 3=background — same
+                // priority (0=high, 1=normal, 2=low, 3=background - same
                 // mapping the rest of the cross-platform bindings use).
                 // No-op when the key has no in-flight download
                 // (engine-side guard).
@@ -516,7 +516,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
                         call.argument<String>("videoStorageMode"),
                         call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
-                        // Seconds — the C++ core converts to ms internally.
+                        // Seconds - the C++ core converts to ms internally.
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
                     )
                     result.success(sessionPtr)
@@ -529,7 +529,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         null -> -1; true -> 1; false -> 0
                     }
                     // Adaptive (HLS/DASH) URLs warm the rendition the player's
-                    // ABR cap selects — parse `bitrate` to the native wire pair.
+                    // ABR cap selects - parse `bitrate` to the native wire pair.
                     // No-op for progressive URLs (the core ignores it).
                     val prefetchBitrate =
                         dev.mediacache.BitrateOption.parse(call.argument<String>("bitrate"))
@@ -558,7 +558,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             ?: call.argument<Number>("prefetchSeconds")?.toLong() ?: 0L,
                         call.argument<String>("videoStorageMode"),
                         call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
-                        // Seconds — the C++ core converts to ms internally.
+                        // Seconds - the C++ core converts to ms internally.
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
                         prefetchBitrate.preference,
                         prefetchBitrate.maxBitrate
@@ -655,7 +655,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                     "totalBytes" to totalBytes,
                                 )
                                 if (ranges != null) payload["ranges"] = ranges
-                                // Added only on the event types that carry them —
+                                // Added only on the event types that carry them -
                                 // the Dart side zero-defaults what is absent, so
                                 // the common progress payload keeps its old shape
                                 // and its old size on the wire.
@@ -900,8 +900,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } else 0L
 
         // One sink for all three halves: the core reaches it through the JNI log
-        // callback, and the OkHttp executor and this plugin — both Kotlin, above
-        // the core — through the same facade.
+        // callback, and the OkHttp executor and this plugin - both Kotlin, above
+        // the core - through the same facade.
         val logSinkForCache = loggerFor(call)
         val cacheLog = MediaCacheLog(
             sink = logSinkForCache ?: MediaCacheLogger.logcat(),
@@ -947,7 +947,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     /**
      * A sink that carries records up to the Dart logger, or null when the app
-     * installed none — in which case the core writes to logcat itself and
+     * installed none - in which case the core writes to logcat itself and
      * nothing crosses the channel.
      *
      * Records arrive on download workers, the index flusher and eviction
@@ -982,7 +982,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     /** One per live cache, so plugin-level records match the cache's config. */
     private val logs = java.util.concurrent.ConcurrentHashMap<Long, MediaCacheLog>()
 
-    /** One per live cache — the HTTP client, and so the cookie jar, it uses. */
+    /** One per live cache - the HTTP client, and so the cookie jar, it uses. */
     private val executors = java.util.concurrent.ConcurrentHashMap<Long, OkHttpExecutor>()
 
     /**
@@ -991,7 +991,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      *
      * Dart's `HttpClient` keeps cookies in the VM, so a Flutter app that logs
      * in through it leaves this jar empty and every cache request unauthorised
-     * — unlike React Native, whose fetch is this jar. These two calls are what
+     * - unlike React Native, whose fetch is this jar. These two calls are what
      * close that gap; `MediaCacheHttpOverrides` drives them automatically.
      */
     private fun handleCookiesLoad(call: MethodCall, result: MethodChannel.Result) {
@@ -1016,7 +1016,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     /**
      * The log for whichever cache a call names. Silent when the call carries no
-     * pointer or the cache is already gone — a diagnostic is never worth
+     * pointer or the cache is already gone - a diagnostic is never worth
      * failing, or delaying, the call it describes.
      */
     private fun logFor(call: MethodCall): MediaCacheLog {
@@ -1030,12 +1030,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         unregisterStoragePressureReceiver(cachePtr)
         // Teardown ordering (defense-in-depth against a pooled-task
         // use-after-free):
-        //   1. cancelAllDownloads — unblocks any `work` task parked inside a
+        //   1. cancelAllDownloads - unblocks any `work` task parked inside a
         //      blocking NativeBridge.get/read so it returns promptly. Safe: the
         //      pointer is still alive here.
-        //   2. drainBackgroundWork — wait until every submitted/queued pooled
+        //   2. drainBackgroundWork - wait until every submitted/queued pooled
         //      task has finished touching the native pointer.
-        //   3. destroyCache — only now free it. The native ~MediaCache runs its
+        //   3. destroyCache - only now free it. The native ~MediaCache runs its
         //      own in-flight gate as a second layer for anything mid-JNI.
         // Dart's disposed-guard plus single-channel message ordering guarantee no
         // NEW call is submitted after this point, so draining is sufficient.
@@ -1074,17 +1074,17 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         // that don't pass `priority` (omit ⇒ -1 ⇒ default Normal). Mirrors
         // FlutterMediaCachePlugin.mm::handleGet on iOS.
         val priority = call.argument<Int>("priority") ?: -1
-        // Byte-range slice get() — half-open [start, end). Omitted ⇒ -1/-1 ⇒
+        // Byte-range slice get() - half-open [start, end). Omitted ⇒ -1/-1 ⇒
         // whole-resource get. Maps to mc_get_options_t.from_bytes/to_bytes via
         // the trailing JNI params; mirrors media_cache_io.dart's FFI path.
         val fromBytes = call.argument<Number>("fromBytes")?.toLong() ?: -1L
         val toBytes = call.argument<Number>("toBytes")?.toLong() ?: -1L
-        // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
+        // Seconds window (progressive-MP4 slice get) - half-open [fromSeconds, toSeconds).
         // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
         // C++ core resolves it against the moov. Maps to from_seconds/to_sec.
         val fromSeconds = call.argument<Number>("fromSeconds")?.toDouble() ?: -1.0
         val toSeconds = call.argument<Number>("toSeconds")?.toDouble() ?: -1.0
-        // Change-detection re-render stamp — trailing param on NativeBridge.get
+        // Change-detection re-render stamp - trailing param on NativeBridge.get
         // (matches the JNI signature in jni_bridge.cpp). Accepted on get() for
         // full parity with put(); the C++ core writes it onto the entry on
         // every resolve. Omitted ⇒ null ⇒ unset.
@@ -1113,7 +1113,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val cachePtr = call.long("cachePtr")
         val url = call.argument<String?>("url")
         // Flutter's standard codec carries `Uint8List` as `ByteArray` on
-        // the JVM side — no base64 round-trip needed (only RN's old-arch
+        // the JVM side - no base64 round-trip needed (only RN's old-arch
         // JSON bridge does that). May be empty for metadata-only entries.
         val data = call.argument<ByteArray>("data") ?: ByteArray(0)
         val cacheKey = call.argument<String>("cacheKey")

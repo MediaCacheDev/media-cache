@@ -1,5 +1,5 @@
 /**
- * §9 (storage-vs-index-what-lives-where.md) — packed chunk table as the single
+ * §9 (storage-vs-index-what-lives-where.md) - packed chunk table as the single
  * source of truth, with tier-driven persistence:
  *
  * - tier-2 (`granularChunks`): a chunk mutation persists as ONE O(1)
@@ -108,7 +108,7 @@ function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry
 
 // ─── Tier-2: O(1) chunk persistence ──────────────────────────
 
-describe("packed chunks — tier-2 (granularChunks)", () => {
+describe("packed chunks - tier-2 (granularChunks)", () => {
   it("a chunk mutation flushes as one putChunk and does NOT re-put the parent", async () => {
     const adapter = new Tier2IndexAdapter();
     const putEntry = vi.spyOn(adapter, "putEntry");
@@ -240,7 +240,7 @@ describe("packed chunks — tier-2 (granularChunks)", () => {
 
 // ─── Tier-1 / tier-0: table rides the parent ─────────────────
 
-describe("packed chunks — tier-1 (entries only) and tier-0 (blob)", () => {
+describe("packed chunks - tier-1 (entries only) and tier-0 (blob)", () => {
   it("tier-1: a chunk mutation dirties the parent; record embeds the table", async () => {
     const adapter = new Tier1IndexAdapter();
     const putEntry = vi.spyOn(adapter, "putEntry");
@@ -277,7 +277,7 @@ describe("packed chunks — tier-1 (entries only) and tier-0 (blob)", () => {
 
 // ─── Eviction integration on the packed model ────────────────
 
-describe("packed chunks — eviction integration", () => {
+describe("packed chunks - eviction integration", () => {
   function makeEviction(storage: MemoryStorageAdapter, metadata: MetadataStore, maxSize: number | null = null) {
     const rangeStore = new RangeStore(storage);
     const eviction = new EvictionManager(
@@ -341,7 +341,7 @@ describe("packed chunks — eviction integration", () => {
     expect(table[`${2 * CHUNK}-${3 * CHUNK}`]).toBeDefined();
   });
 
-  it("video-granularity: chunks are NOT independent candidates — the parent is the unit", async () => {
+  it("video-granularity: chunks are NOT independent candidates - the parent is the unit", async () => {
     const storage = new MemoryStorageAdapter();
     const metadata = new MetadataStore(storage);
     const { eviction, rangeStore } = makeEviction(storage, metadata);
@@ -353,7 +353,7 @@ describe("packed chunks — eviction integration", () => {
     metadata.upsertChunkMeta("video", 0, 100);
     metadata.upsertChunkMeta("video", 100, 200);
 
-    // The candidate is the parent itself — never synthesized chunk rows.
+    // The candidate is the parent itself - never synthesized chunk rows.
     const candidates = metadata.getEvictionCandidates(10);
     expect(candidates.map((c) => c.key)).toEqual(["video"]);
     expect(candidates[0].parentKey).toBeUndefined();
@@ -386,7 +386,7 @@ describe("packed chunks — eviction integration", () => {
 
 // ─── End-to-end through createMediaCache with a tier-2 adapter ─
 
-describe("packed chunks — media-cache round-trip on a tier-2 adapter", () => {
+describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
   it("composite writes persist chunk records; reload rehydrates; no child rows", async () => {
     const storage = new MemoryStorageAdapter();
     const adapter = new Tier2IndexAdapter();

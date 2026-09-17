@@ -52,7 +52,7 @@ static MCFlutterLogStream *g_logStream = nil;
 
 // The core calls this from download workers, the index flusher and eviction
 // threads. A FlutterEventSink may only be touched on the platform thread, so the
-// record is marshalled here — while its pointers are still valid — and the
+// record is marshalled here - while its pointers are still valid - and the
 // resulting dictionary is what hops. That hop is why `forwardTrace` is off by
 // default.
 static void flutterLogSink(int level, const char* event,
@@ -99,7 +99,7 @@ static void flutterLogSink(int level, const char* event,
 // Background lanes for blocking native calls (see `handleGet:` for why they are
 // not on Flutter's platform thread). Concurrent, so K parallel `cache.get(url)`
 // calls from Dart actually race inside libmediacache instead of being serialized
-// behind each other — but bounded, because a `get()` holds its thread for as long
+// behind each other - but bounded, because a `get()` holds its thread for as long
 // as the download it is waiting on, and since refcounted cancellation that wait is
 // no longer cut short by the caller giving up (see
 // docs/refcounted-cancellation-design.md §4.3). A private
@@ -175,7 +175,7 @@ static inline BOOL boolArg(NSDictionary *args, NSString *key, BOOL fallback) {
 }
 
 // Dart sends video shapes as their wire strings and omits the key entirely when
-// the caller did not choose — which the core must be able to tell apart from an
+// the caller did not choose - which the core must be able to tell apart from an
 // explicit "whole", since only that one refuses chunk eviction.
 static inline std::optional<mediacache::VideoShape> videoShapeFromWire(id val) {
     if (![val isKindOfClass:[NSString class]]) return std::nullopt;
@@ -253,7 +253,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // (`appendRequestDefaultsJson`) and the RN bridge so the Dart-side
     // `RequestDefaults.fromMap` parser sees identical keys regardless
     // of platform. `refetchable` is derived from the entry's stored URL
-    // — `false` for entries inserted via key-only `put(null, ...)`.
+    // - `false` for entries inserted via key-only `put(null, ...)`.
     NSMutableDictionary *rd = [NSMutableDictionary dictionary];
     auto strategyToString = ^NSString*(int s) {
         switch (s) {
@@ -463,7 +463,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(@((int)toCache(llArg(args, @"cachePtr"))->listAll().size()));
         }
         // Negative cache (docs/negative-caching-design.md). `urlOrKey` takes
-        // either form — the core normalises before lookup.
+        // either form - the core normalises before lookup.
         else if ([m isEqualToString:@"getFailure"])              { [self handleGetFailure:args result:result]; }
         else if ([m isEqualToString:@"clearFailure"]) {
             NSString *urlOrKey = args[@"urlOrKey"];
@@ -512,9 +512,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"setPriority"]) {
             // Reprioritise an in-flight download. Args:
-            //   cachePtr — Long
-            //   key      — String
-            //   priority — Int (high=0, normal=1, low=2, background=3)
+            //   cachePtr - Long
+            //   key      - String
+            //   priority - Int (high=0, normal=1, low=2, background=3)
             // No-op when the key has no in-flight download (engine-side guard).
             toCache(llArg(args, @"cachePtr"))->setPriority(
                 std::string([strArg(args, @"key") UTF8String]),
@@ -577,7 +577,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(@((long long)(intptr_t)ptr));
         }
         else if ([m isEqualToString:@"createSessionWithOptions"]) {
-            // Full per-request option bundle, serialized like get() — makes the
+            // Full per-request option bundle, serialized like get() - makes the
             // streamed video a first-class cache entry. Signed-URL resolution
             // ran in Dart; the resolved url is passed here. The wire `strategy`
             // (from options) is used so strategySet flips on the C++ GetOptions.
@@ -726,7 +726,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             if ([sVal isKindOfClass:[NSNumber class]]) seconds = [sVal longLongValue];
 
             // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
-            // selects — parse `bitrate` to the native (preference, maxBitrate)
+            // selects - parse `bitrate` to the native (preference, maxBitrate)
             // wire pair. No-op for progressive URLs (the core ignores it).
             int variantPreference = 0;
             int64_t maxBitrate = -1;
@@ -896,7 +896,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 
         // ── VideoMemberStore (per-video control-plane) ────────────────────
         // Resolver inherits the cache-level signed-URL resolver (no per-store
-        // resolver on the channel path — that's an FFI/JSI-only follow-up).
+        // resolver on the channel path - that's an FFI/JSI-only follow-up).
         else if ([m isEqualToString:@"createVideoMemberStore"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::VideoMemberStoreConfig cfg;
@@ -1116,9 +1116,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 - (void)handleCreate:(NSDictionary *)args result:(FlutterResult)result {
     // Single shared parser (iOS/Android parity): hand the Dart config (already a
     // JSON-shaped map) to the C++ `parseMediaCacheConfigJson` instead of
-    // re-implementing the mapping here. Flutter keeps its ownership model — this
+    // re-implementing the mapping here. Flutter keeps its ownership model - this
     // plugin owns the raw `cachePtr` (freed in handleDestroy) and the player
-    // plugin *borrows* it — so we build the C++ cache directly rather than via
+    // plugin *borrows* it - so we build the C++ cache directly rather than via
     // the SDK-owning MCKitCache facade.
     NSMutableDictionary *cfgDict = [args mutableCopy];
     // Dart sends `configIgnoreServerHeaders`; the parser uses the canonical
@@ -1131,7 +1131,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // resolver React Native and Capacitor use. Only when the caller did not name
     // a path outright: `basePath` is the escape hatch and wins. The C++ parser
     // takes `basePath` verbatim and rejects anything relative, so this is the
-    // only place a Flutter cache on iOS gets a directory that works — and it is
+    // only place a Flutter cache on iOS gets a directory that works - and it is
     // what applies the backup exclusion.
     id rawBasePath = cfgDict[@"basePath"];
     NSString *explicitBasePath = [rawBasePath isKindOfClass:[NSString class]] ? rawBasePath : nil;
@@ -1184,7 +1184,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             cfg.logLevel = MC_LOG_DEBUG;
         }
     }
-    // Connectivity observer — returned to Dart so it can call setOnline(...).
+    // Connectivity observer - returned to Dart so it can call setOnline(...).
     // Created only when the resolved retry policy waits for reconnect.
     mediacache::ConnectivityObserver* connectivityPtr = nullptr;
     if (cfg.retryPolicy.transport.enabled && cfg.retryPolicy.transport.waitForReconnect) {
@@ -1197,7 +1197,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // Storage pressure (storage-pressure design §5.2): replace the core's
     // std::filesystem::space probe with volumeAvailableCapacityForImportant-
     // Usage, which includes space the system could reclaim by purging other
-    // apps' caches — matching what the OS would actually give us.
+    // apps' caches - matching what the OS would actually give us.
     if (cfg.storagePressure.enabled) {
         std::string basePath = cfg.basePath;
         cache->setDeviceFreeBytesProvider([basePath]() -> int64_t {
@@ -1249,7 +1249,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 // with `URLSession` is already recognised. Dart's `HttpClient` is not: it keeps
 // cookies inside the VM, and a Flutter app that logs in through it would find
 // every cache request unauthorised. These two calls let Dart deposit what it
-// was given and read back what would be sent — see `lib/src/cookies.dart`.
+// was given and read back what would be sent - see `lib/src/cookies.dart`.
 
 - (BOOL)cookiesEnabledFor:(long long)cachePtr {
     std::lock_guard<std::mutex> lock(g_cookiePolicyMutex);
@@ -1296,7 +1296,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // Flutter's iOS MethodChannel delivers `handleMethodCall:` on the main
     // thread. Calling `cache->get(...)` synchronously here would block the
     // main thread inside the C++ leader-gate and serialize K "parallel"
-    // `cache.get(url)` calls from Dart — defeating the §P1.5g "deduplicate
+    // `cache.get(url)` calls from Dart - defeating the §P1.5g "deduplicate
     // work, not observability" semantics (followers would observe cacheHit
     // because the leader had already stored before the follower's main-
     // thread slot ran). Dispatch onto a concurrent background queue so K
@@ -1332,7 +1332,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id pinnedVal = args[@"pinned"];
     if (pinnedVal && pinnedVal != [NSNull null]) opts.pinned = [pinnedVal boolValue];
 
-    // Per-request download priority — Bucket B5 channel-path gap fix.
+    // Per-request download priority - Bucket B5 channel-path gap fix.
     // The Dart side now sends `priority: opts.priority.value` over the
     // MethodChannel; we map it onto the C++ DownloadPriority enum
     // (`0..3` map to High/Normal/Low/Background). Anything outside that
@@ -1349,7 +1349,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     id iqsVal = args[@"includeQueryString"];
     if (iqsVal && iqsVal != [NSNull null]) opts.includeQueryString = [iqsVal boolValue] ? 1 : 0;
 
-    // Byte-range slice get() — half-open [fromBytes, toBytes). Omitted ⇒ both
+    // Byte-range slice get() - half-open [fromBytes, toBytes). Omitted ⇒ both
     // stay at the -1 default (whole resource). When set, the C++ core routes
     // into the composite offset path. Mirrors media_cache_io.dart's FFI path.
     {
@@ -1360,7 +1360,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             opts.toBytes = [reVal longLongValue];
         }
     }
-    // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
+    // Seconds window (progressive-MP4 slice get) - half-open [fromSeconds, toSeconds).
     // Omitted ⇒ -1/-1 (unset). Honoured only when no byte range is given; the
     // C++ core resolves it against the moov, proportional to track duration.
     {
@@ -1371,7 +1371,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             opts.toSeconds = [tsVal doubleValue];
         }
     }
-    // Change-detection re-render stamp — accepted on get() for full parity
+    // Change-detection re-render stamp - accepted on get() for full parity
     // with put(). The C++ core writes it onto the entry on every resolve; not
     // a cache-key discriminator. Omitted ⇒ unset.
     if ([args[@"version"] isKindOfClass:[NSString class]] &&
@@ -1388,7 +1388,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
 
-    // Per-request retry override — shallow-merge cache-level policy with the
+    // Per-request retry override - shallow-merge cache-level policy with the
     // caller's JSON so missing fields fall through to the cache default.
     {
         NSString *retryJson = args[@"retryConfigJson"];
@@ -1402,7 +1402,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
 
-    // Per-request negative cache override — same shallow-merge shape as retry
+    // Per-request negative cache override - same shallow-merge shape as retry
     // above, so a caller passing only `enabled` keeps the cache's TTLs.
     {
         NSString *negJson = args[@"negativeCacheJson"];
@@ -1425,7 +1425,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 // Wire-format key is `src` for cross-platform parity with
                 // the Android JNI bridge (`jni_bridge.cpp` writes `obj["src"]`)
                 // and the JS / TS / Swift / Kotlin `CachedMedia.src` field.
-                // The C++ struct field is still `uri` (historical) — we only
+                // The C++ struct field is still `uri` (historical) - we only
                 // rename it on the bridge boundary.
                 @"src":       [NSString stringWithUTF8String:r.uri.c_str()],
                 @"fromCache": @(r.fromCache),
@@ -1453,7 +1453,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 // CacheRequestOptions field out of the MethodChannel `args` dict into a
 // C++ GetOptions, with the same "always treat strategy/priority as
 // explicit" semantics as the JS / Kotlin / Swift bridges (`put`-flavoured
-// calls always carry deliberate intent — without `strategySet=true` the
+// calls always carry deliberate intent - without `strategySet=true` the
 // 3-tier resolver would silently override with the cache-level default).
 static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                                               mediacache::MediaCache* cache) {
@@ -1531,7 +1531,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
 - (void)handlePut:(NSDictionary *)args result:(FlutterResult)result {
     auto* cache = toCache(llArg(args, @"cachePtr"));
 
-    // `url` may be NSNull / nil — that signals a key-only put. The Dart
+    // `url` may be NSNull / nil - that signals a key-only put. The Dart
     // facade already enforces `cacheKey` in that case, but we re-check
     // here so any future caller bypassing the Dart facade still gets a
     // structured error rather than a silent empty-key result.
@@ -1560,7 +1560,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
     mediacache::GetOptions opts = optsFromPutDict(args, cache);
     std::string urlCxx = (url && url.length > 0) ? std::string(url.UTF8String) : std::string();
 
-    // Same lane rationale as `handleGet:` — `put()` shares the leader gate so let
+    // Same lane rationale as `handleGet:` - `put()` shares the leader gate so let
     // the C++ core race concurrent inserts on a background lane rather than
     // serialising on Flutter's main thread.
     [self.getLane addOperationWithBlock:^{
@@ -1819,7 +1819,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 }
                 evt[@"ranges"] = arr;
             }
-            // Set only on the event types that carry them — Dart zero-defaults
+            // Set only on the event types that carry them - Dart zero-defaults
             // what is absent, so the common progress payload keeps its old
             // shape and its old size on the wire. `reason` is the failure
             // discriminant on the negative-cache types and the cause on an

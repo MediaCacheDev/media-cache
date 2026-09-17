@@ -7,7 +7,7 @@ import { WebPlugin } from '@capacitor/core';
 // and it carries no runtime dependencies of its own.
 import { toFacadeEntry, entryCachedBytes } from 'media-cache';
 // The engine's own type. The instance is created by a lazy `import('media-cache')`,
-// which is why this was left as `any` for a long time — but a type-only import
+// which is why this was left as `any` for a long time - but a type-only import
 // costs nothing at runtime, and typing the handle is what surfaces a `??` chain
 // over a field name the engine does not have. Four such chains were silently
 // returning their fallback.
@@ -44,7 +44,7 @@ import type {
   WebCachePlugin,
 } from './definitions';
 
-/** Resolved web config — shared fields + web-only pluggables. */
+/** Resolved web config - shared fields + web-only pluggables. */
 interface ResolvedWebConfig extends CacheConfigBase {
   storage?: WebStorageAdapter;
   storageType?: WebStorageType;
@@ -52,7 +52,7 @@ interface ResolvedWebConfig extends CacheConfigBase {
   serviceWorker?: ServiceWorkerConfig;
   webEvictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
   /**
-   * `config.web.plugins` — JS plugin objects. Renamed on the way through for
+   * `config.web.plugins` - JS plugin objects. Renamed on the way through for
    * the same reason as `webEvictionPolicy`: the inherited `plugins` holds
    * native factory names, and the two must not be mistaken for each other.
    */
@@ -98,7 +98,7 @@ function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
  * automatically.
  *
  * Storage resolution:
- * 1. `config.web.storage` — explicit per-instance adapter.
+ * 1. `config.web.storage` - explicit per-instance adapter.
  * 2. Falls back to IndexedDB if not provided.
  */
 interface PlayerState {
@@ -132,7 +132,7 @@ interface DownloadHandleLike {
 }
 
 /**
- * Map a Capacitor priority int (0=high … 3=background — the same
+ * Map a Capacitor priority int (0=high … 3=background - the same
  * ordering used by every cross-platform binding) to the JS core's
  * named priority literal. Out-of-range values fall back to `normal`,
  * matching the native plugins' `DownloadPriority.entries.getOrElse`
@@ -154,7 +154,7 @@ function intToPriority(p: number | undefined): 'high' | 'normal' | 'low' | 'back
  * Returns `null` for unknown kinds so the web cadence path stays a no-op
  * rather than registering against a bogus event type. Typed as `string`
  * (not the Capacitor `EventType`) because `cacheProgress` is a streaming-tier
- * event on Capacitor — not a `handle.on`/`cache.on` `EventType` — but the JS
+ * event on Capacitor - not a `handle.on`/`cache.on` `EventType` - but the JS
  * core emitter still understands it, so we keep the mapping forward-compatible.
  */
 function progressKindToEventType(kind: number): string | null {
@@ -190,7 +190,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    */
   private cacheConfigs = new Map<string, ResolvedWebConfig>();
   /**
-   * The plugin's own log per cache — separate from the engine's, because it
+   * The plugin's own log per cache - separate from the engine's, because it
    * covers what happens around the engine (storage selection, the service
    * worker) rather than inside it.
    */
@@ -201,7 +201,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private videoStores = new Map<string, { cacheId: string; store: any }>();
   private players = new Map<string, PlayerState>();
   /**
-   * One core subscription per `(cacheId, eventType)`, refcounted — the same
+   * One core subscription per `(cacheId, eventType)`, refcounted - the same
    * shape the iOS and Android plugins keep.
    *
    * It matters because every subscription re-broadcasts onto a *single*
@@ -229,7 +229,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * `cacheId → key → Set<blobUrl>`. The JS core's `DownloadHandle` is
    * awaited and dropped inside `get()` (only a plain wire object crosses
    * the plugin bridge), so its `release()` can never be reached by the
-   * consumer — the plugin must own revocation instead. A set per key
+   * consumer - the plugin must own revocation instead. A set per key
    * because repeated `get()`s for one key can mint several blob URLs.
    * Swept by `release({cacheId, key})` and by `destroy({cacheId})`.
    */
@@ -243,7 +243,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * registration per `(kind, key)` and replacing it when the resolved value
    * moves (or dropping it on `clearProgressCadence`). This gives web the same
    * subscription-driven producer retuning the native plugins get through the
-   * C ABI — the JS core's download producer resolves its emit interval via
+   * C ABI - the JS core's download producer resolves its emit interval via
    * `emitter.minProgressInterval(...)`. See design §10.
    */
   private cadenceDisposers = new Map<string, Map<string, () => void>>();
@@ -290,7 +290,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       });
     } catch (error) {
       // The cache still works; what is lost is interception of requests the
-      // page did not make through us — <img>, <video>, third-party fetches.
+      // page did not make through us - <img>, <video>, third-party fetches.
       // That looks like "the cache ignores half my media" from the outside.
       log.warn(LogEvent.configOptionDowngraded, {
         field: 'serviceWorker',
@@ -351,8 +351,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
     const resolved = resolveWebConfig(options.config);
     // The plugin's own log, distinct from the engine's below: it covers what
-    // happens before and around the engine — storage selection, the service
-    // worker — which the engine never sees.
+    // happens before and around the engine - storage selection, the service
+    // worker - which the engine never sees.
     const log = createLog({
       sink: options.config.logger,
       level: resolved.logLevel,
@@ -377,7 +377,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // 0 / -1 / undefined = unlimited (DownloadQueue caps internally at 64).
       maxConcurrentDownloads: resolved.maxConcurrentDownloads,
       cleanupIntervalMs: resolved.cleanupIntervalMs,
-      // Progress-producer defaults — the source's coalescing floor before any
+      // Progress-producer defaults - the source's coalescing floor before any
       // subscription-driven `everyMs` retunes it finer (design §10). Forwarded
       // so a coarse app-configured default is honoured on web exactly as it is
       // on native, and `handle.on(…, { everyMs })` can genuinely make the JS
@@ -396,7 +396,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // Read off `config.web` alone, never the top-level `plugins`: that one
       // holds factory *names* for the C++ registry, and handing a string to
       // the JS engine's PluginRunner would fail at the first hook call. The
-      // two fields are the same plugin said twice, once per runtime — see
+      // two fields are the same plugin said twice, once per runtime - see
       // `WebPlatformConfig.plugins`.
       plugins: resolved.webPlugins,
       // `cookies` is how a whole cache says "present the app's session", and
@@ -408,7 +408,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // the origin answers `Access-Control-Allow-Origin: *`, so mapping the
       // default to `include` would break every wildcard-CORS CDN. Unset keeps
       // fetch's own default, under which same-origin requests still carry
-      // cookies — which is the case that needs nothing from anyone.
+      // cookies - which is the case that needs nothing from anyone.
       credentials:
         options.config.cookies === true
           ? 'include'
@@ -446,11 +446,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
             fetchAheadSeconds: resolved.videoPrefetch.fetchAheadSeconds ?? 0,
           }
         : undefined,
-      // Index write cadence + cross-realm coherence (index-persistence §5) —
+      // Index write cadence + cross-realm coherence (index-persistence §5) -
       // forwarded verbatim; the JS core owns mode resolution + capability gates.
       indexPersistence: resolved.indexPersistence,
       indexCoherence: resolved.indexCoherence,
-      // Index sync — forwarded verbatim; the JS core owns the defaults, and
+      // Index sync - forwarded verbatim; the JS core owns the defaults, and
       // they are the same defaults the native halves apply.
       sync: resolved.sync,
       // Key derivation and the stale-if-error window. Both are public config
@@ -489,7 +489,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     for (const [storeId, entry] of this.videoStores) {
       if (entry.cacheId === options.cacheId) this.videoStores.delete(storeId);
     }
-    // Sweep every blob URL minted by this cache's get() calls — the cache
+    // Sweep every blob URL minted by this cache's get() calls - the cache
     // is going away, nothing can legitimately use them anymore.
     const blobByKey = this.blobSrcs.get(options.cacheId);
     if (blobByKey) {
@@ -545,15 +545,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // Index this handle by `(cacheId, key)` so `cancelDownload` /
     // `setPriority` can find it. The JS core's `DownloadHandle` exposes
     // `.key` synchronously the moment the handle is created, mirroring
-    // the native bindings' contract — no need to await resolution.
+    // the native bindings' contract - no need to await resolution.
     this.trackHandle(options.cacheId, handle as DownloadHandleLike);
     const result = await handle;
     if (result == null) return null;
     // In non-SW mode the JS core materialises the cached bytes into a blob
     // URL on `handle.src`, while the entry's own `src` is whatever the storage
     // could name it (the cache key on the web, a `file://` URI when
-    // file-backed). Prefer the handle's — it's the value an `<img>`/`<video>`
-    // can consume directly — and track it so `release()` / `destroy()` can
+    // file-backed). Prefer the handle's - it's the value an `<img>`/`<video>`
+    // can consume directly - and track it so `release()` / `destroy()` can
     // revoke it (the handle itself never crosses the bridge).
     const handleSrc = handle.src;
     const unstampedHandleSrc =
@@ -581,22 +581,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // Natively this is `GetResult.sizeBytes`, which the C++ engine fills from
       // `entry->cachedBytes`. The JS core's entry spells the same quantity
       // `bytesReceived`, falling back to `size` for an entry that was stored in
-      // one piece and so never counted progress — the mapping `JsBackend` uses
+      // one piece and so never counted progress - the mapping `JsBackend` uses
       // for React Native.
       //
       // Both arms of the chain this replaced looked for fields nothing here
       // has: `CachedMedia` has no `sizeBytes`, and `cachedBytes` is an *event*
       // payload field, not an entry one. So it always reached the `0`, and
       // every op asserting on a size got a confident zero. Some passed anyway
-      // — `swr-stale-revalidate-304` compares two sizes for equality and
-      // `0 === 0` holds — which is why this survived so long.
+      // - `swr-stale-revalidate-304` compares two sizes for equality and
+      // `0 === 0` holds - which is why this survived so long.
       sizeBytes: entryCachedBytes(result.metadata),
       key: wireKey,
     };
   }
 
   /**
-   * Revoke every blob URL minted by `get()` for `key` (web-only effect —
+   * Revoke every blob URL minted by `get()` for `key` (web-only effect -
    * see the interface doc in definitions.ts). No-op when nothing is
    * tracked, so cross-platform code can call it unconditionally.
    */
@@ -638,7 +638,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async put(options: {
     cacheId: string;
     url: string | null;
-    /** Base64-encoded payload — see definitions.ts for the wire-format
+    /** Base64-encoded payload - see definitions.ts for the wire-format
      *  rationale. Empty / missing strings are treated as zero-length
      *  payloads (matches the JS engine's "metadata-only" branch). */
     data: string;
@@ -666,7 +666,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       priority: opts.priority,
       // PutOptions-only persistable fields. The JS engine ignores
       // anything it doesn't recognise so passing them through is
-      // forward-compatible — older `media-cache` builds simply skip
+      // forward-compatible - older `media-cache` builds simply skip
       // them.
       credentials: (opts as { credentials?: string }).credentials,
       naming: (opts as { naming?: string }).naming,
@@ -680,11 +680,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * File-install variant of [put]. Browsers have no concept of an
    * absolute on-disk file path that the cache could rename / copy from
    * (the File System Access API still requires user-granted handles
-   * scoped to a single picker session — incompatible with the contract
+   * scoped to a single picker session - incompatible with the contract
    * the native plugins offer), so the web shim explicitly throws
    * instead of silently faking it. Callers should branch on platform
    * (Capacitor `getPlatform() !== 'web'`) before reaching for the
-   * file-install dispatch — the binary / base64 `put` paths cover web.
+   * file-install dispatch - the binary / base64 `put` paths cover web.
    */
   async putFromPath(_options: {
     cacheId: string;
@@ -694,7 +694,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     options?: PutOptions;
   }): Promise<{ key: string }> {
     throw new Error(
-      "MediaCache.putFromPath is not available on web — pass the bytes " +
+      "MediaCache.putFromPath is not available on web - pass the bytes " +
       "directly via ArrayBuffer / Uint8Array / base64 instead. (Browsers " +
       "have no real-FS path the cache can rename or copy from.)"
     );
@@ -713,7 +713,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<{ record: FailureRecord | null }> {
     const cache = this.getCache(options.cacheId);
     // Wrapped rather than returned bare so the web fallback resolves the same
-    // shape the native bridges have to use — a plain null is not a valid
+    // shape the native bridges have to use - a plain null is not a valid
     // Capacitor result.
     return { record: cache.getFailure(options.urlOrKey) };
   }
@@ -768,7 +768,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     const s = await cache.stats();
     // Native reports one struct; the JS core splits it. `stats()` is the
-    // on-disk totals only — the in-flight queue counts live on `getMetrics()`,
+    // on-disk totals only - the in-flight queue counts live on `getMetrics()`,
     // and `usagePercent` is not computed at all. Reading them off `stats()`
     // (as this did) silently pinned all three to the `?? 0` tail, so a web
     // caller polling for a busy queue waited forever on zeros.
@@ -783,7 +783,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // The engine calls this `totalFiles`. The `s.entryCount` this used to try
       // first has never existed on a `CacheStats`.
       entryCount: s.totalFiles,
-      // Matches EvictionManager::usagePercent() — a 0-100 scale, not 0-1.
+      // Matches EvictionManager::usagePercent() - a 0-100 scale, not 0-1.
       usagePercent: maxSizeBytes > 0 ? (totalSizeBytes / maxSizeBytes) * 100 : 0,
       activeDownloads: m.activeDownloads,
       queuedDownloads: m.queuedDownloads,
@@ -859,7 +859,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     key: string;
   }): Promise<{ size: number }> {
-    // Check active stream handles first — they know the totalSize
+    // Check active stream handles first - they know the totalSize
     for (const [, state] of this.players) {
       if (state.cacheKey === options.key && state.handle) {
         const total = state.handle.totalSize;
@@ -922,7 +922,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   async cancelAllDownloads(options: { cacheId: string }): Promise<void> {
     const map = this.liveHandles.get(options.cacheId);
     if (!map) return;
-    // Drain a snapshot — `cancel()` removes from the map via the
+    // Drain a snapshot - `cancel()` removes from the map via the
     // settle hook, which would invalidate iteration mid-loop.
     for (const handle of [...map.values()]) {
       try { handle.cancel(); } catch { /* swallow */ }
@@ -956,7 +956,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // diverge from the iOS/Android Capacitor plugins, breaking
     // per-key listener filtering when the URL has a query string.
     // The cache's own default comes from the config it was created with. It
-    // used to be read off the cache instance, which does not carry the field —
+    // used to be read off the cache instance, which does not carry the field -
     // a double cast made that type-check, so the resolver saw `undefined` and
     // fell through to its own `true`, and a cache created with
     // `includeQueryString: false` reported keys the engine had not stored
@@ -980,7 +980,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * Track an in-flight handle so `cancelDownload` / `setPriority` /
    * `cancelAllDownloads` can find it. Cleanup is hooked onto the
    * handle's own settle path so completed downloads don't pin
-   * references — the same lifecycle the React Native `Handle.ts`
+   * references - the same lifecycle the React Native `Handle.ts`
    * uses for its lifecycle event listeners.
    */
   private trackHandle(cacheId: string, handle: DownloadHandleLike): void {
@@ -989,7 +989,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const key = handle.key;
     if (!key) {
       // Older `media-cache` builds don't surface `key` synchronously.
-      // Skip tracking — `cancelDownload` won't find it, but the cache
+      // Skip tracking - `cancelDownload` won't find it, but the cache
       // operation still works for callers who only need the awaited
       // result.
       return;
@@ -1060,7 +1060,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       }
 
       // Already broadcasting this type for this cache: take a reference and
-      // subscribe nothing. No race to lose — unlike the native plugins, this
+      // subscribe nothing. No race to lose - unlike the native plugins, this
       // all happens on one thread.
       const existing = byType.get(options.eventType);
       if (existing) {
@@ -1140,7 +1140,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   /**
-   * Subscription-driven producer cadence (design §10) — web wiring.
+   * Subscription-driven producer cadence (design §10) - web wiring.
    *
    * On native the Capacitor plugin forwards this to the C ABI
    * `mc_set_progress_cadence`; on web there is no ABI, so we register the
@@ -1148,11 +1148,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
    * download producer resolves its emit interval as
    * `min(configDefault, emitter.minProgressInterval(type, key))`, so pushing
    * a finer `intervalMs` here makes the *source* emit faster (and relaxes
-   * when the finest observer leaves) — real producer parity with native, not
+   * when the finest observer leaves) - real producer parity with native, not
    * just a per-subscriber consumer throttle.
    *
    * `kind`: `0` = downloadProgress, `1` = cacheProgress. `key`: a cache key,
-   * or `"*"` for the global (keyless) floor across all keys — mapped to the
+   * or `"*"` for the global (keyless) floor across all keys - mapped to the
    * emitter's `null` global bucket. `minBytes` is ignored on web: the JS
    * cadence registry gates purely on time (`everyMs`); byte-delta filtering
    * stays a per-subscriber concern applied by the `Handle` throttle.
@@ -1166,10 +1166,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<void> {
     const cache = this.caches.get(options.cacheId);
     // Racey teardown / unknown cache: nothing to retune. Swallow rather than
-    // throw — the aggregator fires this fire-and-forget on subscribe churn.
+    // throw - the aggregator fires this fire-and-forget on subscribe churn.
     //
     // The cadence registry lives on the engine's emitter, which is not part of
-    // its public surface — hence reaching past it here. Narrowed to the one
+    // its public surface - hence reaching past it here. Narrowed to the one
     // method actually called, so if it moves this stops compiling instead of
     // quietly resolving to undefined.
     const emitter = (cache as ProgressCadenceEngine | undefined)?._emitter;
@@ -1189,7 +1189,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     }
     const slot = `${options.kind}:${options.key}`;
     // Replace: the aggregator only re-pushes when the resolved value moved, so
-    // drop the previous registration before installing the new one — otherwise
+    // drop the previous registration before installing the new one - otherwise
     // the stale (coarser/finer) entry would linger in the emitter's multiset.
     byKey.get(slot)?.();
     const off = emitter.registerProgressCadence(type, emitterKey, options.intervalMs);
@@ -1223,13 +1223,13 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }): Promise<StreamingSessionResult> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options ?? {};
-    // The web core has no `cache.createStreamingSession` — the session-oriented
+    // The web core has no `cache.createStreamingSession` - the session-oriented
     // API is `cache.stream()`, whose handle exposes the underlying
     // `StreamingSession` (`.session`) plus teardown (`.cancel`). Route through it
     // and forward the FULL option bundle (ttl/tags/headers/priority/retry/pinned/
     // strategy PLUS downloadMode/prefetchBytes/prefetchSeconds/fetchAheadSeconds/
     // videoStorageMode/videoEvictionMode/chunkSizeBytes), sharing the web `StreamOptions`
-    // field names/units — previously only `downloadMode` was forwarded (and to a
+    // field names/units - previously only `downloadMode` was forwarded (and to a
     // method that didn't exist, so the session was a no-op undefined).
     const handle = cache.stream(options.url, {
       ...opts,
@@ -1298,7 +1298,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     key: string;
   }): Promise<{ ranges: ByteRange[] }> {
     // A live handle first: it is driving the fetches, so its view is the
-    // freshest. Only when it reports nothing do we fall back — a handle that
+    // freshest. Only when it reports nothing do we fall back - a handle that
     // has just been attached has no coverage yet, while the manifest may.
     for (const [, state] of this.players) {
       if (state.cacheKey === options.key && state.handle) {
@@ -1307,7 +1307,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       }
     }
     // The cache reads coverage off the range manifest, which is what answers
-    // for a key with no player attached — after `prefetchStream()`, or on a
+    // for a key with no player attached - after `prefetchStream()`, or on a
     // fresh page load. This used to be guarded by `if (cache.getBufferedRanges)`
     // against a method the JS core did not have, so it always fell through to
     // the empty array below and every prefetch op read "no ranges cached".
@@ -1406,7 +1406,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     //
     // `media-cache` is a peerDependency resolved by the consuming app, so this
     // plugin can't type-bind to a specific core version's `video` subpath at
-    // build time — the dynamically imported module is typed loosely here (the
+    // build time - the dynamically imported module is typed loosely here (the
     // same way the cache instance is handled throughout this file). Older cores
     // that predate `createAdaptiveStream` simply skip the adaptive branch.
     const videoMod = (await import('media-cache/video')) as unknown as {
@@ -1418,8 +1418,8 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       undefined;
 
     // The format is still worth knowing, for one reason: the two lanes key
-    // their cache entries differently. An adaptive source is a *composite* —
-    // manifest plus renditions plus segments — and passing no key leaves the
+    // their cache entries differently. An adaptive source is a *composite* -
+    // manifest plus renditions plus segments - and passing no key leaves the
     // member store deriving the parent from the manifest URL, which is the
     // established grouping. An explicit key overrides that to group several
     // manifest URLs under one entry. Progressive video has no members, so it
@@ -1432,7 +1432,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // directly, which cost the adaptive lane three things: whatever only
     // `stream()` does with the option bundle (`prefetchSeconds` warming,
     // config-aware key resolution), any way to pass the player library through
-    // — so HLS and DASH could not play on web at all — and a `cacheProgress`
+    // - so HLS and DASH could not play on web at all - and a `cacheProgress`
     // subscription, so adaptive playback reported no cache progress whatsoever
     // while the native players reported it fine.
     const streamCacheKey = adaptiveFormat ? explicitCacheKey : cacheKey;
@@ -1505,7 +1505,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     playerId: string;
     x: number; y: number; width: number; height: number;
   }): Promise<void> {
-    // On web, bounds are handled by CSS flow — no action needed
+    // On web, bounds are handled by CSS flow - no action needed
   }
 
   async playerPlay(options: { playerId: string }): Promise<void> {
@@ -1583,7 +1583,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   async setPlayerTouchEnabled(_options: { playerId: string; enabled: boolean }): Promise<void> {
-    // On web, touch events work naturally — no action needed
+    // On web, touch events work naturally - no action needed
   }
 
   // ── Composite members (Layer-2; delegates to JS-core composite) ───────
@@ -1717,7 +1717,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   // ExoPlayer feed through it). On web there is no native player, but the JS
   // core ships the *same* `VideoMemberStore` (it backs the hls.js / dash.js /
   // Shaka adapters), so we materialise a real instance here for true web↔native
-  // parity — the bytes-cross-the-bridge concern is moot on web (everything is
+  // parity - the bytes-cross-the-bridge concern is moot on web (everything is
   // already in-process). Signed-URL resolution inherits the cache-level
   // resolver passed to `create()`.
 
@@ -1757,7 +1757,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
         keyTtl: cfg.keyTtl,
         videoEvictionMode: cfg.videoEvictionMode,
         chunkSizeBytes: cfg.chunkSizeBytes,
-        // Parent-entry request defaults — the JS-core applies these to the
+        // Parent-entry request defaults - the JS-core applies these to the
         // parent composite entry via its `onParent` hook (full inheritance).
         ttl: cfg.ttl,
         tags: cfg.tags,
@@ -1775,7 +1775,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   async destroyVideoMemberStore(options: { cacheId: string; storeId: string }): Promise<void> {
-    // No native handle to release — the store is GC'd once dropped.
+    // No native handle to release - the store is GC'd once dropped.
     this.videoStores.delete(options.storeId);
   }
 
@@ -1927,7 +1927,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
 /**
  * Decode a base64 string back to a `Uint8Array`. Counterpart to the
- * `bytesToBase64` helper in `index.ts` — the JS proxy serialises bytes
+ * `bytesToBase64` helper in `index.ts` - the JS proxy serialises bytes
  * before crossing the bridge, the web shim decodes them back here.
  *
  * Tolerates the empty-string "metadata-only" payload some test fixtures
@@ -1947,7 +1947,7 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 /**
- * Encode an `ArrayBuffer` as base64 for the bridge — counterpart to
+ * Encode an `ArrayBuffer` as base64 for the bridge - counterpart to
  * [base64ToBytes]. Mirrors `bytesToBase64` in index.ts (Node `Buffer` fast
  * path, chunked `fromCharCode` fallback to dodge the call-stack trap).
  */

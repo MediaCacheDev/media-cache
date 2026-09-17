@@ -13,7 +13,7 @@
 
 #include "demo_adapters.h"
 
-// Same conditional-include pattern as demo_plugins.cpp — see the comment there
+// Same conditional-include pattern as demo_plugins.cpp - see the comment there
 // for the full rationale (iOS xcframework framework-qualified headers vs Android
 // NDK source build). Pulls in `IIndexAdapter` + the factory registry +
 // `ScalarConfig` helpers.
@@ -58,7 +58,7 @@ std::atomic<int>& createdCounter(const std::string& typeName) {
 //
 // Implements the six mandatory tier-1 `IIndexAdapter` methods over an in-memory
 // map of opaque record JSON. The core owns serialization, so this stays a dumb
-// record store — exactly what a real custom backend (SQLite, an encrypted KV, a
+// record store - exactly what a real custom backend (SQLite, an encrypted KV, a
 // shared DB) implements. Each method bumps a counter so a host test can prove
 // the index routed through here and not the filesystem default.
 

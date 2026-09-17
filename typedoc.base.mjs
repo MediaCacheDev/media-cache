@@ -3,13 +3,13 @@
  *
  * Each package has its own `typedoc.config.mjs` that spreads this and supplies
  * `entryPoints`, `name` and `out`. Run them via `make gen-api`
- * (`scripts/gen-api.mjs`) rather than directly — the orchestrator is what
+ * (`scripts/gen-api.mjs`) rather than directly - the orchestrator is what
  * stitches the output into `website/api/`.
  *
  * Output is Markdown rather than TypeDoc's own HTML so the pages become
  * first-class Docusaurus content: themed, in the sidebar, and in the search
  * index. That works because the site sets `markdown.format: "detect"`, so `.md`
- * parses as CommonMark — generated reference is full of bare `<T>` and
+ * parses as CommonMark - generated reference is full of bare `<T>` and
  * `{ ... }`, and MDX would choke on both.
  */
 /**
@@ -22,8 +22,8 @@
  * `website/scripts/sync-docs.mjs`, which encode the same repo independently.
  * Override with `MEDIA_CACHE_REPO_URL` to point a local build elsewhere.
  *
- * Until the repo actually moves to that org these links 404 — the remote is
- * still a personal one — so this is correct in advance rather than correct now.
+ * Until the repo actually moves to that org these links 404 - the remote is
+ * still a personal one - so this is correct in advance rather than correct now.
  */
 const REPO_URL =
   process.env.MEDIA_CACHE_REPO_URL ?? "https://github.com/MediaCacheDev/media-cache";

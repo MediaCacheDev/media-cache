@@ -11,7 +11,7 @@
  * A C++ exception unwinding into a host's C, Kotlin, Swift or Dart frame is
  * undefined behaviour, so every exported function catches everything and returns
  * a documented failure value instead. That leaves the caller knowing *that*
- * something failed and nothing about *what* — which is why the reason is
+ * something failed and nothing about *what* - which is why the reason is
  * recorded here on the way out, thread-locally, for `mc_last_error` to return.
  *
  * This lives in the core rather than in the C API translation unit because the
@@ -44,7 +44,7 @@ const char* codeForException(const std::exception& e) noexcept;
 void recordFailure(const char* function, const char* message, const char* code) noexcept;
 
 /**
- * Records a call that could not be honoured because an argument was unusable —
+ * Records a call that could not be honoured because an argument was unusable -
  * a null handle, a null URL. Emitted as api.misuse rather than
  * bridge.call_failed: nothing inside the cache went wrong, the call was never
  * valid. Warn rather than error, because the host is about to see the failure
@@ -96,8 +96,8 @@ void recordMisuse(const char* function, const char* reason) noexcept;
 
 /**
  * Rejects an unusable argument with that function's failure value instead of
- * dereferencing it. Hosts do pass null handles — most often during teardown,
- * when one queue frees the cache while another is still calling into it — and
+ * dereferencing it. Hosts do pass null handles - most often during teardown,
+ * when one queue frees the cache while another is still calling into it - and
  * the difference between a log record and a crash report is one comparison.
  */
 #define MC_CAPI_REQUIRE(condition, fn, reason, fallback)          \

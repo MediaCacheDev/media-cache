@@ -2,7 +2,7 @@
  * Typed proxy around the `DemoPluginCounters` Capacitor plugin.
  *
  * The native side is registered in `android/app/.../DemoPluginCountersPlugin.kt`
- * and `ios/DemoPlugins/DemoPluginCountersPlugin.swift` — both wrap the
+ * and `ios/DemoPlugins/DemoPluginCountersPlugin.swift` - both wrap the
  * C APIs exposed by `tester-plugins/demo_plugins.cpp` (plugin hook
  * counters) and `tester-plugins/demo_eviction_policies.cpp` (custom
  * eviction-policy factory counters):
@@ -10,7 +10,7 @@
  *   - `mc_demo_policies_loaded()` / `mc_demo_policy_created_count(type)` /
  *     `mc_demo_policy_candidates_count(type)` / `mc_demo_policy_reset_counters()`
  *
- * Used exclusively by the Maestro flows and the `TestRunnerPage` ops —
+ * Used exclusively by the Maestro flows and the `TestRunnerPage` ops -
  * never by production code. Mirrors DemoPluginCounters on test-app-ios /
  * test-app-android / test-app-rn / test-app-flutter so the e2e matrices
  * stay bit-identical across platforms.
@@ -36,7 +36,7 @@ export const DemoPluginCounters = registerPlugin<DemoPluginCountersPluginShape>(
   'DemoPluginCounters',
   {
     // On web there is no C++ library to count, so the counters come from the
-    // JS twins of the same four plugins — see `demoPluginsWeb.ts`. Registered
+    // JS twins of the same four plugins - see `demoPluginsWeb.ts`. Registered
     // here rather than branched at the call site so a `plugins-*` op reads
     // identically on every platform.
     web: () => import('./demoPluginsWeb').then((m) => m.demoPluginCountersWeb),

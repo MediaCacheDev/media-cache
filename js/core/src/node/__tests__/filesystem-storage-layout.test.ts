@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FilesystemStorageAdapter } from "../filesystem-storage.js";
 
-// On-disk integration tests for the Node FS adapter — they assert the
+// On-disk integration tests for the Node FS adapter - they assert the
 // *actual* paths each layout writes to so a future regression in the path
 // dispatcher (mirror/flat/hashed) can't quietly slip past the
 // path-derivation unit tests in `cache-key.test.ts`.
 
-/** Drop the `.meta` key/content-type sidecars — these tests are about payload paths. */
+/** Drop the `.meta` key/content-type sidecars - these tests are about payload paths. */
 const payloadsOnly = (names: string[]) => names.filter((n) => !n.endsWith(".meta")).sort();
 
-describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
+describe("FilesystemStorageAdapter - layout=mirror (default)", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
   beforeEach(async () => {
@@ -37,7 +37,7 @@ describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
     await storage.write(a, new ArrayBuffer(1));
     await storage.write(b, new ArrayBuffer(1));
 
-    // Both files land in the same `cdn.com/team/` folder — the user-facing
+    // Both files land in the same `cdn.com/team/` folder - the user-facing
     // benefit of mirror layout (vs hashed). DevTools / Finder browsing the
     // cache root naturally groups by URL hierarchy.
     const teamDir = join(dir, "cdn.com", "team");
@@ -55,7 +55,7 @@ describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
   });
 
   // Custom (non-URL) cacheKeys with slashes must produce real folders just
-  // like URL-derived keys do — this is the user-facing contract that lets
+  // like URL-derived keys do - this is the user-facing contract that lets
   // callers shape their on-disk cache however they like via
   // `options.cacheKey` (e.g. `assets/images/hero.jpg`).
   it("creates real folders for slash-separated custom cacheKeys", async () => {
@@ -71,7 +71,7 @@ describe("FilesystemStorageAdapter — layout=mirror (default)", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — layout=flat", () => {
+describe("FilesystemStorageAdapter - layout=flat", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
   beforeEach(async () => {
@@ -94,7 +94,7 @@ describe("FilesystemStorageAdapter — layout=flat", () => {
   });
 });
 
-describe("FilesystemStorageAdapter — layout=hashed", () => {
+describe("FilesystemStorageAdapter - layout=hashed", () => {
   let dir: string;
   let storage: FilesystemStorageAdapter;
   beforeEach(async () => {

@@ -21,14 +21,14 @@
  * A `?platform=` URL param overrides the stored selection on navigation and,
  * since the sync is bidirectional, is rewritten whenever the user changes the
  * selection (navbar dropdown, checkboxes, or an in-article platform tab) via
- * `history.replace` — so the address bar always reflects and can share the
+ * `history.replace` - so the address bar always reflects and can share the
  * active selection. The param distinguishes the two selection modes:
  *
- *   ?platform=react          single-select — shows every tab, React active
- *   ?platform=[react]        multi-select of one — shows only that tab
+ *   ?platform=react          single-select - shows every tab, React active
+ *   ?platform=[react]        multi-select of one - shows only that tab
  *   ?platform=[react,ios]    multi-select of several
  *   ?platform=[native,web]   multi-select of families
- *   ?platform=ios,android    legacy bare-comma multi — still accepted on read
+ *   ?platform=ios,android    legacy bare-comma multi - still accepted on read
  *
  * Commas and brackets are written literally (not `%2C` / `%5B`) so the URL
  * stays readable.
@@ -53,7 +53,7 @@ import {
   type SelectionDef,
 } from "../platforms";
 
-/** Shared with `<Tabs groupId="platform">` — do not rename. */
+/** Shared with `<Tabs groupId="platform">` - do not rename. */
 export const PLATFORM_STORAGE_KEY = "docusaurus.tab.platform";
 /** Comma-separated checked ids; empty/absent = single-select mode. */
 export const MULTI_STORAGE_KEY = "mediacache.platforms";
@@ -62,8 +62,8 @@ const versionStorageKey = (pkgId: string) => `mediacache.version.${pkgId}`;
 
 interface PlatformContextValue {
   /**
-   * The effective selection: a platform, a family superset ("All Web"), or —
-   * in multi-select mode — the union of the checked platforms.
+   * The effective selection: a platform, a family superset ("All Web"), or -
+   * in multi-select mode - the union of the checked platforms.
    */
   platform: SelectionDef;
   /** True when the navbar checkboxes are driving the selection. */
@@ -108,7 +108,7 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
   );
 
   /**
-   * True when a family id is satisfied by the checked set — either listed
+   * True when a family id is satisfied by the checked set - either listed
    * outright (which is what a `?platform=[native,web]` deep link writes) or
    * with every one of its members checked individually.
    *
@@ -135,13 +135,13 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
       if (members.length > 0) {
         // A family row is select-all / deselect-all over its members, not one
         // more token in the set. Either way the family id itself is dropped,
-        // leaving the set in a single representation — members — whichever of
+        // leaving the set in a single representation - members - whichever of
         // the two it arrived in.
         const without = current.filter((c) => c !== id && !members.includes(c));
         next = familyIsFull(id, current) ? without : [...without, ...members];
       } else if (current.includes(id)) {
         // Unchecking one platform must not leave a family id standing that
-        // still claims it — that is what made a stored family id unable to
+        // still claims it - that is what made a stored family id unable to
         // express "all of native except iOS". Any family this platform
         // belongs to expands into its remaining members.
         next = current
@@ -198,9 +198,9 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
   useEffect(() => {
     const param = new URLSearchParams(location.search).get("platform");
     if (!param) return;
-    if (param === syncedParamRef.current) return; // our own echo — ignore
+    if (param === syncedParamRef.current) return; // our own echo - ignore
     // A bracketed value (`[a,b]`) or a bare comma list (`a,b`, legacy deep
-    // links) selects a multi-set — even for one id, which shows only that tab.
+    // links) selects a multi-set - even for one id, which shows only that tab.
     // A single bare id (`react`) is single-select and shows every tab.
     const bracketed = param.startsWith("[") && param.endsWith("]");
     const ids = parseIds(bracketed ? param.slice(1, -1) : param);
@@ -220,7 +220,7 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
   }, [location.search]);
 
   // Canonical `?platform=` value for the current selection: a bracketed array
-  // in multi mode (so a one-item multi-set — which shows only that tab — is
+  // in multi mode (so a one-item multi-set - which shows only that tab - is
   // distinct from a single-select that shows all tabs), otherwise the bare
   // single id. Empty when nothing has been chosen so we never pollute a
   // pristine URL.
@@ -248,7 +248,7 @@ export function PlatformVersionProvider({ children }: { children: ReactNode }): 
   // Keep the `?platform=` param visible across in-app navigation: Docusaurus
   // internal links drop the query string, so when we land on a new page that
   // has no param (but a selection exists) re-attach it. Keyed on the router
-  // pathname and — crucially — only ADDS when the param is MISSING, so an
+  // pathname and - crucially - only ADDS when the param is MISSING, so an
   // explicit param on the destination (a homepage/deep link) is left untouched
   // for the reader above and never clobbered by a stale selection mid-nav.
   useEffect(() => {

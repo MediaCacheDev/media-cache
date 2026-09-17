@@ -1,10 +1,10 @@
 /**
- * The web half of the demo plugins — JS twins of the four C++ plugins in
+ * The web half of the demo plugins - JS twins of the four C++ plugins in
  * `native/tester-plugins/demo_plugins.cpp`, which this app reaches through a
  * symlink under `ios/DemoPlugins/` and `android/app/src/main/cpp/`, plus the
  * counters the ops read back.
  *
- * `examples/rn/src/demoPluginsWeb.ts` is the same file for the RN app — a real
+ * `examples/rn/src/demoPluginsWeb.ts` is the same file for the RN app - a real
  * copy rather than a symlink to one canonical version, unlike the `.cpp`,
  * because Metro resolves a symlink to its real path and then rejects it for
  * being outside the project root.
@@ -29,7 +29,7 @@ function bump(hook: string): void {
   counters[hook] = (counters[hook] ?? 0) + 1;
 }
 
-/** Hook signatures are structural — the engine calls whatever is present. */
+/** Hook signatures are structural - the engine calls whatever is present. */
 interface JsPlugin {
   name: string;
   requestWillStart?(ctx: unknown): void;
@@ -40,7 +40,7 @@ interface JsPlugin {
   handlerDidError?(ctx: unknown, error: Error): null;
 }
 
-/** XOR is self-inverse, so one routine serves write and read — as in C++. */
+/** XOR is self-inverse, so one routine serves write and read - as in C++. */
 function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
   const src = new Uint8Array(data);
   const out = new Uint8Array(src.length);
@@ -109,7 +109,7 @@ export const demoWebPlugins = {
  */
 const webOnlyPlugins = () => {
   throw new Error(
-    'DemoPluginCounters: policy/sqlite counters are native-only — the C++ ' +
+    'DemoPluginCounters: policy/sqlite counters are native-only - the C++ ' +
       'eviction-policy registry and SQLite adapters have no web counterpart',
   );
 };

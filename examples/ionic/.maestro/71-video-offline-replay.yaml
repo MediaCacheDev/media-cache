@@ -1,4 +1,4 @@
-# V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+# V1.3 - warm replay, network DEAD (blackhole): cached span still plays.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

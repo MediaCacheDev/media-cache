@@ -56,7 +56,7 @@ private data class DownloadItem(
 )
 
 // Structural events that change the list shape or aggregate stats. These get a
-// single debounced snapshot reconcile — never the `downloadProgress` firehose,
+// single debounced snapshot reconcile - never the `downloadProgress` firehose,
 // which is patched per-key straight from its rich payload (see below).
 private val DOWNLOAD_STRUCTURAL_EVENTS = listOf(
     MediaCache.EventType.DOWNLOAD_STARTED,
@@ -95,7 +95,7 @@ fun DownloadsScreen(cache: MediaCache) {
 
     // Payload-driven, not snapshot-per-event:
     //  • `downloadProgress` patches the changed key's bytes straight from the
-    //    rich event payload (`bytesReceived` / `totalBytes`) — zero round-trips.
+    //    rich event payload (`bytesReceived` / `totalBytes`) - zero round-trips.
     //  • Structural events schedule ONE debounced snapshot reconcile.
     DisposableEffect(Unit) {
         refresh()

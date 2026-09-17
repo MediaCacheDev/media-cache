@@ -13,8 +13,8 @@ import type { CacheRequestOptions, StorageLayout } from "../types.js";
 // ─── Layout helpers ────────────────────────────────────────────────────────
 //
 // These exercise the *path-derivation* functions in cache-key.ts directly
-// (no adapter, no I/O). Every storage adapter — Node FS, OPFS, Cache API,
-// IndexedDB, libmediacache C++ — funnels through these helpers, so once the
+// (no adapter, no I/O). Every storage adapter - Node FS, OPFS, Cache API,
+// IndexedDB, libmediacache C++ - funnels through these helpers, so once the
 // invariants are pinned here they hold across every binding.
 
 describe("mirrorPath", () => {
@@ -28,7 +28,7 @@ describe("mirrorPath", () => {
   it("uses URL basename when filename is empty", () => {
     // The empty-filename path is exercised internally by RangeStore /
     // FilesystemStorageAdapter when no `setFilename` / explicit naming
-    // override has fired yet — callers shouldn't have to fall back to a
+    // override has fired yet - callers shouldn't have to fall back to a
     // synthetic `data.bin` for URL-shaped keys.
     expect(mirrorPath("cdn.com/a/img.png", "")).toBe("cdn.com/a/img.png");
   });
@@ -51,7 +51,7 @@ describe("mirrorPath", () => {
       .toBe("cdn.com/folder_bad_/file.bin");
   });
 
-  // Custom (non-URL) cacheKeys with slashes must produce real folders too —
+  // Custom (non-URL) cacheKeys with slashes must produce real folders too -
   // mirror layout treats `/` as a path separator regardless of whether the
   // key originated as a URL. This is the explicit user-facing contract:
   // pass `cacheKey: 'assets/images/hero.jpg'` and the entry lands at
@@ -160,7 +160,7 @@ describe("sanitizeKeySegment", () => {
 //
 // Spot-check each of the nine combinations end-to-end via `resolveFilename` +
 // `resolvePhysicalPath`. The layout decides the parent path; the naming
-// decides the filename. They compose orthogonally — these tests pin that
+// decides the filename. They compose orthogonally - these tests pin that
 // orthogonality so a future regression in one axis cannot silently shift
 // the other.
 
@@ -174,7 +174,7 @@ describe("layout × naming matrix", () => {
     for (const naming of namings) {
       it(`${layout} + ${naming} produces a stable physical path`, () => {
         // For "uuid" naming we resolve once and pin the *shape* (UUID hex
-        // characters + extension), not the exact bytes — UUIDs are
+        // characters + extension), not the exact bytes - UUIDs are
         // intentionally non-deterministic.
         const opts: CacheRequestOptions = naming === "custom"
           ? { naming, filename: "hero.png" }

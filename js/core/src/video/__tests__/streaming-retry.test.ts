@@ -82,14 +82,14 @@ const FAST_RETRY = resolveRetryOptions(
   undefined,
 )!;
 
-describe("streaming-cache — retry + signal parity", () => {
+describe("streaming-cache - retry + signal parity", () => {
   it("retries a transient 5xx range fetch when a retry policy is configured", async () => {
     const { fn, state } = makeFetcher({ failTimes: 2, failStatus: 503 });
     const session = makeSession(fn, { retryOptions: FAST_RETRY });
 
     await session.requestRange(0, 100);
 
-    // 2 failed GETs (503) + 1 success during probe — proves the gap fetch was retried.
+    // 2 failed GETs (503) + 1 success during probe - proves the gap fetch was retried.
     expect(state.getCalls).toBe(3);
     expect(await session.hasRange(0, 100)).toBe(true);
   });

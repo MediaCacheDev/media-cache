@@ -79,7 +79,7 @@ describe("pin / unpin facade API", () => {
     await cache.pin(url);
     cache.destroy();
 
-    // Create a new instance pointing at same storage — metadata should reload
+    // Create a new instance pointing at same storage - metadata should reload
     cache = createMediaCache({ storage, request: fetcher });
     await cache.has(url); // triggers init
 

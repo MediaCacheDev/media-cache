@@ -4,17 +4,17 @@ import type { IndexAdapter } from "./index-storage.js";
 /**
  * Multi-cache namespacing (design §9.2).
  *
- * `name`-as-prefix is the single, universal isolation mechanism: every key —
+ * `name`-as-prefix is the single, universal isolation mechanism: every key -
  * data, index, range manifests (`:rangemap`), composite member sidecars
  * (`:members`), range/segment blobs (`:range:*` / `:seg:*`), signed-URL
- * sidecars, the idle-decay marker — is transparently prefixed with `${ns}::`
+ * sidecars, the idle-decay marker - is transparently prefixed with `${ns}::`
  * before it reaches the underlying adapter. This guarantees two caches sharing
  * one backend (IndexedDB, Cache API, OPFS, Redis, SQLite, memory, …) never
  * collide on data, and that each cache's `getTotalSize()`/`listKeys()` (which
  * the eviction budget reads) only see their own namespace.
  *
  * Wrapping once at construction means every downstream component (RangeStore,
- * composite sidecars, eviction, the index) inherits the prefix automatically —
+ * composite sidecars, eviction, the index) inherits the prefix automatically -
  * no component does its own ad-hoc name-prefixing.
  */
 export const NAMESPACE_SEPARATOR = "::";
@@ -46,7 +46,7 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
     },
 
     async getTotalSize(): Promise<number> {
-      // Scope the budget to this namespace — a shared backend's other caches
+      // Scope the budget to this namespace - a shared backend's other caches
       // must not inflate this one's eviction budget.
       const keys = await inner.listKeys(prefix);
       let total = 0;
@@ -167,12 +167,12 @@ const liveNamespaces = new WeakMap<object, Set<string>>();
  * Reserve `ns` on `backend`. Throws if another **live** cache already holds the
  * same namespace on the same backend, because the two would read/write the same
  * `${ns}::` keyspace and mutually clobber the shared index (last-writer-wins on
- * `${ns}::__meta_index__`) — silent metadata loss / orphaned blobs. Each cache
+ * `${ns}::__meta_index__`) - silent metadata loss / orphaned blobs. Each cache
  * sharing a backend must therefore have a distinct `name`.
  *
  * The reservation is released by the returned handle (called from `destroy()`),
  * so disposing a cache frees its name. This is also the HMR/fast-refresh
- * contract: dispose the old instance before the module re-creates it —
+ * contract: dispose the old instance before the module re-creates it -
  * `import.meta.hot.dispose(...)` (Vite/Rollup) or `module.hot.dispose(...)`
  * (webpack/Next). There is no reliable way to auto-detect a hot reload from
  * inside the library, so the thrown error spells out the fix instead.
@@ -187,7 +187,7 @@ export function registerCacheNamespace(backend: object, ns: string): () => void 
     throw new Error(
       `media-cache: a live cache named "${ns}" already exists on this storage backend.\n` +
         `Caches that share a storage backend must each have a unique \`name\` (\`name\` is\n` +
-        `required once more than one cache uses the same storage) — otherwise they share the\n` +
+        `required once more than one cache uses the same storage) - otherwise they share the\n` +
         `"${ns}${NAMESPACE_SEPARATOR}" keyspace and clobber each other's index.\n` +
         `\n` +
         `  • Two separate caches?  Give each a distinct \`name\`.\n` +

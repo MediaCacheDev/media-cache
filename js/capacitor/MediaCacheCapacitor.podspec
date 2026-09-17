@@ -2,8 +2,8 @@ require 'json'
 
 # `encoding:` is load-bearing, not decoration. `File.read` otherwise uses the
 # default external encoding, which follows the environment's locale, and the
-# description in package.json contains an em dash. With `LANG` unset — routine
-# in CI containers — that raises `"\xE2" on US-ASCII` and `pod install` fails
+# description in package.json contains an em dash. With `LANG` unset - routine
+# in CI containers - that raises `"\xE2" on US-ASCII` and `pod install` fails
 # for the consuming app with a podspec error that names our file and explains
 # nothing. CocoaPods warns about terminal encoding for this reason; naming the
 # encoding here means we do not depend on anyone heeding it.
@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.summary      = package['description']
   s.license      = package['license']
   # `homepage` is the browsable page, so it reads package.json's `homepage`
-  # rather than `repository.url` — the latter is npm-flavoured
+  # rather than `repository.url` - the latter is npm-flavoured
   # (`git+https://….git`), which is neither browsable nor cloneable as-is.
   s.homepage     = package['homepage']
   # package.json's author is an npm-style { name, email } object; CocoaPods
@@ -29,7 +29,7 @@ Pod::Spec.new do |s|
   #
   # The `git+` prefix has to come off: npm requires it on `repository.url`,
   # git cannot clone a URL carrying it, and nothing in the normal Capacitor
-  # flow would tell us — the pod resolves by path from `node_modules`, so this
+  # flow would tell us - the pod resolves by path from `node_modules`, so this
   # line is only exercised by `pod trunk push` and by anyone depending on the
   # pod by name.
   s.source       = {

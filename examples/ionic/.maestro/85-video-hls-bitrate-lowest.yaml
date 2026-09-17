@@ -1,4 +1,4 @@
-# V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments are
+# V3.13 - bitrate:'lowest' pins the LOW HLS rendition: only v240 segments are
 # fetched/cached, ZERO v480. Proves the `bitrate` keyword threads through to real
 # ABR selection. Runs on both Android and iOS (native suites pin v240 via
 # ExoPlayer setMaxVideoBitrate / AVPlayer preferredPeakBitRate).

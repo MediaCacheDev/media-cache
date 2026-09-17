@@ -2,12 +2,12 @@
 /// test-app-flutter.
 ///
 /// Proves the Flutter app can drive a host-authored CUSTOM C++ backend: the
-/// `"sqlite"` storage + index adapters are NOT part of the cache core — they
+/// `"sqlite"` storage + index adapters are NOT part of the cache core - they
 /// come from the shared `tester-plugins/sqlite_adapters_example.cpp` compiled
 /// into the app target (DemoPlugins.podspec on iOS, app/src/main/cpp on
 /// Android) alongside a fetched SQLite amalgamation
 /// (`scripts/fetch_sqlite.sh`). From Dart we just pass
-/// `CacheConfig(storageAdapterType: 'sqlite', indexAdapterType: 'sqlite')` —
+/// `CacheConfig(storageAdapterType: 'sqlite', indexAdapterType: 'sqlite')` -
 /// exactly the way a real consumer selects a custom backend.
 ///
 /// Mirrors test-app-ios SqliteAdapterE2ETests.swift, test-app-android

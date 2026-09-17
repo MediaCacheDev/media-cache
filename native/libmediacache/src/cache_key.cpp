@@ -6,7 +6,7 @@
 
 namespace mediacache {
 
-// Minimal URL parser — just enough to split scheme://host/path?query#fragment.
+// Minimal URL parser - just enough to split scheme://host/path?query#fragment.
 // No external dependency required.
 struct ParsedUrl {
     std::string scheme;   // "https"

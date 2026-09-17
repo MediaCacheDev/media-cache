@@ -1,8 +1,8 @@
 // Reactive `MediaCache.watch()` core.
 //
-// Extracted from `MediaCache` so the Stream contract — initial loading
+// Extracted from `MediaCache` so the Stream contract - initial loading
 // snapshot → resolved snapshot → re-emit on every `entryRevalidated` for
-// the matching key — can be unit-tested with fake [CachedMedia] /
+// the matching key - can be unit-tested with fake [CachedMedia] /
 // [CacheEntry] / [CacheEvent] producers, no FFI or MethodChannel required.
 
 import 'dart:async';
@@ -13,11 +13,11 @@ import 'types.dart';
 
 /// Build the [Stream] backing [MediaCache.watch]. Public for testing only.
 ///
-/// * [getFn] — resolves the entry. Called once with [initialOpts] on listen,
+/// * [getFn] - resolves the entry. Called once with [initialOpts] on listen,
 ///   then on every matching `entryRevalidated` event with `cacheOnly`.
-/// * [getEntryFn] — fetches metadata for version derivation; tolerated to
+/// * [getEntryFn] - fetches metadata for version derivation; tolerated to
 ///   throw or return null.
-/// * [eventStreamFn] — supplies the platform's [CacheEvent] stream;
+/// * [eventStreamFn] - supplies the platform's [CacheEvent] stream;
 ///   filtered to `entryRevalidated` for the observed key.
 ///
 /// The version stamp is `${cachedBytes}:${lastAccessedAt}` when entry
@@ -62,7 +62,7 @@ Stream<CachedMediaState> buildWatchStream({
       lastSrc = result.src;
 
       // Pull mutable metadata so the version reflects entry-level state.
-      // Tolerated to throw/return null — we still emit a src-only snapshot
+      // Tolerated to throw/return null - we still emit a src-only snapshot
       // so consumers never get stuck loading.
       CacheEntry? entry;
       try {
@@ -120,7 +120,7 @@ Stream<CachedMediaState> buildWatchStream({
       // Surface the "in flight" phase so consumers can render a subtle
       // indicator (e.g. spinner overlay) without losing the previously
       // resolved bytes. The previously resolved [entry] stays attached
-      // — its `src` is stable across revalidation (same key → same
+      // - its `src` is stable across revalidation (same key → same
       // file), so `entry.data()` / `entry.text()` will read whatever
       // bytes are currently on disk. Mirrors the web `DownloadHandle`
       // contract.
@@ -147,7 +147,7 @@ Stream<CachedMediaState> buildWatchStream({
       }
       if (cancelled || controller.isClosed) return;
 
-      // No entry means it was invalidated mid-flight — surface a "gone"
+      // No entry means it was invalidated mid-flight - surface a "gone"
       // snapshot rather than a stale `(src, version)` pair.
       if (entry == null) {
         lastVersion = null;
@@ -162,7 +162,7 @@ Stream<CachedMediaState> buildWatchStream({
       final newVersion = '${entry.cachedBytes}:${entry.lastAccessedAt}';
       // Distinguish a 200 byte swap from a 304 TTL refresh: a fresh
       // version stamp means new bytes landed (`revalidated`), an
-      // unchanged stamp means only `lastAccessedAt` was bumped — fall
+      // unchanged stamp means only `lastAccessedAt` was bumped - fall
       // back to `cached` so consumers can ignore no-op revalidations.
       final fresh = newVersion != lastVersion;
       lastVersion = newVersion;

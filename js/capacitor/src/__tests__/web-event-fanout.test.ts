@@ -1,7 +1,7 @@
 /**
  * Every `on()` re-broadcasts onto ONE Capacitor channel, so subscriptions to a
  * type have to share a single core subscription. Otherwise subscribing twice
- * does not give two streams — it gives every consumer of the channel two copies
+ * does not give two streams - it gives every consumer of the channel two copies
  * of each event, and the counts any listener sees scale with how many other
  * listeners happen to exist.
  *
@@ -26,7 +26,7 @@ function makeConfig(storage: MemoryStorageAdapter): CacheConfig {
   return { name: "fanout-cache", maxSizeBytes: 50_000, web: { storage } };
 }
 
-describe("MediaCacheWeb — event fan-out", () => {
+describe("MediaCacheWeb - event fan-out", () => {
   let plugin: MediaCacheWeb;
   let cacheId: string;
   let broadcasts: { type: string; key: string }[];
@@ -67,7 +67,7 @@ describe("MediaCacheWeb — event fan-out", () => {
 
     const completed = broadcasts.filter((b) => b.type === "downloadCompleted");
     expect(completed).toHaveLength(1);
-    // Distinct listenerIds even though they share one subscription — the caller
+    // Distinct listenerIds even though they share one subscription - the caller
     // still gets a handle it can hand back independently.
     expect(new Set(ids).size).toBe(3);
   });
@@ -116,10 +116,10 @@ describe("MediaCacheWeb — event fan-out", () => {
  * What the broadcast carries, not how many there are.
  *
  * The web shim used to hand-copy five fields onto the channel, so the
- * negative-cache payload the iOS and Android plugins send — and that
- * `CacheEvent` declares on all three — never existed on web.
+ * negative-cache payload the iOS and Android plugins send - and that
+ * `CacheEvent` declares on all three - never existed on web.
  */
-describe("MediaCacheWeb — event payload", () => {
+describe("MediaCacheWeb - event payload", () => {
   const URL_MISSING = "https://cdn.test/missing.bin";
   let plugin: MediaCacheWeb;
   let cacheId: string;

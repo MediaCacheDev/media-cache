@@ -15,14 +15,14 @@ const MediaCacheContext = createContext<CacheProviderValue | null>(null);
  * Provides one or more {@link MediaCache} instances to the
  * component tree. Two valid `value` shapes:
  *
- *   - **Single cache** — `<CacheProvider value={cache}>`. The
+ *   - **Single cache** - `<CacheProvider value={cache}>`. The
  *     ambient cache is used by every hook with no extra ceremony.
- *   - **Named registry** — `<CacheProvider value={{ default: appCache,
+ *   - **Named registry** - `<CacheProvider value={{ default: appCache,
  *     thumbs: thumbCache, videos: videoCache }}>`. Hooks pick a
  *     cache by name through `{ cache: "thumbs" }`; an unnamed
  *     selector falls back to the `"default"` key.
  *
- * Providers can stack — a nested `<CacheProvider>` overrides the
+ * Providers can stack - a nested `<CacheProvider>` overrides the
  * outer one for its subtree. Hooks always resolve against the
  * nearest provider.
  */
@@ -64,7 +64,7 @@ export function useResolvedCache(
 
 /**
  * Optional override for the default per-cache {@link CacheStore}
- * singleton. Most apps never use it — the framework hooks fall
+ * singleton. Most apps never use it - the framework hooks fall
  * back to a lazy default store derived from the cache. Wrap a
  * subtree with `<StoreProvider value={customStore}>` to inject a
  * mock for tests, an SSR-pre-populated snapshot, or a derived

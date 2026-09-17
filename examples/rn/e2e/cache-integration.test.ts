@@ -33,7 +33,7 @@ import * as assert from "assert";
  *
  * Scheme note: we use `mctestrn://` (not `mctest://`) so Android
  * doesn't show an intent-chooser when the Ionic test app (which
- * claims `mctest://`) is also installed on the emulator — otherwise
+ * claims `mctest://`) is also installed on the emulator - otherwise
  * 'Always use' can silently route every Detox deep link to the
  * wrong app.
  *
@@ -77,7 +77,7 @@ describe("MediaCache Integration", () => {
 
   // Regression guard for a cached image rendering blank. `src` used to be the
   // bare filesystem path the C++ core reports, which React Native resolves as
-  // the name of a bundled drawable — `Uri.EMPTY`, a warning in logcat, and a
+  // the name of a bundled drawable - `Uri.EMPTY`, a warning in logcat, and a
   // transparent bitmap. Every byte-level test passed throughout, because the
   // bytes were never the problem.
   it("image: the returned src loads through RN's own image loader", async () => {
@@ -105,7 +105,7 @@ describe("MediaCache Integration", () => {
   });
 
   // A native-only app installs `media-cache-react-native` alone and drives
-  // the cache directly — no `<CacheProvider>`, no hooks, no JS engine. That
+  // the cache directly - no `<CacheProvider>`, no hooks, no JS engine. That
   // the package *installs* that way is checked by `make verify-rn-standalone`;
   // this checks the surface behaves on a device.
   it("native-only: MediaCache.create serves a miss then a hit with no provider", async () => {
@@ -340,7 +340,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.secondFromCache, true);
   });
 
-  it("SWR: fresh entry — no background revalidation", async () => {
+  it("SWR: fresh entry - no background revalidation", async () => {
     const r = await tapAndWaitForResult("swr-fresh-no-network");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
   });
@@ -414,7 +414,7 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.syncEvents >= 1, `syncEvents should be >= 1, got ${r.data?.syncEvents}`);
   });
 
-  it("events: burst of N concurrent gets — no drops, per-key ordering preserved", async () => {
+  it("events: burst of N concurrent gets - no drops, per-key ordering preserved", async () => {
     const r = await tapAndWaitForResult("event-burst", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(
@@ -445,7 +445,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.mediaRequested, r.data?.K, "mediaRequested must fire once per caller");
     assert.strictEqual(r.data?.cacheMiss, r.data?.K, "cacheMiss must fire once per caller");
-    assert.strictEqual(r.data?.cacheHit, 0, "no cacheHit expected — all K callers race on cold key");
+    assert.strictEqual(r.data?.cacheHit, 0, "no cacheHit expected - all K callers race on cold key");
     assert.strictEqual(r.data?.downloadStarted, 1, "exactly 1 downloadStarted (work is deduped)");
     assert.strictEqual(r.data?.downloadCompleted, 1, "exactly 1 downloadCompleted (work is deduped)");
     assert.strictEqual(r.data?.cacheStored, 1, "exactly 1 cacheStored (work is deduped)");
@@ -496,7 +496,7 @@ describe("MediaCache Integration", () => {
   //
   // Cross-stack, and deliberately so: the login is issued by RN's `fetch` and
   // the protected read by the native cache, so these fail if the two ever stop
-  // sharing a cookie jar — the WebView CookieManager on Android,
+  // sharing a cookie jar - the WebView CookieManager on Android,
   // HTTPCookieStorage.shared on iOS.
   it("Cookies: a fetch login is presented on a native cache get", async () => {
     const r = await tapAndWaitForResult("cookie-session-shared", 20000);
@@ -526,7 +526,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.sizeBytes, 8192, "caller-supplied cookie should satisfy the gate");
   });
 
-  // ── Retry tests (RN bridge round-trip — see ops definition for
+  // ── Retry tests (RN bridge round-trip - see ops definition for
   //    rationale; native engine semantics are exhaustively covered by
   //    MediaCacheKitTests/RetryInstrumentedTest). ───────────
   it("Retry: cache-level maxRetries=2 recovers after 503×2", async () => {
@@ -558,9 +558,9 @@ describe("MediaCache Integration", () => {
   // ── Negative cache (the same ops the web runtime spec runs, here over the
   //    native bridge: `negativeCache` is marshalled as a JSON string on the
   //    get path, so the JS-core pass proves nothing about this one).
-  //    Every assertion is the origin's request counter — a remembered
+  //    Every assertion is the origin's request counter - a remembered
   //    failure is only observable as the request that did not happen. ──────
-  it("negativeCache: opt-in — both callers reach origin", async () => {
+  it("negativeCache: opt-in - both callers reach origin", async () => {
     const r = await tapAndWaitForResult("negative-cache-off-by-default", 20000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.hits, 2, "default policy must not suppress anything");
@@ -667,8 +667,8 @@ describe("MediaCache Integration", () => {
   // ── RN state-sync pipeline (native events → BackendCacheStore → real state libs) ──
   //
   // These ops mount REAL library stores (Redux Toolkit configureStore, zustand
-  // vanilla createStore, MobX makeAutoObservable + runInAction + reaction) —
-  // not spy fakes — so adapter/library contract drift fails on-device.
+  // vanilla createStore, MobX makeAutoObservable + runInAction + reaction) -
+  // not spy fakes - so adapter/library contract drift fails on-device.
   it("State sync: native cache events land in a real Redux Toolkit store", async () => {
     const r = await tapAndWaitForResult("state-sync-redux", 15000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -752,8 +752,8 @@ describe("MediaCache Integration", () => {
 
   // RN analogue of the web CacheStore activeCount-staleness bug (terminal
   // events firing before the queue decrements its counter). The backend
-  // store derives activeCount from native stats() refreshes — a separate
-  // implementation from the web fix — so it gets its own on-device proof.
+  // store derives activeCount from native stats() refreshes - a separate
+  // implementation from the web fix - so it gets its own on-device proof.
   it("State sync: activeCount settles back to 0 after downloads complete", async () => {
     const r = await tapAndWaitForResult("state-sync-active-count-settles", 20000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -771,7 +771,7 @@ describe("MediaCache Integration", () => {
 
   // Transport visibility: reports whether the JSI index fast path
   // (globalThis.__mc_index) is installed after a body read, and asserts the
-  // store hydrates regardless. jsiInstalled is logged, not asserted — old
+  // store hydrates regardless. jsiInstalled is logged, not asserted - old
   // arch legitimately runs on the bridge.
   it("State sync: store hydrates and reports JSI/bridge transport", async () => {
     const r = await tapAndWaitForResult("state-sync-jsi-transport", 15000);
@@ -853,7 +853,7 @@ describe("MediaCache Integration", () => {
   // Closes the C13 audit gap (PRE_RELEASE_AUDIT). Native SDKs ship a
   // `bind(url)` convenience that wraps SWR + auto-update on top of the
   // `entryRevalidated` event. Hybrid SDKs (RN/Flutter/Capacitor) deliberately
-  // *don't* ship `bind()` — they expose the underlying `entryRevalidated`
+  // *don't* ship `bind()` - they expose the underlying `entryRevalidated`
   // event so the user can compose the same workflow themselves. This test
   // proves the compose-it-yourself recipe works through the real RN bridge:
   //
@@ -884,7 +884,7 @@ describe("MediaCache Integration", () => {
   // Closes the C14 audit gap (PRE_RELEASE_AUDIT §K). The previous case
   // proves the *raw* `entryRevalidated` event reaches JS via the bridge.
   // This case proves the *higher-level* reactive surface that
-  // `useCachedEntry` consumes — `createBackendCacheStore` — actually
+  // `useCachedEntry` consumes - `createBackendCacheStore` - actually
   // re-notifies subscribers and re-pulls metadata when SWR background
   // revalidation overwrites the cached bytes. Pre-fix: store ignored
   // entryRevalidated, snapshot kept showing v1's size forever. Post-fix:
@@ -950,7 +950,7 @@ describe("MediaCache Integration", () => {
   // calls must produce fully isolated cache instances: distinct
   // `cacheInstanceId`, isolated storage, isolated event streams, and
   // independent `destroy()`.
-  it("Multi-instance: 2 NativeBackends — distinct ids, isolated storage, isolated event streams", async () => {
+  it("Multi-instance: 2 NativeBackends - distinct ids, isolated storage, isolated event streams", async () => {
     const r = await tapAndWaitForResult("multi-instance-isolation", 30000);
     assert.strictEqual(
       r.ok,
@@ -1148,7 +1148,7 @@ describe("MediaCache Integration", () => {
   // ── GetOptions.pinned + GetOptions.priority ─────────────────────────
   // Cross-SDK parity check landed in Bucket B5 (priority added to all
   // native bindings; pinned added to Flutter). These two cases are the
-  // RN-side anchor — Swift / Kotlin / Flutter / Capacitor have parallel
+  // RN-side anchor - Swift / Kotlin / Flutter / Capacitor have parallel
   // tests in their respective harnesses.
 
   it("GetOptions.pinned: fetch-time pinned entry survives forced eviction", async () => {
@@ -1217,7 +1217,7 @@ describe("MediaCache Integration", () => {
   // On new arch + Hermes the `globalThis.__mc_readBytes` JSI host fn
   // services the read; on old arch / non-Hermes runtimes the JS layer
   // transparently falls back to `fetch(src)` against the file:// URL.
-  // Both paths must produce identical results — that's exactly what
+  // Both paths must produce identical results - that's exactly what
   // these tests assert. The `body-jsi-installed` op additionally
   // surfaces *which* path the device took in the test log.
 
@@ -1257,14 +1257,14 @@ describe("MediaCache Integration", () => {
   });
 
   it("body methods: JSI host fn is installed on globalThis", async () => {
-    // Test app runs Hermes + new arch on both Android and iOS — install
+    // Test app runs Hermes + new arch on both Android and iOS - install
     // MUST succeed. If this fails, the JSI fast path is broken on the
     // device (native install threw, runtime ptr null, wrong thread, …).
     const r = await tapAndWaitForResult("body-jsi-installed");
     assert.strictEqual(
       r.ok,
       true,
-      `JSI install failed: ${JSON.stringify(r)} — expected globalThis.__mc_readBytes to be a function`,
+      `JSI install failed: ${JSON.stringify(r)} - expected globalThis.__mc_readBytes to be a function`,
     );
     assert.strictEqual(r.data?.jsiInstalled, true, "JSI host fn must be installed");
   });
@@ -1276,7 +1276,7 @@ describe("MediaCache Integration", () => {
     // and trips a fetch wire so any fall-through to tier 3 fails loudly.
     //
     // This is what RN consumers on JSC, future arch transitions, or any
-    // runtime where the JSI install fails will rely on — so we need
+    // runtime where the JSI install fails will rely on - so we need
     // positive proof it works, not just "JSI was nice when we tried it".
     //
     // RN's `fetch('file://…')` doesn't actually resolve on Android (it
@@ -1289,7 +1289,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(
       r.data?.fetchCalls,
       0,
-      `fetch fallback was hit ${r.data?.fetchCalls} time(s) — bridge dispatch is broken`,
+      `fetch fallback was hit ${r.data?.fetchCalls} time(s) - bridge dispatch is broken`,
     );
     assert.strictEqual(
       r.data?.jsiSeenMidTest,
@@ -1309,7 +1309,7 @@ describe("MediaCache Integration", () => {
     // broke), every read would throw and this op would fail.
     //
     // Asserts the spy counter is exactly 3 and the fetch trip-wire
-    // never fired — this is the only test in the suite that proves
+    // never fired - this is the only test in the suite that proves
     // the JSI path is the path being exercised end-to-end.
     const r = await tapAndWaitForResult("body-jsi-proves-path");
     assert.strictEqual(r.ok, true, `JSI dispatch proof failed: ${JSON.stringify(r)}`);
@@ -1321,14 +1321,14 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(
       r.data?.fetchCalls,
       0,
-      `fetch fallback was hit ${r.data?.fetchCalls} time(s) — JSI dispatch is broken`,
+      `fetch fallback was hit ${r.data?.fetchCalls} time(s) - JSI dispatch is broken`,
     );
     assert.strictEqual(r.data?.dataLen, 20 * 1024, "data() byte length mismatch via JSI");
     assert.strictEqual(r.data?.textOk, true, "text() round-trip mismatch via JSI");
     assert.strictEqual(r.data?.jsonOk, true, "json() round-trip mismatch via JSI");
   });
 
-  // ── put() — url / cacheKey argument handling ─────────────────────────────
+  // ── put() - url / cacheKey argument handling ─────────────────────────────
   // The Android put coverage was the file-install group below plus the JSI
   // fast path, which between them never exercise the url/cacheKey arguments
   // (rn-web-e2e-findings §10.2). These three did run on web, where the JS
@@ -1356,11 +1356,11 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.sizeBytes, 5, "stored byte count mismatch");
   });
 
-  // ── put({ path }) — file-install (zero-copy on same FS) ─────────────────
+  // ── put({ path }) - file-install (zero-copy on same FS) ─────────────────
   // Each op writes a real on-disk source via expo-file-system, then asks the
   // bridge to install it. We assert the source's post-state (preserved on
   // copy, unlinked on move) and the resulting cache entry's size + filename
-  // — the same matrix exercised by the C++/Swift/Kotlin unit suites, but
+  // - the same matrix exercised by the C++/Swift/Kotlin unit suites, but
   // through the full JS → bridge → C++ pipeline on a real device.
 
   it("put({ path }, copy): leaves source in place, registers entry", async () => {
@@ -1384,7 +1384,7 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.sizeBytes, 11);
   });
 
-  // ── put binary fast path — JSI write host fn ───────────────────────────
+  // ── put binary fast path - JSI write host fn ───────────────────────────
   // Verifies on a real device that the synchronous JSI host fn
   // `globalThis.__mc_writeBytes` (installed by the native module's
   // `installJSI()` and registered against `mediacache::rn::InstanceRegistry`
@@ -1420,7 +1420,7 @@ describe("MediaCache Integration", () => {
   it("handle: await resolves to CachedMedia, .key matches at create time", async () => {
     const r = await tapAndWaitForResult("handle-await");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return; // web — covered elsewhere
+    if ((r.data as any)?._skipped) return; // web - covered elsewhere
     assert.strictEqual(typeof (r.data as any)?.keyAtCreate, "string");
     assert.strictEqual((r.data as any)?.resolvedKey, (r.data as any)?.keyAtCreate);
     assert.strictEqual((r.data as any)?.hasSrc, true);
@@ -1434,7 +1434,7 @@ describe("MediaCache Integration", () => {
     // Zero events are tolerated on impossibly-fast platforms; what we
     // care about is "every event we DID get matches this key", which
     // the op already encodes into `ok`. We additionally pin the
-    // `bytesReceived` wire field — a regression here would mean
+    // `bytesReceived` wire field - a regression here would mean
     // `MediaCacheModule` lost the field on iOS or Android.
     assert.strictEqual((r.data as any)?.allKeysMatch, true);
   });
@@ -1457,7 +1457,7 @@ describe("MediaCache Integration", () => {
     if ((r.data as any)?._skipped) return;
     assert.strictEqual((r.data as any)?.initialStatus, "loading");
     // After cancel(): either `cancelled` (race won) or `cached` (download
-    // beat the cancel call on a fast loopback). Both are valid — what
+    // beat the cancel call on a fast loopback). Both are valid - what
     // we're asserting is that cancel() is non-blocking and updates
     // synchronous state.
     assert.ok(
@@ -1558,7 +1558,7 @@ describe("MediaCache Integration", () => {
     if ((r.data as any)?._skipped) return;
     const d = r.data as any;
     // A raw sibling sees strictly MORE producer ticks when a fine subscriber
-    // is present (retune), and fewer again once it leaves (relax) — proving
+    // is present (retune), and fewer again once it leaves (relax) - proving
     // the everyMs request drove the source, not just this listener's view.
     assert.ok(
       d.retuned > d.baseline,
@@ -1574,7 +1574,7 @@ describe("MediaCache Integration", () => {
 /**
  * Video playback e2e (video-e2e-test-plan Group V1/V2). These ops mount a REAL
  * <StreamingVideo>/<CachedVideo> and prove liveness ("it actually decodes") via
- * currentTime advancing — no screenshots. They need ~2× the timeout of cache
+ * currentTime advancing - no screenshots. They need ~2× the timeout of cache
  * ops (real ExoPlayer/AVPlayer decode + throttled fetch + prime steps), so each
  * uses a generous per-op deadline.
  */
@@ -1586,15 +1586,15 @@ describe("MediaCache Video Playback", () => {
   // demuxer (DASH is Android + web only). They still run on Android.
   const isIOS = device.getPlatform() === "ios";
 
-  // Video ops keep the app perpetually "non-idle" — a throttled/looping media
+  // Video ops keep the app perpetually "non-idle" - a throttled/looping media
   // download is an in-flight NSURLSession request and the in-app progress/poll
   // loops enqueue short JS timers. On iOS, DetoxSync idles on BOTH of those, so
   // every `element(...).getAttributes()` in `tapAndWaitForResult` blocks until
   // the idle timeout (the repeated "The app is busy with the following tasks"
-  // logs — 10 s each). Android's IdlingResource model doesn't gate on those, so
+  // logs - 10 s each). Android's IdlingResource model doesn't gate on those, so
   // there's no wait there. These ops decide completion IN-APP (they write the
   // result JSON themselves) and the poll loop provides its own liveness, so we
-  // don't need Detox's synchronization here at all — turn it off for the whole
+  // don't need Detox's synchronization here at all - turn it off for the whole
   // block. This is the standard Detox pattern for media-playback tests and is
   // what removes the multi-minute iOS waits (it does NOT affect what the ops
   // assert). Re-enabled afterwards so later suites keep full sync.
@@ -1619,7 +1619,7 @@ describe("MediaCache Video Playback", () => {
     assert.strictEqual((r.data as any)?.mediaRequests, 0, "warm replay must not hit the origin");
   }, VIDEO_TIMEOUT + 10000);
 
-  // V7.7 — dual-core parity: the C++ core (this native run) must satisfy the
+  // V7.7 - dual-core parity: the C++ core (this native run) must satisfy the
   // exact same cacheProgress push invariants that the RN-web run asserts against
   // the JS core (see test-app-rn/e2e/web-runtime.spec.ts). Guards the original
   // RN-Android regression (key mismatch → onCacheProgress never fired).
@@ -1645,7 +1645,7 @@ describe("MediaCache Video Playback", () => {
     assert.ok((r.data as any)?.maxTime >= 2);
   }, VIDEO_TIMEOUT + 10000);
 
-  (isIOS ? it.skip : it)("V1.6 WebM (VP9): decodes on Android/web (skipped on iOS — no AVFoundation VP9)", async () => {
+  (isIOS ? it.skip : it)("V1.6 WebM (VP9): decodes on Android/web (skipped on iOS - no AVFoundation VP9)", async () => {
     const r = await tapAndWaitForResult("video-stream-webm", VIDEO_TIMEOUT);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual((r.data as any)?.decoded, true, "Android/web must decode WebM");

@@ -10,7 +10,7 @@ import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js"
  *   • Cache-level   `on(type, fn)`         → `Map<type, Set<fn>>`
  *   • Per-key       `onForKey(type, key, fn)` → `Map<type, Map<key, Set<fn>>>`
  *
- * On `emit()` we look up both tiers by hash — no key comparison or filter
+ * On `emit()` we look up both tiers by hash - no key comparison or filter
  * predicate runs anywhere on the hot path. `hasListenersFor(type, key)`
  * is the gate producers use to skip event-object allocation when nobody
  * is listening (the common case for high-frequency progress emits).
@@ -24,7 +24,7 @@ import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js"
  * §10.9). Only the high-frequency, producer-gated progress events qualify;
  * discrete events have no source-side gate to retune and stay JS-filter-only.
  *
- * On this emitter that is `downloadProgress` alone — `cacheProgress` is a
+ * On this emitter that is `downloadProgress` alone - `cacheProgress` is a
  * StreamHandle event (`StreamEventMap`), retuned in the MSE/stream layer (web)
  * and via the native `cacheProgress` gate (RN), not through `CacheEventEmitter`.
  *
@@ -32,7 +32,7 @@ import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js"
  * way: `cacheProgress` was briefly added to `CacheEventType` for symmetry with
  * the native `EventType::CacheProgress`. The cadence gate that throttles it
  * lives in `video/stream.ts` and is fed by *handle* subscriptions, so a bus-only
- * subscriber resolved to "emit on every write" — one buffered-range walk per
+ * subscriber resolved to "emit on every write" - one buffered-range walk per
  * range write, where a handle subscriber asking for 1 Hz paid none. Native can
  * carry it on the bus because its gate and coalescing sit in the C++ core.
  * Before adding a high-frequency type here, give it a gate here.
@@ -58,7 +58,7 @@ export class CacheEventEmitter {
    * split into a global bucket (keyless `cache.on`) and per-key buckets
    * (`handle.on` / per-key `cache.on`). `minProgressInterval(type, key)`
    * returns the finest (min) request across both, letting the producer emit
-   * at exactly the fastest rate anyone is watching — and relax as observers
+   * at exactly the fastest rate anyone is watching - and relax as observers
    * leave. Each subscriber still filters its own view via `makeThrottled`;
    * this only governs how often the *source* emits.
    *
@@ -93,7 +93,7 @@ export class CacheEventEmitter {
 
   /**
    * Subscribe to events of the given type **scoped to a specific cache key**.
-   * Backed by an indexed `Map<type, Map<key, Set<fn>>>` — emit fan-out is
+   * Backed by an indexed `Map<type, Map<key, Set<fn>>>` - emit fan-out is
    * O(1) by key, with no key comparison. Used by `DownloadHandle.on()`.
    */
   onForKey<T extends CacheEvent = CacheEvent>(
@@ -129,7 +129,7 @@ export class CacheEventEmitter {
    * Promise-based companion to `on()`. Resolves with the next event of the
    * given type, or rejects if the provided `AbortSignal` aborts or the
    * timeout elapses. When `key` is supplied, only events matching that key
-   * resolve (uses the per-key index — no filtering).
+   * resolve (uses the per-key index - no filtering).
    */
   once<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
@@ -175,7 +175,7 @@ export class CacheEventEmitter {
   }
 
   /**
-   * Fan an event out to both tiers — cache-level subscribers for the type
+   * Fan an event out to both tiers - cache-level subscribers for the type
    * and per-key subscribers for `(type, event.key)`. No filtering; both
    * sets are direct hash lookups. Listener exceptions are logged and
    * swallowed so one bad listener can't poison the rest.
@@ -191,7 +191,7 @@ export class CacheEventEmitter {
    * Calls each listener, containing its exceptions.
    *
    * A throwing listener is a defect in the *host app*, not in the cache, and it
-   * is invisible from the app's side — the throw happens inside our emit, so
+   * is invisible from the app's side - the throw happens inside our emit, so
    * nothing the app wrote will catch it. Reporting it at `error` is the only way
    * the author finds out, and the record names the event so they know which of
    * their handlers to look at. Swallowing is still correct: one bad handler must
@@ -209,7 +209,7 @@ export class CacheEventEmitter {
 
   /**
    * Producer-side fast gate. Returns `true` if at least one listener is
-   * registered for `type` — either cache-level or, when `key` is supplied,
+   * registered for `type` - either cache-level or, when `key` is supplied,
    * for `(type, key)` specifically. Lets producers skip building event
    * payloads for types nobody is observing.
    *
@@ -228,7 +228,7 @@ export class CacheEventEmitter {
    * Register a subscriber's requested producer cadence for a progress event.
    * `key === null` registers a global (cross-key) floor from a keyless
    * `cache.on`; a string registers a per-key request. No-ops (returns an inert
-   * disposer) for non-progress types or a non-positive `everyMs` — i.e. a
+   * disposer) for non-progress types or a non-positive `everyMs` - i.e. a
    * subscriber that didn't ask for a specific rate leaves the producer at its
    * configured default. The returned disposer removes exactly this request,
    * so the producer relaxes when the finest observer unsubscribes.
@@ -272,7 +272,7 @@ export class CacheEventEmitter {
   /**
    * Finest (minimum) subscriber-requested `everyMs` for `(type, key)`,
    * combining the per-key requests with the global (keyless) floor. Returns
-   * `null` when no subscriber has requested a specific rate — the producer
+   * `null` when no subscriber has requested a specific rate - the producer
    * then falls back to its configured default. The producer resolves its
    * effective interval as `min(configDefault, minProgressInterval ?? ∞)`.
    */

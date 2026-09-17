@@ -3,7 +3,7 @@ import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { CacheApiStorageAdapter } from "../web/storage/cache-api-storage.js";
 
-describe("createMediaCache — default storage resolution", () => {
+describe("createMediaCache - default storage resolution", () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {

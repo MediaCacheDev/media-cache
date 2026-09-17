@@ -3,7 +3,7 @@
  * (docs/react-native-core-peer-dependency.md §15) and each copy calls
  * `createContext()`. Two contexts would mean a `<CacheProvider>` mounted from
  * `media-cache/react-native` is invisible to a `<CachedVideo>` from this
- * package — every video silently falling back to cache instance 0, with no
+ * package - every video silently falling back to cache instance 0, with no
  * error to explain it. The copies dodge that by creating the context once and
  * keeping it on a global.
  *

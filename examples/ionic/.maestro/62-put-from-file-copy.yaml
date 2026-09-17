@@ -5,13 +5,13 @@
 # default base64 `put`), and the native plugin (Kotlin / Swift) copies
 # the source file directly into the cache via the C++
 # `MediaCache::putFromPath` core. Bytes never cross the WebView↔native
-# bridge — the whole point of the path-based variant.
+# bridge - the whole point of the path-based variant.
 #
 # After the copy, the source MUST still be on disk and the resulting
 # entry MUST report `totalSize == 15` (15 bytes of "hello-file-copy"
 # decoded from base64) and `requestDefaults.refetchable == true`
 # (URL-ful put). Web has no real-FS analogue and `MediaCacheWeb.putFromPath`
-# throws — only run this flow on iOS / Android. Closed by the
+# throws - only run this flow on iOS / Android. Closed by the
 # cross-sdk_put_method plan.
 appId: ${APP_ID}
 ---

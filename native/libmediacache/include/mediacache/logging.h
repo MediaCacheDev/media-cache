@@ -21,7 +21,7 @@
  *
  * The core does not decide where records go. It emits an event name from
  * log_events.h plus a flat array of typed fields, and whichever host is
- * embedding it — an app's own logger, Timber, OSLog, the JS bridge — receives
+ * embedding it - an app's own logger, Timber, OSLog, the JS bridge - receives
  * them through a callback. With no callback registered nothing is emitted at
  * all, which is the right default for a library: printing to someone else's
  * console uninvited is a nuisance, and on mobile it is a nuisance that ships to
@@ -32,7 +32,7 @@
  * **The level is checked before the fields are built.** `MC_LOG_*` expands to a
  * guard around an atomic load, so a disabled record costs a comparison rather
  * than a string format. This matters because the interesting records live in
- * the loops — per-chunk reads, per-fragment appends — where formatting a
+ * the loops - per-chunk reads, per-fragment appends - where formatting a
  * message that nobody reads would be the single most expensive thing the loop
  * does.
  *
@@ -44,15 +44,15 @@
  * **Fields are borrowed, not owned.** A `Field` points at memory the caller
  * already has; nothing is copied on the way out, and the sink must copy
  * anything it wants to keep. Bound context (a `Logger`'s `cacheId`) is the one
- * exception — a logger owns its bound strings, because it outlives the call.
+ * exception - a logger owns its bound strings, because it outlives the call.
  */
 namespace mediacache::log {
 
 using Field = mc_log_field_t;
 
 /**
- * A field that is dropped rather than emitted. Optional context is common —
- * a cache key that isn't known yet, a byte count that doesn't apply — and
+ * A field that is dropped rather than emitted. Optional context is common -
+ * a cache key that isn't known yet, a byte count that doesn't apply - and
  * `cond ? log::str(k, v) : log::none()` reads better at the call site than
  * duplicating the whole emit in both branches.
  */
@@ -73,7 +73,7 @@ inline Field str(const char* key, const std::string& value) noexcept {
 
 /**
  * One overload for every integer width, so that call sites can pass whatever
- * they already have — `int`, `size_t`, `int64_t` — without a cast at each one.
+ * they already have - `int`, `size_t`, `int64_t` - without a cast at each one.
  */
 template <class T, class = std::enable_if_t<std::is_integral_v<T>>>
 inline Field i64(const char* key, T value) noexcept {
@@ -96,7 +96,7 @@ inline Field err(const std::exception& e) noexcept {
 /** The `errorCode` field, from one of the MC_ERROR_* constants. */
 inline Field code(const char* errorCode) noexcept { return str(MC_LOG_FIELD_ERROR_CODE, errorCode); }
 
-/** The `reason` field — why this happened, in the vocabulary's short form. */
+/** The `reason` field - why this happened, in the vocabulary's short form. */
 inline Field reason(const char* value) noexcept { return str(MC_LOG_FIELD_REASON, value); }
 
 /** Level names as they appear in JSON config: "trace" … "silent". */
@@ -106,7 +106,7 @@ const char* levelName(int level) noexcept;
 /**
  * A destination plus the level it wants, shared by every logger that writes to
  * it. One instance exists per cache, plus one process-wide instance for records
- * that belong to no cache — a config so malformed that construction failed has
+ * that belong to no cache - a config so malformed that construction failed has
  * nowhere else to go.
  *
  * Callbacks may be swapped while other threads are emitting; a record already
@@ -121,7 +121,7 @@ public:
     void setSink(mc_log_callback_t cb, void* userData) noexcept;
 
     /**
-     * `MC_LOG_SILENT` disables, and 0 means "unset" — inherit the process-wide
+     * `MC_LOG_SILENT` disables, and 0 means "unset" - inherit the process-wide
      * level, so that a host can raise verbosity globally without knowing which
      * caches exist.
      */
@@ -167,8 +167,8 @@ private:
     std::atomic<bool> hasSink_{false};
     // Fail-safe default: a target nobody configured still redacts.
     std::atomic<bool> redactUrls_{true};
-    // A sink that throws is reported nowhere — there is nothing left to report
-    // it to — so it is recorded here instead, for tests and for anyone
+    // A sink that throws is reported nowhere - there is nothing left to report
+    // it to - so it is recorded here instead, for tests and for anyone
     // wondering why their records stopped.
     mutable std::atomic<int64_t> sinkThrows_{0};
 
@@ -181,7 +181,7 @@ public:
  * target plus whatever context has been bound to it.
  *
  * A default-constructed logger writes to the process-wide target, which is what
- * standalone use of a subsystem (and most of the test suite) wants — records
+ * standalone use of a subsystem (and most of the test suite) wants - records
  * still work, they just aren't attributed to a cache.
  */
 class Logger {
@@ -223,7 +223,7 @@ const char* currentThreadName() noexcept;
 
 /**
  * Emit if the level is enabled. The guard is the whole point: everything after
- * the comma — every `log::str`, every `std::to_string` — is skipped when the
+ * the comma - every `log::str`, every `std::to_string` - is skipped when the
  * level is off.
  *
  *   MC_WARN(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED,

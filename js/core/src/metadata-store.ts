@@ -34,7 +34,7 @@ function isLegacyChildRow(entry: CacheEntry): boolean {
   return entry.parentKey != null && entry.parentKey !== "";
 }
 
-/** Tier-2 parent record: chunks are their own records — never embed the table. */
+/** Tier-2 parent record: chunks are their own records - never embed the table. */
 function stripChunks(entry: CacheEntry): CacheEntry {
   if (!entry.chunks) return entry;
   const { chunks: _chunks, ...rest } = entry;
@@ -84,7 +84,7 @@ export class MetadataStore {
   /**
    * Tier-2 only: packed-table chunk ids changed / removed since the last flush,
    * grouped by parent. A chunk mutation on a tier-2 backend dirties ONLY its
-   * chunk record — never the parent entry — so a segment write persists as one
+   * chunk record - never the parent entry - so a segment write persists as one
    * O(1) `putChunk` instead of re-putting the parent's whole table (§9 of
    * storage-vs-index-what-lives-where.md).
    */
@@ -112,7 +112,7 @@ export class MetadataStore {
    * Tier-3 pushdown eligibility cache (§ tier3-query-pushdown-design 3.1):
    * chunk-granularity parents disable the query path (their candidates are
    * synthesized from packed chunk tables, which the backend can't rank).
-   * Recomputed lazily — invalidated at the markDirty/markRemoved choke points
+   * Recomputed lazily - invalidated at the markDirty/markRemoved choke points
    * every mutation flows through, plus load/read-through adoption.
    */
   private chunkParentsStale = true;
@@ -148,7 +148,7 @@ export class MetadataStore {
       typeof this.indexStorage.getChunks === "function";
 
     let mode = persistence?.mode ?? DEFAULT_PERSISTENCE.mode;
-    // `through` is only honoured on granular backends — on a blob store it would
+    // `through` is only honoured on granular backends - on a blob store it would
     // rewrite (and clobber) the whole blob per mutation (design §9.6). Fall back.
     if (mode === "through" && !this.granular) {
       this.log.warn("config.option_downgraded", {
@@ -168,7 +168,7 @@ export class MetadataStore {
 
     // Coherence (design §9.6 / persistence doc §5): `shared` implies
     // read-through unless explicitly disabled. Like `through`, read-through is
-    // only honoured on granular backends — a blob store would reparse the
+    // only honoured on granular backends - a blob store would reparse the
     // whole index per read.
     const shared = coherence?.shared ?? false;
     let readThrough = coherence?.readThrough ?? shared;
@@ -210,7 +210,7 @@ export class MetadataStore {
     }
   }
 
-  /** True when cross-realm `shared` mode is on (sweeps default off — §5.7). */
+  /** True when cross-realm `shared` mode is on (sweeps default off - §5.7). */
   get isShared(): boolean {
     return this.coherence.shared;
   }
@@ -302,7 +302,7 @@ export class MetadataStore {
     if (entry.parentKey === undefined) entry.parentKey = undefined;
     if ((entry as any).swrExpiresAt === undefined) entry.swrExpiresAt = null;
     // Persisted request-defaults (added with cross-SDK put). Older on-disk
-    // entries lack these fields — leaving them undefined is the correct
+    // entries lack these fields - leaving them undefined is the correct
     // fallthrough into the cache-config layer of resolveFetchContext.
     return entry;
   }
@@ -315,13 +315,13 @@ export class MetadataStore {
       try {
         for await (const entry of this.indexStorage.iterate()) {
           // Pre-§9 indexes persisted per-chunk child rows; the packed table is
-          // the single source of truth now — drop them (pre-release clean break).
+          // the single source of truth now - drop them (pre-release clean break).
           if (isLegacyChildRow(entry)) continue;
           this.cache.set(entry.key, this.hydrate(entry));
         }
         // Tier-2: parent records are persisted WITHOUT their packed chunk
         // table (each chunk is its own record); rehydrate per chunk-bearing
-        // parent — one indexed query per video.
+        // parent - one indexed query per video.
         if (this.chunksGranular) {
           for (const entry of this.cache.values()) {
             if (!entry.videoEvictionMode && !entry.chunkType) continue;
@@ -374,8 +374,8 @@ export class MetadataStore {
     this.firstDirtyAt = 0;
 
     // Queue behind a flush that is already writing rather than running beside
-    // it. Two passes over the same index records interleave, and — the reason
-    // this matters for teardown — `dispose()` would otherwise see `hasPending`
+    // it. Two passes over the same index records interleave, and - the reason
+    // this matters for teardown - `dispose()` would otherwise see `hasPending`
     // already cleared by the running flush and return while its writes were
     // still in the air.
     const run = (this.inflight ?? Promise.resolve()).then(() => this.flushPending());
@@ -402,7 +402,7 @@ export class MetadataStore {
       for (const key of dirty) {
         const entry = this.cache.get(key);
         if (entry) {
-          // Tier-2: chunks are their own records — strip the packed table from
+          // Tier-2: chunks are their own records - strip the packed table from
           // the parent record or every parent touch would rewrite all of it.
           await this.indexStorage.putEntry?.(
             this.chunksGranular ? stripChunks(entry) : entry,
@@ -523,7 +523,7 @@ export class MetadataStore {
         const local = this.cache.get(key);
         if (local) {
           // Cross-realm delete. Drop local state without re-persisting the
-          // removal — the other realm already deleted the record.
+          // removal - the other realm already deleted the record.
           this.cache.delete(key);
           this.dirtyChunks.delete(key);
           this.removedChunks.delete(key);
@@ -606,9 +606,9 @@ export class MetadataStore {
    * Record a failure against a key, creating a bytes-less row when the asset
    * has never succeeded.
    *
-   * The row deliberately carries the `url` — that is what stops it being read
+   * The row deliberately carries the `url` - that is what stops it being read
    * as a provisional stub (an interrupted download, which has no URL to refetch
-   * from) — and `complete: false`, which is what stops it ever being served.
+   * from) - and `complete: false`, which is what stops it ever being served.
    * Both are load-bearing, not incidental.
    *
    * `maxEntries` is enforced here rather than by the eviction manager, because
@@ -638,7 +638,7 @@ export class MetadataStore {
   /**
    * Drop a key's failure record. Returns what was dropped, or `null`.
    *
-   * A row that held nothing but the failure goes with it — leaving a
+   * A row that held nothing but the failure goes with it - leaving a
    * zero-byte incomplete row behind would be an index that claims an asset it
    * does not have.
    */
@@ -668,7 +668,7 @@ export class MetadataStore {
    * Drop failure rows that are past their retention, then the
    * least-recently-failed ones if there are still more than `maxEntries`.
    *
-   * Runs on write rather than on a timer — the set only grows when something
+   * Runs on write rather than on a timer - the set only grows when something
    * fails, so that is the only moment it can need pruning, and it saves the
    * feature owning a timer it otherwise has none of.
    *
@@ -744,11 +744,11 @@ export class MetadataStore {
 
   /**
    * A parent's cached chunks as ephemeral `CacheEntry`-shaped rows synthesized
-   * from the packed table (§9) — the SINGLE source of truth for chunk metadata.
+   * from the packed table (§9) - the SINGLE source of truth for chunk metadata.
    * Same key shape as the old materialised child rows
    * (`<parent>:range:<fromBytes>-<toBytes>`), so `listChunks()` and the eviction
    * policies see an unchanged surface. Sorted by byte offset. The rows are NOT
-   * in the index map — mutate chunks via `upsertChunkMeta`/`removeChunkMeta`.
+   * in the index map - mutate chunks via `upsertChunkMeta`/`removeChunkMeta`.
    */
   getChunks(parentKey: string): CacheEntry[] {
     const parent = this.cache.get(parentKey);
@@ -832,7 +832,7 @@ export class MetadataStore {
     return this.getAll()
       .filter((e) => !e.parentKey)
       // A streamed parent carries its bytes in the packed chunk table, not on
-      // the row — the row's `size` is only ever written by a whole-file store.
+      // the row - the row's `size` is only ever written by a whole-file store.
       // Reporting it raw made a fully cached video list as 0 B, so anything
       // built on `list()` (a storage UI, a quota estimate) under-reported a
       // cached video by its entire size.
@@ -874,7 +874,7 @@ export class MetadataStore {
       ...(ttlSec != null ? { ttl: ttlSec } : prev?.ttl != null ? { ttl: prev.ttl } : {}),
       createdAt: prev?.createdAt ?? now,
     };
-    // Tier-2: one O(1) chunk record — the parent entry is untouched. Otherwise
+    // Tier-2: one O(1) chunk record - the parent entry is untouched. Otherwise
     // the table rides the parent record / index blob, so dirty the parent.
     if (this.chunksGranular) this.markChunkDirty(parentKey, id);
     else this.markDirty(parentKey);
@@ -895,7 +895,7 @@ export class MetadataStore {
     const parent = this.cache.get(parentKey);
     if (!parent) return null;
 
-    // The packed chunk table is the single source of truth (§9) — the native
+    // The packed chunk table is the single source of truth (§9) - the native
     // core aggregates the same way.
     let totalCached = 0;
     let maxAccess = parent.lastAccessedAt;
@@ -960,7 +960,7 @@ export class MetadataStore {
    * Tier-3 query pushdown (tier3-query-pushdown-design.md §3): ask the backend
    * to rank eviction candidates with its own query instead of materializing and
    * sorting every entry here. Returns `null` when pushdown is not eligible or
-   * yielded nothing usable — callers then take {@link getEvictionCandidates}.
+   * yielded nothing usable - callers then take {@link getEvictionCandidates}.
    *
    * Contract highlights:
    * - Freshness: dirty/removed keys are flushed to the backend first, so the
@@ -968,7 +968,7 @@ export class MetadataStore {
    * - The backend returns keys only; each is resolved against the
    *   authoritative in-memory map and re-checked (raced deletes/pins,
    *   `isProtected` in-flight state, which cannot be pushed down).
-   * - Chunk-granularity parents force the in-memory path — their candidates
+   * - Chunk-granularity parents force the in-memory path - their candidates
    *   are synthesized from packed chunk tables the backend can't rank.
    * - An adapter throw disables pushdown for this store instance (fail-safe;
    *   the in-memory path is always correct).
@@ -1015,11 +1015,11 @@ export class MetadataStore {
       if (entry.parentKey) continue; // backend must only rank top-level rows
       if (entry.pinned) continue; // raced pin
       if (isProtected?.(entry.key)) continue; // in-flight, not pushable
-      if (isFailureOnlyEntry(entry)) continue; // frees nothing — see below
+      if (isFailureOnlyEntry(entry)) continue; // frees nothing - see below
       usable.push(entry);
       if (usable.length >= count) break;
     }
-    // A fully-filtered page falls back for this round rather than paginating —
+    // A fully-filtered page falls back for this round rather than paginating -
     // correctness never depends on the query (design §2.5).
     return usable.length > 0 ? usable : null;
   }
@@ -1027,7 +1027,7 @@ export class MetadataStore {
   /**
    * @param isProtected Optional predicate identifying keys that must not be
    *   evicted right now (e.g. an in-flight download / actively-streamed video).
-   *   Checked against the entry key and, for chunks, the parent key — so a
+   *   Checked against the entry key and, for chunks, the parent key - so a
    *   protected parent shields all its chunks.
    */
   getEvictionCandidates(
@@ -1036,7 +1036,7 @@ export class MetadataStore {
   ): CacheEntry[] {
     const all: CacheEntry[] = [];
     for (const e of this.cache.values()) {
-      // Chunk candidates come ONLY from packed tables (§9) — a stray child row
+      // Chunk candidates come ONLY from packed tables (§9) - a stray child row
       // in the map (legacy external set()) must not double-count.
       if (e.parentKey) continue;
       if (e.pinned) continue;
@@ -1044,14 +1044,14 @@ export class MetadataStore {
       // whose bytes are actively being written.
       if (isProtected?.(e.key)) continue;
       // A failure-only row holds no bytes, so evicting it frees nothing while
-      // still costing an eviction event and a `cacheEvicted` log line — and
+      // still costing an eviction event and a `cacheEvicted` log line - and
       // worse, dropping the record hands the dead asset its full request budget
       // back, so a byte-pressure sweep would silently undo the suppression.
       // `NegativeCacheConfig.maxEntries` is what bounds these instead.
       if (isFailureOnlyEntry(e)) continue;
 
       if (e.videoEvictionMode === "chunk") {
-        // Chunk mode: the parent is never a candidate — its cached chunks are,
+        // Chunk mode: the parent is never a candidate - its cached chunks are,
         // synthesized from the packed table (§9). Pinned/protected parents
         // shield all their chunks (handled by the two guards above).
         all.push(...this.getChunks(e.key));

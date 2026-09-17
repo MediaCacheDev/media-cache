@@ -9,7 +9,7 @@
  * must stay out.
  *
  * `scripts/check_entry_graphs.mjs` checks the second property where it really
- * counts — the built bundle. This checks both at source level, which is faster
+ * counts - the built bundle. This checks both at source level, which is faster
  * and runs on every test.
  */
 import { describe, it, expect } from "vitest";

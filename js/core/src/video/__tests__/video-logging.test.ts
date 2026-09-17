@@ -28,7 +28,7 @@ function session(level: "debug" | "warn", fetcher: typeof fetch) {
 
 /**
  * A fetcher whose HEAD reports the size, and whose GET either honours the range
- * (206) or ignores it and returns the whole body (200) — the latter being how a
+ * (206) or ignores it and returns the whole body (200) - the latter being how a
  * server without range support actually behaves, and what the session treats as
  * the definitive answer.
  */

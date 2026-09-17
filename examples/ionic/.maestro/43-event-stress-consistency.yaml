@@ -1,4 +1,4 @@
-#  Regression guard for TEST_MATRIX §P1.5f — Capacitor native-bridge event
+#  Regression guard for TEST_MATRIX §P1.5f - Capacitor native-bridge event
 #  fan-out bug. Multiple plugin.on() calls for the same (cacheId, eventType)
 #  must share a single native callback, so every real C++ event produces
 #  exactly one notifyListeners() call regardless of subscriber count.

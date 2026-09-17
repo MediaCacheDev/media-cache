@@ -137,7 +137,7 @@ class MediaCache {
 
   CompositeEntry composite(String parentKey) =>
       throw UnsupportedError(_kUnsupported);
-  // Flat composite (Layer-2 member / Layer-1 chunk) convenience methods — mirror
+  // Flat composite (Layer-2 member / Layer-1 chunk) convenience methods - mirror
   // the `media_cache_io.dart` public surface so the stub (used on unsupported
   // platforms and by bare `dart analyze`) type-checks against the same API.
   Future<void> compositeWriteMember(
@@ -263,7 +263,7 @@ class DownloadHandle {
 
 /// Body-reader extension stub for Flutter Web. Exists for static API
 /// surface parity with the `dart:io` build (see `media_cache_io.dart`)
-/// — every method throws [UnsupportedError] at runtime since web Dart
+/// - every method throws [UnsupportedError] at runtime since web Dart
 /// cannot read on-disk cache files.
 extension CachedMediaBody on CachedMedia {
   Future<Uint8List> data() => throw UnsupportedError(_kUnsupported);

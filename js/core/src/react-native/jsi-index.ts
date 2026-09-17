@@ -6,7 +6,7 @@ import { silentLog, type Log } from "../logging/index.js";
  * JSI zero-copy index fast path (Tier 3 of `rn-jsi-index-sharing-plan.md`).
  *
  * When the native module installs `globalThis.__mc_index` (a JSI
- * HostObject backed by the C++ `MediaCache` metadata index — see
+ * HostObject backed by the C++ `MediaCache` metadata index - see
  * `js/react-native/cpp/JSIIndexInstaller.cpp`),
  * `createBackendCacheStore` can read cached-entry metadata **synchronously**
  * straight from the canonical native index, instead of mirroring it into a
@@ -18,7 +18,7 @@ import { silentLog, type Log } from "../logging/index.js";
  * live `MediaCache*` through the C++ `InstanceRegistry`. This module wraps
  * it in a per-instance `BoundIndex` so callers get the ergonomic
  * `idx.get(key)` / `idx.size` / `idx.keys()` / `idx.entries()` surface the
- * plan describes — with the `instanceId` baked in.
+ * plan describes - with the `instanceId` baked in.
  *
  * Returns `null` whenever the fast path is unavailable (Hermes off,
  * old paper arch without JSI, web, or a mocked native module in tests),
@@ -70,7 +70,7 @@ export function isJSIIndexInstalled(): boolean {
 
 /**
  * Returns a `instanceId`-bound view over the JSI index host object, or
- * `null` if the fast path isn't installed (or no `instanceId` is known —
+ * `null` if the fast path isn't installed (or no `instanceId` is known -
  * a JS backend, for instance, has no native index to share).
  *
  * The returned view is a thin synchronous wrapper: every read forwards to
@@ -86,7 +86,7 @@ export function getBoundIndex(
   if (!idx || typeof idx.get !== "function") return null;
 
   // Every read here degrades to an empty answer, which the UI shows as an empty
-  // cache — indistinguishable from a cache that genuinely holds nothing. These
+  // cache - indistinguishable from a cache that genuinely holds nothing. These
   // are synchronous per-render reads and a torn-down host object fails on all of
   // them, so only the first failure per method is worth a warning.
   const reported = new Set<string>();

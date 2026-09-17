@@ -25,7 +25,7 @@ export interface NavigationFallbackConfig {
   resolveKey?: (url: string) => string;
   /**
    * Strategy for navigation requests.
-   * - "network-first": try network, fall back to cache (default — keeps
+   * - "network-first": try network, fall back to cache (default - keeps
    *   HTML fresh when online, works offline)
    * - "cache-first": serve cached HTML immediately
    */
@@ -46,7 +46,7 @@ export interface FetchHandlerConfig {
 
   /**
    * The media-cache SW handler. Created via `createMediaCacheSWHandler()`.
-   * Handles all non-navigation GET requests — same-origin static assets,
+   * Handles all non-navigation GET requests - same-origin static assets,
    * cross-origin CDN resources, OPFS Range video, etc.
    *
    * All assets cached via `cache.prefetch()` or `cache.get()` on the main
@@ -58,14 +58,14 @@ export interface FetchHandlerConfig {
 /**
  * Creates a composable SW fetch handler that chains:
  *
- * 1. **Navigation** — network-first (or cache-first) with offline fallback
+ * 1. **Navigation** - network-first (or cache-first) with offline fallback
  *    from the media-cache bucket
- * 2. **Media handler** — serves all other requests from media-cache
+ * 2. **Media handler** - serves all other requests from media-cache
  *    (same-origin assets, cross-origin CDN, OPFS Range video)
- * 3. **Pass-through** — anything unmatched goes to the network normally
+ * 3. **Pass-through** - anything unmatched goes to the network normally
  *
  * All cached content is managed by media-cache on the main thread via
- * `cache.prefetch()` / `cache.get()` — giving you full control over
+ * `cache.prefetch()` / `cache.get()` - giving you full control over
  * strategies, TTL, eviction, and storage adapters. No separate precache
  * system needed.
  *

@@ -21,10 +21,10 @@ internal object VideoMemberRequest {
      * fragment) is used: `.m3u8`/`.m3u`/`.mpd` → manifest, `.key` → key,
      * everything else → segment.
      *
-     * Manifest detection is the load-bearing case — the first manifest request
+     * Manifest detection is the load-bearing case - the first manifest request
      * establishes the store's master / parent key. Media (variant) playlists are
      * `.m3u8` too, so they also map to manifest (manifest TTL). HLS AES keys
-     * without a `.key` extension fall through to segment kind (TTL only — does
+     * without a `.key` extension fall through to segment kind (TTL only - does
      * not affect correctness, since the member id is the URL either way).
      */
     fun classify(url: String): MemberKind {
@@ -53,7 +53,7 @@ internal object VideoMemberRequest {
 /**
  * ExoPlayer `DataSource.Factory` for adaptive streaming (HLS/DASH) that routes
  * every manifest, segment and key fetch through a single per-video
- * [VideoMemberStore] — "one cache entry per video".
+ * [VideoMemberStore] - "one cache entry per video".
  *
  * Unlike iOS (which runs a local proxy and rewrites playlists), ExoPlayer parses
  * the manifest itself and requests each URL through this one factory, so no proxy
@@ -64,7 +64,7 @@ internal object VideoMemberRequest {
  *
  * The factory **owns** the store: wrap it with `DefaultMediaSourceFactory(...)`
  * (which auto-detects HLS/DASH from the `MediaItem` URI) and [close] it when the
- * player is released — the store borrows the cache's storage + HTTP client, so it
+ * player is released - the store borrows the cache's storage + HTTP client, so it
  * must be closed before the owning [MediaCache].
  */
 @UnstableApi
@@ -84,7 +84,7 @@ class VideoMemberDataSourceFactory internal constructor(
  * A `DataSource` that serves one HLS/DASH member (manifest, segment or key, or a
  * byte-range slice of one) from a shared [VideoMemberStore]. Each `open()` pulls
  * the whole member (or requested range) into memory via [VideoMemberStore.fetchThrough]
- * — cache-hit or network — then streams it out. This mirrors the iOS proxy's
+ * - cache-hit or network - then streams it out. This mirrors the iOS proxy's
  * fetch-then-serve model and keeps `read()` non-blocking once `open()` returns.
  *
  * One store is shared across every `DataSource` the factory creates, so the
@@ -119,7 +119,7 @@ class VideoMemberDataSource internal constructor(
         }
 
         // fetchThrough already honoured the requested range, so the returned
-        // bytes are exactly what this DataSpec asked for — serve from index 0.
+        // bytes are exactly what this DataSpec asked for - serve from index 0.
         data = bytes
         readPosition = 0
         bytesRemaining = bytes.size

@@ -36,7 +36,7 @@ class MediaCache {
   final List<int> _listenerIds = [];
 
   // Open desktop FFI event bridges (one NativeCallable per active eventStream).
-  // Tracked so dispose() closes them — an un-closed NativeCallable.listener
+  // Tracked so dispose() closes them - an un-closed NativeCallable.listener
   // keeps the isolate alive indefinitely.
   final Set<NativeCallable<McEventCallbackNative>> _eventCallbacks = {};
 
@@ -44,7 +44,7 @@ class MediaCache {
   // dispose or the isolate never exits.
   NativeCallable<McLogRecordCallbackNative>? _logCallback;
 
-  /// This instance's logger — the Dart SDK's own records go here, and so do the
+  /// This instance's logger - the Dart SDK's own records go here, and so do the
   /// core's once the bridge is up. Silent until [create] configures it, so code
   /// that runs before then has somewhere safe to log.
   Log _log = Log.silent;
@@ -60,7 +60,7 @@ class MediaCache {
   /// the app its removal at [dispose].
   bool _sharingDartCookies = false;
 
-  /// The cookie store this cache's HTTP client draws on — the seam Flutter
+  /// The cookie store this cache's HTTP client draws on - the seam Flutter
   /// needs and the other SDKs don't, because Dart's `HttpClient` keeps its
   /// cookies where OkHttp and `URLSession` cannot see them. See
   /// [MediaCacheCookies], and [MediaCacheHttpOverrides] for the automatic
@@ -81,7 +81,7 @@ class MediaCache {
 
   MediaCache._();
 
-  /// Async factory — works on all platforms.
+  /// Async factory - works on all platforms.
   static Future<MediaCache> create({required CacheConfig config}) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
@@ -103,7 +103,7 @@ class MediaCache {
   /// cache's; Dart's keeps its jar in the VM.
   ///
   /// Off on desktop and on a `cookies: false` cache, where there is no shared
-  /// store to reach — [MediaCacheCookies.available] is the same question.
+  /// store to reach - [MediaCacheCookies.available] is the same question.
   void _shareDartCookies(CacheConfig config) {
     if (!config.shareDartCookies || !cookies.available) return;
     MediaCacheHttpOverrides.install(cookies);
@@ -118,7 +118,7 @@ class MediaCache {
         redactUrls: config.redactUrls,
       );
 
-  /// Sync constructor — only works on desktop platforms (macOS, Linux, Windows).
+  /// Sync constructor - only works on desktop platforms (macOS, Linux, Windows).
   factory MediaCache({required CacheConfig config}) {
     if (_useChannel) {
       throw StateError('On Android/iOS, use MediaCache.create() instead');
@@ -140,7 +140,7 @@ class MediaCache {
     final b = _bindings!;
 
     // Desktop reaches the engine through FFI, with no platform plugin to turn
-    // `location` into a directory — and this constructor is synchronous, so it
+    // `location` into a directory - and this constructor is synchronous, so it
     // cannot await `path_provider` either. Say that, rather than passing a
     // relative path the engine will reject into a cache that fails every write
     // while looking configured, which is what the old `'mediacache'` default
@@ -151,7 +151,7 @@ class MediaCache {
         config.basePath,
         'config.basePath',
         'an absolute path is required on desktop, where `location` cannot be '
-            'resolved — e.g. `basePath: "${'\${(await getApplicationCacheDirectory()).path}'}/mediacache"` '
+            'resolved - e.g. `basePath: "${'\${(await getApplicationCacheDirectory()).path}'}/mediacache"` '
             'from package:path_provider',
       );
     }
@@ -220,7 +220,7 @@ class MediaCache {
     final defaultNamingPtr = config.defaultNaming.toNativeUtf8();
     configPtr.ref.defaultNaming = defaultNamingPtr;
 
-    // Cache-level video defaults — mirror the MethodChannel (mobile) path so the
+    // Cache-level video defaults - mirror the MethodChannel (mobile) path so the
     // desktop FFI path also honors the video shape / videoPrefetch. Previously
     // these McConfig fields were left zero-initialised, so a cache-level
     // prefetchBytes/prefetchSeconds/fetchAheadSeconds/downloadMode/shape
@@ -309,7 +309,7 @@ class MediaCache {
   ///
   /// Registered after construction rather than through `McConfig.logCallback`
   /// because a [NativeCallable.listener] runs on the isolate event loop *after*
-  /// the emitting call has returned, so it needs the owned-delivery variant —
+  /// the emitting call has returned, so it needs the owned-delivery variant -
   /// the same reason the event bridge uses `mc_on_event_owned`. The cost is
   /// that records emitted during `mc_create` itself have nowhere to go yet.
   void _installNativeLogBridge(CacheConfig config) {
@@ -427,7 +427,7 @@ class MediaCache {
   /// Legacy accessor. Wraps the address in a Pointer for FFI consumers.
   Pointer<Void> get nativePointer => Pointer.fromAddress(nativePointerAddress);
 
-  /// Always false on native platforms — Service Workers are a web-only concept.
+  /// Always false on native platforms - Service Workers are a web-only concept.
   bool get isServiceWorkerControlled => false;
 
   // ── Get ──────────────────────────────────────────────────────────────
@@ -520,7 +520,7 @@ class MediaCache {
   ///
   /// [items] is the canonical shape: each [PrefetchItem]'s `options` override
   /// [shared] (item wins per field; `tags` are unioned). It is the only form
-  /// that can set a per-URL [GetOptions.cacheKey] — a `cacheKey` on [shared] is
+  /// that can set a per-URL [GetOptions.cacheKey] - a `cacheKey` on [shared] is
   /// ignored (it would collide across URLs). See [prefetchUrl] / [prefetchUrls]
   /// for the single-URL and shared-batch sugar.
   Future<void> prefetch(List<PrefetchItem> items, {GetOptions? shared}) async {
@@ -533,12 +533,12 @@ class MediaCache {
     }
   }
 
-  /// Single-URL sugar — `options` are that URL's own (a per-URL
+  /// Single-URL sugar - `options` are that URL's own (a per-URL
   /// [GetOptions.cacheKey] is allowed here).
   Future<void> prefetchUrl(String url, {GetOptions? options}) =>
       prefetch([PrefetchItem(url, options: options)]);
 
-  /// Shared-batch sugar — `options` apply to every URL. A [GetOptions.cacheKey]
+  /// Shared-batch sugar - `options` apply to every URL. A [GetOptions.cacheKey]
   /// on `options` is ignored (it would collide across URLs).
   Future<void> prefetchUrls(List<String> urls, {GetOptions? options}) =>
       prefetch([for (final u in urls) PrefetchItem(u)], shared: options);
@@ -548,7 +548,7 @@ class MediaCache {
   /// normalised honouring `opts.includeQueryString` (with the
   /// cache-level default as fallback).
   ///
-  /// Pure Dart — does NOT round-trip through the platform channel.
+  /// Pure Dart - does NOT round-trip through the platform channel.
   /// Mirrors the canonical `resolveCacheKey` rules on Swift / Kotlin /
   /// JS / RN bit-for-bit so cross-platform tests can compare the same
   /// `(url, opts)` -> key without per-platform translation.
@@ -564,7 +564,7 @@ class MediaCache {
   }
 
   /// Returns a {@link DownloadHandle} with full event / state /
-  /// cancel / setPriority surface — the Flutter equivalent of
+  /// cancel / setPriority surface - the Flutter equivalent of
   /// `cache.get(url)` returning a Handle on Swift / Kotlin / JS / RN.
   ///
   /// `cache.get(...)` continues to return `Future<CachedMedia?>` for
@@ -588,7 +588,7 @@ class MediaCache {
     );
   }
 
-  /// Alias of [getLive] — matches the naming on the cross-platform
+  /// Alias of [getLive] - matches the naming on the cross-platform
   /// React hook (`useCachedMedia`) and the JS package's
   /// `cache.handle(url)` helper. Subscribe-only callers (no fetch
   /// needed because another call site initiated the download) can
@@ -606,7 +606,7 @@ class MediaCache {
   /// **Platform support.** Implemented on Android and iOS (the
   /// dominant Flutter targets) via the platform channel. Desktop FFI
   /// builds (macOS / Linux / Windows) silently no-op until the C ABI
-  /// gains a `mc_set_priority` symbol — track the C++
+  /// gains a `mc_set_priority` symbol - track the C++
   /// `MediaCache::setPriority` rollout. This keeps app code
   /// portable: callers don't need to branch on `Platform.isAndroid`
   /// to call `setPriority`.
@@ -617,13 +617,13 @@ class MediaCache {
       return;
     }
     // Desktop FFI: not yet exposed through the C ABI. Silently
-    // no-op so app code doesn't have to branch — when the binding
+    // no-op so app code doesn't have to branch - when the binding
     // lands, this drops in seamlessly.
   }
 
   /// Progress-event kind for the native cadence registry (design §10):
   /// `0` = downloadProgress, `1` = cacheProgress. `null` for every other event
-  /// type — those have no source-side gate to retune.
+  /// type - those have no source-side gate to retune.
   static int? _progressKind(EventType eventType) {
     switch (eventType) {
       case EventType.downloadProgress:
@@ -648,7 +648,7 @@ class MediaCache {
     return _cadence.register(kind, key, everyMs);
   }
 
-  /// Push a resolved cadence to native — channel on mobile, FFI on desktop.
+  /// Push a resolved cadence to native - channel on mobile, FFI on desktop.
   /// Fire-and-forget; degrades to a no-op when the native side lacks the
   /// symbol/method (older embedded libmediacache), leaving the per-subscriber
   /// client-side throttle as the only gate.
@@ -772,10 +772,10 @@ class MediaCache {
       optsPtr.ref.fromBytes = opts.range?.fromBytes ?? -1;
       optsPtr.ref.toBytes = opts.range?.toBytes ?? -1;
       // Seconds window (progressive-MP4 slice get): -1/-1 = unset. Honoured only
-      // when no byte range is given — `mc_get` resolves it via the moov.
+      // when no byte range is given - `mc_get` resolves it via the moov.
       optsPtr.ref.fromSeconds = opts.rangeSeconds?.fromSeconds ?? -1.0;
       optsPtr.ref.toSeconds = opts.rangeSeconds?.toSeconds ?? -1.0;
-      // Change-detection re-render stamp — accepted on get() for full parity
+      // Change-detection re-render stamp - accepted on get() for full parity
       // with put(); the C++ core writes it onto the entry on every resolve.
       // Freed in the finally block below.
       if (opts.version != null) {
@@ -789,7 +789,7 @@ class MediaCache {
 
       // The C++ core reports failures on `mc_get_result_t.error` (download
       // failure, cache-only miss, range fetch failure). Throw the real cause
-      // — aligns with the JS core's rejection contract ("response or throw").
+      // - aligns with the JS core's rejection contract ("response or throw").
       if (result.error != nullptr) {
         final message = result.error.toDartString();
         if (message.isNotEmpty) {
@@ -807,7 +807,7 @@ class MediaCache {
       final sizeBytes = result.sizeBytes;
 
       if (src.isEmpty && !fromCache && sizeBytes == 0) {
-        // Soft miss (no error) — e.g. an unresolvable seconds-range window.
+        // Soft miss (no error) - e.g. an unresolvable seconds-range window.
         return null;
       }
 
@@ -842,7 +842,7 @@ class MediaCache {
   /// Insert or replace a cache entry from caller-provided bytes. Mirrors
   /// the cross-platform `MediaCache.put` contract.
   ///
-  /// `url` may be `null` for "URL-less" puts — in that case
+  /// `url` may be `null` for "URL-less" puts - in that case
   /// `options.cacheKey` is REQUIRED (throws [ArgumentError] otherwise).
   /// URL-less entries are evicted on TTL expiry instead of refetched.
   ///
@@ -868,7 +868,7 @@ class MediaCache {
   /// File-install variant of [put] that adopts an existing on-disk file.
   /// Native side either renames (`move = true`; `rename(2)`, atomic on
   /// same FS, copy + unlink across FS) or copies. Bytes never enter
-  /// user-space buffers — useful when integrating with downloads /
+  /// user-space buffers - useful when integrating with downloads /
   /// share extensions / camera capture APIs that already write to disk.
   ///
   /// `srcPath` MUST be an absolute path to a regular file outside of the
@@ -927,7 +927,7 @@ class MediaCache {
     try {
       optsPtr.ref.strategy = opts.strategy.value;
       // Always-set on `put` so the persisted defaults capture the explicit
-      // intent — last-write-wins.
+      // intent - last-write-wins.
       optsPtr.ref.strategySet = 1;
       optsPtr.ref.ttl = opts.ttl ?? -1;
       optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
@@ -1207,8 +1207,8 @@ class MediaCache {
 
   /// Is there an entry for this URL or cache key?
   ///
-  /// Accepts either — the argument is tried as a key first, then resolved as a
-  /// URL — so passing the URL you called [get] with is always correct.
+  /// Accepts either - the argument is tried as a key first, then resolved as a
+  /// URL - so passing the URL you called [get] with is always correct.
   ///
   /// Existence only: an expired entry returns `true`, and so does a video with
   /// a single byte range cached. For "can I play this offline?" inspect the
@@ -1364,7 +1364,7 @@ class MediaCache {
     _bindings!.markActive(_native);
   }
 
-  /// Flushes coalesced index changes to the backing store now — the explicit
+  /// Flushes coalesced index changes to the backing store now - the explicit
   /// lifecycle durability point (index-persistence design §5.6). Call from an
   /// `AppLifecycleState.paused` handler; clean shutdown already flushes on
   /// [dispose].
@@ -1379,7 +1379,7 @@ class MediaCache {
   ///
   /// [deviceFreeBytes] is the free space on the volume holding the cache;
   /// omit (or pass a negative value) to let the native layer measure it.
-  /// [signalled] marks an authoritative host low-storage signal — it bypasses
+  /// [signalled] marks an authoritative host low-storage signal - it bypasses
   /// the configured `thresholdBytes` gate. Returns bytes evicted.
   Future<int> checkStoragePressure({
     int deviceFreeBytes = -1,
@@ -1494,7 +1494,7 @@ class MediaCache {
   /// Build a [RequestDefaults] from the persisted-defaults tail of the
   /// `mc_entry_t` struct returned by the FFI binding. Defensive about
   /// older native libraries: if the tail is uninitialised (`-1` /
-  /// `nullptr`) we return an empty bucket — matching the behaviour the
+  /// `nullptr`) we return an empty bucket - matching the behaviour the
   /// 3-tier resolver expects (fall through to cache config).
   RequestDefaults _requestDefaultsFromStruct(McEntry e) {
     Map<String, String>? headers;
@@ -1632,7 +1632,7 @@ class MediaCache {
   ///
   /// [removeOrphans] decides whether to also reclaim files no index entry
   /// claims. Omitted inherits [SyncConfig.removeOrphanedFiles], which is not
-  /// the same as `false` — an app that configured deletion still gets it from a
+  /// the same as `false` - an app that configured deletion still gets it from a
   /// bare `sync()`.
   Future<SyncResult> sync({bool? removeOrphans}) async {
     _checkDisposed();
@@ -1670,7 +1670,7 @@ class MediaCache {
 
   /// Stop the download for [key] outright. The transfer is aborted and its
   /// partial bytes discarded even if other `get()` calls were sharing it, and
-  /// those callers get a cancelled result — this is an imperative statement about
+  /// those callers get a cancelled result - this is an imperative statement about
   /// the download. [DownloadHandle.cancel] is the one that expresses a single
   /// caller's waning interest and leaves the download alone while others want it.
   Future<void> cancelDownload(String key) async {
@@ -1769,7 +1769,7 @@ class MediaCache {
     return StreamingSession._native(this, session, key);
   }
 
-  /// `stream()` — the native counterpart of web `cache.stream()`. A thin,
+  /// `stream()` - the native counterpart of web `cache.stream()`. A thin,
   /// web-symmetric alias for [createStreamingSession]: creates a session
   /// (registering [key] as a first-class cache entry and auto-warming the head
   /// from `options.prefetchBytes`/`prefetchSeconds`) and returns its
@@ -1782,7 +1782,7 @@ class MediaCache {
   }) =>
       createStreamingSession(key, url, options: options);
 
-  /// Feed-style stream prefetch — url-first: the cache key comes from
+  /// Feed-style stream prefetch - url-first: the cache key comes from
   /// `options.cacheKey` (falling back to the URL), matching `cache.get` and the
   /// JS core `cache.prefetchStream(url, options)`.
   Future<void> prefetchStream(
@@ -1855,7 +1855,7 @@ class MediaCache {
     final b = _bindings!;
     final keyPtr = key.toNativeUtf8();
     final urlPtr = url.toNativeUtf8();
-    // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects —
+    // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap selects -
     // parse `bitrate` to the native wire pair. No-op for progressive URLs.
     final bitrate = BitrateWire.parse(opts.bitrate);
     try {
@@ -1951,7 +1951,7 @@ class MediaCache {
       optsPtr.ref.priority = opts.priority.value;
       optsPtr.ref.prefetchBytes = opts.prefetchBytes;
       optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;
-      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      // Seconds - the C++ core converts to ms internally. Do NOT scale here.
       optsPtr.ref.fetchAheadSeconds = opts.fetchAheadSeconds;
 
       optsPtr.ref.videoStorageMode = _videoShapeAbi(opts.videoStorageMode);
@@ -2037,7 +2037,7 @@ class MediaCache {
 
   // ── Composite / VideoMemberStore ───────────────────────────────────────
 
-  /// "One cache entry, many parts" — id-addressed members + offset-addressed
+  /// "One cache entry, many parts" - id-addressed members + offset-addressed
   /// Layer-1 chunks under a single [parentKey]. Mirrors the web
   /// `cache.composite(parentKey)` and the native SDKs' `CompositeEntry`.
   /// Control-plane verbs (`has`/`list`/`evict`, and warming via `get(range:)`)
@@ -2045,12 +2045,12 @@ class MediaCache {
   /// `read`/`write`/`readChunk`/`writeChunk`.
   CompositeEntry composite(String parentKey) => CompositeEntry._(this, parentKey);
 
-  /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+  /// Canonical (Phase 4) explicit-window adaptive warm on the **cache** - the
   /// member store is implicit (auto-created from [options], used, and closed
   /// internally), matching `cache.warmVideoSection(url, opts)` on the JS core
   /// and the other SDKs. Parses the manifest, selects the `bitrate` rendition,
   /// windows the segments to `[fromSeconds, toSeconds)` (omit to warm the whole video),
-  /// and warms init/map + segments (+ HLS keys) — bytes never cross the bridge.
+  /// and warms init/map + segments (+ HLS keys) - bytes never cross the bridge.
   /// To reuse a member store across sections/renditions, call
   /// [VideoMemberStore.warmSection] directly instead.
   Future<WarmSectionResult> warmVideoSection(String url,
@@ -2081,7 +2081,7 @@ class MediaCache {
     }
   }
 
-  /// Per-video member store ("one cache entry per video") — the control-plane
+  /// Per-video member store ("one cache entry per video") - the control-plane
   /// for HLS/DASH section warming + offline. Borrows the cache's storage + HTTP
   /// client, so [VideoMemberStore.close] it BEFORE disposing this cache. The
   /// store inherits the cache-level signed-URL resolver (per-store resolvers
@@ -2135,7 +2135,7 @@ class MediaCache {
       cfgPtr.ref.headerCount = hk.length;
       cfgPtr.ref.includeQueryString = config.includeQueryString ? 1 : 0;
       // Adaptive members are already separate objects at manifest sizes, so an
-      // adaptive parent is always chunk-stored — the physical shape is not a
+      // adaptive parent is always chunk-stored - the physical shape is not a
       // caller choice here, only the eviction unit and the chunk unit are.
       cfgPtr.ref.videoEvictionMode = _videoShapeAbi(config.videoEvictionMode);
       cfgPtr.ref.chunkSizeBytes = config.chunkSizeBytes;
@@ -2431,7 +2431,7 @@ class MediaCache {
             'fetchThrough failed for "$url" (cache-only miss or network error)');
       }
       if (full > cap && readFn != null) {
-        // Already cached by the fetch — re-read (no second network fetch).
+        // Already cached by the fetch - re-read (no second network fetch).
         calloc.free(buf);
         cap = full;
         buf = calloc<Uint8>(cap);
@@ -2566,7 +2566,7 @@ class MediaCache {
     late StreamController<CacheEvent> controller;
 
     // Invoked on the isolate event loop for every core event. `ev` is a
-    // heap-owned, deep-copied `mc_event_t` (see mc_on_event_owned) — copy the
+    // heap-owned, deep-copied `mc_event_t` (see mc_on_event_owned) - copy the
     // fields out, then hand it back with `mc_event_free`. Freeing in the
     // callback (not before) is the required NativeCallable.listener contract.
     void onNative(Pointer<McEvent> ev, Pointer<Void> _) {
@@ -2641,7 +2641,7 @@ class MediaCache {
   ///
   /// Works on every platform: mobile via the EventChannel, desktop via the
   /// `mc_on_event_owned` FFI push bridge (both deliver [EventType.cacheProgress]
-  /// as a real, coalesced core event — no polling).
+  /// as a real, coalesced core event - no polling).
   Stream<CacheProgress> cacheProgressStream(
     String key, {
     Duration interval = const Duration(milliseconds: 250),
@@ -2730,7 +2730,7 @@ class MediaCache {
   }
 }
 
-/// [MediaCacheCookies] over the platform channel — see that class for why
+/// [MediaCacheCookies] over the platform channel - see that class for why
 /// Flutter is the only SDK that needs one.
 class _ChannelCookies extends MediaCacheCookies {
   _ChannelCookies(this._cache);
@@ -2772,7 +2772,7 @@ class _ChannelCookies extends MediaCacheCookies {
     if (!_cache._cookiesEnabled) {
       throw CookieSharingUnavailableError(
         'This cache was created with cookies: false, so it takes no part in '
-        "the app's cookie store — including through this API. Create it with "
+        "the app's cookie store - including through this API. Create it with "
         'cookies: true, or pass a Cookie header per request.',
       );
     }
@@ -2843,7 +2843,7 @@ const _terminalEvents = <EventType>{
 
 /// Wrap a user listener with throttling rules. Mirrors
 /// `makeThrottled` in the canonical JS package and the
-/// equivalent on Swift / Kotlin / RN — same leading/trailing
+/// equivalent on Swift / Kotlin / RN - same leading/trailing
 /// semantics, same ORed gates, same terminal-event bypass. The
 /// implementation is intentionally a verbatim port so cross-platform
 /// tests for handle throttling compare snapshot-for-snapshot.
@@ -2912,7 +2912,7 @@ void Function(CacheEvent) _makeThrottled(
 ///
 /// Mirrors the canonical `DownloadHandle` shape from the JS package
 /// (`packages/media-cache/src/download-handle.ts`) and its Swift /
-/// Kotlin / RN twins — same field names, same defaults, same
+/// Kotlin / RN twins - same field names, same defaults, same
 /// terminal-event teardown rules so cross-platform tests can compare
 /// without translation.
 class DownloadHandle {
@@ -2930,7 +2930,7 @@ class DownloadHandle {
   /// sufficient and avoids one bridge hop per `get()` call.
   final String key;
 
-  // Internal — the cache instance that produced this handle. Stored as a
+  // Internal - the cache instance that produced this handle. Stored as a
   // Dynamic ref to avoid a circular import from media_cache_io.dart.
   final MediaCache _cache;
   final Future<CachedMedia?> _future;
@@ -2964,7 +2964,7 @@ class DownloadHandle {
     // No event subscription here. The initial state already reports
     // `downloading`, and every later transition comes off `_future` settling,
     // so a handle costs nothing to hold. This used to listen to the *whole*
-    // cache event stream — every type, every key — purely to keep
+    // cache event stream - every type, every key - purely to keep
     // `bytesReceived` on the state fresh, which satisfied the core's
     // subscriber gate for `downloadProgress` on every handle ever created.
     // The byte counts are gone from `HandleState` (as on the JS core and
@@ -2973,7 +2973,7 @@ class DownloadHandle {
       if (_cancelled) return;
       if (result == null) {
         // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
-        // window) — hard failures, including cache-only misses, reject with
+        // window) - hard failures, including cache-only misses, reject with
         // the real native error and land in `onError` below. Mirrors the web
         // core's download-handle null path (settles idle, no synthetic error).
         _setState(_state.copyWith(
@@ -3003,15 +3003,15 @@ class DownloadHandle {
   /// Resolves with the [CachedMedia] entry once the download finishes
   /// (or `null` for a `cache-only` miss). Errors propagate through
   /// the future. This is the canonical "I just want the bytes / src"
-  /// path — equivalent to `await cache.get(url)` on every other
+  /// path - equivalent to `await cache.get(url)` on every other
   /// platform.
   Future<CachedMedia?> get asFuture => _future;
 
-  /// Convenience getter — the resolved local path or `null`. Throws if
+  /// Convenience getter - the resolved local path or `null`. Throws if
   /// the underlying future rejected.
   Future<String?> srcAsync() async => (await _future)?.src;
 
-  /// Convenience getter — the resolved [CachedMedia] entry or `null`
+  /// Convenience getter - the resolved [CachedMedia] entry or `null`
   /// (for cache-only misses).
   Future<CachedMedia?> entryAsync() => _future;
 
@@ -3061,17 +3061,17 @@ class DownloadHandle {
 
   // ─── Lifecycle control ──────────────────────────────────────────────
 
-  /// Cancel the in-flight fetch. Idempotent — second call is a no-op.
+  /// Cancel the in-flight fetch. Idempotent - second call is a no-op.
   /// Marks the handle [HandleStatus.cancelled] immediately; the
   /// underlying native download is aborted asynchronously through the
   /// channel. The [asFuture] resolves with whatever the native side
   /// happened to produce (typically `null` or an error). Cross-platform
   /// parity note: Swift and JS surface a `CancellationError`, but Dart
-  /// has no equivalent in `Future`'s standard error space — rely on
+  /// has no equivalent in `Future`'s standard error space - rely on
   /// `state.status == HandleStatus.cancelled` to branch.
   ///
   /// This handle is cancelled either way. The *download* stops only if no other
-  /// caller is still waiting on it — several `get()` calls for one key share a
+  /// caller is still waiting on it - several `get()` calls for one key share a
   /// single transfer, so closing one screen must not abandon the same asset for
   /// the rest of the UI. Use [MediaCache.cancelDownload] to stop a download
   /// regardless of who is waiting.
@@ -3097,7 +3097,7 @@ class DownloadHandle {
     unawaited(_cache.setPriority(key, priority).catchError((_) {}));
   }
 
-  /// Cleanup. Closes the broadcast controller — call from a
+  /// Cleanup. Closes the broadcast controller - call from a
   /// `dispose()` method when wrapping the handle in a stateful widget.
   /// Idempotent.
   void dispose() {
@@ -3132,7 +3132,7 @@ class DownloadHandle {
     });
     // Retune the per-key native producer to this subscriber's requested rate
     // (progress events only; no-op otherwise). `throttled` still filters this
-    // view on top — the producer just emits at the finest rate any live
+    // view on top - the producer just emits at the finest rate any live
     // observer of the key wants, and relaxes when they leave (design §10).
     final offCadence =
         _cache.registerProgressCadence(eventType, key, options?.everyMs ?? 0);
@@ -3195,7 +3195,7 @@ class DownloadHandle {
     required Future<CachedMedia?> future,
     int requestId = 0,
   }) {
-    // `options` is currently descriptive — it shapes the underlying
+    // `options` is currently descriptive - it shapes the underlying
     // `future` that's already in flight. Reserved for future
     // refresh()/replay() calls that need the original options.
     return DownloadHandle._(
@@ -3214,7 +3214,7 @@ class DownloadHandle {
 /// TS / Swift / Kotlin `CachedMedia` types.
 ///
 /// Reads bytes directly from the on-disk cache file pointed to by [CachedMedia.src]
-/// — bytes never round-trip through the FFI / MethodChannel boundary.
+/// - bytes never round-trip through the FFI / MethodChannel boundary.
 /// On Flutter Web this extension is unavailable; consumers should use the
 /// `media-cache` JS-core directly from the web build (see `media_cache.dart`'s
 /// conditional export).
@@ -3227,7 +3227,7 @@ extension CachedMediaBody on CachedMedia {
   /// Read the cached body as raw bytes.
   ///
   /// Throws [FileSystemException] when the file is missing, unreadable,
-  /// or [src] is a non-`file://` URI (e.g. an HLS proxy URL — those are
+  /// or [src] is a non-`file://` URI (e.g. an HLS proxy URL - those are
   /// streamed through the local proxy server, not materialised on disk).
   Future<Uint8List> data() => _srcAsFile().readAsBytes();
 
@@ -3235,14 +3235,14 @@ extension CachedMediaBody on CachedMedia {
   Future<String> text({Encoding encoding = utf8}) =>
       _srcAsFile().readAsString(encoding: encoding);
 
-  /// Read and JSON-parse the cached body as a [Map<String, dynamic>] —
+  /// Read and JSON-parse the cached body as a [Map<String, dynamic>] -
   /// the common shape for JSON object payloads.
   Future<Map<String, dynamic>> json() async {
     final raw = await text();
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
-  /// Read and JSON-parse the cached body as a [List<dynamic>] — for
+  /// Read and JSON-parse the cached body as a [List<dynamic>] - for
   /// JSON array payloads.
   Future<List<dynamic>> jsonList() async {
     final raw = await text();
@@ -3250,7 +3250,7 @@ extension CachedMediaBody on CachedMedia {
   }
 }
 
-/// Fluent handle for one composite entry — id-addressed Layer-2 members plus
+/// Fluent handle for one composite entry - id-addressed Layer-2 members plus
 /// offset-addressed Layer-1 chunks under a single [parentKey]. Mirrors the web
 /// `cache.composite(parent)` and the native SDKs' `CompositeEntry`. Obtain via
 /// [MediaCache.composite].
@@ -3373,11 +3373,11 @@ class VideoMemberStore {
   }
 
   /// Warm a time SECTION of an HLS/DASH video into this store's single composite
-  /// entry — the native control-plane. The manifest is parsed natively, the
+  /// entry - the native control-plane. The manifest is parsed natively, the
   /// rendition selected per [bitrate] and its segments windowed to
   /// `[fromSeconds, toSeconds)` (omit both, or pass `toSeconds <= fromSeconds`, to warm the
   /// whole video); the init/map + distinct keys + windowed segments are fetched
-  /// as members. Bytes NEVER cross the FFI/channel boundary — a later player or
+  /// as members. Bytes NEVER cross the FFI/channel boundary - a later player or
   /// byte-range read on the same video reuses them. Best-effort: a single failed
   /// segment is counted in [WarmSectionResult.membersFailed], not fatal.
   ///

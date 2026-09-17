@@ -1,5 +1,5 @@
 # Dispatches op 'getoptions-pinned-survives-eviction'. Verifies that an
-# entry fetched with `GetOptions.pinned: true` survives forced eviction —
+# entry fetched with `GetOptions.pinned: true` survives forced eviction -
 # the C++ engine's eviction manager must read `pinned` from the per-request
 # options struct (mc_get_options_t.pinned) and skip pinned entries when
 # selecting candidates. Capacitor parity test for the equivalent native

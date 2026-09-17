@@ -5,7 +5,7 @@
  * to the theme without swizzling the whole navbar.
  *
  * Menu content comes either from a flat `entries` list (headers + items)
- * or from custom `children` — the latter lets callers render stateful
+ * or from custom `children` - the latter lets callers render stateful
  * groups (e.g. one version group per package, each backed by its own
  * storage-slot hook). Children can close the menu via `useSelectorDropdown`.
  */
@@ -56,7 +56,7 @@ const SelectorDropdownContext = createContext<SelectorDropdownState>({
   mobile: false,
 });
 
-/** Multi-select checkbox rendered beside a row (sibling of the row button —
+/** Multi-select checkbox rendered beside a row (sibling of the row button -
  *  inputs can't nest inside buttons). Toggling never closes the menu. */
 function RowCheckbox({
   entry,
@@ -124,7 +124,7 @@ export function SelectorDropdown({
   const [show, setShow] = useState(false);
 
   // A select-all header edits the checked set, so it behaves like the
-  // checkbox beside it — no single-select, and the menu stays open.
+  // checkbox beside it - no single-select, and the menu stays open.
   const clickHeader = (entry: SelectorEntry) => {
     if (entry.selectAll) {
       onToggle?.(entry.id);
@@ -154,7 +154,7 @@ export function SelectorDropdown({
     const menu = menuRef.current;
     if (!container || !menu) return;
     // Infima hides the menu with visibility/opacity, not display, so it is
-    // measurable while closed — hover-opens get the right position too.
+    // measurable while closed - hover-opens get the right position too.
     const menuWidth = menu.offsetWidth;
     if (!menuWidth) return;
     const trigger = container.getBoundingClientRect();

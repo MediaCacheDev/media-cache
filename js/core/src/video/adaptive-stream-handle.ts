@@ -10,7 +10,7 @@
  * bytes. `prefetchBytes` has no meaning for a segmented stream and is ignored.
  *
  * Progressive-only members of {@link StreamHandle} that have no adaptive analogue
- * are stubbed: `session` throws (adaptive players own their MSE buffers — use the
+ * are stubbed: `session` throws (adaptive players own their MSE buffers - use the
  * Tier-3 adapters for byte-level access), `serviceWorker` is `false`,
  * `getBufferedRanges()` returns `[]`, and `seekStart`/`seekComplete`/
  * `phaseChange`/`prefetchReady` never fire.
@@ -94,7 +94,7 @@ export function createAdaptiveStreamHandle(
     switch (type) {
       case "cacheProgress": {
         // Parity with the progressive handle on both sides. The options go down
-        // to the player, which retunes the producer off them — hls.js and
+        // to the player, which retunes the producer off them - hls.js and
         // dash.js own the MSE buffers, but the cache still sees every segment,
         // so the producer is composite coverage as members land. They are also
         // applied again here, because the producer runs at the finest rate any
@@ -164,7 +164,7 @@ export function createAdaptiveStreamHandle(
           }),
         );
       default:
-        // seekStart / seekComplete / phaseChange / prefetchReady — no adaptive
+        // seekStart / seekComplete / phaseChange / prefetchReady - no adaptive
         // analogue (the player owns its MSE feed). Never fires.
         return () => {};
     }
@@ -182,7 +182,7 @@ export function createAdaptiveStreamHandle(
     },
     get session(): StreamingSession {
       throw new Error(
-        "StreamHandle.session is unavailable for adaptive (HLS/DASH) streams — " +
+        "StreamHandle.session is unavailable for adaptive (HLS/DASH) streams - " +
           "hls.js / dash.js own their MSE buffers. Use handle.on('cacheProgress') " +
           "for progress, or the Tier-3 adapters (media-cache/hls|dash|shaka) for " +
           "byte-level control.",

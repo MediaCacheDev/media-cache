@@ -1,7 +1,7 @@
 /**
  * Platform-conditional content block.
  *
- * Targets can be at any granularity — family (`web`, `hybrid`, `native`),
+ * Targets can be at any granularity - family (`web`, `hybrid`, `native`),
  * platform (`react-native`, `ios`, …), or core (`js`, `cpp`). The section is
  * visible when any target intersects the selected platform's attribute set.
  *

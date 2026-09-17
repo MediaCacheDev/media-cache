@@ -1,6 +1,6 @@
 #pragma once
 //
-// Negative caching — remembering that a fetch FAILED, so a permanently broken
+// Negative caching - remembering that a fetch FAILED, so a permanently broken
 // asset stops being re-requested on every render.
 //
 // Mirrors `js/core/src/negative-cache.ts`; the design lives in
@@ -9,7 +9,7 @@
 // DownloadManager) re-attempts inside one request, with sleeps, in memory, and
 // forgets everything when the process ends. This records the *terminal* outcome
 // on the cache entry and compares a stored timestamp against the clock on the
-// next request, so there are no sleeps or timers here at all — a suppression
+// next request, so there are no sleeps or timers here at all - a suppression
 // window is only ever noticed by someone asking.
 //
 // They compose in series: retry exhausts itself, then this writes down what
@@ -92,7 +92,7 @@ struct NegativeCachePolicy {
     std::unordered_map<int, StatusNegativeCachePolicy> perStatusCode;
     /**
      * Ceiling on remembered failures per cache, evicted least-recent-first.
-     * Bounds an app that walks thousands of dead URLs — and it has to live
+     * Bounds an app that walks thousands of dead URLs - and it has to live
      * here, because these rows free no bytes and are therefore invisible to
      * the byte-budget eviction that bounds everything else.
      */
@@ -111,7 +111,7 @@ struct NegativeCachePolicy {
  * once the policy is enabled and something has failed.
  *
  * An annotation on the entry rather than an entry of its own, so an asset can
- * have *both* bytes and a failure — a cached image whose revalidation now 500s
+ * have *both* bytes and a failure - a cached image whose revalidation now 500s
  * keeps serving under stale-if-error while the origin is still spared.
  */
 struct FailureRecord {
@@ -127,7 +127,7 @@ struct FailureRecord {
     int consecutive = 0;
     /**
      * Wall-clock ms until which requests are answered from this record.
-     * 0 means the failure is being *counted* but not yet suppressed — the
+     * 0 means the failure is being *counted* but not yet suppressed - the
      * status has an `after` threshold that has not been reached.
      */
     int64_t suppressUntil = 0;
@@ -160,7 +160,7 @@ inline bool isSuppressed(const FailureRecord& record, int64_t nowMs) {
 
 /**
  * Classify a terminal failure. `std::nullopt` for something that is not a
- * statement about the asset — a cancellation, which is what the caller asked
+ * statement about the asset - a cancellation, which is what the caller asked
  * for.
  *
  * `httpStatus == 0` means the request never completed: a transport failure.
@@ -182,7 +182,7 @@ ServerFailureHint parseServerFailureHint(
  * Fold a terminal failure into the record for a key.
  *
  * `existing` may be null. Returns `std::nullopt` when this outcome is not
- * remembered at all — in which case any existing record must be left alone,
+ * remembered at all - in which case any existing record must be left alone,
  * since a 403 arriving after two 404s says nothing about the 404s.
  *
  * `suppressUntil == 0` on the result means "counting, not yet suppressing".

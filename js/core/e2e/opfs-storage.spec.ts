@@ -12,7 +12,7 @@ async function waitForHarness(page: Page) {
   await page.waitForFunction(() => (window as any).HARNESS_READY === true);
 }
 
-test.describe("OPFSStorageAdapter — real browser", () => {
+test.describe("OPFSStorageAdapter - real browser", () => {
   test.beforeEach(async ({ page }) => {
     await waitForHarness(page);
   });

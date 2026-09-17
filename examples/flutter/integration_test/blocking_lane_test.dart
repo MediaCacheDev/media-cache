@@ -2,7 +2,7 @@
 /// native calls on (see `docs/refcounted-cancellation-design.md` §4.3).
 ///
 /// A native `get()` is synchronous down in the C++ core, so it occupies a thread
-/// until its download ends — and since refcounted cancellation, a caller giving
+/// until its download ends - and since refcounted cancellation, a caller giving
 /// up no longer cuts that wait short. Left on an unbounded pool, a screen that
 /// mounts and cancels the same URL through one long download grows the pool a
 /// thread at a time. So `FlutterMediaCachePlugin` submits these calls to a lane
@@ -89,7 +89,7 @@ void main() {
         (tester) async {
       // Comfortably over the widest ceiling any device gets (32), each URL
       // distinct so none of them dedupe onto one download, and each slow enough
-      // that the early ones are still parked when the late ones are submitted —
+      // that the early ones are still parked when the late ones are submitted -
       // otherwise the lane would never actually fill.
       const n = 48;
       final token = 'lane-width-${DateTime.now().microsecondsSinceEpoch}';
@@ -118,7 +118,7 @@ void main() {
       // K under the narrowest ceiling (8) so every caller is admitted at once
       // and registers with the core. Were some still queued in the lane, the
       // admitted ones could all cancel before the queued ones arrived, the
-      // download would end with nobody waiting, and the rest would refetch — a
+      // download would end with nobody waiting, and the rest would refetch - a
       // legitimate outcome, but not the one under test here.
       const k = 6;
       final token = 'lane-cancel-${DateTime.now().microsecondsSinceEpoch}';

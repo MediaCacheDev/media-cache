@@ -4,8 +4,8 @@
  *
  * The style guide sets itself a 4.5:1 bar ("gold darkens to #8a5f14 so links
  * clear 4.5:1 on parchment"), and nothing enforced it. Two pairs did not
- * clear it when this was first run — see the notes on `code-keyword` and
- * `code-comment` below — so it is a guard rather than a formality.
+ * clear it when this was first run - see the notes on `code-keyword` and
+ * `code-comment` below - so it is a guard rather than a formality.
  *
  * Run with `npm run check:contrast`. Exits non-zero on a failure, so it can
  * gate a release if that is ever wanted.
@@ -52,7 +52,7 @@ const LIGHT_INLINE = over("#8a5f14", 0.07, LIGHT.bg);
 
 /**
  * Every pair a reader actually reads. `min` is 4.5 for anything at body size
- * and 3.0 only where WCAG's large-text allowance genuinely applies — display
+ * and 3.0 only where WCAG's large-text allowance genuinely applies - display
  * headings, and decoration that carries no information on its own.
  */
 const PAIRS = [
@@ -94,13 +94,13 @@ const PAIRS = [
   ["light code-property", "#3f5a6b", LIGHT.sunk, 4.5],
   ["light code-regex", "#8f321f", LIGHT.sunk, 4.5],
 
-  // Control boundaries — what WCAG 1.4.11 actually covers. An input's border
+  // Control boundaries - what WCAG 1.4.11 actually covers. An input's border
   // is the only thing saying where the field is, so it needs 3:1 against what
   // surrounds it.
   //
   // The theme's own `--otoe-line-strong` does not get there: as a composite it
   // is 2.22:1 on the dark surface and 2.53:1 on the light one. `--otoe-ink-4`
-  // does, in both, and stays a warm hairline rather than becoming a rule —
+  // does, in both, and stays a warm hairline rather than becoming a rule -
   // which is why controls here use an ink edge while decorative card borders
   // keep the fainter gold line. (Card edges carry no information and are
   // exempt; a field's edge is the only thing saying where the field is.)
@@ -112,7 +112,7 @@ const PAIRS = [
 
 /**
  * Reported but not gating: `--otoe-gold-deep` is documented "decorative rules
- * only, not text", and WCAG exempts purely decorative graphics from 1.4.11 —
+ * only, not text", and WCAG exempts purely decorative graphics from 1.4.11 -
  * the ornamental diamond-and-rule divider carries no information that is lost
  * if it goes unseen. Printed anyway because the light variant is thin at
  * 2.5:1, which is a legibility judgement worth making deliberately rather
@@ -134,7 +134,7 @@ for (const [label, fg, bg, min] of PAIRS) {
   );
 }
 
-console.log("\ndecorative (reported, not gating — see the note in this script)");
+console.log("\ndecorative (reported, not gating - see the note in this script)");
 for (const [label, fg, bg] of DECORATIVE) {
   console.log(`${label.padEnd(26)} ${fg}  ${bg}  ${contrast(fg, bg).toFixed(2).padStart(5)}:1`);
 }

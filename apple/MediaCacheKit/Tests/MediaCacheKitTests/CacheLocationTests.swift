@@ -33,7 +33,7 @@ final class CacheLocationTests: XCTestCase {
         let name = uniqueName()
         let path = CacheLocation.resolveBasePath(location: .files, name: name)
         removeAfterTest(path)
-        // React Native used to answer `Library/Files` here — not a directory
+        // React Native used to answer `Library/Files` here - not a directory
         // iOS has, invented in the binding, and working only because creating
         // it succeeded. Application Support is Apple's directory for data the
         // app needs and the user never browses, and the counterpart of
@@ -104,7 +104,7 @@ final class CacheLocationTests: XCTestCase {
         let second = CacheLocation.resolveBasePath(location: .files, name: name)
         XCTAssertEqual(first, second)
         // A resolver that recreated the directory would silently empty a cache
-        // on every launch — which reads, from inside the app, exactly like an
+        // on every launch - which reads, from inside the app, exactly like an
         // eviction bug.
         XCTAssertEqual(try Data(contentsOf: entry), Data([1, 2, 3]))
     }

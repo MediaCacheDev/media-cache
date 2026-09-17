@@ -5,13 +5,13 @@ import { RangeStore } from "../range-store.js";
 import type { MediaCache } from "../types.js";
 
 /**
- * Phase 1.7 — eviction wiring through the real cache.
+ * Phase 1.7 - eviction wiring through the real cache.
  *
  * Member writes register ONE parent entry whose packed chunk table (§9) is the
- * single source of truth for per-chunk metadata (no per-chunk child rows — the
+ * single source of truth for per-chunk metadata (no per-chunk child rows - the
  * eviction engine synthesizes candidates from the table), and dropping a
- * chunk's bytes via `RangeStore.deleteRange` — exactly what the eviction
- * engine's chunk-evict callback does — flips the affected member to
+ * chunk's bytes via `RangeStore.deleteRange` - exactly what the eviction
+ * engine's chunk-evict callback does - flips the affected member to
  * `present:false` while leaving its neighbours intact, because presence is
  * derived from RangeStore coverage.
  */
@@ -39,7 +39,7 @@ describe("composite eviction through the real cache", () => {
     await m.write("b", ramp(6)); // [4,10)
 
     expect(cache.getEntrySync(KEY)).not.toBeNull();
-    // §9: chunk metadata lives ONLY in the parent's packed table — per-chunk
+    // §9: chunk metadata lives ONLY in the parent's packed table - per-chunk
     // index entries are never materialised.
     expect(cache.getEntrySync(`${KEY}:range:0-4`)).toBeNull();
     expect(cache.getEntrySync(`${KEY}:range:4-10`)).toBeNull();

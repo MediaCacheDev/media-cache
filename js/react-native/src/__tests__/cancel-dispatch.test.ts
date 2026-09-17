@@ -3,7 +3,7 @@
  *
  * Several `get()`s for one URL are deduplicated onto a single transfer in the
  * C++ engine, so a cancel keyed only on the cache key abandons the bytes for
- * every caller sharing it — closing one popup would blank the same image in a
+ * every caller sharing it - closing one popup would blank the same image in a
  * nav bar. The engine can refcount instead, but only if each caller is named:
  * `get()` mints an id, sends it as `requestId`, and `handle.cancel()` sends the
  * same id back so the engine can decide whether anyone is left.
@@ -20,7 +20,7 @@ const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof 
 
 import { MediaCache } from "../MediaCache";
 
-describe("handle.cancel() — request-scoped cancellation dispatch", () => {
+describe("handle.cancel() - request-scoped cancellation dispatch", () => {
   let cache: MediaCache;
 
   beforeEach(async () => {
@@ -66,7 +66,7 @@ describe("handle.cancel() — request-scoped cancellation dispatch", () => {
       sentId,
     );
     // The unconditional form is `cache.cancelDownload(key)`, and a handle must
-    // not reach for it — that would stop the download for everyone.
+    // not reach for it - that would stop the download for everyone.
     expect(__mockNm.cancelDownload).not.toHaveBeenCalled();
     expect(handle.state.status).toBe("cancelled");
     await handle;
@@ -99,7 +99,7 @@ describe("handle.cancel() — request-scoped cancellation dispatch", () => {
     }
   });
 
-  it("is idempotent — a second cancel does not withdraw twice", async () => {
+  it("is idempotent - a second cancel does not withdraw twice", async () => {
     const handle = cache.get("https://cdn.test/hero.jpg");
     handle.cancel();
     handle.cancel();

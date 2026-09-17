@@ -1,4 +1,4 @@
-# V5.3 — cache-level videoPrefetch default: a cache created with
+# V5.3 - cache-level videoPrefetch default: a cache created with
 # videoPrefetch.prefetchBytes warms the same bounded head when prefetchStream is
 # called WITHOUT per-call opts (core falls back to the cache-level default).
 appId: ${APP_ID}

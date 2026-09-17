@@ -4,7 +4,7 @@
  *
  * Measures cache read/write latency and strategy overhead to establish
  * baseline numbers and detect regressions. These aren't network latency
- * tests — they measure our caching layer's overhead only.
+ * tests - they measure our caching layer's overhead only.
  *
  * Run with: npx vitest bench js/core/src/__tests__/bench.test.ts
  */
@@ -41,7 +41,7 @@ describe("Cache write (MemoryStorage)", () => {
   }
 });
 
-describe("Cache read — MemoryStorage (cache-first hit)", () => {
+describe("Cache read - MemoryStorage (cache-first hit)", () => {
   let cache: MediaCache;
   const sizes = [1024, 64 * 1024, 1024 * 1024];
 
@@ -61,7 +61,7 @@ describe("Cache read — MemoryStorage (cache-first hit)", () => {
   }
 });
 
-describe("Strategy overhead — cache-first vs network-only", () => {
+describe("Strategy overhead - cache-first vs network-only", () => {
   let cfCache: MediaCache;
   let noCache: MediaCache;
   const url = "https://bench.example.com/strategy-test";

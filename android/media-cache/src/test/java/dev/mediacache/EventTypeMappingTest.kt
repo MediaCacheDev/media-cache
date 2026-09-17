@@ -10,7 +10,7 @@ import org.junit.Test
  * `libmediacache/include/mediacache/event_emitter.h` byte-for-byte. The
  * native bridge sends events as the underlying integer, and the Kotlin
  * SDK looks them up from this map. A drift on either side silently
- * delivers the wrong event type to consumers — and would only surface as
+ * delivers the wrong event type to consumers - and would only surface as
  * a flaky integration test on a real device.
  *
  * Lock the pairs down here so that:
@@ -88,7 +88,7 @@ class EventTypeMappingTest {
     @Test
     fun `EventType values are dense and start at zero`() {
         // Catches "off by one" mistakes (e.g. someone removing an event
-        // without removing its constant — leaving a gap).
+        // without removing its constant - leaving a gap).
         val values = listOf(
             MediaCache.EventType.MEDIA_REQUESTED,
             MediaCache.EventType.DOWNLOAD_STARTED,

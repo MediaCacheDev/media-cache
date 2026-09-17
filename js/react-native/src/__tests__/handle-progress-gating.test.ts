@@ -10,8 +10,8 @@
  * The Handle used to subscribe in its constructor so that `state.bytesReceived`
  * was always populated: every `await cache.get(url)` held the gate open for the
  * life of the download and paid a bridge crossing per cadence tick for numbers
- * nobody read. The byte counts are gone from `HandleState` — the JS core and
- * the Swift SDK never had them — so the Handle now has no reason to touch
+ * nobody read. The byte counts are gone from `HandleState` - the JS core and
+ * the Swift SDK never had them - so the Handle now has no reason to touch
  * progress at all, and progress is reached only through an explicit
  * `handle.on('downloadProgress', …)`.
  */
@@ -66,7 +66,7 @@ describe("downloadProgress stays gated behind an explicit subscription", () => {
     const handle = cache.get("https://cdn.test/hero.jpg");
     handle.onChange(() => {});
     await handle;
-    // `onChange` reports lifecycle only — status, src, entry, error — all of
+    // `onChange` reports lifecycle only - status, src, entry, error - all of
     // which come off the settling promise. No event subscription is involved,
     // so watching a handle costs nothing on the wire.
     expect(progressSubscriptions()).toHaveLength(0);
@@ -93,7 +93,7 @@ describe("downloadProgress stays gated behind an explicit subscription", () => {
     const handle = cache.get("https://cdn.test/hero.jpg");
     // The native listener id arrives a tick after subscribing; the disposer
     // used to skip removal while it was still undefined, leaking the listener
-    // — and for a gated event, leaking a listener means the producer keeps
+    // - and for a gated event, leaking a listener means the producer keeps
     // emitting to nobody.
     handle.on("downloadProgress", () => {})();
     await vi.waitFor(() => expect(__mockNm.removeListener).toHaveBeenCalled());

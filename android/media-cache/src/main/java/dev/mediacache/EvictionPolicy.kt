@@ -51,7 +51,7 @@ data class EvictionEntry(
  *
  * Then pass `NativeCustomEvictionPolicy("fifo")` in `CacheConfig`.
  * Each time a `MediaCache` is constructed (including from background sweeps),
- * a fresh C++ instance is created via the factory — no stale pointers.
+ * a fresh C++ instance is created via the factory - no stale pointers.
  */
 class NativeCustomEvictionPolicy(
     /** Required. The C++ factory name registered via `registerEvictionPolicyFactory()`. */
@@ -86,7 +86,7 @@ class NativeCustomEvictionPolicy(
 
 /**
  * Marker for built-in policies that map directly to C++ implementations
- * (zero JNI overhead — the int value selects the native policy).
+ * (zero JNI overhead - the int value selects the native policy).
  */
 internal interface BuiltInEvictionPolicy : EvictionPolicy {
     val nativeType: Int

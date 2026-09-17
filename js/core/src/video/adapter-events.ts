@@ -3,7 +3,7 @@ import type { TimelineRange } from "./buffer-timeline.js";
 
 /**
  * Events emitted by the streaming player adapter.
- * These flow FROM the cache/adapter TO the player/UI —
+ * These flow FROM the cache/adapter TO the player/UI -
  * the return channel that completes the two-way bridge.
  */
 

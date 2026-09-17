@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V5 — Prefetch & fetch-ahead windows (video-e2e-test-plan.md group V5).
+ * V5 - Prefetch & fetch-ahead windows (video-e2e-test-plan.md group V5).
  *
  * All cases run on `testvideo-long.mp4` (~30 s) so byte windows are clearly
  * distinguishable from "downloaded everything". Detached-warm cases drive the
@@ -240,9 +240,9 @@ async function waitForIdle(page: Page, fixture: string, timeout = 40_000) {
 }
 
 // ===========================================================================
-// Detached warm — imperative stream() with no playback
+// Detached warm - imperative stream() with no playback
 // ===========================================================================
-test.describe("V5 prefetch — detached warm", () => {
+test.describe("V5 prefetch - detached warm", () => {
   test("V5.1 prefetchBytes: buffered == [0, ~256 KB]; requests stop after the head", async ({ page }) => {
     const TARGET = 256 * 1024;
     await setupPage(page);
@@ -255,7 +255,7 @@ test.describe("V5 prefetch — detached warm", () => {
     const { ranges, cachedBytes } = await buffered(page);
     expect(ranges[0].fromBytes).toBe(0);
     expect(ranges[0].toBytes).toBeGreaterThanOrEqual(TARGET);
-    // One head range — the probe (32 KB @ 0) is a subset of the prefetch.
+    // One head range - the probe (32 KB @ 0) is a subset of the prefetch.
     // Allow one fetch-chunk of overshoot.
     expect(cachedBytes).toBeLessThanOrEqual(TARGET + CHUNK);
 
@@ -367,7 +367,7 @@ test.describe("V5 prefetch — detached warm", () => {
     await playViaMse(page, LONG, { dir });
     await waitForPlayback(page, 2);
 
-    // Every media request during playback starts at/after the warmed head —
+    // Every media request during playback starts at/after the warmed head -
     // the prefetched [0, 1 MB) is never re-fetched (chunk-boundary slack).
     const hits = await mediaHits(page, LONG);
     for (const h of hits) {
@@ -382,7 +382,7 @@ test.describe("V5 prefetch — detached warm", () => {
 // ===========================================================================
 // Fetch-ahead window during playback (throttled so the window is observable)
 // ===========================================================================
-test.describe("V5 fetch-ahead — playback windows", () => {
+test.describe("V5 fetch-ahead - playback windows", () => {
   test("V5.5 fetchAheadSeconds bounds requests to playhead + window", async ({ page }) => {
     test.setTimeout(90_000);
     const WINDOW_SEC = 4;
@@ -449,7 +449,7 @@ test.describe("V5 fetch-ahead — playback windows", () => {
     });
 
     // ── full (cache-level videoPrefetch.downloadMode): same window config,
-    //    bound intentionally violated — downloads to EOF while paused ──
+    //    bound intentionally violated - downloads to EOF while paused ──
     await resetLog(page);
     await playViaMse(page, LONG, {
       dir: `vpf-mode-full-${Date.now()}`,
@@ -492,9 +492,9 @@ test.describe("V5 fetch-ahead — playback windows", () => {
 });
 
 // ===========================================================================
-// V5.7 — seconds-window warm on HLS fetches only the covering segments
+// V5.7 - seconds-window warm on HLS fetches only the covering segments
 // ===========================================================================
-test.describe("V5 prefetch — HLS segment window", () => {
+test.describe("V5 prefetch - HLS segment window", () => {
   test("V5.7 { fromSeconds: 0, toSeconds: 4 } warms manifest + covering segments only", async ({ page }) => {
     await setupPage(page);
     await resetLog(page);

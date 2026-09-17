@@ -16,7 +16,7 @@ export type LogContext = Record<string, unknown>;
  * one-liner and the shape matches the Kotlin, Swift and Dart sinks.
  *
  * `level` is already filtered against the configured level. `event` is a stable
- * name such as `bridge.call_failed` — safe to group and alert on. URLs in
+ * name such as `bridge.call_failed` - safe to group and alert on. URLs in
  * `context` are already redacted unless the cache was configured otherwise.
  */
 export interface Logger {
@@ -36,7 +36,7 @@ export interface Log {
    *
    * For records forwarded from native, which were already levelled by the side
    * that emitted them. Re-gating here would drop exactly the records a host
-   * deliberately asked native for — `forwardTrace` being the clearest case.
+   * deliberately asked native for - `forwardTrace` being the clearest case.
    * Bound fields and sink-failure handling still apply, so a forwarded record
    * is indistinguishable from a local one once it reaches the sink.
    */
@@ -54,7 +54,7 @@ export interface CreateLogOptions {
 const STRIPPED = '?…';
 
 /**
- * Keeps scheme, host and path — enough to identify what was fetched — and drops
+ * Keeps scheme, host and path - enough to identify what was fetched - and drops
  * everything that authorises fetching it.
  */
 export function redactUrl(raw: string): string {
@@ -134,7 +134,7 @@ export function createLog(options: CreateLogOptions = {}): Log {
       } catch (error) {
         // A throwing sink is an app bug and must not take the bridge with it.
         // It cannot be reported through the sink, so this is the one place a
-        // direct console write is correct — once, then we keep trying in case
+        // direct console write is correct - once, then we keep trying in case
         // the failure was transient.
         if (!sinkFailureReported) {
           sinkFailureReported = true;

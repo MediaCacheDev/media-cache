@@ -53,7 +53,7 @@ public:
      * describe this policy's eviction ordering as a single-key backend sort so
      * a query-capable index adapter can rank candidates with
      * `WHERE … ORDER BY … LIMIT` instead of the core sorting every entry in
-     * memory. Return nullopt (the default — the escape hatch for custom
+     * memory. Return nullopt (the default - the escape hatch for custom
      * policies) when the ordering cannot be expressed as one sort key; the
      * core then uses getEvictionCandidates as always. Pushdown replaces only
      * this ranking; onAccess bookkeeping is unaffected.
@@ -122,7 +122,7 @@ std::shared_ptr<IEvictionPolicy> createEvictionPolicy(
 // restart without modifying libmediacache.
 //
 // The factory receives a ``ScalarConfig`` whose values can be ``int64_t``,
-// ``double``, ``std::string``, or ``bool`` — covering all common parameter
+// ``double``, ``std::string``, or ``bool`` - covering all common parameter
 // types. See ``scalar_config.h`` for the full helper surface
 // (``configDouble``, ``configInt``, ``configString``, ``configBool``).
 //

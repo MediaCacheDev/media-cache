@@ -8,15 +8,15 @@
 #
 #   npm cache clean --force media-cache media-cache-react-native
 #
-# which does nothing at all. `npm cache clean [<key>]` takes *cacache keys* —
-# `make-fetch-happen:request-cache:http://localhost:4873/media-cache` — not
+# which does nothing at all. `npm cache clean [<key>]` takes *cacache keys* -
+# `make-fetch-happen:request-cache:http://localhost:4873/media-cache` - not
 # package names, so npm logged "Not Found: media-cache" (into a discarded
 # stream, behind `|| true`) and moved on. The `--force` was inert too: it only
 # applies when no key is given, which is the case that wipes the whole cache.
 #
 # So the operation is: list the keys, keep the ones that belong to the packages
-# we were asked about, and delete those. Every other project's cached tarballs —
-# 1500-odd keys on a typical machine — stay where they are, which is the
+# we were asked about, and delete those. Every other project's cached tarballs -
+# 1500-odd keys on a typical machine - stay where they are, which is the
 # difference between this and the `--force` spelling that would have worked.
 #
 #   scripts/npm_cache_drop.sh media-cache media-cache-react-native
@@ -40,14 +40,14 @@ if [ "${#PACKAGES[@]}" -eq 0 ]; then
 fi
 
 # A key belongs to a package when the package name is the *whole* path segment
-# that names it — `.../media-cache` and `.../media-cache/-/media-cache-1.0.0.tgz`
+# that names it - `.../media-cache` and `.../media-cache/-/media-cache-1.0.0.tgz`
 # are ours, `.../media-cache-fork` is not, and a substring test cannot tell them
 # apart. `pacote:tarball:file:` keys name a path instead, so they match on a
 # `<name>-<version>.tgz` filename, or on being inside this repo (the packs of
 # js/core and friends that `make pack-*` produces).
 keys="$(npm cache ls 2>/dev/null || true)"
 if [ -z "$keys" ]; then
-  echo "  ℹ️   npm's cache is empty or unreadable — nothing to drop"
+  echo "  ℹ️   npm's cache is empty or unreadable - nothing to drop"
   exit 0
 fi
 

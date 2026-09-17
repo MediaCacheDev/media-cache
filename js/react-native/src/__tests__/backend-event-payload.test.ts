@@ -3,8 +3,8 @@
  *
  * `NativeBackend.on` remaps every native event into a `BackendCacheEvent`, and
  * that remap used to copy four fields: type, key, sizeBytes, percent. So the
- * negative-cache payload the plugins had been sending all along — the status,
- * the failure count, the retry time — reached `MediaCache.on(...)` and died at
+ * negative-cache payload the plugins had been sending all along - the status,
+ * the failure count, the retry time - reached `MediaCache.on(...)` and died at
  * this seam, meaning the same `useCacheEvent('fetchSuppressed', …)` saw less on
  * native than it did on web. `error` was dropped the same way, despite the
  * comment there promising parity with the JS-core seam.
@@ -36,7 +36,7 @@ const INSTANCE = 42;
 
 const KEY = "https://cdn.test/missing.jpg";
 
-describe("NativeBackend.on — event payload", () => {
+describe("NativeBackend.on - event payload", () => {
   let backend: NativeBackend;
 
   beforeEach(async () => {
@@ -79,7 +79,7 @@ describe("NativeBackend.on — event payload", () => {
 
   it("leaves the fields undefined on an event that has none", () => {
     // The plugins omit them rather than sending zeros, so an ordinary event
-    // must arrive with nothing there — not with an HTTP 0 and an epoch retry.
+    // must arrive with nothing there - not with an HTTP 0 and an epoch retry.
     const seen: BackendCacheEvent[] = [];
     backend.on("downloadCompleted", (e) => seen.push(e));
 

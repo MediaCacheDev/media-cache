@@ -42,7 +42,7 @@ interface EntryMeta {
 
 export interface FilesystemStorageOptions {
   /**
-   * Base directory for the cache. Required — there is no default, because
+   * Base directory for the cache. Required - there is no default, because
    * every candidate is wrong for somebody: a temp dir silently makes the cache
    * ephemeral, and the working directory pollutes the caller's project. Pick
    * one your platform blesses (`app.getPath("userData")` on Electron,
@@ -66,11 +66,11 @@ export interface FilesystemStorageOptions {
  * The mapping `key -> on-disk path` is decided by the configured
  * {@link StorageLayout} (default `"mirror"`):
  *
- *  - `"mirror"`: `<dir>/<sanitised(key-as-path)>` — URL hierarchy preserved
+ *  - `"mirror"`: `<dir>/<sanitised(key-as-path)>` - URL hierarchy preserved
  *    so sibling entries cluster naturally on disk. Matches libmediacache's
  *    `Mirror` layout exactly.
  *  - `"flat"`:   `<dir>/<basename>` (with `-<8-hex>` suffix on collision).
- *  - `"hashed"`: `<dir>/<fnv1a64-hex(key)>/<basename>` — opaque per-entry
+ *  - `"hashed"`: `<dir>/<fnv1a64-hex(key)>/<basename>` - opaque per-entry
  *    folder, matches libmediacache's `Hashed` layout (legacy default).
  *
  * Each entry is accompanied by a `<file>.meta` JSON sidecar holding the exact
@@ -112,7 +112,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     return this.initializing;
   }
 
-  /** The layout's basename for a key — its last path segment. */
+  /** The layout's basename for a key - its last path segment. */
   private basename(key: string): string {
     const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
     const segments = stripped.split("/").filter(Boolean);
@@ -135,7 +135,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
    * Only `flat` can be ambiguous: it drops every entry's basename into one
    * directory, so two distinct keys can want the same file. The sidecar records
    * which key actually owns the plain path, and the loser takes the
-   * deterministic `-<8-hex>` variant — matching libmediacache, which also uses
+   * deterministic `-<8-hex>` variant - matching libmediacache, which also uses
    * the plain path until a real collision forces the suffix.
    */
   private async resolveKeyPath(key: string): Promise<string> {
@@ -148,7 +148,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
 
     // Unstamped: either free, or written by a version that predates sidecars.
     // A pre-sidecar file can only ever be at the plain path, so claiming it is
-    // right in both cases — unless we already spilled to the safe path.
+    // right in both cases - unless we already spilled to the safe path.
     if (await pathExists(plain)) return plain;
     if (await pathExists(this.safePath(key))) return this.safePath(key);
     return plain;
@@ -156,7 +156,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
 
   /**
    * Absolute path of the file backing `key`, whether or not it exists.
-   * Not part of {@link StorageAdapter} — this is what lets a Node caller hand
+   * Not part of {@link StorageAdapter} - this is what lets a Node caller hand
    * the cached bytes to `fs.createReadStream`, a subprocess, or a static file
    * server without copying them through the heap.
    */
@@ -191,7 +191,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     try {
       await writeAtomic(dataPath + META_SUFFIX, Buffer.from(JSON.stringify(meta)));
     } catch (err) {
-      // ENOENT means the tree was removed under us — the entry it described is
+      // ENOENT means the tree was removed under us - the entry it described is
       // gone too, so there is nothing to warn about.
       if (isNotFound(err)) return;
       // The bytes are already safely on disk; only the key stamp is missing.
@@ -254,7 +254,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     }
   }
 
-  /** Random-access read — returns what is there, short reads included. */
+  /** Random-access read - returns what is there, short reads included. */
   async readAt(key: string, offset: number, length: number): Promise<ArrayBuffer | null> {
     const path = await this.resolveKeyPath(key);
     let handle;
@@ -303,7 +303,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
 
     await mkdir(dirname(dest), { recursive: true });
 
-    // Same-key replace — drop the previous payload first.
+    // Same-key replace - drop the previous payload first.
     try { await unlink(dest); } catch { /* may not exist */ }
 
     if (options?.move) {
@@ -371,7 +371,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       headers[name.toLowerCase()] = value;
     }
 
-    // Don't touch the destination on a failure — a 404 body must never land on
+    // Don't touch the destination on a failure - a 404 body must never land on
     // top of a good cached entry. The engine reads `status` and gives up.
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => {});
@@ -429,8 +429,8 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       await stat(await this.resolveKeyPath(key));
       return true;
     } catch (err) {
-      // "Not there" is the answer to the question. Anything else — a permission
-      // problem, an I/O error — means we are reporting an absence we did not
+      // "Not there" is the answer to the question. Anything else - a permission
+      // problem, an I/O error - means we are reporting an absence we did not
       // actually establish, and the entry will be re-downloaded.
       if (!isNotFound(err)) {
         this.log.warn("storage.read_failed", {
@@ -495,7 +495,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       const files = await listDataFiles(this.dir);
       let total = 0;
       for (const file of files) {
-        // Sidecars are bookkeeping, not payload — charging them to the cache
+        // Sidecars are bookkeeping, not payload - charging them to the cache
         // budget would make eviction chase its own overhead.
         total += (await stat(file)).size;
       }
@@ -540,7 +540,7 @@ function tempPathFor(path: string): string {
 /**
  * Write via a temp file in the same directory, then rename. `rename(2)` is
  * atomic within a filesystem, so a crash leaves either the old bytes or the new
- * ones — never a truncated file that reads back as a corrupt entry.
+ * ones - never a truncated file that reads back as a corrupt entry.
  */
 async function writeAtomic(path: string, data: Buffer): Promise<void> {
   const tmp = tempPathFor(path);

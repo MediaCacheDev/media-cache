@@ -13,17 +13,17 @@
 namespace mediacache {
 
 /**
- * Composite entries + members — the native mirror of the web `composite.ts`
+ * Composite entries + members - the native mirror of the web `composite.ts`
  * "one cache entry, many parts" primitive that underpins HLS/DASH caching and
  * byte-range `get()`.
  *
  * Two layers, both built on the existing {@link RangeStore} (Layer 1), so every
  * storage shape (Sparse / Segmented) works unchanged:
  *
- * - **Layer 1 — offset-addressed chunks:** already `RangeStore`
+ * - **Layer 1 - offset-addressed chunks:** already `RangeStore`
  *   (`writeRange` / `readRange` / `getRangeMap` / `deleteRange`). Presence is the
  *   `RangeMap`. Nothing new here.
- * - **Layer 2 — members (id-addressed):** a thin allocator + member map
+ * - **Layer 2 - members (id-addressed):** a thin allocator + member map
  *   (`id -> {offset,len,ttl?}`) on top of Layer 1. A member's first write
  *   appends at the parent's `nextOffset`; presence is **derived from Layer-1
  *   coverage** (no second source of truth) so evicting a member's bytes simply
@@ -33,7 +33,7 @@ namespace mediacache {
  *
  * The member-map mutation (read -> allocate -> persist -> write bytes) is
  * serialised per parent by a per-parent mutex so concurrent/seeked fetches
- * can't collide on the append cursor — mirroring the JS `withLock`.
+ * can't collide on the append cursor - mirroring the JS `withLock`.
  */
 
 /** One member's slot within the parent's synthetic offset space. */
@@ -43,7 +43,7 @@ struct MemberRecord {
     int64_t ttl = -1;  ///< Per-member TTL in seconds; -1 = unset.
 };
 
-/** A member's listing entry — presence derived from the RangeMap. */
+/** A member's listing entry - presence derived from the RangeMap. */
 struct MemberInfo {
     std::string id;
     int64_t offset = 0;

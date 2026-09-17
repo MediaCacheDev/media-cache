@@ -17,7 +17,7 @@ export interface IndexedDBStorageConfig {
    * entry under a given URL prefix. `"flat"` collapses to the basename;
    * `"hashed"` opaquefies via `<fnv1a64-hex(key)>/<basename>`.
    *
-   * IDB itself is a flat KV at the storage layer — these layout values
+   * IDB itself is a flat KV at the storage layer - these layout values
    * change the *shape* of the key string, not the storage hierarchy.
    */
   layout?: StorageLayout;

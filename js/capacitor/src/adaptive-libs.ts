@@ -9,7 +9,7 @@
  *
  * Only the **web** player reads this. On Capacitor iOS / Android the plugin
  * routes `createPlayer` to AVPlayer / ExoPlayer, which parse these formats
- * themselves — calling the setter there is harmless but pointless, so guard
+ * themselves - calling the setter there is harmless but pointless, so guard
  * the import if you care about the size of the native WebView bundle:
  *
  * ```ts

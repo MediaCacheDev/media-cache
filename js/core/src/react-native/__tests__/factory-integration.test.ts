@@ -36,7 +36,7 @@ function makeBackend(): JsBackend {
   });
 }
 
-describe("createReactNativeCache — real integration", () => {
+describe("createReactNativeCache - real integration", () => {
   const backendsToCleanup: MediaCacheBackend[] = [];
   const storesToCleanup: CacheStore[] = [];
 
@@ -146,7 +146,7 @@ describe("createReactNativeCache — real integration", () => {
   // ── prefetch through the JS backend ────────────────────────
 
   describe("prefetch (JsBackend delegation)", () => {
-    it("warms an array of URLs — one fetch each, entries persisted", async () => {
+    it("warms an array of URLs - one fetch each, entries persisted", async () => {
       const fetcher = spyFetcher();
       const webBackend = new JsBackend({
         storage: new MemoryStorageAdapter(),
@@ -335,7 +335,7 @@ describe("createReactNativeCache — real integration", () => {
 
       // After destroy, the listener we just added won't fire via events
       // (events go through backend.on which was unsubscribed)
-      // but the subscribe() itself still works — it's the event pipeline that's severed
+      // but the subscribe() itself still works - it's the event pipeline that's severed
     });
   });
 

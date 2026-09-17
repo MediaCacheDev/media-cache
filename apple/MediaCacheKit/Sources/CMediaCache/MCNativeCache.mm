@@ -106,7 +106,7 @@ static void osLogSink(int level, const char* event, const mc_log_field_t* fields
 
 /// Forwards one record to the Swift logger as an `NSDictionary`.
 ///
-/// Called on arbitrary native threads, so the Swift sink must be thread-safe —
+/// Called on arbitrary native threads, so the Swift sink must be thread-safe -
 /// documented on `MediaCacheLogger`. There is no queue hop, matching how event
 /// listeners already behave on this platform.
 static void swiftSink(int level, const char* event, const mc_log_field_t* fields, int count,
@@ -181,7 +181,7 @@ static mediacache::SignedUrlResult invokeSignedUrlBlock(MCSignedUrlResolverBlock
 
 // Override the core's default std::filesystem::space probe with the Apple
 // notion of usable free space: volumeAvailableCapacityForImportantUsage
-// includes space the system could reclaim by purging other apps' caches —
+// includes space the system could reclaim by purging other apps' caches -
 // matching what the OS would actually give us (storage-pressure design §5.2).
 // Only installed when storagePressure is enabled.
 static void installStoragePressureProvider(mediacache::MediaCache* cache,
@@ -219,7 +219,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 // `MCCacheEvent` has its full init declared in a class extension so the
 // designated initialiser is visible to helper functions inside this
 // translation unit (the public header declares only the readonly
-// properties — internal callers that build events go through here).
+// properties - internal callers that build events go through here).
 
 @interface MCCacheEvent ()
 - (instancetype)initWithType:(int)type
@@ -235,7 +235,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb
                       ranges:(NSArray<MCByteRange *> *)ranges;
-// Designated initialiser — the one that fills every property. The shorter
+// Designated initialiser - the one that fills every property. The shorter
 // forms above delegate to it.
 - (instancetype)initWithType:(int)type
                          key:(NSString *)key
@@ -323,7 +323,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         if (!e.filename.empty())
             _filename = [NSString stringWithUTF8String:e.filename.c_str()];
 
-        // Persisted request defaults — surfaced 1:1 from the C++ side.
+        // Persisted request defaults - surfaced 1:1 from the C++ side.
         // -1 / nil means "unset"; the Swift facade maps these to optional
         // properties on the public `CacheEntry` struct.
         _defaultStrategy = e.strategy;
@@ -342,7 +342,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         }
         if (e.retry.has_value()) {
             // Re-use the JSON serializer that lives in cache_index.cpp by way
-            // of a minimal local emit — keeps this file independent of
+            // of a minimal local emit - keeps this file independent of
             // nlohmann/json (the C++ library publishes retryToJson as static).
             // Schema must stay in sync with `mc_entry_t.retry_config_json`:
             // two lane objects, `http` and `transport`.
@@ -492,7 +492,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         _strategy = 0; _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
         _includeQueryString = -1;
         _tags = @[]; _headers = @{};
-        // Default to Normal (1) — matches the C++ engine's default priority.
+        // Default to Normal (1) - matches the C++ engine's default priority.
         // Mirrors `mediacache::DownloadPriority::Normal`.
         _priority = 1;
         // 0 = unset → C++ StreamingConfig default (10s).
@@ -759,7 +759,7 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     if (cacheProgressIntervalMs >= 0) cfg.cacheProgressIntervalMs = cacheProgressIntervalMs;
     if (cacheProgressMinBytes >= 0) cfg.cacheProgressMinBytes = cacheProgressMinBytes;
     // Logging is wired before the cache exists, so that records from
-    // construction itself — including a rejected config — have somewhere to go.
+    // construction itself - including a rejected config - have somewhere to go.
     // With no Swift logger the core writes to the unified log directly and never
     // calls back into Swift at all.
     cfg.logLevel = logLevel;
@@ -998,7 +998,7 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 }
 
 // Shared converter so `get` and `put` populate the same C++ GetOptions
-// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp —
+// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp -
 // the only divergence is the explicit `strategySet` / `prioritySet` flags
 // which are propagated straight through from the ObjC fields.
 static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::MediaCache* cache) {
@@ -1080,7 +1080,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 
 - (NSString *)put:(NSString *)url data:(NSData *)data options:(MCGetOptions *)opts {
     mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
-    // put() always carries an explicit strategy/priority — the Swift facade
+    // put() always carries an explicit strategy/priority - the Swift facade
     // mirrors this. Without it, refetches would silently fall back to the
     // cache-level default and surprise users who set per-put options.
     cOpts.strategySet = true;
@@ -1264,7 +1264,7 @@ toNativeListener(MCEventHandler handler) {
             handler(evt);
         } @catch (NSException *e) {
             // The C++ emitter contains a throwing listener and logs
-            // listener.threw, but only for C++ exceptions — an ObjC one would
+            // listener.threw, but only for C++ exceptions - an ObjC one would
             // unwind straight through it and take the download thread with it.
             // Rethrowing as a C++ exception hands it back to that machinery.
             const char* reason = e.reason.UTF8String;
@@ -1571,7 +1571,7 @@ toNativeListener(MCEventHandler handler) {
 
 - (NSData *)compositeReadChunk:(NSString *)key offset:(int64_t)offset length:(int64_t)length {
     if (!key || offset < 0 || length <= 0) return nil;
-    // Non-blocking present-or-nil read (matches the web composite readChunk) —
+    // Non-blocking present-or-nil read (matches the web composite readChunk) -
     // does NOT block on an in-flight streaming download covering the window.
     auto bytes = _cache->rangeStore().readRange(std::string(key.UTF8String),
                                                 offset, offset + length);
@@ -1606,16 +1606,16 @@ toNativeListener(MCEventHandler handler) {
         }
         cfg.includeQueryString = config.includeQueryString;
         if (config.cacheKey.length > 0) cfg.cacheKey = config.cacheKey.UTF8String;
-        // Adaptive members are always segment-stored — the manifest already
-        // splits them — so only the eviction unit crosses over.
+        // Adaptive members are always segment-stored - the manifest already
+        // splits them - so only the eviction unit crosses over.
         cfg.storageMode = mediacache::VideoStorageMode::Segmented;
         cfg.videoEvictionMode = MCVideoShapeFromABI(config.videoEvictionMode);
         cfg.segmentSize = config.chunkSizeBytes;
         if (config.format) cfg.format = config.format.UTF8String;
         // Parent-entry request defaults (mirror MCGetOptions). Straight through,
         // like the three TTLs above: Swift already encoded absent as `-1`
-        // (`config.ttl ?? -1`), so a `> 0` test here would fold `0` — "expire
-        // immediately" — back into "no TTL set, use server headers".
+        // (`config.ttl ?? -1`), so a `> 0` test here would fold `0` - "expire
+        // immediately" - back into "no TTL set, use server headers".
         cfg.ttl = config.ttl;
         for (NSString *tag in config.tags) {
             cfg.tags.emplace_back(tag.UTF8String);
@@ -1642,7 +1642,7 @@ toNativeListener(MCEventHandler handler) {
                     return invokeSignedUrlBlock(block, key);
                 };
         }
-        // else: leave empty — createVideoMemberStore inherits the cache-level resolver.
+        // else: leave empty - createVideoMemberStore inherits the cache-level resolver.
     }
     auto store = _cache->createVideoMemberStore(std::move(cfg));
     return [[MCVideoMemberStore alloc] initWithStore:std::move(store)];
@@ -1736,7 +1736,7 @@ void* mc_create_eviction_policy_from_factory_with_dict(
 // ───────────────────────── Cache Plugin Factory ──────────────────────
 //
 // Mirrors the eviction-policy factory surface. Hybrid SDKs stay off the
-// bridge for every hook call — all transforms happen purely in C++.
+// bridge for every hook call - all transforms happen purely in C++.
 
 void* mc_create_cache_plugin_from_factory(const char* type_name) {
     if (!type_name) return nullptr;

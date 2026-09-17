@@ -7,7 +7,7 @@ import { base } from "../../typedoc.base.mjs";
  * adapters, the service worker, HLS/DASH and the two React Native halves are
  * reachable only through their own subpath, and each becomes its own page here.
  *
- * Keep this list in step with `tsup.config.ts` — `scripts/gen-api.mjs` compares
+ * Keep this list in step with `tsup.config.ts` - `scripts/gen-api.mjs` compares
  * the two and fails the build if a published subpath has no documented entry.
  */
 export default {

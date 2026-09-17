@@ -1,5 +1,5 @@
 // Scratch benchmark: footprint and cold-load cost of the index layouts.
-// Not part of the build — compiled ad hoc against libmediacache.a. See
+// Not part of the build - compiled ad hoc against libmediacache.a. See
 // docs/native-index-load-and-sqlite-design.md for the numbers it produced.
 #include <mediacache/cache_index.h>
 

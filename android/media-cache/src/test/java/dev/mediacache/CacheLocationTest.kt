@@ -39,7 +39,7 @@ class CacheLocationTest {
         val path = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "media")
         // `filesDir` would be the obvious reading of the name and is what an
         // earlier React Native build used. Android Auto Backup covers it, so
-        // the cache would ride to the user's Drive quota — for bytes the app
+        // the cache would ride to the user's Drive quota - for bytes the app
         // can fetch again. `noBackupFilesDir` is the same durability without
         // asking the app to merge backup rules into its manifest.
         assertEquals(File(context.noBackupFilesDir, "media").absolutePath, path)
@@ -96,7 +96,7 @@ class CacheLocationTest {
         val second = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "media")
         assertEquals(first, second)
         // A resolver that recreated the directory would silently empty a cache
-        // on every launch — which reads, from inside the app, exactly like an
+        // on every launch - which reads, from inside the app, exactly like an
         // eviction bug.
         assertTrue(File(second, "entry.bin").exists())
         assertFalse(File(second, "entry.bin").readBytes().isEmpty())

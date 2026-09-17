@@ -19,7 +19,7 @@ const core = resolveApiPackage("media-cache") as ApiPackage;
 const swift = resolveApiPackage("MediaCacheKit") as ApiPackage;
 
 /**
- * Most of this is dormant until a package ships a second release — there is
+ * Most of this is dormant until a package ships a second release - there is
  * nothing to switch between today. That is exactly why it is tested: a mistake
  * in the URL rules would otherwise stay invisible until the first snapshot,
  * long after anyone remembered writing them.
@@ -118,8 +118,8 @@ describe("apiLocation", () => {
   });
 
   it("only accepts a version the package actually released", () => {
-    // Otherwise an invented version — or a symbol directory that happened to
-    // look like one — would be reported as a real release the reader is on.
+    // Otherwise an invented version - or a symbol directory that happened to
+    // look like one - would be reported as a real release the reader is on.
     const loc = apiLocation("/api/media-cache/9.9.9/functions/createMediaCache")!;
     expect(loc.pinned).toBe(false);
     expect(loc.version).toBe(latestApiVersion("media-cache"));
@@ -138,8 +138,8 @@ describe("route shape: latest unversioned, older versioned", () => {
   });
 
   it("puts the version after the package, never before it", () => {
-    // Versions are per package — media_cache_video_player is at 2.0.0 while
-    // everything else is at 1.0.0 — so a leading /api/<version>/ segment could
+    // Versions are per package - media_cache_video_player is at 2.0.0 while
+    // everything else is at 1.0.0 - so a leading /api/<version>/ segment could
     // not mean anything coherent.
     expect(apiBasePath(core, "0.9.0", "1.0.0")).not.toMatch(/^\/api\/0\.9\.0/);
   });

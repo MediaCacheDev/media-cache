@@ -30,7 +30,7 @@ function createRangeFetcher(data: ArrayBuffer) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
         const start = parseInt(match[1], 10);
-        // Inclusive `Range` end — the client asks for [start, end) as
+        // Inclusive `Range` end - the client asks for [start, end) as
         // `bytes=start-(end-1)`.
         const end = match[2] ? Math.min(parseInt(match[2], 10) + 1, data.byteLength) : data.byteLength;
         calls.push({ start, end });
@@ -59,7 +59,7 @@ function createRangeFetcher(data: ArrayBuffer) {
   return { fn, calls };
 }
 
-describe("Mid-file seek — StreamingSession", () => {
+describe("Mid-file seek - StreamingSession", () => {
   let storage: MemoryStorageAdapter;
   let rangeStore: RangeStore;
   let data: ArrayBuffer;
@@ -196,7 +196,7 @@ function mockCache(storage: MemoryStorageAdapter, fetcher?: Function): MediaCach
   return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {} } as any;
 }
 
-describe("Mid-file seek — VideoSession onSeek()", () => {
+describe("Mid-file seek - VideoSession onSeek()", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
 

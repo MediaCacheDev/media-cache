@@ -26,12 +26,12 @@ export interface UseCachedMediaResult {
   loading: boolean;
   error: Error | null;
   cancel: () => void;
-  /** Re-issue `cache.get(url, options)` — for pull-to-refresh / retry. */
+  /** Re-issue `cache.get(url, options)` - for pull-to-refresh / retry. */
   refresh: () => void;
   /**
    * Resolved cache entry. `null` while loading or after an error. Mirrors
    * the `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
+   * `useCachedMedia` surfaces - same {@link CachedMedia} shape everywhere.
    */
   entry: CachedMedia | null;
 }
@@ -129,7 +129,7 @@ export function useCachedMedia(
 }
 
 /**
- * Convenience hook — same flow as {@link useCachedMedia} but returns
+ * Convenience hook - same flow as {@link useCachedMedia} but returns
  * just the resolved URL (or `null` while resolving). Saves a destructure
  * for the common `<img src={cachedSrc} />` case where only the URL is
  * needed.

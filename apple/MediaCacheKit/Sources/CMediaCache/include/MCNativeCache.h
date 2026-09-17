@@ -10,7 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly, nullable) NSString *error;
 /**
  * Stable code for a failure; nil on success and for failures that only have a
- * message. The one value today is `REQUEST_SUPPRESSED` — the negative cache
+ * message. The one value today is `REQUEST_SUPPRESSED` - the negative cache
  * answered from a remembered failure and no request was made.
  */
 @property (nonatomic, copy, readonly, nullable) NSString *errorCode;
@@ -42,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int activeDownloads;
 @property (nonatomic, readonly) int queuedDownloads;
 @property (nonatomic, readonly) int completedDownloads;
-/// Requests the negative cache answered from a remembered failure — the origin
+/// Requests the negative cache answered from a remembered failure - the origin
 /// round-trips it saved. 0 while negative caching is disabled.
 @property (nonatomic, readonly) int64_t suppressedRequests;
 /// Failure records currently held. A gauge, not a running total.
@@ -106,7 +106,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// encoding / server omitted Content-Length).
 @property (nonatomic, readonly) int64_t totalBytes;
 /// Merged cached byte ranges (`[fromBytes, toBytes)`) at emit time. Populated only on
-/// `.cacheProgress` events whose subscription opted in via `wantsRanges` — lets
+/// `.cacheProgress` events whose subscription opted in via `wantsRanges` - lets
 /// a buffer bar render straight from the payload with no `bufferedRanges:`
 /// round-trip. Empty on every other event / when ranges weren't requested.
 @property (nonatomic, copy, readonly) NSArray<MCByteRange *> *ranges;
@@ -115,7 +115,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly, nullable) NSString *reason;
 /// Negative-cache payload (`.fetchSuppressed` / `.failureRemembered` /
 /// `.failureCleared`); `0` on every other event type. `httpStatus` is 0 for a
-/// transport failure — there was no response to read a status from — and
+/// transport failure - there was no response to read a status from - and
 /// `suppressUntil` is 0 while a failure is still only counting towards its
 /// status's `after` threshold, so nothing is suppressed yet.
 @property (nonatomic, readonly) int httpStatus;
@@ -131,8 +131,8 @@ typedef void(^MCEventHandler)(MCCacheEvent *event);
 /// needs a plain block and an integer level; the enum and the public contract
 /// stay on the Swift side of it.
 ///
-/// Called on arbitrary native threads — download workers, the index flusher,
-/// eviction, sync — never guaranteed to be the main thread.
+/// Called on arbitrary native threads - download workers, the index flusher,
+/// eviction, sync - never guaranteed to be the main thread.
 typedef void(^MCLogHandler)(int32_t level, NSString *event, NSDictionary<NSString *, id> *context);
 typedef void(^MCCancellable)(void);
 
@@ -188,7 +188,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int videoEvictionMode;
 /// Per-item chunk unit in bytes. 0 = inherit the cache-level `chunkSizeBytes`.
 @property (nonatomic) int64_t chunkSizeBytes;
-/// Per-session sliding fetch-ahead window for streaming, in SECONDS — the amount
+/// Per-session sliding fetch-ahead window for streaming, in SECONDS - the amount
 /// of video kept buffered AHEAD of the playhead (distinct from the one-shot head
 /// warm prefetchBytes/prefetchSeconds). 0 = unset → C++ default (10s). Mapped to
 /// StreamingConfig.prefetchWindowMs (seconds → ms) at the C++ boundary.
@@ -214,7 +214,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) uint64_t requestId;
 @end
 
-/// One entry in a batch `prefetch:` call — a URL plus its own (nullable)
+/// One entry in a batch `prefetch:` call - a URL plus its own (nullable)
 /// per-URL options. Mirror of C++ `mediacache::PrefetchItem`. `options` nil ⇒
 /// inherit the shared/cache defaults wholesale; a per-URL `cacheKey` (the only
 /// place one can be set for a batch) lives on `options`.
@@ -249,8 +249,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// parent key from the first manifest/segment URL (legacy). Non-nil → grouped
 /// under one video entry while URLs are still used for fetches + member ids.
 @property (nonatomic, copy, nullable) NSString *cacheKey;
-/// Adaptive members are always chunk-stored — segments are already separate
-/// objects — so only the eviction unit is a choice here: 0 = inherit, 1 = whole
+/// Adaptive members are always chunk-stored - segments are already separate
+/// objects - so only the eviction unit is a choice here: 0 = inherit, 1 = whole
 /// (the video is one candidate), 2 = chunk (segments reclaim individually).
 @property (nonatomic) int videoEvictionMode;
 @property (nonatomic) int64_t chunkSizeBytes;
@@ -267,7 +267,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int64_t ttl;
 /// Tags stamped on the parent entry.
 @property (nonatomic, copy, nullable) NSArray<NSString *> *tags;
-/// Pin the parent entry — survives eviction sweeps (offline downloads).
+/// Pin the parent entry - survives eviction sweeps (offline downloads).
 @property (nonatomic) BOOL pinned;
 /// DownloadPriority raw value 0..3, or <0 = unset.
 @property (nonatomic) int32_t priority;
@@ -281,7 +281,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic, copy, nullable) NSString *retryConfigJson;
 @end
 
-/// Member kinds — drive per-class TTL. Match C++ `mediacache::MemberKind`.
+/// Member kinds - drive per-class TTL. Match C++ `mediacache::MemberKind`.
 typedef NS_ENUM(int32_t, MCMemberKind) {
     MCMemberKindManifest = 0,
     MCMemberKindSegment = 1,
@@ -389,11 +389,11 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
                negativeCacheJson:(nullable NSString *)negativeCacheJson;
 
 /// Create **and own** a native cache from a single JSON config document (the
-/// canonical JS/RN config shape — see `mediacache::parseMediaCacheConfigJson`).
+/// canonical JS/RN config shape - see `mediacache::parseMediaCacheConfigJson`).
 /// The SDK parses the config with the shared C++ parser, creates the platform
 /// HTTP client + a `ConnectivityObserver` (when the retry policy wants one), and
 /// takes ownership of the C++ cache (freed on `dealloc`). This is the
-/// "SDK owns *and creates* the cache" path — framework bridges call this instead
+/// "SDK owns *and creates* the cache" path - framework bridges call this instead
 /// of hand-building a `MediaCacheConfig` in ObjC++ and adopting the handle.
 ///
 /// `resolveSignedUrl` is the one config field that cannot be serialized, so it
@@ -407,7 +407,7 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 ///
 /// `logLevel` and `redactUrls` travel inside `configJSON`, but a *sink* cannot,
 /// so bridges that want records in their host language pass one here. With a nil
-/// handler the core writes to the unified log itself and never calls back —
+/// handler the core writes to the unified log itself and never calls back -
 /// which is what a bridge whose host installed no logger should do, since the
 /// crossing is not free.
 ///
@@ -420,8 +420,8 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 
 /// Adopt an already-constructed C++ `mediacache::MediaCache*` handle, **taking
 /// ownership**: this `MCNativeCache` frees it on `dealloc`. Used by framework
-/// bridges (e.g. the RN module) that build the C++ cache themselves — keeping
-/// their rich config logic in ObjC++ — but want MediaCacheKit to own it so every
+/// bridges (e.g. the RN module) that build the C++ cache themselves - keeping
+/// their rich config logic in ObjC++ - but want MediaCacheKit to own it so every
 /// consumer (JSI fast path, imperative API, player) borrows one shared handle.
 /// `handle` must be a non-null `mediacache::MediaCache*` cast to `void *`.
 - (instancetype)initAdoptingHandle:(void * _Nonnull)handle;
@@ -436,12 +436,12 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 
 /// The underlying `mediacache::MediaCache*` (cast to `void *`), for hot paths
 /// that call the C++ core directly (JSI host functions, the player view).
-/// **Borrowed** — owned by this `MCNativeCache`; do not free.
+/// **Borrowed** - owned by this `MCNativeCache`; do not free.
 - (void * _Nonnull)cppHandle;
 
 /// The level the core is currently filtering at, as an `mc_log_level_t`.
-/// Read rather than remembered, so a cache adopted from a bridge — which built
-/// its config from JSON this object never saw — still reports the truth.
+/// Read rather than remembered, so a cache adopted from a bridge - which built
+/// its config from JSON this object never saw - still reports the truth.
 @property (nonatomic, readonly) int32_t logLevel;
 
 /// Whether the core is stripping credentials from logged URLs. Same reason.
@@ -453,14 +453,14 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 /// Warm N whole files, low priority, fire-and-forget. Each item runs the full
 /// `get:` path (idempotent cache-first, real key resolution, honors options) on
 /// a background thread; `shared` merges into each item (item wins per field,
-/// `tags` unioned, `cacheKey` per-item only — a `cacheKey` on `shared` is
+/// `tags` unioned, `cacheKey` per-item only - a `cacheKey` on `shared` is
 /// ignored). Returns immediately. Mirror of C++ `MediaCache::prefetch`.
 - (void)prefetch:(NSArray<MCPrefetchItem *> *)items
           shared:(nullable MCGetOptions *)shared
 NS_SWIFT_NAME(prefetch(_:shared:));
 
 /// Insert a fully-formed blob into the cache. `url` may be nil for URL-less
-/// puts — in that case `opts.cacheKey` is REQUIRED and the call returns nil
+/// puts - in that case `opts.cacheKey` is REQUIRED and the call returns nil
 /// otherwise. Persists every field on `opts` onto the entry as a request
 /// default that the 3-tier resolver replays on later refetches. Returns the
 /// canonical cache key on success.
@@ -471,7 +471,7 @@ NS_SWIFT_NAME(prefetch(_:shared:));
 /// Variant of `put:data:options:` that adopts an existing on-disk file
 /// rather than accepting bytes in memory. Hot-path optimisation for
 /// callers who already have the bytes on disk (downloaded asset, exported
-/// file, temp file from a share extension) — the bytes never enter
+/// file, temp file from a share extension) - the bytes never enter
 /// user-space buffers.
 ///
 /// `srcPath` MUST be an absolute path to a regular file outside the
@@ -514,15 +514,15 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 - (nullable MCCacheEntryObj *)getEntry:(NSString *)key;
 
 /// `nil` inherits the cache's configured `sync.removeOrphanedFiles`, which is
-/// not the same as `@NO` — a host that asked for deletion still gets it from a
+/// not the same as `@NO` - a host that asked for deletion still gets it from a
 /// bare call.
 - (MCSyncResult *)sync:(nullable NSNumber *)removeOrphans;
 
 - (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler;
 
-/// Per-key event subscription — fires only when `event.key` equals `key`.
+/// Per-key event subscription - fires only when `event.key` equals `key`.
 /// Backed by the C++ EventEmitter's `Map<type, Map<key, listeners>>`
-/// index — emit fan-out is a single hash lookup, no key comparison runs
+/// index - emit fan-out is a single hash lookup, no key comparison runs
 /// in the hot path. Used by Swift `Handle.on(_:handler:)`.
 - (MCCancellable)onForKey:(NSString *)key
                 eventType:(int32_t)eventType
@@ -552,7 +552,7 @@ NS_SWIFT_NAME(cacheKey(forUrl:options:));
 /// Stop the download for `key` outright, aborting it and discarding its partial
 /// bytes even if other `get`s were sharing it.
 - (void)cancelDownload:(NSString *)key;
-/// Withdraw one caller's interest — the `requestId` its `get` carried — and stop
+/// Withdraw one caller's interest - the `requestId` its `get` carried - and stop
 /// the download only if nobody else is waiting on it. `0`, or an unknown id with
 /// nothing else registered, behaves as `cancelDownload:`.
 - (void)cancelDownload:(NSString *)key requestId:(uint64_t)requestId;
@@ -609,8 +609,8 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
 
 /// Feed-style stream prefetch (native analogue of web `cache.stream()` without
 /// `attach()`): registers `key` as a first-class cache entry and warms just its
-/// head — `bytes` (preferred) or `seconds` of the start, also resolvable from
-/// `options.prefetchBytes`/`prefetchSeconds` — then forgets it. No session is
+/// head - `bytes` (preferred) or `seconds` of the start, also resolvable from
+/// `options.prefetchBytes`/`prefetchSeconds` - then forgets it. No session is
 /// returned; a later `createSessionWithKey:` for the same key resumes from the
 /// cached head. `options` applies as in the session variant.
 - (void)prefetchStreamWithKey:(NSString *)key
@@ -643,7 +643,7 @@ NS_SWIFT_NAME(checkStoragePressure(_:signalled:));
 - (void)unpin:(NSString *)key;
 
 /// Change what unit an existing video evicts by. `mode` is 1 = whole, 2 = chunk.
-/// Returns NO when the entry cannot honour the request — asking a whole-stored
+/// Returns NO when the entry cannot honour the request - asking a whole-stored
 /// video to evict by chunk when there are no chunks to reclaim.
 - (BOOL)setVideoEvictionMode:(NSString *)key mode:(int)mode;
 - (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key;
@@ -724,7 +724,7 @@ NS_SWIFT_NAME(compositeEvictChunk(_:offset:length:));
 NS_SWIFT_NAME(createVideoMemberStore(_:));
 
 /// Warm a time SECTION of an HLS/DASH video into the single composite entry that
-/// `store` owns — the control-plane mirror of the web get()/prefetch() composite
+/// `store` owns - the control-plane mirror of the web get()/prefetch() composite
 /// warm path. Parses the manifest natively, picks a variant per
 /// `variantPreference` (0 highest / 1 lowest / 2 highest-at-or-below
 /// `maxBitrate`), windows its segments to `[fromSeconds, toSeconds)` (snap outward;

@@ -38,7 +38,7 @@ import {
   type StoreEntry,
   type MediaCacheBackend,
 } from 'media-cache/react-native';
-// Real state libraries (not fakes) — the state-sync ops below must exercise
+// Real state libraries (not fakes) - the state-sync ops below must exercise
 // the same store implementations users wire up, so contract drift between
 // our adapters and Redux/Zustand/MobX surfaces on-device, not in production.
 import { configureStore } from '@reduxjs/toolkit';
@@ -82,8 +82,8 @@ import type {
 // `maxSizeBytes` to force eviction, a non-default `defaultStrategy`, …)
 // rather than the app-wide `backend` from the provider.
 //
-// This goes through `createReactNativeCache` — the same facade App.tsx
-// uses — so an op written once runs on ios / android / web unchanged.
+// This goes through `createReactNativeCache` - the same facade App.tsx
+// uses - so an op written once runs on ios / android / web unchanged.
 // That is the property the facade exists to provide, and routing the
 // test caches through it means the e2e suite exercises the resolution
 // path users actually get instead of hand-picking a backend per
@@ -101,7 +101,7 @@ async function createTestCache(config: {
   includeQueryString?: boolean;
   cookies?: boolean;
   /**
-   * Cache plugins, said once per backend — the shape the two engines force.
+   * Cache plugins, said once per backend - the shape the two engines force.
    * Native takes factory type names resolved against the C++ registry the app
    * links in; web takes the plugin objects themselves. Nothing pairs them but
    * intent: set both, or the platforms behave differently.
@@ -141,12 +141,12 @@ async function createTestCache(config: {
  * In-memory `StorageAdapter` that implements the optional `downloadToStorage`
  * native fetch-to-disk capability, plus counters so the Detox ops can prove
  * which transport the JS-core engine chose:
- *   - `downloadCount`         — times the native fetch-to-disk path ran
- *   - `writeCountFor(key)`    — times the payload crossed `write()` (JS path)
+ *   - `downloadCount`         - times the native fetch-to-disk path ran
+ *   - `writeCountFor(key)`    - times the payload crossed `write()` (JS path)
  *
  * `downloadToStorage` runs in the real on-device Hermes runtime against the
  * real test server, so this exercises the engine's eligibility gate + native
- * branch end-to-end. (The real RN adapters — blob-util / RNFS / Expo — stream
+ * branch end-to-end. (The real RN adapters - blob-util / RNFS / Expo - stream
  * to disk via native APIs; that "no JS-heap transit" property is covered by
  * the package unit tests. Here we verify the engine routing on-device.)
  */
@@ -168,7 +168,7 @@ function makeInstrumentedStorage() {
       store.delete(key);
     },
     // Atomic staging commit: the engine's native-download path streams to
-    // `<key>.part` then commits via `move()` (rename) — NOT `write()` — so the
+    // `<key>.part` then commits via `move()` (rename) - NOT `write()` - so the
     // payload never transits the JS heap. Without this method `commitStaging`
     // falls back to read+write, which would record a spurious payload write.
     async move(srcKey, destKey) {
@@ -238,7 +238,7 @@ const nsKey = (name: string, key: string) => `${name}::${key}`;
 // iOS (DemoPlugins podspec) and Android (DemoPluginCountersPackage).
 //
 // On web there is no native module and no C++ library to count, so the demo
-// plugins' JS twins stand in with the same method shape — which is what lets
+// plugins' JS twins stand in with the same method shape - which is what lets
 // the four `plugin-*` ops run unchanged in a browser. The policy and SQLite
 // methods throw there rather than answering zero; those ops stay native-only.
 const DemoPluginCounters = ((NativeModules as any).DemoPluginCounters ??
@@ -273,8 +273,8 @@ const TEST_URL_PNG = `${TEST_SERVER}/image/png`;
 /**
  * Ask React Native's own image loader to open a URI, the way `<Image>` would.
  *
- * `Image.getSize` runs the real platform pipeline — Fresco on Android,
- * `RCTImageLoader` on iOS — so it parses the URI, resolves it to a file and
+ * `Image.getSize` runs the real platform pipeline - Fresco on Android,
+ * `RCTImageLoader` on iOS - so it parses the URI, resolves it to a file and
  * decodes the bytes. Nothing reachable from JS alone can stand in for that:
  * reading the bytes over the bridge proves the entry is on disk, which is
  * exactly the part that was never in doubt when `<Image>` renders blank.
@@ -293,7 +293,7 @@ type Result = { ok: boolean; data?: unknown; error?: string };
 // ── Video-op helpers ────────────────────────────────────────────────────────
 // Accumulated events for a mounted <StreamingVideo>/<CachedVideo>. `maxTime` is
 // the liveness proof (`currentTime` strictly advanced past a threshold without
-// an error) — no screenshots needed (video-e2e-test-plan §4.1).
+// an error) - no screenshots needed (video-e2e-test-plan §4.1).
 // Note: <StreamingVideo>/<CachedVideo> expose no onError prop, so liveness is
 // proven purely by `maxTime` advancing before the timeout; a stall/failure
 // simply means it never advances (no crash = graceful).
@@ -306,7 +306,7 @@ type VideoEvents = {
   totalSize: number;
   cachedBytes: number;
   // Cache-progress push invariants (V7.7 dual-core parity). These summarise the
-  // observed `onCacheProgress` *sequence* — the verdict must read identical on
+  // observed `onCacheProgress` *sequence* - the verdict must read identical on
   // the native C++ core (Detox) and the web JS core (Playwright).
   progressCount: number; // number of onCacheProgress pushes received
   progressMonotonic: boolean; // cachedBytes never decreased across pushes
@@ -415,7 +415,7 @@ async function ctlBlackhole(on: boolean): Promise<void> {
 
 /** Total request count across every logged URL whose path *contains* `needle`
  * (mirrors the native `requestCount(substring)` used by the HLS/DASH V3/V4
- * warm-replay assertions — segment URLs like `v480_000.ts` / `seg_0_001.m4s`). */
+ * warm-replay assertions - segment URLs like `v480_000.ts` / `seg_0_001.m4s`). */
 async function ctlCountContains(needle: string): Promise<number> {
   try {
     const r = await fetch(`${MEDIA_TEST_SERVER}/_counts`);
@@ -447,7 +447,7 @@ async function ctlUrlsContaining(needle: string, limit = 15): Promise<string[]> 
   }
 }
 
-/** The composite (per-video) members cached under `parentKey` — the JS-visible
+/** The composite (per-video) members cached under `parentKey` - the JS-visible
  * equivalent of the native `cache.composite(parentKey).list()`. Used by the
  * HLS/DASH ops to prove segments/playlists land as members of ONE entry. */
 async function compositeList(
@@ -471,7 +471,7 @@ async function compositeList(
 const V5_CHUNK = 128 * 1024;
 
 /** The byte-range START offsets the server logged for URLs under `prefix`
- * (mirrors the native `rangeStarts` helper — used for window-bound proofs). */
+ * (mirrors the native `rangeStarts` helper - used for window-bound proofs). */
 async function ctlRangeStarts(prefix: string): Promise<number[]> {
   try {
     const r = await fetch(
@@ -488,7 +488,7 @@ async function ctlRangeStarts(prefix: string): Promise<number[]> {
   }
 }
 
-/** True if no NEW range request hit `prefix` over `ms` — i.e. the (detached)
+/** True if no NEW range request hit `prefix` over `ms` - i.e. the (detached)
  * prefetch download has settled and isn't running away past its window. */
 async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean> {
   const before = await ctlRangeReqCount(prefix);
@@ -520,8 +520,8 @@ type PrefetchCache = {
  *
  * Takes anything exposing `getEntry(key)` so callers read through the facade,
  * which both backends implement, rather than a raw platform cache. The two
- * cores used to disagree on the name — `getEntry` natively, `getEntrySync` on
- * the JS side — and `mc.getEntry?.(…)` against the JS one returned
+ * cores used to disagree on the name - `getEntry` natively, `getEntrySync` on
+ * the JS side - and `mc.getEntry?.(…)` against the JS one returned
  * `undefined`, which reads as "0 bytes cached" rather than "not supported
  * here", so the op spent its whole timeout waiting for a number that was never
  * coming. The JS core now has `getEntry` too, but the facade is still the
@@ -636,14 +636,14 @@ export function TestRunnerScreen() {
   }, []);
 
   /** A `get` expected not to produce an entry. Swallows either way of saying
-   * no — a rejection or a null — so a negative-cache op can assert on the
+   * no - a rejection or a null - so a negative-cache op can assert on the
    * origin's request counter without pinning which one the platform used. */
   const failingGet = useCallback(
     async (url: string, options?: Record<string, unknown>) => {
       try {
         await backend.get(url, options as never);
       } catch {
-        /* expected — the assertion is the origin hit count, not the error */
+        /* expected - the assertion is the origin hit count, not the error */
       }
     },
     [backend],
@@ -688,7 +688,7 @@ export function TestRunnerScreen() {
 
   // V1.10 multi-video (list/feed) harness: a second, fully independent slot so
   // two <StreamingVideo>s can be mounted at once under distinct keys, each with
-  // its own event sink — this is how we prove there is no cross-talk in ranges.
+  // its own event sink - this is how we prove there is no cross-talk in ranges.
   const [dualHarness, setDualHarness] = useState<{
     a: StreamingVideoSource;
     b: StreamingVideoSource;
@@ -745,7 +745,7 @@ export function TestRunnerScreen() {
     [],
   );
 
-  // V1.10 — mount two <StreamingVideo>s concurrently under distinct keys and
+  // V1.10 - mount two <StreamingVideo>s concurrently under distinct keys and
   // drive them together. Each gets an independent VideoEvents accumulator so the
   // driver can assert both play AND that their cached ranges don't cross-talk.
   const withDualVideo = useCallback(
@@ -809,7 +809,7 @@ export function TestRunnerScreen() {
   // assert (a) the low rendition's segments were fetched + cached and (b) the
   // HIGH rendition's segments were NEVER fetched from origin nor cached. Capping
   // *down* is deterministic (ExoPlayer setMaxVideoBitrate / AVPlayer
-  // preferredPeakBitRate), so this is the stable direction — mirrors the web
+  // preferredPeakBitRate), so this is the stable direction - mirrors the web
   // core's V3.12/V3.12b. `lowNeedle`/`highNeedle` discriminate the rendition by
   // segment name (HLS: v240_/v480_; DASH video reps: seg_1_/seg_0_).
   const bitratePinsLowRendition = useCallback(
@@ -934,7 +934,7 @@ export function TestRunnerScreen() {
     },
     {
       // The shape a native-only app has: `MediaCache.create()` at startup,
-      // the instance passed around by hand, nothing from `media-cache` — no
+      // the instance passed around by hand, nothing from `media-cache` - no
       // provider, no hooks, no JS engine. That app can install the binding on
       // its own (docs/react-native-core-peer-dependency.md §10), which is
       // checked at build time by `make verify-rn-standalone`; this proves the
@@ -1078,14 +1078,14 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // Tier 3 — zero-copy index sharing via the `globalThis.__mc_index`
+      // Tier 3 - zero-copy index sharing via the `globalThis.__mc_index`
       // JSI host object. Verifies (a) the host object is installed on
       // native, and (b) an entry read synchronously through it matches
       // what `backend.getEntry()` returns over the bridge.
       id: 'tier3-jsi-index',
       label: 'tier3 jsi index',
       fn: async () => {
-        // JSI host installation is LAZY — it only fires on the first body
+        // JSI host installation is LAZY - it only fires on the first body
         // read / put (via `tryInstallJSI`). The ops before this one only
         // hit `get`/`has`/etc., which never trigger install, so we force
         // it here with one throwaway body read. JSI globals (including
@@ -1113,7 +1113,7 @@ export function TestRunnerScreen() {
           const installed = hasGetFn && instanceId != null;
 
           // On web (and any runtime without the JSI host object) the store
-          // transparently uses the bridge mirror — report not-installed and
+          // transparently uses the bridge mirror - report not-installed and
           // pass. The native Detox spec asserts `installed === true`.
           if (!installed) {
             return {
@@ -1199,7 +1199,7 @@ export function TestRunnerScreen() {
         });
         try {
           // Passing onProgress makes the engine wire a key-scoped progress
-          // forwarder, which threads through `downloadToStorage`'s onProgress —
+          // forwarder, which threads through `downloadToStorage`'s onProgress -
           // proving native progress is reported back to JS without the payload.
           let progressEvents = 0;
           const media = await cache.get(TEST_URL_A, {
@@ -1235,7 +1235,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // Eligibility gate #2 — a custom `Fetcher` disables the native path
+      // Eligibility gate #2 - a custom `Fetcher` disables the native path
       // (it would otherwise bypass the user's transport seam).
       id: 'js-native-download-fallback-fetcher',
       label: 'js native download: falls back when custom fetcher set',
@@ -1273,7 +1273,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // Eligibility gate #3 — a `cacheWillWrite` plugin disables the native
+      // Eligibility gate #3 - a `cacheWillWrite` plugin disables the native
       // path (bytes must enter the JS heap so the plugin can rewrite them).
       id: 'js-native-download-fallback-plugin',
       label: 'js native download: falls back when cacheWillWrite plugin set',
@@ -1405,7 +1405,7 @@ export function TestRunnerScreen() {
     {
       // Real-adapter coverage: drives the JS core through the actual
       // `BlobUtilStorageAdapter` + `react-native-blob-util`, so the response
-      // body streams to disk via native `config({ path }).fetch()` — no
+      // body streams to disk via native `config({ path }).fetch()` - no
       // in-memory test double. Native libs are lazy-required so the web bundle
       // (which has no native module) never evaluates them.
       id: 'blobutil-native-download',
@@ -1635,7 +1635,7 @@ export function TestRunnerScreen() {
           await mc.get(TEST_URL_C, { tags: ['group-b'] });
           const removed = await mc.invalidateByTag('group-a');
           // `invalidateByTag` has no facade equivalent so it stays on `mc`,
-          // but the read-back doesn't need one — the raw caches name this
+          // but the read-back doesn't need one - the raw caches name this
           // `listAll` natively and `list` on the JS core.
           const list = await backend.list();
           return { ok: list.length === 1, data: { removed, remaining: list.length } };
@@ -1670,7 +1670,7 @@ export function TestRunnerScreen() {
     },
     {
       id: 'swr-fresh-no-network',
-      label: 'SWR: fresh entry — no background revalidation',
+      label: 'SWR: fresh entry - no background revalidation',
       fn: async () => {
         const url = `${TEST_SERVER}/swr/fresh`;
         await backend.invalidate(url);
@@ -1848,7 +1848,7 @@ export function TestRunnerScreen() {
       id: 'sync-events',
       label: 'events: cacheSyncCompleted fires on sync()',
       fn: async () => {
-        // The BackendCache wrapper only exposes 8 event types — to test the
+        // The BackendCache wrapper only exposes 8 event types - to test the
         // full native event plumbing we subscribe on the underlying MediaCache
         // instance directly.
         const mcCache = await MediaCache.create({ name: 'sync_events_test' });
@@ -1875,7 +1875,7 @@ export function TestRunnerScreen() {
     },
     {
       id: 'event-burst',
-      label: 'events: burst of N concurrent gets — no drops, per-key ordering',
+      label: 'events: burst of N concurrent gets - no drops, per-key ordering',
       fn: async () => {
         // Fire a burst of concurrent get()s and verify:
         //   1. `downloadCompleted` count matches the request count (no drops).
@@ -1950,8 +1950,8 @@ export function TestRunnerScreen() {
       fn: async () => {
         // Closes the TEST_MATRIX §P1.5 gap "JS snapshot matches C++ index
         // after burst of events". Does a mixed-burst (downloads + hits) at
-        // high concurrency and asserts that every layer — event stream,
-        // BackendCacheStore snapshot, and native list()/metrics() — agrees
+        // high concurrency and asserts that every layer - event stream,
+        // BackendCacheStore snapshot, and native list()/metrics() - agrees
         // on what happened. Complements `event-burst`, which only checks
         // download events and native list size.
         await backend.clear();
@@ -2026,7 +2026,7 @@ export function TestRunnerScreen() {
 
           // Per-key coverage. The native bridge refcounts callbacks per
           // (instance, eventType), so each real C++ event is delivered to
-          // every JS subscriber exactly once — counts should equal N (or
+          // every JS subscriber exactly once - counts should equal N (or
           // N*(K-1) for cacheHit) regardless of how many listeners are
           // installed. If that ever regresses, these checks catch drops
           // while the stricter count asserts catch duplicates.
@@ -2133,7 +2133,7 @@ export function TestRunnerScreen() {
     {
       id: 'event-cold-fanin',
       label:
-        '§P1.5g: K parallel gets on SAME cold URL — 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
+        '§P1.5g: K parallel gets on SAME cold URL - 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
       fn: async () => {
         // Closes the bridge-level gap for §P1.5g "deduplicate work, not
         // observability". Fires K concurrent get() calls on the same cold
@@ -2409,7 +2409,7 @@ export function TestRunnerScreen() {
 
         // Its own cache with `cookies` set explicitly, rather than the
         // app-wide one: native defaults to on so nothing changes there, and on
-        // web it is the only way to say it — see `createTestCache`, which turns
+        // web it is the only way to say it - see `createTestCache`, which turns
         // the flag into the request's credentials mode.
         const mc = await createTestCache({
           name: `cookies_on_${Date.now()}`,
@@ -2450,7 +2450,7 @@ export function TestRunnerScreen() {
           return { ok: false, error: 'the app never established a session to opt out of' };
         }
         // Through the facade rather than `MediaCache.create`, so the opt-out is
-        // asserted on web too — where it means `credentials: 'omit'`.
+        // asserted on web too - where it means `credentials: 'omit'`.
         const mc = await createTestCache({
           name: `cookies_off_${Date.now()}`,
           cookies: false,
@@ -2475,7 +2475,7 @@ export function TestRunnerScreen() {
       id: 'cookie-session-explicit-header',
       label: 'Cookies: an explicit Cookie header works with the store off',
       // Native only, and not for want of a fix: `Cookie` is a forbidden header
-      // name, so a browser drops it from a fetch silently — the request goes
+      // name, so a browser drops it from a fetch silently - the request goes
       // out without it and the fixture answers 401. Hence the web exclusion
       // beside the other two, which do run there now.
       fn: async () => {
@@ -2639,7 +2639,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // `Cache-Control: no-store` is intentionally IGNORED — fetching through
+      // `Cache-Control: no-store` is intentionally IGNORED - fetching through
       // MediaCache is intent to cache; use the `network-only` strategy to opt
       // out of storage. So a no-store response is cached like any other.
       id: 'ttl-no-store',
@@ -2709,7 +2709,7 @@ export function TestRunnerScreen() {
           // A REAL Redux Toolkit store, wired exactly like the docs and the
           // configurator show. This proves mediaCacheReducer survives real
           // Redux internals (the @@INIT probe action has no payload) and
-          // that dispatched actions land in a mounted slice — not just in a
+          // that dispatched actions land in a mounted slice - not just in a
           // spy array.
           const reduxStore = configureStore({
             reducer: { mediaCache: mediaCacheReducer },
@@ -2789,7 +2789,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         const store = createBackendCacheStore(backend);
         try {
-          // A REAL zustand store (vanilla — same core as the React hook),
+          // A REAL zustand store (vanilla - same core as the React hook),
           // built by spreading the slice into create(), exactly like the
           // docs show. Proves the slice's set() usage survives zustand's
           // real shallow-merge semantics and does not clobber foreign slices.
@@ -2845,7 +2845,7 @@ export function TestRunnerScreen() {
         try {
           // A REAL makeAutoObservable target driven by MobX's real
           // runInAction. A reaction() tracks cacheEntries so we prove the
-          // binding's writes are visible to MobX's dependency graph — not
+          // binding's writes are visible to MobX's dependency graph - not
           // just that fields got assigned on a plain object.
           const initial = store.getSnapshot();
           class CacheState {
@@ -2995,7 +2995,7 @@ export function TestRunnerScreen() {
       // Reports which index transport the store is actually using on this
       // platform/arch (JSI host object vs bridge), alongside proof that the
       // store hydrates entries either way. iOS installs `__mc_index` eagerly;
-      // Android installs it lazily on first body read — so we do a get()
+      // Android installs it lazily on first body read - so we do a get()
       // first, then probe. A silent fallback to the bridge would show up
       // here as jsiInstalled=false on a new-arch build.
       id: 'state-sync-jsi-transport',
@@ -3031,12 +3031,12 @@ export function TestRunnerScreen() {
     // Native SDKs (Android `MediaCache.bind`, iOS `MediaCache.bind(url:)`) ship
     // a single-call SWR + auto-update primitive backed by an internal
     // `entryRevalidated` listener. Hybrid SDKs (RN/Flutter/Capacitor) do *not*
-    // ship `bind()` — instead, the `entryRevalidated` event is exposed as a
+    // ship `bind()` - instead, the `entryRevalidated` event is exposed as a
     // first-class native bridge event, and users compose the same workflow
     // themselves: SWR get → wait for `entryRevalidated` → cache-only get.
     //
     // This test asserts that compose-it-yourself workflow actually works
-    // end-to-end through the RN bridge — i.e. the event fires for the right
+    // end-to-end through the RN bridge - i.e. the event fires for the right
     // key, and the subsequent cache-only get returns the freshly revalidated
     // bytes. It uses the lower-level `MediaCache` wrapper directly because
     // `NativeBackend.on()` deliberately exposes only the 8 store-driving
@@ -3106,7 +3106,7 @@ export function TestRunnerScreen() {
           //    told the user the cache now holds new bytes, and the next
           //    read serves them synchronously. We use SWR (not cache-only)
           //    because /swr/changed responds with `max-age=0,
-          //    stale-while-revalidate=3600` — which makes the entry
+          //    stale-while-revalidate=3600` - which makes the entry
           //    perpetually stale-in-window, so the strict `cache-only`
           //    strategy (which honours TTL) misses, while SWR returns the
           //    cached v2 immediately. A second background revalidation
@@ -3154,7 +3154,7 @@ export function TestRunnerScreen() {
     // Closes the C14 audit gap. The previous `bind-equivalence-via-events`
     // case proved that the *raw* `entryRevalidated` event reaches JS through
     // the bridge. This case proves the *higher-level* reactive surface that
-    // `useCachedEntry` consumes — `createBackendCacheStore` — actually
+    // `useCachedEntry` consumes - `createBackendCacheStore` - actually
     // re-notifies subscribers and re-pulls metadata when SWR background
     // revalidation overwrites the cached bytes.
     //
@@ -3176,7 +3176,7 @@ export function TestRunnerScreen() {
           notifyCount++;
         });
 
-        // Deadline-based poll — avoids fixed sleeps that race the bridge on a
+        // Deadline-based poll - avoids fixed sleeps that race the bridge on a
         // cold first run (app warmup + JIT + bridge latency make event
         // propagation time highly variable; a fixed sleep flakes).
         const waitFor = async (
@@ -3278,8 +3278,8 @@ export function TestRunnerScreen() {
     //
     // Pairs with `swr-store-revalidation` above. That case proves the *store
     // snapshot* updates after `entryRevalidated`. This case proves the *user
-    // visible* result — the `(src, version)` pair that `useCachedMedia`
-    // returns to consumers — changes accordingly, so a `<Image source={{ uri:
+    // visible* result - the `(src, version)` pair that `useCachedMedia`
+    // returns to consumers - changes accordingly, so a `<Image source={{ uri:
     // src }} />` will actually re-decode the new bytes off disk instead of
     // hitting RN's RCTImageLoader cache for the original URI.
     //
@@ -3287,8 +3287,8 @@ export function TestRunnerScreen() {
     // `packages/media-cache/src/react-native/__tests__/use-cached-media.test.tsx`
     // (10 cases covering stamping priority, fragment replacement, error
     // surfacing, refresh imperative). This op mirrors the same derivation
-    // inline against the live store so we test the *integration* path —
-    // C++ → bridge → backend store → derived stamp — end to end without
+    // inline against the live store so we test the *integration* path -
+    // C++ → bridge → backend store → derived stamp - end to end without
     // needing to mount a hidden React subtree just to observe `src`.
     {
       id: 'usecachedmedia-revalidation',
@@ -3328,7 +3328,7 @@ export function TestRunnerScreen() {
         // `result.src` is what gets written into `entry.src` in the snapshot
         // and is the *only* path that populates it. Calling `backend.get`
         // directly bypasses this step and leaves `entry.src = null`, which
-        // would prevent any URI stamping — so this op must use the same
+        // would prevent any URI stamping - so this op must use the same
         // `store.resolve` API the hook uses.
         async function waitForResolveCached(
           key: string,
@@ -3461,13 +3461,13 @@ export function TestRunnerScreen() {
         ];
 
         try {
-          // 1) Distinct instance ids — the bridge handle must differ.
+          // 1) Distinct instance ids - the bridge handle must differ.
           const idA = backendA.cacheInstanceId;
           const idB = backendB.cacheInstanceId;
           if (idA == null || idB == null) {
             return {
               ok: false,
-              error: `cacheInstanceId missing — A=${idA} B=${idB}`,
+              error: `cacheInstanceId missing - A=${idA} B=${idB}`,
             };
           }
           if (idA === idB) {
@@ -3477,7 +3477,7 @@ export function TestRunnerScreen() {
             };
           }
 
-          // 2) Storage isolation — write to A, B must NOT see it.
+          // 2) Storage isolation - write to A, B must NOT see it.
           await backendA.get(URL_FOR_A);
           await new Promise((r) => setTimeout(r, 250)); // let events drain
           const aHasA = await backendA.has(URL_FOR_A);
@@ -3497,7 +3497,7 @@ export function TestRunnerScreen() {
             };
           }
 
-          // 3) Event isolation — A's downloadCompleted must NOT fire on B.
+          // 3) Event isolation - A's downloadCompleted must NOT fire on B.
           //    Drop events captured up to here; we'll assert *only* B's URL goes to B.
           const aBaseline = eventsA.length;
           const bBaseline = eventsB.length;
@@ -3519,7 +3519,7 @@ export function TestRunnerScreen() {
             };
           }
 
-          // 4) Destroy isolation — destroying A must leave B usable.
+          // 4) Destroy isolation - destroying A must leave B usable.
           await backendA.destroy();
           let bStillUsable = false;
           try {
@@ -3548,7 +3548,7 @@ export function TestRunnerScreen() {
             try {
               u();
             } catch {
-              /* listener already torn down with destroy() — fine */
+              /* listener already torn down with destroy() - fine */
             }
           }
         }
@@ -3680,7 +3680,7 @@ export function TestRunnerScreen() {
     },
     // ── Custom eviction policy e2e (C++ factories from
     //    tester-plugins/demo_eviction_policies.cpp). Parallels the plugin
-    //    ops above — same symbols, same RN bridge path, separate
+    //    ops above - same symbols, same RN bridge path, separate
     //    factory registry on the C++ side.
     {
       id: 'policy-loaded',
@@ -3769,7 +3769,7 @@ export function TestRunnerScreen() {
     },
     // ── Custom C++ storage/index backend e2e (the EXAMPLE SQLite adapters
     //    from tester-plugins/sqlite_adapters_example.cpp). Proves the RN app
-    //    can select a host-authored native backend by type name — "sqlite" is
+    //    can select a host-authored native backend by type name - "sqlite" is
     //    NOT in the cache core; it's compiled into the DemoPlugins pod / the
     //    app CMake from the shared example + a fetched amalgamation. Parallels
     //    the iOS/Android SqliteAdapterE2E tests.
@@ -3896,7 +3896,7 @@ export function TestRunnerScreen() {
         const name = `idx_flush_${Date.now()}`;
         const url = `${TEST_SERVER}/image/a?idx-flush=${Date.now()}`;
         // Writer with through-mode persistence: every index mutation lands in
-        // the backing store immediately — no debounce window to lose.
+        // the backing store immediately - no debounce window to lose.
         const mcA = await MediaCache.create({
           name,
           indexPersistence: { mode: 'through' },
@@ -3907,7 +3907,7 @@ export function TestRunnerScreen() {
           // `as any`: flushIndex lands in the packed .d.ts after the next
           // `make install-test-app-rn` (same workaround as indexAdapterType).
           await (mcA as any).flushIndex(); // explicit durability point (no-op after through writes)
-          // Second instance on the same basePath — WITHOUT destroying A first.
+          // Second instance on the same basePath - WITHOUT destroying A first.
           // Pre-flush/through the entry would only be durable after destroy();
           // seeing it from a fresh load proves the records are already on disk.
           const mcB = await MediaCache.create({ name } as any);
@@ -3940,7 +3940,7 @@ export function TestRunnerScreen() {
           name,
           indexCoherence: { readThrough: true },
         } as any);
-        // Realm B: reader with read-through — loaded BEFORE A's write, so it
+        // Realm B: reader with read-through - loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
         const mcB = await MediaCache.create({
           name,
@@ -3983,19 +3983,19 @@ export function TestRunnerScreen() {
       },
     },
 
-    // ── GetOptions.pinned + GetOptions.priority — per-request fields ──
+    // ── GetOptions.pinned + GetOptions.priority - per-request fields ──
     //
     // B5 of the cross-SDK config + per-request shape alignment closed
     // the parity gap on these two fields (priority added to Swift /
-    // Kotlin / Flutter / Capacitor; pinned added to Flutter — see
+    // Kotlin / Flutter / Capacitor; pinned added to Flutter - see
     // PRE_RELEASE_AUDIT.md §C20-B5). These ops are the RN-side e2e
     // anchors that the CLI runner asserts against in
     // `e2e/cache-integration.test.ts`.
     //
     // Mirrors:
-    //   • Swift  — MediaCacheTests.testGetWithPinnedOption / testPriorityOrdering
-    //   • Kotlin — MediaCacheInstrumentedTest.getPinnedOptionPinsEntry / priorityOrdering
-    //   • Flutter — integration_test/get_options_test.dart
+    //   • Swift  - MediaCacheTests.testGetWithPinnedOption / testPriorityOrdering
+    //   • Kotlin - MediaCacheInstrumentedTest.getPinnedOptionPinsEntry / priorityOrdering
+    //   • Flutter - integration_test/get_options_test.dart
     {
       id: 'getoptions-pinned-survives-eviction',
       label: 'GetOptions.pinned: pinned-at-fetch entry survives eviction',
@@ -4015,7 +4015,7 @@ export function TestRunnerScreen() {
             pinned: true,
             cacheKey: 'pinned/a',
           });
-          // b/c/d are 30 KB each (/image/c) — three of those plus
+          // b/c/d are 30 KB each (/image/c) - three of those plus
           // pinned/a is well over 60 KB so eviction is forced.
           await mc.get(urlFor('/image/c', 'b'), { cacheKey: 'free/b' });
           await mc.get(urlFor('/image/c', 'c'), { cacheKey: 'free/c' });
@@ -4051,7 +4051,7 @@ export function TestRunnerScreen() {
       label: 'GetOptions.priority: high finishes before normal before low',
       fn: async () => {
         // maxConcurrentDownloads=1 forces the download manager to
-        // serialise — only one slot, so priorities determine queue
+        // serialise - only one slot, so priorities determine queue
         // order. We park the slot on a slow blocker first, then
         // enqueue three siblings at low/normal/high so the queue must
         // re-order them before the blocker finishes.
@@ -4063,7 +4063,7 @@ export function TestRunnerScreen() {
           const tag = `${Date.now()}`;
           // 6 s of blocker, not 1.5: the window has to cover three bridge
           // round-trips on whatever device this runs on, and on a CI emulator
-          // it did not. Nothing here is idle time — the siblings drain the
+          // it did not. Nothing here is idle time - the siblings drain the
           // moment it ends.
           const blockerUrl =
             `${TEST_SERVER}/image/a?prio=blocker-${tag}&__delay_ms=6000`;
@@ -4078,12 +4078,12 @@ export function TestRunnerScreen() {
           // be `sleep(50)`, and the whole assertion rests on it: with the slot
           // still free, the first sibling to arrive runs immediately and
           // priority never gets a say. That is exactly what a loaded CI
-          // emulator produced for the Ionic twin of this op — `low` first,
+          // emulator produced for the Ionic twin of this op - `low` first,
           // order ["low","high","normal"], reported as a priority bug.
           const parked = await waitForQueue(mc, (s) => s.activeDownloads >= 1);
           if (!parked.ok) notes.push('blocker never took the slot');
           // Enqueue in inverse priority order so the assertion proves
-          // priority — not enqueue-order — drives completion.
+          // priority - not enqueue-order - drives completion.
           const lowP = mc.get(lowUrl, { priority: 'low' }).then(() => {
             order.push('low');
           });
@@ -4140,7 +4140,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         // A `/media/` fixture, because those are the Range-aware routes: the
         // `/image/` ones answer 200 with the whole body, which sends the engine
-        // down its "server ignored Range" fallback and caches everything — a
+        // down its "server ignored Range" fallback and caches everything - a
         // real window never gets tested.
         const url = assetUrl('long');
         const WINDOW = 64 * 1024;
@@ -4178,7 +4178,7 @@ export function TestRunnerScreen() {
           });
           const buf = await mc.readRange?.(url, START, START + WINDOW);
           // Only the window is cached, so the entry holds the window rather
-          // than everything up to it — which is what distinguishes a real
+          // than everything up to it - which is what distinguishes a real
           // ranged fetch from a whole-file download that got sliced.
           const ranges = (await mc.getBufferedRanges?.(url)) ?? [];
           return {
@@ -4196,7 +4196,7 @@ export function TestRunnerScreen() {
     },
 
     {
-      // Passes on this binding already — its web backend hands the whole
+      // Passes on this binding already - its web backend hands the whole
       // config to the engine. Registered so the setting has coverage on both
       // hybrids rather than only on the one where it was broken.
       id: 'config-include-query-string-off',
@@ -4262,6 +4262,8 @@ export function TestRunnerScreen() {
           const r = await mc.get(`${TEST_SERVER}/text/sample`);
           if (!r) return { ok: false, error: 'cache.get returned null' };
           const txt = await r.text();
+          // Exempt from the em-dash sweep: must match the server fixture byte
+          // for byte (see test-server/index.js).
           const expected = 'hello, 世界 — résumé';
           return {
             ok: txt === expected,
@@ -4350,7 +4352,7 @@ export function TestRunnerScreen() {
         // The test app runs Hermes + new arch on both Android and iOS
         // (gradle.properties: newArchEnabled=true, hermesEnabled=true;
         // Podfile.properties.json: "newArchEnabled": "true"), so the
-        // JSI path MUST install. A failure here is a real regression —
+        // JSI path MUST install. A failure here is a real regression -
         // either the native install threw, the runtime pointer was null,
         // or installJSI() ran on the wrong thread.
         const mc = await MediaCache.create({ name: `body_jsi_check_${Date.now()}` });
@@ -4366,7 +4368,7 @@ export function TestRunnerScreen() {
             ok: installed,
             error: installed
               ? undefined
-              : 'globalThis.__mc_readBytes was not installed — JSI fast path is broken on this device',
+              : 'globalThis.__mc_readBytes was not installed - JSI fast path is broken on this device',
             data: { jsiInstalled: installed },
           };
         } finally {
@@ -4379,14 +4381,14 @@ export function TestRunnerScreen() {
       id: 'body-bridge-fallback-proves-path',
       label: 'CachedMedia body methods work via native bridge fallback (base64) when JSI is unavailable',
       fn: async () => {
-        // Mirror image of `body-jsi-proves-path` — proves the *native
+        // Mirror image of `body-jsi-proves-path` - proves the *native
         // bridge* branch in `readCachedBytes()` (jsi-bridge.ts) returns
         // correct bytes/text/json too. This is what RN consumers on JSC,
         // arch transitions, or anywhere the JSI install threw will end
         // up exercising in production.
         //
         // We can't disable JSI install at the native level (it's already
-        // run by the time this op fires), but we don't need to — we just
+        // run by the time this op fires), but we don't need to - we just
         // remove the JS-side dispatcher's view of the host fn:
         //
         //   1. Warm up so JSI is fully installed (lets us prove the test
@@ -4395,7 +4397,7 @@ export function TestRunnerScreen() {
         //      to `readCachedBytes()` will skip tier 1 and dispatch to
         //      the bound `bridgeReader` we passed into `attachBodyMethods`.
         //   3. Replace `globalThis.fetch` with a trip-wire that throws
-        //      on every call — proves we *aren't* falling all the way
+        //      on every call - proves we *aren't* falling all the way
         //      through to tier 3.
         //   4. Probe the native module once via the real public API to
         //      capture the raw base64 payload (counter signal: bridge
@@ -4423,7 +4425,7 @@ export function TestRunnerScreen() {
             return {
               ok: false,
               error:
-                'JSI was never installed — this op cannot prove the bridge fallback works because there is nothing to fall back from',
+                'JSI was never installed - this op cannot prove the bridge fallback works because there is nothing to fall back from',
             };
           }
 
@@ -4431,12 +4433,12 @@ export function TestRunnerScreen() {
           const original = g.__mc_readBytes;
           g.__mc_readBytes = undefined;
 
-          // 3. Trip-wire fetch — any fall-through to tier 3 is a bug.
+          // 3. Trip-wire fetch - any fall-through to tier 3 is a bug.
           const originalFetch = g.fetch;
           let fetchCalls = 0;
           g.fetch = (() => {
             fetchCalls += 1;
-            throw new Error('fetch was called — bridge fallback failed to dispatch');
+            throw new Error('fetch was called - bridge fallback failed to dispatch');
           }) as unknown as typeof fetch;
 
           let textOk = false;
@@ -4490,8 +4492,8 @@ export function TestRunnerScreen() {
       id: 'body-jsi-proves-path',
       label: 'CachedMedia body methods actually USE the JSI host fn (not fetch)',
       fn: async () => {
-        // Strongest guarantee that the JSI path — not the fetch fallback
-        // — is what the body methods are exercising on-device:
+        // Strongest guarantee that the JSI path - not the fetch fallback
+        // - is what the body methods are exercising on-device:
         //   1. Run a throwaway body read so `tryInstallJSI()` fires.
         //   2. Hard-assert `globalThis.__mc_readBytes` is now a function.
         //   3. Wrap the host fn with a spy that counts calls.
@@ -4518,13 +4520,13 @@ export function TestRunnerScreen() {
           await warmup.text();
 
           // 2. Hard-fail when the host fn isn't installed. The test app
-          //    runs new arch + Hermes on both platforms — anything else
+          //    runs new arch + Hermes on both platforms - anything else
           //    is a regression.
           const original = g.__mc_readBytes;
           if (typeof original !== 'function') {
             return {
               ok: false,
-              error: 'globalThis.__mc_readBytes not installed — cannot prove JSI path is in use',
+              error: 'globalThis.__mc_readBytes not installed - cannot prove JSI path is in use',
             };
           }
 
@@ -4535,13 +4537,13 @@ export function TestRunnerScreen() {
             return original(path);
           };
 
-          // 4. Trip-wire fetch — any fall-through to the fetch path will
+          // 4. Trip-wire fetch - any fall-through to the fetch path will
           //    throw and bubble up as the op's error.
           const originalFetch = g.fetch;
           let fetchCalls = 0;
           g.fetch = (() => {
             fetchCalls += 1;
-            throw new Error('fetch was called — JSI fast path failed to dispatch');
+            throw new Error('fetch was called - JSI fast path failed to dispatch');
           }) as unknown as typeof fetch;
 
           let textOk = false;
@@ -4565,7 +4567,7 @@ export function TestRunnerScreen() {
             const parsed = await rJson.json<{ ok: boolean; n: number }>();
             jsonOk = parsed.ok === true && parsed.n === 42;
           } finally {
-            // 6. Restore globals — leaving a throwing fetch in place
+            // 6. Restore globals - leaving a throwing fetch in place
             //    would break every subsequent op in the test run.
             g.fetch = originalFetch;
             g.__mc_readBytes = original;
@@ -4623,7 +4625,7 @@ export function TestRunnerScreen() {
         return {
           // URL must be empty for keyless puts so the strategy engine
           // skips refetch on expiry. `refetchable` is the JS-side flag
-          // surfaced via requestDefaults — should be false here.
+          // surfaced via requestDefaults - should be false here.
           ok:
             entry != null &&
             entry.complete &&
@@ -4706,7 +4708,7 @@ export function TestRunnerScreen() {
       id: 'put-from-file-copy',
       label: 'put: { path } copy mode leaves source in place',
       fn: async () => {
-        // Lazy-imported so the JS backend (web) can skip these ops cleanly —
+        // Lazy-imported so the JS backend (web) can skip these ops cleanly -
         // expo-file-system has no web shim that exposes a real on-disk path.
         const FileSystem = await import('expo-file-system');
         await backend.clear();
@@ -4800,8 +4802,8 @@ export function TestRunnerScreen() {
     //      `jsi::ArrayBuffer` zero-copy and writes the right bytes
     //      to disk).
     //
-    // First we trigger a put — that primes the install via
-    // `tryInstallJSI(this._nm)` — then read the global. If the host
+    // First we trigger a put - that primes the install via
+    // `tryInstallJSI(this._nm)` - then read the global. If the host
     // fn is missing, JS still falls back to the bridge `put` so
     // correctness is preserved; this op is the canary that surfaces
     // the install regression.
@@ -4812,14 +4814,14 @@ export function TestRunnerScreen() {
         // Use `MediaCache.create()` directly (not the `backend` wrapper)
         // so the returned entries from `.get()` carry the body-method
         // decorators (`.data()`/`.text()`/`.json()`). The
-        // `backend.get()` shape is the raw wire object — sufficient
+        // `backend.get()` shape is the raw wire object - sufficient
         // for the existing put ops that only assert on `fromCache` /
         // `sizeBytes`, but we need `.data()` here to round-trip bytes.
         const mc = await MediaCache.create({
           name: `put_jsi_${Date.now()}`,
         });
         try {
-          // 4 KB fixture — large enough that base64 transit cost would
+          // 4 KB fixture - large enough that base64 transit cost would
           // be visible (~5.5 KB encoded, JSON-marshalled), small
           // enough to keep the e2e quick. The per-byte pattern lets
           // the assertion verify the C++ side reads the buffer at
@@ -4845,7 +4847,7 @@ export function TestRunnerScreen() {
           // Round-trip the bytes through `data()` (which itself
           // prefers the JSI read path). Reading via the cache means
           // we exercise both the write-fast-path and the
-          // read-fast-path together — the symmetric pair the SDK now
+          // read-fast-path together - the symmetric pair the SDK now
           // offers.
           const cached = await mc.get(url, { strategy: 'cache-only' });
           const buf = cached ? await cached.data() : null;
@@ -4880,7 +4882,7 @@ export function TestRunnerScreen() {
     // Exercises the unified Handle surface introduced 2026-05-05 (see
     // PRE_RELEASE_AUDIT §P). All ops below skip the `web` platform via
     // `createTestCache`'s JS-backend branch where the native Handle
-    // class isn't applicable — they go through `MediaCache.create()`
+    // class isn't applicable - they go through `MediaCache.create()`
     // directly so the real RN bridge / iOS / Android Handle is on the
     // hot path. Web parity is already covered by the JS-core
     // `download-handle.test`.
@@ -4909,7 +4911,7 @@ export function TestRunnerScreen() {
           const handle = (mc.get(TEST_URL_A) as unknown) as HandleLike;
           // Awaitable: same shape as the old Promise-returning API.
           // Synchronous `.key` is available the moment the handle is
-          // created — used for per-key event filtering on bindings
+          // created - used for per-key event filtering on bindings
           // that don't have an O(1) native index yet.
           const keyAtCreate = handle.key;
           const result = await handle;
@@ -5029,7 +5031,7 @@ export function TestRunnerScreen() {
           const afterStatus = handle.status;
           // Cancellation can race the resolution: either we get a
           // cancelled state immediately, or a fast loopback already
-          // resolved before the cancel landed. Both are acceptable —
+          // resolved before the cancel landed. Both are acceptable -
           // we're asserting that `cancel()` is non-blocking and
           // updates the synchronous state observably.
           let awaited: 'resolved' | 'rejected' | null = null;
@@ -5069,7 +5071,7 @@ export function TestRunnerScreen() {
           // Comfortably over the widest ceiling any device gets (32), each URL
           // distinct so none of them dedupe onto one download, and each slow
           // enough that the early ones are still parked when the late ones are
-          // submitted — otherwise the lane would never actually fill.
+          // submitted - otherwise the lane would never actually fill.
           const N = 48;
           const token = `lane-width-${Date.now()}`;
           const started = Date.now();
@@ -5114,7 +5116,7 @@ export function TestRunnerScreen() {
           // once and registers with the core. Were some still queued in the
           // lane, the admitted ones could all cancel before the queued ones
           // arrived, the download would end with nobody waiting, and the second
-          // wave would refetch — a legitimate outcome, but not the one under
+          // wave would refetch - a legitimate outcome, but not the one under
           // test here.
           const K = 6;
           const token = `lane-cancel-${Date.now()}`;
@@ -5195,7 +5197,7 @@ export function TestRunnerScreen() {
           const token = `lane-split-${Date.now()}`;
           const order: string[] = [];
           const parked = Array.from({ length: 10 }, (_unused, i) =>
-            // `Promise.resolve` because a handle is only `PromiseLike` — it has
+            // `Promise.resolve` because a handle is only `PromiseLike` - it has
             // `then` and no `catch`, and either outcome should mark the order.
             Promise.resolve(mc.get(`${TEST_URL_C}?${token}=${i}&__delay_ms=3000`)).then(
               (r) => {
@@ -5266,7 +5268,7 @@ export function TestRunnerScreen() {
           // delay. The throttler's contract is that successive
           // `downloadProgress` deliveries are at least `every` ms
           // apart, plus the leading event is delivered for free,
-          // plus terminal events bypass throttling — none of which is
+          // plus terminal events bypass throttling - none of which is
           // strict timing-sensitive enough to be flaky on emulators.
           const handle = (mc.get(`${TEST_URL_C}?__delay_ms=400`) as unknown) as HandleLike;
           const stamps: number[] = [];
@@ -5298,7 +5300,7 @@ export function TestRunnerScreen() {
       label: 'cache.on everyMs retunes the producer (raw sibling observes)',
       fn: async (): Promise<Result> => {
         // A cadence subscription's fine `everyMs` must retune the *producer*,
-        // observed by a RAW sibling that requested no cadence of its own — so
+        // observed by a RAW sibling that requested no cadence of its own - so
         // the extra ticks can only come from the source emit rate, not
         // consumer-side filtering. Mirrors `progress-cadence-e2e.test.ts`,
         // Swift `testProgressCadence_*` and Kotlin `handleCadence_*`.
@@ -5335,7 +5337,7 @@ export function TestRunnerScreen() {
         ): Promise<number> => {
           let raw = 0;
           // Keyless observer + (optional) keyless fine cadence floor, both
-          // registered — and settled on native — BEFORE the download so the
+          // registered - and settled on native - BEFORE the download so the
           // producer gate is created already tuned.
           const offRaw = cache.on('downloadProgress', () => { raw += 1; });
           const offFine = withFine
@@ -5351,7 +5353,7 @@ export function TestRunnerScreen() {
 
         if (Platform.OS === 'web') {
           // Web parity: the native handle API throws on web, so the same
-          // contract runs through the JS core behind `createJSBackend` — the RN
+          // contract runs through the JS core behind `createJSBackend` - the RN
           // web runtime. `cache.on(…, { everyMs })` registers on the core
           // emitter (`registerProgressCadence`), whose download producer
           // resolves min(configDefault, everyMs). Subscriptions are synchronous
@@ -5407,7 +5409,7 @@ export function TestRunnerScreen() {
           const handle = (mc.get(`${TEST_URL_A}?__delay_ms=50`) as unknown) as HandleLike;
           const transitions: string[] = [];
           // `onChange` fires immediately with the current state, then
-          // again on every observable transition — version monotonically
+          // again on every observable transition - version monotonically
           // increases so consumers can drop stale snapshots in React
           // `useSyncExternalStore` etc.
           const off = handle.onChange((s) => transitions.push(s.status));
@@ -5432,7 +5434,7 @@ export function TestRunnerScreen() {
 
     // ── Video playback ops (mount real components; §V1/V2/V3) ────────────────
     {
-      // V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+      // V1.1 - cold progressive stream: ranges grow from 0, playback advances.
       id: 'video-stream-cold',
       label: 'video: cold stream MP4',
       fn: async (): Promise<Result> => {
@@ -5448,7 +5450,7 @@ export function TestRunnerScreen() {
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
           // Liveness (playhead advances) AND the cache-state proof (an
           // onCacheProgress push with byte ranges). The cache-progress event is
-          // pushed on its own cadence, so it can lag the first playback tick —
+          // pushed on its own cadence, so it can lag the first playback tick -
           // wait for both rather than bailing the instant maxTime passes 2s.
           const live = await waitFor(
             () => events.maxTime >= 2 && events.ranges.length > 0,
@@ -5468,11 +5470,11 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V7.7 — cacheProgress event parity. Subscribes to onCacheProgress while a
+      // V7.7 - cacheProgress event parity. Subscribes to onCacheProgress while a
       // cold progressive stream plays and returns the observed push *sequence*
       // invariants as the verdict. The SAME op id runs on the native C++ core
       // (Detox) and the web JS core (RN-web Playwright); both must return an
-      // identical verdict — proving the two cores present one push contract
+      // identical verdict - proving the two cores present one push contract
       // (gated push, monotonic cachedBytes, ranges from byte 0, percent 0..100).
       // This is the automated dual-core parity check for §6.4 / audit exit
       // criteria, and the regression guard for the original RN-Android bug
@@ -5491,7 +5493,7 @@ export function TestRunnerScreen() {
         };
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
           // Require real playback AND at least one pushed cache-progress event
-          // carrying byte ranges — no polling anywhere in this path.
+          // carrying byte ranges - no polling anywhere in this path.
           const live = await waitFor(
             () =>
               events.maxTime >= 2 &&
@@ -5528,7 +5530,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.2 — warm replay, network alive: 0 new media requests.
+      // V1.2 - warm replay, network alive: 0 new media requests.
       id: 'video-stream-warm',
       label: 'video: warm replay (0 reqs)',
       fn: async (): Promise<Result> => {
@@ -5553,7 +5555,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+      // V1.3 - warm replay, network DEAD (blackhole): cached span still plays.
       id: 'video-stream-offline',
       label: 'video: offline replay',
       fn: async (): Promise<Result> => {
@@ -5585,7 +5587,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.4 — non-faststart (moov-last) still decodes.
+      // V1.4 - non-faststart (moov-last) still decodes.
       id: 'video-stream-slowstart',
       label: 'video: moov-last MP4',
       fn: async (): Promise<Result> => {
@@ -5606,7 +5608,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.6 — WebM (VP9). Decodes on Android; iOS AVPlayer may fail gracefully.
+      // V1.6 - WebM (VP9). Decodes on Android; iOS AVPlayer may fail gracefully.
       id: 'video-stream-webm',
       label: 'video: WebM (VP9)',
       fn: async (): Promise<Result> => {
@@ -5632,7 +5634,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.7 — mid-file cold seek: jump to 75% before it is buffered; buffered
+      // V1.7 - mid-file cold seek: jump to 75% before it is buffered; buffered
       // ranges show two islands (no linear walk).
       id: 'video-stream-cold-seek',
       label: 'video: cold seek 75%',
@@ -5670,7 +5672,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V2.1 — download-then-play: entry complete before first frame, playback
+      // V2.1 - download-then-play: entry complete before first frame, playback
       // is off the local file (0 media requests during play).
       id: 'video-download-then-play',
       label: 'video: download-then-play',
@@ -5708,7 +5710,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.10 — two videos, two keys, concurrently (list/feed scenario). Both
+      // V1.10 - two videos, two keys, concurrently (list/feed scenario). Both
       // must play, and there must be NO cross-talk in cached ranges: each
       // player's onCacheProgress reports only its OWN asset (distinct totalSize
       // per key, cachedBytes bounded by that asset, ranges from byte 0). Uses two
@@ -5757,7 +5759,7 @@ export function TestRunnerScreen() {
             eventsB.cachedBytes <= bytesB &&
             firstStartA === 0 &&
             firstStartB === 0;
-          // Diagnostics from the persisted index (not gated — bridge shape varies).
+          // Diagnostics from the persisted index (not gated - bridge shape varies).
           const entryA = (await backend.getEntry('v-multi-a')) as
             | { cachedBytes?: number }
             | null;
@@ -5785,7 +5787,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V1.11 — teardown mid-download. Mount a throttled progressive stream, let
+      // V1.11 - teardown mid-download. Mount a throttled progressive stream, let
       // it buffer a PARTIAL span, then unmount while the download is still in
       // flight (withVideo's finally tears the component/session down). Must not
       // crash; the partial ranges must persist in the cache index; and the op
@@ -5798,7 +5800,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         const id: VideoAssetId = 'long';
         const totalBytes = await assetBytes(id);
-        // Throttle at ~2500 kbps — above the fixture's ~1.29 Mbps content rate so
+        // Throttle at ~2500 kbps - above the fixture's ~1.29 Mbps content rate so
         // pass-2 playback reaches 2 s in a few seconds (keeping the DetoxSync
         // idle-wait short), yet the fetch-ahead window is still filling at the
         // ~1 s unmount, so the teardown is genuinely mid-download.
@@ -5834,7 +5836,7 @@ export function TestRunnerScreen() {
         const persistedBytes = persisted?.cachedBytes ?? 0;
         const partialPersisted =
           persistedBytes > 0 && persistedBytes < totalBytes;
-        // Pass 2: re-run cleanly — a fresh mount on the same key plays again.
+        // Pass 2: re-run cleanly - a fresh mount on the same key plays again.
         const reran = await withVideo(
           { kind: 'stream', source },
           async ({ events, waitFor }) => {
@@ -5854,7 +5856,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V5.1 — prefetchBytes, no play. A detached `prefetchStream` warms the
+      // V5.1 - prefetchBytes, no play. A detached `prefetchStream` warms the
       // head [0, ~256 KB] and then STOPS (no fetch-ahead without a player).
       // Mirrors native VideoPlaybackE2ETest.v5_1: head warmed, bounded, no
       // runaway download, ranges start at byte 0.
@@ -5905,7 +5907,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+      // V5.2 - prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
       // warms ≈ bytes(5s) of the head (proportional band + chunk slack, since the
       // RN package doesn't expose the moov time→byte oracle). Mirrors native
       // VideoPlaybackE2ETest.v5_2.
@@ -5952,10 +5954,10 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V5.3 — cache-level videoPrefetch defaults apply when the session omits
+      // V5.3 - cache-level videoPrefetch defaults apply when the session omits
       // per-call prefetch opts. A cache created with videoPrefetch.prefetchBytes
       // = 256 KB, then prefetchStream WITHOUT opts, must warm the same bounded
-      // head as V5.1 — the core falls back to the cache-level default
+      // head as V5.1 - the core falls back to the cache-level default
       // (media_cache.cpp: prefetchBytes>0 ? … : config_.videoPrefetch.prefetchBytes).
       id: 'video-prefetch-config-default',
       label: 'video: prefetch cfg default (V5.3)',
@@ -6006,7 +6008,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V5.6 — prefetch-then-play interop: a detached head warm of [0, 512 KB],
+      // V5.6 - prefetch-then-play interop: a detached head warm of [0, 512 KB],
       // then playback on the SAME key consumes the warmed head with ZERO
       // re-fetch of [0, 512 KB]. Reset the range log AFTER the warm and BEFORE
       // play (native pattern), then assert every new request starts at/after the
@@ -6056,10 +6058,10 @@ export function TestRunnerScreen() {
     },
     // V5 coverage note (RN app): V5.1/V5.2/V5.3/V5.6 are covered above. The rest
     // are omitted for concrete reasons, not convenience:
-    //   • V5.4 (detached warm releases the session — "count back to 0"): the RN
+    //   • V5.4 (detached warm releases the session - "count back to 0"): the RN
     //     package exposes no JS API to query the active streaming-session count,
     //     so the headline assertion isn't observable here. Its testable-on-RN
-    //     properties are already covered — prefetchStream settling/no-runaway by
+    //     properties are already covered - prefetchStream settling/no-runaway by
     //     V5.1's assertRequestsSettled, and cross-restart persistence by the
     //     native V8.12 restart-replay suite.
     //   • V5.5 / V5.8 (fetch-ahead WINDOW bound during playback): on iOS the
@@ -6072,7 +6074,7 @@ export function TestRunnerScreen() {
     //     warm verb (warmVideoSection) that isn't surfaced on the RN JS backend;
     //     the web core proves it in video-prefetch.spec.ts. Deferred on RN.
     {
-      // V3.1 — cold HLS VOD play routed through the per-video store via the
+      // V3.1 - cold HLS VOD play routed through the per-video store via the
       // `format` hint: after a couple seconds of playback the parent entry holds
       // a media-playlist member AND TS segment members (one cache entry per
       // video, not one per segment URL). Mirrors native
@@ -6111,7 +6113,7 @@ export function TestRunnerScreen() {
       // Adaptive cacheProgress. The adaptive libraries own the MSE buffer, but
       // every segment still lands in the cache as a composite member, and that
       // coverage is what a buffer bar over cached bytes needs. On web it
-      // reported nothing at all until the producer existed — the subscription
+      // reported nothing at all until the producer existed - the subscription
       // in `<StreamingVideo>` and everything downstream of it were already
       // there with no producer upstream, so nothing failed and the bar sat at
       // zero.
@@ -6157,9 +6159,9 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.2 — warm HLS replay: a second play of a fully-cached VOD re-fetches
+      // V3.2 - warm HLS replay: a second play of a fully-cached VOD re-fetches
       // ZERO TS segments. Both plays pin the SAME rendition via the `bitrate`
-      // option (`'highest'`) — ExoPlayer's `setMaxVideoBitrate` — so the warm
+      // option (`'highest'`) - ExoPlayer's `setMaxVideoBitrate` - so the warm
       // replay is deterministic regardless of the runtime bandwidth estimate
       // (previously this leaned on ExoPlayer happening to re-pick the highest
       // variant). Cold phase gates on ">=5 .ts members present" (the whole pinned
@@ -6210,7 +6212,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.11 — custom cacheKey: an HLS `source.key` that differs from the URL
+      // V3.11 - custom cacheKey: an HLS `source.key` that differs from the URL
       // becomes the composite parent identity. Members land under the key, NOT
       // under the manifest URL. Mirrors web adaptive-playback.spec V3.11.
       id: 'video-hls-custom-cachekey',
@@ -6245,9 +6247,9 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+      // V3.12 - custom cacheKey shares distinct manifest URLs: two plays with the
       // SAME `source.key` but DIFFERENT manifest URLs (query variants) resolve to
-      // one composite entry, so the warm replay re-fetches ZERO .ts segments —
+      // one composite entry, so the warm replay re-fetches ZERO .ts segments -
       // proving URL ≠ identity end-to-end. Mirrors web V3.12.
       id: 'video-hls-custom-cachekey-shared',
       label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
@@ -6285,7 +6287,7 @@ export function TestRunnerScreen() {
         );
         await sleep(300);
         await ctlReset(); // count only warm-phase requests
-        // Warm: play manifest B (different URL, same key) — segments must serve
+        // Warm: play manifest B (different URL, same key) - segments must serve
         // from the shared entry, so zero .ts re-fetches.
         return withVideo({ kind: 'stream', source: sourceB }, async ({ events, waitFor }) => {
           const live = await waitFor(
@@ -6302,7 +6304,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
+      // V4.1 + V4.2 - cold DASH VOD play caches init + media (.m4s) segments as
       // members of one parent entry, then a warm replay re-fetches ZERO .m4s.
       // Both plays pin the SAME single representation via `bitrate: 'lowest'`
       // (ExoPlayer `setMaxVideoBitrate(1)` → smallest rendition only) so the warm
@@ -6313,13 +6315,13 @@ export function TestRunnerScreen() {
       label: 'video: DASH cold members + warm 0 (V4.1/4.2)',
       fn: async (): Promise<Result> => {
         // DASH is Android + web only (test-plan matrix V4). iOS AVPlayer has no
-        // DASH demuxer — the RN view deliberately routes `format:'dash'` to the
+        // DASH demuxer - the RN view deliberately routes `format:'dash'` to the
         // progressive fallback (which can't decode an .mpd), so there is nothing
         // to assert here. iOS DASH graceful-fallback is V4.4's concern.
         if (Platform.OS === 'ios') {
           return {
             ok: true,
-            data: { _skipped: 'ios (AVPlayer has no DASH support — Android/web only)' },
+            data: { _skipped: 'ios (AVPlayer has no DASH support - Android/web only)' },
           };
         }
         await backend.clear();
@@ -6357,7 +6359,7 @@ export function TestRunnerScreen() {
         // What the cache is holding at the moment the warm pass starts, read
         // after the cold player has gone. Without it, a warm replay that
         // re-fetches everything is ambiguous between "the segments were never
-        // retained" and "they were there and playback went around them" — and
+        // retained" and "they were there and playback went around them" - and
         // on a slow emulator both are plausible.
         const warmStartMembers = (await compositeList(backend, url)).filter(
           (m) => m.id.includes('.m4s') && m.present,
@@ -6393,7 +6395,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
+      // V3.13 - bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
       // are fetched/cached, ZERO v480. Proves the `bitrate` keyword threads
       // through to real ABR selection (ExoPlayer setMaxVideoBitrate / AVPlayer
       // preferredPeakBitRate). Runs on iOS too (native suite pins v240 via
@@ -6412,7 +6414,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition
+      // V3.14 - numeric bitrate cap ("500k") selects the highest HLS rendition
       // ≤ cap. 380k (v240) < 500k < 900k (v480) → the cap admits only v240, so
       // v480 is never fetched. Proves numeric parsing threads through. Mirrors
       // web V3.12b.
@@ -6430,7 +6432,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only
+      // V4.3 - bitrate:'lowest' pins the LOW DASH video representation: only
       // rep-1 (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0
       // (800k, seg_0_*). Android-only (AVPlayer has no DASH demuxer). Mirrors
       // web + V3.13.
@@ -6438,7 +6440,7 @@ export function TestRunnerScreen() {
       label: 'video: DASH bitrate lowest pins low rendition (V4.3)',
       fn: async (): Promise<Result> => {
         if (Platform.OS === 'ios') {
-          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' } };
         }
         return bitratePinsLowRendition({
           url: assetUrl('dash'),
@@ -6451,14 +6453,14 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤
+      // V4.4 - numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤
       // 500k < 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only.
       // Mirrors V3.14.
       id: 'video-dash-bitrate-numeric',
       label: 'video: DASH numeric bitrate cap pins low rendition (V4.4)',
       fn: async (): Promise<Result> => {
         if (Platform.OS === 'ios') {
-          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' } };
         }
         return bitratePinsLowRendition({
           url: assetUrl('dash'),
@@ -6476,11 +6478,11 @@ export function TestRunnerScreen() {
     // policy, because that is the one route that exists on both halves: the
     // JS backend on web and the native backend on device. It is also the
     // marshalling that gets its own bridge field, so it is worth the coverage.
-    // The origin's request counter is the assertion throughout — a remembered
+    // The origin's request counter is the assertion throughout - a remembered
     // failure is only visible as the request that did not happen.
     {
       id: 'negative-cache-off-by-default',
-      label: 'negativeCache: opt-in — both callers reach origin',
+      label: 'negativeCache: opt-in - both callers reach origin',
       fn: async () => {
         const token = `negoff-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
@@ -6636,7 +6638,7 @@ export function TestRunnerScreen() {
         {result}
       </Text>
 
-      {/* Video harness — mounted only while a video op is running. Kept small
+      {/* Video harness - mounted only while a video op is running. Kept small
           but on-screen so the native player actually decodes. */}
       {videoHarness ? (
         <View testID="video-harness" style={styles.videoHarness}>
@@ -6648,7 +6650,7 @@ export function TestRunnerScreen() {
               paused={videoHarness.paused}
               muted
               // No native transport controls in the harness. These ops assert
-              // cache/playback *events* + ranges, not UI chrome — and on iOS the
+              // cache/playback *events* + ranges, not UI chrome - and on iOS the
               // AVPlayerViewController controls' slider-tint animation trips a
               // DetoxSync bug (`-[NSNull __detox_sync_untrackAnimation]`) that
               // crashes the app. controls={false} routes iOS to a plain
@@ -6667,7 +6669,7 @@ export function TestRunnerScreen() {
               cacheInstanceId={backend.cacheInstanceId ?? 0}
               paused={videoHarness.paused}
               muted
-              // See the StreamingVideo note above — avoid the AVKit controls VC
+              // See the StreamingVideo note above - avoid the AVKit controls VC
               // that crashes DetoxSync on iOS.
               controls={false}
               resizeMode="contain"
@@ -6680,7 +6682,7 @@ export function TestRunnerScreen() {
         </View>
       ) : null}
 
-      {/* V1.10 dual-video harness — two independent <StreamingVideo>s mounted at
+      {/* V1.10 dual-video harness - two independent <StreamingVideo>s mounted at
           once, each wired to its own event sink (dualCbRef.a / .b). Only mounted
           while the multi-video op runs. */}
       {dualHarness ? (

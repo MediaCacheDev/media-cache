@@ -111,8 +111,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
  * Log in through the app's own HTTP client and return the session minted.
  *
- * `webFetchExtra` is inert on native — the plugin does the request in Kotlin or
- * Swift and its cookie jar needs no persuading — and load-bearing on web: the
+ * `webFetchExtra` is inert on native - the plugin does the request in Kotlin or
+ * Swift and its cookie jar needs no persuading - and load-bearing on web: the
  * test server is a different origin from the dev server, and a browser will
  * neither store a `Set-Cookie` from another origin nor send one back to it
  * unless the request is credentialed. The server already answers with the
@@ -142,7 +142,7 @@ async function waitForSession(session: string, timeoutMs = 5000): Promise<string
       seen = (resp.data as { session?: string | null })?.session ?? null;
       if (seen === session) return seen;
     } catch {
-      /* server may be down in unit contexts — the op asserts on the real result */
+      /* server may be down in unit contexts - the op asserts on the real result */
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
   }
@@ -154,7 +154,7 @@ async function ctlReset(): Promise<void> {
     await CapacitorHttp.request({ url: `${TEST_SERVER}/_ranges/reset`, method: 'POST' });
     await CapacitorHttp.request({ url: `${TEST_SERVER}/_counts/reset`, method: 'POST' });
   } catch {
-    /* server may be down in unit contexts — ops assert on the real result */
+    /* server may be down in unit contexts - ops assert on the real result */
   }
 }
 /** Number of Range requests the server saw for URLs starting with `prefix`. */
@@ -193,7 +193,7 @@ async function ctlRangeStarts(prefix: string): Promise<number[]> {
   }
 }
 
-/** True if no NEW range request hit `prefix` over `ms` — i.e. the (detached)
+/** True if no NEW range request hit `prefix` over `ms` - i.e. the (detached)
  * prefetch download has settled and isn't running away past its window. */
 async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean> {
   const before = await ctlRangeReqCount(prefix);
@@ -203,7 +203,7 @@ async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean
 }
 
 /** Total request count across every logged URL whose path *contains* `needle`
- * (mirrors the native `requestCount(substring)` for HLS/DASH warm-replay —
+ * (mirrors the native `requestCount(substring)` for HLS/DASH warm-replay -
  * segment URLs like `v480_000.ts` / `seg_0_001.m4s`). Via CapacitorHttp. */
 async function ctlCountContains(needle: string): Promise<number> {
   try {
@@ -220,7 +220,7 @@ async function ctlCountContains(needle: string): Promise<number> {
 }
 
 /** A `get` expected not to produce an entry. Swallows either way of saying
- * no — a rejection or a null — so a negative-cache op can assert on the
+ * no - a rejection or a null - so a negative-cache op can assert on the
  * origin's request counter without pinning which one the platform used. */
 async function failingGet(
   cacheId: string,
@@ -230,11 +230,11 @@ async function failingGet(
   try {
     await MediaCache.get({ cacheId, url, ...(options ? { options } : {}) } as never);
   } catch {
-    /* expected — the assertion is the origin hit count, not the error */
+    /* expected - the assertion is the origin hit count, not the error */
   }
 }
 
-/** The composite (per-video) member ids cached under `parentKey` — the JS
+/** The composite (per-video) member ids cached under `parentKey` - the JS
  * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
  * segments land as members of ONE entry. The `.d.ts` may lag, so cast loosely. */
 async function compositeMemberIds(cacheId: string, parentKey: string): Promise<string[]> {
@@ -252,7 +252,7 @@ async function compositeMemberIds(cacheId: string, parentKey: string): Promise<s
 }
 
 /** The imperative streaming slice of the plugin the V5 ops drive. The published
- * `.d.ts` may lag the canonical definitions (Verdaccio), so it's cast loosely —
+ * `.d.ts` may lag the canonical definitions (Verdaccio), so it's cast loosely -
  * same rationale as [callGetLive]/[callCreatePlayer]. */
 type CapPrefetch = {
   prefetchStream(o: {
@@ -295,7 +295,7 @@ type QueueShape = { activeDownloads: number; queuedDownloads: number };
  * Poll `getStats()` until the download queue has the shape `pred` wants.
  *
  * For tests whose subject is queue behaviour, the queue's own counters are the
- * only honest way to know a request has reached the engine — `get()` resolves
+ * only honest way to know a request has reached the engine - `get()` resolves
  * on completion, which is far too late, and a `sleep()` is a guess about a
  * device we do not control. On a CI emulator down to 500 MB of free memory the
  * guess was wrong, and the test reported a priority bug that did not exist.
@@ -365,7 +365,7 @@ type VideoEvents = {
 };
 
 /**
- * Loose `createPlayer` call — same Verdaccio-lag rationale as [callGetLive]:
+ * Loose `createPlayer` call - same Verdaccio-lag rationale as [callGetLive]:
  * `downloadMode` lives inside the `options` bundle (StreamingSessionOptions) in
  * the canonical source, but the installed `.d.ts` may lag. Casting keeps the op
  * table compiling against whatever version the test app is pinned to.
@@ -426,7 +426,7 @@ type HandleLike = PromiseLike<{
 
 /**
  * Resolve the JS-side `MediaCache.getLive(...)` helper. Cast through
- * `unknown` for the same Verdaccio-lag reason as [HandleLike] — the
+ * `unknown` for the same Verdaccio-lag reason as [HandleLike] - the
  * runtime function exists on the installed plugin proxy regardless
  * of whether its `.d.ts` advertises it.
  */
@@ -469,7 +469,7 @@ const TestRunnerPage: React.FC = () => {
   // Drives a REAL native player (ExoPlayer / AVPlayer) via createPlayer + the
   // push-based videoCacheProgress / videoPlaybackEvent listeners, then returns a
   // JSON verdict (video-e2e-test-plan §3.3). No <media-cache-player> element is
-  // needed — createPlayer builds its own player view (added off-screen at 0×0),
+  // needed - createPlayer builds its own player view (added off-screen at 0×0),
   // which still decodes, advances the playhead, and pushes cache progress.
   // Guarantees destroyPlayer + listener removal before the op returns.
   const withVideoPlayer = useCallback(
@@ -601,7 +601,7 @@ const TestRunnerPage: React.FC = () => {
   // assert (a) the low rendition's segments were fetched + cached and (b) the
   // HIGH rendition's segments were NEVER fetched from origin nor cached. Capping
   // *down* is deterministic (ExoPlayer setMaxVideoBitrate / AVPlayer
-  // preferredPeakBitRate), so this is the stable direction — mirrors the web
+  // preferredPeakBitRate), so this is the stable direction - mirrors the web
   // core's V3.12/V3.12b. `lowNeedle`/`highNeedle` discriminate the rendition by
   // segment name (HLS: v240_/v480_; DASH video reps: seg_1_/seg_0_).
   const bitratePinsLowRendition = useCallback(
@@ -792,8 +792,8 @@ const TestRunnerPage: React.FC = () => {
         await MediaCache.get({ cacheId, url: TEST_URL_A });
         await MediaCache.get({ cacheId, url: TEST_URL_A });
         const m = await MediaCache.getMetrics({ cacheId });
-        // Exact, not `>=`. On web `resetMetrics` was a no-op for a long time —
-        // it was guarded on an engine method that did not exist — and `>=`
+        // Exact, not `>=`. On web `resetMetrics` was a no-op for a long time -
+        // it was guarded on an engine method that did not exist - and `>=`
         // after a reset is satisfied by counters that carried over from every
         // op before this one, so it could not notice.
         return {
@@ -957,7 +957,7 @@ const TestRunnerPage: React.FC = () => {
     },
     {
       id: 'swr-fresh-no-network',
-      label: 'SWR: fresh entry — no bg revalidation',
+      label: 'SWR: fresh entry - no bg revalidation',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/fresh`;
         await MediaCache.invalidate({ cacheId, key: url });
@@ -1068,7 +1068,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // `Cache-Control: no-store` is intentionally IGNORED — fetching through
+      // `Cache-Control: no-store` is intentionally IGNORED - fetching through
       // MediaCache is intent to cache; use `network-only` to opt out of storage.
       id: 'ttl-no-store',
       label: 'TTL: no-store is ignored (cached)',
@@ -1262,8 +1262,8 @@ const TestRunnerPage: React.FC = () => {
     // ── Cookie session tests (require test-server /auth/* endpoints) ──
     //
     // The login goes through CapacitorHttp for the same reason the control
-    // plane does — the WebView is on https://localhost and cannot reach a
-    // plain-http origin — but the sharing being proved is the same either way:
+    // plane does - the WebView is on https://localhost and cannot reach a
+    // plain-http origin - but the sharing being proved is the same either way:
     // on Android Capacitor installs a CookieHandler over the WebView
     // CookieManager, on iOS it keeps HTTPCookieStorage.shared in step with the
     // WKWebView store, and the cache reads exactly those.
@@ -1280,7 +1280,7 @@ const TestRunnerPage: React.FC = () => {
 
         // Its own cache with `cookies` set explicitly, rather than the shared
         // one: on native this is the default and changes nothing, and on web it
-        // is the only way to say it — the flag is what the shim turns into a
+        // is the only way to say it - the flag is what the shim turns into a
         // credentialed request, and without it the browser sends no cookie to
         // another origin no matter what the jar holds.
         const { cacheId: onId } = await MediaCache.create({
@@ -1341,7 +1341,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'cookie-session-explicit-header',
       label: 'cookies: an explicit Cookie header works with the store off',
       // Native only, and not for want of a fix: `Cookie` is a forbidden header
-      // name, so a browser drops it from a fetch silently — the request goes
+      // name, so a browser drops it from a fetch silently - the request goes
       // out without it and the fixture answers 401. Hence the web exclusion
       // beside the other two, which do run there now.
       fn: async (): Promise<Result> => {
@@ -1426,7 +1426,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await MediaCache.clear({ cacheId });
         // /swr/changed responds with `max-age=0, stale-while-revalidate=3600`
-        // on every hit — keeps the entry permanently stale-in-window so each
+        // on every hit - keeps the entry permanently stale-in-window so each
         // SWR call triggers a real background revalidation. /etag/update is
         // unsuitable because its second response is max-age=3600 (entry
         // becomes fresh, subsequent SWR calls don't revalidate).
@@ -1446,7 +1446,7 @@ const TestRunnerPage: React.FC = () => {
           // Wait for initial resolution. The watcher's initial fetch goes
           // through the default strategy (cache-first), which on the
           // primed `max-age=0` entry triggers an immediate ETag swap
-          // (v1 → v2). That's fine — we use the post-swap snapshot as
+          // (v1 → v2). That's fine - we use the post-swap snapshot as
           // our baseline.
           await new Promise(res => setTimeout(res, 2000));
           const initial = watcher.getSnapshot();
@@ -1458,10 +1458,10 @@ const TestRunnerPage: React.FC = () => {
             };
           }
 
-          // Trigger SWR — entry is still stale (max-age=0), so this fires
+          // Trigger SWR - entry is still stale (max-age=0), so this fires
           // another background revalidation. The server cycles
           // "swr-v2" → "swr-v1" because /swr/changed only matches the
-          // initial "swr-v1" ETag — so bytes change again, version flips,
+          // initial "swr-v1" ETag - so bytes change again, version flips,
           // entryRevalidated fires.
           const swr = await MediaCache.get({
             cacheId,
@@ -1556,7 +1556,7 @@ const TestRunnerPage: React.FC = () => {
         const seen = new Set<string>();
         // Capacitor plugins expose a generic addListener via their base class.
         // notifyListeners(name, data) delivers `data` directly to the JS handler,
-        // so the payload is flat — `{ cacheId, type, key, sizeBytes, percent }`,
+        // so the payload is flat - `{ cacheId, type, key, sizeBytes, percent }`,
         // NOT `{ event: { type, ... } }`.
         const handle = await (MediaCache as any).addListener(
           'MediaCacheEvent',
@@ -1626,13 +1626,13 @@ const TestRunnerPage: React.FC = () => {
         // (TEST_MATRIX §P1.5f). Multiple plugin.on() calls for the same
         // (cacheId, eventType) pair must share a single native callback so
         // every real C++ event produces exactly one notifyListeners() call
-        // — regardless of how many subscribers are installed. Without the
+        // - regardless of how many subscribers are installed. Without the
         // refcounted-shared-sub fix, each on() registers an independent
         // callback and event counts multiply by the subscriber count.
         await MediaCache.clear({ cacheId });
         const N = 20; // distinct keys
         const K = 3; // gets per key (1 download + K-1 cache hits)
-        // M on() subscriptions for each event type — if the native bridge
+        // M on() subscriptions for each event type - if the native bridge
         // ever stops sharing callbacks, counts become M× what they should be.
         const M = 3;
 
@@ -1756,7 +1756,7 @@ const TestRunnerPage: React.FC = () => {
     {
       id: 'event-cold-fanin',
       label:
-        '§P1.5g: K parallel gets on SAME cold URL — 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
+        '§P1.5g: K parallel gets on SAME cold URL - 1 fetch / 1 download lifecycle / K mediaRequested+cacheMiss',
       fn: async (): Promise<Result> => {
         // End-to-end verification of the "deduplicate work, not
         // observability" contract across the JS ↔ Capacitor bridge ↔
@@ -1880,7 +1880,7 @@ const TestRunnerPage: React.FC = () => {
     //
     // All four ops below prove that a user-authored C++ plugin (compiled
     // into the App binary by the DemoPlugins pod / CMake) is reachable
-    // from the web layer via nothing but a CacheConfig.plugins entry —
+    // from the web layer via nothing but a CacheConfig.plugins entry -
     // no bridge crossings of cache data. Symmetric with the XCTest /
     // Detox / integration_test matrices.
     //
@@ -1910,7 +1910,7 @@ const TestRunnerPage: React.FC = () => {
             ],
             // The same four said the other way. Native resolves the names
             // against the C++ registry; web has no registry, so it takes the
-            // objects. Neither field implies the other — this is what
+            // objects. Neither field implies the other - this is what
             // configuring a plugin on every platform looks like.
             web: {
               plugins: [
@@ -2028,7 +2028,7 @@ const TestRunnerPage: React.FC = () => {
             name: `plugins_veto_${Date.now()}`,
             // Budget sized below (pinned/a 20KB + pinned/b 25KB + one free/* 30KB)
             // so a 4th get forces eviction. With pinned/* vetoed, free/* is
-            // the only candidate — evictCount >= 1 asserts the hook fired.
+            // the only candidate - evictCount >= 1 asserts the hook fired.
             maxSizeBytes: 50 * 1024,
             plugins: [
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
@@ -2170,7 +2170,7 @@ const TestRunnerPage: React.FC = () => {
     },
     // ── Custom C++ storage/index backend e2e (the EXAMPLE SQLite adapters
     //    from tester-plugins/sqlite_adapters_example.cpp). Proves the Ionic
-    //    app can select a host-authored native backend by type name —
+    //    app can select a host-authored native backend by type name -
     //    "sqlite" is NOT part of the cache core; it's compiled into the App
     //    binary by the DemoPlugins pod / CMake from the shared example + a
     //    fetched amalgamation. Parallels test-app-ios/android/rn/flutter.
@@ -2285,7 +2285,7 @@ const TestRunnerPage: React.FC = () => {
         const name = `idx_flush_${Date.now()}`;
         const url = `${TEST_URL_A}?idx-flush=${Date.now()}`;
         // Writer with through-mode persistence: every index mutation lands in
-        // the backing store immediately — no debounce window to lose.
+        // the backing store immediately - no debounce window to lose.
         // `as any`: indexPersistence/flushIndex land in the packed plugin
         // types after the next `make install-test-app-ionic`.
         const { cacheId: idA } = await MediaCache.create({
@@ -2295,7 +2295,7 @@ const TestRunnerPage: React.FC = () => {
           const r1 = await MediaCache.get({ cacheId: idA, url });
           const miss = !!r1 && !r1.fromCache;
           await (MediaCache as any).flushIndex({ cacheId: idA });
-          // Second instance on the same name — WITHOUT destroying A first.
+          // Second instance on the same name - WITHOUT destroying A first.
           // Seeing the entry from a fresh load proves the records are already
           // in the shared store rather than only durable via destroy().
           const { cacheId: idB } = await MediaCache.create({
@@ -2322,7 +2322,7 @@ const TestRunnerPage: React.FC = () => {
         const { cacheId: idA } = await MediaCache.create({
           config: { name } as any,
         });
-        // Realm B: reader with read-through — loaded BEFORE A's write, so it
+        // Realm B: reader with read-through - loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
         const { cacheId: idB } = await MediaCache.create({
           config: { name, indexCoherence: { readThrough: true } } as any,
@@ -2385,7 +2385,7 @@ const TestRunnerPage: React.FC = () => {
           // counter has to have moved. Asserted as "> 0" rather than "=== 2"
           // because the exact attempt accounting is pinned in the core's own
           // unit test, on the one core where it can be checked deterministically
-          // — the number itself is reported below, so a divergence is visible.
+          // - the number itself is reported below, so a divergence is visible.
           const m = await MediaCache.getMetrics({ cacheId: smallId });
           return {
             ok:
@@ -2565,11 +2565,11 @@ const TestRunnerPage: React.FC = () => {
       },
     },
 
-    // ── GetOptions.pinned + GetOptions.priority — per-request fields ──
+    // ── GetOptions.pinned + GetOptions.priority - per-request fields ──
     //
     // Bucket B5 of the cross-SDK config + per-request shape alignment
     // closed the parity gap on these two fields (priority added across
-    // all native bindings, pinned added to Flutter — see PRE_RELEASE_AUDIT.md
+    // all native bindings, pinned added to Flutter - see PRE_RELEASE_AUDIT.md
     // §C20-B5). These ops are the Capacitor-side e2e anchors that match
     // the RN `getoptions-pinned-survives-eviction` /
     // `getoptions-priority-ordering` cases.
@@ -2640,7 +2640,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'GetOptions.priority: high → normal → low completion order',
       fn: async (): Promise<Result> => {
         // maxConcurrentDownloads=1 forces the C++ download manager to
-        // serialise — only one slot, so priorities determine queue
+        // serialise - only one slot, so priorities determine queue
         // order. We park the slot on a slow blocker first, then enqueue
         // three siblings at low/normal/high so the queue must re-order
         // them before the blocker finishes.
@@ -2654,7 +2654,7 @@ const TestRunnerPage: React.FC = () => {
           const tag = `${Date.now()}`;
           // 6 s of blocker, not 1.5: the window has to cover three bridge
           // round-trips on whatever device this runs on, and on a CI emulator
-          // it did not. Nothing here is idle time — the siblings drain the
+          // it did not. Nothing here is idle time - the siblings drain the
           // moment it ends.
           const blockerUrl =
             `${TEST_URL_A}?prio=blocker-${tag}&__delay_ms=6000`;
@@ -2671,12 +2671,12 @@ const TestRunnerPage: React.FC = () => {
           // be `sleep(50)`, and the whole assertion rests on it: with the slot
           // still free, the first sibling to arrive runs immediately and
           // priority never gets a say. That is exactly what a loaded CI
-          // emulator produced — `low` first, order ["low","high","normal"],
+          // emulator produced - `low` first, order ["low","high","normal"],
           // reported as a priority bug.
           const parked = await waitForQueue(sId, (s) => s.activeDownloads >= 1);
           if (!parked.ok) notes.push('blocker never took the slot');
           // Enqueue in inverse priority order so the assertion proves
-          // priority — not enqueue-order — drives completion.
+          // priority - not enqueue-order - drives completion.
           const lowP = MediaCache.get({
             cacheId: sId, url: lowUrl, options: { priority: 'low' },
           }).then(() => { order.push('low'); });
@@ -2893,7 +2893,7 @@ const TestRunnerPage: React.FC = () => {
     // ── CachedMedia body readers + src usability ───────────────────────
     //
     // `get()` hands back a src and three body readers, and until now nothing
-    // in this app consumed either — every op asserted on metadata and threw
+    // in this app consumed either - every op asserted on metadata and threw
     // the src away. That is what let the native src go unnoticed: the core
     // reports a bare filesystem path, which a WebView resolves as a
     // *relative* URL, so `fetch()` and `<img src>` quietly got the app's own
@@ -2912,7 +2912,7 @@ const TestRunnerPage: React.FC = () => {
           // A `/media/` fixture, because those are the Range-aware routes: the
           // `/image/` ones answer 200 with the whole body, which sends the
           // engine down its "server ignored Range" fallback and caches
-          // everything — a real window never gets tested.
+          // everything - a real window never gets tested.
           const url = mediaUrl(MEDIA.long.file);
           const r = await MediaCache.get({
             cacheId: rId,
@@ -2954,7 +2954,7 @@ const TestRunnerPage: React.FC = () => {
           if (!r) return { ok: false, error: 'get returned null' };
           const byteLength = (await r.data()).byteLength;
           // Only the window is cached, so the entry holds the window rather
-          // than everything up to it — which is what distinguishes a real
+          // than everything up to it - which is what distinguishes a real
           // ranged fetch from a whole-file download that got sliced.
           const { ranges } = await capMc().getBufferedRanges({ cacheId: rId, key: url });
           return {
@@ -2973,7 +2973,7 @@ const TestRunnerPage: React.FC = () => {
     {
       // The cache-level `includeQueryString` was declared on this plugin's
       // config and honoured by the engine, but the web shim's field-by-field
-      // create() never forwarded it — so on web the setting did nothing and
+      // create() never forwarded it - so on web the setting did nothing and
       // the key the plugin reported was not the key the engine had stored
       // under.
       id: 'config-include-query-string-off',
@@ -3040,6 +3040,8 @@ const TestRunnerPage: React.FC = () => {
           });
           if (!r) return { ok: false, error: 'get returned null' };
           const txt = await r.text();
+          // Exempt from the em-dash sweep: must match the server fixture byte
+          // for byte (see test-server/index.js).
           const expected = 'hello, 世界 — résumé';
           return {
             ok: txt === expected,
@@ -3114,8 +3116,8 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // The question here is not "did the bytes arrive" — four ops above cover
-      // that — but "can the platform's image loader open what the cache handed
+      // The question here is not "did the bytes arrive" - four ops above cover
+      // that - but "can the platform's image loader open what the cache handed
       // back". The scheme is the platform's own (`blob:` on web, Capacitor's
       // bridge server on device), so asserting a particular one is what kept
       // RN's equivalent off web; what both owe the caller is a src that loads.
@@ -3167,7 +3169,7 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
-    // ── put({ path }) — file-install (native-only; web throws) ─────────
+    // ── put({ path }) - file-install (native-only; web throws) ─────────
     //
     // Uses @capacitor/filesystem to write a real on-disk source, then
     // calls the JS proxy's `{ path, move }` dispatch. The native
@@ -3307,7 +3309,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await MediaCache.clear({ cacheId });
         const handle = callGetLive({ cacheId, url: TEST_URL_A });
-        // `key` is sync from creation — the Capacitor Handle resolves
+        // `key` is sync from creation - the Capacitor Handle resolves
         // it on the JS side before kicking off the native fetch so
         // listener attachment is race-free.
         const keyAtCreate = handle.key;
@@ -3351,7 +3353,7 @@ const TestRunnerPage: React.FC = () => {
           });
         });
         const result = await handle;
-        // Drain the cache-level event channel — the JS-side Handle
+        // Drain the cache-level event channel - the JS-side Handle
         // filters by key, so any straggler events for sibling keys
         // landed before we unsubscribed are still captured here.
         await new Promise((r) => setTimeout(r, 50));
@@ -3430,7 +3432,7 @@ const TestRunnerPage: React.FC = () => {
     // Capacitor has no lane of its own: on iOS these calls ride MediaCacheKit's
     // `NativeCallQueue`, on Android the Kotlin SDK's `Dispatchers.IO`. Both are
     // bounded, and these ops are the end-to-end check that the bridge inherits
-    // that correctly — a plugin that reached past the SDK into the core, or an
+    // that correctly - a plugin that reached past the SDK into the core, or an
     // SDK ceiling set too low, shows up here and nowhere else.
     {
       id: 'lane-over-ceiling-concurrency',
@@ -3440,7 +3442,7 @@ const TestRunnerPage: React.FC = () => {
         // Comfortably over the widest ceiling any device gets (32), each URL
         // distinct so none of them dedupe onto one download, and each slow
         // enough that the early ones are still parked when the late ones are
-        // submitted — otherwise the lane would never actually fill.
+        // submitted - otherwise the lane would never actually fill.
         const N = 48;
         const token = `lane-width-${Date.now()}`;
         const results = await Promise.all(
@@ -3473,7 +3475,7 @@ const TestRunnerPage: React.FC = () => {
         // K under the narrowest ceiling (8) so every caller is admitted at once
         // and registers with the core. Were some still queued, the admitted ones
         // could all cancel before the queued ones arrived, the download would
-        // end with nobody waiting, and the rest would refetch — a legitimate
+        // end with nobody waiting, and the rest would refetch - a legitimate
         // outcome, but not the one under test here.
         const K = 6;
         const token = `lane-cancel-${Date.now()}`;
@@ -3623,7 +3625,7 @@ const TestRunnerPage: React.FC = () => {
         // keyless observer AND the fine keyless cadence floor BEFORE `get()`,
         // then SETTLE so the native `on` + `setProgressCadence` land first. The
         // producer gate is therefore created already-tuned and the raw observer
-        // counts from the very first tick — no reliance on in-flight retune or
+        // counts from the very first tick - no reliance on in-flight retune or
         // the download racing the async bridge (the all-zeros trap the old
         // handle.on-after-getLive shape hit). The 4000 kbps pacing only makes
         // the chunk count (≈ 70 ticks) deterministic.
@@ -3649,7 +3651,7 @@ const TestRunnerPage: React.FC = () => {
           withFine: boolean,
         ): Promise<number> => {
           let raw = 0;
-          // Cache-level raw observer (no cadence) — a pure window into the
+          // Cache-level raw observer (no cadence) - a pure window into the
           // producer emit rate, catching every key's downloadProgress.
           const evtHandle = await (
             MediaCache as unknown as {
@@ -3666,7 +3668,7 @@ const TestRunnerPage: React.FC = () => {
             cacheId: cadenceCacheId,
             eventType: 'downloadProgress',
           });
-          // Fine keyless cadence floor — retunes the producer to ≈ 1 ms.
+          // Fine keyless cadence floor - retunes the producer to ≈ 1 ms.
           let fineId: string | null = null;
           if (withFine) {
             fineId = (
@@ -3722,7 +3724,7 @@ const TestRunnerPage: React.FC = () => {
         const off = handle.onChange((s) => transitions.push(s.status));
         const entry = await handle;
         // Final `cached` transition fires through the broadcast after
-        // the awaited resolve on some bindings — give it a tick.
+        // the awaited resolve on some bindings - give it a tick.
         await new Promise((r) => setTimeout(r, 50));
         off();
 
@@ -3745,13 +3747,13 @@ const TestRunnerPage: React.FC = () => {
     // Mirror the RN TestRunnerScreen video ops so the same cases run through the
     // Capacitor bridge → native ExoPlayer / AVPlayer. The event-emission rework's
     // payoff proven here: `onCacheProgress` arrives as a real gated PUSH
-    // (`videoCacheProgress`) keyed on the resolved cacheKey — the same contract
+    // (`videoCacheProgress`) keyed on the resolved cacheKey - the same contract
     // RN's Detox V7.7 proves on the native C++ core. Web-core cacheProgress parity
     // is covered separately (video-playback.spec / adapter-matrix / the
     // <media-cache-player> unit test), so these video ops are driven on-device by
     // Maestro and are not added to the headless Playwright web-runtime suite.
     {
-      // V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+      // V1.1 - cold progressive stream: ranges grow from 0, playback advances.
       id: 'video-stream-cold',
       label: 'video: cold stream MP4',
       fn: async (): Promise<Result> => {
@@ -3783,7 +3785,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V7.7 — cacheProgress push parity. Same op-id/verdict as the RN case; here
+      // V7.7 - cacheProgress push parity. Same op-id/verdict as the RN case; here
       // it runs on the native C++ core via Maestro. Gates only on invariants that
       // MUST hold identically on both cores (gated push, monotonic cachedBytes,
       // ranges from byte 0, percent 0..100); raw counts are in `data` for diffing.
@@ -3834,7 +3836,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V1.2 — warm replay, network alive: 0 new media requests.
+      // V1.2 - warm replay, network alive: 0 new media requests.
       id: 'video-stream-warm',
       label: 'video: warm replay (0 reqs)',
       fn: async (): Promise<Result> => {
@@ -3859,7 +3861,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V1.3 — warm replay, network DEAD (blackhole): cached span still plays.
+      // V1.3 - warm replay, network DEAD (blackhole): cached span still plays.
       id: 'video-stream-offline',
       label: 'video: offline replay',
       fn: async (): Promise<Result> => {
@@ -3885,7 +3887,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V1.4 — non-faststart (moov-last) still decodes.
+      // V1.4 - non-faststart (moov-last) still decodes.
       id: 'video-stream-slowstart',
       label: 'video: moov-last MP4',
       fn: async (): Promise<Result> => {
@@ -3903,7 +3905,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V1.6 — WebM (VP9). Decodes on Android/web; iOS AVPlayer has no native VP9
+      // V1.6 - WebM (VP9). Decodes on Android/web; iOS AVPlayer has no native VP9
       // decoder, so this op is SKIPPED on iOS (mirrors the RN Detox `it.skip` and
       // Flutter `skip: Platform.isIOS`) rather than run to a 30 s timeout and pass
       // vacuously. Maestro's flow-config `platform:` field is ignored by the
@@ -3914,7 +3916,7 @@ const TestRunnerPage: React.FC = () => {
         if (Capacitor.getPlatform() === 'ios') {
           return {
             ok: true,
-            data: { _skipped: 'ios (AVPlayer has no native VP9 decoder — Android/web only)' },
+            data: { _skipped: 'ios (AVPlayer has no native VP9 decoder - Android/web only)' },
           };
         }
         await MediaCache.clear({ cacheId });
@@ -3931,14 +3933,14 @@ const TestRunnerPage: React.FC = () => {
         );
       },
     },
-    // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor — confirmed a
+    // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor - confirmed a
     // headless-surface artifact, NOT a library bug. In the createPlayer harness
     // a seek to an *uncached* offset during a cold stream did not refetch
     // (verdict {seekTarget:22.5, maxTime:13.436, rangeIslands:1}: playback
     // stayed linear). Root cause: createPlayer builds a 0×0 PlayerView; on a
     // zero-size surface the decoder stalls, so after seekTo ExoPlayer never
     // re-buffers at the new position and never reopens the MediaCacheDataSource at the
-    // seek offset — which is what calls StreamingSession.requestRange (the
+    // seek offset - which is what calls StreamingSession.requestRange (the
     // refetch trigger; there is no explicit onSeek API by design). The
     // seek→refetch path IS correct on a real surface: proven by the native
     // Android E2E VideoPlaybackE2ETest.v1_7_midFileColdSeekJumpsRanges, which
@@ -3947,7 +3949,7 @@ const TestRunnerPage: React.FC = () => {
     // Capacitor V1.7 coverage would need the harness to attach a non-zero
     // surface (test-infra), not a fix. Not an event-push case → never gated V7.7.
     {
-      // V2.1 — download-then-play: get() fully downloads, then playback runs off
+      // V2.1 - download-then-play: get() fully downloads, then playback runs off
       // the local file (0 media requests during play).
       id: 'video-download-then-play',
       label: 'video: download-then-play',
@@ -3983,7 +3985,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V5.1 — prefetchBytes (detached warm, no player). `prefetchStream` warms
+      // V5.1 - prefetchBytes (detached warm, no player). `prefetchStream` warms
       // the head [0, ~256 KB] then STOPS (no fetch-ahead without a player). Head
       // warmed + bounded (no runaway) + ranges from byte 0. Mirrors RN V5.1 and
       // native VideoPlaybackE2ETest.v5_1; drives the Capacitor native bridge.
@@ -4015,7 +4017,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V5.2 — prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
+      // V5.2 - prefetchSeconds → duration-proportional head. `prefetchSeconds: 5`
       // warms ≈ bytes(5s) of the head (proportional band + chunk slack; the
       // binding exposes no moov time→byte oracle). Mirrors RN/native V5.2.
       id: 'video-prefetch-seconds',
@@ -4044,7 +4046,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V5.3 — cache-level videoPrefetch defaults apply when the session omits
+      // V5.3 - cache-level videoPrefetch defaults apply when the session omits
       // per-call prefetch opts. A cache created with videoPrefetch.prefetchBytes
       // = 256 KB, then prefetchStream WITHOUT opts, must warm the same bounded
       // head as V5.1 (core falls back to the cache-level default). Proves the
@@ -4084,7 +4086,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V5.6 — prefetch-then-play interop: a detached head warm of [0, 512 KB],
+      // V5.6 - prefetch-then-play interop: a detached head warm of [0, 512 KB],
       // then playback on the SAME key consumes the warmed head with ZERO refetch
       // of [0, 512 KB]. Reset the range log AFTER the warm and BEFORE play, then
       // assert every request during play starts at/after (head − one chunk of
@@ -4124,7 +4126,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V3.1 — cold HLS VOD play via the `format:'hls'` hint routes through the
+      // V3.1 - cold HLS VOD play via the `format:'hls'` hint routes through the
       // per-video store: after playback the parent entry holds a media-playlist
       // member AND TS segment members (one cache entry per video). Mirrors RN
       // Detox V3.1 and native VideoPlaybackE2ETest.v3_1.
@@ -4159,7 +4161,7 @@ const TestRunnerPage: React.FC = () => {
       // Adaptive cacheProgress. hls.js owns the MSE buffer, but every segment
       // still lands in the cache as a composite member, and that coverage is
       // what a buffer bar over cached bytes needs. It reported nothing at all
-      // on web until the producer existed — the subscription and the whole
+      // on web until the producer existed - the subscription and the whole
       // bridge to `videoCacheProgress` were already in place, with no producer
       // upstream of them, so nothing failed and the bar just sat at zero.
       //
@@ -4206,9 +4208,9 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V3.2 — warm HLS replay re-fetches ZERO TS segments. Both plays pin the
-      // SAME rendition via the `bitrate` option (`'highest'`) — ExoPlayer's
-      // `setMaxVideoBitrate` — so the warm replay is deterministic regardless of
+      // V3.2 - warm HLS replay re-fetches ZERO TS segments. Both plays pin the
+      // SAME rendition via the `bitrate` option (`'highest'`) - ExoPlayer's
+      // `setMaxVideoBitrate` - so the warm replay is deterministic regardless of
       // the runtime bandwidth estimate. Cold gates on ">=5 .ts members present".
       id: 'video-hls-warm-replay',
       label: 'video: HLS warm replay 0 seg (V3.2)',
@@ -4248,7 +4250,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V3.11 — custom cacheKey: an HLS `options.cacheKey` that differs from the
+      // V3.11 - custom cacheKey: an HLS `options.cacheKey` that differs from the
       // URL becomes the composite parent identity. Members land under the key,
       // NOT under the manifest URL. Mirrors RN Detox V3.11 + web V3.11. Runs on
       // iOS too (HLS proxy path honors options.cacheKey).
@@ -4283,9 +4285,9 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the
+      // V3.12 - custom cacheKey shares distinct manifest URLs: two plays with the
       // SAME cacheKey but DIFFERENT manifest URLs (query variants) resolve to one
-      // composite entry, so the warm replay re-fetches ZERO .ts — proving URL ≠
+      // composite entry, so the warm replay re-fetches ZERO .ts - proving URL ≠
       // identity end-to-end. Mirrors RN V3.12 + web V3.12.
       id: 'video-hls-custom-cachekey-shared',
       label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
@@ -4310,7 +4312,7 @@ const TestRunnerPage: React.FC = () => {
         );
         await sleep(300);
         await ctlReset(); // count only warm-phase requests
-        // Warm: play manifest B (different URL, same key) — segments must serve
+        // Warm: play manifest B (different URL, same key) - segments must serve
         // from the shared entry, so zero .ts re-fetches.
         return withVideoPlayer(
           { url: `${url}?sig=b`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: key },
@@ -4327,12 +4329,12 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V4.1 + V4.2 — cold DASH VOD play caches init + media (.m4s) segments as
+      // V4.1 + V4.2 - cold DASH VOD play caches init + media (.m4s) segments as
       // members of one parent entry, then a warm replay re-fetches ZERO .m4s.
       // Both plays pin the SAME single representation via `bitrate: 'lowest'`
       // (ExoPlayer `setMaxVideoBitrate(1)` → smallest rendition only) so the warm
       // replay is deterministic. NOTE: `'highest'`/`'auto'` is a NO-OP (uncapped
-      // ABR — `maxVideoBitrate` returns null), which lets ExoPlayer sample
+      // ABR - `maxVideoBitrate` returns null), which lets ExoPlayer sample
       // multiple renditions and makes the warm 0-fetch check flaky. Mirrors RN +
       // native. Rep 0 has init + 5 segments (≥5), so the cold gate still holds.
       id: 'video-dash-cold-warm',
@@ -4346,7 +4348,7 @@ const TestRunnerPage: React.FC = () => {
         if (Capacitor.getPlatform() === 'ios') {
           return {
             ok: true,
-            data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' },
+            data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' },
           };
         }
         await MediaCache.clear({ cacheId });
@@ -4392,7 +4394,7 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V3.13 — bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
+      // V3.13 - bitrate:'lowest' pins the LOW HLS rendition: only v240 segments
       // are fetched/cached, ZERO v480. Proves the `bitrate` keyword threads
       // through to real ABR selection (ExoPlayer setMaxVideoBitrate / AVPlayer
       // preferredPeakBitRate). Runs on iOS too (native suite pins v240 via
@@ -4410,7 +4412,7 @@ const TestRunnerPage: React.FC = () => {
         }),
     },
     {
-      // V3.14 — numeric bitrate cap ("500k") selects the highest HLS rendition
+      // V3.14 - numeric bitrate cap ("500k") selects the highest HLS rendition
       // ≤ cap. 380k (v240) < 500k < 900k (v480) → the cap admits only v240, so
       // v480 is never fetched. Proves numeric parsing threads through. Mirrors
       // web V3.12b + RN/Flutter V3.14.
@@ -4427,15 +4429,15 @@ const TestRunnerPage: React.FC = () => {
         }),
     },
     {
-      // V4.3 — bitrate:'lowest' pins the LOW DASH video representation: only
+      // V4.3 - bitrate:'lowest' pins the LOW DASH video representation: only
       // rep-1 (300k, seg_1_*) media segments are fetched/cached, ZERO rep-0
-      // (800k, seg_0_*). Android-only (AVPlayer has no DASH demuxer — the
+      // (800k, seg_0_*). Android-only (AVPlayer has no DASH demuxer - the
       // scenario self-skips on iOS). Mirrors RN/Flutter V4.3.
       id: 'video-dash-bitrate-lowest',
       label: 'video: DASH bitrate lowest pins low rendition (V4.3)',
       fn: async (): Promise<Result> => {
         if (Capacitor.getPlatform() === 'ios') {
-          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' } };
         }
         return bitratePinsLowRendition({
           url: mediaUrl(MEDIA.dash.file),
@@ -4448,14 +4450,14 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      // V4.4 — numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤
+      // V4.4 - numeric bitrate cap ("500k") on DASH admits only rep-1 (300k ≤
       // 500k < 800k rep-0), so rep-0 (seg_0_*) is never fetched. Android-only.
       // Mirrors RN/Flutter V4.4.
       id: 'video-dash-bitrate-numeric',
       label: 'video: DASH numeric bitrate cap pins low rendition (V4.4)',
       fn: async (): Promise<Result> => {
         if (Capacitor.getPlatform() === 'ios') {
-          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer — Android/web only)' } };
+          return { ok: true, data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' } };
         }
         return bitratePinsLowRendition({
           url: mediaUrl(MEDIA.dash.file),
@@ -4478,7 +4480,7 @@ const TestRunnerPage: React.FC = () => {
     // to wait for a clock.
     {
       id: 'negative-cache-off-by-default',
-      label: 'negativeCache: opt-in — both callers reach origin',
+      label: 'negativeCache: opt-in - both callers reach origin',
       fn: async (): Promise<Result> => {
         const token = `negoff-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
@@ -4529,7 +4531,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         // The web plugin hand-copied five fields onto the event channel, so
         // these three existed on `CacheEvent` and on both native plugins but
-        // never on web — a suppression a web listener could not explain.
+        // never on web - a suppression a web listener could not explain.
         const token = `negevt-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
@@ -4670,7 +4672,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'negative-cache-per-request-override',
       label: 'negativeCache: per-request override with the cache opted out',
       fn: async (): Promise<Result> => {
-        // The cache policy says off, this call says on — the per-request
+        // The cache policy says off, this call says on - the per-request
         // field is marshalled separately from the cache-level config, so it
         // needs its own coverage.
         const token = `negreq-${Date.now()}`;

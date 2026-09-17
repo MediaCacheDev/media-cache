@@ -1,5 +1,5 @@
 /**
- * Interactive eviction playground — an extended port of the Configurator's
+ * Interactive eviction playground - an extended port of the Configurator's
  * "Live Eviction Preview", which came from the demo site's own Configurator
  * page. That package (`js/demo-site`) has since been deleted; this and the
  * docs Playground are what replaced it, so there is no upstream to sync with.
@@ -16,7 +16,7 @@
  *     hoard a once-popular-but-now-dead file forever; LRU ignores popularity.
  *
  * Why "trend"? Uniform aging (every file getting older by the same amount, with
- * no new accesses) provably preserves the ranking of *all three* policies — so
+ * no new accesses) provably preserves the ranking of *all three* policies - so
  * time travel only teaches something when files differ in ongoing activity.
  *
  * The scoring mirrors the real engine (`packages/media-cache/src/
@@ -119,7 +119,7 @@ function simulateDecayScore(e: Entry, lambda: number): number {
   } else {
     const interval = activeWindowMs / (n - 1);
     const r = Math.exp(-lambda * interval);
-    // Σ_{k=0}^{n-1} r^k — the loop `score = score*r + 1` in closed form.
+    // Σ_{k=0}^{n-1} r^k - the loop `score = score*r + 1` in closed form.
     score = 1 - r < 1e-12 ? n : (1 - Math.pow(r, n)) / (1 - r);
   }
   score *= Math.exp(-lambda * lastAccessMs);
@@ -166,10 +166,10 @@ function fmtTrend(rate: number): string {
   return rate <= 0 ? "idle" : `${rate % 1 === 0 ? rate : rate.toFixed(1)}/day`;
 }
 
-// Dynamic knob explainers — mirror the multiplier the engine applies
+// Dynamic knob explainers - mirror the multiplier the engine applies
 // (score × exp(weight × value)), so the worked examples update live.
 function describeSizeWeight(w: number): string {
-  if (w === 0) return "Neutral — file size has no effect on the score.";
+  if (w === 0) return "Neutral - file size has no effect on the score.";
   const x10 = Math.exp(w * 10).toFixed(2);
   const x50 = Math.exp(w * 50).toFixed(2);
   return w > 0
@@ -177,7 +177,7 @@ function describeSizeWeight(w: number): string {
     : `Negative → larger files are penalized. A 10 MB file's score is multiplied by ${x10}×, a 50 MB file by ${x50}× (more likely to be evicted).`;
 }
 function describeAgeWeight(w: number): string {
-  if (w === 0) return "Neutral — entry age has no effect on the score.";
+  if (w === 0) return "Neutral - entry age has no effect on the score.";
   const x7 = Math.exp(w * 7).toFixed(2);
   const x30 = Math.exp(w * 30).toFixed(2);
   return w > 0
@@ -188,15 +188,15 @@ function describeAgeWeight(w: number): string {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const POLICIES: { id: Policy; label: string; icon: string; blurb: string }[] = [
-  { id: "decay", label: "Decay", icon: "📉", blurb: "time-weighted frequency — recent + frequent wins" },
-  { id: "lru", label: "LRU", icon: "🔄", blurb: "least-recently-used — evicts the oldest access first" },
-  { id: "lfu", label: "LFU", icon: "📊", blurb: "least-frequently-used — evicts the fewest hits first" },
+  { id: "decay", label: "Decay", icon: "📉", blurb: "time-weighted frequency - recent + frequent wins" },
+  { id: "lru", label: "LRU", icon: "🔄", blurb: "least-recently-used - evicts the oldest access first" },
+  { id: "lfu", label: "LFU", icon: "📊", blurb: "least-frequently-used - evicts the fewest hits first" },
 ];
 
 const POLICY_CAPTION: Record<Policy, string> = {
   decay:
-    "Decay blends everything: hits accrue value, then fade by recency (Last access) spread across the entry's lifetime (Age) — so all columns move the needle.",
-  lru: "LRU ranks by Last access only (recency). Size, hits, trend and Age don't change its order — that's the point of the comparison.",
+    "Decay blends everything: hits accrue value, then fade by recency (Last access) spread across the entry's lifetime (Age) - so all columns move the needle.",
+  lru: "LRU ranks by Last access only (recency). Size, hits, trend and Age don't change its order - that's the point of the comparison.",
   lfu: "LFU ranks by Hits only (frequency). Size, last access, trend and Age don't change its order.",
 };
 
@@ -442,14 +442,14 @@ export default function EvictionPlayground(): ReactNode {
           </div>
           <ul className={styles.knobHints}>
             <li>
-              <strong>Half-life · {halfLifeDays}d —</strong> how quickly unused entries lose their score. After{" "}
+              <strong>Half-life · {halfLifeDays}d -</strong> how quickly unused entries lose their score. After{" "}
               {halfLifeDays} day{halfLifeDays === 1 ? "" : "s"} without access, an entry's base score drops to 50%.
             </li>
             <li>
-              <strong>Size weight · {sizeWeight.toFixed(2)} —</strong> {describeSizeWeight(sizeWeight)}
+              <strong>Size weight · {sizeWeight.toFixed(2)} -</strong> {describeSizeWeight(sizeWeight)}
             </li>
             <li>
-              <strong>Age weight · {ageWeight.toFixed(2)} —</strong> {describeAgeWeight(ageWeight)}
+              <strong>Age weight · {ageWeight.toFixed(2)} -</strong> {describeAgeWeight(ageWeight)}
             </li>
           </ul>
         </div>
@@ -488,7 +488,7 @@ export default function EvictionPlayground(): ReactNode {
         </div>
         <p className={styles.timeHint}>
           Advance or ▶ play the clock: files with a live trend keep earning hits and stay recent, while idle
-          files go stale. Watch Decay re-rank as usage shifts — while LFU keeps hoarding a once-popular,
+          files go stale. Watch Decay re-rank as usage shifts - while LFU keeps hoarding a once-popular,
           now-dead file. You can edit any file at any point in time.
         </p>
       </div>
@@ -503,7 +503,7 @@ export default function EvictionPlayground(): ReactNode {
             {evictedMB.toFixed(0)} MB across {evicted.length} file{evicted.length === 1 ? "" : "s"} would be evicted{travelling ? ` at now + ${dayOffset}d` : ""}
           </span>
         ) : (
-          <span className={styles.summaryOk}>within budget — nothing evicted</span>
+          <span className={styles.summaryOk}>within budget - nothing evicted</span>
         )}
       </div>
 
@@ -513,14 +513,14 @@ export default function EvictionPlayground(): ReactNode {
           <span className={styles.cRank}>#</span>
           <span className={styles.cName}>File</span>
           <span className={styles.cNum} title="File size on disk.">Size</span>
-          <span className={styles.cNum} title="Recency — time since this entry was last read. Drives LRU, and decay's fade-to-now.">
+          <span className={styles.cNum} title="Recency - time since this entry was last read. Drives LRU, and decay's fade-to-now.">
             Last access
           </span>
           <span className={styles.cNum} title="Total cache.get() hits so far. Drives LFU.">Hits</span>
           <span className={styles.cNum} title="Ongoing access rate (hits/day). Idle = abandoned. Drives how the entry evolves as the clock advances.">
             Trend
           </span>
-          <span className={styles.cNum} title="Lifetime — time since this entry was first cached. Sets decay's access-spread window and the optional age weight.">
+          <span className={styles.cNum} title="Lifetime - time since this entry was first cached. Sets decay's access-spread window and the optional age weight.">
             Age
           </span>
           <span className={styles.cScore}>Score</span>
@@ -574,7 +574,7 @@ export default function EvictionPlayground(): ReactNode {
             </React.Fragment>
           );
         })}
-        {ranked.length === 0 && <div className={styles.empty}>No files — add one below.</div>}
+        {ranked.length === 0 && <div className={styles.empty}>No files - add one below.</div>}
       </div>
 
       <p className={styles.caption}>{POLICY_CAPTION[policy]}</p>

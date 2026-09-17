@@ -10,9 +10,9 @@
  *   • one session = one `mediaRequested` and one `cacheHit` *or* `cacheMiss`,
  *     so `hitRate` still means "of N media items, how many came from cache"
  *     and a video cannot swamp it with fifty range "requests";
- *   • one *logical fetch* = one `downloadStarted`/`downloadCompleted` pair —
+ *   • one *logical fetch* = one `downloadStarted`/`downloadCompleted` pair -
  *     the probe, a moov fetch, or a whole window fill however many gaps it
- *     spans — matching what the C++ core reports for the same playback;
+ *     spans - matching what the C++ core reports for the same playback;
  *   • partial coverage is a miss that still credits the cached bytes.
  */
 
@@ -228,7 +228,7 @@ describe("streamed video is visible to cache events", () => {
     await handle.session.requestRange(0, FILE_SIZE);
 
     const listed = (await cache.list()).find((e) => e.key === handle.key);
-    // Bytes live in the packed chunk table, not on the row — reporting the row
+    // Bytes live in the packed chunk table, not on the row - reporting the row
     // raw listed a fully cached video as 0 B.
     expect(listed).toBeDefined();
     expect(listed!.size).toBe(FILE_SIZE);
@@ -244,7 +244,7 @@ describe("streamed video is visible to cache events", () => {
    * to the handle, which is where the cadence gate lives. Routing it to the bus
    * as well looked harmless and was not: the gate is fed by handle
    * subscriptions, so a bus-only subscriber resolved to "emit on every write"
-   * and paid a full buffered-range walk per range — while a handle subscriber
+   * and paid a full buffered-range walk per range - while a handle subscriber
    * asking for 1 Hz paid none. Hybrid bridges are where that hurts.
    *
    * So this asserts the expensive work never happens, not merely that no event
@@ -314,14 +314,14 @@ describe("streamed video is visible to cache events", () => {
 
   /**
    * Every network fetch in the streaming path must go through a wrapper that
-   * raises the download lifecycle — `fetchRangeTracked` for a one-shot fetch
+   * raises the download lifecycle - `fetchRangeTracked` for a one-shot fetch
    * (probe, moov), `fetchGapsAggregated` for a window fill.
    *
    * Behavioural coverage cannot reach all of them: `ensureMoov()` only fetches
    * for a moov-last file whose eager probe fetch was skipped or failed, which
    * needs a real MP4 box layout rather than the synthetic bytes here. It was
-   * exactly that call site that was left untracked, so a non-faststart video —
-   * the kind whose moov costs the most to fetch — under-reported its bytes.
+   * exactly that call site that was left untracked, so a non-faststart video -
+   * the kind whose moov costs the most to fetch - under-reported its bytes.
    *
    * So assert the invariant on the source: the untracked `fetchRangeResolved`
    * is called only by wrappers, and every wrapper actually emits.
@@ -345,7 +345,7 @@ describe("streamed video is visible to cache events", () => {
     const handle = cache.stream(TEST_URL, { prefetchBytes: 4096 });
     await handle.prefetched;
 
-    // Well past the probe window, which has already cached the head — inside
+    // Well past the probe window, which has already cached the head - inside
     // it there would be nothing missing and so nothing to aggregate.
     const BASE = 100_000;
     // Two disjoint stripes, so the window below has holes between them.

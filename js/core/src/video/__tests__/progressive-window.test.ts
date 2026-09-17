@@ -11,7 +11,7 @@ import {
 /**
  * The two decisions the progressive cache loop makes each tick: how far ahead
  * to fetch, and whether it is worth fetching yet. Both were reported from the
- * docs playground on a 30s / 720 KB file at 196 kbps — a low enough bitrate to
+ * docs playground on a 30s / 720 KB file at 196 kbps - a low enough bitrate to
  * make the arithmetic visible.
  *
  * They are tested through the exported helpers rather than the loop because
@@ -23,7 +23,7 @@ import {
 const TOTAL = 736_733;
 /** 2s of it, the setting that wedged: 736733 * 2/30. */
 const WINDOW_2S = 49_115;
-/** 10s of it — the library default. */
+/** 10s of it - the library default. */
 const WINDOW_10S = 245_577;
 
 describe("resolveFeedAheadSec", () => {
@@ -74,7 +74,7 @@ describe("resolveWindowEnd", () => {
   it("covers a fragment that begins inside the window but ends past it", () => {
     // The deadlock: the feeder needs every byte of [45_000, 70_000) before it
     // can append, the window stops at 49_115, so the fragment is never
-    // completed, never fed, and never played — and the playhead the window is
+    // completed, never fed, and never played - and the playhead the window is
     // anchored on never moves.
     const playhead = 0;
     expect(resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { fromBytes: 45_000, toBytes: 70_000 })).toBe(
@@ -85,7 +85,7 @@ describe("resolveWindowEnd", () => {
   it("ignores a fragment that begins beyond the window", () => {
     // The feed horizon has a floor, so with a narrow window the feeder reads
     // past it and asks for fragments outside it. Honouring those would make a
-    // 2s window mean whatever the horizon is — the setting the reader chose,
+    // 2s window mean whatever the horizon is - the setting the reader chose,
     // ignored.
     expect(resolveWindowEnd(0, WINDOW_2S, TOTAL, { fromBytes: 200_000, toBytes: 225_000 })).toBe(WINDOW_2S);
   });
@@ -97,7 +97,7 @@ describe("resolveWindowEnd", () => {
       toBytes: 70_000,
     });
     // Once that one is fed, the next begins past the window and gets no
-    // extension — so the window returns to its configured width rather than
+    // extension - so the window returns to its configured width rather than
     // walking outwards one fragment per tick.
     const next = resolveWindowEnd(playhead, WINDOW_2S, TOTAL, { fromBytes: 70_000, toBytes: 95_000 });
     expect(straddling).toBe(70_000);
@@ -124,7 +124,7 @@ describe("shouldRefillNow", () => {
   });
 
   it("caps the gate at half the window, so a narrow window still refills", () => {
-    // A 2s window is 49 KB — smaller than a block. Gating on a full block
+    // A 2s window is 49 KB - smaller than a block. Gating on a full block
     // would mean waiting for it to empty, and the margin has to survive the
     // fetch, so half is as long as it can wait.
     const half = Math.floor(WINDOW_2S / 2);

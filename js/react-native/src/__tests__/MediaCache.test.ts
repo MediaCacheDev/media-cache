@@ -174,7 +174,7 @@ describe("serializeConfig", () => {
       plugins: [
         "simple-plugin",
         { type: "encrypt", key: 42, mode: "xor", verbose: true },
-        // Non-scalar values should be stripped — no bridge crossings for large data.
+        // Non-scalar values should be stripped - no bridge crossings for large data.
         { type: "hash", payload: { nested: "stuff" } as unknown as string, scalar: "ok" },
       ],
     });
@@ -190,7 +190,7 @@ describe("serializeConfig", () => {
   });
 });
 
-// Mock-based MediaCache tests removed — these are covered by Detox device
+// Mock-based MediaCache tests removed - these are covered by Detox device
 // integration tests which exercise the real native bridge.
 // Only serializeConfig tests (above) are kept as they test pure function logic.
 
@@ -407,7 +407,7 @@ describe("attachBodyMethods", () => {
 
     it("JSI takes priority over bridgeReader when both are available", async () => {
       // Real-world ordering: install runs once on first body call. After
-      // that, JSI must always win — we should never pay the bridge cost
+      // that, JSI must always win - we should never pay the bridge cost
       // when the host fn is present.
       const bytes = new Uint8Array([1, 1, 1]).buffer;
       (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes = () => bytes;

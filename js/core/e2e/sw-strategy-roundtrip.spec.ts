@@ -184,7 +184,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     const log = await getLog(page);
 
     expect(results.fromCache).toBe(true);
-    // Only the seed request — no bg revalidation for a fresh entry
+    // Only the seed request - no bg revalidation for a fresh entry
     expect(countFor(log, "/cdn/swr-fresh-")).toBe(1);
   });
 

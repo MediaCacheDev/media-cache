@@ -49,7 +49,7 @@ export type ReduxAction = {
 /**
  * What the reducer actually receives: real Redux stores also dispatch
  * their own actions (`@@INIT`, `@@redux/PROBE_UNKNOWN_ACTION`, app actions)
- * that carry no CacheSnapshot payload — the reducer must accept them to
+ * that carry no CacheSnapshot payload - the reducer must accept them to
  * satisfy Redux's `Reducer` contract.
  */
 export type ReduxActionLike = {
@@ -58,10 +58,10 @@ export type ReduxActionLike = {
 };
 
 /**
- * Redux binding — dispatches granular actions per cache event type.
+ * Redux binding - dispatches granular actions per cache event type.
  *
  * Progress events for download A do not cause the reducer to replace
- * the entire state tree — only the download entry for A is updated.
+ * the entire state tree - only the download entry for A is updated.
  *
  * Usage:
  * ```ts
@@ -162,7 +162,7 @@ export function mediaCacheReducer(
 }
 
 /**
- * Zustand slice creator — shallow-merges only changed fields.
+ * Zustand slice creator - shallow-merges only changed fields.
  *
  * Progress events only update `downloads`, leaving other fields
  * referentially stable for selector optimization.
@@ -229,7 +229,7 @@ export function createZustandSlice(store: CacheStore) {
 }
 
 /**
- * MobX binding — updates only the individual properties that changed.
+ * MobX binding - updates only the individual properties that changed.
  *
  * An `autorun` watching `target.cacheMetrics.hitRate` will NOT fire
  * when a download progress event only updates `target.cacheDownloads`.

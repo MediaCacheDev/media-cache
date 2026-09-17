@@ -28,7 +28,7 @@ final _testServerBase =
     Platform.isAndroid ? 'http://10.0.2.2:4567' : 'http://localhost:4567';
 
 // Hits `__delay_ms=N` so progress / cancel races have a non-trivial
-// window to land in. `/image/a` is 20 KB, `/image/c` is 30 KB —
+// window to land in. `/image/a` is 20 KB, `/image/c` is 30 KB -
 // see `test-server/index.js`.
 String urlA({int delayMs = 0}) =>
     delayMs == 0 ? '$_testServerBase/image/a' : '$_testServerBase/image/a?__delay_ms=$delayMs';
@@ -86,7 +86,7 @@ void main() {
       final handle = cache.getLive(urlA());
       expect(handle, isA<DownloadHandle>());
       // `key` is sync and stable from the moment the handle is
-      // created — used for per-key event filtering before the fetch
+      // created - used for per-key event filtering before the fetch
       // resolves.
       expect(handle.key, isNotEmpty);
       final entry = await handle.asFuture;
@@ -119,7 +119,7 @@ void main() {
       final off = handle.on(EventType.downloadProgress, events.add);
 
       await handle.asFuture;
-      // Give the lifecycle stream a tick to drain — the final
+      // Give the lifecycle stream a tick to drain - the final
       // `downloadProgress` can arrive after the future resolves on
       // some plugin paths.
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -128,13 +128,13 @@ void main() {
       // Zero events tolerated on impossibly-fast platforms; what we
       // pin is "every event we DID get matches this key", and the
       // payload carries `bytesReceived` / `totalBytes` (added
-      // 2026-05-05 across iOS, Android, web — see TEST_MATRIX §15c).
+      // 2026-05-05 across iOS, Android, web - see TEST_MATRIX §15c).
       for (final e in events) {
         expect(e.key, equals(handle.key));
         expect(e.type, equals(EventType.downloadProgress));
       }
       // If we got at least one event, at least one of them should
-      // have non-zero bytes — otherwise the wire-format regressed.
+      // have non-zero bytes - otherwise the wire-format regressed.
       if (events.isNotEmpty) {
         final anyBytes = events.any((e) => e.bytesReceived > 0);
         expect(anyBytes, isTrue,
@@ -165,11 +165,11 @@ void main() {
 
     testWidgets('on does NOT receive events for other keys',
         (tester) async {
-      // Two concurrent downloads — each handle's listener should only
+      // Two concurrent downloads - each handle's listener should only
       // see its own key's events. This exercises the per-key filter
       // inside `DownloadHandle.on`, which is the cross-platform
       // contract we promise (no listener-side comparison runs in user
-      // code — every binding handles it internally).
+      // code - every binding handles it internally).
       final hA = cache.getLive(urlA(delayMs: 100));
       final hC = cache.getLive(urlC(delayMs: 100));
 
@@ -211,7 +211,7 @@ void main() {
       final off = handle.onChange((s) => transitions.add(s.status));
       await handle.asFuture;
       // Final `cached` transition fires through the broadcast stream
-      // after the future resolves — give it a tick to land.
+      // after the future resolves - give it a tick to land.
       await Future<void>.delayed(const Duration(milliseconds: 100));
       off();
       handle.dispose();
@@ -243,19 +243,19 @@ void main() {
       expect(handle.loading, isTrue);
 
       handle.cancel();
-      // Cancel is non-blocking — the post-cancel status must be
+      // Cancel is non-blocking - the post-cancel status must be
       // observable synchronously, before we await anything.
       expect(handle.status, equals(HandleStatus.cancelled));
       expect(handle.loading, isFalse);
       expect(handle.error, equals('cancelled'));
 
-      // Await the underlying future — Dart has no `CancellationError`
+      // Await the underlying future - Dart has no `CancellationError`
       // analogue, so we don't assert on what `asFuture` resolves to;
       // the contract is observable state, not future shape.
       try {
         await handle.asFuture.timeout(const Duration(seconds: 5));
       } catch (_) {
-        // Tolerated — the native side may have rejected.
+        // Tolerated - the native side may have rejected.
       }
 
       handle.dispose();
@@ -330,7 +330,7 @@ void main() {
   // view. This one proves the *native producer* itself retunes: a
   // coarse cache-wide default (5 s) is tightened by a fine
   // `handle.on(everyMs)` subscription, and the effect is visible to a
-  // RAW sibling that requested no cadence of its own — so the extra
+  // RAW sibling that requested no cadence of its own - so the extra
   // ticks can only come from the source emit rate, not consumer-side
   // filtering. Drives the full Dart → MethodChannel → native producer
   // path. Mirrors Swift `testProgressCadence_*`, Kotlin

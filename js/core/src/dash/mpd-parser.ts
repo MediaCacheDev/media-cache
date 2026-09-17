@@ -8,7 +8,7 @@
  * - SegmentList with explicit segment URLs
  * - BaseURL resolution
  *
- * Uses a simple regex+split XML parser — no DOM dependency, works everywhere.
+ * Uses a simple regex+split XML parser - no DOM dependency, works everywhere.
  */
 
 // ─── Types ─────────────────────────────────────────────────────

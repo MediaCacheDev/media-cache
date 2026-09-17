@@ -64,7 +64,7 @@ export function isServiceWorkerControlling(): boolean {
  *
  * Note: This logic is now built into the `DownloadHandle` returned by
  * `cache.get()`. In SW mode, `handle.src` is the original URL; without SW,
- * `handle.src` becomes a blob URL after resolution — and the handle owns its
+ * `handle.src` becomes a blob URL after resolution - and the handle owns its
  * lifecycle: call `handle.release()` (the framework hooks do it on unmount)
  * instead of revoking manually. This function remains available for cases
  * where you need manual control outside the cache.
@@ -114,7 +114,7 @@ export async function getStorageEstimate(): Promise<StorageEstimate | null> {
  * Wire the page side of the SW→page signed-URL **client round-trip** (the
  * opt-in last-resort refresh tier; enable `clientResolveFallback` on the SW's
  * `rangeStorage`). A controlling Service Worker doing serve-and-fill calls this
- * to refresh a signed URL it cannot mint itself — e.g. an item-scoped resolver
+ * to refresh a signed URL it cannot mint itself - e.g. an item-scoped resolver
  * passed to `cache.stream({ resolveSignedUrl })`, or the cache-level
  * `resolveSignedUrl` you'd rather define only on the page.
  *
@@ -208,7 +208,7 @@ function waitUntilControlling(
     }
 
     // Fallback: resolve after 2s even if controllerchange never fires.
-    // The SW is registered — it will intercept future navigations.
+    // The SW is registered - it will intercept future navigations.
     const fallback = setTimeout(done, 2000);
   });
 }

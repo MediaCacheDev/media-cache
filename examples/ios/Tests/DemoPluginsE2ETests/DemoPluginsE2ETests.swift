@@ -1,8 +1,8 @@
 // End-to-end plugin tests for test-app-ios.
 //
-// These tests verify that a user-authored C++ `CachePlugin` subclass —
+// These tests verify that a user-authored C++ `CachePlugin` subclass -
 // dropped into the app target via the shared `tester-plugins/` source tree
-// — is picked up by MediaCacheKit exactly the way a real consumer's
+// - is picked up by MediaCacheKit exactly the way a real consumer's
 // integration would be. The `DemoPlugins` SwiftPM target compiles
 // `demo_plugins.cpp` once at package-build time, its
 // `__attribute__((constructor))` fires when the test binary loads, and
@@ -173,7 +173,7 @@ final class DemoPluginsE2ETests: XCTestCase {
 // ───────────────────────── Lightweight HTTP server ─────────────────────────
 //
 // Kept local to this suite so these tests don't depend on the SDK's own
-// internal test helpers — faithful to the "consumer only uses the public
+// internal test helpers - faithful to the "consumer only uses the public
 // MediaCacheKit API" model.
 
 import Network

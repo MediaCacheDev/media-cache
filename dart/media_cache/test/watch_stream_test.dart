@@ -1,4 +1,4 @@
-// Unit tests for `buildWatchStream` — the core of `MediaCache.watch()`.
+// Unit tests for `buildWatchStream` - the core of `MediaCache.watch()`.
 //
 // Exercises the full Stream contract with fake CachedMedia/CacheEvent
 // producers, no FFI or platform channels involved:
@@ -88,7 +88,7 @@ void main() {
         getFn: (_, __) async => _result(),
         getEntryFn: (_) async {
           entryVersion += 1;
-          // First call: 100:1000 — second: 200:2000 (simulates 200 swap +
+          // First call: 100:1000 - second: 200:2000 (simulates 200 swap +
           // touch).
           return _entry(
             cachedBytes: entryVersion == 1 ? 100 : 200,
@@ -126,7 +126,7 @@ void main() {
     test(
         'falls back to `cached` when revalidation is a no-op (304 TTL refresh)',
         () async {
-      // Same `cachedBytes:lastAccessedAt` before and after — i.e. the
+      // Same `cachedBytes:lastAccessedAt` before and after - i.e. the
       // server returned 304 and only the TTL got bumped, but the version
       // stamp didn't move. We still emit a snapshot (so consumers can
       // observe the touch via metadata if they want), but the status
@@ -290,7 +290,7 @@ void main() {
       expect(emitted[1].error, contains('network down'));
     });
 
-    test('tolerates getEntryFn throwing — still emits with fallback version',
+    test('tolerates getEntryFn throwing - still emits with fallback version',
         () async {
       final emitted = <CachedMediaState>[];
       final stream = buildWatchStream(
@@ -361,7 +361,7 @@ void main() {
       final eventCtrl = StreamController<CacheEvent>.broadcast();
       final stream = buildWatchStream(
         url: 'https://example.com/foo?signed=abc',
-        // User passes an explicit cacheKey distinct from the URL — getFn
+        // User passes an explicit cacheKey distinct from the URL - getFn
         // honours it and the watcher must filter events on the returned key,
         // not the raw URL.
         initialOpts: const GetOptions(cacheKey: 'stable-key'),
@@ -377,9 +377,9 @@ void main() {
       final sub = stream.listen(emitted.add);
       await Future<void>.delayed(const Duration(milliseconds: 10));
 
-      // Event keyed on the URL — must be ignored.
+      // Event keyed on the URL - must be ignored.
       eventCtrl.add(_revalidated('https://example.com/foo?signed=abc'));
-      // Event keyed on cacheKey — must trigger re-emission.
+      // Event keyed on cacheKey - must trigger re-emission.
       eventCtrl.add(_revalidated('stable-key'));
       await Future<void>.delayed(const Duration(milliseconds: 10));
 

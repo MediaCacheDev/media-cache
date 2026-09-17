@@ -5,7 +5,7 @@
  * version number, so "this is the stale copy, and now it isn't" is something
  * you watch happen.
  *
- * It is also the answer to "does this cache my API?" — `cached.json<T>()` is
+ * It is also the answer to "does this cache my API?" - `cached.json<T>()` is
  * the same call as `.data()` and `.text()`, and the URL is a plain endpoint.
  */
 
@@ -38,7 +38,7 @@ interface Props {
   fetchNonce: number;
   /** Same idea for the breakable asset, but the delta is how many attempts. */
   brokenNonce: number;
-  /** Only to word the hint — the cache itself is the source of truth. */
+  /** Only to word the hint - the cache itself is the source of truth. */
   negativeCacheOn: boolean;
 }
 
@@ -69,8 +69,8 @@ export function DataStage({
   });
 
   // Read the body whenever a new entry lands. Under stale-while-revalidate
-  // this fires twice for one click — the stale copy, then the fresh one a
-  // moment later — which is exactly the behaviour worth showing.
+  // this fires twice for one click - the stale copy, then the fresh one a
+  // moment later - which is exactly the behaviour worth showing.
   useEffect(() => {
     if (!entry) return;
     let alive = true;
@@ -143,7 +143,7 @@ export function DataStage({
             // failure and an ordinary miss both end in a request, and the
             // reader could not tell which of the two they were looking at.
             await cache.get(BROKEN_URL, { strategy: "network-only" });
-            attempt = { n, outcome: "ok", detail: "200 — recovered" };
+            attempt = { n, outcome: "ok", detail: "200 - recovered" };
           } catch (err) {
             attempt =
               err instanceof SuppressedRequestError
@@ -216,7 +216,7 @@ export function DataStage({
       </div>
 
       <pre className={styles.jsonBody}>
-        {latest ? JSON.stringify(latest.body, null, 2) : "—"}
+        {latest ? JSON.stringify(latest.body, null, 2) : "-"}
       </pre>
 
       {error && <p className={styles.error}>{error.message}</p>}
@@ -241,7 +241,7 @@ export function DataStage({
 
       <p className={styles.stageHint}>
         Fetch twice on <code>cache-first</code> and the second is free. Bump the
-        version and it stays on the old body — that is the TTL doing its job.
+        version and it stays on the old body - that is the TTL doing its job.
         Switch to <code>stale-while-revalidate</code> and the old body renders
         instantly, then swaps under you.
       </p>
@@ -251,7 +251,7 @@ export function DataStage({
           <code className={styles.endpoint}>GET /cdn/broken/asset.json</code>
           <span className={styles.muted}>
             answering{" "}
-            <strong>{origin.getKnobs().brokenStatus}</strong> — change it under
+            <strong>{origin.getKnobs().brokenStatus}</strong> - change it under
             Origin
           </span>
         </div>
@@ -310,7 +310,7 @@ export function DataStage({
               Negative caching is on. Request it five times and count the lines
               in the server request log: a <code>404</code> is remembered on the
               first failure, so only one of the five reaches the origin and the
-              rest are answered from the record —{" "}
+              rest are answered from the record -{" "}
               {suppressedCount > 0 ? (
                 <strong>{suppressedCount} so far</strong>
               ) : (
@@ -323,7 +323,7 @@ export function DataStage({
           ) : (
             <>
               Negative caching is off, which is how the library ships. Request
-              it five times and all five reach the origin — five lines in the
+              it five times and all five reach the origin - five lines in the
               server request log for a file it already said does not exist.
               Switch it on under Cache, press Apply, and try again.
             </>

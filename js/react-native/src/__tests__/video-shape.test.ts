@@ -3,7 +3,7 @@
  * `chunkSizeBytes`) exist at cache level and per item, and the core resolves
  * them: chunk eviction promotes an unset storage shape to chunk, but is
  * refused against an explicit whole. That only works if "unset" survives every
- * hop, so these tests pin the marshalling — a shape must never be written out
+ * hop, so these tests pin the marshalling - a shape must never be written out
  * as `'whole'` just because nobody chose one.
  */
 import { describe, it, expect, beforeEach } from "vitest";

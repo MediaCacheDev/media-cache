@@ -6,9 +6,9 @@
  * the `/api` landing page, and the navbar Version dropdown (which package a
  * reference route belongs to, and where its other versions live).
  *
- * It exists because that mapping used to be written out three times — the
+ * It exists because that mapping used to be written out three times - the
  * landing-page rows in gen-api.mjs, the archive links in sidebars.api.ts, and
- * the package ids in platforms.ts — with nothing keeping the copies in step.
+ * the package ids in platforms.ts - with nothing keeping the copies in step.
  * Adding a package meant remembering all three.
  *
  * Plain `.mjs` rather than `.ts` so the Node scripts can import it directly;
@@ -16,7 +16,7 @@
  * the TypeScript consumers.
  *
  * GENERATOR-SPECIFIC configuration (TypeDoc entry points, source directories)
- * deliberately stays in gen-api.mjs — it has no business in a browser bundle.
+ * deliberately stays in gen-api.mjs - it has no business in a browser bundle.
  * The two are keyed by the same `id` and `gen-api --check` asserts they cover
  * exactly the same set.
  */
@@ -24,7 +24,7 @@
 /**
  * @typedef {object} ApiPackage
  * @property {string} id
- *   Canonical name — the key in `platforms.ts` PACKAGES, and what you pass to
+ *   Canonical name - the key in `platforms.ts` PACKAGES, and what you pass to
  *   `gen-api --only`. Deliberately the same vocabulary in both places so there
  *   is one set of names to learn.
  * @property {string} label       Display name, as published.
@@ -33,9 +33,9 @@
  *   The install line for a given version. A function because SwiftPM and Gradle
  *   embed the version in the snippet while npm and pub do not.
  * @property {"docs" | "archive"} kind
- *   `docs`    — Markdown generated into the `api` Docusaurus plugin: themed,
+ *   `docs`    - Markdown generated into the `api` Docusaurus plugin: themed,
  *               searchable, a real SPA route.
- *   `archive` — static HTML from DocC/Dokka/dartdoc, served verbatim. Not a
+ *   `archive` - static HTML from DocC/Dokka/dartdoc, served verbatim. Not a
  *               router route, so links to it need `pathname://`.
  * @property {string} route
  *   Path segment under `/api/`. Usually the package name; the archives and the
@@ -50,13 +50,13 @@
  *   That is not a safe assumption. `/api/kotlin` and `/api/kotlin/` are the same
  *   page to a reader but not to a browser: without the trailing slash the last
  *   segment is treated as a file, and every relative link resolves one level too
- *   high — `styles/main.css` becomes `/api/styles/main.css`. Static hosts paper
+ *   high - `styles/main.css` becomes `/api/styles/main.css`. Static hosts paper
  *   over it by 301-ing to the slashed form; the Docusaurus dev server does not,
  *   so the archive renders unstyled with dead navigation.
  *
  *   `gen-api` fixes it at the source by injecting a `<base href>` into these
  *   archives, which pins relative resolution regardless of how the URL was
- *   spelled. DocC does not need it — it is given `--hosting-base-path`, so it
+ *   spelled. DocC does not need it - it is given `--hosting-base-path`, so it
  *   emits absolute paths already.
  * @property {number} [position]  `docs` only: sidebar order.
  * @property {string} [blurb]     `docs` only: sidebar category description.
@@ -154,7 +154,7 @@ for (const pkg of API_PACKAGES) {
   }
 }
 
-/** Resolve any accepted spelling — id, route segment or alias — to a package. */
+/** Resolve any accepted spelling - id, route segment or alias - to a package. */
 export function resolveApiPackage(name) {
   return BY_NAME.get(String(name).toLowerCase());
 }
@@ -172,8 +172,8 @@ export function apiPackageByRoute(route) {
  * releases nest under it. So links written today keep working forever, and
  * nothing needs generating until a package has a second release.
  *
- * Returns a plain path. Callers that hand the result to Docusaurus — sidebar
- * `link` items, MDX links — must prefix an archive's path with `pathname://`
+ * Returns a plain path. Callers that hand the result to Docusaurus - sidebar
+ * `link` items, MDX links - must prefix an archive's path with `pathname://`
  * so it is loaded rather than treated as an SPA route.
  */
 export function apiBasePath(pkg, version, latestVersion) {

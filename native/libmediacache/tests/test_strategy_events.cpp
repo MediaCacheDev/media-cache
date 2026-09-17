@@ -205,7 +205,7 @@ TEST_F(StrategyEventsTest, NetworkFirst_Fallback_EmitsHit) {
 
     std::string url = "https://example.com/netfirst_fallback.mp4";
     populateCache(url, {4, 5, 6});
-    // No mock response — network will fail, falls back to cache
+    // No mock response - network will fail, falls back to cache
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;

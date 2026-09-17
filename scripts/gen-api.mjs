@@ -3,8 +3,8 @@
  * Generate API reference for every publishable module and stitch it into the
  * Docusaurus site.
  *
- * Five toolchains, one command. Each language keeps its native generator —
- * nobody has ever been well served by a universal doc tool — and the output
+ * Five toolchains, one command. Each language keeps its native generator -
+ * nobody has ever been well served by a universal doc tool - and the output
  * lands in one of two places depending on what that generator can emit:
  *
  *   Markdown  → website/api/**            (a second Docusaurus docs plugin,
@@ -14,16 +14,16 @@
  * TypeDoc and Doxygen produce good Markdown, so TypeScript and C become
  * first-class site content. DocC, Dokka and dartdoc are HTML-first and their
  * Markdown modes are lossy, so those three ship as-is. Every package sits
- * directly under `/api` — `/api/media-cache`, `/api/c`, `/api/swift` — with the
+ * directly under `/api` - `/api/media-cache`, `/api/c`, `/api/swift` - with the
  * plugin's routes and the static ones disjoint, so nothing collides in the
  * build output.
  *
  * Every generator is optional. A missing toolchain is reported and skipped, not
- * fatal — a contributor without Doxygen installed can still regenerate the
+ * fatal - a contributor without Doxygen installed can still regenerate the
  * TypeScript reference. Only an explicitly requested generator (`--only`)
  * failing is an error.
  *
- * Generators are selected by PACKAGE NAME — the same names `platforms.ts` and
+ * Generators are selected by PACKAGE NAME - the same names `platforms.ts` and
  * the Version dropdown use, so there is one vocabulary rather than a set of
  * internal generator ids to look up. Aliases cover the obvious alternatives
  * (`swift` for MediaCacheKit, `kotlin` or `android` for the AAR), matched
@@ -94,8 +94,8 @@ function swapIn(from, to) {
 // Generator configuration
 //
 // What each package's generator needs, keyed by the registry id in
-// website/src/api-packages.mjs. Everything the SITE also needs — labels,
-// routes, install snippets, sidebar position — lives in that registry instead,
+// website/src/api-packages.mjs. Everything the SITE also needs - labels,
+// routes, install snippets, sidebar position - lives in that registry instead,
 // so adding a package is one edit there plus one runner here. `--check`
 // asserts the two cover the same set.
 //
@@ -165,7 +165,7 @@ const RUNNERS = {
     detect: () =>
       fs.existsSync(path.join(ROOT, "node_modules", "typedoc"))
         ? null
-        : "typedoc not installed — run `pnpm install`",
+        : "typedoc not installed - run `pnpm install`",
     run(pkg) {
       const cwd = path.join(ROOT, cfg.dir);
       // TypeDoc writes straight to `out` (declared in the package's
@@ -178,9 +178,9 @@ const RUNNERS = {
   libmediacache: {
     tool: "Doxygen → Markdown",
     detect: () => {
-      if (!have("doxygen")) return "doxygen not installed — `brew install doxygen`";
+      if (!have("doxygen")) return "doxygen not installed - `brew install doxygen`";
       if (!have("moxygen") && !fs.existsSync(path.join(ROOT, "node_modules", "moxygen")))
-        return "moxygen not installed — `pnpm add -Dw moxygen`";
+        return "moxygen not installed - `pnpm add -Dw moxygen`";
       return null;
     },
     run() {
@@ -200,7 +200,7 @@ const RUNNERS = {
       run("npx", [
         "moxygen",
         // One file per class. Moxygen's default single document is a 600 KB,
-        // 30k-line page — unnavigable to read and slow for Docusaurus to parse
+        // 30k-line page - unnavigable to read and slow for Docusaurus to parse
         // and ship on every build.
         "--classes",
         // `<a id="…">` rather than moxygen's `{#…}`, which is a Doxygen/Kramdown
@@ -229,7 +229,7 @@ const RUNNERS = {
       // consumers get the binary, but DocC has to read the /// comments.
       //
       // MEDIACACHE_BUILD_DOCS is what makes Package.swift declare
-      // swift-docc-plugin — see the comment there.
+      // swift-docc-plugin - see the comment there.
       execFileSync("swift", [
         "package", "--allow-writing-to-directory", scratch,
         "generate-documentation",
@@ -276,7 +276,7 @@ const RUNNERS = {
       // Only the app-facing package. The three federated implementation
       // packages (media_cache_video_player{,_android,_avfoundation}) exist to
       // satisfy the plugin protocol and have almost no public Dart surface of
-      // their own — documenting them would be three near-empty sites.
+      // their own - documenting them would be three near-empty sites.
       run("flutter", ["pub", "get"], pkg);
       run("dart", ["doc", "--output", scratch], pkg);
       swapIn(scratch, this.out);
@@ -339,7 +339,7 @@ for (const id of Object.keys(RUNNERS)) {
 /**
  * Give a TypeDoc tree a readable sidebar.
  *
- * Without this the sidebar reads "index", "sw", "react-native/hooks-entry" —
+ * Without this the sidebar reads "index", "sw", "react-native/hooks-entry" -
  * TypeDoc's internal module names. `_category_.json` renames each module
  * directory to the import specifier a reader would type, and pushes the
  * kind-buckets TypeDoc creates (classes/, functions/, …) into a stable order so
@@ -371,7 +371,7 @@ function labelTypeDocTree(outDir, pkg, cfg) {
 
     // Retitle the module's own page. TypeDoc names it after the entry FILE, so
     // the root export renders as "# index" and the RN hooks entry as
-    // "# react-native/hooks-entry" — neither is something a reader could type.
+    // "# react-native/hooks-entry" - neither is something a reader could type.
     const readme = path.join(dir, "README.md");
     if (fs.existsSync(readme)) {
       fs.writeFileSync(
@@ -412,7 +412,7 @@ function finishCApiTree(dir) {
     const patched = fs
       .readFileSync(full, "utf8")
       .replace(/\]\(api\.md(#[^)]*)?\)/g, "](index.md$1)")
-      // Moxygen sometimes emits a raw Doxygen ID it could not resolve —
+      // Moxygen sometimes emits a raw Doxygen ID it could not resolve -
       // `#index__adapter_8h_source` (a source listing, which GENERATE_HTML = NO
       // means does not exist) or `#classmediacache_1_1_mock_platform_http` (a
       // symbol EXCLUDE_SYMBOLS removed). Both render as links to nowhere, so
@@ -439,7 +439,7 @@ function writeLandingPage(results) {
 
   const body = API_PACKAGES
     .map((pkg) => {
-      // Never link to a reference that has not been generated — the page would
+      // Never link to a reference that has not been generated - the page would
       // 404, and for the Markdown ones it would fail the build outright.
       const generator = generators.find((g) => g.id === pkg.id);
       const exists = ran.has(pkg.id) || fs.existsSync(generator.out);
@@ -447,7 +447,7 @@ function writeLandingPage(results) {
       // The two output kinds need different link syntax. Markdown pages are
       // real Docusaurus routes and take a plain path. The DocC/Dokka/dartdoc
       // archives are static files the router knows nothing about, so they need
-      // the `pathname://` prefix — without it the build fails its own
+      // the `pathname://` prefix - without it the build fails its own
       // broken-link check (onBrokenLinks is "throw") and, worse, a click would
       // be handled as a client-side route instead of loading the archive.
       const target = apiEntryPath(pkg, versions[pkg.id], versions[pkg.id]);
@@ -460,7 +460,7 @@ function writeLandingPage(results) {
 
   // The admonition below puts its title in brackets. MDX v3 parses admonitions
   // as remark directives, and the Docusaurus v2 form (`:::note Some title`) is
-  // not one it recognises — it renders as literal text, colons and all, which
+  // not one it recognises - it renders as literal text, colons and all, which
   // is how this page shipped its note.
   const page = `---
 title: API reference
@@ -471,7 +471,7 @@ sidebar_position: 0
 # API reference
 
 Generated from the source of each published module, in its own toolchain. These
-pages track the latest release — for how things fit together, start with the
+pages track the latest release - for how things fit together, start with the
 [guides](/introduction) instead.
 
 | Package | Registry | Install |
@@ -481,7 +481,7 @@ ${body}
 :::note[Two rendering styles]
 The TypeScript and C references are rendered as site pages, so they are themed
 and searchable from the box above. The Swift, Kotlin and Dart references are the
-native output of DocC, Dokka and dartdoc — they open in their own look, which is
+native output of DocC, Dokka and dartdoc - they open in their own look, which is
 the one their communities already read.
 :::
 `;
@@ -494,7 +494,7 @@ the one their communities already read.
 // Entry-point drift check
 //
 // The cheap half of "are the docs current?". Running every generator to compare
-// output would take minutes; this catches the failure that actually happens —
+// output would take minutes; this catches the failure that actually happens -
 // somebody adds a subpath to package.json and the reference silently omits it.
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -557,7 +557,7 @@ if (argv.includes("--list")) {
   console.log(C.dim("  Pass any name or alias to --only; omit --only to run all.\n"));
   for (const g of generators) {
     const why = g.detect();
-    const status = why ? C.yellow(`skip — ${why}`) : C.green("ready");
+    const status = why ? C.yellow(`skip - ${why}`) : C.green("ready");
     console.log(`  ${g.id.padEnd(width)}  ${status}`);
     console.log(`  ${" ".repeat(width)}  ${C.dim(`${g.label} → ${rel(g.out)}`)}`);
     console.log(`  ${" ".repeat(width)}  ${C.dim(`aliases: ${g.pkg.aliases.join(", ")}`)}`);
@@ -566,8 +566,8 @@ if (argv.includes("--list")) {
   process.exit(0);
 }
 
-// Accept any spelling the registry knows — the package name, its route segment,
-// or an alias — so `--only swift`, `--only MediaCacheKit` and `--only ios` all
+// Accept any spelling the registry knows - the package name, its route segment,
+// or an alias - so `--only swift`, `--only MediaCacheKit` and `--only ios` all
 // mean the same generator.
 const selectedIds = new Set();
 const unknown = [];

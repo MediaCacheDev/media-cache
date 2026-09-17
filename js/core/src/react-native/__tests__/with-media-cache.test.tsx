@@ -61,7 +61,7 @@ function createMockStore(): CacheStore & {
   let currentEntries: Record<string, StoreEntry> = {};
   const downloadsByKey = new Map<string, DownloadState>();
 
-  // Cache the snapshot — `useSyncExternalStore` uses Object.is to
+  // Cache the snapshot - `useSyncExternalStore` uses Object.is to
   // bail out of re-renders when the snapshot reference is stable, so
   // returning a fresh object on every call drives infinite update
   // loops in React 19. Rebuild only when state mutates.
@@ -402,7 +402,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
   });
 
   it("withCacheDownload accepts SubscribeKeyOptions for throttling", () => {
-    // Smoke test — detailed throttle semantics covered in
+    // Smoke test - detailed throttle semantics covered in
     // state-store tests. Just verify the opts arg is plumbed
     // through and the per-key subscription is registered exactly
     // once.

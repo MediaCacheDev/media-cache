@@ -3,7 +3,7 @@
 // - A query-capable index adapter (caps().query) ranks eviction candidates
 //   with its own backend query instead of the core sorting every entry.
 // - Freshness §2.4: the core flushes dirty keys to the adapter BEFORE each
-//   query round — every test here relies on it (entries are put() but never
+//   query round - every test here relies on it (entries are put() but never
 //   explicitly persisted).
 // - Host-side re-checks §2.5/§2.6: raced deletes/pins and the in-flight
 //   keyProtected_ predicate are post-filtered against the live index.
@@ -32,7 +32,7 @@ namespace {
 constexpr int64_t KB = 1024;
 
 /**
- * In-memory tier-1 + tier-3 adapter — ranks like a real SQL backend would:
+ * In-memory tier-1 + tier-3 adapter - ranks like a real SQL backend would:
  * WHERE pinned = 0 ORDER BY <field> LIMIT <count>, over its own stored rows
  * (parsed from the core-owned recordJson).
  */
@@ -196,7 +196,7 @@ TEST_F(QueryPushdownTest, LfuDescriptorRanksByAccessCount) {
 
 // Every pushdown test implicitly exercises flush-before-query (§2.4): entries
 // are put() into the coalesced dirty set and never explicitly persisted, yet
-// the adapter ranks them — queryEvictionCandidates flushed them first. This
+// the adapter ranks them - queryEvictionCandidates flushed them first. This
 // test pins it explicitly at the CacheIndex level.
 TEST_F(QueryPushdownTest, FlushesDirtyKeysToBackendBeforeQuerying) {
     addEntry("a", 10 * KB, 100);
@@ -261,7 +261,7 @@ TEST_F(QueryPushdownTest, ProtectedKeysArePostFiltered) {
 TEST_F(QueryPushdownTest, ChunkGranularityParentDisablesPushdown) {
     addEntry("a", 10 * KB, 100);
     addEntry("b", 10 * KB, 200);
-    // A chunk-granularity composite parent — candidates must be synthesized
+    // A chunk-granularity composite parent - candidates must be synthesized
     // from its packed table, which the backend can't rank.
     CacheEntry video;
     video.key = "video";
@@ -351,7 +351,7 @@ TEST_F(QueryPushdownTest, PushdownReturnsAfterTheCooldown) {
     EXPECT_EQ(adapter_->queryCalls, 0);
 
     // A locked database file or one I/O fault should cost backend ranking for a
-    // while, not for the life of the process — the old behaviour meant a single
+    // while, not for the life of the process - the old behaviour meant a single
     // transient throw permanently changed how eviction performs.
     index_->setPushdownRetryAtForTest(0);
     adapter_->failQueries = false;
@@ -577,7 +577,7 @@ TEST_F(SqlitePushdownTest, DescriptorOrderingsMatchPoliciesOnRandomData) {
         auto memKeys = policy->getEvictionCandidates(index_->entries(), 60);
         ASSERT_EQ(sqlKeys.size(), memKeys.size()) << policy->type();
 
-        // Ties (equal sort keys — e.g. the score-0 group under decay) may
+        // Ties (equal sort keys - e.g. the score-0 group under decay) may
         // legitimately order differently between SQLite and std::sort. Compare
         // rank-by-rank on the policy's own comparable, not key-by-key.
         auto rankOf = [&](const std::string& key) -> double {

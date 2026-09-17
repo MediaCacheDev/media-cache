@@ -3,7 +3,7 @@
  *
  * `version` is a per-request change-detection stamp that is valid on BOTH
  * `get()` and `put()` (full native parity). It is NOT a cache-key
- * discriminator and never deletes / re-downloads — the native core writes it
+ * discriminator and never deletes / re-downloads - the native core writes it
  * onto the entry and the read side derives a `#v=` fragment (ETag → version →
  * size) so the platform image loader re-decodes when the bytes change.
  *
@@ -20,7 +20,7 @@ const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof 
 
 import { MediaCache } from "../MediaCache";
 
-describe("MediaCache.get — version re-render stamp dispatch", () => {
+describe("MediaCache.get - version re-render stamp dispatch", () => {
   let cache: MediaCache;
 
   beforeEach(async () => {

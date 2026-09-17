@@ -6,13 +6,13 @@
 # for npm), `make build-aar` (mavenLocal for Android), and `make
 # build-xcframework` (local CocoaPods spec repo for iOS). After this
 # runs, test apps' `pubspec.yaml` declarations look identical to a
-# public consumer's — `media_cache: ^1.0.0` — and resolve from
+# public consumer's - `media_cache: ^1.0.0` - and resolve from
 # unpub via `PUB_HOSTED_URL=http://localhost:4000`.
 #
 # Same-version republish (default ON)
 # ───────────────────────────────────
 # unpub follows the pub protocol's "versions are immutable" rule (same
-# as pub.dev), but local dev needs the opposite — edit code, run
+# as pub.dev), but local dev needs the opposite - edit code, run
 # `make publish-local-pub`, see the new code in your test app, no
 # version bump required.
 #
@@ -31,7 +31,7 @@
 # Per package rather than per version, because unpub's HTTP API exposes
 # no delete-version endpoint and pulling a single entry out of the
 # `versions[]` array means editing a schema we do not own. Removing the
-# whole package and immediately republishing it reaches the same place —
+# whole package and immediately republishing it reaches the same place -
 # in local dev the registry only ever holds the current version.
 #
 # It is *not* the whole registry, though it used to be: this step dropped
@@ -39,14 +39,14 @@
 # takes any other package you host in unpub with it on every publish.
 # `make clean-local-registries` has the same boundary.
 #
-# `--no-force` skips the removal — useful for the rare case of layering
+# `--no-force` skips the removal - useful for the rare case of layering
 # new packages onto an existing store. `--skip <pkg>` leaves a package
 # in place *and* out of the publish, so nothing removes what will not be
 # put back.
 #
 # How it works
 # ────────────
-#  1. `scripts/unpub_daemon.sh ensure` — boots unpub if not already
+#  1. `scripts/unpub_daemon.sh ensure` - boots unpub if not already
 #     running. Probes MongoDB first; surfaces clear instructions if
 #     mongod isn't up.
 #  2. (force mode) Stop unpub, wipe both stores, restart unpub.
@@ -77,7 +77,7 @@
 #
 # Usage
 # ─────
-#   scripts/publish_local_pub.sh                # republish all (default — removes ours first)
+#   scripts/publish_local_pub.sh                # republish all (default - removes ours first)
 #   scripts/publish_local_pub.sh --no-force     # additive (skip the removal)
 #   scripts/publish_local_pub.sh --skip media_cache_video_player_avfoundation
 #   scripts/publish_local_pub.sh --dry-run
@@ -138,7 +138,7 @@ skip_pkg() {
 if [ "$FORCE" -eq 1 ]; then
   echo ""
   echo "🗑   Force mode: removing our packages from unpub for a fresh republish..."
-  echo "    (run with --no-force to skip — only publishes if versions are fresh)"
+  echo "    (run with --no-force to skip - only publishes if versions are fresh)"
   echo ""
 
   # The four packages publish_pub.sh publishes, minus anything --skip'd. A
@@ -207,7 +207,7 @@ fi
 #
 # We register a fake token by merging an entry into dart's global
 # `pub-tokens.json` (preserving any existing entries the user has for
-# pub.dev or other private registries). Idempotent — re-runs are
+# pub.dev or other private registries). Idempotent - re-runs are
 # no-ops.
 #
 # Why edit the JSON file directly instead of `dart pub token add`?
@@ -224,7 +224,7 @@ ensure_local_pub_token() {
     Linux)   tokens_file="${XDG_CONFIG_HOME:-$HOME/.config}/dart/pub-tokens.json" ;;
     MINGW*|MSYS*|CYGWIN*) tokens_file="${APPDATA:-$HOME}/dart/pub-tokens.json" ;;
     *)
-      echo "⚠️   Unsupported OS for pub-tokens.json — skipping token setup." >&2
+      echo "⚠️   Unsupported OS for pub-tokens.json - skipping token setup." >&2
       echo "    \`dart pub publish\` may fail with 'missing authorization header'." >&2
       return 0
       ;;
@@ -239,7 +239,7 @@ ensure_local_pub_token() {
   mkdir -p "$(dirname "$tokens_file")"
 
   if ! command -v python3 >/dev/null 2>&1; then
-    echo "⚠️   python3 not found — falling back to overwriting pub-tokens.json." >&2
+    echo "⚠️   python3 not found - falling back to overwriting pub-tokens.json." >&2
     echo "    If you have other registry tokens registered, install python3 and re-run." >&2
     cat > "$tokens_file" <<EOF
 {
@@ -264,7 +264,7 @@ if os.path.exists(path):
             if isinstance(existing, dict):
                 data = existing
     except Exception:
-        # Malformed file — start fresh; original is preserved as a backup.
+        # Malformed file - start fresh; original is preserved as a backup.
         os.rename(path, path + ".bak")
         print(f"  ⚠️   existing {path} was malformed; backed up to {path}.bak")
 data.setdefault("version", 1)

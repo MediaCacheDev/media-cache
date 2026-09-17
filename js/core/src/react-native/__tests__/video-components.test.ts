@@ -1,6 +1,6 @@
 /**
  * The video components that render under react-native-web ship from here, not
- * from `media-cache-react-native` — a `<video>` element runs on this engine, and
+ * from `media-cache-react-native` - a `<video>` element runs on this engine, and
  * a web-only app should not have to install the C++ engine's package to get one
  * (docs/react-native-core-peer-dependency.md §11).
  *

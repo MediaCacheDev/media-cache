@@ -4,21 +4,21 @@
 // public libmediacache headers (storage_adapter.h + index_adapter.h +
 // scalar_config.h) plus a SQLite amalgamation, and is meant to be dropped into a
 // tester app's native build target. This is exactly the code a downstream
-// developer writes to provide their own "sqlite" backend (design §11.4/§11.6) —
+// developer writes to provide their own "sqlite" backend (design §11.4/§11.6) -
 // the cache core ships without it.
 //
 // ┌─ COPYING THIS INTO A REAL APP? ────────────────────────────────────────────┐
 // │ You need ONLY: the two adapter classes + the openDb/helpers + the           │
 // │ `__attribute__((constructor)) registerSqliteExampleAdapters()` registration.│
-// │ Everything tagged "TEST-ONLY" below — the `sqlite_adapters_example.h`        │
+// │ Everything tagged "TEST-ONLY" below - the `sqlite_adapters_example.h`        │
 // │ include, the `g_indexCreated`/`g_storageCreated`/`g_loaded` counters, and    │
-// │ the whole `extern "C"` block at the bottom — exists purely so the e2e tests  │
+// │ the whole `extern "C"` block at the bottom - exists purely so the e2e tests  │
 // │ can assert the adapter was exercised. Delete all of it in production.        │
 // └─────────────────────────────────────────────────────────────────────────────┘
 
 #include "sqlite_adapters_example.h"  // TEST-ONLY (declares the counter C API)
 
-// Same conditional-include pattern as demo_plugins.cpp — see the comment there
+// Same conditional-include pattern as demo_plugins.cpp - see the comment there
 // for the full rationale (iOS xcframework framework-qualified headers vs Android
 // NDK / desktop source build). Pulls in `IStorageAdapter` / `IIndexAdapter` +
 // the factory registries + `ScalarConfig` helpers.
@@ -44,7 +44,7 @@ namespace sqlite_example {
 namespace {
 
 // TEST-ONLY: instrumentation so tests can prove the "sqlite" factories ran.
-// Not needed by the adapters themselves — drop these in a real app.
+// Not needed by the adapters themselves - drop these in a real app.
 std::atomic<int> g_indexCreated{0};
 std::atomic<int> g_storageCreated{0};
 
@@ -71,7 +71,7 @@ std::string columnText(sqlite3_stmt* st, int col) {
     return std::string(t ? t : "", n);
 }
 
-// ─── SqliteIndexAdapter — the well-suited half (one row per entry) ──────────
+// ─── SqliteIndexAdapter - the well-suited half (one row per entry) ──────────
 
 class SqliteIndexAdapter final : public mediacache::IIndexAdapter {
 public:
@@ -87,7 +87,7 @@ public:
                 //
                 // The VIRTUAL generated columns expose the handful of fields the
                 // tier-3 eviction query (evictionCandidates, below) sorts and
-                // filters on — extracted from the core-owned record JSON at read
+                // filters on - extracted from the core-owned record JSON at read
                 // time, so the write path stays a single opaque upsert with zero
                 // parsing. A real app that expects large indexes would mark them
                 // STORED and index them; VIRTUAL keeps the example simple.
@@ -193,7 +193,7 @@ public:
         sqlite3_finalize(st);
     }
 
-    // ── Tier 2 (granularChunks) — per-chunk rows keyed [parent,id] ─────────
+    // ── Tier 2 (granularChunks) - per-chunk rows keyed [parent,id] ─────────
     // The core routes composite chunk tables here when caps().granularChunks is
     // set, so a 1000-segment video is 1000 small chunk rows updated one-at-a-time
     // instead of one ever-growing parent record rewritten on every segment.
@@ -255,13 +255,13 @@ public:
         sqlite3_finalize(st);
     }
 
-    // ── Tier 3 (query) — backend-computed eviction candidates ──────────────
+    // ── Tier 3 (query) - backend-computed eviction candidates ──────────────
     // The reference implementation of tier-3 query pushdown
     // (tier3-query-pushdown-design.md §5.5): the core flushes its dirty keys
     // before every call, so ranking over these rows is ranking over current
     // state. `orderBy` maps onto the generated columns above; the derived
     // `decayRank` (§2.3) is the log-domain identity of the decay policy's
-    // effectiveScore ordering — ln(score) + λ·lastAccessedAt ascending, with
+    // effectiveScore ordering - ln(score) + λ·lastAccessedAt ascending, with
     // score <= 0 rows first. Unrecognised `orderBy` returns {} so the core
     // falls back to its in-memory ranking (forward-compatible).
     //
@@ -328,7 +328,7 @@ private:
     std::mutex mu_;
 };
 
-// ─── SqliteStorageAdapter — the deliberately-forced half (bytes in a BLOB) ──
+// ─── SqliteStorageAdapter - the deliberately-forced half (bytes in a BLOB) ──
 
 class SqliteStorageAdapter final : public mediacache::IStorageAdapter {
 public:
@@ -411,7 +411,7 @@ public:
     }
 
     // No mmap / no rename(2): a SQLite-backed store loses zero-copy + install
-    // fast paths (acceptable — §11.4). Reads go through readAt; assembleFile
+    // fast paths (acceptable - §11.4). Reads go through readAt; assembleFile
     // materialises a temp file on the real filesystem when needed.
     Caps caps() const override { return Caps{/*mmap*/ false, /*installFile*/ false}; }
 
@@ -488,7 +488,7 @@ void registerSqliteExampleAdapters() {
 // ─── TEST-ONLY: exported counter C API (called from host-language e2e tests) ──
 //
 // Delete this entire block (and the `sqlite_adapters_example.h` include + the
-// `g_*` counters above) when copying the adapters into a real app — it exists
+// `g_*` counters above) when copying the adapters into a real app - it exists
 // only so tests can assert the "sqlite" factories were selected and ran.
 
 extern "C" int mc_sqlite_example_loaded(void) {

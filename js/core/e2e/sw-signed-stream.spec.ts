@@ -4,13 +4,13 @@ import { test, expect, type Page } from "@playwright/test";
  * E2E for **custom cache keys + signed-URL resolvers on the streaming path**
  * (RangeManifest), across both playback paths and every resolver tier.
  *
- * Page (MSE) path — resolvers run on the main thread:
+ * Page (MSE) path - resolvers run on the main thread:
  *   - item-level resolver (`cache.stream({ resolveSignedUrl })`)
  *   - cache-level resolver (`createMediaCache({ resolveSignedUrl })`)
  *   - custom cache key (`cache.stream(url, { cacheKey })`) tags `handle.src`
  *   - 403 → re-resolve → recover
  *
- * SW (serve-and-fill) path — resolvers run in the worker / via the page bridge:
+ * SW (serve-and-fill) path - resolvers run in the worker / via the page bridge:
  *   - custom cache key routed through the SW (`__mck`)
  *   - URL-less signed stream served from the page-persisted manifest URL
  *   - Tier 1: SW per-key static map (`resolveSignedUrlByKey`)
@@ -28,7 +28,7 @@ import { test, expect, type Page } from "@playwright/test";
 const VIDEO_SIZE = 131072; // 128 KB
 const NS = "sstream";
 
-// ── Error capture — surface OPFS/IDB access errors as test failures. ────────
+// ── Error capture - surface OPFS/IDB access errors as test failures. ────────
 const pageErrors = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
   const errs: string[] = [];
@@ -38,7 +38,7 @@ test.beforeEach(({ page }) => {
     if (m.type() !== "error") return;
     const text = m.text();
     // Intentional 403s (expired signatures) surface as browser-level
-    // "Failed to load resource" noise — they are part of the flow under test,
+    // "Failed to load resource" noise - they are part of the flow under test,
     // not app errors. We still catch OPFS/IDB access errors (different message).
     if (text.includes("Failed to load resource")) return;
     errs.push(`console.error: ${text}`);
@@ -103,9 +103,9 @@ function withMc(url: string, id: string): string {
 }
 
 // ===========================================================================
-// MSE (page) path — resolvers run on the main thread
+// MSE (page) path - resolvers run on the main thread
 // ===========================================================================
-test.describe("Streaming signed URLs — MSE path", () => {
+test.describe("Streaming signed URLs - MSE path", () => {
   test.beforeEach(async ({ page }) => {
     await gotoHarness(page);
     // No SW: cache.stream auto-selects the page/MSE feed path.
@@ -274,9 +274,9 @@ test.describe("Streaming signed URLs — MSE path", () => {
 });
 
 // ===========================================================================
-// SW path — custom key + URL-less signed stream
+// SW path - custom key + URL-less signed stream
 // ===========================================================================
-test.describe("Streaming signed URLs — SW serve-and-fill", () => {
+test.describe("Streaming signed URLs - SW serve-and-fill", () => {
   test.beforeEach(async ({ page }) => {
     await gotoHarness(page);
     await registerSignedSW(page);
@@ -354,13 +354,13 @@ test.describe("Streaming signed URLs — SW serve-and-fill", () => {
 // ===========================================================================
 // SW resolver tiers (seeded manifest → every served range is a forced fill)
 // ===========================================================================
-test.describe("Streaming signed URLs — SW resolver tiers", () => {
+test.describe("Streaming signed URLs - SW resolver tiers", () => {
   test.beforeEach(async ({ page }) => {
     await gotoHarness(page);
     await registerSignedSW(page);
   });
 
-  test("Tier 1 — SW per-key static map (resolveSignedUrlByKey)", async ({ page }) => {
+  test("Tier 1 - SW per-key static map (resolveSignedUrlByKey)", async ({ page }) => {
     await page.evaluate(
       (size) => (window as any).seedRangeManifest("e2e-ss-bykey", "vid:bykey", { totalSize: size }),
       VIDEO_SIZE,
@@ -378,7 +378,7 @@ test.describe("Streaming signed URLs — SW resolver tiers", () => {
     expect(await originHits(page, "/cdn/svideo/bykey.mp4")).toBe(0);
   });
 
-  test("Tier 3a — SW cache-level resolver, dynamic key (resolveSignedUrl)", async ({ page }) => {
+  test("Tier 3a - SW cache-level resolver, dynamic key (resolveSignedUrl)", async ({ page }) => {
     await page.evaluate(
       (size) =>
         (window as any).seedRangeManifest("e2e-ss-swcfg", "vid:swcfg", {
@@ -396,7 +396,7 @@ test.describe("Streaming signed URLs — SW resolver tiers", () => {
     expect(await originHits(page, "token=valid-swcfg")).toBe(1);
   });
 
-  test("Tier 2 — client round-trip (postMessage), item-scoped page resolver", async ({ page }) => {
+  test("Tier 2 - client round-trip (postMessage), item-scoped page resolver", async ({ page }) => {
     await page.evaluate((size) => {
       const w = window as any;
       const cache = w.createMediaCache({
@@ -432,7 +432,7 @@ test.describe("Streaming signed URLs — SW resolver tiers", () => {
     expect(await page.evaluate(() => (window as any).__pmCalls)).toBeGreaterThanOrEqual(1);
   });
 
-  test("Tier 3b — client round-trip (postMessage), cache-level page resolver", async ({ page }) => {
+  test("Tier 3b - client round-trip (postMessage), cache-level page resolver", async ({ page }) => {
     await page.evaluate((size) => {
       const w = window as any;
       w.__pmCalls = 0;

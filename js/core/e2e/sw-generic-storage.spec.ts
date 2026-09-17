@@ -132,7 +132,7 @@ test.describe("SW with generic SWStorageAdapter (IndexedDB)", () => {
       const r = await fetch("/generic-delete.txt");
       return await r.text();
     });
-    // After delete, SW falls through to network — won't match our original string
+    // After delete, SW falls through to network - won't match our original string
     expect(after).not.toBe("will be deleted");
   });
 

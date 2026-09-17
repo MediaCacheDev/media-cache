@@ -1,11 +1,11 @@
 /**
- * Maps cached byte ranges to video-timeline ranges — the React Native port of
+ * Maps cached byte ranges to video-timeline ranges - the React Native port of
  * `media-cache/video`'s `mapBytesToTimeline`. Kept self-contained (no DOM, no
  * MSE imports) so it's safe to bundle in a React Native app.
  *
  * Feed it the byte ranges from `<StreamingVideo onCacheProgress>` (or
  * `handle.getBufferedRanges()`), the resource `totalSize`, and the video
- * duration in seconds — which is the unit `video.duration` already gives you.
+ * duration in seconds - which is the unit `video.duration` already gives you.
  * Without keyframes it uses linear interpolation
  * (byteOffset / totalSize × durationSeconds), which is accurate enough for a
  * progress bar; pass `keyframes` for frame-accurate mapping if you have them.
@@ -13,7 +13,7 @@
 import type { ByteRange } from './types';
 
 /**
- * One cached span placed on the video's timeline — the seconds-side output of
+ * One cached span placed on the video's timeline - the seconds-side output of
  * {@link mapBytesToTimeline}.
  *
  * `fromSeconds`/`toSeconds` are the same two names a seconds window uses
@@ -49,7 +49,7 @@ export function mapBytesToTimeline(
   }
   // Seconds in, seconds out. The keyframe table this interpolates against is
   // parsed out of the MP4 in milliseconds, so the conversion lives here rather
-  // than at the call sites — which is where it used to be, every one of them
+  // than at the call sites - which is where it used to be, every one of them
   // writing `videoEl.duration * 1000` to feed an API that then divided it back.
   const durationMs = durationSeconds * 1000;
   if (keyframes && keyframes.length >= 2) {

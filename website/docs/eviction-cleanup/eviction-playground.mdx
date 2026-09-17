@@ -12,29 +12,29 @@ MediaCache ships three built-in eviction strategies. When the cache goes over
 its budget, entries are scored, sorted lowest-first, and the lowest scorers are
 evicted until the cache fits again.
 
-- **Decay** (default) — a time-weighted frequency score. Each access adds
+- **Decay** (default) - a time-weighted frequency score. Each access adds
   `+1`, but older accesses decay away exponentially (governed by the
   **half-life**). Recent *and* frequent entries win. Optional **size** and
   **age weights** bias the score toward keeping small or fresh entries.
-- **LRU** — least-recently-used. Ranks purely by last-access time; the oldest
+- **LRU** - least-recently-used. Ranks purely by last-access time; the oldest
   access is evicted first.
-- **LFU** — least-frequently-used. Ranks purely by hit count; the fewest hits
+- **LFU** - least-frequently-used. Ranks purely by hit count; the fewest hits
   are evicted first.
 
 Use the playground below to feel the difference. Switch strategies, tune the
 budget and decay knobs, add or delete files, and nudge each file's size,
 last-access, hits, **trend** (ongoing hits/day) and age with the `−`/`+`
-steppers — the list re-scores and re-sorts instantly.
+steppers - the list re-scores and re-sorts instantly.
 
 Two of the columns are easy to conflate but measure different clocks:
-**Last access** is *recency* (time since the entry was last read — this is what
+**Last access** is *recency* (time since the entry was last read - this is what
 LRU ranks by), while **Age** is *lifetime* (time since it was first cached).
-Decay uses both — hits are spread across the lifetime and then fade by recency
-— which is why a long-lived-but-still-hot file and a brand-new burst can score
+Decay uses both - hits are spread across the lifetime and then fade by recency
+- which is why a long-lived-but-still-hot file and a brand-new burst can score
 very differently.
 
 Then advance the **simulated clock** a day (or a week) at a time. Files with a
-live *trend* keep earning hits and stay recent, while idle files go stale — and
+live *trend* keep earning hits and stay recent, while idle files go stale - and
 that's where the strategies diverge. Watch a once-viral but now-dead file:
 **Decay** and **LRU** eventually let it go as it ages, but **LFU** keeps
 hoarding it forever because its historical hit count never drops. Meanwhile a
@@ -43,7 +43,7 @@ Decay.
 
 :::info[Why does time travel need a "trend"?]
 If every file simply got older by the same amount with no new accesses, the
-ranking of *all three* policies would stay identical — uniform aging just scales
+ranking of *all three* policies would stay identical - uniform aging just scales
 every decay score by the same factor. Ongoing activity (the trend) is what makes
 the policies respond differently over time.
 :::

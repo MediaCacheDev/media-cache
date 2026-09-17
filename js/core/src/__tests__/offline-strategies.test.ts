@@ -1,5 +1,5 @@
 /**
- * Offline behavior of the five cache strategies — what happens when the
+ * Offline behavior of the five cache strategies - what happens when the
  * network fails, with fresh / expired / no cached bytes on disk.
  *
  * Documents the error contract ("response or throw") and
@@ -62,7 +62,7 @@ async function warmThenGoOffline(
   return { cache, fetcher };
 }
 
-describe("Offline — cache-first", () => {
+describe("Offline - cache-first", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -121,7 +121,7 @@ describe("Offline — cache-first", () => {
   it("numeric staleIfError window: inside the window serves, outside rejects", async () => {
     const { cache } = await warmThenGoOffline(storage, { ttl: 0 });
 
-    // Expired ~10ms ago — a 60s window covers it.
+    // Expired ~10ms ago - a 60s window covers it.
     const inWindow = await cache.get(URL_A, {
       strategy: "cache-first",
       staleIfError: 60,
@@ -136,7 +136,7 @@ describe("Offline — cache-first", () => {
   });
 });
 
-describe("Offline — network-first", () => {
+describe("Offline - network-first", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -180,7 +180,7 @@ describe("Offline — network-first", () => {
   });
 });
 
-describe("Offline — stale-while-revalidate", () => {
+describe("Offline - stale-while-revalidate", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -248,7 +248,7 @@ describe("Offline — stale-while-revalidate", () => {
   });
 });
 
-describe("Offline — cache-only / network-only", () => {
+describe("Offline - cache-only / network-only", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -266,7 +266,7 @@ describe("Offline — cache-only / network-only", () => {
     cache.destroy();
   });
 
-  it("cache-only expired entry: rejects — staleIfError does NOT apply without a network attempt", async () => {
+  it("cache-only expired entry: rejects - staleIfError does NOT apply without a network attempt", async () => {
     const { cache, fetcher } = await warmThenGoOffline(storage, { ttl: 0 });
 
     await expect(

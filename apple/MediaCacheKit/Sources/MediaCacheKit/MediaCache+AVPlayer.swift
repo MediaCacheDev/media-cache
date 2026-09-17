@@ -46,7 +46,7 @@ extension MediaCache {
 
         // A URL this SDK cannot rewrite is a reason not to cache it, not a reason
         // to kill the host app mid-playback. The player still gets a working
-        // asset — straight to the origin, uncached — and the record says why.
+        // asset - straight to the origin, uncached - and the record says why.
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let customURL = { () -> URL? in
                   components.scheme = "mediacache"
@@ -119,8 +119,8 @@ extension MediaCache {
             }
         }
 
-        // `bitrate` caps ABR. AVPlayer only exposes a *hint* — the peak bit rate
-        // it prefers not to exceed — so this is best-effort, not an exact cap.
+        // `bitrate` caps ABR. AVPlayer only exposes a *hint* - the peak bit rate
+        // it prefers not to exceed - so this is best-effort, not an exact cap.
         if let peak = BitrateOption.preferredPeakBitRate(options?.bitrate) {
             item.preferredPeakBitRate = peak
         }
@@ -142,7 +142,7 @@ extension MediaCache {
         // Explicit cache key (`options.request.cacheKey`, or a positional `key`
         // that differs from the URL) becomes the composite parent identity, so
         // distinct manifest URLs can share one video entry; otherwise derive the
-        // parent key from the manifest URL (legacy — callers that pass `key ==
+        // parent key from the manifest URL (legacy - callers that pass `key ==
         // url`, e.g. the RN view's default, keep the normalizeUrl derivation).
         // The URL is still used for proxy fetches + member ids. The key also
         // serves as the proxy's per-video store lookup token (`vid`).
@@ -202,7 +202,7 @@ extension MediaCache {
     }
 
     /// Convenience: resize the tee buffer once the player reports the video
-    /// duration. Safe to call multiple times — only the first call takes effect.
+    /// duration. Safe to call multiple times - only the first call takes effect.
     public static func resizeTee(for asset: AVURLAsset, durationMs: Double) {
         resourceLoaderDelegate(for: asset)?.resizeTee(durationMs: durationMs)
     }

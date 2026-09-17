@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * Phase 1.8 — browser e2e for the composite/member video model.
+ * Phase 1.8 - browser e2e for the composite/member video model.
  *
  * Runs over the real ffmpeg fixtures under /cdn/media/* (`make fixtures`), served
  * by test-server: a 10 s HLS VOD as two renditions of five 2 s segments, and a
@@ -69,7 +69,7 @@ test.describe("composite video model", () => {
       const seg = String(i).padStart(3, "0");
       expect(result.ids).toContain(`${result.origin}/cdn/media/hls/v480_${seg}.ts`);
     }
-    // Highest variant only — the 256x144 playlist is never warmed.
+    // Highest variant only - the 256x144 playlist is never warmed.
     expect(result.ids.some((id: string) => id.includes("v240"))).toBe(false);
   });
 
@@ -91,14 +91,14 @@ test.describe("composite video model", () => {
     expect(result.ids).toContain("manifest");
     expect(result.ids).toContain(`${result.origin}/cdn/media/dash/init_0.m4s`);
     expect(result.ids.some((id: string) => /seg_0_\d+\.m4s$/.test(id))).toBe(true);
-    // Highest video rep only ("0", 480x270) — never the 256x144 rep ("1").
+    // Highest video rep only ("0", 480x270) - never the 256x144 rep ("1").
     expect(result.ids.some((id: string) => /(init|seg)_1_/.test(id))).toBe(false);
   });
 
   test("warmed HLS section replays through the loader offline after reload", async ({ page }) => {
     const name = `hls-offline-${Date.now()}`;
 
-    // Phase A — warm the whole window into a cache instance.
+    // Phase A - warm the whole window into a cache instance.
     await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: n });
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
@@ -108,7 +108,7 @@ test.describe("composite video model", () => {
 
     await resetLog(page);
 
-    // Phase B — fresh cache over the same storage (reload), cache-only loader.
+    // Phase B - fresh cache over the same storage (reload), cache-only loader.
     const replay = await page.evaluate(async (n: string) => {
       const cache = (window as any).createMediaCache({ name: n });
       const Loader = (window as any).createHlsCacheLoader({ cache, strategy: "cache-only" });
@@ -189,7 +189,7 @@ test.describe("composite video model", () => {
     expect(second.len).toBe(100);
     expect(second.fromCache).toBe(true);
 
-    // The repeat request served entirely from cache — no new network for the file.
+    // The repeat request served entirely from cache - no new network for the file.
     const log = await getLog(page);
     expect(countMatching(log, `${nonce}.bin`)).toBe(0);
   });

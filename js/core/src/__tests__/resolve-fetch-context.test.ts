@@ -203,7 +203,7 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
       });
     });
 
-    it("lanes merge independently — one layer's http never touches another's transport", () => {
+    it("lanes merge independently - one layer's http never touches another's transport", () => {
       const cfg = makeConfig({
         retry: { transport: { maxRetries: 7, waitForReconnect: false } },
       });

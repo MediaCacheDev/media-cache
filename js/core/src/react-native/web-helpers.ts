@@ -3,8 +3,8 @@
  *
  * Lives with the JS engine because that is the only engine a Service Worker can
  * front. `media-cache-react-native` exports the same two functions as no-ops so
- * a device build resolves the symbols without dragging the registration code —
- * or the core — into a native bundle.
+ * a device build resolves the symbols without dragging the registration code -
+ * or the core - into a native bundle.
  */
 
 export interface WebServiceWorkerOptions {

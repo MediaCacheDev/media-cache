@@ -93,7 +93,7 @@ class URLSessionPlatformHttp : public PlatformHttp {
     }
 
     // A caller who names a cookie has decided. `URLSession` would otherwise
-    // overwrite the header from storage, so that request opts out entirely —
+    // overwrite the header from storage, so that request opts out entirely -
     // nothing substituted going out, nothing learned coming back.
     static void applyRequestCookiePolicy(NSMutableURLRequest* req, const HttpRequest& request) {
         for (const auto& [key, value] : request.headers) {
@@ -256,7 +256,7 @@ public:
         NSString* nsUrl = @(url.c_str());
         // Primary path: cancel the retained task(s) for this URL directly.
         // Covers BOTH the shared-session `execute()` tasks and the per-call
-        // streaming sessions used by downloads — a plain `getTasksWith...` on
+        // streaming sessions used by downloads - a plain `getTasksWith...` on
         // `session_` would miss every streaming task (they live on their own
         // session) and is async/best-effort besides. Snapshot under the lock,
         // then cancel outside it (`-cancel` is non-blocking).

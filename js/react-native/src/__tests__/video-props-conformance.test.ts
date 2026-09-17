@@ -1,5 +1,5 @@
 /**
- * `<CachedVideo>` and `<StreamingVideo>` are implemented once per engine — the
+ * `<CachedVideo>` and `<StreamingVideo>` are implemented once per engine - the
  * DOM players in `media-cache/react-native`, the ExoPlayer / AVPlayer views
  * here (docs/react-native-core-peer-dependency.md §11). An app that ships both
  * writes the JSX once and lets Metro pick, so the props have to mean the same
@@ -12,13 +12,13 @@
  *
  * Two fields are deliberately excluded, and only these two:
  *
- *   `options` — each side takes its own engine's request bag. The names of
+ *   `options` - each side takes its own engine's request bag. The names of
  *     everything both engines can do (`prefetchBytes`, `fetchAheadSeconds`,
  *     `downloadMode`, `videoEvictionMode`, `bitrate`, ttl/tags/priority…)
  *     are the same in `StreamOptions` and `StreamingSessionOptions`; what
  *     differs is the tail each engine alone supports, which is the point of
  *     having two.
- *   `cache` — web-only escape hatch for passing a cache instance directly.
+ *   `cache` - web-only escape hatch for passing a cache instance directly.
  *     Native resolves through the provider or `cacheInstanceId`.
  */
 import { describe, it, expect } from "vitest";
@@ -32,7 +32,7 @@ type Assert<T extends true> = T;
 /** The fields both engines implement, which is everything but the two above. */
 type Shared<T> = Omit<T, "options" | "cache">;
 
-/** As {@link Shared}, minus `source` — which carries its own `options`, so it
+/** As {@link Shared}, minus `source` - which carries its own `options`, so it
  *  is asserted separately below. */
 type SharedProps<T> = Omit<T, "options" | "cache" | "source">;
 

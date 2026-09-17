@@ -44,7 +44,7 @@
 // `RCTBridge.runtime` is exposed in `<React/RCTBridge+Private.h>`, but
 // importing that header pulls in chunks of React-Core internals not
 // shipped by every RN version. The public type is just `void *` (it's
-// `jsi::Runtime *` under the hood) — declaring it via a category keeps
+// `jsi::Runtime *` under the hood) - declaring it via a category keeps
 // us version-portable and avoids a private-header dependency.
 @interface RCTBridge (MediaCachePrivateRuntime)
 - (void *)runtime;
@@ -67,14 +67,14 @@ static dispatch_queue_t MCBackgroundQueue(void) {
 // libmediacache's leader gate to satisfy the §P1.5g contract ("deduplicate work,
 // not observability"). A serial queue here would cause follower callers to arrive
 // after the leader has already written to cache, so they'd observe `cacheHit`
-// instead of `cacheMiss` — which broke e2e-rn-ios until this separation.
+// instead of `cacheMiss` - which broke e2e-rn-ios until this separation.
 // libmediacache is internally thread-safe (the Swift MediaCacheKit, Flutter iOS,
 // and Capacitor iOS bindings all call `cache->get(...)` from concurrent queues).
 //
 // Concurrent, but not unlimited. A private `DISPATCH_QUEUE_CONCURRENT` queue is
 // private in name only: its threads come out of the process-wide libdispatch
 // pool, so an unbounded width lets this module park an unbounded number of the
-// host app's worker threads — and a `get()` parks for as long as the download it
+// host app's worker threads - and a `get()` parks for as long as the download it
 // is waiting on, a wait that since refcounted cancellation is no longer cut short
 // by the caller giving up (see docs/refcounted-cancellation-design.md §4.3).
 // `NSOperationQueue` rather than a dispatch queue for one reason: operations past
@@ -87,7 +87,7 @@ static dispatch_queue_t MCBackgroundQueue(void) {
 // same way.
 
 // `get()`, `put()`, `installFile()`. Wide enough that parallel callers still race
-// into the leader gate — §P1.5g uses K=5, comfortably under the floor of 8 — and
+// into the leader gate - §P1.5g uses K=5, comfortably under the floor of 8 - and
 // far enough below the ~64 threads libdispatch will hand out that the app keeps
 // most of them.
 static NSOperationQueue* MCGetLane(void) {
@@ -189,7 +189,7 @@ static std::optional<mediacache::VideoShape> videoShapeFromWire(id value) {
 
 // Build the JS-facing `requestDefaults` sub-dict from a C++ `CacheEntry`.
 // Mirrors the Android Kotlin `entryToMap` block and the Swift `_entryFromObj`
-// path — same keys, same omit-when-unset semantics. `refetchable` is
+// path - same keys, same omit-when-unset semantics. `refetchable` is
 // derived from the entry having a non-empty stored URL (chunk entries
 // inherit their parent's URL, so we surface it for them too).
 static NSDictionary* requestDefaultsDict(const mediacache::CacheEntry& e) {
@@ -302,7 +302,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 //     `-1` so the 3-tier merge falls through to entry/cache config.
 //
 // Per-request retry overrides are shallow-merged onto the cache-level
-// policy so any field the caller omits keeps the cache default — same
+// policy so any field the caller omits keeps the cache default - same
 // rule the C-API and Android JNI follow.
 // TTLs get their own reader: absent and JS `null` both mean "not specified",
 // while 0 is the real value "expire immediately", so neither a nil check nor a
@@ -434,7 +434,7 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
 
 // Delegated to MediaCacheKit so that React Native, Capacitor and Flutter cannot
 // drift. They already had: this resolved `files` to `Library/Files`, which is
-// not a directory iOS has — invented here, and working only because creating it
+// not a directory iOS has - invented here, and working only because creating it
 // succeeded. `Library/Application Support` is the actual counterpart of
 // Android's private files directory, and the SDK also excludes both persistent
 // locations from backup, which nothing did before.
@@ -446,7 +446,7 @@ static NSString* resolveBasePath(NSString *name, NSString *location) {
 // reference-counted across all JS-side subscribers. Without refcounting, each
 // JS-side `on()` call would install its own C++ callback, and every real C++
 // event would be emitted K times to the RN bridge (K = JS subscribers to that
-// type) — every JS handler would then fire K times per real event.
+// type) - every JS handler would then fire K times per real event.
 struct SharedEventSub {
     std::function<void()> unsub;
     int refCount;
@@ -503,7 +503,7 @@ static NSMutableDictionary<NSNumber*, MCKitCache*> *sSharedInstances = nil;
 // Borrowed raw handle for the player view's progressive path / cache-progress poll.
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
 // The SDK facade for the player view's MediaCacheKit-backed asset creation
-// (progressive + HLS). Stable identity — safe for the refcounted HLS proxy.
+// (progressive + HLS). Stable identity - safe for the refcounted HLS proxy.
 + (MCKitCache *)sharedKitForInstanceId:(int)instanceId;
 @end
 
@@ -570,7 +570,7 @@ RCT_EXPORT_MODULE(MediaCacheNative)
 //
 // In bridgeless new arch, `self.bridge` is nil. The eager install
 // scheduled from `getTurboModule:` (see below) handles that case via the
-// CallInvoker — this method just returns @NO and JS re-checks
+// CallInvoker - this method just returns @NO and JS re-checks
 // `globalThis.__mc_readBytes` at body-method call time, by which point
 // the async install has run.
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
@@ -590,11 +590,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         // `InstanceRegistry`, populated from `create:`/`destroyInstance:`.
         mediacache::rn::installWriteBytesBinding(runtime);
         // Zero-copy index access (`globalThis.__mc_index`). Reads the
-        // same C++ metadata index the SDK holds, via the registry —
+        // same C++ metadata index the SDK holds, via the registry -
         // lets `createBackendCacheStore` skip the JS-side mirror.
         mediacache::rn::installIndexBinding(runtime);
         // Zero-copy byte-range read + composite member read/write
-        // (`__mc_readRange` / `__mc_composite*`) — fast path for
+        // (`__mc_readRange` / `__mc_composite*`) - fast path for
         // `cache.readRange` and `cache.composite(...)`.
         mediacache::rn::installCompositeBindings(runtime);
         _jsiInstalled = YES;
@@ -654,7 +654,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
     }
 
     // Release any per-video member stores owned by this instance BEFORE the
-    // cache is destroyed — they borrow the cache's storage + HTTP client.
+    // cache is destroyed - they borrow the cache's storage + HTTP client.
     {
         std::lock_guard<std::mutex> lock(g_videoStoreMutex);
         for (auto it = g_videoStores.begin(); it != g_videoStores.end();) {
@@ -702,8 +702,8 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
 
             // SDK-owns-AND-creates model (Android parity, purest form): the
             // module no longer hand-builds a `MediaCacheConfig` in ObjC++. It
-            // forwards the JS config (already a JSON-shaped dict) — with the
-            // resolved basePath injected — to MediaCacheKit, which parses it via
+            // forwards the JS config (already a JSON-shaped dict) - with the
+            // resolved basePath injected - to MediaCacheKit, which parses it via
             // the single shared C++ parser (`parseMediaCacheConfigJson`), creates
             // the platform HTTP client + connectivity observer, and OWNS the C++
             // cache. Every consumer (JSI fast path, imperative calls, player)
@@ -807,14 +807,14 @@ RCT_EXPORT_METHOD(get:(double)instanceId
 
             // The C++ core reports failures on `GetResult.error` (download
             // failure, cache-only miss, range fetch failure). Reject with the
-            // real cause — aligns the RN promise with the JS core's rejection
+            // real cause - aligns the RN promise with the JS core's rejection
             // contract ("response or throw").
             if (!r.error.empty()) {
                 NSString *msg = [NSString stringWithUTF8String:r.error.c_str()];
                 BOOL isMiss = [msg hasPrefix:@"cache-only"];
                 reject(isMiss ? @"CACHE_ONLY_MISS" : @"GET_FAILED", msg, nil);
             } else if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
-                // Soft miss (no error) — e.g. an unresolvable seconds-range window.
+                // Soft miss (no error) - e.g. an unresolvable seconds-range window.
                 resolve([NSNull null]);
             } else {
                 resolve(@{
@@ -841,14 +841,14 @@ RCT_EXPORT_METHOD(put:(double)instanceId
         reject(@"PUT_ERROR", @"Invalid instance", nil);
         return;
     }
-    // Same `MCGetLane` rationale as `get()` — `put()` shares the leader
+    // Same `MCGetLane` rationale as `get()` - `put()` shares the leader
     // gate (a leader put can fan a single fetch out to multiple followers
     // arriving via concurrent JS calls) and we want followers to actually
     // race the leader at the C++ layer rather than serialise behind it.
     [MCGetLane() addOperationWithBlock:^{
         @try {
             // URL nullability matches the cross-SDK `put(url|null, ...)`
-            // contract: null/empty means "key-only entry" — no refetch URL
+            // contract: null/empty means "key-only entry" - no refetch URL
             // is persisted, and `cacheKey` is mandatory in `options` (the
             // C++ core enforces this and returns an empty key on failure).
             BOOL hasUrl = [url isKindOfClass:[NSString class]] && url.length > 0;
@@ -897,7 +897,7 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
         reject(@"PUT_ERROR", @"Invalid instance", nil);
         return;
     }
-    // Same `MCGetLane` rationale as `put` — file install also wants to
+    // Same `MCGetLane` rationale as `put` - file install also wants to
     // race against any in-flight leader fetch / put for the same key.
     [MCGetLane() addOperationWithBlock:^{
         @try {
@@ -1205,7 +1205,7 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
     // We mmap the complete cached file (zero-copy on the native side),
     // wrap it in NSData without copying, then ask Foundation to produce
     // the base64 string. The +33% string overhead is unavoidable on the
-    // JSON bridge — see jsi-bridge.ts for the priority chain.
+    // JSON bridge - see jsi-bridge.ts for the priority chain.
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
@@ -1220,7 +1220,7 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
                        nil);
                 return;
             }
-            // NSData with `freeWhenDone:NO` — the MappedFile owns the
+            // NSData with `freeWhenDone:NO` - the MappedFile owns the
             // mmap and tears it down at scope exit; NSData borrows the
             // bytes for the duration of the base64 encode below.
             NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)mapped->data()
@@ -1254,7 +1254,7 @@ RCT_EXPORT_METHOD(readRange:(double)instanceId
                 return;
             }
             // Canonical cross-mode read (spans segments in Segmented storage).
-            // Resolves to "" when the slice isn't fully present — JS maps that
+            // Resolves to "" when the slice isn't fully present - JS maps that
             // to `null` (no implicit network fetch; gap-fill via get({range})).
             auto buf = cache->readBlocking(std::string(key.UTF8String),
                                            (int64_t)start, (int64_t)end);
@@ -1409,7 +1409,7 @@ RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
 
 // ── Composite Layer-1 offset chunks ─────────────────────────────────
 // Offset-addressed mirror of the web composite writeChunk/readChunk/ranges/
-// evictChunk — operate directly on the parent key's RangeStore coverage.
+// evictChunk - operate directly on the parent key's RangeStore coverage.
 
 RCT_EXPORT_METHOD(compositeWriteChunk:(double)instanceId
                   key:(NSString *)key
@@ -1863,7 +1863,7 @@ RCT_EXPORT_METHOD(videoMemberInvalidateSignedUrl:(double)instanceId
     });
 }
 
-// Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+// Warm a SECTION of an HLS/DASH video into the store's composite entry - the
 // native control-plane. Bytes never cross the bridge. Video lane: the warm runs
 // many network fetches (+ may park on the resolver), and holding a slot there for
 // that long must not cost `get()` one.
@@ -1912,7 +1912,7 @@ RCT_EXPORT_METHOD(warmVideoSection:(double)instanceId
     }];
 }
 
-// Signed-URL resolver replies — run inline (no queue) so they can never be
+// Signed-URL resolver replies - run inline (no queue) so they can never be
 // serialised behind a parked `fetchThrough`/`signUrl`; they just signal the CV.
 RCT_EXPORT_METHOD(resolveSignedUrlReply:(double)instanceId
                   requestId:(double)requestId
@@ -2101,7 +2101,7 @@ RCT_EXPORT_METHOD(cancelDownloadRequest:(double)instanceId
 }
 
 // Reprioritise an in-flight download. Mirrors `MediaCache::setPriority`
-// on the C++ side — the engine clamps `priority` into its valid
+// on the C++ side - the engine clamps `priority` into its valid
 // `DownloadPriority` range so any out-of-range int is safe. Used by
 // `Handle.setPriority(...)` from the JS side; no-op when the key
 // has no in-flight download.
@@ -2246,10 +2246,10 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
     // IMPORTANT: listener registration runs SYNCHRONOUSLY on the RN method
     // queue (no `dispatch_async`). If we punted this to `MCBackgroundQueue`
     // it would race with `get()` calls on `MCGetLane` (they're separate
-    // queues — see MCGetLane comment). A follower `get()` dispatched
+    // queues - see MCGetLane comment). A follower `get()` dispatched
     // immediately after a JS-side `backend.on(...)` could reach the C++
     // layer and emit `mediaRequested` / `cacheMiss` before the C++ event
-    // callback was registered — silently dropping events. libmediacache's
+    // callback was registered - silently dropping events. libmediacache's
     // `cache->on(...)` is an in-memory listener-map insert, cheap enough
     // to block the method queue on. This mirrors the same fix applied to
     // RN Android's `MediaCacheModule.on()`.
@@ -2267,7 +2267,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
         // installs a C++-level callback; subsequent subscribers bump the
         // refcount and share it. This keeps every real C++ event to a single
         // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
-        // JS listeners are attached — the JS-side `NativeEventEmitter`
+        // JS listeners are attached - the JS-side `NativeEventEmitter`
         // filter fans back out to each subscriber exactly once.
         const std::string subKey = subKeyFor(typeInt, key);
         int listenerId;
@@ -2325,7 +2325,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                         }
                         body[@"ranges"] = arr;
                     }
-                    // Set only on the event types that carry them — JS
+                    // Set only on the event types that carry them - JS
                     // zero-defaults what is absent, so the common progress
                     // payload keeps its old wire shape. `reason` is the
                     // failure discriminant on the negative-cache types and
@@ -2361,7 +2361,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                 if (it == typeMap.end()) {
                     typeMap[subKey] = SharedEventSub{std::move(unsub), 1};
                 } else {
-                    // Another thread beat us — bump the existing
+                    // Another thread beat us - bump the existing
                     // refcount instead and discard our fresh sub.
                     it->second.refCount++;
                     losingRaceUnsub = std::move(unsub);
@@ -2392,7 +2392,7 @@ RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
             const std::string subKey = lit->second.second;
             g_listenerToSub.erase(lit);
 
-            // One path for both kinds — the subKey already distinguishes a
+            // One path for both kinds - the subKey already distinguishes a
             // cache-wide subscription from a per-key one.
             auto instIt = g_sharedSubs.find(instId);
             if (instIt != g_sharedSubs.end()) {
@@ -2543,7 +2543,7 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
                 sc.prefetchWindowMs = fas.longLongValue * 1000;
 
             // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
-            // selects — parse `bitrate` to the native (preference, maxBitrate)
+            // selects - parse `bitrate` to the native (preference, maxBitrate)
             // wire pair. No-op for progressive URLs (the core ignores it).
             int variantPreference = 0;
             int64_t maxBitrate = -1;
@@ -2661,7 +2661,7 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
 
 // Subscription-driven producer cadence (design §10). `kind` 0=download,
 // 1=cache; `key` is the cache key or "*" for a global floor; -1 fields inherit
-// the configured default. Fire-and-forget — the JS layer already computed the
+// the configured default. Fire-and-forget - the JS layer already computed the
 // resolved min across live subscribers.
 RCT_EXPORT_METHOD(setProgressCadence:(double)instanceId
                   kind:(double)kind
@@ -2690,7 +2690,7 @@ RCT_EXPORT_METHOD(clearProgressCadence:(double)instanceId
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params {
     // Eagerly install the JSI fast-path on the JS thread via the
     // CallInvoker. This is the only mechanism that works in **bridgeless**
-    // new arch — `self.bridge` is nil there, so the blocking-sync
+    // new arch - `self.bridge` is nil there, so the blocking-sync
     // `installJSI()` would return @NO, but `params.jsInvoker` is always
     // present in TurboModules (`std::shared_ptr<CallInvoker>`), and its
     // `invokeAsync(CallFunc&&)` overload (`CallFunc = void(jsi::Runtime&)`)
@@ -2716,7 +2716,7 @@ RCT_EXPORT_METHOD(clearProgressCadence:(double)instanceId
             mediacache::rn::installCompositeBindings(rt);
             strongSelf->_jsiInstalled = YES;
         } @catch (NSException *) {
-            // Swallow — JS will fall back to the Tier-2 native bridge
+            // Swallow - JS will fall back to the Tier-2 native bridge
             // (`readBytes` / `put` returning + accepting base64) on
             // the next body-method or put call.
         }

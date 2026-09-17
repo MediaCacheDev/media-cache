@@ -1,5 +1,5 @@
 /**
- * Vue state-adapter integration tests — REAL Vuex 4 and Pinia.
+ * Vue state-adapter integration tests - REAL Vuex 4 and Pinia.
  *
  * `vuex-pinia.test.ts` validates the adapters against fakes; these tests
  * validate the contract with the actual libraries: `createVuexPlugin` must

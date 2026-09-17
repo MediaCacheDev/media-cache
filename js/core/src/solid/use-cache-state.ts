@@ -87,7 +87,7 @@ export function createCacheDownload(
 /**
  * Solid reactive primitive that reads a single {@link StoreEntry}
  * for `urlOrKey()` and auto-triggers `store.resolve()` if it isn't
- * cached yet. Returns the *raw* store row — for render-ready
+ * cached yet. Returns the *raw* store row - for render-ready
  * output use {@link createCachedMedia} instead.
  */
 export function createCachedEntry(
@@ -121,7 +121,7 @@ export function createCachedEntry(
     onCleanup(unsub);
   });
 
-  // Auto-fetch effect — kept separate so it re-evaluates whenever
+  // Auto-fetch effect - kept separate so it re-evaluates whenever
   // the entry signal changes (e.g. flips to cached on completion).
   createEffect(() => {
     const url = urlOrKey();

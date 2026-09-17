@@ -28,7 +28,7 @@ final testUrlC = '$_testServerBase/image/c';
 /// For state that settles on the platform side rather than when a Dart future
 /// completes. A fixed `Future.delayed` is a guess at how slow the slowest
 /// machine is, and a CI emulator with two shared cores is slower than that
-/// guess — so wait for the condition and let the timeout be the only deadline.
+/// guess - so wait for the condition and let the timeout be the only deadline.
 Future<void> _waitUntil(
   Future<bool> Function() condition, {
   required String because,
@@ -280,7 +280,7 @@ void main() {
         (tester) async {
       await cache.clear();
       await cache.get(testUrlA);
-      // A plain (non-video) entry is not chunked, so the list is empty — but
+      // A plain (non-video) entry is not chunked, so the list is empty - but
       // the call must still cross the bridge cleanly, decode the response,
       // and return a typed List<CacheEntry>.
       final chunks = await cache.listChunks(testUrlA);
@@ -343,7 +343,7 @@ void main() {
 
       // A delay the downloads cannot outrun. Against the plain `/image/a` all
       // three gets can finish before the cancel is even processed, and then an
-      // empty queue proves nothing about cancelling — the assertions hold either
+      // empty queue proves nothing about cancelling - the assertions hold either
       // way. The delay is what makes a pass mean something.
       const slow = '?__delay_ms=3000';
       final gets = [
@@ -490,7 +490,7 @@ void main() {
       expect(r2!.fromCache, isTrue);
     });
 
-    testWidgets('SWR: fresh entry — no background revalidation',
+    testWidgets('SWR: fresh entry - no background revalidation',
         (tester) async {
       final url = '$_testServerBase/swr/fresh';
       await cache.invalidate(url);
@@ -603,7 +603,7 @@ void main() {
     });
   });
 
-  // ── Event emitter — multiple types + sync ──────────────────
+  // ── Event emitter - multiple types + sync ──────────────────
 
   group('events (full bridge coverage)', () {
     testWidgets('multiple event types fire across get/hit/clear',
@@ -771,7 +771,7 @@ void main() {
       final r2 = await cache.get('$_testServerBase/ttl/no-store');
       expect(r2, isNotNull);
       expect(r2!.fromCache, isTrue,
-          reason: 'no-store is ignored — content is still cached');
+          reason: 'no-store is ignored - content is still cached');
     });
 
     testWidgets('immutable caches forever', (tester) async {
@@ -863,7 +863,7 @@ void main() {
   //
   // The watcher must produce a brand-new `version` after the on-disk bytes
   // change so consumers (StreamBuilder + Image.file with ValueKey) reload.
-  group('watch() — reactive SWR', () {
+  group('watch() - reactive SWR', () {
     testWidgets('emits initial loading + resolved snapshot', (tester) async {
       await cache.clear();
 
@@ -892,7 +892,7 @@ void main() {
         (tester) async {
       await cache.clear();
       // /swr/changed responds with `max-age=0, stale-while-revalidate=3600`
-      // on every hit — that keeps the entry permanently stale-in-window so
+      // on every hit - that keeps the entry permanently stale-in-window so
       // every SWR call triggers a fresh background revalidation. /etag/update
       // is unsuitable here because its second response is `max-age=3600`
       // (cache becomes fresh, no further revalidations fire).
@@ -912,7 +912,7 @@ void main() {
       // Drain the initial resolved emission against primed bytes. The
       // watcher's initial fetch goes through `cache-first`, which on a
       // `max-age=0` entry triggers an immediate ETag swap (v1 → v2). That's
-      // fine — we just record the post-swap snapshot as our baseline.
+      // fine - we just record the post-swap snapshot as our baseline.
       await Future.delayed(const Duration(seconds: 2));
       final initialCount = emissions.length;
       expect(initialCount, greaterThanOrEqualTo(2));
@@ -920,7 +920,7 @@ void main() {
       final initialSrc = emissions.last.src;
       expect(initialVersion, isNotNull);
 
-      // Trigger SWR — entry is still stale (max-age=0), so this fires
+      // Trigger SWR - entry is still stale (max-age=0), so this fires
       // another background revalidation (200 because /swr/changed only
       // serves "swr-v2" when If-None-Match is "swr-v1"; with any other ETag
       // it cycles back to "swr-v1"). Either way bytes change → version
@@ -1145,7 +1145,7 @@ void main() {
   //
   // The transport-lane (status-0 + waitForReconnect) is covered by Swift &
   // Kotlin instrumented suites that can drive ConnectivityObserver state
-  // directly — Flutter's public surface intentionally does not expose that
+  // directly - Flutter's public surface intentionally does not expose that
   // hook, so we keep coverage scoped to the HTTP lane here.
   group('Retry (HTTP lane)', () {
     Future<void> resetFlakyCounter(String id) async {
@@ -1191,7 +1191,7 @@ void main() {
         // native halves have always sent it, but `CacheMetrics` did not
         // declare it, so the value was parsed away. Nothing else has touched
         // this cache, so the counter can only have moved here. A dropped
-        // field reads 0 rather than null — the field defaults — which is
+        // field reads 0 rather than null - the field defaults - which is
         // exactly why this needs a retry to assert against.
         final m = await mc.metrics();
         expect(m.totalRetries, greaterThan(0),
@@ -1318,7 +1318,7 @@ void main() {
       final url =
           '$_testServerBase/image/a?idx-flush=${DateTime.now().millisecondsSinceEpoch}';
       // Writer with through-mode persistence: every index mutation lands in
-      // the backing store immediately — no debounce window to lose.
+      // the backing store immediately - no debounce window to lose.
       final mcA = await MediaCache.create(
         config: CacheConfig(
           basePath: dir,
@@ -1330,7 +1330,7 @@ void main() {
         final r1 = await mcA.get(url);
         expect(r1!.fromCache, isFalse, reason: 'first get must be a miss');
         await mcA.flushIndex();
-        // Second instance on the same basePath — WITHOUT disposing A first.
+        // Second instance on the same basePath - WITHOUT disposing A first.
         // Seeing the entry from a fresh index load proves the records were
         // already on disk rather than only durable via dispose().
         final mcB = await MediaCache.create(
@@ -1357,7 +1357,7 @@ void main() {
       final mcA = await MediaCache.create(
         config: CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
       );
-      // Realm B: reader with read-through — loaded BEFORE A's write, so it
+      // Realm B: reader with read-through - loaded BEFORE A's write, so it
       // can only see the entry by consulting the shared backend per read.
       final mcB = await MediaCache.create(
         config: CacheConfig(

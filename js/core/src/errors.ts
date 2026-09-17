@@ -38,13 +38,13 @@ export class HttpError extends NetworkError {
 }
 
 /**
- * Signed URL has expired — a 403 that triggers re-resolution.
+ * Signed URL has expired - a 403 that triggers re-resolution.
  */
 export class SignedUrlExpiredError extends NetworkError {
   readonly key: string;
 
   constructor(key: string) {
-    super(`HTTP 403 (signed URL expired) for "${key}" — re-resolving`, {
+    super(`HTTP 403 (signed URL expired) for "${key}" - re-resolving`, {
       status: 403,
       code: "SIGNED_URL_EXPIRED",
     });
@@ -72,7 +72,7 @@ export class ContentLengthMismatchError extends NetworkError {
 }
 
 /**
- * Network timeout — no connectivity available.
+ * Network timeout - no connectivity available.
  */
 export class NetworkTimeoutError extends NetworkError {
   constructor(message = "Timed out waiting for network") {
@@ -109,13 +109,13 @@ export class CacheOnlyMissError extends MediaCacheError {
 }
 
 /**
- * The request was answered from a remembered failure instead of the network —
+ * The request was answered from a remembered failure instead of the network -
  * negative caching suppressed it. **No request was made.**
  *
  * Rejects rather than resolving a failure-shaped value, so existing error
  * handling needs no new branch: this looks like the failure it stands in for.
  * The fields are what distinguishes it, and `retryAt` is the interesting one for
- * UI — it turns a dead icon into "unavailable, retrying in 2 min".
+ * UI - it turns a dead icon into "unavailable, retrying in 2 min".
  */
 export class SuppressedRequestError extends MediaCacheError {
   readonly key: string;
@@ -200,7 +200,7 @@ export class StorageError extends MediaCacheError {
  *
  * `catch (err)` hands us `unknown`, but the `error` log context field is typed
  * as `Error` so sinks can rely on `.message`/`.stack`. Every catch site that
- * logs goes through here rather than inventing its own narrowing — or worse,
+ * logs goes through here rather than inventing its own narrowing - or worse,
  * stringifying and losing the stack.
  */
 export function asError(err: unknown): Error {
@@ -216,7 +216,7 @@ export function asError(err: unknown): Error {
 }
 
 /**
- * True when a failure is an abort rather than a fault — a cancelled request, a
+ * True when a failure is an abort rather than a fault - a cancelled request, a
  * torn-down cache. These are expected control flow: they belong at `debug` as
  * `download.cancelled`, never at `error`.
  */
@@ -228,7 +228,7 @@ export function isAbortError(err: unknown): boolean {
 }
 
 /**
- * True when a request ended because it was withdrawn — the caller called
+ * True when a request ended because it was withdrawn - the caller called
  * `cancel()`, or the `AbortSignal` they passed fired. Narrower than
  * {@link isAbortError}: a timeout is a failure the app should see, not a
  * withdrawal it asked for.

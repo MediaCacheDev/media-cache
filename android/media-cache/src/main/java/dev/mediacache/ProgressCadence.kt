@@ -4,9 +4,9 @@ package dev.mediacache
  * Subscription-driven native producer-cadence aggregator (design §10.6).
  *
  * Turns many `Handle.on(…, everyMs=…)` / keyless `MediaCache.on(…, everyMs=…)`
- * subscriptions into a single resolved interval per `(kind, key)` — the finest
+ * subscriptions into a single resolved interval per `(kind, key)` - the finest
  * (min) `everyMs` across that key's subscribers combined with the global floor
- * — and pushes only the *diffs* to native (`MediaCache.setProgressCadence` /
+ * - and pushes only the *diffs* to native (`MediaCache.setProgressCadence` /
  * `clearProgressCadence`), so a burst of subscribe/unsubscribe churns at most
  * one native call per key whose resolved value actually moved. The C++ core
  * stays "dumb": it stores the pushed value and feeds it to the coalescer.

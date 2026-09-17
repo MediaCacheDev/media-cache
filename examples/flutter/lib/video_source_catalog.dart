@@ -36,7 +36,7 @@ class VideoAsset {
   /// Path under `/media/`.
   final String file;
 
-  /// RFC-6381 mime+codecs — required for the web MSE path.
+  /// RFC-6381 mime+codecs - required for the web MSE path.
   final String? mimeType;
 
   /// Adaptive container hint (`'hls'` / `'dash'`); progressive when omitted.

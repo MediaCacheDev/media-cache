@@ -25,7 +25,7 @@ namespace mediacache {
 
 namespace {
 
-// Iterative POSIX mkdir -p (matches range_store.cpp's helper — std::filesystem
+// Iterative POSIX mkdir -p (matches range_store.cpp's helper - std::filesystem
 // create_directories misbehaves on some Apple toolchains).
 bool mkParentDirs(const std::filesystem::path& filePath) {
     auto parent = filePath.parent_path();
@@ -77,7 +77,7 @@ void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
                                        const uint8_t* data, size_t n) {
     if (!data || n == 0) return;
     const std::string keyStr(key);
-    // Every failure below is silent to the caller — the interface returns void,
+    // Every failure below is silent to the caller - the interface returns void,
     // and the RangeStore marks the range covered regardless. The index then
     // claims bytes that are not on disk, and the symptom appears much later as
     // a read that returns nothing. These records are the only warning.
@@ -130,7 +130,7 @@ int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
 #ifndef _WIN32
     int fd = ::open(path->c_str(), O_RDONLY);
     if (fd < 0) {
-        // Absent is normal — a miss, or bytes evicted between the index lookup
+        // Absent is normal - a miss, or bytes evicted between the index lookup
         // and the read. Anything else means the file is there and unreadable,
         // which the caller cannot distinguish and would report as a miss.
         const int level = errno == ENOENT ? MC_LOG_DEBUG : MC_LOG_WARN;
@@ -182,7 +182,7 @@ void FilesystemStorageAdapter::remove(std::string_view key) {
 
 int64_t FilesystemStorageAdapter::totalBytes() {
     // Best-effort sum of every regular file under the storage root. Unused by
-    // the core (disk accounting flows through the index) — provided for
+    // the core (disk accounting flows through the index) - provided for
     // completeness / parity with the interface contract.
     std::error_code ec;
     int64_t total = 0;
@@ -300,7 +300,7 @@ ScalarConfig scalarConfigFromJson(const std::string& json) {
  * The filesystem backend is registered here like any other, rather than being
  * reached by a special case in `RangeStore`. That is what gives it a name
  * callers can ask for (`storageAdapterType = "filesystem"`), see reported by
- * `hasStorageAdapterFactory`, and — the reason it matters — override, since a
+ * `hasStorageAdapterFactory`, and - the reason it matters - override, since a
  * host registering its own `"filesystem"` factory now replaces the default
  * instead of having no way to reach it.
  *

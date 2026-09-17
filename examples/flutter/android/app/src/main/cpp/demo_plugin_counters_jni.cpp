@@ -1,7 +1,7 @@
 // JNI bridge used by the DemoPluginCountersPlugin Flutter MethodChannel
 // (see android/app/src/main/kotlin/.../DemoPluginCountersPlugin.kt).
 //
-// Symmetric with test-app-android, test-app-ios and test-app-rn — all
+// Symmetric with test-app-android, test-app-ios and test-app-rn - all
 // tester apps expose the same three-method surface (pluginsLoaded,
 // getCounter, reset) so the e2e test matrices stay bit-identical across
 // platforms.

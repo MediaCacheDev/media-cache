@@ -1,4 +1,4 @@
-// Tests for MediaCache::put — the cross-SDK "store an arbitrary blob"
+// Tests for MediaCache::put - the cross-SDK "store an arbitrary blob"
 // counterpart to get(). Mirrors the JS vitest suite in
 // packages/media-cache/src/__tests__/media-cache.test.ts > describe("put").
 //
@@ -162,7 +162,7 @@ TEST_F(PutTest, RequestDefaults_RoundTripThroughIndexJson) {
     // Force a persist by destroying the cache (dtor calls index_->persist).
     cache.reset();
 
-    // Reload — entry must come back with the persisted defaults intact.
+    // Reload - entry must come back with the persisted defaults intact.
     MediaCacheConfig config;
     config.basePath = tmpDir.string();
     config.http = std::make_shared<MockPlatformHttp>();
@@ -206,14 +206,14 @@ TEST_F(PutTest, UrlLessExpired_CacheOnly_ReturnsMissNoFetch) {
     GetResult result = cache->get("", getOpts);
     EXPECT_FALSE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 0);
-    // No HTTP call made — the URL "" was never requested by the strategy
+    // No HTTP call made - the URL "" was never requested by the strategy
     // engine (cache-only on an expired entry doesn't fall through to fetch).
     EXPECT_EQ(mockHttp->getRequestCount(""), 0);
 }
 
 TEST_F(PutTest, UrlFullSwrEntry_PreservesRequestDefaultsAcrossRevalidate) {
     // The C++ engine's lazy TTL eviction (`EvictionManager::checkAndEvict`)
-    // removes plain-expired entries on access — diverging from the JS engine,
+    // removes plain-expired entries on access - diverging from the JS engine,
     // which keeps the metadata indefinitely and only reaps via background
     // sweep. SWR is the strategy that explicitly skips checkAndEvict (so it
     // can serve stale + bg-revalidate), so we use it here to verify the
@@ -411,7 +411,7 @@ TEST_F(PutFromPathTest, UrlLessWithCacheKey_StoresAndIsServable) {
 }
 
 TEST_F(PutFromPathTest, SourceInsideCacheTree_Rejected) {
-    // Drop a "source" inside the cache's data dir (RangeStore's base) —
+    // Drop a "source" inside the cache's data dir (RangeStore's base) -
     // installFile must refuse it rather than rename a file onto itself or
     // a sibling under the same key dir.
     auto dataDir = tmpDir / "data";

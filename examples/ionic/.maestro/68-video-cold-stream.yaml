@@ -1,4 +1,4 @@
-# V1.1 — cold progressive stream: ranges grow from 0, playback advances.
+# V1.1 - cold progressive stream: ranges grow from 0, playback advances.
 # Dispatches op 'video-stream-cold' via deep link (mctest://run/<id>).
 appId: ${APP_ID}
 ---

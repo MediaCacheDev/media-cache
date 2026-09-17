@@ -19,7 +19,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17'
-                // Must match :media-cache-android's STL (shared) — its prefab
+                // Must match :media-cache-android's STL (shared) - its prefab
                 // metadata rejects static libc++ consumers.
                 arguments '-DANDROID_STL=c++_shared'
             }

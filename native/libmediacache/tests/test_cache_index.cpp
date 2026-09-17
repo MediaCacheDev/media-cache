@@ -207,7 +207,7 @@ TEST_F(CacheIndexTest, GetTotalCachedSizeSumsCorrectly) {
 
 // Progressive video keeps its bytes on BOTH the parent row (cachedBytes == full
 // coverage) and the per-chunk child rows. getTotalCachedSize() must count those
-// bytes once, not twice — otherwise the budget check is inflated and the
+// bytes once, not twice - otherwise the budget check is inflated and the
 // proactive sweep can never drive stats().totalSizeBytes below maxSizeBytes (the
 // v8_11 Android chunk-eviction plateau). Mirrors aggregateParent(): a parent
 // with child rows is represented by its children.
@@ -235,7 +235,7 @@ TEST_F(CacheIndexTest, GetTotalCachedSizeDeDupsProgressiveParentAndChunks) {
 }
 
 // Composite parents (HLS/DASH/byte-range) carry a packed chunk table and NO
-// child rows — their cachedBytes is authoritative and must be counted directly.
+// child rows - their cachedBytes is authoritative and must be counted directly.
 TEST_F(CacheIndexTest, GetTotalCachedSizeCountsCompositeParentWithoutChildRows) {
     CacheIndex idx(indexPath_);
     auto composite = makeEntry("hls", 4096);
@@ -449,7 +449,7 @@ TEST_F(CacheIndexTest, GranularWritesOneFilePerChangedEntry) {
     idx.persist();
 
     // `persist()` hands the adapter the whole set, and the filesystem adapter
-    // answers by packing it — so nothing is left in the generation-0 directory
+    // answers by packing it - so nothing is left in the generation-0 directory
     // this counts, and the meta doc describes the index rather than its
     // contents. Where records actually live is covered in test_index_layout.cpp.
     EXPECT_EQ(countEntryFiles(), 0);

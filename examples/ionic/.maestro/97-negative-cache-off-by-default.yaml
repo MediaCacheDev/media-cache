@@ -1,7 +1,7 @@
 # Dispatches op 'negative-cache-off-by-default' via deep link (mctest://run/<id>).
 # Negative caching is opt-in: with no policy configured, a cache that has
 # already seen a 404 still lets the next caller reach the origin. Asserted on
-# the origin's own request counter — a remembered failure is only ever visible
+# the origin's own request counter - a remembered failure is only ever visible
 # as the request that did not happen.
 appId: ${APP_ID}
 ---

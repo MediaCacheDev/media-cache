@@ -2,7 +2,7 @@
  * A recording sink, for asserting on what was logged.
  *
  * Tests should assert on `(level, event, fields)` and never on message text, so
- * wording stays free to change without breaking a test suite — the same reason
+ * wording stays free to change without breaking a test suite - the same reason
  * the second positional argument is an event name rather than prose (§4).
  */
 import type { EmittableLevel, LogContext, Logger } from "./types.js";
@@ -15,7 +15,7 @@ export interface RecordedLog {
 
 export interface RecordingLogger extends Logger {
   readonly records: readonly RecordedLog[];
-  /** Event names in emission order — the usual shape for a sequence assertion. */
+  /** Event names in emission order - the usual shape for a sequence assertion. */
   events(): string[];
   /** Every record for an event, in order. */
   ofEvent(event: string): RecordedLog[];

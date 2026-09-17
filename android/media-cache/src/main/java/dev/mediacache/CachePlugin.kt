@@ -3,7 +3,7 @@ package dev.mediacache
 /**
  * Reference to a C++ `CachePlugin` registered via the factory registry.
  *
- * MediaCache's plugin system is **pure C++ by design** — to avoid expensive
+ * MediaCache's plugin system is **pure C++ by design** - to avoid expensive
  * JNI crossings on every cache read/write, plugin hook logic (encryption,
  * hashing, signing, compression, etc.) runs entirely in the native layer
  * and never copies file data across the Kotlin ↔ C++ boundary.
@@ -63,7 +63,7 @@ package dev.mediacache
  * ```
  *
  * Each time a `MediaCache` is constructed, a fresh C++ instance is created
- * via the factory — no stale pointers, no retained Kotlin state.
+ * via the factory - no stale pointers, no retained Kotlin state.
  */
 class NativeCustomCachePlugin(
     /** Required. The C++ factory name registered via `registerCachePluginFactory()`. */

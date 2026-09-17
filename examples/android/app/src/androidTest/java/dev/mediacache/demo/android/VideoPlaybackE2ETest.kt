@@ -35,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Native Android video playback e2e suite (video-e2e-test-plan.md groups
- * V1 / V3 / V4 / V5) — real ExoPlayer decode against the Node test-server's
+ * V1 / V3 / V4 / V5) - real ExoPlayer decode against the Node test-server's
  * ffmpeg fixtures (`make start-test-server`, reached via 10.0.2.2:4567).
  *
  * Unlike MediaCacheDataSourceInstrumentedTest (byte-level DataSource reads against
@@ -109,7 +109,7 @@ class VideoPlaybackE2ETest {
         val health = runCatching { httpGet("/health") }
         if (health.getOrNull() != "ok") {
             fail(
-                "test-server not reachable at $BASE — run `make start-test-server` " +
+                "test-server not reachable at $BASE - run `make start-test-server` " +
                     "on the host before this suite (error: ${health.exceptionOrNull()})"
             )
         }
@@ -223,7 +223,7 @@ class VideoPlaybackE2ETest {
                     builder.setTrackSelector(ts)
                 }
                 player = builder.build()
-                // Silence playback — these tests assert decode/playback liveness
+                // Silence playback - these tests assert decode/playback liveness
                 // and cache byte ranges, never audio. Mirrors the muted harnesses
                 // on web (`video.muted`), iOS (`isMuted`), RN, Ionic and Flutter.
                 player.volume = 0f
@@ -282,9 +282,9 @@ class VideoPlaybackE2ETest {
         factory.destroyBackgroundSession()
     }
 
-    // ═══ Group V1 — progressive stream-while-cache ══════════════════════
+    // ═══ Group V1 - progressive stream-while-cache ══════════════════════
 
-    /** V1.1 — cold play, buffered ranges grow from zero, media requests hit origin. */
+    /** V1.1 - cold play, buffered ranges grow from zero, media requests hit origin. */
     @Test
     fun v1_1_coldPlayFaststartRangesGrowFromZero() {
         val url = media(FAST)
@@ -304,7 +304,7 @@ class VideoPlaybackE2ETest {
         s.release()
     }
 
-    /** V1.2 — warm replay same key: zero media requests. */
+    /** V1.2 - warm replay same key: zero media requests. */
     @Test
     fun v1_2_warmReplayZeroMediaRequests() {
         val url = media(FAST)
@@ -322,7 +322,7 @@ class VideoPlaybackE2ETest {
         )
     }
 
-    /** V1.3 — warm replay with the network dead (server destroys media sockets). */
+    /** V1.3 - warm replay with the network dead (server destroys media sockets). */
     @Test
     fun v1_3_offlineReplayAfterFullCache() {
         val url = media(FAST)
@@ -339,7 +339,7 @@ class VideoPlaybackE2ETest {
         }
     }
 
-    /** V1.4 — non-faststart MP4 (moov at EOF): plays, and the tail was range-fetched. */
+    /** V1.4 - non-faststart MP4 (moov at EOF): plays, and the tail was range-fetched. */
     @Test
     fun v1_4_slowstartMoovLastFetchesTail() {
         val url = media(SLOW)
@@ -358,7 +358,7 @@ class VideoPlaybackE2ETest {
         )
     }
 
-    /** V1.6 — WebM (VP9) passthrough decodes on ExoPlayer. */
+    /** V1.6 - WebM (VP9) passthrough decodes on ExoPlayer. */
     @Test
     fun v1_6_webmPlays() {
         val url = media(WEBM)
@@ -371,10 +371,10 @@ class VideoPlaybackE2ETest {
         s.release()
     }
 
-    /** V1.7 — mid-file cold seek: request pattern jumps, no linear walk to the seek point. */
+    /** V1.7 - mid-file cold seek: request pattern jumps, no linear walk to the seek point. */
     @Test
     fun v1_7_midFileColdSeekJumpsRanges() {
-        // Throttle so the linear head download can't reach the seek point first —
+        // Throttle so the linear head download can't reach the seek point first -
         // unthrottled, the whole file lands in <1s on localhost and no jump is needed.
         val url = media(LONG, "?__throttle_kbps=3000")
         val factory = cache.dataSourceFactory(downloadMode = VideoDownloadMode.PROGRESSIVE)
@@ -401,7 +401,7 @@ class VideoPlaybackE2ETest {
         assertTrue("expected sparse buffered islands, got $ranges", ranges.size >= 2)
     }
 
-    /** V1.8 — progressive mode: pausing the player pauses downloads; resume continues. */
+    /** V1.8 - progressive mode: pausing the player pauses downloads; resume continues. */
     @Test
     fun v1_8_progressivePausesDownloadsWhenPlayerPaused() {
         // Throttle so the download outlives the assertions below.
@@ -444,7 +444,7 @@ class VideoPlaybackE2ETest {
         }
     }
 
-    /** V1.9 — FULL mode keeps downloading to EOF while playback is paused at ~1s. */
+    /** V1.9 - FULL mode keeps downloading to EOF while playback is paused at ~1s. */
     @Test
     fun v1_9_fullModeDownloadsToEofWhilePaused() {
         val url = media(LONG)
@@ -463,9 +463,9 @@ class VideoPlaybackE2ETest {
         factory.destroyBackgroundSession()
     }
 
-    // ═══ Group V5 — prefetch & fetch-ahead ══════════════════════════════
+    // ═══ Group V5 - prefetch & fetch-ahead ══════════════════════════════
 
-    /** V5.1 — prefetchBytes: detached head warm of ~256 KB, then requests stop. */
+    /** V5.1 - prefetchBytes: detached head warm of ~256 KB, then requests stop. */
     @Test
     fun v5_1_prefetchBytesDetachedHeadWarm() {
         val url = media(LONG)
@@ -477,7 +477,7 @@ class VideoPlaybackE2ETest {
             cache.cachedBytes(url) >= head
         }
 
-        // Warm must stop at the head — not run away toward EOF.
+        // Warm must stop at the head - not run away toward EOF.
         Thread.sleep(2_000)
         val cached = cache.cachedBytes(url)
         val slack = 2L * 1024 * 1024 // chunk-granularity slack
@@ -491,7 +491,7 @@ class VideoPlaybackE2ETest {
         assertTrue("warm should start at byte 0, got $ranges", ranges.isNotEmpty() && ranges.first().fromBytes == 0L)
     }
 
-    /** V5.2 — prefetchSeconds resolves via moov to a duration-proportional head. */
+    /** V5.2 - prefetchSeconds resolves via moov to a duration-proportional head. */
     @Test
     fun v5_2_prefetchSecondsResolvesProportionalHead() {
         val url = media(LONG)
@@ -513,7 +513,7 @@ class VideoPlaybackE2ETest {
         )
     }
 
-    /** V5.6 — prefetch-then-play: playback never re-fetches the warmed head. */
+    /** V5.6 - prefetch-then-play: playback never re-fetches the warmed head. */
     @Test
     fun v5_6_prefetchThenPlayNoHeadRefetch() {
         val url = media(LONG)
@@ -534,7 +534,7 @@ class VideoPlaybackE2ETest {
         s.release()
 
         // Any network fetch during playback must start at/after the warmed
-        // head (minus chunk-alignment slack) — the head itself is a pure hit.
+        // head (minus chunk-alignment slack) - the head itself is a pure hit.
         val starts = requestedFromBytes("/media/$LONG")
         val slack = 512L * 1024
         assertTrue(
@@ -543,17 +543,17 @@ class VideoPlaybackE2ETest {
         )
     }
 
-    // ═══ Group V3 — HLS adaptive ════════════════════════════════════════
+    // ═══ Group V3 - HLS adaptive ════════════════════════════════════════
 
     /** Members of the composite entry anchored to [manifestUrl]. */
     private fun compositeMembers(manifestUrl: String): List<String> {
-        // The parent entry's key may differ from the raw URL (cacheKey rules) —
+        // The parent entry's key may differ from the raw URL (cacheKey rules) -
         // find it via the index.
         val parentKey = cache.listAll().firstOrNull { it.url == manifestUrl }?.key ?: manifestUrl
         return cache.composite(parentKey).list().map { it.id }
     }
 
-    /** V3.1 — cold HLS VOD play; composite members = playlists + segments. */
+    /** V3.1 - cold HLS VOD play; composite members = playlists + segments. */
     @Test
     fun v3_1_hlsColdPlayCompositeMembers() {
         val master = media("hls/master.m3u8")
@@ -578,7 +578,7 @@ class VideoPlaybackE2ETest {
         }
     }
 
-    /** V3.2 — warm HLS replay: zero segment fetches. */
+    /** V3.2 - warm HLS replay: zero segment fetches. */
     @Test
     fun v3_2_hlsWarmReplayZeroSegmentFetches() {
         val master = media("hls/master.m3u8")
@@ -608,7 +608,7 @@ class VideoPlaybackE2ETest {
         )
     }
 
-    /** V3.8 — warmVideoSection(0–4s) then play: warmed segments are not re-fetched. */
+    /** V3.8 - warmVideoSection(0–4s) then play: warmed segments are not re-fetched. */
     @Test
     fun v3_8_warmSectionThenPlayZeroSegmentFetchesInSpan() {
         val master = media("hls/master.m3u8")
@@ -630,14 +630,14 @@ class VideoPlaybackE2ETest {
         dsf.close()
 
         // Segments covering [0, 4s) (2s each) must be served from cache. The
-        // player may prebuffer beyond the span — that's expected and allowed.
+        // player may prebuffer beyond the span - that's expected and allowed.
         assertEquals("v240_000.ts must be a cache hit", 0, requestCount("v240_000.ts"))
         assertEquals("v240_001.ts must be a cache hit", 0, requestCount("v240_001.ts"))
     }
 
-    // ═══ Group V4 — DASH adaptive ═══════════════════════════════════════
+    // ═══ Group V4 - DASH adaptive ═══════════════════════════════════════
 
-    /** V4.1 + V4.2 — cold DASH VOD play (members incl. init + m4s), then warm replay. */
+    /** V4.1 + V4.2 - cold DASH VOD play (members incl. init + m4s), then warm replay. */
     @Test
     fun v4_1_dashColdPlayMembersThenWarmReplay() {
         val mpd = media("dash/manifest.mpd")

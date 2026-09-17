@@ -43,7 +43,7 @@ interface HandleInit {
   /**
    * Soft-reject error. When the promise resolves to `null` AND this is set,
    * the handle settles in an **error state** (`status: "error"`, `error` set,
-   * `loading: false`) without the promise rejecting — so `await handle` returns
+   * `loading: false`) without the promise rejecting - so `await handle` returns
    * `null` rather than throwing. Used by the ranged `get()` path for
    * non-resolvable requests (e.g. a `{ fromSeconds, toSeconds }` window on a
    * non-time-addressable asset): warn + `handle.error`, no network, no throw.
@@ -51,7 +51,7 @@ interface HandleInit {
   softError?: Error;
   /**
    * Cache key for this resource. Used to scope `handle.on()` subscriptions
-   * via the emitter's per-key index — no key comparison runs on the
+   * via the emitter's per-key index - no key comparison runs on the
    * emit hot path. Optional only because internal tests construct handles
    * without a backing cache; `createMediaCache` always supplies it.
    */
@@ -63,7 +63,7 @@ interface HandleInit {
   log?: Log;
   /**
    * Shared cache emitter; per-handle listeners register through `onForKey`.
-   * Optional for the same reason as `key` — when absent, `handle.on(...)`
+   * Optional for the same reason as `key` - when absent, `handle.on(...)`
    * is a no-op that returns an inert unsubscribe.
    */
   emitter?: CacheEventEmitter;
@@ -71,7 +71,7 @@ interface HandleInit {
 
 // ─── Per-handle event subscription ──────────────────────────────────────────
 //
-// Terminal events conclude the handle's request lifecycle — listeners
+// Terminal events conclude the handle's request lifecycle - listeners
 // registered through `handle.on(...)` are torn down after these fire so the
 // per-key bucket on the emitter never accumulates dead subscribers from
 // short-lived handles. Long-lived observation (e.g. waiting for a future
@@ -133,7 +133,7 @@ export function makeThrottled<T extends CacheEvent>(
       }
     }
 
-    // The deltas are ORed with the time gate — any single rule advancing
+    // The deltas are ORed with the time gate - any single rule advancing
     // is enough to deliver. This matches what UI consumers want: smooth
     // progress at the requested cadence, plus immediate updates when the
     // download advances by more than `deltaPercent`/`deltaBytes`.
@@ -172,7 +172,7 @@ export function makeThrottled<T extends CacheEvent>(
 export function createDownloadHandle(init: HandleInit): DownloadHandle {
   const log = (init.log ?? silentLog).child(init.key ? { cacheKey: init.key } : {});
   const listeners = new Set<HandleChangeListener>();
-  // Active per-handle event subscriptions — torn down on settle so we don't
+  // Active per-handle event subscriptions - torn down on settle so we don't
   // accumulate dead listeners on the emitter's per-key index.
   const eventUnsubs = new Set<() => void>();
   let disposed = false;
@@ -203,9 +203,9 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
   // ─── Blob URL ownership (non-SW web mode) ─────────────────────────────
   //
-  // Every blob URL that becomes this handle's `src` — whether created here
+  // Every blob URL that becomes this handle's `src` - whether created here
   // in `resolveSrc()` / `monitorRevalidation()` or built inline by the
-  // ranged-get / manifest paths and flowing in via `result.src` — is
+  // ranged-get / manifest paths and flowing in via `result.src` - is
   // registered so `release()` can revoke it. Unrevoked blob URLs pin their
   // full payload in the browser's blob store for the lifetime of the page.
   let released = false;
@@ -216,13 +216,13 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   }
 
   // try/catch: React Native's `URL.revokeObjectURL` throws ("not
-  // implemented") and some server runtimes lack it — release must stay a
+  // implemented") and some server runtimes lack it - release must stay a
   // safe no-op anywhere the JS core runs.
   function safeRevoke(u: string): void {
     try {
       URL.revokeObjectURL(u);
     } catch {
-      /* non-browser runtime — nothing to free */
+      /* non-browser runtime - nothing to free */
     }
   }
 
@@ -254,7 +254,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     released = true;
     revokeOwnedExcept(null);
     // A blob URL the caller asked for with `entry.objectUrl()`. It is not in
-    // `ownedBlobUrls` because it was never `src` — nothing here handed it out,
+    // `ownedBlobUrls` because it was never `src` - nothing here handed it out,
     // so nothing here saw it minted.
     const minted = state.entry ? mintedObjectUrlFor(state.entry) : undefined;
     if (minted) void minted.then(safeRevoke, () => {});
@@ -275,7 +275,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     if (!init.immediateSrc && init.storage) {
       const path = await filePathFor(init.storage, result.metadata.key);
       if (path) {
-        // Already a file — a blob here would copy the whole asset into the heap
+        // Already a file - a blob here would copy the whole asset into the heap
         // and pin it until `release()`.
         return adoptIfBlob(toFileUri(path));
       }
@@ -296,7 +296,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
           const blob = new Blob([data], { type: contentType });
           resolvedSrc = URL.createObjectURL(blob);
         } else {
-          // Same outcome as the `catch` below — `src` stays the cache key — but
+          // Same outcome as the `catch` below - `src` stays the cache key - but
           // it arrived without an exception, so nothing said so. An entry the
           // index believes is cached whose bytes the storage will not return is
           // worth hearing about either way.
@@ -309,7 +309,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
           });
         }
       } catch (err) {
-        // `src` falls back to the cache key, which most players cannot load —
+        // `src` falls back to the cache key, which most players cannot load -
         // the caller gets a handle that looks successful and plays nothing.
         log.warn("storage.read_failed", {
           reason: "blob-src",
@@ -323,7 +323,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   }
 
   /**
-   * Own whatever blob URL ends up as `src` — created above, or built inline by
+   * Own whatever blob URL ends up as `src` - created above, or built inline by
    * the ranged-get / manifest paths (arrives via `result.src`). A `file://` src
    * passes through: there is nothing to revoke, so `release()` becomes a no-op.
    */
@@ -338,7 +338,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
    * `buildResult` fills `src` with the cache key on web, deliberately: minting
    * a blob there would read every entry on every `get()`, so `resolveSrc()`
    * upgrades it lazily instead. That upgrade used to land only in `state.src`,
-   * so `await cache.get(url)` resolved an object whose `src` was a cache key —
+   * so `await cache.get(url)` resolved an object whose `src` was a cache key -
    * loadable by accident whenever the key happened to equal the URL, and a
    * player that renders nothing whenever it did not.
    *
@@ -349,16 +349,16 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
    * and the first `release()` would revoke a URL the others are still showing.
    *
    * An upgrade only, never a downgrade. `resolveSrc` answers `""` when it has
-   * nothing better to offer — off the web with memory storage, per the rule in
-   * docs/node-src-contract.md — and `""` is the right *live* value there
+   * nothing better to offer - off the web with memory storage, per the rule in
+   * docs/node-src-contract.md - and `""` is the right *live* value there
    * (`objectUrl()` is the way to get bytes) but it is strictly worse than what
    * the result may already carry. Two cases where it is: a `network-only`
    * result, never stored, whose own `src` is the origin URL and the only thing
    * anyone could load; and a plugin-supplied `CachedMedia`, which authored its
    * `src` itself and did not ask us to have an opinion.
    *
-   * Skipped when nothing changed — the file-backed and Service-Worker paths
-   * already resolve to `result.src` — so identity is preserved everywhere the
+   * Skipped when nothing changed - the file-backed and Service-Worker paths
+   * already resolve to `result.src` - so identity is preserved everywhere the
    * placeholder was never in play.
    */
   function withResolvedSrc(result: CachedMedia, src: string): CachedMedia {
@@ -376,7 +376,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         return;
       }
 
-      // 200: new data available — resolve fresh URL (don't fall back to stale state.src)
+      // 200: new data available - resolve fresh URL (don't fall back to stale state.src)
       let newSrc: string = freshResult.src;
       const freshPath =
         !init.immediateSrc && init.storage
@@ -403,7 +403,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
 
       // Swap ownership: adopt the fresh blob (revoked immediately if the
       // handle was released mid-revalidation) and revoke every previously
-      // owned blob URL — the stale bytes have been replaced. This replaces
+      // owned blob URL - the stale bytes have been replaced. This replaces
       // the old `state.entry.src` string comparison, which never matched on
       // the storage-backed path (`entry.src` is the cache key, the blob URL
       // only ever lived in `state.src`).
@@ -423,14 +423,14 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
       });
     } catch (err) {
       // Continuing to show stale data is the point of the strategy, so this is
-      // not a failure for the caller — but it is the only trace that the served
+      // not a failure for the caller - but it is the only trace that the served
       // bytes are older than they appear.
       log.warn("revalidate.failed", { reason: "background", error: asError(err) });
     }
   }
 
   // Whether the request has reached an outcome. Read by `cancel()`, which must
-  // not rewrite the status of a handle that already resolved — a cancel that
+  // not rewrite the status of a handle that already resolved - a cancel that
   // arrives after the bytes did changes nothing about them.
   let finished = false;
   // Set by `cancel()`. The shared transfer often finishes anyway (other callers
@@ -443,8 +443,8 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     async (result) => {
       finished = true;
       if (cancelledLocally) {
-        // Awaiting the handle still yields the result — the bytes are cached and
-        // there is no reason to hide them — but the live state stays cancelled,
+        // Awaiting the handle still yields the result - the bytes are cached and
+        // there is no reason to hide them - but the live state stays cancelled,
         // and no blob URL is minted for a consumer that has gone.
         disposeEventSubscriptions();
         return result;
@@ -457,7 +457,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         } else {
           updateState({ src: null, version: null, status: "idle", loading: false, error: null, entry: null });
         }
-        // No SWR revalidation possible on null result — safe to dispose now.
+        // No SWR revalidation possible on null result - safe to dispose now.
         disposeEventSubscriptions();
         return null;
       }
@@ -561,7 +561,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
         opts?: HandleSubscribeOptions,
       ): () => void {
         // No emitter (test fixture) or settled handle → inert unsubscribe.
-        // Late subscriptions on a settled handle are no-ops — emit no
+        // Late subscriptions on a settled handle are no-ops - emit no
         // longer reaches us, and we'd be leaving a permanent listener on
         // the emitter otherwise.
         if (disposed || !init.emitter || init.key === undefined) {

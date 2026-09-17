@@ -1,7 +1,7 @@
 // Authenticated origins, and what a cache does to them.
 //
 // Auth is unforgiving of a cache that is *nearly* right. A request that loses
-// its credentials on the way out does not fail loudly — it comes back 401 and
+// its credentials on the way out does not fail loudly - it comes back 401 and
 // reads like an origin problem. A cache that files two users' bytes under one
 // key does not fail at all; it just serves one of them the other's data. So
 // these tests are less about the schemes themselves (a header is a header) and
@@ -11,7 +11,7 @@
 // The schemes covered are the ones a real backend actually uses: HTTP Basic,
 // Bearer/JWT, an API-key header, a session cookie obtained from a form login,
 // and signed URLs. Client certificates (mTLS) and SPNEGO/Kerberos are
-// deliberately absent — both are properties of the TLS/transport layer that the
+// deliberately absent - both are properties of the TLS/transport layer that the
 // core never sees, and neither can be expressed through `GetOptions`.
 
 #include <gtest/gtest.h>
@@ -37,7 +37,7 @@ namespace {
 /// The body every authenticated fixture serves once the caller gets in.
 const std::vector<uint8_t> kPayload = {10, 20, 30, 40, 50, 60, 70, 80};
 
-/// `user:pass` in base64 — spelled out rather than computed, because a test
+/// `user:pass` in base64 - spelled out rather than computed, because a test
 /// that encodes its own expectation can agree with itself while disagreeing
 /// with every real client.
 constexpr const char* kBasicCredentials = "Basic dXNlcjpwYXNz";
@@ -63,7 +63,7 @@ HttpResponse challenge(int status, const std::string& scheme) {
     return resp;
 }
 
-/// "I have no opinion" — the mock falls through to its canned/range handling.
+/// "I have no opinion" - the mock falls through to its canned/range handling.
 HttpResponse passThrough() {
     HttpResponse resp;
     resp.statusCode = 0;
@@ -141,7 +141,7 @@ protected:
 //
 // One test per scheme, each asserting the same two things from opposite sides:
 // without the credential the fetch fails and nothing is cached, with it the
-// bytes land. The "nothing is cached" half matters more than it looks — a 401
+// bytes land. The "nothing is cached" half matters more than it looks - a 401
 // body is a body, and a cache that stores it serves an error page as content.
 
 TEST_F(AuthTest, BasicAuthCredentialsReachTheOrigin) {
@@ -178,7 +178,7 @@ TEST_F(AuthTest, AnApiKeyHeaderReachesTheOrigin) {
 }
 
 // A session cookie is just a header to this core. Worth pinning, because the
-// alternative reading — that there is a cookie jar in here somewhere — is the
+// alternative reading - that there is a cookie jar in here somewhere - is the
 // natural assumption for anyone arriving from a browser or from OkHttp.
 TEST_F(AuthTest, ASessionCookieTravelsAsAnOrdinaryHeader) {
     const std::string url = "https://origin.test/session/private.jpg";
@@ -366,7 +366,7 @@ TEST_F(AuthTest, StoredCredentialsAreReplayedWhenTheCallerOmitsThem) {
 }
 
 // The background half of the same promise. A stale-while-revalidate hit
-// answers from cache and refreshes behind it — and that refresh is issued
+// answers from cache and refreshes behind it - and that refresh is issued
 // without a caller, so it can only be authenticated from the stored entry.
 TEST_F(AuthTest, BackgroundRevalidationReplaysStoredCredentials) {
     const std::string url = "https://origin.test/bearer/swr.bin";
@@ -459,12 +459,12 @@ TEST_F(AuthTest, A401OnAReusedSignatureNeitherReMintsNorInvalidatesTheCachedCopy
     ASSERT_EQ(minted.load(), 1);
 
     // The stored signature is still in date as far as the cache knows, but the
-    // origin has decided otherwise — and says so with a 401.
+    // origin has decided otherwise - and says so with a 401.
     mockHttp->setResponse(first, challenge(401, "Bearer"));
     mockHttp->setResponse(second, ok(kPayload));
 
     GetResult afterRevocation = cache->get(logical, opts);
-    EXPECT_EQ(minted.load(), 1) << "no free re-mint on 401 — only 403 counts as a dead signature";
+    EXPECT_EQ(minted.load(), 1) << "no free re-mint on 401 - only 403 counts as a dead signature";
     EXPECT_EQ(mockHttp->getRequestCount(second), 0);
     EXPECT_TRUE(afterRevocation.fromCache)
         << "network-first fell back to the copy the old signature fetched";
@@ -498,7 +498,7 @@ TEST_F(AuthTest, ASignedUrlAndAnAuthHeaderCanBeUsedTogether) {
 
 // Credentials are not part of the cache key. Two users hitting one URL share
 // one entry, and the second one is served bytes fetched with the first one's
-// token — without a request going out at all. Scoping is the caller's job, via
+// token - without a request going out at all. Scoping is the caller's job, via
 // `cacheKey`; the second half of this test is the supported way to do it.
 TEST_F(AuthTest, TwoTokensShareOneEntryUnlessTheKeySeparatesThem) {
     const std::string url = "https://origin.test/bearer/shared.bin";
@@ -576,6 +576,6 @@ TEST_F(AuthTest, ACredentialSuppliedToGetIsPersistedInTheIndex) {
         }
     }
     EXPECT_TRUE(foundOnDisk)
-        << "the token is stored in clear so revalidation can replay it — "
+        << "the token is stored in clear so revalidation can replay it - "
            "documented here so the trade-off is a decision, not a surprise";
 }

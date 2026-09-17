@@ -1,6 +1,6 @@
 # Dispatches op 'sqlite-index' via deep link. Caches a URL through the example
 # SQLite index adapter, destroys the cache, then cold-reopens on the same
-# basePath + backend and asserts the entry rehydrates from index.sqlite — i.e.
+# basePath + backend and asserts the entry rehydrates from index.sqlite - i.e.
 # the custom C++ index backend persisted across instances.
 appId: ${APP_ID}
 ---

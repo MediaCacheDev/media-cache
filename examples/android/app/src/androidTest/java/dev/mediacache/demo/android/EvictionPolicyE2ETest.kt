@@ -23,16 +23,16 @@ import java.util.UUID
 /**
  * End-to-end eviction-policy tests for test-app-android.
  *
- * Sibling to [PluginE2ETest] — exercises the SAME shared tester-plugins
+ * Sibling to [PluginE2ETest] - exercises the SAME shared tester-plugins
  * library (libtester_plugins.so) but through the custom
  * `IEvictionPolicy` factory path instead of the `CachePlugin` one. Three
  * factories (`fifo`, `priority-prefix`, `evict-none`) are registered by
  * the shared `tester-plugins/demo_eviction_policies.cpp`; each test
  * case picks one and asserts its behaviour end-to-end:
  *
- * - Sanity — .so loaded + all three factory names known to the registry.
- * - Priority-prefix — protected-prefix entries survive a forced eviction.
- * - Evict-none — the engine honours an empty candidate list: nothing
+ * - Sanity - .so loaded + all three factory names known to the registry.
+ * - Priority-prefix - protected-prefix entries survive a forced eviction.
+ * - Evict-none - the engine honours an empty candidate list: nothing
  *   gets removed even when the cache budget is exceeded.
  */
 @RunWith(AndroidJUnit4::class)
@@ -91,7 +91,7 @@ class EvictionPolicyE2ETest {
             ),
         )
 
-        // `cache.get()` returns a [Handle] eagerly — call [Handle.await]
+        // `cache.get()` returns a [Handle] eagerly - call [Handle.await]
         // to block until the underlying fetch lands so the eviction
         // pass below sees a populated cache. Same shape as Swift's
         // `try await cache.get(...).value`.
@@ -135,7 +135,7 @@ class EvictionPolicyE2ETest {
         cache.get(server.url("/c").toString(), GetOptions(cacheKey = "c")).await()
         cache.get(server.url("/d").toString(), GetOptions(cacheKey = "d")).await()
 
-        // All four MUST remain — the policy refuses to surrender any
+        // All four MUST remain - the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even
         // though we're over budget.
         for (key in listOf("a", "b", "c", "d")) {

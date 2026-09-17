@@ -9,7 +9,7 @@ import type {
  * backend but only ever `await` the result.
  *
  * The controls are inert. A test that cares what `cancel()` or `on()` do should
- * pass its own overrides rather than relying on these — the point here is to
+ * pass its own overrides rather than relying on these - the point here is to
  * satisfy the contract without every mock in the suite growing eight members.
  */
 export function fakeHandle(

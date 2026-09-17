@@ -127,7 +127,7 @@ export function parseSignedUrlExpiry(url: string): number | undefined {
       if (!isNaN(t)) return t * 1000;
     }
   } catch {
-    // Not a valid URL — no expiry to parse
+    // Not a valid URL - no expiry to parse
   }
 
   return undefined;

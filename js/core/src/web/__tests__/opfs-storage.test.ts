@@ -281,7 +281,7 @@ describe("OPFSStorageAdapter", () => {
     // part of the cache identity at the engine layer when
     // `includeQueryString` is enabled).
     //
-    // Each tuple is `[input, expected listKeys output]` — the input
+    // Each tuple is `[input, expected listKeys output]` - the input
     // round-trips for read/write/delete (transform is deterministic).
     const specialKeys: Array<[string, string]> = [
       ["https://example.com/video.mp4", "example.com/video.mp4"],

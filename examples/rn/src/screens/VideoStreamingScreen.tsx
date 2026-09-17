@@ -53,9 +53,9 @@ const PREFETCH_BYTES = 256 * 1024;
 const PREFETCH_SECONDS = 3;
 
 /**
- * Video-tab showcase — drives the whole video surface from the shared catalog:
+ * Video-tab showcase - drives the whole video surface from the shared catalog:
  * tier (stream-while-cache vs download-then-play), progressive MP4 formats +
- * HLS, `bitrate` cap, downloadMode, and one-shot prefetch — with a live cache
+ * HLS, `bitrate` cap, downloadMode, and one-shot prefetch - with a live cache
  * buffer bar, byte-range list, and push-driven cacheProgress stats. WebM/DASH
  * are excluded from the catalog subset so the demo is uniform on every platform.
  */
@@ -84,7 +84,7 @@ export function VideoStreamingScreen() {
 
   const asset = VIDEO_ASSETS[assetId];
   const hls = isAdaptive(assetId);
-  // HLS/DASH are adaptive — download-then-play of a manifest is meaningless, so
+  // HLS/DASH are adaptive - download-then-play of a manifest is meaningless, so
   // adaptive sources are always the streaming tier.
   const effectiveTier: Tier = hls ? 'stream' : tier;
   const url = assetUrl(assetId);
@@ -111,7 +111,7 @@ export function VideoStreamingScreen() {
   }, [assetId, tier, downloadMode, bitrate, prefetch, resetPlayback]);
 
   // Poll cache-wide stats only (cheap). Per-video progress arrives via the
-  // component's onCacheProgress push event below — no per-video polling.
+  // component's onCacheProgress push event below - no per-video polling.
   useEffect(() => {
     const refresh = async () => {
       try {
@@ -206,7 +206,7 @@ export function VideoStreamingScreen() {
   return (
     <ScrollView style={styles.container}>
       <Text style={styles.subtitle}>
-        Manual showcase of the video surface — cache-backed streaming, adaptive
+        Manual showcase of the video surface - cache-backed streaming, adaptive
         HLS, bitrate, prefetch, and live cache introspection.
       </Text>
 
@@ -234,7 +234,7 @@ export function VideoStreamingScreen() {
         />
         {hls && (
           <Text style={styles.hint}>
-            HLS is adaptive — always stream-while-cache (segments cached as
+            HLS is adaptive - always stream-while-cache (segments cached as
             composite members).
           </Text>
         )}

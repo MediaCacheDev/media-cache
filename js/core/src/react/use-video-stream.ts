@@ -34,14 +34,14 @@ export interface VideoStreamOptions {
   pauseOnPause?: boolean;
   /** Per-request retry policy for range/probe fetches (merged over the cache default). */
   retry?: RetryConfig;
-  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  /** External abort signal - cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   /** Automatically start caching + attach when the URL changes. Defaults to true. */
   autoStart?: boolean;
   /**
    * Opt-in **cache**-progress callback (cached bytes / percent / byte `ranges`).
    * The hook subscribes to `cacheProgress` **only** when this (or the
-   * `onProgress` alias) is provided — progress is otherwise never computed or
+   * `onProgress` alias) is provided - progress is otherwise never computed or
    * returned as reactive state (avoids per-tick re-renders). For reactive
    * progress, subscribe via the returned `handle` (`handle.on('cacheProgress',
    * …)`) or drive your own state from this callback.
@@ -69,9 +69,9 @@ export interface VideoStreamState {
 }
 
 export interface UseVideoStreamResult extends VideoStreamState {
-  /** Ref callback — pass to your <video> element. */
+  /** Ref callback - pass to your <video> element. */
   videoRef: (el: HTMLVideoElement | null) => void;
-  /** Imperative attach — alias of `videoRef`, for cross-framework symmetry. */
+  /** Imperative attach - alias of `videoRef`, for cross-framework symmetry. */
   attachTo: (el: HTMLVideoElement | null) => void;
   startCaching: () => void;
   stopCaching: () => void;
@@ -100,7 +100,7 @@ const INITIAL_STATE: VideoStreamState = {
  * Backed by the unified `cache.stream()` verb: it registers the video as a
  * first-class cache entry (TTL / tags / pinned / eviction parity with
  * `cache.get`), warms the head, then `handle.attach()`es the MSE feed to your
- * `<video>` element — gaining the shared playback robustness layer (stall
+ * `<video>` element - gaining the shared playback robustness layer (stall
  * detection + seek recovery). Pulls storage and fetcher from the nearest
  * CacheProvider context. Only `mimeType` is required; everything else inherits
  * from the cache and can be overridden per-item.
@@ -121,7 +121,7 @@ const INITIAL_STATE: VideoStreamState = {
  *   return (
  *     <>
  *       <video ref={stream.videoRef} controls />
- *       <div>{stream.phase} — {(pct * 100).toFixed(0)}%</div>
+ *       <div>{stream.phase} - {(pct * 100).toFixed(0)}%</div>
  *     </>
  *   );
  * }
@@ -186,7 +186,7 @@ export function useVideoStream(
 
     // Opt-in only: subscribe to high-frequency cacheProgress solely when the
     // consumer provides onProgress. Otherwise it is never wired (no per-tick
-    // work / re-renders) — reactive progress is available via handle.on(...).
+    // work / re-renders) - reactive progress is available via handle.on(...).
     if (onProgress) {
       unsubs.push(
         handle.on("cacheProgress", (e) => onProgressRef.current?.(e))

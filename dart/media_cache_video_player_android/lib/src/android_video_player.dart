@@ -82,7 +82,7 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
   /// The cache config is held in static "pending" fields consumed by the very
   /// next [create] / [createWithOptions]. Because they persist between players,
   /// a download-then-play controller (simple tier) MUST clear them before
-  /// creating — otherwise a previously-configured `cachePtr` would leak in and
+  /// creating - otherwise a previously-configured `cachePtr` would leak in and
   /// the stock branch (`cachePtr == null` → `VideoAsset.fromRemoteUrl`/file)
   /// would never be taken. Passing `0` is **not** enough on Android: the native
   /// guard is `options.getCachePtr() != null`, so the pointer must be `null`.

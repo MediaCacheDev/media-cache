@@ -1,5 +1,5 @@
 // How the automatic index sync behaves as a *lifecycle*, as opposed to what one
-// pass does (test_cache_sync_events.cpp) — see docs/sync-redesign.md §4.
+// pass does (test_cache_sync_events.cpp) - see docs/sync-redesign.md §4.
 //
 // Covers:
 // - the startup pass is on by default and does not block construction (§4.1)
@@ -31,7 +31,7 @@ fs::path makeTmpDir(const std::string& tag) {
     return dir;
 }
 
-// A cache with `count` entries whose bytes are genuinely on disk, then closed —
+// A cache with `count` entries whose bytes are genuinely on disk, then closed -
 // the state a host's second launch starts from, and the input the startup pass
 // is meant to walk.
 void seedClosedCache(const fs::path& dir, int count) {
@@ -62,7 +62,7 @@ TEST(SyncLifecycle, StartupPassRunsByDefaultWithoutBlockingConstruction) {
 
     MediaCache cache(config);
 
-    // The pass may or may not have finished by now — what matters is that the
+    // The pass may or may not have finished by now - what matters is that the
     // constructor did not wait for it, and that it does finish.
     EXPECT_TRUE(cache.waitForStartupSync(5000)) << "the default startup pass never ran";
 
@@ -112,7 +112,7 @@ TEST(SyncLifecycle, DestroyingMidStartupPassJoinsTheWorker) {
 }
 
 // F3: the old periodic loop called sync(true) regardless of configuration, so a
-// host who asked for reporting got deletion — every tick, silently.
+// host who asked for reporting got deletion - every tick, silently.
 TEST(SyncLifecycle, PeriodicPassObeysRemoveOrphanedFiles) {
     fs::path dir = makeTmpDir("periodic");
 

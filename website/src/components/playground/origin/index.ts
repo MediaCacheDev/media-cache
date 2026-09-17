@@ -2,7 +2,7 @@
  * The simulated origin the playground's cache talks to.
  *
  * Everything here runs in the tab. `createMediaCache({ request })` resolves one
- * fetcher and the whole stack — downloads, revalidation, MSE, fetch-ahead —
+ * fetcher and the whole stack - downloads, revalidation, MSE, fetch-ahead -
  * goes through it, so a function is a complete origin as far as the library is
  * concerned. Nothing reaches the network except the one-off load of the demo
  * video file.
@@ -13,7 +13,7 @@
  *      is what makes retry, stale-if-error and fetch-ahead visible.
  *   2. **Server-side state.** The reader can bump a JSON payload's version or
  *      change its Cache-Control. Both are applied by rewriting the request on
- *      the way out, never the URL the cache was given — a cache key that
+ *      the way out, never the URL the cache was given - a cache key that
  *      changed when you moved a slider would quietly invalidate the entry and
  *      every strategy demo would be a lie.
  *   3. **Routing.** Video and images are served from Blobs here; everything
@@ -51,8 +51,8 @@ export const VIDEO_URL = url(VIDEO_PATH);
  * Separate from the `failNext` / `offline` knobs, and it has to be: those
  * throw a `TypeError`, the way `fetch` does when it cannot reach a host, so
  * they produce a *transport* failure. The negative cache deliberately does not
- * remember those — a transport failure describes the reader's network, not the
- * asset — so demonstrating suppression needs an origin that answers, with a
+ * remember those - a transport failure describes the reader's network, not the
+ * asset - so demonstrating suppression needs an origin that answers, with a
  * status.
  */
 export const BROKEN_URL = url(BROKEN_PATH);
@@ -66,7 +66,7 @@ export interface OriginKnobs {
   throttleKbps: number;
   /** Fail this many upcoming requests, then recover. Drives the retry demo. */
   failNext: number;
-  /** Sent as Cache-Control on synthetic responses — the entry's TTL. */
+  /** Sent as Cache-Control on synthetic responses - the entry's TTL. */
   cacheControl: string;
   /** Whether JSON responses carry an ETag, which is what enables 304s. */
   etag: boolean;
@@ -92,7 +92,7 @@ export interface LogEntry {
   /** ms since the origin was created, so the log reads as a timeline. */
   at: number;
   method: string;
-  /** Path plus query, without the origin — the full URL is mostly noise. */
+  /** Path plus query, without the origin - the full URL is mostly noise. */
   path: string;
   range: string | null;
   /** 0 when the request never got a response (offline, forced failure). */
@@ -111,7 +111,7 @@ export interface PlaygroundOrigin {
   setVideoBlob(blob: Blob | null): void;
   /**
    * Whether the demo video has been loaded. Lives here rather than in the
-   * stage so that rebuilding the cache — which remounts the stage — does not
+   * stage so that rebuilding the cache - which remounts the stage - does not
    * make the reader fetch the file again.
    */
   hasVideo(): boolean;
@@ -139,7 +139,7 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
   const notify = () => listeners.forEach((l) => l());
 
   /**
-   * Whether the response carried a body at all — a HEAD never does, and the
+   * Whether the response carried a body at all - a HEAD never does, and the
    * no-content statuses do not either, however large their Content-Length
    * says the resource is.
    */
@@ -218,7 +218,7 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
       // Content-Length is what the equivalent GET would have returned, which
       // is not what crossed the wire: a HEAD carries none of it, and neither
       // does a 304. The HUD's headline is "over the wire", so a body-less
-      // response has to count zero — three HEADs while warming this 720 KB
+      // response has to count zero - three HEADs while warming this 720 KB
       // file were reading as 2.2 MB of traffic.
       bytes: hasBody(method, response.status) ? declared : 0,
       ms: Math.round(performance.now() - startedAt),
@@ -229,7 +229,7 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
   /**
    * Hand the request to the shared origin, with the reader's server-side state
    * folded in as query params it already understands. The cache never sees
-   * these — it asked for `/cdn/json/config` and that is what it keys on.
+   * these - it asked for `/cdn/json/config` and that is what it keys on.
    */
   async function serveSynthetic(
     parsed: URL,
@@ -285,7 +285,7 @@ export function createPlaygroundOrigin(): PlaygroundOrigin {
  *
  * The error responses must carry no `Cache-Control` at all. `no-store` on an
  * *error* is the origin saying "do not remember this", and with
- * `honorServerHeaders` on by default the negative cache obeys it — nothing is
+ * `honorServerHeaders` on by default the negative cache obeys it - nothing is
  * recorded, nothing is suppressed, and every repeat goes back to the origin.
  * It was here for a while and it silently turned the whole demo off.
  *
@@ -324,7 +324,7 @@ const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Range-aware serving from a Blob — the whole of `serveMedia` minus the
+ * Range-aware serving from a Blob - the whole of `serveMedia` minus the
  * filesystem. `slice()` is a view, so this never copies the video.
  */
 function serveBlob(

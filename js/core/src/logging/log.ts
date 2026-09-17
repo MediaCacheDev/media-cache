@@ -1,5 +1,5 @@
 /**
- * The internal log facade — one per cache, with a `child()` per subsystem.
+ * The internal log facade - one per cache, with a `child()` per subsystem.
  *
  * The level lives here rather than on the app's sink (design doc §4): we are the
  * ones who would waste work building context, we already hold the configured
@@ -17,7 +17,7 @@ export interface CreateLogOptions {
   sink?: Logger;
   /**
    * Configured level. An environment override, if present and valid, wins over
-   * this — see §7 and `resolveLogLevel`.
+   * this - see §7 and `resolveLogLevel`.
    */
   level?: LogLevel;
   /** Strip credentials and query strings from URL fields. Default true. */
@@ -33,7 +33,7 @@ interface Shared {
   redact: Redactor;
   /**
    * A sink that throws is reported once, then treated as ordinary. Held in a
-   * box because `at()` makes a sibling with its own threshold — the "once" has
+   * box because `at()` makes a sibling with its own threshold - the "once" has
    * to mean once per cache, not once per level.
    */
   failure: { reported: boolean };
@@ -83,7 +83,7 @@ function build(shared: Shared, defaults?: LogContext): Log {
 
 /**
  * A throwing sink is an app bug, and it must not take the cache with it. We
- * cannot report it through the sink — that is the broken component — so this is
+ * cannot report it through the sink - that is the broken component - so this is
  * the one place a direct console write is correct. Reported once per cache, then
  * we keep calling the sink in case the failure was transient.
  */
@@ -102,7 +102,7 @@ function reportSinkFailure(shared: Shared, error: unknown): void {
  * A log that emits nothing.
  *
  * For helpers with no access to a cache instance, so they can take
- * `log: Log = silentLog` instead of reaching for module-level global state —
+ * `log: Log = silentLog` instead of reaching for module-level global state -
  * which is what the previous logging layer did, and defect D1.
  */
 export const silentLog: Log = Object.freeze({
@@ -132,7 +132,7 @@ export function logOf(cache: { _log?: Log } | null | undefined): Log {
  * Hand a component the log of the cache that is about to use it.
  *
  * Storage adapters are built by the app and passed in, so they cannot ask a
- * cache for its log — the cache gives them one instead, and their records then
+ * cache for its log - the cache gives them one instead, and their records then
  * carry its `cacheId` and obey its level. Adapters used standalone simply never
  * receive it and stay silent. Duck-typed so a custom adapter that has never
  * heard of this is unaffected.

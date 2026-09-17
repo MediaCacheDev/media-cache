@@ -5,11 +5,11 @@
  * Two pieces, used on BOTH the page (`cache.stream()` → `handle.src`) and the
  * Service Worker (request interception):
  *
- * - `MCK_QS_PARAM` (`__mck`) — carries the custom cache key in the `<video src>`
+ * - `MCK_QS_PARAM` (`__mck`) - carries the custom cache key in the `<video src>`
  *   query string so the SW can look up the manifest by key regardless of what
  *   the URL looks like (signed URLs rotate; URL-less streams have no real URL).
  *   Mirrors the existing `__mc` instance tag and is stripped the same way.
- * - `STREAM_SENTINEL_PATH` (`/__mc-stream`) — the synthetic, same-origin base
+ * - `STREAM_SENTINEL_PATH` (`/__mc-stream`) - the synthetic, same-origin base
  *   path used for URL-less streams (no real network URL exists). The SW resolves
  *   the real fetch URL via a signed-URL resolver / the manifest-persisted URL.
  *
@@ -27,7 +27,7 @@ export const STREAM_SENTINEL_PATH = "/__mc-stream";
  * Build the `handle.src` to bind to a plain `<video src>` on the SW pull path.
  *
  * - `base` is the real (logical) stream URL when one was supplied, or `null`
- *   for a URL-less (signed) stream — in which case the synthetic
+ *   for a URL-less (signed) stream - in which case the synthetic
  *   {@link STREAM_SENTINEL_PATH} is used so the element still has a fetchable,
  *   same-origin `src` the SW can intercept.
  * - `key` is appended as `?__mck=<encoded>` only when `tagKey` is true (the key

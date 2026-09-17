@@ -16,7 +16,7 @@ import type { BuildConfig, RequestConfig, StageId } from "./state";
  * Two vocabularies land here. Cache events (`cacheHit`, `downloadStarted`, …)
  * come off `cache.on()`. Video events (`phaseChange`, `seekComplete`, …) come
  * off the `StreamHandle` instead, because streaming has its own event set and
- * never touches the cache emitter — subscribe to only the first and the panel
+ * never touches the cache emitter - subscribe to only the first and the panel
  * sits empty through an entire video, which is how this was found.
  */
 export interface PanelEvent {
@@ -36,7 +36,7 @@ export interface VideoHandle {
   isLoaded(): boolean;
   /**
    * Seconds buffered from the start, and the media's length. Stories that need
-   * a warm cache wait on this rather than on a guessed duration — the wait
+   * a warm cache wait on this rather than on a guessed duration - the wait
    * depends on the bandwidth the reader has dialled in.
    */
   buffered(): { end: number; duration: number };
@@ -64,7 +64,7 @@ export interface PlaygroundActions {
   clearEvents(): void;
   bumpJsonVersion(): number;
   video(): VideoHandle | null;
-  /** Remount the gallery tiles — the same URLs, requested again. */
+  /** Remount the gallery tiles - the same URLs, requested again. */
   reloadGallery(): void;
   /** Re-issue the JSON request. Same URL, so the same cache key. */
   fetchJson(): void;
@@ -76,6 +76,6 @@ export interface PlaygroundActions {
    * next one will reach the origin.
    */
   fetchBroken(times: number): void;
-  /** Forget every remembered failure — what a "try again" button does. */
+  /** Forget every remembered failure - what a "try again" button does. */
   clearFailures(): Promise<number>;
 }

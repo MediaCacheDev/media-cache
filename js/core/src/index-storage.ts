@@ -1,5 +1,5 @@
 /**
- * Index storage — the metadata index's own adapter, separate from the binary
+ * Index storage - the metadata index's own adapter, separate from the binary
  * data `StorageAdapter` (design §9.4).
  *
  * Backends differ wildly in how cheaply they persist the index: a blob store
@@ -31,7 +31,7 @@ export interface IndexCapabilities {
   atomic: boolean;
 }
 
-/** All-false capabilities — the default for a pure blob/KV backend. */
+/** All-false capabilities - the default for a pure blob/KV backend. */
 export const BLOB_ONLY_CAPABILITIES: IndexCapabilities = {
   granularEntries: false,
   granularChunks: false,
@@ -50,7 +50,7 @@ export interface IndexQueryDescriptor {
    * Entry field the backend should order by (e.g. `lastAccessedAt`,
    * `accessCount`), or a **derived** name the adapter computes from entry
    * fields. The one contracted derived name is `decayRank` =
-   * `ln(score) + lambda * lastAccessedAt` (ascending) — the log-domain
+   * `ln(score) + lambda * lastAccessedAt` (ascending) - the log-domain
    * equivalent of the decay policy's effective score (entries with
    * `score <= 0` sort first). Adapters that don't recognise an `orderBy`
    * must return an empty list so the core falls back to in-memory ranking.
@@ -78,23 +78,23 @@ export interface IndexAdapter {
   /** Explicit source of truth for which tiers are implemented. */
   readonly capabilities: IndexCapabilities;
 
-  // ── Tier 0 — MANDATORY (blob). LCD: Cache API / any KV satisfies it. ──
+  // ── Tier 0 - MANDATORY (blob). LCD: Cache API / any KV satisfies it. ──
   getBlob(key: string): Promise<string | null>;
   setBlob(key: string, value: string): Promise<void>;
   deleteBlob(key: string): Promise<void>;
 
-  // ── Tier 1 — iff capabilities.granularEntries ──
+  // ── Tier 1 - iff capabilities.granularEntries ──
   getEntry?(key: string): Promise<CacheEntry | null>;
   putEntry?(entry: CacheEntry): Promise<void>;
   deleteEntry?(key: string): Promise<void>;
   iterate?(): AsyncIterable<CacheEntry>;
 
-  // ── Tier 2 — iff capabilities.granularChunks ──
+  // ── Tier 2 - iff capabilities.granularChunks ──
   putChunk?(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void>;
   deleteChunk?(parentKey: string, chunkId: string): Promise<void>;
   getChunks?(parentKey: string): Promise<Record<string, ChunkMeta>>;
 
-  // ── Tier 3 — iff capabilities.query ──
+  // ── Tier 3 - iff capabilities.query ──
   evictionCandidates?(
     policy: EvictionPolicy,
     descriptor: IndexQueryDescriptor,
@@ -104,7 +104,7 @@ export interface IndexAdapter {
 }
 
 /**
- * In-memory index adapter — default, non-persistent. Suitable for testing or
+ * In-memory index adapter - default, non-persistent. Suitable for testing or
  * ephemeral caches. Blob-tier only; the core keeps its own authoritative `Map`.
  */
 export class MemoryIndexAdapter implements IndexAdapter {
@@ -125,7 +125,7 @@ export class MemoryIndexAdapter implements IndexAdapter {
 }
 
 /**
- * Granular in-memory index adapter — what {@link MemoryStorageAdapter} hands
+ * Granular in-memory index adapter - what {@link MemoryStorageAdapter} hands
  * back from `createIndexAdapter()`, and therefore the default index wherever no
  * persistent backend is configured (Node, tests, any runtime without the Cache
  * API).
@@ -133,7 +133,7 @@ export class MemoryIndexAdapter implements IndexAdapter {
  * Distinct from {@link MemoryIndexAdapter}, which is blob-tier: that one is
  * still the right choice when you *want* to exercise the blob path. The point
  * of this one is that a blob-tier index over memory storage re-serialises the
- * entire index to a JSON string on every flush — an O(entries) cost per touched
+ * entire index to a JSON string on every flush - an O(entries) cost per touched
  * entry, paid to produce a string that no one will ever read back, because a
  * memory cache has no next process to load it.
  */
@@ -212,7 +212,7 @@ interface BlobBackingStore {
 }
 
 /**
- * Wraps a binary StorageAdapter to serve as a blob-tier IndexAdapter — the
+ * Wraps a binary StorageAdapter to serve as a blob-tier IndexAdapter - the
  * default when no `indexStorage` is configured, so today's data adapters back a
  * blob-tier index for free (design §9.4).
  */

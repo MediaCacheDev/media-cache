@@ -1,8 +1,8 @@
 /**
  * Translates the public event bus into log records.
  *
- * The bus already carries the whole request lifecycle — requested, started,
- * progressed, completed, failed, hit, missed, stored, evicted — so one
+ * The bus already carries the whole request lifecycle - requested, started,
+ * progressed, completed, failed, hit, missed, stored, evicted - so one
  * translation point covers most of the vocabulary with fields that are already
  * computed. Logging at each producer instead would scatter the same records
  * across a dozen modules and risk emitting them twice (design doc §10).
@@ -43,7 +43,7 @@ export interface BusLogOptions {
    * The level a single key is being traced at, when a caller passed
    * `logLevel` for one request. Most of the request lifecycle reaches the log
    * through this file, so without this a per-call level would miss the very
-   * records — `cache.miss`, `download.start`, `download.complete` — the caller
+   * records - `cache.miss`, `download.start`, `download.complete` - the caller
    * asked for.
    */
   levelFor?: (key: string) => LogLevel | undefined;
@@ -181,7 +181,7 @@ const MAPPINGS: readonly Mapping[] = [
  * Three bus events are absent on purpose. `cacheCleared` and
  * `cacheSyncCompleted` carry their useful fields (entry counts, duration) in the
  * operation rather than on the event, so they are logged there. `downloadFailed`
- * fires once per *attempt* — subscribers count attempts — whereas the
+ * fires once per *attempt* - subscribers count attempts - whereas the
  * `download.failed` record means "we gave up", so it is emitted from the catch
  * that surfaces the error, which is the only place that knows the difference.
  */

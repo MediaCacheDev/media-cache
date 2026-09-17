@@ -60,7 +60,7 @@ const StrategiesPage: React.FC = () => {
       });
       const elapsedMs = Date.now() - start;
       // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
-      // window) — hard failures, including cache-only misses, reject with
+      // window) - hard failures, including cache-only misses, reject with
       // the real native error and land in the catch below.
       setHistory((prev) => [
         result

@@ -6,7 +6,7 @@
 /// those apps is already presented on cache requests.
 ///
 /// Flutter is the exception. `dart:io`'s `HttpClient` keeps cookies inside the
-/// Dart VM — there is no jar shared with OkHttp, `URLSession` or the WebView —
+/// Dart VM - there is no jar shared with OkHttp, `URLSession` or the WebView -
 /// so an app that logs in through `package:http`, `dio` or `HttpClient`
 /// directly leaves this store empty, and every cache request goes out
 /// unauthenticated. This class is the seam: hand over what the app was given,
@@ -26,11 +26,11 @@
 /// Availability: Android and iOS only, and only while the cache takes part in
 /// the app's cookie store. On desktop the cache speaks to the network through
 /// curl, which has no shared store to reach, and on a cache configured with
-/// `cookies: false` these calls are refused rather than quietly ignored —
+/// `cookies: false` these calls are refused rather than quietly ignored -
 /// silently doing nothing here would look exactly like a server that rejects
 /// your session. Check [available] first if the caller cannot assume.
 abstract class MediaCacheCookies {
-  /// Whether this cache can share cookies at all — see the class docs.
+  /// Whether this cache can share cookies at all - see the class docs.
   bool get available;
 
   /// The `Cookie` header value the cache would present to [url] right now,
@@ -40,8 +40,8 @@ abstract class MediaCacheCookies {
   /// wants its own client to inherit a session the cache established.
   Future<String?> load(Uri url);
 
-  /// Stores the cookies in [setCookieHeaders] — raw `Set-Cookie` values, one
-  /// per header line — against [url].
+  /// Stores the cookies in [setCookieHeaders] - raw `Set-Cookie` values, one
+  /// per header line - against [url].
   ///
   /// Values that don't parse, or that are scoped to a domain [url] is not in,
   /// are dropped the same way the native client would drop them.
@@ -51,7 +51,7 @@ abstract class MediaCacheCookies {
   /// string (one header), a list (several), or null (none, so nothing to do).
   ///
   /// `package:http` folds repeated headers into one comma-joined string, which
-  /// cannot be split safely — an `Expires` date contains a comma — so a
+  /// cannot be split safely - an `Expires` date contains a comma - so a
   /// response carrying several cookies is better read from
   /// `response.headersSplitValues` or `HttpClientResponse.cookies`.
   Future<void> storeFromHeaders(Uri url, Object? setCookieHeader) {

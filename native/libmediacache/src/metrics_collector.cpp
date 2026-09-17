@@ -28,8 +28,8 @@ void MetricsCollector::subscribe() {
         std::lock_guard<std::mutex> lock(mutex_);
         metrics_.cacheMisses++;
         metrics_.totalRequests++;
-        // A streaming session opening on a partly-cached video is a miss — it
-        // still needs the network — but the bytes already on disk are served
+        // A streaming session opening on a partly-cached video is a miss - it
+        // still needs the network - but the bytes already on disk are served
         // locally and would otherwise vanish from bandwidthSaved.
         if (e.bytesFromCache > 0) {
             metrics_.totalBytesServedFromCache += e.bytesFromCache;

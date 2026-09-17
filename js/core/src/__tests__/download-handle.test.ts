@@ -2,7 +2,7 @@
 //
 // Blob URLs are a web behaviour, so the handle's blob lifecycle has to be
 // exercised in a web environment. These tests used to pass under Node only
-// because Node happens to have `URL.createObjectURL` — the same coincidence
+// because Node happens to have `URL.createObjectURL` - the same coincidence
 // that let `src` be wrong off the web for so long.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createDownloadHandle } from "../download-handle.js";
@@ -156,7 +156,7 @@ describe("createDownloadHandle", () => {
       immediateSrc: "https://cdn.example.com/hero.jpg",
     });
 
-    // Before the promise settles, no stamp is applied — version is null.
+    // Before the promise settles, no stamp is applied - version is null.
     expect(handle.src).toBe("https://cdn.example.com/hero.jpg");
 
     await handle;
@@ -363,7 +363,7 @@ describe("createDownloadHandle", () => {
   });
 
   // An aborted request was withdrawn, which is neither a failure (`error`) nor
-  // an absence of one (`idle`) — a consumer showing a spinner, a placeholder and
+  // an absence of one (`idle`) - a consumer showing a spinner, a placeholder and
   // an error message needs to tell the three apart.
   it("reports cancelled, not idle, on AbortError", async () => {
     const abortError = new DOMException("cancelled", "AbortError");
@@ -384,13 +384,13 @@ describe("createDownloadHandle", () => {
 
   // React Native's engines have no `DOMException`, so anything that reaches for
   // that global while handling a rejection throws a ReferenceError *instead of*
-  // the failure it was inspecting — every download error on the platform then
+  // the failure it was inspecting - every download error on the platform then
   // arrives as "Property 'DOMException' doesn't exist".
   describe("on a runtime with no DOMException", () => {
     const platformDOMException = globalThis.DOMException;
 
     beforeEach(() => {
-      // @ts-expect-error — emulating Hermes/JSC, where the global is absent.
+      // @ts-expect-error - emulating Hermes/JSC, where the global is absent.
       delete globalThis.DOMException;
     });
 
@@ -478,7 +478,7 @@ describe("createDownloadHandle", () => {
     });
 
     handle.cancel();
-    // Awaiting still yields the bytes — they are cached, and hiding them would
+    // Awaiting still yields the bytes - they are cached, and hiding them would
     // help nobody. It is the live state that keeps the caller's decision.
     await expect(handle).resolves.toBe(result);
 
@@ -551,7 +551,7 @@ describe("createDownloadHandle", () => {
   //
   // `buildResult` sets `src` to the cache key on web as a placeholder, and the
   // handle upgrades it. That upgrade used to reach `state.src` only, so
-  // `await cache.get(url)` resolved an object whose `src` was a cache key —
+  // `await cache.get(url)` resolved an object whose `src` was a cache key -
   // loadable by accident when the key equalled the URL, and a dead `<video>`
   // when it did not.
 
@@ -582,7 +582,7 @@ describe("createDownloadHandle", () => {
     // The shared original is untouched: K coalesced callers await one
     // `CachedMedia` while each handle owns a different blob URL.
     expect(result.src).toBe("v-dl");
-    // Still the same body — a copy of the object, not a different entry.
+    // Still the same body - a copy of the object, not a different entry.
     expect(settled.metadata).toBe(result.metadata);
     expect(settled.data).toBe(result.data);
 
@@ -592,7 +592,7 @@ describe("createDownloadHandle", () => {
   it("leaves the awaited src alone when nothing better resolved", async () => {
     // `resolveSrc` answers "" off the web with memory storage. That is right
     // for the live state and strictly worse than what the result already
-    // carries — a network-only result's origin URL, or a plugin-authored src.
+    // carries - a network-only result's origin URL, or a plugin-authored src.
     const mockStorage: Pick<StorageAdapter, "read"> = {
       read: vi.fn().mockResolvedValue(null),
     };
@@ -651,7 +651,7 @@ describe("createDownloadHandle", () => {
     expect(handle.src).toMatch(/^https:\/\/cdn\.example\.com\/hero\.jpg#v=/);
   });
 
-  // ─── release() — blob URL revocation ──────────────────────────
+  // ─── release() - blob URL revocation ──────────────────────────
 
   describe("release()", () => {
     function stubBlobUrls(urls: string[], opts?: { revokeThrows?: boolean }) {
@@ -685,7 +685,7 @@ describe("createDownloadHandle", () => {
       vi.unstubAllGlobals();
     });
 
-    it("is idempotent — second call is a no-op", async () => {
+    it("is idempotent - second call is a no-op", async () => {
       const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/u1"]);
       const handle = createDownloadHandle({
         promise: Promise.resolve(makeCacheEntry()),
@@ -971,7 +971,7 @@ describe("createDownloadHandle", () => {
 
     expect(srcs.length).toBe(1);
     expect(srcs[0]).toMatch(/^fresh-key#v=/);
-    // The stamp must change between stale and fresh — that's the whole
+    // The stamp must change between stale and fresh - that's the whole
     // point of Stage 3, busting `<img>` decode caches on revalidation.
     expect(srcs[0]).not.toBe(initialSrc);
     expect(handle.status).toBe("revalidated");
@@ -1319,7 +1319,7 @@ describe("createDownloadHandle", () => {
       });
       const fn = vi.fn();
       handle.on("downloadProgress", fn, { everyMs: 9999, leading: true, trailing: false });
-      // Burst of 5 emits in the same tick — only the leading one should get through.
+      // Burst of 5 emits in the same tick - only the leading one should get through.
       for (let i = 0; i < 5; i++) {
         emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
       }

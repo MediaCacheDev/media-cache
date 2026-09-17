@@ -217,7 +217,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     await cache.destroy();
   });
 
-  it("commits via move() — never write() — and the staging file is gone afterwards", async () => {
+  it("commits via move() - never write() - and the staging file is gone afterwards", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     const cache = createMediaCache({ storage });
 

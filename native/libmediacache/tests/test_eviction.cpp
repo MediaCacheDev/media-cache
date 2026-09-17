@@ -129,7 +129,7 @@ TEST_F(EvictionManagerTest, EvictExpiredEntries) {
 }
 
 // enforceSizeLimit() is the size-only eviction path used by MediaCache::get()
-// and MediaCache::put(). It must NOT reap expired entries — that would break
+// and MediaCache::put(). It must NOT reap expired entries - that would break
 // the SWR 3-state model's unlimited-window backward-compat case, where an
 // expired entry with no `stale-while-revalidate` directive has to stay in the
 // index so a subsequent SWR request can serve it stale + background revalidate.
@@ -145,7 +145,7 @@ TEST_F(EvictionManagerTest, EnforceSizeLimitPreservesExpiredEntries) {
 
     int evicted = mgr.enforceSizeLimit();
     EXPECT_EQ(evicted, 0);
-    // All entries (including expired ones) must still be present — the SWR
+    // All entries (including expired ones) must still be present - the SWR
     // strategy engine is the sole authority for deciding whether an expired
     // entry should be served stale or re-fetched. Inline post-get eviction
     // must not make that decision for it.
@@ -532,7 +532,7 @@ TEST_F(EvictionManagerTest, ProactiveSweepRunsOnDemandWhenDisabled) {
 TEST_F(EvictionManagerTest, ProtectedKeyIsNotEvictedBySizeLimit) {
     // Simulates an in-flight download: the active key is protected, so a size
     // sweep must reclaim a different (older) entry instead of the one being
-    // actively written — even though the protected entry is the LRU pick.
+    // actively written - even though the protected entry is the LRU pick.
     addEntry("active", 6000, 100);   // oldest → LRU would evict this first
     addEntry("other", 6000, 200);
 
@@ -1209,7 +1209,7 @@ TEST_F(EvictionManagerTest, RangeStoreRealFilenames) {
 
 TEST_F(EvictionManagerTest, RangeStoreFallbackToDataBin) {
     // `getFilename` keeps returning "data.bin" as the metadata default
-    // when nothing has been set explicitly — that contract is unchanged.
+    // when nothing has been set explicitly - that contract is unchanged.
     EXPECT_EQ(store_->getFilename("unknown-key"), "data.bin");
 
     std::vector<uint8_t> data(512, 0xFF);

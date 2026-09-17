@@ -84,7 +84,7 @@ describe("warm ↔ play interop (one composite entry)", () => {
     expect(ids).toContain(SEG0);
     expect(ids).toContain(SEG1);
 
-    // Now "play" through the loader — every request is already a member.
+    // Now "play" through the loader - every request is already a member.
     const Loader = createHlsCacheLoader({ cache });
     const m = await loadVia(Loader, { url: PLAYLIST, responseType: "text", type: "manifest" });
     const s0 = await loadVia(Loader, { url: SEG0, responseType: "arraybuffer", type: "fragment" });

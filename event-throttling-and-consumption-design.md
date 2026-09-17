@@ -13,7 +13,7 @@ React Native, Flutter, Ionic/Capacitor · **Related:**
 This doc covers three intertwined problems in the event system and their fixes:
 
 1. **High-frequency events aren't uniformly throttled.** `cacheProgress` is
-   coalesced at the C++ source; `downloadProgress` is **not** — it fires per HTTP
+   coalesced at the C++ source; `downloadProgress` is **not** - it fires per HTTP
    chunk. (§§3.1, 4.1)
 2. **Throttle options are handle-only.** `SubscribeOptions{every, deltaPercent,
    deltaBytes}` exists on the per-download `Handle.on(...)` on every platform, but
@@ -31,32 +31,32 @@ This doc covers three intertwined problems in the event system and their fixes:
 The event pipeline itself is well-built: a single C++ `EventEmitter`, per-type +
 per-key listener tiers, a producer-side `hasListenersFor()` gate that skips
 payload allocation when nobody is subscribed, and one marshalling hop per event
-into each host runtime. The weaknesses are all at the **edges** — what gets
+into each host runtime. The weaknesses are all at the **edges** - what gets
 throttled, who can ask for throttling, and how consumers turn an event into a UI
 update.
 
 Two event families dominate volume:
 
-- **`downloadProgress`** — emitted per HTTP chunk as bytes arrive
+- **`downloadProgress`** - emitted per HTTP chunk as bytes arrive
   (`download_manager.cpp:475`). On a fast connection this is *hundreds* of events
   per file. Gated on listeners but **never coalesced**.
-- **`cacheProgress`** — emitted as streamed bytes land in the cache. Coalesced at
+- **`cacheProgress`** - emitted as streamed bytes land in the cache. Coalesced at
   the source by `progressIntervalMs` (default 100 ms) **and** `progressMinBytes`
   (default 0 = off), with a terminal flush (`media_cache.cpp:1118`).
 
-So we already have the coalescer machinery — it just only runs for one of the two
+So we already have the coalescer machinery - it just only runs for one of the two
 hot events, and its knobs aren't reachable from any binding.
 
 ---
 
 ## 2. Current architecture (one pass, all layers)
 
-### 2.1 C++ core — the source of truth
+### 2.1 C++ core - the source of truth
 
 `EventEmitter` fans out to cache-level and per-key listener sets and gates on
 `hasListenersFor(type, key)` before building a payload.
 
-- **`downloadProgress`** — `download_manager.cpp:475`: per chunk, listener-gated,
+- **`downloadProgress`** - `download_manager.cpp:475`: per chunk, listener-gated,
   **no interval/byte coalescing**.
 
 ```475:484:libmediacache/src/download_manager.cpp
@@ -72,7 +72,7 @@ hot events, and its knobs aren't reachable from any binding.
                 emitter->emit(ev);
 ```
 
-- **`cacheProgress`** — `media_cache.cpp:1118` `maybeEmitCacheProgress()`:
+- **`cacheProgress`** - `media_cache.cpp:1118` `maybeEmitCacheProgress()`:
   listener-gated, then coalesced by interval **and** min-bytes, terminal always
   flushes.
 
@@ -108,7 +108,7 @@ hot events, and its knobs aren't reachable from any binding.
 **Key observations:**
 
 - Every platform has *identical intent* for `SubscribeOptions{every/everyMs,
-  deltaPercent, deltaBytes, leading, trailing}` — but the **spelling differs**
+  deltaPercent, deltaBytes, leading, trailing}` - but the **spelling differs**
   (`every` in JS/RN/Capacitor/Flutter, `everyMs` in native + JS store). Cross-core
   drift we should fix while prerelease.
 - Throttling is **exclusively per-handle** everywhere. A consumer that subscribes
@@ -136,7 +136,7 @@ This split is fine. One thing to note: native `onCacheProgress` does an extra
 `bufferedRanges(key)` native round-trip **per event** to enrich ranges
 (`MediaCache.kt:1176`, `MediaCache.swift:1652`). We remove that round-trip in §4.7.
 
-### 2.4 `downloadProgress` vs `cacheProgress` — what each measures
+### 2.4 `downloadProgress` vs `cacheProgress` - what each measures
 
 These are **different signals from different layers**, not two names for one thing:
 
@@ -144,7 +144,7 @@ These are **different signals from different layers**, not two names for one thi
 |---|---|---|
 | **Measures** | Bytes pulled **from the network** for a fetch | How much of a key's **cached byte-range coverage** has grown |
 | **Emitted by** | `DownloadManager`, per HTTP chunk (`download_manager.cpp:475`) | `maybeEmitCacheProgress` on streamed range writes (`media_cache.cpp:370`, `:1114`) |
-| **Shape** | `bytesReceived / totalBytes / percent` — linear, single stream | `cachedBytes / totalSize / percent` **+ `fromBytes/rangeLength`** — range-aware, can be non-contiguous |
+| **Shape** | `bytesReceived / totalBytes / percent` - linear, single stream | `cachedBytes / totalSize / percent` **+ `fromBytes/rangeLength`** - range-aware, can be non-contiguous |
 | **Source-coalesced?** | No (today; fixed in §4.1) | Yes (interval + min-bytes) |
 | **Delivery** | Main event bus (`cache.on`) | Separate per-key push (`onCacheProgress` / `videoCacheProgress`) |
 
@@ -152,14 +152,14 @@ These are **different signals from different layers**, not two names for one thi
   network-download signal for a discrete fetch.
 - **`cacheProgress`** = "the cached entry for this key now covers these byte
   ranges." Range-aware because streaming/seeking fills the cache **out of order**
-  (you can have `[0–2MB]` + `[10–12MB]` cached with a gap) — hence the range
+  (you can have `[0–2MB]` + `[10–12MB]` cached with a gap) - hence the range
   payload, so a buffer bar can be drawn.
 
-**Is `cacheProgress` only for videos?** Effectively yes — not because it's typed
+**Is `cacheProgress` only for videos?** Effectively yes - not because it's typed
 to "video", but because it only fires on the **streamed / range-write path**
 (`cache.stream()`, progressive MSE/RangeStore, HLS/DASH composite), which is what
 produces partial out-of-order writes. A plain **download-then-play** full-blob
-fetch emits only `downloadProgress`, never `cacheProgress` — which is why RN's
+fetch emits only `downloadProgress`, never `cacheProgress` - which is why RN's
 `CachedVideo.native` *synthesizes* a `cacheProgress`-shaped update (single
 contiguous range `[0, cachedBytes]`) from `downloadProgress` (`CachedVideo.native.tsx:268`).
 
@@ -172,7 +172,7 @@ contiguous range `[0, cachedBytes]`) from `downloadProgress` (`CachedVideo.nativ
 Unlike `cacheProgress`, `downloadProgress` emits on every chunk with no interval
 or byte-delta gate. On fast links this is the single loudest event in the system,
 and it's the one most likely to be consumed at the cache level (Downloads tab).
-Every subscriber — JS, native, and every bridge hop — pays for each chunk.
+Every subscriber - JS, native, and every bridge hop - pays for each chunk.
 
 The `hasListenersFor` gate helps only in the *zero-listener* case; the moment one
 Downloads tab is open, the firehose is on.
@@ -181,20 +181,20 @@ Downloads tab is open, the firehose is on.
 
 `SubscribeOptions` (the `{every, deltaPercent, deltaBytes, leading, trailing}`
 shape the user described) exists on **every** platform's per-handle `on()` and
-nowhere else. The common consumer pattern — "watch all downloads in a list" —
+nowhere else. The common consumer pattern - "watch all downloads in a list" -
 uses the *cache-level* subscription, which has no throttle parameter. So the one
 place that most needs throttling can't ask for it.
 
 The JS reactive store is the sole exception: `subscribeKeyThrottled` +
 `useCacheDownload(opts)` throttle per-key download subscriptions
-(`state-store.ts:88`) — but that's web-only and still per-key, not a general
+(`state-store.ts:88`) - but that's web-only and still per-key, not a general
 cache-level knob.
 
 ### 3.3 Naming drift across cores
 
 `every` (JS/RN/Capacitor/Flutter handles) vs `everyMs` (native Android/iOS, JS
-store). Same semantics, two names. We should pick one — `everyMs` is clearer
-about units — and apply it everywhere while we can still break the API.
+store). Same semantics, two names. We should pick one - `everyMs` is clearer
+about units - and apply it everywhere while we can still break the API.
 
 ### 3.4 Tester apps re-pull full snapshots on every event
 
@@ -210,7 +210,7 @@ The event payload already carries what the list row needs:
 `key, bytesReceived, totalBytes, percent` (and `sizeBytes` for stored/evicted).
 Re-pulling `list()`/`metrics()` per event means N method-channel/JNI round-trips
 for data we were just handed. This is wasteful and (on mobile) adds main-thread
-work and bridge traffic proportional to event volume — exactly during the
+work and bridge traffic proportional to event volume - exactly during the
 `downloadProgress` burst.
 
 The right shape: **patch the in-memory row from the payload**; call the full
@@ -223,7 +223,7 @@ or on first mount.
 
 > **The web/JS core is a first-class target for every item below.** It is a
 > *separate* implementation with no C++ underneath, so changes to the C++ core do
-> **not** reach it transitively — each improvement (source-side `downloadProgress`
+> **not** reach it transitively - each improvement (source-side `downloadProgress`
 > coalescing, the two config-knob pairs, cache-level `SubscribeOptions`, the
 > `everyMs` rename, and the `includeRanges` gate) has an explicit web-core
 > counterpart called out in its section.
@@ -232,13 +232,13 @@ or on first mount.
 
 Give `downloadProgress` the same treatment `cacheProgress` already has: a per-key
 interval + byte-delta coalescer with a terminal flush. **Decision (Q1): the two
-progress events get *separate* knobs** — download and streamed-cache progress have
+progress events get *separate* knobs** - download and streamed-cache progress have
 different cadences and use cases, so they must be tunable independently:
 
 - `downloadProgressIntervalMs` / `downloadProgressMinBytes` → governs `downloadProgress`
 - `cacheProgressIntervalMs` / `cacheProgressMinBytes` → governs `cacheProgress`
   (this **renames** the existing `progressIntervalMs` / `progressMinBytes`; we're
-  prerelease, so no alias — the old names are deleted).
+  prerelease, so no alias - the old names are deleted).
 
 Both default to 100 ms / 0 (unchanged behaviour for `cacheProgress`; new coalescing
 for `downloadProgress`).
@@ -246,7 +246,7 @@ for `downloadProgress`).
 Sketch, mirroring `maybeEmitCacheProgress`:
 
 ```cpp
-// download_manager.cpp — before emitting DownloadProgress
+// download_manager.cpp - before emitting DownloadProgress
 if (emitter && emitter->hasListenersFor(EventType::DownloadProgress, key)) {
     const bool terminal = (total > 0 && received >= total);
     if (!terminal && !downloadProgressGate_.shouldEmit(key, received, nowMs,
@@ -266,9 +266,9 @@ byte count is never dropped.
 
 **Why source-side (not per-binding):** doing it once in C++ fixes every platform
 at the cheapest layer, *before* the JNI/ObjC++/EventChannel marshalling hop, so we
-also cut bridge traffic — not just UI churn.
+also cut bridge traffic - not just UI churn.
 
-**Web/JS core (separate implementation — must mirror this):** the JS core has no
+**Web/JS core (separate implementation - must mirror this):** the JS core has no
 C++ underneath; it emits `downloadProgress` per chunk in `strategies.ts`
 (`makeProgressForwarder` / `readBodyWithProgress`, `strategies.ts:53`, `:136`)
 with no coalescing. Apply the **same** interval + min-bytes gate there, with the
@@ -283,7 +283,7 @@ Thread the existing throttle shape through the cache-level `on()` on every clien
 
 **Decision (Q2): enforce the throttle on the native side.** The options travel
 with the subscription down to the native/C++ layer, and `makeThrottled` /
-`ProgressGate` is applied *before* the JNI/ObjC++/EventChannel marshalling hop — so
+`ProgressGate` is applied *before* the JNI/ObjC++/EventChannel marshalling hop - so
 a throttled cache-level subscriber costs **one bridge crossing per allowed emit**,
 not per chunk. This is the whole point on mobile: dropping events *after* they've
 crossed the bridge saves UI work but not the (dominant) marshalling cost.
@@ -294,7 +294,7 @@ since one native callback may fan out to multiple JS listeners with different
 options. Practically: register a distinct native filter per `on(..., options)`
 call (each with its own `ProgressGate`) rather than sharing a single refcounted
 callback when options differ. The web/JS core (no bridge) applies the same
-`makeThrottled` in-process — there "native side" and "JS side" are the same layer.
+`makeThrottled` in-process - there "native side" and "JS side" are the same layer.
 
 Target signatures (normalised on `everyMs`, see §4.3):
 
@@ -307,7 +307,7 @@ cache.on(type, listener, opts?: SubscribeOptions): () => void;
 MediaCache.on(eventType, cb, opts?: SubscribeOptions): () => void;
 ```
 ```ts
-// Capacitor — options travel with the native filter registration
+// Capacitor - options travel with the native filter registration
 plugin.on({ cacheId, eventType, options?: SubscribeOptions });
 ```
 ```dart
@@ -325,7 +325,7 @@ func on(_ type: EventType, options: SubscribeOptions = .init(), handler: @escapi
 
 `deltaPercent` / `deltaBytes` are per-key comparisons, so cache-level throttling
 by delta must track last-emit state **per key** (a small map), while `everyMs`
-can be applied globally or per key — recommend per key for consistency with the
+can be applied globally or per key - recommend per key for consistency with the
 handle path.
 
 ### 4.3 Normalise the throttle option shape (I3)
@@ -359,7 +359,7 @@ Wiring per layer:
 - C++ `MediaCacheConfig` (`media_cache.h:114`) → split the one pair into two.
 - JS core `MediaCacheConfig` → expose + wire **both** pairs. The existing stream
   `cacheInterval` (`types.ts:967`, MSE default 100 ms) is the web `cacheProgress`
-  interval — **rename it to `cacheProgressIntervalMs`** for cross-core parity (add
+  interval - **rename it to `cacheProgressIntervalMs`** for cross-core parity (add
   `cacheProgressMinBytes`), and add the new `downloadProgress*` pair used by §4.1's
   web coalescer.
 - RN `MediaCacheConfig` + `serializeConfig()` (`MediaCache.ts:384`).
@@ -398,29 +398,29 @@ size), keep a lightweight `stats()` call but debounce it and trigger only on
 size-changing events (`cacheStored`/`cacheEvicted`/`cacheCleared`), not on
 `downloadProgress`.
 
-### 4.7 Carry `cacheProgress` ranges in the payload — no round-trip (I7)
+### 4.7 Carry `cacheProgress` ranges in the payload - no round-trip (I7)
 
-**Decision (Q3): fix it — no per-event round-trip.** Today every native
+**Decision (Q3): fix it - no per-event round-trip.** Today every native
 `onCacheProgress` callback calls `bufferedRanges(key)` back into the core to
 enrich the event with the full range set (`MediaCache.kt:1176`,
 `MediaCache.swift:1652`). That's an extra native round-trip per emit for data the
-core already has in hand at emit time — `maybeEmitCacheProgress` runs *inside* the
+core already has in hand at emit time - `maybeEmitCacheProgress` runs *inside* the
 component that owns the range map.
 
 Fix: **the core attaches the full merged range set to the `cacheProgress` payload**
 so bindings read it directly. Because emission is already listener-gated **and**
 coalesced (≤ once per `cacheProgressIntervalMs`), building the range list happens
-at most a few times per second — bounded cost, not per-chunk.
+at most a few times per second - bounded cost, not per-chunk.
 
 Mechanics:
 
 - Extend the `cacheProgress` push payload with `ranges: [{start,end}, …]` (the
   merged buffered set for the key), alongside the existing scalar fields and the
   single `fromBytes/rangeLength` delta. The core reads the range map it just
-  updated — the same source `bufferedRanges()` reads — with zero extra locking
+  updated - the same source `bufferedRanges()` reads - with zero extra locking
   round-trips from the binding.
 - This rides the **dedicated `cacheProgress` / `CacheProgress` push path** (the
-  richer `onForKey`-backed callback), *not* the generic scalar `CacheEvent` bus —
+  richer `onForKey`-backed callback), *not* the generic scalar `CacheEvent` bus -
   so we only extend the marshalling on the one path that needs ranges
   (`CachedVideoView.kt` / `.mm`, `videoCacheProgress` plugin channel, Flutter
   cache-progress stream), not every event.
@@ -431,22 +431,22 @@ Net: `cacheProgress` becomes fully self-describing (scalars + delta + merged
 ranges), the per-event native round-trip disappears, and the buffer bar is drawn
 purely from the pushed payload.
 
-**Web/JS core:** there's no round-trip to remove — the `StreamHandle`
+**Web/JS core:** there's no round-trip to remove - the `StreamHandle`
 `cacheProgress` event already carries `ranges` (built in `emitCacheProgress`,
 `mse-session.ts:1063`, and the warm path `stream.ts:150`). So §4.7 is already
 satisfied on web; what web *does* need is the opt-in gate below (§4.7.1), since it
 currently builds the ranges array unconditionally on every emit.
 
-#### 4.7.1 Ranges are opt-in — `includeRanges`
+#### 4.7.1 Ranges are opt-in - `includeRanges`
 
 The scalar stats (`cachedBytes / totalSize / percent`) are fixed-size and cheap;
 **the merged range array is the only variable-cost part** of the payload. Its cost
-is proportional to range count — 1 for contiguous playback, but dozens-to-100+
-under heavy seeking / sparse HLS-DASH coverage — and it's rebuilt and re-marshalled
+is proportional to range count - 1 for contiguous playback, but dozens-to-100+
+under heavy seeking / sparse HLS-DASH coverage - and it's rebuilt and re-marshalled
 across the bridge on *every* coalesced emit. For a consumer that only wants "how
 full is the cache?" that's pure waste.
 
-So gate ranges the same way we gate everything else — pay for what you use:
+So gate ranges the same way we gate everything else - pay for what you use:
 
 - Add **`includeRanges?: bool` (default `false`)** to the cacheProgress
   subscription (`onCacheProgress` / component prop / Flutter stream config).
@@ -469,11 +469,11 @@ So gate ranges the same way we gate everything else — pay for what you use:
 `useVideoStream`'s progress opt-in (`react/use-video-stream.ts:187`), defaulting to
 `false`. Gate the ranges construction inside `emitCacheProgress` (`mse-session.ts:1063`)
 and the warm path (`stream.ts:150`) so the array is built only when a subscriber
-asked for it — the in-process equivalent of the native per-key "wants-ranges" gate.
+asked for it - the in-process equivalent of the native per-key "wants-ranges" gate.
 The scalar `cachedBytes/totalSize/percent` and the changed-range delta stay
 always-on.
 
-### 4.6 Unify emission gating via `emitLazy` (I6 — deferred, not in current scope)
+### 4.6 Unify emission gating via `emitLazy` (I6 - deferred, not in current scope)
 
 > **Status: deferred.** This is an optimisation to revisit *after* I1–I5 land. It
 > changes no behaviour and is not required for the throttling/consumption work
@@ -482,24 +482,24 @@ always-on.
 **Question that motivated this:** should we gate *every* event type on listeners,
 the same way progress events are gated (`hasListenersFor` → skip payload build)?
 
-**Answer: no — not a blanket gate.** Two reasons the current *selective* gating is
+**Answer: no - not a blanket gate.** Two reasons the current *selective* gating is
 correct:
 
 1. **`emit()` is already cheap when nobody listens.** On an empty type it's one
    mutex lock + two hash lookups, and the snapshot vector doesn't heap-allocate
    (empty buckets are torn down on last unsubscribe). `hasListenersFor()` costs
    about the *same* (lock + lookups). So the gate only nets out positive when it
-   avoids **payload construction that's heavier than a mutex+lookup** — i.e. the
+   avoids **payload construction that's heavier than a mutex+lookup** - i.e. the
    progress events (`getCachedBytes()` + `index_->get()` + range walk + coalescer
    at `media_cache.cpp:1123`). For a plain `cacheHit`/`downloadStarted`/`cacheStored`
-   the payload is a small struct fill + one string copy — cheaper than the gate
+   the payload is a small struct fill + one string copy - cheaper than the gate
    itself, and when a listener *is* present you'd pay the lookup twice (gate +
    emit = double lock).
 
 2. **Six event types always have an internal listener.** `MetricsCollector`
    subscribes at construction to `CacheHit`, `CacheMiss`, `DownloadStarted`,
    `DownloadCompleted`, `DownloadFailed`, `Error` (`metrics_collector.cpp:17–53`).
-   For those, `hasListenersFor()` is *always* true — a gate can never trip (pure
+   For those, `hasListenersFor()` is *always* true - a gate can never trip (pure
    overhead), and an "external-only" gate would silently break metrics.
 
 So the existing rule is principled: gate only where payload prep is expensive
@@ -527,7 +527,7 @@ Why this is strictly better than a blanket gate:
   (today: `hasListenersFor()` then `emit()` = two acquisitions).
 - Cheap events pass a trivial lambda → effectively free; expensive events get lazy
   construction automatically.
-- Still fires for the metrics-backed types (correct — metrics is a real listener).
+- Still fires for the metrics-backed types (correct - metrics is a real listener).
 - Coalescer side-effects (the `progressCoalescers_` bookkeeping) stay *before* the
   factory, never inside it.
 
@@ -559,7 +559,7 @@ listeners" unit test.
 
 1. **C++ core (I1, foundation):** extract `ProgressGate`; apply to
    `downloadProgress`; unit-test coalescing + terminal flush. *(largest single
-   lever — fixes all platforms below the bridge.)*
+   lever - fixes all platforms below the bridge.)*
 2. **Config plumbing (I4):** split into two knob pairs
    (`downloadProgress*` + `cacheProgress*`, renaming the old `progress*`); thread
    through `config_json.cpp` + every binding's config + create call.
@@ -609,10 +609,10 @@ listeners" unit test.
 
 ## 9. Per-event throttle defaults & the `every` → `everyMs` audit (addendum)
 
-**Status:** proposed · **Trigger:** review question — *"throttling can be applied
+**Status:** proposed · **Trigger:** review question - *"throttling can be applied
 to **any** event type (e.g. `cacheStored`); it should be OFF by default for most
 events and only the high-frequency ones (`downloadProgress` / `cacheProgress`)
-should default to ~100 ms — but all events must stay throttleable if a consumer
+should default to ~100 ms - but all events must stay throttleable if a consumer
 opts in."*
 
 ### 9.1 Clarified requirement
@@ -620,7 +620,7 @@ opts in."*
 - **Default `downloadProgress` / `cacheProgress` → ~100 ms** coalescing.
 - **Default every other event → 0 ms** (unthrottled → *every* occurrence is
   delivered; a consumer counting `cacheStored` sees all N, never N−k).
-- **All events remain throttleable** — a consumer may still pass
+- **All events remain throttleable** - a consumer may still pass
   `SubscribeOptions{everyMs,…}` for *any* type; it's opt-in, never forced.
 
 This is a **defaults** requirement, not a capability restriction. We are **not**
@@ -632,10 +632,10 @@ There are two independent throttle layers. Mapping them to the requirement:
 
 | Layer | Where | Default | Scope |
 |---|---|---|---|
-| **L1 — source-side coalescing** | C++ emitter / download path (`ProgressGate`); web `strategies.ts` + MSE `cacheInterval` | `downloadProgressIntervalMs = 100`, `cacheProgressIntervalMs = 100`, `*MinBytes = 0` | **Only** `downloadProgress` + `cacheProgress`. All other event types are emitted immediately, uncoalesced. Terminal (100 %) always flushed. |
-| **L2 — per-subscription `SubscribeOptions`** | `handle.on(...)` / `cache.on(...)` on every binding (`makeThrottled` / `makeThrottledListener`) | `everyMs = 0` (⇒ fast-path returns the listener unwrapped) | Whatever event type the subscription targets; opt-in only; terminal events bypass. |
+| **L1 - source-side coalescing** | C++ emitter / download path (`ProgressGate`); web `strategies.ts` + MSE `cacheInterval` | `downloadProgressIntervalMs = 100`, `cacheProgressIntervalMs = 100`, `*MinBytes = 0` | **Only** `downloadProgress` + `cacheProgress`. All other event types are emitted immediately, uncoalesced. Terminal (100 %) always flushed. |
+| **L2 - per-subscription `SubscribeOptions`** | `handle.on(...)` / `cache.on(...)` on every binding (`makeThrottled` / `makeThrottledListener`) | `everyMs = 0` (⇒ fast-path returns the listener unwrapped) | Whatever event type the subscription targets; opt-in only; terminal events bypass. |
 
-**Conclusion:** the desired behaviour is **already implemented** —
+**Conclusion:** the desired behaviour is **already implemented** -
 
 - Progress events get their ~100 ms default from **L1** (verified: C++
   `media_cache.h:115,125`; web `strategies.ts:469/538/688/853` + `mse-session.ts`
@@ -650,7 +650,7 @@ defaulting L2 to 100 ms) so we never *double-gate*: L1 already provides the
 100 ms floor for all consumers (cache-level and per-handle alike, before the
 bridge hop). Documenting this two-layer model is the actionable output.
 
-### 9.3 The real defect this surfaced — stale `every` (renamed to `everyMs`)
+### 9.3 The real defect this surfaced - stale `every` (renamed to `everyMs`)
 
 §4.3 renamed the throttle field `every → everyMs` in every **core**
 (`download-handle.ts`, RN `Handle.ts`, Flutter `SubscribeOptions`; native
@@ -658,7 +658,7 @@ Android/iOS already used `everyMs`). But several **call sites** were not updated
 and still pass `every`, which:
 
 - in **TS/JS** compiles (optional excess property) but sets `everyMs = 0` ⇒ the
-  throttle is a **silent no-op** — every event passes through;
+  throttle is a **silent no-op** - every event passes through;
 - in **Dart** is a **compile error** (`SubscribeOptions` has no `every`).
 
 This is exactly why the RN e2e `handle.on throttle: every:200 ms is respected`
@@ -670,7 +670,7 @@ arrive ~2 ms apart → `allGapsRespectThrottle: false`.
 
 | File | Line(s) | Effect of the bug |
 |---|---|---|
-| `test-app-rn/src/screens/TestRunnerScreen.tsx` | 4262 | **Failing RN e2e** — throttle no-op |
+| `test-app-rn/src/screens/TestRunnerScreen.tsx` | 4262 | **Failing RN e2e** - throttle no-op |
 | `test-app-ionic/src/pages/TestRunnerPage.tsx` | 2600 | Ionic e2e throttle no-op |
 | `packages/media-cache/e2e/handle-events.spec.ts` | 297, 333, 340 | Web e2e throttle no-op |
 | `test-app-flutter/integration_test/handle_test.dart` | 305 | Dart **compile error** (test not runnable) |
@@ -678,34 +678,34 @@ arrive ~2 ms apart → `allGapsRespectThrottle: false`.
 | `README.md` | 2145, 2183, 2206, 3258 | Docs show the dead field name |
 
 (The `TEST_MATRIX.md` / `PRE_RELEASE_AUDIT.md` mentions of `every:200` are prose
-describing test names — update for accuracy, not correctness.)
+describing test names - update for accuracy, not correctness.)
 
-### 9.4 Test implications — the opt-in `cacheStored` throttle tests stay
+### 9.4 Test implications - the opt-in `cacheStored` throttle tests stay
 
 Under the clarified model (*all events throttleable via opt-in*), the existing
 tests that throttle `cacheStored` **explicitly** remain **valid** and should
 **not** be flipped:
 
-- `MediaCacheTests.swift` — `testEveryMsThrottle_coalescesRapidEvents` (1555),
+- `MediaCacheTests.swift` - `testEveryMsThrottle_coalescesRapidEvents` (1555),
   `testCacheLevelEveryMsThrottle_coalescesRapidEvents` (1582): they pass
-  `SubscribeOptions(everyMs: 100)` on purpose and assert collapse — that's the
+  `SubscribeOptions(everyMs: 100)` on purpose and assert collapse - that's the
   opt-in path, still correct.
-- Android `HandleThrottleInstrumentedTest` — the `cacheStored` regression case
+- Android `HandleThrottleInstrumentedTest` - the `cacheStored` regression case
   (explicit `everyMs = 60_000`) likewise stays.
 
 So the only test work is fixing the stale-`every` call sites in §9.3 (which makes
 the RN e2e pass and lets the Flutter integration test compile).
 
-### 9.5 Open question — guard the discrete-event footgun?
+### 9.5 Open question - guard the discrete-event footgun?
 
 Throttling a *discrete* event is lossy (drops intermediate occurrences). It's a
 legitimate opt-in, but easy to reach for by mistake. Options (pick one):
 
-- **A — leave as-is**, document clearly that throttle on non-progress events is
+- **A - leave as-is**, document clearly that throttle on non-progress events is
   lossy (recommended: least surprise, no API change).
-- **B — dev-mode `console.warn` / log once** when `SubscribeOptions` with a
+- **B - dev-mode `console.warn` / log once** when `SubscribeOptions` with a
   non-zero gate is attached to a non-progress event type.
-- **C — no opinion / revisit later.**
+- **C - no opinion / revisit later.**
 
 ### 9.6 Proposed work (pending approval, no code changed yet)
 
@@ -718,12 +718,12 @@ legitimate opt-in, but easy to reach for by mistake. Options (pick one):
 
 ---
 
-## 10. Subscription-driven native cadence — retuning the producer from `handle.on` / `cache.on` (addendum)
+## 10. Subscription-driven native cadence - retuning the producer from `handle.on` / `cache.on` (addendum)
 
 **Status:** proposed · **Decision:** implement **Depth 2** (§10.4), RN-first ·
-**Trigger:** follow-up questions —
+**Trigger:** follow-up questions -
 *(a) "if I set `downloadProgressIntervalMs: 100` at cache level and `everyMs: 50`
-in `handle.on`, does the 50 win — is it passed to native, or does it only filter
+in `handle.on`, does the 50 win - is it passed to native, or does it only filter
 the listener while events still emit at 100 ms?"*
 *(b) "can we override the cadence per-item… at the native level, not just JS?"*
 *(c) "instead of `GetOptions`, could we set it at subscribe time (`handle.on` /
@@ -735,28 +735,28 @@ The two layers of §9.2 are asymmetric in reach:
 
 - **L1** (`downloadProgressIntervalMs`, cache-level) is the **producer** cadence
   and **is** passed to native (`mc_config_t.download_progress_interval_ms`). It
-  is the floor — the fastest anyone can receive.
+  is the floor - the fastest anyone can receive.
 - **L2** (`handle.on(…, { everyMs })`) is a **consumer** filter applied in JS by
-  `makeThrottled` (`download-handle.ts:84,357`) — it is **not** sent to native.
+  `makeThrottled` (`download-handle.ts:84,357`) - it is **not** sent to native.
   It can only *drop* already-emitted events, never synthesise ones that don't
   exist.
 
 So `everyMs: 50` on top of a 100 ms producer is a **no-op** (you still get
 ~100 ms); the effective cadence is `max(producerInterval, subscriptionEveryMs)`.
 `everyMs: 500` on top of 100 ms *does* win (it downsamples further). To actually
-get 50 ms today you must lower the cache-wide L1 default — which makes **every**
+get 50 ms today you must lower the cache-wide L1 default - which makes **every**
 download chattier (and, on RN, crosses the bridge that often).
 
 ### 10.2 The pivot (c): subscribe-time knobs, not `GetOptions`
 
 We first considered a per-item override on `CacheRequestOptions`
 (`downloadProgressIntervalMs` / `downloadProgressMinBytes`) plumbed to native.
-Rejected in favour of putting the knob where the *consumer* already is —
-`handle.on` / `cache.on` `SubscribeOptions` — because:
+Rejected in favour of putting the knob where the *consumer* already is -
+`handle.on` / `cache.on` `SubscribeOptions` - because:
 
 - Cadence is a **consumer** concern; `get()` shouldn't decide how often an
   unrelated observer samples progress.
-- It reuses the existing `everyMs` / `minBytes` — one knob, no new API surface.
+- It reuses the existing `everyMs` / `minBytes` - one knob, no new API surface.
 - It **auto-relaxes**: when the fast observer unsubscribes the producer slows
   down; when the last observer leaves it stops. `GetOptions` (set once at
   download start) can't do that.
@@ -771,8 +771,8 @@ The gate is **per-key** (one running download ⇒ one cadence) but subscriptions
 are **per-listener**, and N listeners can watch one key at different rates. The
 only coherent rule:
 
-> **The native producer emits at the *minimum* (finest) interval — and the
-> minimum `minBytes` — requested across all live subscribers of that key. Each
+> **The native producer emits at the *minimum* (finest) interval - and the
+> minimum `minBytes` - requested across all live subscribers of that key. Each
 > subscriber then JS-filters down to its own rate on top.**
 
 `cache.on("downloadProgress")` has no key ⇒ it contributes a **global floor**
@@ -788,14 +788,14 @@ Terminal events (100 %) always flush regardless (unchanged).
 
 **Decision: implement Depth 2** (per user), RN-first.
 
-### 10.5 Current wiring (verified — what Depth 2 must add)
+### 10.5 Current wiring (verified - what Depth 2 must add)
 
 - **Native emits one broadcast stream** (`MediaCacheEvent`) gated only by a
-  **global** "any JS listener?" boolean — `_hasListeners`
+  **global** "any JS listener?" boolean - `_hasListeners`
   (`MediaCacheModule.mm:419,505-514,1471,2007`). It carries **no** per-key or
   per-rate intent.
 - **`addListener` / `removeListeners` are no-op `NativeEventEmitter` stubs**
-  (`MediaCacheModule.kt:1846,1851`) — subscribing tells native nothing about
+  (`MediaCacheModule.kt:1846,1851`) - subscribing tells native nothing about
   rate. JS subscribes to the whole stream (`MediaCache.ts:1216-1217`) and
   `handle.on` / `cache.on` filter in JS.
 - **C++ is already close:** `shouldEmit(key, received, intervalMs, minBytes,
@@ -803,10 +803,10 @@ Terminal events (100 %) always flush regardless (unchanged).
   (`download_manager.cpp:482`); only the value fed in is the cache-wide member
   `downloadProgressIntervalMs_` (`:868`). `DownloadRequest`
   (`download_manager.h:25`) already carries per-request overrides (priority,
-  retry) — a natural place for a resolved per-key interval, though see §10.6 for
+  retry) - a natural place for a resolved per-key interval, though see §10.6 for
   why the registry lives on the manager, not the request.
 - **Web/JS-core** builds the `ProgressGate` **per download** in `strategies.ts`
-  (`:469/538/688/853`) with a fixed value — it must instead read a *dynamic* min
+  (`:469/538/688/853`) with a fixed value - it must instead read a *dynamic* min
   from the emitter.
 
 ### 10.6 Depth 2 design
@@ -816,7 +816,7 @@ already sees every `handle.on` / `cache.on` (sub/unsub) via `makeThrottled`
 registration, so it is the natural aggregator. Native just stores a
 `key → interval` (and a global default) and feeds it to the gate.
 
-1. **JS emitter — cadence registry.** Track, per key, the multiset of live
+1. **JS emitter - cadence registry.** Track, per key, the multiset of live
    subscriber `{everyMs, minBytes}` (plus the global set from keyless
    `cache.on`). Expose `resolvedCadenceFor(key) → { intervalMs, minBytes }`
    returning the min of (key subscribers ∪ global ∪ cache-config default). Update
@@ -839,7 +839,7 @@ registration, so it is the natural aggregator. Native just stores a
      `min(keyEntry, global, cacheProgressIntervalMs_)`.
    Registry lives on the owning object (manager / cache), **not** on
    `DownloadRequest`, so a *late* subscriber retunes an **already in-flight**
-   download/stream — the whole point of subscribe-time.
+   download/stream - the whole point of subscribe-time.
 5. **C-ABI.** One entry-point pair carrying the kind:
    `mc_set_progress_cadence(handle, kind, key, interval_ms, min_bytes)` /
    `mc_clear_progress_cadence(handle, kind, key)` (`kind`: 0 = download,
@@ -847,7 +847,7 @@ registration, so it is the natural aggregator. Native just stores a
 6. **`minBytes`** aggregates the same way (min). **Clamp:** an explicit `0` means
    "every chunk"; the resolved min is only `0` if a subscriber explicitly asked
    for it, so a coarse cache default is never silently overridden to `0`.
-7. **Unchanged:** the per-subscriber JS `makeThrottled` filter stays — a 500 ms
+7. **Unchanged:** the per-subscriber JS `makeThrottled` filter stays - a 500 ms
    subscriber sharing a key with a 50 ms one still sees 500 ms while native emits
    at 50 ms. Terminal events always flush.
 
@@ -855,7 +855,7 @@ registration, so it is the natural aggregator. Native just stores a
 
 - **Phase 1 (this work): RN-first, both progress events.** JS emitter registry +
   web/JS-core dynamic read (2), RN bridge signaling (3), C++ registry (4), C-ABI
-  (5), RN iOS/Android deserialize — for **`downloadProgress` and
+  (5), RN iOS/Android deserialize - for **`downloadProgress` and
   `cacheProgress`**. The two gates are identical in shape
   (`downloadProgressGate_` in `DownloadManager:482`; `cacheProgressGate_` in
   `MediaCache::maybeEmitCacheProgress:1136`), so the registry is one map keyed by
@@ -872,60 +872,60 @@ registration, so it is the natural aggregator. Native just stores a
 
 ### 10.8 Open sub-questions
 
-- **A — global `cache.on` cost.** A global `everyMs` floor retunes *every* active
+- **A - global `cache.on` cost.** A global `everyMs` floor retunes *every* active
   key. Acceptable (it's what the subscriber asked for), but worth a note that a
-  fast global subscriber makes all downloads chatty — the per-key form is
+  fast global subscriber makes all downloads chatty - the per-key form is
   preferred where possible.
-- **B — floor clamp.** Do we enforce a minimum interval (e.g. ≥ 16 ms) to guard a
+- **B - floor clamp.** Do we enforce a minimum interval (e.g. ≥ 16 ms) to guard a
   pathological `everyMs: 1`? Proposed: **no** hard floor; `0` = every chunk is a
   documented, deliberate choice.
-- **C — the `GetOptions` idea is dropped** (superseded by this section). If a
+- **C - the `GetOptions` idea is dropped** (superseded by this section). If a
   *download-scoped* (not observer-scoped) cadence is ever wanted, it can be added
   later as a distinct knob without conflicting with this model.
 
-### 10.9 Event-type scope — native retuning is progress-only
+### 10.9 Event-type scope - native retuning is progress-only
 
 Depth 2's **native** producer retuning applies **only to the producer-gated
-high-frequency events** — `downloadProgress` and `cacheProgress` (both in
+high-frequency events** - `downloadProgress` and `cacheProgress` (both in
 Phase 1). Every other event type keeps **L2 JS-side throttling** exactly as
 today.
 
 | Event class | Native retuning (Depth 2) | Per-subscription `everyMs` (L2 JS filter) |
 |---|---|---|
-| `downloadProgress`, `cacheProgress` | **Yes** — subscription drives the per-key `ProgressGate` via min-aggregation | Still applies on top (coarser-only view) |
-| All discrete events (`cacheStored`, `cacheEvicted`, `entryRevalidated`, `downloadCompleted`, …) | **No** — no source-side gate exists to retune | Yes, opt-in, unchanged (lossy — see §9.5) |
+| `downloadProgress`, `cacheProgress` | **Yes** - subscription drives the per-key `ProgressGate` via min-aggregation | Still applies on top (coarser-only view) |
+| All discrete events (`cacheStored`, `cacheEvicted`, `entryRevalidated`, `downloadCompleted`, …) | **No** - no source-side gate exists to retune | Yes, opt-in, unchanged (lossy - see §9.5) |
 
 Rationale (consistent with §9.1's invariant *"all events throttleable; counting
 consumers of discrete events must see all N by default"*):
 
 - **No gate to retune.** Only progress events flow through a `ProgressGate`
   (`download_manager.cpp:482`); discrete events emit one-per-occurrence.
-- **Native-dropping discrete events would be harmful** — it drops occurrences
+- **Native-dropping discrete events would be harmful** - it drops occurrences
   *before* the bridge, worse than a JS filter and unsafe for counting consumers.
-- **Bridge-flood is a high-frequency-only problem** — the motivation for Depth 2
+- **Bridge-flood is a high-frequency-only problem** - the motivation for Depth 2
   simply doesn't exist for low-frequency discrete events.
 
 Implementation consequence: the JS emitter cadence registry (§10.6-1) only issues
 `setProgressCadence` for progress event types; `handle.on("cacheStored", …,
 { everyMs })` takes the unchanged JS-filter path and makes **no** native call.
 
-### 10.10 Implemented — Depth 2 Phase 1 (RN-first)
+### 10.10 Implemented - Depth 2 Phase 1 (RN-first)
 
 Landed. What shipped, per layer, and the two refinements the implementation
 settled on versus the sketch above:
 
-**Refinement A — the subscription knob is `everyMs` only.** The producer cadence
+**Refinement A - the subscription knob is `everyMs` only.** The producer cadence
 is retuned by the *time interval* (`everyMs`) alone. `deltaPercent` / `deltaBytes`
 stay **pure L2 JS filters** (consumer view), never pushed to native. So the
-registry aggregates one number per `(kind, key)` — the min positive `everyMs` —
+registry aggregates one number per `(kind, key)` - the min positive `everyMs` -
 and the producer's `minBytes` stays at the cache-configured default. (The C ABI
 still carries a `min_bytes` arg for generality; the SDKs pass `-1` = inherit.)
 This sidesteps the mixed-`minBytes` AND-gate conflict §10.6-6 hand-waved and
 matches the actual `SubscribeOptions` surface.
 
-**Refinement B — `cacheProgress` retuning is wired where `cacheProgress` is
+**Refinement B - `cacheProgress` retuning is wired where `cacheProgress` is
 actually subscribable.** On the JS event buses `cacheProgress` is **not** a
-`CacheEventType` (web `CacheEventEmitter`) nor an RN `EventType` — it's a
+`CacheEventType` (web `CacheEventEmitter`) nor an RN `EventType` - it's a
 `StreamHandle` / `<StreamingVideo>` event (see
 `media-cache-react-native/.../event-type-parity.test.ts`). So the
 `cache.on`/`handle.on` cadence wiring drives **`downloadProgress`**; the native
@@ -943,12 +943,12 @@ retunable via the same C ABI, reserved for the streaming path.
 
 Per §10.8-C, **no** cadence fields were added to `CacheRequestOptions`.
 
-**Phase 2 — native Swift + Kotlin `Handle.on`/`cache.on` facades (landed).**
+**Phase 2 - native Swift + Kotlin `Handle.on`/`cache.on` facades (landed).**
 The two first-party native SDKs now self-wire cadence, so a plain
 `handle.on(.downloadProgress, options: .init(everyMs: 50)) { … }` retunes the
 producer without the host touching the C ABI. Each SDK owns its own
 `ProgressCadence` aggregator (a straight port of the RN JS `NativeProgressCadence`
-— per-`(kind, key)` min + `"*"` global floor, diff-only pushes), shared across all
+- per-`(kind, key)` min + `"*"` global floor, diff-only pushes), shared across all
 handles + `cache.on`. Because the native enums expose **both** `downloadProgress`
 *and* `cacheProgress` as first-class per-key events (unlike the JS bus, refinement
 B), these facades retune **both** kinds.
@@ -958,9 +958,9 @@ B), these facades retune **both** kinds.
 | **Swift (`MediaCacheKit`)** | `ProgressCadence.swift`, `MediaCache.swift` (`registerProgressCadence` + `cache.on`), `Handle.swift` (`handle.on`), `MCNativeCache.{h,mm}` | Aggregator → `MCNativeCache.setProgressCadence/clear` → `cache->setProgressCadence(...)`. `everyMs`-only (min_bytes `-1`). Tests: `ProgressCadenceTests.swift` (11, parity with RN/Kotlin). |
 | **Kotlin (`media-cache-android`)** | `ProgressCadence.kt`, `MediaCache.kt` (`registerProgressCadence` + `cache.on`), `Handle.kt` (`handle.on`, cadence disposers cleared on `cancel`) | Aggregator → `MediaCache.setProgressCadence/clear` → `NativeBridge` JNI. Tests: `ProgressCadenceTest.kt`. |
 
-**Phase 3 — Capacitor + Flutter facades and the web `cacheProgress` producer (landed).**
+**Phase 3 - Capacitor + Flutter facades and the web `cacheProgress` producer (landed).**
 The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
-`cacheProgress` producer — which has no C ABI to push to — gets an equivalent
+`cacheProgress` producer - which has no C ABI to push to - gets an equivalent
 *in-process* retuning at the stream layer.
 
 - **Capacitor.** A per-`cacheId` `NativeProgressCadence` (verbatim port of the RN
@@ -970,7 +970,7 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
   `MediaCacheKit.MediaCache.setProgressCadence(kind:key:intervalMs:minBytes:)`
   (added for the bridge; wraps `MCNativeCache`); Android calls the existing
   public `dev.mediacache.MediaCache.setProgressCadence(...)`. `downloadProgress`
-  only (kind 0) — `cacheProgress` is stream-only here, same as RN.
+  only (kind 0) - `cacheProgress` is stream-only here, same as RN.
   - **Web parity.** The same aggregator/`Handle` wiring runs unchanged on web;
     the difference is only the boundary. `MediaCacheWeb.setProgressCadence` /
     `clearProgressCadence` forward the resolved interval into the JS core
@@ -979,19 +979,19 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
     bucket) and disposing them on `destroy`. Since the JS download producer
     resolves its emit rate from `min(configDefault, minProgressInterval)`
     (`strategies.ts`), a fine `everyMs` sibling genuinely retunes the *source* on
-    web too — real producer parity, not just a consumer throttle. The web
+    web too - real producer parity, not just a consumer throttle. The web
     `create` config now also forwards `downloadProgress*`/`cacheProgress*`
     interval/min-bytes so an app's coarse default is honoured there as on native.
 - **Flutter.** A pure-Dart `ProgressCadence` aggregator on `MediaCache`;
   `DownloadHandle.on(…, everyMs: …)` registers via `registerProgressCadence`.
-  The push/clear callbacks dispatch on the hybrid bridge — MethodChannel on
+  The push/clear callbacks dispatch on the hybrid bridge - MethodChannel on
   Android/iOS, direct FFI on desktop. New C-ABI bindings
   (`mc_set_progress_cadence` / `mc_clear_progress_cadence`, nullable/lazy so old
   embedded libs degrade), new channel methods, and native handlers
   (`FlutterMediaCachePlugin.kt` → `NativeBridge`, `.mm` → `cache->…`). Retunes
   **both** kinds (the Dart `EventType` enum has both, like the native SDKs).
 - **Web `cacheProgress` (MSE/stream).** `cacheProgress` never crosses the JS cache
-  bus, so there is no `setProgressCadence` — instead `createStream()` owns a
+  bus, so there is no `setProgressCadence` - instead `createStream()` owns a
   stream-scoped cadence: a `(everyMs multiset + unthrottled-count)` across live
   `StreamHandle.on("cacheProgress", …, { everyMs })` subscribers. Both producers
   gate on the resolved finest interval (`0` while any unthrottled observer lives,
@@ -1006,13 +1006,13 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
 |---|---|---|
 | **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. **Web:** `src/web.ts` (`setProgressCadence`/`clearProgressCadence` → JS-core `_emitter.registerProgressCadence`; config forwards `*ProgressIntervalMs`/`*MinBytes`). `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10), `src/__tests__/web-cadence.test.ts` (8); e2e `test-app-ionic/e2e/web-runtime.spec.ts` (`handle-cadence-retune`, now runs on web). |
 | **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `DownloadHandle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
-| **Web (`media-cache`) — progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
-| **Web (`media-cache`) — adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (forwards `StreamSubscribeOptions` to the producer and re-applies them on delivery), `video/adaptive-player.ts` (producer: composite coverage as members land, gated on the shared cadence), `video/video-member-store.ts` (`onMemberWritten`), threaded through `hls/hls-cache-loader.ts` and `dash/dash-cache-interceptor.ts`. `everyMs` + `includeRanges` gate the coverage read, not just the payload. `totalSize` / `percent` are 0 by contract — a manifest carries no byte lengths, same as the C++ core for a composite parent. Tests: `video/__tests__/adaptive-cache-progress.test.ts`, `video/__tests__/video-member-coverage.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`; e2e `video-hls-cache-progress` on both web suites. |
+| **Web (`media-cache`) - progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
+| **Web (`media-cache`) - adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (forwards `StreamSubscribeOptions` to the producer and re-applies them on delivery), `video/adaptive-player.ts` (producer: composite coverage as members land, gated on the shared cadence), `video/video-member-store.ts` (`onMemberWritten`), threaded through `hls/hls-cache-loader.ts` and `dash/dash-cache-interceptor.ts`. `everyMs` + `includeRanges` gate the coverage read, not just the payload. `totalSize` / `percent` are 0 by contract - a manifest carries no byte lengths, same as the C++ core for a composite parent. Tests: `video/__tests__/adaptive-cache-progress.test.ts`, `video/__tests__/video-member-coverage.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`; e2e `video-hls-cache-progress` on both web suites. |
 
 **Deferred (not yet done):** `TEST_MATRIX` copy.
 
 Adaptive byte-level `cacheProgress` production was deferred here as a separate
-feature rather than a cadence gap, and has since been built — not as the
+feature rather than a cadence gap, and has since been built - not as the
 loader/interceptor byte tally sketched above, but off composite coverage, which
 is already maintained and is what the native core reports for the same case. It
 also turned the two cadence gates into one shared tracker

@@ -1,5 +1,5 @@
 /**
- * hls.js CacheLoader — routes all HLS segment and manifest fetches through MediaCache.
+ * hls.js CacheLoader - routes all HLS segment and manifest fetches through MediaCache.
  *
  * Implements the hls.js Loader interface so it can be passed as `config.loader`.
  * Every request hits the cache first; on a miss the cache fetches from the network,
@@ -32,7 +32,7 @@ export interface HlsCacheLoaderConfig {
   segmentTtl?: number;
   /** TTL in seconds for encryption key responses (default: 86400). */
   keyTtl?: number;
-  /** Strip query-string from the cache key (default: false — keep it). */
+  /** Strip query-string from the cache key (default: false - keep it). */
   stripQuery?: boolean;
   /** Cache strategy for this video. Merged into cacheOptions.strategy. */
   strategy?: CacheStrategy;
@@ -40,7 +40,7 @@ export interface HlsCacheLoaderConfig {
   cacheOptions?: CacheRequestOptions;
   /**
    * Notified after each cached member lands. Forwarded verbatim to the
-   * member store — see `VideoMemberStoreConfig.onMemberWritten`. This is how
+   * member store - see `VideoMemberStoreConfig.onMemberWritten`. This is how
    * `createAdaptiveStream` produces `cacheProgress` for a stream whose buffers
    * hls.js owns.
    */
@@ -121,7 +121,7 @@ function classifyRequest(type?: string): "manifest" | "key" | "segment" {
  * Create an hls.js-compatible Loader constructor that routes every request
  * through a `MediaCache` instance.
  *
- * Returns a *class* (not an instance) — pass it to `new Hls({ loader: … })`.
+ * Returns a *class* (not an instance) - pass it to `new Hls({ loader: … })`.
  */
 export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
   const {
@@ -133,7 +133,7 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
     strategy,
   } = config;
 
-  // One composite entry per video — every manifest/playlist/segment/key request
+  // One composite entry per video - every manifest/playlist/segment/key request
   // is a member under the master-manifest parent key (shared with the warm path).
   // The full `cacheOptions` set is forwarded to `cache.composite`; the loader's
   // own knobs (strategy / TTLs / stripQuery) override matching fields.
@@ -176,7 +176,7 @@ export function createHlsCacheLoader(config: HlsCacheLoaderConfig) {
       // load (no master) still establishes a single-entry parent of its own.
       store.note(context.url, context.type === "manifest");
 
-      // hls.js sets fromBytes=toBytes=0 on non-BYTERANGE fragments — only a
+      // hls.js sets fromBytes=toBytes=0 on non-BYTERANGE fragments - only a
       // non-empty span is a real byte-range request.
       const range =
         context.fromBytes !== undefined &&

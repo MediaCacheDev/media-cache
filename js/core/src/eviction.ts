@@ -11,7 +11,7 @@ const DEFAULT_LAST_ACTIVE_KEY = "__mediacache_lastActiveAt__";
 const EVICTION_BATCH = 16;
 
 /**
- * Eviction manager — handles policy-based eviction, TTL expiry, and size-based cleanup.
+ * Eviction manager - handles policy-based eviction, TTL expiry, and size-based cleanup.
  * The Great Forgetting is not chaos; it is governed by policy.
  */
 export class EvictionManager {
@@ -53,7 +53,7 @@ export class EvictionManager {
     this.onChunkEvict = onChunkEvict;
     this.policyType = policyType;
     // Namespacing is applied by the wrapped storage adapter (design §9.2), so
-    // this is a plain logical key — `_name` is retained only for call-site
+    // this is a plain logical key - `_name` is retained only for call-site
     // positional compatibility.
     this.lastActiveKey = DEFAULT_LAST_ACTIVE_KEY;
     this.proactiveSweepConfig = {
@@ -135,7 +135,7 @@ export class EvictionManager {
    * after `stop()`.
    */
   async drain(): Promise<void> {
-    // A loop, not a single await: draining work can start more of it —
+    // A loop, not a single await: draining work can start more of it -
     // `runBackgroundSweep().then(markActive)` schedules a write as it settles.
     while (this.background.size > 0) {
       await Promise.allSettled([...this.background]);
@@ -196,7 +196,7 @@ export class EvictionManager {
   }
 
   /**
-   * Remove entries past their TTL — but preserve stale entries that carry
+   * Remove entries past their TTL - but preserve stale entries that carry
    * revalidation tokens (ETag / Last-Modified).  Those stay in the index so
    * the strategy engine can send If-None-Match / If-Modified-Since and get a
    * cheap 304 instead of re-downloading.  They still count toward the size
@@ -217,7 +217,7 @@ export class EvictionManager {
    * index adapter + policy support it (tier3-query-pushdown-design.md §3),
    * otherwise the in-memory ranking. Batched (vs the old 1-per-loop) so the
    * in-memory path sorts once per `EVICTION_BATCH` evictions instead of once
-   * per eviction — safe because evicting an entry never changes the ranking
+   * per eviction - safe because evicting an entry never changes the ranking
    * inputs of the remaining candidates.
    */
   private async nextCandidateBatch(): Promise<CacheEntry[]> {
@@ -330,7 +330,7 @@ export class EvictionManager {
     this.evictedCount += 1;
 
     if (entry.parentKey) {
-      // Evicting a chunk — delete only the chunk's bytes, then its packed-table
+      // Evicting a chunk - delete only the chunk's bytes, then its packed-table
       // record. `storage.delete(key)` reclaims the chunked-mode fragment blob
       // (same key string); `onChunkEvict` → RangeStore.deleteRange updates the
       // manifest and handles segmented/sparse shapes.
@@ -369,7 +369,7 @@ export class EvictionManager {
         });
       }
     } else if (entry.videoEvictionMode || (entry.chunks && Object.keys(entry.chunks).length > 0)) {
-      // Evicting a video parent — also remove all its chunks (packed table)
+      // Evicting a video parent - also remove all its chunks (packed table)
       const chunks = this.metadata.getChunks(key);
       for (const chunk of chunks) {
         await this.storage.delete(chunk.key);
@@ -468,7 +468,7 @@ export class EvictionManager {
    * Run both proactive sweep and idle sweep.
    */
   async runBackgroundSweep(): Promise<number> {
-    // Automatic aggregate sweep — honours the enable flags (runProactiveSweep
+    // Automatic aggregate sweep - honours the enable flags (runProactiveSweep
     // itself no longer self-gates, so the check lives here). runIdleSweep keeps
     // its own guard.
     let total = 0;
@@ -487,7 +487,7 @@ export class EvictionManager {
     }
 
     const idleMs = Date.now() - this.lastActiveAt;
-    // Treat sub-second gaps as "just active" — otherwise floating-point
+    // Treat sub-second gaps as "just active" - otherwise floating-point
     // `Math.exp` of a near-zero exponent yields 0.99999… and `Math.floor`
     // silently eats one byte of budget right after `markActive()`.
     if (idleMs < 1000) return this.maxSizeBytes;
@@ -537,7 +537,7 @@ export class EvictionManager {
   }
 
   /**
-   * Check a single entry on access — evict if expired AND has no revalidation
+   * Check a single entry on access - evict if expired AND has no revalidation
    * tokens.  Entries with ETag / Last-Modified are kept so the strategy engine
    * can 304-revalidate cheaply on the next get().
    * Returns true if the entry is still valid (or revalidatable).
@@ -547,7 +547,7 @@ export class EvictionManager {
     if (!entry) return false;
     if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
       if (entry.etag || entry.lastModified) {
-        return false; // stale but revalidatable — don't evict
+        return false; // stale but revalidatable - don't evict
       }
       void this.track(this.evict(key, "ttl"));
       return false;

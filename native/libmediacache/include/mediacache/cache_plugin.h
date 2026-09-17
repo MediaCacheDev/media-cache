@@ -13,7 +13,7 @@ namespace mediacache {
  * Lifecycle context handed to every plugin hook.
  *
  * The plugin can inspect the url / cache key / call-site options, but
- * **cannot mutate** url or key in place — hooks that transform key / bytes
+ * **cannot mutate** url or key in place - hooks that transform key / bytes
  * do so via their return value. `opts` is a pointer into the live GetOptions
  * the engine is about to act on; plugins may read it freely and the two
  * hooks that want to veto should throw or return early rather than mutate.
@@ -25,7 +25,7 @@ struct PluginContext {
 };
 
 /**
- * Abstract plugin interface — the C++ equivalent of the JS `MediaCachePlugin`
+ * Abstract plugin interface - the C++ equivalent of the JS `MediaCachePlugin`
  * type. The hook set is deliberately small (6 hooks) and mirrors the JS
  * surface 1:1, with one difference: the cache returns **file URIs** rather
  * than in-memory buffers, so `cacheWillWrite` / `cacheWillRead` operate on
@@ -33,7 +33,7 @@ struct PluginContext {
  * path atomically).
  *
  * All hooks run synchronously on the calling thread. Throwing from a hook
- * aborts the in-flight `get()` — the exception is caught by the engine, the
+ * aborts the in-flight `get()` - the exception is caught by the engine, the
  * cache reports the error via `GetResult::error`, and (if implemented)
  * `handlerDidError` is given a chance to recover.
  *
@@ -114,7 +114,7 @@ public:
 //
 // Registering a plugin factory by name mirrors the eviction-policy story.
 // Hybrid SDKs (React Native, Capacitor, Flutter) should not cross the
-// bridge with plugin bytes — instead, users drop a .cpp into their native
+// bridge with plugin bytes - instead, users drop a .cpp into their native
 // target and register a factory here:
 //
 //     static std::shared_ptr<CachePlugin> createMyPlugin(const ScalarConfig& cfg) {
@@ -170,11 +170,11 @@ public:
     std::string runCacheKeyWillResolve(const PluginContext& ctx,
                                        const std::string& key);
 
-    /** Run `cacheWillRead` in order. No chaining — plugins transform the
+    /** Run `cacheWillRead` in order. No chaining - plugins transform the
         file in-place. */
     void runCacheWillRead(const PluginContext& ctx, const std::string& filePath);
 
-    /** Run `cacheWillWrite` in order. No chaining — plugins transform the
+    /** Run `cacheWillWrite` in order. No chaining - plugins transform the
         file in-place. */
     void runCacheWillWrite(const PluginContext& ctx, const std::string& filePath);
 

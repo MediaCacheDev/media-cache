@@ -1,16 +1,16 @@
 /**
  * Tests for the RN `VideoMemberStore` surface ("one cache entry per video")
  * and the native→JS signed-URL resolver round-trip bridge:
- *   - `cache.createVideoMemberStore(config)` — config marshalling + handle
+ *   - `cache.createVideoMemberStore(config)` - config marshalling + handle
  *   - note / getParentKey / memberId / read / write / fetchThrough /
- *     signUrl / invalidateSignedUrl — argument + base64 marshalling
- *   - resolver round-trip — native emits `MediaCacheSignedUrlRequest`, JS
+ *     signUrl / invalidateSignedUrl - argument + base64 marshalling
+ *   - resolver round-trip - native emits `MediaCacheSignedUrlRequest`, JS
  *     resolves and replies via `resolveSignedUrlReply` /
  *     `resolveSignedUrlReplyError`, filtered by `{instanceId, storeId}`
- *   - `close()` — unregisters the resolver listener + destroys the native handle
+ *   - `close()` - unregisters the resolver listener + destroys the native handle
  *
  * Binary payloads cross the bridge as base64 (no JSI fast path for the member
- * store yet — `fetchThrough` must run off the JS thread anyway).
+ * store yet - `fetchThrough` must run off the JS thread anyway).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,7 +38,7 @@ describe("VideoMemberStore (RN)", () => {
       }
     }
     // Drop any resolver listeners leaked by stores left unclosed in prior
-    // tests — the mock returns a fixed storeId so they'd otherwise cross-talk.
+    // tests - the mock returns a fixed storeId so they'd otherwise cross-talk.
     __resetNativeEvents();
     cache = await MediaCache.create({ name: "vms" });
   });
@@ -55,7 +55,7 @@ describe("VideoMemberStore (RN)", () => {
       expect(c.chunkSizeBytes).toBe(0);
       expect(c.hasResolver).toBe(false);
       // Adaptive members are always chunk-stored, so the only shape knob here
-      // is the eviction unit — and leaving it out is how it stays inherited.
+      // is the eviction unit - and leaving it out is how it stays inherited.
       expect(c.videoEvictionMode).toBeUndefined();
     });
 
@@ -93,7 +93,7 @@ describe("VideoMemberStore (RN)", () => {
       expect(c.headerValues).toBeUndefined();
     });
 
-    // The wire has no `undefined`, so absent becomes -1 — which means a TTL of
+    // The wire has no `undefined`, so absent becomes -1 - which means a TTL of
     // 0 has to survive as 0. Both native modules used to fold it back to -1,
     // turning "revalidate the manifest on every read" into "never expires".
     it("keeps a TTL of 0 distinct from an absent one", () => {

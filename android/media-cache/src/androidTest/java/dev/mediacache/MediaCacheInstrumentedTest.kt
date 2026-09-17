@@ -70,7 +70,7 @@ class MediaCacheInstrumentedTest {
 
     private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CachedMedia {
         val result = cache.getBlocking(url(urlPath), options)
-        assertNotNull("getBlocking($urlPath) returned null — HTTP fetch likely failed", result)
+        assertNotNull("getBlocking($urlPath) returned null - HTTP fetch likely failed", result)
         return result!!
     }
 
@@ -143,7 +143,7 @@ class MediaCacheInstrumentedTest {
     fun getHandleAwaitFetchesAndCaches() = runTest {
         server.enqueue(MockResponse().setBody("async-data").setResponseCode(200))
 
-        // `cache.get(...)` returns a [Handle] eagerly — call
+        // `cache.get(...)` returns a [Handle] eagerly - call
         // [Handle.await] to block until the fetch resolves. Same shape
         // as `try await cache.get(url).value` in Swift.
         val handle = cache.get(url("/async.txt"))
@@ -455,7 +455,7 @@ class MediaCacheInstrumentedTest {
     fun noStoreIsIgnoredAndCached() {
         // Cross-platform contract (see JS ttl-resolution "no-store is ignored"):
         // fetching through MediaCache means intent to cache, so `no-store` is
-        // deliberately ignored — the response IS persisted and a subsequent
+        // deliberately ignored - the response IS persisted and a subsequent
         // cache-first read is a hit with no second network request. Use
         // `network-only` to opt out of storage.
         server.enqueue(
@@ -553,7 +553,7 @@ class MediaCacheInstrumentedTest {
 
     @Test
     fun swrRevalidation200UpdatesCachedData() {
-        // Initial fetch — short body (8 bytes)
+        // Initial fetch - short body (8 bytes)
         server.enqueue(
             MockResponse().setBody("old-data")
                 .setResponseCode(200)
@@ -730,7 +730,7 @@ class MediaCacheInstrumentedTest {
     @Test
     fun signedUrl403TriggersReResolution() {
         // The free re-resolve fires only for a *reused* (cached, still-unexpired)
-        // signature — a 403 on a *freshly* minted URL is a genuine auth error
+        // signature - a 403 on a *freshly* minted URL is a genuine auth error
         // governed by the retry policy (see the C++
         // GetFreshSignedUrl403IsRealNoFreeReResolve test). So we (1) seed a
         // reuse-eligible signature (future expiry, so the store keeps it) and
@@ -892,7 +892,7 @@ class MediaCacheInstrumentedTest {
                 sizes.all { it == sizes.first() && it > 0 }
             )
 
-            // Work is deduped — exactly 1 HTTP request reached MockWebServer.
+            // Work is deduped - exactly 1 HTTP request reached MockWebServer.
             assertEquals(
                 "exactly 1 HTTP request should reach the server for K concurrent gets on the same cold URL",
                 1, server.requestCount
@@ -908,7 +908,7 @@ class MediaCacheInstrumentedTest {
                 k, counts[MediaCache.EventType.CACHE_MISS]?.get() ?: 0
             )
             assertEquals(
-                "no cacheHit expected — all K callers race on cold key",
+                "no cacheHit expected - all K callers race on cold key",
                 0, counts[MediaCache.EventType.CACHE_HIT]?.get() ?: 0
             )
 
@@ -930,7 +930,7 @@ class MediaCacheInstrumentedTest {
         }
     }
 
-    // ─── §C20-B5 GetOptions per-request shape — priority anchor ──
+    // ─── §C20-B5 GetOptions per-request shape - priority anchor ──
     //
     // Swift / Flutter / Capacitor / RN all have parallel `priority`
     // tests in their respective harnesses. This is the Kotlin-side
@@ -940,7 +940,7 @@ class MediaCacheInstrumentedTest {
     // ordering is the only thing that decides which pending request
     // runs next. We park the slot on a slow blocker, then enqueue
     // three siblings at low → normal → high in inverse priority order
-    // so the assertion proves priority — not enqueue-order — drives
+    // so the assertion proves priority - not enqueue-order - drives
     // completion. Pinned eviction-resistance is already covered by
     // EvictionInstrumentedTest.pinnedEntrySurvivesEviction.
     @Test
@@ -961,7 +961,7 @@ class MediaCacheInstrumentedTest {
         ))
 
         try {
-            // 4 server-side responses — blocker takes 3.0 s on the wire,
+            // 4 server-side responses - blocker takes 3.0 s on the wire,
             // others return immediately. The queue inside the C++ engine
             // must therefore order them by `req.priority`.
             server.enqueue(MockResponse()
@@ -988,7 +988,7 @@ class MediaCacheInstrumentedTest {
             // Wait for the worker to actually pick the blocker up, rather
             // than sleeping 50 ms and hoping. The whole assertion rests on
             // this: with the only slot still free, the first sibling to
-            // arrive runs straight away and priority never gets a say —
+            // arrive runs straight away and priority never gets a say -
             // which is what a loaded CI emulator produced for the Capacitor
             // twin of this test, read there as a priority bug.
             assertTrue(

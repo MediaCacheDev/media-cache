@@ -138,7 +138,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
       // Only seed the images cache
       await imgCache.get(url, { strategy: "cache-first" });
 
-      // Video cache should NOT find this in its bucket — it should
+      // Video cache should NOT find this in its bucket - it should
       // hit the origin (cache miss for "mc-video" bucket)
       const vidResult = await vidCache.get(url, { strategy: "cache-first" });
       return { vidFromCache: vidResult.fromCache };
@@ -162,7 +162,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
         new TextEncoder().encode(payload).buffer,
       );
 
-      // Fetch with __mc=images — the SW should route to mc-images bucket
+      // Fetch with __mc=images - the SW should route to mc-images bucket
       const resp = await fetch("/mc-direct-test.txt?__mc=images");
       return resp.text();
     });
@@ -206,7 +206,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
       ), c => c.charCodeAt(0));
       await adapter.write("/mc-img-test.png", pngBytes.buffer);
 
-      // Create an <img> with __mc-tagged src — SW should intercept and serve
+      // Create an <img> with __mc-tagged src - SW should intercept and serve
       return new Promise<boolean>((resolve) => {
         const img = document.createElement("img");
         img.onload = () => resolve(true);

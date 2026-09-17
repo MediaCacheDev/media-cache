@@ -2,8 +2,8 @@
 // (MediaCacheKit native iOS tests, media-cache-android instrumented tests,
 // examples/rn Detox, examples/flutter integration_test, examples/ionic
 // Maestro). The same two source files (demo_plugins.h / demo_plugins.cpp)
-// are compiled into each tester app's native target — *never* into the
-// shipped media-cache SDKs themselves — which makes these files a true
+// are compiled into each tester app's native target - *never* into the
+// shipped media-cache SDKs themselves - which makes these files a true
 // reference implementation of the "drop a .cpp into your app" story.
 //
 // Four plugins exercise five of the six hook surfaces; `requestWillStart`
@@ -20,7 +20,7 @@
 //
 // Counter read-back C API lets host-language tests (Swift, Kotlin, Dart, TS)
 // assert how many times each hook fired without dragging a callback across
-// the bridge — the counter lives entirely in C++, the bridge only carries
+// the bridge - the counter lives entirely in C++, the bridge only carries
 // the final int32_t back.
 
 #pragma once
@@ -44,7 +44,7 @@ int mc_demo_get_counter(const char* hookName);
 // cross-test contamination.
 void mc_demo_reset_counters(void);
 
-// Smoke-check entry point — returns 1 iff the factory auto-registration
+// Smoke-check entry point - returns 1 iff the factory auto-registration
 // constructor has fired (i.e. the tester plugin library has actually
 // been loaded into the process). Useful as the first assertion in every
 // e2e test so we fail fast with a clear message if the CMake / Podspec

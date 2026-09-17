@@ -1,14 +1,14 @@
 // Platform-agnostic helpers shared by every PlatformHttp implementation
 // (URLSession on Apple, OkHttp on Android, libcurl on POSIX, the in-memory
 // mock under test). Kept in its own translation unit so it's linked into
-// every build flavour — production xcframework, AAR, gtest binary — even
+// every build flavour - production xcframework, AAR, gtest binary - even
 // the ones that exclude `platform_http_mock.cpp` (test-only code) and
 // `platform_http_curl.cpp` (`MC_HAS_CURL`-gated).
 //
 // The functions perform case-insensitive lookups against a header map
 // returned by the platform layer. HTTP/1.1 (RFC 7230 §3.2) defines field
 // names as case-insensitive but real adapters disagree on canonical
-// casing — CFNetwork lowercases, OkHttp/H2 lowercases, NSURLSession
+// casing - CFNetwork lowercases, OkHttp/H2 lowercases, NSURLSession
 // preserves whatever the server sent. Doing a single `headers.find(k)`
 // in caller code therefore loses headers depending on the stack. These
 // helpers paper over that with a three-tier fast path.

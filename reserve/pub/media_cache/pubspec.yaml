@@ -1,6 +1,6 @@
 name: media_cache
 description: >-
-  Reserved name for the MediaCache project — universal media caching (images,
+  Reserved name for the MediaCache project - universal media caching (images,
   video, audio) for Flutter. The real release supersedes this placeholder; see
   https://mediacache.dev.
 version: 0.0.1

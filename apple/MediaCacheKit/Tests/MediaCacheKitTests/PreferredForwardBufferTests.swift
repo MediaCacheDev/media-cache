@@ -4,7 +4,7 @@
 //  Network-free unit tests for the fetch-ahead → AVPlayer hint mapping.
 //
 //  On iOS the sliding fetch-ahead window is expressed to AVPlayer via
-//  `AVPlayerItem.preferredForwardBufferDuration` (a hint — the platform doesn't
+//  `AVPlayerItem.preferredForwardBufferDuration` (a hint - the platform doesn't
 //  expose an exact byte window like Android's MediaCacheDataSource). These tests pin
 //  the resolution order without touching the network: constructing a player item
 //  only wires the resource-loader delegate; no bytes are fetched until playback.
@@ -47,7 +47,7 @@ final class PreferredForwardBufferTests: XCTestCase {
         XCTAssertEqual(item.preferredForwardBufferDuration, 5, accuracy: 0.001)
     }
 
-    // The built-in 10s default is NOT forced onto AVPlayer — the item is left on
+    // The built-in 10s default is NOT forced onto AVPlayer - the item is left on
     // AVPlayer's automatic behaviour (0) unless the app deliberately configured a
     // different window. This avoids needlessly pinning AVPlayer's buffering.
     func test_defaultFetchAhead_leavesAVPlayerAutomatic() {

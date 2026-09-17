@@ -13,7 +13,7 @@ import type { PreactHooks } from "./types.js";
 /**
  * Preact hook that subscribes to a cache's reactive store and
  * re-renders when state changes. Resolves the store from `cache`
- * via the lazy default-store registry — wrap a subtree with the HOC
+ * via the lazy default-store registry - wrap a subtree with the HOC
  * entrypoint's `<StoreProvider>` for advanced overrides.
  *
  * Without `hooks`, returns a static snapshot (SSR / non-hook
@@ -75,7 +75,7 @@ export function useCacheDownload(
 
 /**
  * Reactive read of a single {@link StoreEntry}. Mirrors the React /
- * Vue / Solid / Svelte / Angular equivalents — see the React
+ * Vue / Solid / Svelte / Angular equivalents - see the React
  * docstring for the full contract.
  *
  * Auto-triggers `store.resolve()` on mount if the entry isn't

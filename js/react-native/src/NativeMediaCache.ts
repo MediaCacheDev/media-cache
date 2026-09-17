@@ -4,7 +4,7 @@ import { TurboModuleRegistry } from 'react-native';
 /**
  * TurboModule codegen spec for MediaCacheNative.
  *
- * Codegen limitations: only plain Object can cross the boundary —
+ * Codegen limitations: only plain Object can cross the boundary -
  * typed interfaces (CacheStats, etc.) are represented as Object here
  * and cast on the TS wrapper side.
  */
@@ -15,11 +15,11 @@ export interface Spec extends TurboModule {
 
   /**
    * Installs the JSI fast-path host functions on the active runtime:
-   *   - `globalThis.__mc_readBytes(path: string): ArrayBuffer` — used
+   *   - `globalThis.__mc_readBytes(path: string): ArrayBuffer` - used
    *     by `CachedMedia.data()/.text()/.json()` to skip RN's
    *     networking layer on body reads.
    *   - `globalThis.__mc_writeBytes(instanceId, urlOrNull, ArrayBuffer,
-   *     options): string` — used by `MediaCache.put(...)` to skip the
+   *     options): string` - used by `MediaCache.put(...)` to skip the
    *     base64-over-bridge encode on blob writes.
    *
    * Returns `true` iff at least one binding is live; `false` means JS
@@ -34,7 +34,7 @@ export interface Spec extends TurboModule {
 
   /**
    * Bridge fallback for `CachedMedia.data()/.text()/.json()` when the JSI
-   * host function (`globalThis.__mc_readBytes`) is unavailable — e.g. RN
+   * host function (`globalThis.__mc_readBytes`) is unavailable - e.g. RN
    * configurations where the JSI install threw, or runtimes that don't
    * expose JSI to old-arch native modules.
    *
@@ -43,7 +43,7 @@ export interface Spec extends TurboModule {
    *
    * Why base64 and not raw bytes? RN's old-arch bridge serialises every
    * value as JSON, and JSON has no binary type. New arch could in theory
-   * codegen `ArrayBuffer`, but doing so reinvents the JSI fast path —
+   * codegen `ArrayBuffer`, but doing so reinvents the JSI fast path -
    * keeping a single bridge-friendly base64 path for the fallback keeps
    * the install matrix simple (any RN ≥ 0.70, both arches, both engines).
    *
@@ -54,7 +54,7 @@ export interface Spec extends TurboModule {
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   /**
-   * Insert or replace a cache entry from caller-provided bytes —
+   * Insert or replace a cache entry from caller-provided bytes -
    * **bridge fallback path** for binary `put`. The hot path on both
    * arches is the synchronous JSI host fn `globalThis.__mc_writeBytes`
    * (installed by `installJSI()`), which lands bytes zero-copy in the
@@ -67,8 +67,8 @@ export interface Spec extends TurboModule {
    *
    * The native side accepts either a `url` (used as the default refetch URL
    * for SWR/expiry) or `null` for purely-key-addressed entries. Binary
-   * data crosses the bridge as a base64 string here — same rationale as
-   * `readBytes` above — for engine-neutral wire shape.
+   * data crosses the bridge as a base64 string here - same rationale as
+   * `readBytes` above - for engine-neutral wire shape.
    *
    * Resolves with the entry's `key` so callers can immediately store/lookup.
    */
@@ -113,7 +113,7 @@ export interface Spec extends TurboModule {
   listChunks(instanceId: number, key: string): Promise<Object[]>;
   /**
    * Change what unit an existing video evicts by. Resolves `false` when the
-   * entry cannot honour it — a video stored whole has no chunks to reclaim.
+   * entry cannot honour it - a video stored whole has no chunks to reclaim.
    */
   setVideoEvictionMode(instanceId: number, key: string, mode: string): Promise<boolean>;
   /**
@@ -123,7 +123,7 @@ export interface Spec extends TurboModule {
   sync(instanceId: number, removeOrphans: number): Promise<Object>;
   cancelDownload(instanceId: number, key: string): Promise<void>;
   /**
-   * Withdraw one caller's interest — the `requestId` its `get` carried — and stop
+   * Withdraw one caller's interest - the `requestId` its `get` carried - and stop
    * the download only if nobody else is waiting on it. Backs `handle.cancel()`;
    * `cancelDownload` above is the unconditional form.
    */
@@ -146,7 +146,7 @@ export interface Spec extends TurboModule {
   createVideoSource(instanceId: number, key: string, url: string): Promise<Object>;
   on(instanceId: number, eventType: number): Promise<number>;
   /**
-   * As {@link on}, but scoped to one cache `key` — the C++ core's per-key
+   * As {@link on}, but scoped to one cache `key` - the C++ core's per-key
    * listener index (`EventEmitter::onForKey`), which Swift and Kotlin have
    * always used and this bridge did not.
    *
@@ -157,7 +157,7 @@ export interface Spec extends TurboModule {
    * of it discarded by the key filter on this side. Scoped to a key, the other
    * downloads do no work and cross no bridge.
    *
-   * JS still filters the delivered payload by `(instanceId, type, key)` —
+   * JS still filters the delivered payload by `(instanceId, type, key)` -
    * `MediaCacheEvent` is one shared emitter, so a listener sees every
    * subscription's traffic regardless of how narrowly it registered.
    *
@@ -191,7 +191,7 @@ export interface Spec extends TurboModule {
    * Feed-style stream prefetch (native analogue of web `cache.stream()` without
    * `attach()`): registers `key` as a first-class entry and warms just its head
    * (`bytes` preferred over `seconds`, both also resolvable from `options`),
-   * then forgets it — no session handle is returned. A later
+   * then forgets it - no session handle is returned. A later
    * `createStreamingSession*` for the same key resumes from the cached head.
    */
   prefetchStream(instanceId: number, key: string, url: string, bytes: number, seconds: number, options: Object): Promise<void>;
@@ -233,7 +233,7 @@ export interface Spec extends TurboModule {
   videoMemberFetchThrough(instanceId: number, storeId: number, url: string, kind: number, fromBytes: number, toBytes: number): Promise<string>;
   videoMemberSignUrl(instanceId: number, storeId: number, url: string, forceRefresh: boolean): Promise<string>;
   videoMemberInvalidateSignedUrl(instanceId: number, storeId: number, url: string): Promise<void>;
-  // Warm a SECTION of an HLS/DASH video into the store's composite entry — bytes
+  // Warm a SECTION of an HLS/DASH video into the store's composite entry - bytes
   // never cross the bridge. Returns { membersWarmed, membersFailed }.
   warmVideoSection(instanceId: number, storeId: number, manifestUrl: string, fromSeconds: number, toSeconds: number, variantPreference: number, maxBitrate: number): Promise<Object>;
   resolveSignedUrlReply(instanceId: number, requestId: number, url: string, expiresAtMs: number): void;

@@ -13,8 +13,8 @@ import { test, expect, type Page } from "@playwright/test";
  *   - `examples/flutter/integration_test/get_options_test.dart`
  *
  * The web/JS engine's `DownloadQueue` (`src/queue.ts`) sorts by the same
- * `PRIORITY_ORDER` mapping the C++ engine uses — `high=0`, `normal=1`,
- * `low=2`, `background=3`, smallest pops first — so the assertions are
+ * `PRIORITY_ORDER` mapping the C++ engine uses - `high=0`, `normal=1`,
+ * `low=2`, `background=3`, smallest pops first - so the assertions are
  * identical across all six bindings. The earlier `__tests__/queue.test.ts`
  * priority test only checked `length === 2` (effectively a smoke test);
  * this spec asserts the actual completion order on a real worker queue.
@@ -70,7 +70,7 @@ test.describe("GetOptions.priority (web/JS engine)", () => {
       // the single slot) before we enqueue the three contestants.
       await new Promise((res) => setTimeout(res, 50));
 
-      // Submit in inverse priority order on purpose — if the engine were
+      // Submit in inverse priority order on purpose - if the engine were
       // FIFO instead of priority-aware, the recorded order would be
       // ["low","normal","high"] and the assertion below would fail loudly.
       const lowP = cache.get(lowUrl, { priority: "low" }).then(() => {
@@ -89,7 +89,7 @@ test.describe("GetOptions.priority (web/JS engine)", () => {
 
     // The blocker drains first (already running when we arrive), then the
     // worker pops by ascending priority value: high (0) → normal (1) → low (2).
-    // The blocker itself is intentionally NOT in `order` — we only record
+    // The blocker itself is intentionally NOT in `order` - we only record
     // the three contestants we care about ranking.
     expect(order).toEqual(["high", "normal", "low"]);
   });
@@ -108,7 +108,7 @@ test.describe("GetOptions.pinned (web/JS engine)", () => {
       // Cache budget = 8 KB; entries are ~2 KB each. Fetching the pinned
       // entry plus 6 unpinned ones exceeds the budget and forces the LRU
       // policy to start evicting. The pinned bit is the only thing that
-      // should keep `pinnedUrl` alive — every other entry is fair game.
+      // should keep `pinnedUrl` alive - every other entry is fair game.
       const cache = (window as any).createMediaCache({
         name: "pinned-" + t,
         maxSizeBytes: 8000,
@@ -116,7 +116,7 @@ test.describe("GetOptions.pinned (web/JS engine)", () => {
       });
 
       const pinnedUrl = `${origin}/cdn/bench/${t}-pinned?size=2048`;
-      // Pin at fetch time via the per-request option — this is the
+      // Pin at fetch time via the per-request option - this is the
       // contract under test; `cache.pin(...)` after the fact is covered
       // separately by `pin-unpin.test.ts`.
       await cache.get(pinnedUrl, { pinned: true });
@@ -136,7 +136,7 @@ test.describe("GetOptions.pinned (web/JS engine)", () => {
 
       // Assert the pinned entry is still present (metadata + storage),
       // and that at least one of the unpinned `free-*` entries was
-      // evicted — that proves eviction actually ran (otherwise the test
+      // evicted - that proves eviction actually ran (otherwise the test
       // would silently pass even if pinning was a no-op and the budget
       // was simply ignored).
       const pinnedHas = await cache.has(pinnedUrl);

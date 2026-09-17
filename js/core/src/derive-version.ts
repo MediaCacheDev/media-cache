@@ -19,7 +19,7 @@ import type { CacheEntry } from "./types.js";
  *     and other URL-unsafe chars round-trip cleanly.
  *
  * Servers MUST NOT see the fragment because HTTP fragments are stripped
- * client-side before the request goes out — and the service worker handler
+ * client-side before the request goes out - and the service worker handler
  * normalises the fragment off the request URL before cache lookup. So
  * stamping is safe even with `<video>` Range requests, `<img>` HTTP cache
  * lookups, and SW interception.
@@ -41,17 +41,17 @@ export function stampSrc(
  *
  * Priority:
  *
- *   1. `etag` — server-provided fingerprint, the canonical "did the bytes
+ *   1. `etag` - server-provided fingerprint, the canonical "did the bytes
  *      change?" signal.
- *   2. `version` — plugin-stamped value (e.g. for content-addressed assets).
- *   3. `size:lastAccessedAt` — fallback that flips on every meaningful state
+ *   2. `version` - plugin-stamped value (e.g. for content-addressed assets).
+ *   3. `size:lastAccessedAt` - fallback that flips on every meaningful state
  *      mutation: a 200 byte swap changes `size`; a 304 TTL refresh bumps
  *      `lastAccessedAt`. Together they cover the SWR revalidation cases that
  *      `etag`/`version` may miss when the origin doesn't ship those headers.
  *
  * Returns `null` when no fields are populated (e.g. before the first
  * resolution completes) so consumers can defer rendering until a real stamp
- * is available — preventing premature `#v=` fragments on placeholder URIs.
+ * is available - preventing premature `#v=` fragments on placeholder URIs.
  *
  * Mirrors the React Native `deriveVersion` helper in
  * `react-native/use-cached-media.ts` so every framework binding produces the

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * File (batch) prefetch — `cache.prefetch(...)` on the web/JS core, exercised
+ * File (batch) prefetch - `cache.prefetch(...)` on the web/JS core, exercised
  * end-to-end through a real CacheApi-backed cache against the e2e CDN origin.
  *
  * These cases prove the cross-platform prefetch contract at the network layer
@@ -78,7 +78,7 @@ async function prefetchInPage(
 /**
  * Resolve a URL against the cache created by {@link prefetchInPage} using
  * `cache-only` (never touches the network). Returns whether it was a hit under
- * the given (url, cacheKey) — the clean way to probe what prefetch stored.
+ * the given (url, cacheKey) - the clean way to probe what prefetch stored.
  */
 async function cachedUnderKey(
   page: Page,
@@ -104,7 +104,7 @@ async function cachedUnderKey(
   );
 }
 
-test.describe("file prefetch — cache.prefetch()", () => {
+test.describe("file prefetch - cache.prefetch()", () => {
   test("URL-array form warms every URL once, then serves cache-only with no re-fetch", async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -169,7 +169,7 @@ test.describe("file prefetch — cache.prefetch()", () => {
     expect(await cachedUnderKey(page, url)).toBe(false);
   });
 
-  test("a shared cacheKey is ignored — each URL keeps its own derived key", async ({ page }) => {
+  test("a shared cacheKey is ignored - each URL keeps its own derived key", async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
     const origin = await page.evaluate(() => location.origin);
@@ -201,7 +201,7 @@ test.describe("file prefetch — cache.prefetch()", () => {
     await resetLog(page);
     const origin = await page.evaluate(() => location.origin);
     const ok = `${origin}/cdn/pf-ok.bin`;
-    // 500 forever — the get for this URL rejects, but prefetch swallows it.
+    // 500 forever - the get for this URL rejects, but prefetch swallows it.
     const bad = `${origin}/cdn/flaky/pf-bad?always=1&status=500&t=${Date.now()}`;
 
     const settled = await page.evaluate(

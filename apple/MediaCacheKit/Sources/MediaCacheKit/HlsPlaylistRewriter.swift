@@ -11,7 +11,7 @@ enum HlsPlaylistRewriter {
     /// - Parameters:
     ///   - text:       Raw m3u8 playlist content.
     ///   - baseURL:    The original URL of this playlist (used to resolve relative URIs).
-    ///   - proxyBase:  `http://127.0.0.1:PORT` — the proxy's origin.
+    ///   - proxyBase:  `http://127.0.0.1:PORT` - the proxy's origin.
     ///   - extraQuery: Additional query string appended to every rewritten URL (e.g. `"strategy=0"`).
     /// - Returns: Rewritten m3u8 text ready to serve to AVPlayer.
     static func rewrite(_ text: String, baseURL: URL, proxyBase: String, extraQuery: String? = nil) -> String {

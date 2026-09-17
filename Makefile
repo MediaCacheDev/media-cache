@@ -67,7 +67,7 @@
 #   make docs                 # sync-docs + gen-api + docusaurus build
 #   make docs-smoke           # Playwright over the built site (tabs, gating, playground)
 #
-# Launch demo apps (interactive dev — installs modules, starts the test server,
+# Launch demo apps (interactive dev - installs modules, starts the test server,
 # boots the device, then builds/installs/launches the app in the foreground):
 #   make launch-test-app-android          # native Android (Compose)
 #   make launch-test-app-ios              # native iOS (SwiftUI)
@@ -93,7 +93,7 @@
 #   is dumped inline so you can see the real error without scrolling. Actual test
 #   runs (jest, maestro, flutter test, swift test) keep their normal live output.
 #   To watch a build live while it's running:   tail -f .build-logs/<step>.log
-#   Under CI ($CI set) the wrapper streams instead of capturing — there is no
+#   Under CI ($CI set) the wrapper streams instead of capturing - there is no
 #   second terminal to tail from there, and a silent 40-minute build reads as a
 #   hang. Force either way with QUIET_BUILD_VERBOSE=1 / =0.
 #
@@ -123,7 +123,7 @@ LCOV_IGNORE_ALL := mismatch,inconsistent,unsupported,format,corrupt,unused,empty
 #
 # Debug locally: it is the build you already have cached, and Metro gives you a
 # readable stack when something throws. CI overrides the Android one to
-# `android.emu.release`, because a release APK carries its JS inside it — no
+# `android.emu.release`, because a release APK carries its JS inside it - no
 # second server to keep alive beside an emulator on a runner that has already
 # run out of memory once.
 #
@@ -155,11 +155,11 @@ RN_METRO_IOS := $(if $(findstring release,$(RN_DETOX_IOS)),,start-metro)
 #
 # Note: these only affect emulators *we* start in `ensure-android-emulator`.
 # An already-running emulator (e.g. one you booted from Android Studio's
-# AVD Manager) is detected via `adb devices` and left alone — its window
+# AVD Manager) is detected via `adb devices` and left alone - its window
 # state was decided at its own launch.
 #
 # HEADLESS=1 additionally skips `open -a Simulator` in `ensure-ios-simulator`.
-# The simulator itself boots either way — the app window is purely for a human
+# The simulator itself boots either way - the app window is purely for a human
 # watching, and asking a CI runner with no display to open it just prints an
 # error into the log.
 HEADLESS         ?= 0
@@ -220,7 +220,7 @@ QUIET := scripts/quiet-build.sh
         launch-test-app-flutter-android launch-test-app-flutter-ios \
         reset-rn-metro clean clean-all clean-actions-runner
 
-# Tarball locations — derived from each package's "version" field. Bump these
+# Tarball locations - derived from each package's "version" field. Bump these
 # (or query them dynamically) if you cut a new version of any of these packages.
 MEDIA_CACHE_VERSION := 1.0.0
 RN_SDK_VERSION      := 1.0.0
@@ -235,7 +235,7 @@ CAPACITOR_TGZ   := js/capacitor/media-cache-capacitor-$(CAPACITOR_VERSION).tgz
 # resolves to a real file, and js/react-native imports `media-cache/react-native`
 # through the exports map, which points into dist. turbo.json declares
 # `test dependsOn build`, but the root `test` script runs vitest directly, so
-# turbo never applies it — on a fresh clone `pnpm test` fails with 20 missing
+# turbo never applies it - on a fresh clone `pnpm test` fails with 20 missing
 # stubs and an unresolvable package.
 #
 # A file target rather than a phony one: rebuilding tsup before every run would
@@ -248,7 +248,7 @@ $(JS_CORE_DIST):
 
 # The root vitest run includes website/vitest.config.ts. Those tests import no
 # Docusaurus at all, but vite always resolves the nearest tsconfig for its
-# esbuild transform, and website/tsconfig.json extends "@docusaurus/tsconfig" —
+# esbuild transform, and website/tsconfig.json extends "@docusaurus/tsconfig" -
 # unresolvable until website/node_modules exists. The website sits outside the
 # pnpm workspace (js/* only), so a root `pnpm install` never creates it.
 #
@@ -266,7 +266,7 @@ test-js: $(JS_CORE_DIST) $(WEBSITE_DEPS)
 # ── JS browser e2e tests (Playwright) ────────────────────────
 
 # Depends on `fixtures` so a missing ffmpeg fails once, up front, with the
-# install hint — rather than four times inside Playwright's collection phase,
+# install hint - rather than four times inside Playwright's collection phase,
 # where each video spec generates them on demand and reports the same failure
 # as an error in an unrelated-looking line of test code.
 test-js-e2e: fixtures
@@ -280,7 +280,7 @@ test-cpp:
 
 # ── Kotlin unit tests (JUnit + Robolectric) ──────────────────
 # Robolectric stubs the Android framework in-process, so this needs a JDK and
-# nothing else — no emulator, no connected device. Distinct from
+# nothing else - no emulator, no connected device. Distinct from
 # `e2e-native-android`, which is the instrumented suite.
 
 test-kotlin:
@@ -295,8 +295,8 @@ test-dart:
 
 # ── C++ core distribution (source, via CMake) ────────────────
 # The core is also consumable by pure-C++ projects through FetchContent / CPM /
-# find_package. Nothing else in this repo exercises that path — every SDK
-# compiles the sources directly — so these three targets are what keep it alive.
+# find_package. Nothing else in this repo exercises that path - every SDK
+# compiles the sources directly - so these three targets are what keep it alive.
 
 # The in-repo reference consumer: links MediaCache::curl_http the same way an
 # external add_subdirectory consumer would.
@@ -358,7 +358,7 @@ coverage-cpp:
 	cd native/libmediacache/build-cov && \
 		cmake .. -DCMAKE_BUILD_TYPE=Debug -DMC_COVERAGE=ON && \
 		cmake --build . -j$$(sysctl -n hw.ncpu 2>/dev/null || nproc) && \
-		(ctest --output-on-failure || echo "⚠️  Some tests failed — collecting coverage anyway")
+		(ctest --output-on-failure || echo "⚠️  Some tests failed - collecting coverage anyway")
 	lcov --capture --directory native/libmediacache/build-cov \
 		--output-file coverage/cpp/raw.info \
 		--ignore-errors $(LCOV_IGNORE_ALL)
@@ -437,13 +437,13 @@ test-all:
 fixtures:
 	@./scripts/generate_test_media.sh
 
-# Metro — the dev server a *debug* React Native build fetches its JS bundle from
+# Metro - the dev server a *debug* React Native build fetches its JS bundle from
 # at launch. It was a manual prerequisite ("have `npm start` running in another
 # terminal"), which is fine until you forget: the app installs, launches, and
 # every Detox test fails on a connection error that says nothing about Metro.
 #
 # Started the way start-test-server is, and left running afterwards for the same
-# reason — the next run reuses it. `make stop-metro` when you want it gone.
+# reason - the next run reuses it. `make stop-metro` when you want it gone.
 start-metro:
 	@if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
 		echo "📦 Metro already running on port 8081."; \
@@ -505,7 +505,7 @@ stop-test-server:
 # constants for TypeScript, C/C++, Kotlin, Swift and Dart so a field renamed in
 # one place cannot silently diverge in the other four. `check-log-vocabulary`
 # fails if a generated file was hand-edited or the registry was changed without
-# regenerating — wire it into CI alongside `sync-docs --check`.
+# regenerating - wire it into CI alongside `sync-docs --check`.
 
 gen-log-vocabulary:
 	@node scripts/gen-log-vocabulary.mjs
@@ -514,14 +514,14 @@ gen-log-vocabulary:
 check-log-vocabulary:
 	@node scripts/gen-log-vocabulary.mjs --check
 
-# Keeps the SDKs and the bridges off the platform loggers — see the script for
+# Keeps the SDKs and the bridges off the platform loggers - see the script for
 # what it covers and the two ways out of it.
 check-log-sinks:
 	@./scripts/check-log-sinks.sh
 
 # ── Generate the API reference for every publishable module ──
 #
-# Five toolchains — TypeDoc, Doxygen+Moxygen, DocC, Dokka, dartdoc — writing
+# Five toolchains - TypeDoc, Doxygen+Moxygen, DocC, Dokka, dartdoc - writing
 # into the Docusaurus site. TypeScript and C become site pages (Markdown under
 # website/api/); Swift, Kotlin and Dart ship as their generators' own HTML under
 # website/static/api/. See scripts/gen-api.mjs for why the split exists.
@@ -529,7 +529,7 @@ check-log-sinks:
 # Every generator is optional: a machine without Doxygen still regenerates the
 # rest. `gen-api-list` says what is available and what is missing.
 #
-# Output is gitignored — it is ~30 MB of derived files, regenerated in CI ahead
+# Output is gitignored - it is ~30 MB of derived files, regenerated in CI ahead
 # of the docs build. `make docs` is the one command that does the whole thing.
 #
 # Regenerating one package is much faster than all seven, and the selector is
@@ -539,7 +539,7 @@ check-log-sinks:
 #   make gen-api ARGS="--only media-cache"    # just the JS core
 #   make gen-api ARGS="--only swift,libmediacache"
 #
-# Aliases are accepted and case-insensitive — `swift`, `ios` and `MediaCacheKit`
+# Aliases are accepted and case-insensitive - `swift`, `ios` and `MediaCacheKit`
 # all name the same generator. `make gen-api-list` prints them.
 
 gen-api:
@@ -548,7 +548,7 @@ gen-api:
 gen-api-list:
 	@node scripts/gen-api.mjs --list
 
-# The cheap half of "is the reference current?" — catches a subpath added to
+# The cheap half of "is the reference current?" - catches a subpath added to
 # package.json that nobody added an entry point for. Wire into CI next to
 # `sync-docs --check`; it needs no toolchains and runs in milliseconds.
 check-api:
@@ -556,7 +556,7 @@ check-api:
 
 # Depends on the core build because the site imports it: the playground page is
 # a real `createMediaCache` against a simulated origin, wired up through
-# `media-cache/react`, and npm resolves that to js/core/dist — which is
+# `media-cache/react`, and npm resolves that to js/core/dist - which is
 # gitignored, so on a clean checkout it has to be built before Docusaurus can
 # bundle the page.
 docs: $(JS_CORE_DIST)
@@ -575,7 +575,7 @@ docs: $(JS_CORE_DIST)
 # so first paint on a cold route is slower than the whole build.
 #
 # Served with python3 rather than `docusaurus serve`, which can hang before it
-# ever binds when its update notifier cannot write to ~/.config — a static
+# ever binds when its update notifier cannot write to ~/.config - a static
 # directory needs no framework anyway. `--directory` rather than `cd && ...`:
 # backgrounding a compound makes $! the subshell, so the trap killed the wrapper
 # and orphaned the server, leaving the port held for the next run.
@@ -587,7 +587,7 @@ DOCS_SMOKE_PORT ?= 3777
 
 docs-smoke: $(WEBSITE_DEPS)
 	@test -f website/build/index.html \
-	  || { echo "✗ no build to test — run 'make docs' first (or 'make docs docs-smoke')"; exit 1; }
+	  || { echo "✗ no build to test - run 'make docs' first (or 'make docs docs-smoke')"; exit 1; }
 	@cd website && npx playwright install chromium >/dev/null 2>&1 || true
 	@python3 -m http.server $(DOCS_SMOKE_PORT) --directory website/build >/dev/null 2>&1 & \
 	  server_pid=$$!; \
@@ -603,8 +603,8 @@ docs-smoke: $(WEBSITE_DEPS)
 # ── Copy what both React Native packages need ────────────────
 #
 # The two RN packages are one engine each and neither may import the other, so
-# the few things both need — the backend contract, the buffer bar, the byte→
-# timeline mapping — are copied between them. Generated, so they cannot drift.
+# the few things both need - the backend contract, the buffer bar, the byte→
+# timeline mapping - are copied between them. Generated, so they cannot drift.
 
 gen-rn-shared:
 	@node scripts/gen-rn-shared.mjs
@@ -617,7 +617,7 @@ check-entry-parity:
 
 # New arch gets its abstract base from codegen; old arch gets nothing, so the
 # same surface is generated from the same TurboModule spec. Hand-mirroring it
-# drifted silently — our example app is new-arch, so only a consuming app on
+# drifted silently - our example app is new-arch, so only a consuming app on
 # `newArchEnabled=false` ever saw the "overrides nothing" compile error.
 
 gen-rn-oldarch-spec:
@@ -627,7 +627,7 @@ check-rn-oldarch-spec:
 	@node scripts/gen-rn-oldarch-spec.mjs --check
 
 # Every `media-cache/…` subpath needs a directory to resolve through for
-# bundlers that don't read `exports` — Metro's default up to RN 0.78 / Expo 52.
+# bundlers that don't read `exports` - Metro's default up to RN 0.78 / Expo 52.
 # Committed, not built, because turbo only caches dist/.
 
 gen-subpath-stubs:
@@ -637,7 +637,7 @@ check-subpath-stubs:
 	@node scripts/gen-subpath-stubs.mjs --check
 
 # Packs the binding and typechecks it from a scratch app that has react,
-# react-native and deliberately no media-cache — the only way to catch a type
+# react-native and deliberately no media-cache - the only way to catch a type
 # import of the core, which resolves fine inside the monorepo.
 verify-rn-standalone:
 	@./scripts/verify_rn_standalone.sh
@@ -645,7 +645,7 @@ verify-rn-standalone:
 # Walks the built chunk graph and asserts what each subpath entry may reach.
 # `media-cache/react-native/hooks` is engine-free only as long as nothing it
 # imports leads back to createMediaCache, and Metro would bundle the engine
-# without complaining. Needs `make build-js` first — it reads dist/.
+# without complaining. Needs `make build-js` first - it reads dist/.
 check-entry-graphs:
 	@node scripts/check_entry_graphs.mjs
 
@@ -655,13 +655,13 @@ sync-cpp:
 	@# Run the sync to completion and capture its output, THEN test it. Piping
 	@# straight into `grep -q` used to SIGPIPE the script the moment the first
 	@# 'updated' line matched (grep exits early → closed pipe kills `tee` and the
-	@# script), so header syncing — which runs after src/ — got cut off and the
+	@# script), so header syncing - which runs after src/ - got cut off and the
 	@# MediaCacheKit headers went stale. Buffering avoids the early close.
 	@out="$$(./scripts/sync_libmediacache.sh 2>&1)"; status=$$?; \
 	printf '%s\n' "$$out"; \
 	if [ $$status -ne 0 ]; then exit $$status; fi; \
 	if printf '%s\n' "$$out" | grep -q 'updated'; then \
-		echo "🔄 C++ sources changed — clearing Xcode DerivedData to force recompile..."; \
+		echo "🔄 C++ sources changed - clearing Xcode DerivedData to force recompile..."; \
 		./scripts/clean_derived_data.sh; \
 	fi
 
@@ -673,7 +673,7 @@ sync-cpp:
 # checkout on a filesystem that doesn't preserve symlinks), the plugin
 # e2e tests silently drift. This target fails loudly when that happens.
 #
-# Symmetric with `sync-cpp`, but the tester plugins never need copying —
+# Symmetric with `sync-cpp`, but the tester plugins never need copying -
 # they already live in a single canonical location and every test app
 # just points at it.
 PLUGIN_LINKS := \
@@ -728,7 +728,7 @@ PLUGIN_LINKS := \
 
 # The SQLite amalgamation the example adapters compile against. Not vendored (see
 # scripts/fetch_sqlite.sh) and git-ignored, so it is absent on any fresh checkout
-# — which is every CI run. Left as a manual step it took the whole Flutter suite
+# - which is every CI run. Left as a manual step it took the whole Flutter suite
 # down: all seven specs failed to load, each one a `CMake Error: SQLite
 # amalgamation missing`. A file target fetches it once and costs nothing after.
 SQLITE_AMALGAMATION := native/tester-plugins/third_party/sqlite3/sqlite3.c
@@ -738,14 +738,14 @@ $(SQLITE_AMALGAMATION):
 
 fetch-sqlite: $(SQLITE_AMALGAMATION)
 
-# The keystore every examples/rn Android build signs with — debug *and* release,
+# The keystore every examples/rn Android build signs with - debug *and* release,
 # since `signingConfigs.release` points at the debug one (a demo app, never
 # shipped). `app/build.gradle` names the file, the alias and the passwords, so
 # these values are not a choice; they are the canonical Android debug key, known
 # to everyone and worth nothing.
 #
 # Git-ignored alongside `build/` and `local.properties`, i.e. treated as local
-# junk — which it is, except that without it Gradle stops at
+# junk - which it is, except that without it Gradle stops at
 # `validateSigningRelease: Keystore file ... not found`. That is every fresh
 # clone as well as every CI run, so generate it rather than documenting it.
 RN_DEBUG_KEYSTORE := examples/rn/android/app/debug.keystore
@@ -786,7 +786,7 @@ verify-tester-plugins: $(SQLITE_AMALGAMATION)
 # `build-aar` publishes media-cache-android as `dev.mediacache:media-cache:1.0.0`
 # to the user's local Maven repo (~/.m2). The resulting AAR bundles
 # libmediacache_jni.so, libc++_shared.so, and the prefab module with the
-# full public `mediacache/*.h` C++ plugin header tree — same install path
+# full public `mediacache/*.h` C++ plugin header tree - same install path
 # downstream Android consumers (Gradle / Kotlin / RN / Flutter / Ionic)
 # will go through after the SDK is released. Pre-building the AAR also
 # eliminates the prefab CLI 2.1.0 task-ordering race we hit when 4 hybrid
@@ -816,12 +816,12 @@ build-aar:
 
 # `build-xcframework` produces CMediaCache.xcframework + MediaCacheKit.xcframework
 # under dist/ AND publishes them as podspecs to a private CocoaPods spec repo at
-# ~/.cocoapods/repos/media-cache-local/ — the iOS analog of `./gradlew
+# ~/.cocoapods/repos/media-cache-local/ - the iOS analog of `./gradlew
 # publishToMavenLocal`. Every e2e-*-ios target depends on this so iOS consumers
 # link against the same binary artifact (at a real ABI boundary) that downstream
 # users will install via CocoaPods trunk or SwiftPM .binaryTarget. Each test app
 # Podfile adds `source 'file://~/.cocoapods/repos/media-cache-local'` and declares
-# NO explicit MediaCacheKit / CMediaCache pod lines — the hybrid SDK podspecs
+# NO explicit MediaCacheKit / CMediaCache pod lines - the hybrid SDK podspecs
 # (media-cache-react-native etc.) pull them transitively, exactly as they would
 # if MediaCacheKit were already on trunk. See scripts/build_xcframework.sh.
 #
@@ -851,7 +851,7 @@ build-xcframework: sync-cpp
 		./scripts/build_xcframework.sh; \
 	fi
 	@# Always invalidate CocoaPods' auto-mirror of our local spec repo +
-	@# its Release cache for CMediaCache / MediaCacheKit — the up-to-date
+	@# its Release cache for CMediaCache / MediaCacheKit - the up-to-date
 	@# fast-path above skips build_xcframework.sh entirely, and without
 	@# this step a stale cached zip from a prior build causes `pod install`
 	@# to hit "Verification checksum was incorrect" during e2e. The script
@@ -867,7 +867,7 @@ build-sdks: build-aar build-xcframework
 # this repo with no compiler of its own. `build-aar` builds the Android SDK
 # module and `build-xcframework` builds the Apple one; neither touches the
 # bridges, whose only compiler is a demo app. So a bridge can stay broken for
-# as long as nobody builds one — which is how three out-of-scope references
+# as long as nobody builds one - which is how three out-of-scope references
 # survived a full Kotlin verification pass in the Flutter Android plugin.
 #
 # These targets compile the bridges and nothing else: no app, no emulator, no
@@ -879,7 +879,7 @@ build-sdks: build-aar build-xcframework
 #   make build-bridges-ios       # ObjC++/Swift: same three
 #   make build-bridges-web       # TypeScript:  RN + Capacitor
 #
-# The Dart half of the Flutter bridge needs no target here — every `flutter
+# The Dart half of the Flutter bridge needs no target here - every `flutter
 # test` / `flutter build` compiles it.
 
 build-bridges: build-bridges-web build-bridges-android build-bridges-ios
@@ -912,7 +912,7 @@ build-bridge-flutter-android: build-aar install-test-app-flutter
 # On Apple the bridge is a pod, so the compiler is the demo app's Pods project.
 # `pod install` runs first because a bridge that gained or lost a source file
 # leaves the generated pbxproj stale, and a stale target compiles the old file
-# list — which would defeat the point of the check.
+# list - which would defeat the point of the check.
 build-bridge-rn-ios: build-xcframework install-test-app-rn
 	@echo "🔨 Compiling the React Native iOS bridge (pod media-cache-react-native)..."
 	@$(QUIET) rn-ios-bridge -- bash -c "\
@@ -947,10 +947,10 @@ build-bridges-web:
 # be driven independently if a single channel needs to be republished:
 #
 #   make publish        VERSION=1.0.0    # all four (recommended path)
-#   make publish-spm    VERSION=1.0.0    # SwiftPM only — bumps versions, tags, GH Release
-#   make publish-pods   VERSION=1.0.0    # CocoaPods Trunk — 5 podspecs in dep order
+#   make publish-spm    VERSION=1.0.0    # SwiftPM only - bumps versions, tags, GH Release
+#   make publish-pods   VERSION=1.0.0    # CocoaPods Trunk - 5 podspecs in dep order
 #   make publish-maven  VERSION=1.0.0    # Maven Central via Vanniktech plugin
-#   make publish-npm    VERSION=1.0.0    # npm — 3 packages in dep order
+#   make publish-npm    VERSION=1.0.0    # npm - 3 packages in dep order
 #
 # Each script reads $VERSION from the same source of truth
 # (`scripts/bump_versions.sh` writes it across ~10 files). Re-running
@@ -965,12 +965,12 @@ build-bridges-web:
 #   make publish-npm   VERSION=1.0.0 ARGS="--tag next"
 #
 # The full `make publish` target sequences these because:
-#   1. SwiftPM has to go FIRST — it tags the commit + pushes it +
+#   1. SwiftPM has to go FIRST - it tags the commit + pushes it +
 #      creates the GitHub Release. Both publish_pods.sh and
 #      publish_maven.sh assume the tag already exists on origin
 #      (CocoaPods Trunk fetches source-form pods via `:tag => s.version`,
 #      and Maven Central's "scm" POM links resolve to the tag).
-#   2. CocoaPods + Maven are next, in either order — they're independent.
+#   2. CocoaPods + Maven are next, in either order - they're independent.
 #   3. npm is last because the Capacitor / RN packages reference the
 #      native pods + AAR via runtime install hooks; if a user `npm
 #      install`s before the natives are live, `pod install` will
@@ -979,7 +979,7 @@ build-bridges-web:
 # ── PUBLIC release umbrella ───────────────────────────────────
 #
 # Five registries (SwiftPM + CocoaPods + Maven Central + npm + pub.dev)
-# in a fixed sequence. Versions come from /versions.env — no positional
+# in a fixed sequence. Versions come from /versions.env - no positional
 # VERSION arg here. Edit versions.env first, run `make bump-versions`
 # to propagate, commit the diff, then `make publish`.
 publish:
@@ -1017,12 +1017,12 @@ publish-pub:
 # ── LOCAL publish umbrella (mirrors `publish`) ────────────────
 #
 # Pushes every package to its local-registry equivalent. Use this in
-# the dev loop — test apps install by name from these registries (see
+# the dev loop - test apps install by name from these registries (see
 # examples/rn/.npmrc, examples/ionic/.npmrc, and the unpub instructions
 # in examples/flutter/pubspec.yaml). Local mirrors per ecosystem:
 #
 #   SwiftPM      ← path-based binaryTarget in apple/MediaCacheKit/Package.swift
-#                  (in-repo dist/ — already populated by build-xcframework)
+#                  (in-repo dist/ - already populated by build-xcframework)
 #   CocoaPods    ← ~/.cocoapods/repos/media-cache-local/  (build-xcframework)
 #   Maven        ← ~/.m2/repository/                       (build-aar)
 #   npm          ← Verdaccio @ http://localhost:4873        (publish-local-npm)
@@ -1045,9 +1045,9 @@ publish-local-pub:
 # Maven + CocoaPods don't have separate local-publish scripts because
 # their existing build targets ALREADY push to the local mirror as a
 # side effect:
-publish-local-maven: build-aar      ## alias — `build-aar` writes to ~/.m2/repository
-publish-local-pods:  build-xcframework  ## alias — `build-xcframework` writes to ~/.cocoapods/repos/media-cache-local
-publish-local-spm:                  ## no-op — apple/MediaCacheKit/Package.swift uses in-repo dist/ directly
+publish-local-maven: build-aar      ## alias - `build-aar` writes to ~/.m2/repository
+publish-local-pods:  build-xcframework  ## alias - `build-xcframework` writes to ~/.cocoapods/repos/media-cache-local
+publish-local-spm:                  ## no-op - apple/MediaCacheKit/Package.swift uses in-repo dist/ directly
 	@echo "ℹ️   SwiftPM local 'publish' is implicit: apple/MediaCacheKit/Package.swift"
 	@echo "    references in-repo dist/{CMediaCache,MediaCacheKit}.xcframework"
 	@echo "    via path-based .binaryTarget. Run \`make build-xcframework\` to refresh."
@@ -1107,7 +1107,7 @@ mongo-status:
 # version of ours and you want a clean slate for our packages.
 #
 # For most "republish at the same version" cases you do NOT need this
-# — `make publish-local-{npm,pub}` defaults to force mode, which
+# - `make publish-local-{npm,pub}` defaults to force mode, which
 # unpublishes just the version it is about to replace. Reach for
 # clean-local-registries when force mode failed mid-run, or before a
 # clean reproduction of an install bug.
@@ -1143,7 +1143,7 @@ check-web-versions:
 #
 # All test apps install media-cache / media-cache-react-native / media-cache-capacitor
 # from these tarballs (see install-test-app-* below). This guarantees every consumer
-# install path matches a real `npm install` from a registry — devDeps stripped, only
+# install path matches a real `npm install` from a registry - devDeps stripped, only
 # files in `package.json:"files"` shipped, no leaks from the source workspace's
 # node_modules (notably @types/react@19, which clobbers the examples/rn's React 18).
 
@@ -1179,7 +1179,7 @@ pack-all: pack-core pack-rn pack-capacitor
 install-test-app-rn: publish-local-npm
 	@echo "📥 Installing media-cache + media-cache-react-native into examples/rn from Verdaccio..."
 	@# `npm install` inside examples/rn reads examples/rn/.npmrc, which
-	@# points at the local Verdaccio registry. No tarball paths here —
+	@# points at the local Verdaccio registry. No tarball paths here -
 	@# packages resolve by name + version range, just like a public
 	@# consumer would write.
 	@#
@@ -1189,7 +1189,7 @@ install-test-app-rn: publish-local-npm
 	@# and over with new content. npm validates `node_modules` against
 	@# `package-lock.json`'s pinned `integrity:` hash; if both still
 	@# match the previous publish, npm short-circuits and never
-	@# re-downloads from Verdaccio — the new code never reaches the
+	@# re-downloads from Verdaccio - the new code never reaches the
 	@# Metro bundle, the simulator runs the OLD JS, and the bug looks
 	@# like "my fix didn't work" when it just wasn't installed. The
 	@# legacy `file:` check below ALSO catches the older path-tarball
@@ -1201,7 +1201,7 @@ install-test-app-rn: publish-local-npm
 	@if [ -f examples/rn/package-lock.json ]; then \
 		if grep -q '"resolved":[[:space:]]*"file:.*\(media-cache\|media-cache-react-native\)' \
 			examples/rn/package-lock.json 2>/dev/null; then \
-			echo "🧹 Legacy file: refs in examples/rn/package-lock.json — wiping lockfile + node_modules..."; \
+			echo "🧹 Legacy file: refs in examples/rn/package-lock.json - wiping lockfile + node_modules..."; \
 			rm -f examples/rn/package-lock.json; \
 			rm -rf examples/rn/node_modules/media-cache examples/rn/node_modules/media-cache-react-native; \
 		else \
@@ -1213,12 +1213,12 @@ install-test-app-rn: publish-local-npm
 	@# Drop npm's content-addressed cache for our two packages so it
 	@# can't serve a stale tarball that matches the old integrity hash
 	@# even when the lockfile is gone. `npm cache clean <pkg>` does not do
-	@# this — it wants cacache keys, not names — so the script finds ours.
+	@# this - it wants cacache keys, not names - so the script finds ours.
 	@./scripts/npm_cache_drop.sh media-cache media-cache-react-native || true
 	@cd examples/rn && npm install --no-audit --no-fund >/dev/null
 	@# Metro caches transformer output keyed by `(absolute path, mtime,
 	@# transform options)`. When npm replaces node_modules/<pkg>/, mtime
-	@# updates so the cache is *usually* invalidated — but the
+	@# updates so the cache is *usually* invalidated - but the
 	@# persistent metro-file-map and watchman state can lag. Cheaper to
 	@# just blow them away than to debug "old JS in fresh IPA" again.
 	@$(MAKE) -s reset-rn-metro
@@ -1228,7 +1228,7 @@ install-test-app-rn: publish-local-npm
 
 # Clears Metro / watchman / metro-file-map disk caches.
 #
-# **Must be run manually** — NOT invoked from `install-test-app-rn` or
+# **Must be run manually** - NOT invoked from `install-test-app-rn` or
 # `e2e-rn-android`, because killing a user-started Metro leaves the e2e run
 # with nothing to bundle against. Previously we also `kill`ed the Metro
 # process on :8081 to force a fresh in-memory graph, but that was racy
@@ -1248,13 +1248,13 @@ reset-rn-metro:
 	@# examples/rn/metro.config.js points both Metro caches here. They used to
 	@# live in $$TMPDIR, one directory shared by every React Native project on
 	@# the machine, so clearing ours meant clearing theirs. (The old glob was
-	@# `/tmp/metro-*`, which on macOS matched nothing at all — os.tmpdir() is
-	@# /var/folders/…/T — so this target was quietly doing nothing here.)
+	@# `/tmp/metro-*`, which on macOS matched nothing at all - os.tmpdir() is
+	@# /var/folders/…/T - so this target was quietly doing nothing here.)
 	@rm -rf examples/rn/.metro-cache
 	@# `watch-del <dir>`, not `watch-del-all`: the latter drops every watch on
 	@# the machine, including other projects' running watchers. The `sh -c`
-	@# wrapper keeps a watchman that aborts — it does when its service is not
-	@# running — from printing a signal line the caller can do nothing with.
+	@# wrapper keeps a watchman that aborts - it does when its service is not
+	@# running - from printing a signal line the caller can do nothing with.
 	@command -v watchman >/dev/null 2>&1 && \
 		sh -c 'watchman watch-del "$(CURDIR)/examples/rn" >/dev/null 2>&1' 2>/dev/null || true
 	@echo "✅ Disk caches cleared. If Metro is currently running, stop it and"
@@ -1281,7 +1281,7 @@ install-test-app-ionic: publish-local-npm
 # `flutter pub get` with PUB_HOSTED_URL set redirects every `hosted:`
 # resolution to localhost:4000 (which proxies pub.dev for upstream
 # packages it doesn't have). The pubspec is identical to a public
-# consumer's — by-name with version ranges.
+# consumer's - by-name with version ranges.
 install-test-app-flutter: publish-local-pub
 	@echo "📥 Installing media_cache + media_cache_video_player into examples/flutter from unpub..."
 	@# Flutter's `pubspec.lock` pins each dep's `source` (hosted/path/
@@ -1295,7 +1295,7 @@ install-test-app-flutter: publish-local-pub
 	@if [ -f examples/flutter/pubspec.lock ]; then \
 		if grep -E '^[[:space:]]*path:[[:space:]]*"\.\.\/(media_cache|media_cache_video_player|cached_video_player_(android|avfoundation))"' \
 			examples/flutter/pubspec.lock >/dev/null 2>&1; then \
-			echo "🧹 Legacy path: refs in examples/flutter/pubspec.lock — wiping lockfile..."; \
+			echo "🧹 Legacy path: refs in examples/flutter/pubspec.lock - wiping lockfile..."; \
 		else \
 			echo "🧹 Invalidating unpub-resolved entries (force re-fetch of republished tarballs)..."; \
 		fi; \
@@ -1304,7 +1304,7 @@ install-test-app-flutter: publish-local-pub
 	fi
 	@# Drop pub's cached tarballs for our four packages so it can't
 	@# serve stale bytes. pub stores each hosted registry under a
-	@# percent-encoded host dir — but the exact encoding is pub-version
+	@# percent-encoded host dir - but the exact encoding is pub-version
 	@# specific (older: `localhost%3A4000`, newer: `localhost%584000`),
 	@# so we glob `localhost*` instead of hardcoding one. We ALSO purge
 	@# the sibling `hosted-hashes/<host>/<pkg>-<ver>.sha256` cache; if it
@@ -1361,7 +1361,7 @@ launch-test-app-ios: build-xcframework verify-tester-plugins ensure-ios-simulato
 	@xcrun simctl launch booted dev.mediacache.demo.ios
 	@echo "✅ examples/ios launched. Test server on :4567 (stop with 'make stop-test-server')."
 
-# ── React Native (Expo run — builds, installs, launches, starts Metro) ──
+# ── React Native (Expo run - builds, installs, launches, starts Metro) ──
 # expo run:* boots the app AND runs the Metro dev server in the foreground.
 launch-test-app-rn-android: build-aar install-test-app-rn verify-tester-plugins $(RN_DEBUG_KEYSTORE) ensure-android-emulator start-test-server
 	@echo "🚀 Building + launching examples/rn on Android (Metro runs in the foreground; Ctrl-C to stop)..."
@@ -1399,7 +1399,7 @@ launch-test-app-ionic-web: install-test-app-ionic start-test-server
 	@echo "🚀 Launching examples/ionic on Web (Vite dev server in the foreground; Ctrl-C to stop)..."
 	cd examples/ionic && npm run dev
 
-# ── Flutter (flutter run — builds, installs, launches, hot reload) ──
+# ── Flutter (flutter run - builds, installs, launches, hot reload) ──
 launch-test-app-flutter-android: build-aar install-test-app-flutter verify-tester-plugins ensure-android-emulator start-test-server
 	@device_id=$$(adb devices | grep -E 'emulator-[0-9]+\s+device' | head -1 | cut -f1); \
 	echo "🚀 Building + launching examples/flutter on Android ($$device_id; hot reload in the foreground; Ctrl-C to stop)..."; \
@@ -1418,7 +1418,7 @@ launch-test-app-flutter-ios: build-xcframework install-test-app-flutter verify-t
 # Another project on the machine notices nothing.
 #
 # `clean-all` is the wider sweep for when you suspect a shared cache rather than
-# this repo — it adds the machine-wide counterpart of each of those, which means
+# this repo - it adds the machine-wide counterpart of each of those, which means
 # deleting build state that belongs to other projects and costs their owner a
 # rebuild or a re-download. It asks first; `YES=1 make clean-all` skips the
 # prompt.
@@ -1445,7 +1445,7 @@ clean:
 	-rm -rf js/capacitor/android/build
 	@# Flutter
 	-rm -rf examples/flutter/.dart_tool examples/flutter/build
-	@# Metro / RN cache. Only this app's — see reset-rn-metro.
+	@# Metro / RN cache. Only this app's - see reset-rn-metro.
 	-rm -rf examples/rn/.metro-cache
 	-rm -rf examples/rn/node_modules/.cache
 	@# RN native module SDK build artifacts
@@ -1478,7 +1478,7 @@ clean:
 # where "it must be stale, but I cannot see how" usually turns out to be true,
 # and the only way to clear ours is to clear the lot.
 #
-# It asks first, before deleting anything at all — the script's header explains
+# It asks first, before deleting anything at all - the script's header explains
 # what each line costs the other projects on the machine. `YES=1 make clean-all`
 # skips the prompt; `ARGS=--dry-run` prints the sweep without running it.
 clean-all:
@@ -1486,9 +1486,9 @@ clean-all:
 
 # The self-hosted GitHub Actions runner, which neither of the above reaches: it
 # keeps a job workspace and a hosted-tool cache per repo and prunes neither, so
-# a few e2e runs are worth ten gigabytes. Nothing it clears is unique — the
+# a few e2e runs are worth ten gigabytes. Nothing it clears is unique - the
 # workspace comes back with actions/checkout, the tool cache with the setup-*
-# actions — but the tool cache is a slow re-download, so that one is opt-in.
+# actions - but the tool cache is a slow re-download, so that one is opt-in.
 #
 # Registration and the runner binaries are never touched, and neither are the
 # caches the runner shares with local builds; `clean-all` owns those.
@@ -1575,7 +1575,7 @@ endef
 e2e-native-android: build-aar verify-tester-plugins ensure-android-emulator start-test-server
 	@# SDK's own instrumented test suite runs out of the repo-root Gradle build
 	@# (settings.gradle includes only `:media-cache-android`). Test apps do NOT
-	@# include media-cache-android as a subproject anymore — they consume the
+	@# include media-cache-android as a subproject anymore - they consume the
 	@# AAR from mavenLocal just like downstream users will.
 	@$(QUIET) native-android-gradle -- \
 		bash -c "GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:connectedDebugAndroidTest"
@@ -1657,7 +1657,7 @@ e2e-flutter-android: build-aar install-test-app-flutter verify-tester-plugins en
 e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugins ensure-ios-simulator start-test-server
 	@# `flutter test` triggers pod install only if Podfile.lock is stale,
 	@# so when we add or remove source files from the :path-based DemoPlugins
-	@# pod the pbxproj can drift silently — forcing `pod install` here
+	@# pod the pbxproj can drift silently - forcing `pod install` here
 	@# keeps the Runner's Pods.xcodeproj in sync with the symlinked
 	@# tester-plugins/ tree on every e2e run.
 	cd examples/flutter/ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
@@ -1677,7 +1677,7 @@ e2e-flutter-ios: build-xcframework install-test-app-flutter verify-tester-plugin
 # install-test-app-ionic implies pack-core + pack-capacitor.
 
 e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure-android-emulator start-test-server
-	@# No more `rm -rf android/media-cache/build` — with AAR consumption
+	@# No more `rm -rf android/media-cache/build` - with AAR consumption
 	@# every test app resolves the SDK through mavenLocal, so there's no
 	@# shared mutable `:media-cache-android` build dir to collide on.
 	@$(QUIET) ionic-android-assemble -- \
@@ -1698,7 +1698,7 @@ e2e-ionic-android: build-aar install-test-app-ionic verify-tester-plugins ensure
 
 e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins ensure-ios-simulator start-test-server
 	@# `cap sync` only re-runs `pod install` when Podfile.lock diverges from
-	@# the on-disk manifest — so adding/removing sources inside a
+	@# the on-disk manifest - so adding/removing sources inside a
 	@# `:path`-based pod (like DemoPlugins) leaves the Runner's Pods
 	@# xcodeproj stale. Force it here so every e2e run rediscovers the
 	@# symlinked tester-plugins/ tree.
@@ -1714,15 +1714,15 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 # native, so the same fixtures and assertions exercise iOS / Android
 # WebViews **and** the pure-web runtime.
 #
-#   make e2e-ionic-web — Capacitor MediaCacheWeb plugin (vite preview)
-#   make e2e-rn-web    — RN-Web (`react-native-web`) + media-cache-react-native
+#   make e2e-ionic-web - Capacitor MediaCacheWeb plugin (vite preview)
+#   make e2e-rn-web    - RN-Web (`react-native-web`) + media-cache-react-native
 #                        web stub + JS createJSBackend (expo export → npx serve)
-#   make e2e-web       — both, continue-on-fail aggregator
+#   make e2e-web       - both, continue-on-fail aggregator
 #
 # Each target rebuilds the static bundle from the just-packed tarballs
 # (so the JS core / RN SDK pinned in the tester app always matches HEAD)
 # and lets Playwright's `webServer` config bring up the test server and
-# static server itself — no manual orchestration.
+# static server itself - no manual orchestration.
 
 e2e-ionic-web: install-test-app-ionic
 	@echo "🌐 Building Capacitor web bundle..."

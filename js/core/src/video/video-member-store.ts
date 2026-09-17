@@ -2,7 +2,7 @@
  * Shared member-store plumbing for the player adapters (hls.js loader, dash.js
  * interceptor, Shaka filter). Each video becomes **one composite entry** keyed
  * by its master-manifest URL; every manifest / playlist / segment / key request
- * is a **member** under it — the same parent key and member-id scheme the warm
+ * is a **member** under it - the same parent key and member-id scheme the warm
  * path (`cache.get(manifestUrl, { variant/range })`) uses, so a warmed section
  * is replayable and a played section is available offline (design §4n).
  *
@@ -31,7 +31,7 @@ import { logOf, type Log } from "../logging/index.js";
 import { fetchRange, RangeHttpError } from "../range-fetch.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "../signed-url.js";
 
-/** What a cached request is — drives per-class TTL. */
+/** What a cached request is - drives per-class TTL. */
 export type MemberKind = "manifest" | "segment" | "key";
 
 /** A persisted signed URL + its (optional) expiry, keyed by the stable URL. */
@@ -55,7 +55,7 @@ export interface VideoMemberStoreConfig {
   /** Manifest format for this stream (stored on the parent entry). */
   format?: "hls" | "dash";
   /**
-   * Full per-video options — base request options (`strategy`, `headers`,
+   * Full per-video options - base request options (`strategy`, `headers`,
    * `credentials`, `tags`, `version`, `priority`, `pinned`, `retry`,
    * `includeQueryString`, …) plus composite knobs (`manifestTtl` / `segmentTtl`
    * / `keyTtl`, `videoEvictionMode`, `chunkSizeBytes`, …). Forwarded verbatim to
@@ -67,7 +67,7 @@ export interface VideoMemberStoreConfig {
    * Called after a member lands, with a getter for the parent's byte coverage.
    *
    * A getter rather than the coverage itself because reading it is the
-   * variable-cost part — it grows with segment count — and the consumer gates
+   * variable-cost part - it grows with segment count - and the consumer gates
    * on whether anyone is actually listening for progress. This is the adaptive
    * analogue of the progressive path's `onRangeWritten`, and of the native
    * core's composite-coverage hook: hls.js and dash.js own their MSE buffers,
@@ -99,8 +99,8 @@ export class VideoMemberStore {
   private readonly resolveSignedUrl?: SignedUrlResolver;
   /**
    * Resolved signed URLs keyed by their stable URL, reused until they near
-   * expiry (same 30s buffer as the standard get() path). Lazily hydrated from —
-   * and written through to — the storage adapter under
+   * expiry (same 30s buffer as the standard get() path). Lazily hydrated from -
+   * and written through to - the storage adapter under
    * `${parentKey}:signed-urls`, so non-expired signatures survive an app
    * restart (mirrors how the index entry persists `url` / `signedUrlExpiresAt`
    * on the standard get() path). `null` until first hydrated.
@@ -148,7 +148,7 @@ export class VideoMemberStore {
    * Note a request so the video's parent key can be established. The first
    * manifest seen becomes the **master** (its bytes map to the `"manifest"`
    * member id, shared with the warm path). The parent **key** is taken from the
-   * first request of any kind — so a lone playlist/segment/key load (no master)
+   * first request of any kind - so a lone playlist/segment/key load (no master)
    * still caches under a single entry rather than not at all.
    */
   note(url: string, isManifest: boolean): void {
@@ -293,7 +293,7 @@ export class VideoMemberStore {
       return await this.fetchOnce(url, opts, false);
     } catch (err) {
       // A 401/403 on a signed request usually means the signature expired
-      // mid-playback (common on long videos): re-resolve once and retry —
+      // mid-playback (common on long videos): re-resolve once and retry -
       // mirrors the standard get() path in strategies.ts.
       if (this.resolveSignedUrl && isAuthError(err)) {
         this.log.warn("signed_url.expired", { reason: "member-fetch-rejected", url });
@@ -338,7 +338,7 @@ export class VideoMemberStore {
       if (resp.status === 401 || resp.status === 403) {
         throw new RangeHttpError(resp.status, url);
       }
-      throw new Error(`Failed to fetch "${url}" — HTTP ${resp.status}`);
+      throw new Error(`Failed to fetch "${url}" - HTTP ${resp.status}`);
     }
     return resp.arrayBuffer();
   }
@@ -379,7 +379,7 @@ export class VideoMemberStore {
   /** Hydrate the signed-URL map from index storage once (per parent key). */
   private loadSignedUrls(): Promise<Map<string, SignedUrlRecord>> {
     if (this.signedUrls) return Promise.resolve(this.signedUrls);
-    // Not hydratable until a parent key exists — hand back a transient map so
+    // Not hydratable until a parent key exists - hand back a transient map so
     // signing still works; it gets persisted once the parent key is known.
     if (!this._parentKey) return Promise.resolve(new Map());
     if (!this.signedUrlsLoading) {
@@ -423,7 +423,7 @@ export class VideoMemberStore {
   }
 }
 
-/** A 401/403 — a signed URL the origin rejected (signature likely expired). */
+/** A 401/403 - a signed URL the origin rejected (signature likely expired). */
 function isAuthError(err: unknown): boolean {
   return (
     err instanceof RangeHttpError && (err.status === 401 || err.status === 403)

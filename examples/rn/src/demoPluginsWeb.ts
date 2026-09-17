@@ -1,5 +1,5 @@
 /**
- * The web half of the demo plugins — JS twins of the four C++ plugins in
+ * The web half of the demo plugins - JS twins of the four C++ plugins in
  * `native/tester-plugins/demo_plugins.cpp`, which every example app reaches
  * through a symlink (`android/app/src/main/cpp/`, `ios/DemoPlugins/`), plus
  * the counters the ops read back.
@@ -29,7 +29,7 @@ function bump(hook: string): void {
   counters[hook] = (counters[hook] ?? 0) + 1;
 }
 
-/** Hook signatures are structural — the engine calls whatever is present. */
+/** Hook signatures are structural - the engine calls whatever is present. */
 export interface JsPlugin {
   name: string;
   requestWillStart?(ctx: unknown): void;
@@ -40,7 +40,7 @@ export interface JsPlugin {
   handlerDidError?(ctx: unknown, error: Error): null;
 }
 
-/** XOR is self-inverse, so one routine serves write and read — as in C++. */
+/** XOR is self-inverse, so one routine serves write and read - as in C++. */
 function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
   const src = new Uint8Array(data);
   const out = new Uint8Array(src.length);

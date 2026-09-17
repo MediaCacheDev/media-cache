@@ -29,12 +29,12 @@ const rawPlugin = registerPlugin<MediaCachePlugin>('MediaCache', {
  * Encode a `Uint8Array` as base64 without depending on `btoa` (which is
  * undefined under Node test harnesses) or Buffer (which doesn't exist in
  * the browser). Mirrors the helper used by the RN bridge / Flutter
- * channel — same wire shape ends up at the native plugin in all three
+ * channel - same wire shape ends up at the native plugin in all three
  * runtimes.
  */
 function bytesToBase64(bytes: Uint8Array): string {
   // Prefer Node's `Buffer` when present (test runners under jsdom +
-  // Vitest expose it on `globalThis`) — saves the chunked
+  // Vitest expose it on `globalThis`) - saves the chunked
   // `String.fromCharCode` dance below. We dodge the typed-`Buffer`
   // import to keep `@types/node` out of the public Capacitor surface.
   const g = globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: string): string } } };
@@ -76,7 +76,7 @@ const configResolvers = new Map<string, SignedUrlResolver>();
 //
 // Only `downloadProgress` is retunable through the Capacitor event bus:
 // `cacheProgress` is a streaming-tier event (`videoCacheProgress`), not a
-// `handle.on`/`cache.on` `EventType` — same split as React Native.
+// `handle.on`/`cache.on` `EventType` - same split as React Native.
 const PROGRESS_KIND_DOWNLOAD = 0;
 const EVENT_TO_PROGRESS_KIND: Partial<Record<EventType, number>> = {
   downloadProgress: PROGRESS_KIND_DOWNLOAD,
@@ -96,7 +96,7 @@ function cadenceFor(cacheId: string): NativeProgressCadence {
     c = new NativeProgressCadence(
       (kind, key, intervalMs) => {
         const fn = rawPlugin.setProgressCadence;
-        // Fire-and-forget. Older native builds without the method reject —
+        // Fire-and-forget. Older native builds without the method reject -
         // swallow so the per-subscriber JS throttle still applies.
         if (typeof fn === 'function') {
           void fn({ cacheId, kind, key, intervalMs, minBytes: -1 }).catch(() => {});
@@ -146,8 +146,8 @@ function logOf(cacheId: string): Log {
 }
 
 /**
- * Routes records emitted below JavaScript — by the Kotlin/Swift SDK and the C++
- * core under it — into this cache's logger, so an app installs one sink and
+ * Routes records emitted below JavaScript - by the Kotlin/Swift SDK and the C++
+ * core under it - into this cache's logger, so an app installs one sink and
  * sees the whole stack rather than only its WebView third.
  *
  * They arrive already levelled and already redacted by the side that emitted
@@ -169,7 +169,7 @@ async function subscribeToNativeLogs(cacheId: string, log: Log): Promise<void> {
     await handle;
   } catch (error) {
     // Web has no native records to forward, and an older native plugin has no
-    // such event — neither is a failure, but the host should know why its sink
+    // such event - neither is a failure, but the host should know why its sink
     // is only seeing half the stack.
     log.debug(LogEvent.configOptionDowngraded, {
       field: 'logger',
@@ -196,7 +196,7 @@ async function callResolver(
 
 /**
  * Merge a prefetch batch's `shared` options with one item's `options`: shallow,
- * item-wins per field — except `tags`, which are UNIONED (deduped) so a shared
+ * item-wins per field - except `tags`, which are UNIONED (deduped) so a shared
  * batch tag survives alongside per-item tags. `priority` defaults to `'low'`
  * when neither layer set it. Mirrors the JS-core / C++ / Swift / Kotlin / RN /
  * Flutter merge so every platform warms with identical semantics.
@@ -221,7 +221,7 @@ const overrides = {
   async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
     const { resolveSignedUrl, logger, ...rest } = options.config ?? {};
     // Normalize staleIfError to the C-ABI number encoding before crossing the
-    // bridge (-1 unlimited / 0 never / >0 s) — native plugins read a Long.
+    // bridge (-1 unlimited / 0 never / >0 s) - native plugins read a Long.
     if (rest.staleIfError !== undefined) {
       rest.staleIfError =
         rest.staleIfError === true ? -1 : rest.staleIfError === false ? 0 : rest.staleIfError;
@@ -275,7 +275,7 @@ const overrides = {
   //
   // Cache-level (keyless) event registration. `on` delegates to the native
   // refcounted filter and, when `everyMs` is supplied, also contributes a
-  // GLOBAL producer-cadence floor across every key (design §10 — mirrors RN's
+  // GLOBAL producer-cadence floor across every key (design §10 - mirrors RN's
   // `MediaCache.on(type, cb, { everyMs })`). The floor is tied to the returned
   // listenerId so `removeCacheListener` relaxes it. `everyMs` cannot cross the
   // native bridge as a producer knob, so the aggregation lives here in JS and
@@ -306,7 +306,7 @@ const overrides = {
   //
   // Accept the cross-SDK `ArrayBuffer | Uint8Array` shape at the JS
   // surface but serialise to base64 before crossing the Capacitor bridge
-  // — Capacitor's JSON codec doesn't carry typed-array buffers, so every
+  // - Capacitor's JSON codec doesn't carry typed-array buffers, so every
   // other plugin (RN's `MediaCacheModule`, Flutter's MethodChannel, the
   // Swift / Kotlin facades) ends up doing the same encode-then-decode
   // dance. Doing it in the JS proxy keeps the rest of the platform
@@ -329,7 +329,7 @@ const overrides = {
     }
 
     // File-install dispatch: native side renames or copies the file
-    // directly. Bytes never cross the WebView↔native bridge — the whole
+    // directly. Bytes never cross the WebView↔native bridge - the whole
     // point of the path-based variant. Web has no real-FS analogue;
     // MediaCacheWeb.putFromPath throws a clear UnsupportedError instead
     // of trying to fake it via OPFS / Origin Private FS.
@@ -342,7 +342,7 @@ const overrides = {
       typeof (data as { path?: unknown }).path === 'string'
     ) {
       const filePut = data as { path: string; move?: boolean };
-      // Strip `file://` URI prefix — `Filesystem.getUri()` and
+      // Strip `file://` URI prefix - `Filesystem.getUri()` and
       // `expo-file-system` both return `file:///...` URIs, but the native
       // side wants a plain absolute path. Idempotent for already-clean
       // paths so callers can pass either shape.
@@ -437,7 +437,7 @@ const overrides = {
   },
 
   /**
-   * Warm one or more entries ahead of first use — the cross-platform file
+   * Warm one or more entries ahead of first use - the cross-platform file
    * prefetch verb. Runs entirely in the JS proxy: it normalizes the three call
    * forms, merges shared+item options, and loops `get(...)` fire-and-forget, so
    * it works identically on web and on device (each `get` bridges to the native
@@ -447,10 +447,10 @@ const overrides = {
    * `priority: 'low'` unless an item/shared option overrides.
    *
    * Three call forms via the `input` field:
-   *  - `string` — a single URL (`sharedOptions` are that URL's own, so a
+   *  - `string` - a single URL (`sharedOptions` are that URL's own, so a
    *    `cacheKey` is allowed here).
-   *  - `string[]` — many URLs sharing one option set.
-   *  - `PrefetchItem[]` — per-URL options; item wins over shared (tags union),
+   *  - `string[]` - many URLs sharing one option set.
+   *  - `PrefetchItem[]` - per-URL options; item wins over shared (tags union),
    *    a shared `cacheKey` is ignored (would collide across URLs; dev-mode warn).
    */
   async prefetch(options: {
@@ -475,7 +475,7 @@ const overrides = {
       items = input as PrefetchItem[];
     }
 
-    // `cacheKey` can't be shared across a batch — every URL would collide onto
+    // `cacheKey` can't be shared across a batch - every URL would collide onto
     // the same key. Strip it from the shared layer (dev-mode warn); per-item
     // `cacheKey` is honored via the merge below.
     if (shared.cacheKey !== undefined) {
@@ -522,7 +522,7 @@ const overrides = {
    * through the Capacitor bridge (parity with Swift's
    * `eventEmitter().onForKey`), this upgrades transparently.
    *
-   * Returns synchronously — the underlying fetch and the per-key
+   * Returns synchronously - the underlying fetch and the per-key
    * subscription are kicked off as background promises and observed
    * through `handle.state` / `handle.on(...)` / `handle.onChange(...)`.
    */
@@ -563,7 +563,7 @@ const overrides = {
     };
 
     const opts = options.options ?? {};
-    // Resolve the cache key synchronously where we can — explicit
+    // Resolve the cache key synchronously where we can - explicit
     // `cacheKey` wins, otherwise the URL is used as-is. Query-string
     // stripping still happens on the native side at fetch time, so a
     // mismatch here only affects per-key event filtering for the rare
@@ -617,7 +617,7 @@ export type MediaCacheClient = Omit<MediaCachePlugin, 'put' | 'get'> & {
    *
    * [MediaCachePlugin] declares the slim {@link CachedMediaWire} the native
    * side puts on the bridge. The proxy wraps that in a {@link CachedMedia}
-   * before any caller sees it, and this override is what says so — inheriting
+   * before any caller sees it, and this override is what says so - inheriting
    * the wire shape left the body readers unreachable without a cast, so no
    * consumer called them and nothing noticed they were fetching a path the
    * WebView could not load.
@@ -641,7 +641,7 @@ export type MediaCacheClient = Omit<MediaCachePlugin, 'put' | 'get'> & {
      * - `{ path, move? }` → file-install, native-only. Bytes never cross
      *   the bridge; the native plugin renames (`move = true`; `rename(2)`,
      *   atomic on same FS, copy + unlink across FS) or copies the file.
-     *   On web this branch throws — there's no real-FS equivalent.
+     *   On web this branch throws - there's no real-FS equivalent.
      */
     data: ArrayBuffer | Uint8Array | string | { path: string; move?: boolean };
     options?: PutOptions;

@@ -3,7 +3,7 @@
  *
  * The rule is not "mint a blob unless you can't". `URL.createObjectURL`
  * registers the `Blob` in a process-global registry holding a strong reference
- * until `revokeObjectURL`, and `new Blob([data])` copies — so on a runtime with
+ * until `revokeObjectURL`, and `new Blob([data])` copies - so on a runtime with
  * real files, every `get()` of a cached video copies it into the heap and pins
  * it there (measured: 600 MB resident for three handles on a 200 MB file). For
  * a library whose job is keeping large media *off* the heap, that is backwards.
@@ -20,7 +20,7 @@ import type { Log } from "./logging/index.js";
  *
  * Deliberately **not** a `typeof URL.createObjectURL === "function"` check.
  * Node has had that function since 16.7, so feature-detecting it resolves true
- * there and does exactly the wrong thing — quietly, with the memory cost above.
+ * there and does exactly the wrong thing - quietly, with the memory cost above.
  * The presence of the function is evidence of nothing; what matters is whether
  * we are somewhere a `blob:` URL can be handed to a player or an `<img>`.
  */
@@ -38,7 +38,7 @@ const URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
  *
  * Each segment is encoded separately so that spaces and `#` survive without
  * the separators being mangled. A value that already carries a scheme is left
- * alone: something upstream — a streaming proxy, a `cacheWillRead` plugin —
+ * alone: something upstream - a streaming proxy, a `cacheWillRead` plugin -
  * has already decided what it is.
  */
 export function toFileUri(path: string): string {
@@ -48,7 +48,7 @@ export function toFileUri(path: string): string {
 }
 
 /**
- * Mint a blob URL for a **byte window** — a ranged read or a manifest member.
+ * Mint a blob URL for a **byte window** - a ranged read or a manifest member.
  *
  * Unlike the whole-entry case this has no alternative: `src` is a `string`, a
  * `Blob` is not one, and no path can name "bytes X to Y" of a file that may
@@ -69,7 +69,7 @@ export function blobSrcForWindow(
 ): string {
   if (typeof URL.createObjectURL !== "function" || typeof Blob !== "function") {
     throw new Error(
-      `media-cache: cannot produce a \`src\` for ${what} — this runtime has no ` +
+      `media-cache: cannot produce a \`src\` for ${what} - this runtime has no ` +
         `URL.createObjectURL. A byte range has no file path to point at, so there ` +
         `is no fallback. Read the bytes with \`.data()\` instead, or run somewhere ` +
         `with the Blob APIs (any browser, or Node 18+).`,
@@ -85,14 +85,14 @@ const warnedAdapters = new WeakSet<object>();
 const mintedObjectUrls = new WeakMap<object, Promise<string>>();
 
 /**
- * Back {@link CachedMedia.objectUrl} — a blob URL over the cached bytes, minted
+ * Back {@link CachedMedia.objectUrl} - a blob URL over the cached bytes, minted
  * on demand and at most once per result.
  *
  * This is the escape hatch for the case with no other answer: memory storage
  * off the web, where the bytes live in a heap `Map` and have no path. It is a
  * method rather than a lazy `src` getter on purpose. A getter would allocate
- * invisibly — a `console.log`, a spread, a `structuredClone` or a test's
- * deep-equal would each pin a copy of the asset — and it would not even be
+ * invisibly - a `console.log`, a spread, a `structuredClone` or a test's
+ * deep-equal would each pin a copy of the asset - and it would not even be
  * lazy, because the download handle reads `src` on every resolution.
  *
  * Memoised so that calling it twice hands back the same URL and a single
@@ -154,13 +154,13 @@ export async function resolveWholeEntrySrc(opts: {
 
   if (isWebRuntime()) return opts.webFallback;
 
-  // Off the web with nothing on disk — memory storage on Node or React Native.
+  // Off the web with nothing on disk - memory storage on Node or React Native.
   // There is no honest URL for bytes that live only in a heap `Map`: returning
   // the cache key hands back the origin URL, so binding it re-downloads the
   // thing we just cached, and reports a cache hit while doing it.
   //
   // Warned once per adapter, not once per `get()`. Memory is the default off
-  // the web, so this condition is not an anomaly to flag repeatedly — it is a
+  // the web, so this condition is not an anomaly to flag repeatedly - it is a
   // property of the configuration, and a record on every read would drown the
   // log it is trying to draw attention to.
   if (!warnedAdapters.has(opts.storage)) {

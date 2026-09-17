@@ -1,5 +1,5 @@
 // Phase 2 (event-emission plan §4): the widened, struct-based C ABI event
-// surface — `mc_on_event` / `mc_on_event_for_key` deliver the full `mc_event_t`
+// surface - `mc_on_event` / `mc_on_event_for_key` deliver the full `mc_event_t`
 // payload, `mc_remove_event` detaches, and per-cache listeners are dropped on
 // `mc_destroy` (no use-after-free).
 
@@ -46,7 +46,7 @@ void onEvent(const mc_event_t* ev, void* user) {
     c->lastReason = ev->reason ? ev->reason : "";
 }
 
-// Owned-delivery callback: mirrors the async consumer contract — copy out the
+// Owned-delivery callback: mirrors the async consumer contract - copy out the
 // fields, then release the heap-owned event via mc_event_free. `mc_on_event`'s
 // borrowed struct must NOT be freed; only the owned variant's may (and must).
 void onEventOwned(const mc_event_t* ev, void* user) {
@@ -110,7 +110,7 @@ TEST_F(CapiEventsTest, OnEventDeliversFullStructOnPut) {
     mc_remove_event(cache_, id);
 }
 
-// mc_remove_event detaches — no further deliveries.
+// mc_remove_event detaches - no further deliveries.
 TEST_F(CapiEventsTest, RemoveEventStopsDelivery) {
     Capture cap;
     int id = mc_on_event(cache_, kCacheStored, onEvent, &cap);
@@ -150,7 +150,7 @@ TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
 
 // mc_set_progress_cadence retunes the CacheProgress producer per key: a fine
 // (per-write) override emits on every coverage growth, while a coarse override
-// on a sibling key collapses the same burst — proving the C ABI routes to the
+// on a sibling key collapses the same burst - proving the C ABI routes to the
 // right kind + key and the core honours it (design §10).
 TEST_F(CapiEventsTest, ProgressCadenceCabiRetunesCacheProgressPerKey) {
     Capture fine, coarse;
@@ -211,7 +211,7 @@ TEST_F(CapiEventsTest, EventFreeNullIsSafe) {
 }
 
 // A late mc_remove_event after mc_destroy must not crash (per-cache registry
-// erased on destroy — the id no longer resolves against freed state).
+// erased on destroy - the id no longer resolves against freed state).
 TEST_F(CapiEventsTest, RemoveAfterDestroyIsSafe) {
     Capture cap;
     int id = mc_on_event(cache_, kCacheStored, onEvent, &cap);

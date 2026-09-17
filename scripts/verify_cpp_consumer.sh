@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# verify_cpp_consumer.sh — prove libmediacache is consumable from outside the repo.
+# verify_cpp_consumer.sh - prove libmediacache is consumable from outside the repo.
 #
 # The C++ core is distributed as source, consumed by CMake (RENAME_PLAN §13).
-# Nothing in the repo's own build exercises that path — every SDK compiles the
-# sources directly — so this script stands in for an external project and
+# Nothing in the repo's own build exercises that path - every SDK compiles the
+# sources directly - so this script stands in for an external project and
 # checks both supported entry points:
 #
-#   1. find_package(MediaCache)  — against a real install tree
-#   2. FetchContent + SOURCE_SUBDIR — the snippet the README documents
+#   1. find_package(MediaCache)  - against a real install tree
+#   2. FetchContent + SOURCE_SUBDIR - the snippet the README documents
 #
 # Both link MediaCache::mediacache and the optional MediaCache::curl_http, and
 # both compile a translation unit that includes the public headers, so a header
@@ -73,8 +73,8 @@ echo "── 2/2  FetchContent + SOURCE_SUBDIR (the documented snippet) ──�
 mkdir -p "$WORK/fetch-content"
 consumer_main > "$WORK/fetch-content/main.cpp"
 # SOURCE_DIR stands in for GIT_REPOSITORY so the check stays offline; the
-# SOURCE_SUBDIR hop into the monorepo — the part that actually breaks when the
-# core moves — is exercised for real.
+# SOURCE_SUBDIR hop into the monorepo - the part that actually breaks when the
+# core moves - is exercised for real.
 cat > "$WORK/fetch-content/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.16)
 project(consumer_fetch_content LANGUAGES CXX)

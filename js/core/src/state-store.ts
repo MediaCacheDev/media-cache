@@ -37,7 +37,7 @@ export interface DownloadState {
  * vocabulary across the per-handle and per-store subscription paths.
  *
  * Throttling is applied to *the listener call*, not to the underlying
- * cache event — `downloads[key]` always reflects the latest event;
+ * cache event - `downloads[key]` always reflects the latest event;
  * the listener is just woken at most once every `everyMs`. Terminal
  * status transitions (`complete` / `failed` / `cancelled`) bypass the
  * throttle by default so consumers don't miss the moment a download
@@ -85,7 +85,7 @@ export interface SubscribeKeyOptions {
  * }, { everyMs: 100, deltaPercent: 5 });
  * ```
  *
- * Returns the wrapping unsubscribe function — calling it both
+ * Returns the wrapping unsubscribe function - calling it both
  * detaches from the store *and* clears any pending trailing call.
  */
 export function subscribeKeyThrottled(
@@ -164,7 +164,7 @@ export function subscribeKeyThrottled(
         trailingTimer = setTimeout(fire, everyMs - elapsed);
       }
     } else {
-      // No time gate, but delta-only didn't fire either — drop event.
+      // No time gate, but delta-only didn't fire either - drop event.
     }
   };
 
@@ -184,16 +184,16 @@ export function subscribeKeyThrottled(
  * Equivalent to a {@link CacheEntry} (the on-disk metadata) decorated with two
  * runtime-only fields the store maintains for hook consumers:
  *
- *  - `src` — the local file URI / data URI the entry can be served from. Set
+ *  - `src` - the local file URI / data URI the entry can be served from. Set
  *    once `cache.get()` resolves (or, for entries seeded by `cacheStored`
  *    events, the next time the entry is resolved). `null` while the entry is
  *    only known by metadata.
- *  - `error` — last-known error message for this key. Survives across renders
+ *  - `error` - last-known error message for this key. Survives across renders
  *    so consumers can show a persistent error banner without re-running a
  *    failed fetch. Cleared on the next successful resolve.
  *
  * Live, transient resolve state (loading flag, percent progress, status enum)
- * is **not** carried here — those overlap with the per-request
+ * is **not** carried here - those overlap with the per-request
  * {@link DownloadHandle} and the per-key entry in `downloads`. Read them off
  * the Handle returned by `cache.get()` / `store.resolve()`, or off
  * `snapshot.downloads[key]` if you only need progress.
@@ -213,7 +213,7 @@ export interface CacheSnapshot {
   lastEvent: CacheEvent | null;
 }
 
-/** Signed URL resolver — returns a concrete URL and optional expiry. */
+/** Signed URL resolver - returns a concrete URL and optional expiry. */
 export interface SignedUrlResult {
   url: string;
   expiresAt?: number;
@@ -227,7 +227,7 @@ export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<Signe
  *
  * A deliberate subset of {@link CacheRequestOptions}: the fields that survive
  * a bridge crossing and mean something for a *reactive* read. Fetch-time-only
- * handles (`signal`, `body`, `onProgress`) are excluded — the store owns the
+ * handles (`signal`, `body`, `onProgress`) are excluded - the store owns the
  * request lifecycle, so a hook can't hold the other end of them.
  */
 export interface ResolveOptions {
@@ -238,7 +238,7 @@ export interface ResolveOptions {
   ttl?: number;
   tags?: string[];
   pinned?: boolean;
-  /** Extra request headers for this resolve — auth tokens, CDN signatures. */
+  /** Extra request headers for this resolve - auth tokens, CDN signatures. */
   headers?: Record<string, string>;
   /** Retry policy for this resolve, overriding the cache-level default. */
   retry?: RetryConfig;
@@ -260,7 +260,7 @@ export interface CacheStore {
    * Subscribe to *every* state change. Suitable for whole-snapshot
    * consumers (Redux / Zustand / MobX projections, `useCacheState`).
    * For hooks that only care about a single keyed row, prefer
-   * {@link CacheStore.subscribeKey} — it skips the global fan-out.
+   * {@link CacheStore.subscribeKey} - it skips the global fan-out.
    */
   subscribe(listener: () => void): () => void;
   /**
@@ -279,7 +279,7 @@ export interface CacheStore {
    * Listeners are *not* invoked for events that affect unrelated
    * keys, nor for keyless events such as `cacheSyncCompleted`. This
    * drops the per-event listener fan-out from O(total subscribed
-   * hooks) to O(hooks bound to this key) — typically 1 — making the
+   * hooks) to O(hooks bound to this key) - typically 1 - making the
    * store O(1) per event under heavy hook usage (e.g. infinite-scroll
    * image grids).
    *
@@ -295,7 +295,7 @@ export interface CacheStore {
    * Kick off a fetch for `urlOrKey` and return the underlying download
    * handle (a {@link DownloadHandle} on the JS core; a backend-specific
    * cancellable promise on RN). The store passively observes cache events
-   * and keeps `entries[key]` / `downloads[key]` in sync — callers who only
+   * and keeps `entries[key]` / `downloads[key]` in sync - callers who only
    * care about the snapshot can ignore the return value.
    *
    * Returns `null` only when:
@@ -311,7 +311,7 @@ export interface CacheStore {
 // ─── All event types we subscribe to ─────────────────────
 
 /**
- * Always-on events. Low frequency, cheap to observe — the store
+ * Always-on events. Low frequency, cheap to observe - the store
  * subscribes to these unconditionally so `entries` / `downloads` /
  * `metrics` snapshot slices stay accurate even when no UI is mounted.
  */
@@ -335,7 +335,7 @@ const ALWAYS_ON_EVENTS: CacheEventType[] = [
 ];
 
 /**
- * High-frequency events that the store only subscribes to lazily —
+ * High-frequency events that the store only subscribes to lazily -
  * the cache emitter gates emission on `hasListenersFor(type)`, so as
  * long as the store doesn't register a listener, the cache won't
  * allocate progress event objects or stream the response body in
@@ -362,15 +362,15 @@ function entryToStoreEntry(
  *
  * The store subscribes to all cache events and maintains an immutable
  * snapshot. Per-mutation updates are incremental (single `getEntrySync(key)`
- * lookup) — there's no full `cache.list()` rebuild on the hot path.
+ * lookup) - there's no full `cache.list()` rebuild on the hot path.
  *
  * Compatible with React's `useSyncExternalStore`, Redux, Zustand, and MobX.
- * Zero overhead when not created — the cache works in silence without it.
+ * Zero overhead when not created - the cache works in silence without it.
  */
 export function createCacheStore(cache: MediaCache): CacheStore {
   const log = logOf(cache).child({ plugin: "state-store" });
   const listeners = new Set<() => void>();
-  // Per-key listener buckets — populated by `subscribeKey()`. Each event
+  // Per-key listener buckets - populated by `subscribeKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
   // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -411,7 +411,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     updateDownloads(event, downloads);
     lastEventType = event.type;
 
-    // Incremental, O(1) entry maintenance — no full list() rebuild on the hot
+    // Incremental, O(1) entry maintenance - no full list() rebuild on the hot
     // path. `cache.getEntrySync` is a Map lookup against the in-memory
     // metadata store.
     switch (event.type) {
@@ -457,7 +457,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     notifyForEvent(event);
 
     // Terminal download events are emitted from inside the download's own
-    // execute path — BEFORE the DownloadQueue's `.finally()` decrements its
+    // execute path - BEFORE the DownloadQueue's `.finally()` decrements its
     // active counter. The snapshot built above therefore still counts the
     // finished download as active, and since no further event follows the
     // decrement, it would stay stale forever (activeCount pinned at 1 after
@@ -495,7 +495,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   }
 
   // Lazy `downloadProgress` subscription. The cache emitter gates
-  // event emission on `hasListenersFor("downloadProgress", key)` —
+  // event emission on `hasListenersFor("downloadProgress", key)` -
   // if neither the store nor any handle is listening, the cache
   // skips chunked-body streaming and per-chunk allocation entirely.
   // We track our own lazy attachment so progress flows only while at
@@ -518,7 +518,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     else detachLazyListeners();
   }
 
-  // Initial entries hydration — single `cache.list()` at startup, then
+  // Initial entries hydration - single `cache.list()` at startup, then
   // incremental from events.
   void (async () => {
     try {
@@ -529,7 +529,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       entriesMap = map;
       freezeEntries();
       rebuildSnapshot(null);
-      // Initial hydration touched real entries — wake the per-key
+      // Initial hydration touched real entries - wake the per-key
       // listeners that were registered before hydration finished.
       notifyAll();
     } catch (err) {
@@ -593,7 +593,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       listener();
     } catch (err) {
       // Isolating the store from a broken subscriber is right, but the
-      // subscriber's own error would otherwise vanish — and a component that
+      // subscriber's own error would otherwise vanish - and a component that
       // throws on every render update is invisible from the outside.
       log.error("listener.threw", { reason: "store-subscriber", error: asError(err) });
     }
@@ -655,7 +655,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
   // Track in-flight resolves so back-to-back `resolve()` calls for the same
   // key dedupe at the store boundary too. We can't return the original handle
-  // (its consumer owns its lifecycle) — null signals "in flight elsewhere".
+  // (its consumer owns its lifecycle) - null signals "in flight elsewhere".
   const inFlightResolves = new Map<string, DownloadHandle>();
 
   function resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null {
@@ -665,14 +665,14 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     const existing = entriesMap[key];
     const inflight = inFlightResolves.get(key);
     if (inflight) return null;
-    // `src !== null`, not `src` — the two falsy values mean opposite things.
+    // `src !== null`, not `src` - the two falsy values mean opposite things.
     // `null` is "never resolved", which is how startup hydration seeds every
     // entry `cache.list()` reports, and those still need a resolve to get a
     // URL. `""` is a *completed* resolve that had no URL to offer, which is the
     // honest answer for memory storage off the web; treating it as unresolved
     // re-fetches something already cached on every call.
     if (existing?.complete && existing.src !== null) {
-      // Mirror the signed-URL refresh logic that lives in `cache.get()` —
+      // Mirror the signed-URL refresh logic that lives in `cache.get()` -
       // if the URL is still valid we can serve from cache without going to
       // the network.
       const expiresAt = existing.signedUrlExpiresAt;
@@ -690,7 +690,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       notifyForKey(key);
     }
 
-    // Delegate the actual fetch to `cache.get()` — same code path users
+    // Delegate the actual fetch to `cache.get()` - same code path users
     // would invoke directly. The cache handles dedup, signed-URL refresh,
     // 403 retries, SWR, etc. The store just observes the events that fall
     // out of it and keeps `entries[key].src` populated so the snapshot
@@ -723,7 +723,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         notifyForKey(resolvedKey);
         // If the cache promoted us under a different key (e.g. signed
         // URL resolved to a different stable key), wake listeners on
-        // the *original* key too — they're tracking the URL the caller
+        // the *original* key too - they're tracking the URL the caller
         // asked for, not the canonical key.
         if (resolvedKey !== key) notifyKeyed(key);
       })

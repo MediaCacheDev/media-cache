@@ -5,16 +5,16 @@ import Heading from "@theme/Heading";
 
 import styles from "./landing.module.css";
 
-// Every card leads to the SAME quickstart page — the ?platform= param just
+// Every card leads to the SAME quickstart page - the ?platform= param just
 // flips the global platform selection (see src/lib/platform-context.tsx).
 const PLATFORMS: Array<{ label: string; to: string; blurb: string }> = [
   { label: "Web / JS", to: "/getting-started/quick-start?platform=react", blurb: "React, Vue, Angular, Svelte, Solid, Preact, or no framework at all" },
-  { label: "React Native", to: "/getting-started/quick-start?platform=react-native", blurb: "JS core on web, C++ core on iOS & Android — one API" },
+  { label: "React Native", to: "/getting-started/quick-start?platform=react-native", blurb: "JS core on web, C++ core on iOS & Android - one API" },
   { label: "Flutter", to: "/getting-started/quick-start?platform=flutter", blurb: "C++ core over FFI, plus a cache-backed video_player fork" },
   { label: "Ionic / Capacitor", to: "/getting-started/quick-start?platform=ionic", blurb: "Web plugin on the JS core, native plugins on the C++ core" },
-  { label: "iOS", to: "/getting-started/quick-start?platform=ios", blurb: "MediaCacheKit — Swift API with AVPlayer integration" },
-  { label: "Android", to: "/getting-started/quick-start?platform=android", blurb: "media-cache-android — Kotlin API with ExoPlayer integration" },
-  { label: "C++ / Desktop", to: "/getting-started/quick-start?platform=desktop", blurb: "libmediacache — C++17 core with a stable C ABI" },
+  { label: "iOS", to: "/getting-started/quick-start?platform=ios", blurb: "MediaCacheKit - Swift API with AVPlayer integration" },
+  { label: "Android", to: "/getting-started/quick-start?platform=android", blurb: "media-cache-android - Kotlin API with ExoPlayer integration" },
+  { label: "C++ / Desktop", to: "/getting-started/quick-start?platform=desktop", blurb: "libmediacache - C++17 core with a stable C ABI" },
 ];
 
 const FEATURES: Array<{ title: string; body: string; to: string }> = [
@@ -25,7 +25,7 @@ const FEATURES: Array<{ title: string; body: string; to: string }> = [
   },
   {
     title: "Two cores, one API",
-    body: "A JavaScript core for the web and a C++17 core for native — the same concepts, config, and events everywhere.",
+    body: "A JavaScript core for the web and a C++17 core for native - the same concepts, config, and events everywhere.",
     to: "/introduction",
   },
   {
@@ -49,7 +49,7 @@ function Hero() {
         </Heading>
         <p className={styles.heroSubtitle}>
           Universal media cache for every platform. Cache images, video, audio,
-          and any file — with <strong>stream-while-caching</strong>, byte-range
+          and any file - with <strong>stream-while-caching</strong>, byte-range
           support, and offline-ready storage.
         </p>
         <div className={styles.heroButtons}>
@@ -109,7 +109,7 @@ function Platforms() {
 
 export default function Landing(): ReactNode {
   return (
-    <Layout description="Universal media cache for every platform — stream-while-caching video, images, audio, and any file.">
+    <Layout description="Universal media cache for every platform - stream-while-caching video, images, audio, and any file.">
       <Hero />
       <main>
         <Features />

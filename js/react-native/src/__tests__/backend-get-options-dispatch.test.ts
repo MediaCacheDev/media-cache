@@ -8,7 +8,7 @@
  * `NativeBackend.get` hand-copies an allowlist of options into
  * `MediaCache.get` (it has to: `onProgress` is a JS closure and cannot
  * cross), and `headers` / `retry` were simply missing from that list. So the
- * hooks and the class HOCs — which all reach native through this seam —
+ * hooks and the class HOCs - which all reach native through this seam -
  * accepted an auth header and silently dropped it.
  *
  * Native has supported both fields the whole time (C++ `GetOptions.headers`
@@ -25,7 +25,7 @@ const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof 
 import { NativeBackend } from "../native-backend";
 import type { RetryConfig } from "../types";
 
-describe("MediaCacheBackend.get — headers and retry dispatch", () => {
+describe("MediaCacheBackend.get - headers and retry dispatch", () => {
   let backend: NativeBackend;
 
   beforeEach(async () => {

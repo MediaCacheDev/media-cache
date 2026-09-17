@@ -1,5 +1,5 @@
 /**
- * RN Web runtime — Playwright e2e.
+ * RN Web runtime - Playwright e2e.
  *
  * Drives the same `testRegistry` op table that Detox drives on iOS /
  * Android, but in a real Chromium browser to exercise:
@@ -106,7 +106,7 @@ async function run(page: Page, opId: string): Promise<TestResult> {
  * Assert an op succeeded, printing the whole result on failure.
  *
  * `expect(r.ok, r.error).toBe(true)` reduces every failure to
- * "expected true, received false" — the op's own `error` string and the
+ * "expected true, received false" - the op's own `error` string and the
  * `data` it collected (which is where the actual diagnosis lives) never
  * reach the report. Matching against the object surfaces both.
  */
@@ -119,22 +119,22 @@ function expectOk(r: TestResult): void {
   );
 }
 
-test.describe('RN Web — basic ops', () => {
+test.describe('RN Web - basic ops', () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
   });
 
-  test('get (miss) — first fetch is not from cache', async ({ page }) => {
+  test('get (miss) - first fetch is not from cache', async ({ page }) => {
     const r = await run(page, 'get-miss');
     expectOk(r);
   });
 
-  test('get (hit) — second fetch is from cache', async ({ page }) => {
+  test('get (hit) - second fetch is from cache', async ({ page }) => {
     const r = await run(page, 'get-hit');
     expectOk(r);
   });
 
-  test('has — true after get, false after clear', async ({ page }) => {
+  test('has - true after get, false after clear', async ({ page }) => {
     const tr = await run(page, 'has-true');
     expectOk(tr);
 
@@ -152,7 +152,7 @@ test.describe('RN Web — basic ops', () => {
     expectOk(r);
   });
 
-  test('prefetch warms a batch — every URL becomes a cache hit', async ({ page }) => {
+  test('prefetch warms a batch - every URL becomes a cache hit', async ({ page }) => {
     const r = await run(page, 'prefetch-batch');
     expectOk(r);
     const d = r.data as { has: boolean[]; fromCache: boolean };
@@ -195,7 +195,7 @@ test.describe('RN Web — basic ops', () => {
   });
 });
 
-test.describe('RN Web — GetOptions', () => {
+test.describe('RN Web - GetOptions', () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
   });
@@ -213,7 +213,7 @@ test.describe('RN Web — GetOptions', () => {
   });
 });
 
-test.describe('RN Web — video playback', () => {
+test.describe('RN Web - video playback', () => {
   // Real MSE decode of the web `<StreamingVideo>`/`<CachedVideo>` build against
   // the :4567 media fixtures. Same op-ids Detox drives on native. Decode +
   // priming needs a bigger budget than the byte-level ops above.
@@ -240,7 +240,7 @@ test.describe('RN Web — video playback', () => {
     expect((r.data as { mediaRequests: number }).mediaRequests).toBe(0);
   });
 
-  // V7.7 — dual-core parity: the JS core (this web run) must satisfy the exact
+  // V7.7 - dual-core parity: the JS core (this web run) must satisfy the exact
   // same cacheProgress push invariants the native C++ run asserts in
   // test-app-rn/e2e/cache-integration.test.ts. Same op id, identical verdict
   // shape → one push contract across both cores.
@@ -274,7 +274,7 @@ test.describe('RN Web — video playback', () => {
   // web: this op passes a custom `cacheKey` ("v-dl"), so the element got "v-dl"
   // as its source and never decoded. Ops that omit `cacheKey` hid it, the key
   // being the URL there. The handle now hands its resolved blob URL to the
-  // awaiter too — docs/rn-web-e2e-findings.md §3.
+  // awaiter too - docs/rn-web-e2e-findings.md §3.
   test(
     'V2.1 download-then-play: full entry, 0 reqs during play',
     async ({ page }) => {
@@ -286,7 +286,7 @@ test.describe('RN Web — video playback', () => {
 });
 
 /**
- * Ops whose verdict is computed entirely inside the op body — the assertion
+ * Ops whose verdict is computed entirely inside the op body - the assertion
  * here is just "it returned ok", exactly as Detox drives them on native.
  *
  * Every one of these goes through `createReactNativeCache`, so these are the
@@ -374,7 +374,7 @@ const PORTABLE_OPS: ReadonlyArray<{
       'put-missing-cache-key-rejects',
       'put-then-get-cache-only',
       // These two assert on `entry.requestDefaults`, which the JS core has
-      // persisted all along — flat on the entry rather than under that key.
+      // persisted all along - flat on the entry rather than under that key.
       // The RN backend's own hand-written entry mapping was dropping it (and
       // five other declared fields); it uses the core's shared mapper now.
       'put-without-url',
@@ -384,7 +384,7 @@ const PORTABLE_OPS: ReadonlyArray<{
   {
     // A ranged read had no op on any platform, and the cache-level
     // `includeQueryString` had none either. Both pass on this binding already
-    // — its web backend hands the engine the whole config — but the absence of
+    // - its web backend hands the engine the whole config - but the absence of
     // coverage is what let the other hybrid drop them silently.
     group: 'range + config',
     ids: [
@@ -416,7 +416,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ],
   },
   {
-    // Adaptive playback through `<StreamingVideo>` — hls.js / dash.js driven
+    // Adaptive playback through `<StreamingVideo>` - hls.js / dash.js driven
     // by the cache, with `<AdaptiveLibsProvider>` supplying the libraries
     // (App.tsx). Distinct from `js/core/e2e/adaptive-playback.spec.ts`, which
     // covers the same engine through the core's own API rather than through
@@ -453,8 +453,8 @@ const PORTABLE_OPS: ReadonlyArray<{
   {
     // The app logs in with its own `fetch` and then asks the cache for a gated
     // URL, which on web means the browser's own jar rather than
-    // CookieManager's. Cross-origin by construction here — the dev server and
-    // the test server are different ports — so `cookie-session-shared` passes
+    // CookieManager's. Cross-origin by construction here - the dev server and
+    // the test server are different ports - so `cookie-session-shared` passes
     // only while the `cookies` flag reaches the request as a credentials mode.
     // `cookie-session-off` is the weaker half on web: cross-origin omits
     // cookies with or without the opt-out, so what it adds here is that
@@ -468,7 +468,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     // their JS twins (`src/demoPluginsWeb.ts`) handed to `createJSBackend`.
     // The assertions are shared rather than rewritten per platform: the six
     // hooks have the same names and fire on the same cadence in both engines,
-    // so only the backend factory differs — names for the native registry,
+    // so only the backend factory differs - names for the native registry,
     // objects for the JS one.
     group: 'plugins',
     ids: [
@@ -481,7 +481,7 @@ const PORTABLE_OPS: ReadonlyArray<{
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {
-  test.describe(`RN Web — ${group}`, () => {
+  test.describe(`RN Web - ${group}`, () => {
     test.beforeEach(async ({ page }) => {
       if (slow) test.slow();
       await gotoApp(page);
@@ -500,11 +500,11 @@ for (const { group, slow, ids } of PORTABLE_OPS) {
  *
  * Written down rather than re-derived: without this, the only way to know why
  * an op is absent from the tables above is to run it and read the failure.
- * The test below keeps the list honest by asserting each id still exists — a
+ * The test below keeps the list honest by asserting each id still exists - a
  * rename in the registry fails here instead of quietly shrinking web coverage.
  */
 const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
-  // The plugin ops that used to sit here run on web now — see the group
+  // The plugin ops that used to sit here run on web now - see the group
   // above. These two do not: an eviction policy and a storage/index adapter
   // are both selected by type name against a C++ registry, and the demo
   // implementations are C++ with no JS twin.
@@ -530,7 +530,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ],
 ];
 
-test.describe('RN Web — unsupported-op inventory', () => {
+test.describe('RN Web - unsupported-op inventory', () => {
   test('every op excluded from web is still registered', async ({ page }) => {
     await gotoApp(page);
     const registered = new Set(
@@ -541,13 +541,13 @@ test.describe('RN Web — unsupported-op inventory', () => {
     ).map(([id]) => id);
     expect(
       missing,
-      'ops listed as web-unsupported no longer exist in the registry — ' +
+      'ops listed as web-unsupported no longer exist in the registry - ' +
         'they were renamed or removed, so this exclusion list is stale',
     ).toEqual([]);
   });
 });
 
-test.describe('RN Web — registry sanity', () => {
+test.describe('RN Web - registry sanity', () => {
   test('exposes a non-empty op list', async ({ page }) => {
     await gotoApp(page);
     const ids = await page.evaluate(() => window.__mctest.list());
@@ -570,7 +570,7 @@ test.describe('RN Web — registry sanity', () => {
   }) => {
     // `createReactNativeCache` is configured in App.tsx with three
     // factories (ios/android/web). On web only the `web:` factory
-    // runs — that means `createNativeBackend` (whose web entry stub
+    // runs - that means `createNativeBackend` (whose web entry stub
     // throws on first call) is *never* called. We can't `await
     // import('media-cache-react-native')` from the page (bare
     // specifiers don't resolve at runtime without an import map), so

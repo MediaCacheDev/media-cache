@@ -34,14 +34,14 @@ class DemoPluginCountersPlugin : Plugin() {
         internal fun ensureLoaded() {
             if (loaded) return
             // :media-cache-capacitor loads libmediacache_jni.so via its
-            // own plugin class — which in turn owns the singleton
+            // own plugin class - which in turn owns the singleton
             // CachePluginRegistry that our factories register into.
             // Force it up here so libtester_plugins.so's static
             // constructors land in a populated registry.
             try {
                 System.loadLibrary("mediacache_jni")
             } catch (_: Throwable) {
-                // Already loaded — ignore.
+                // Already loaded - ignore.
             }
             System.loadLibrary("tester_plugins")
             loaded = true

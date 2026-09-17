@@ -76,7 +76,7 @@ export function createCachedVideoStore(
         subscribers.delete(run);
         if (subscribers.size === 0) {
           cancelFn?.();
-          // Last subscriber gone — revoke the handle's blob URL (non-SW
+          // Last subscriber gone - revoke the handle's blob URL (non-SW
           // web mode). No-op when src is not a blob URL.
           handle.release();
         }

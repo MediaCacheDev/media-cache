@@ -1,4 +1,4 @@
-// What the core says while it works, and — more importantly — what it says
+// What the core says while it works, and - more importantly - what it says
 // when it degrades without telling the caller.
 //
 // The companion file `test_logging.cpp` covers the facility itself (levels,
@@ -94,7 +94,7 @@ public:
         return false;
     }
 
-    /// Records at `warn` or worse — what someone running at the default level
+    /// Records at `warn` or worse - what someone running at the default level
     /// would actually be shown.
     std::vector<std::string> loud() const {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -216,7 +216,7 @@ TEST(LoggingCoverage, AFailedDownloadIsReportedOnceWithItsStatus) {
     auto result = h.cache->get("https://example.com/gone.mp4", opts);
     EXPECT_FALSE(result.error.empty());
 
-    // Once — not once per retry lane, and not again from the strategy engine
+    // Once - not once per retry lane, and not again from the strategy engine
     // that also surfaces the error to the caller.
     EXPECT_EQ(h.recorder.count("download.failed"), 1u);
     Record failed;
@@ -340,7 +340,7 @@ TEST(LoggingCoverage, AThrowingListenerIsNamedRatherThanSwallowed) {
     ev.key = "k";
     emitter.emit(ev);
 
-    // The second listener still ran — containment is the point — but the first
+    // The second listener still ran - containment is the point - but the first
     // one's failure is no longer invisible on every channel.
     EXPECT_EQ(delivered, 1);
     Record threw;

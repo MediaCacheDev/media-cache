@@ -24,7 +24,7 @@ export interface UseCachedMediaResult {
    *
    * Bind directly to `<img src>`. Once resolved, `src` carries a
    * `#v=<version>` fragment that busts the browser's decoded-bitmap cache
-   * on SWR revalidation — fragments are stripped client-side before any
+   * on SWR revalidation - fragments are stripped client-side before any
    * HTTP request, so this is transparent to the network and to the service
    * worker. For `<video>` / `<audio>` prefer {@link useCachedVideo} which
    * exposes an un-stamped `src` (a stable URL avoids restarting playback on
@@ -72,7 +72,7 @@ export interface UseCachedMediaResult {
    * Resolved cache entry (the value `cache.get()` resolves to). `null` while
    * loading, after an error, or when the request is cancelled. Mirrors the
    * `entry` field on the React Native, Capacitor, and Flutter
-   * `useCachedMedia` surfaces — same {@link CachedMedia} shape everywhere.
+   * `useCachedMedia` surfaces - same {@link CachedMedia} shape everywhere.
    */
   entry: CachedMedia | null;
 }
@@ -167,7 +167,7 @@ export function useCachedMedia(
       unsub();
       h.cancel();
       // Revoke the handle's blob URL (non-SW web mode) so the bytes can be
-      // freed — the consuming element is unmounting with us. No-op when
+      // freed - the consuming element is unmounting with us. No-op when
       // `src` is not a blob URL. See DownloadHandle.release().
       h.release();
       setHandle(null);
@@ -179,7 +179,7 @@ export function useCachedMedia(
 }
 
 /**
- * Convenience hook — resolves a cached media URL or returns null.
+ * Convenience hook - resolves a cached media URL or returns null.
  * Simpler API for cases where you just need the URL.
  */
 export function useCachedSrc(

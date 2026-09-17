@@ -9,8 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
  * Where on the device a cache keeps its bytes, resolved from a name.
  *
  * The one implementation of the mapping for Apple platforms. MediaCacheKit's
- * Swift `CacheLocation` wraps it, and the React Native and Flutter plugins —
- * both Objective-C++ — call it directly. Before it existed each of the three
+ * Swift `CacheLocation` wraps it, and the React Native and Flutter plugins -
+ * both Objective-C++ - call it directly. Before it existed each of the three
  * bindings had its own copy, and they had already diverged: React Native
  * resolved `"files"` to `Library/Files`, which is not a directory iOS has and
  * worked only because creating it succeeded, while Capacitor and Flutter had no
@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
  *
  * Deliberately in the C-family target rather than in Swift, so that a plugin
  * written in Objective-C++ can reach it without importing a generated Swift
- * header — which is the one thing standing between the Flutter plugin and a
+ * header - which is the one thing standing between the Flutter plugin and a
  * Swift Package Manager manifest.
  *
  * | name | Android counterpart | here |
@@ -34,7 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
  *
  * @param location One of @c "cache", @c "files" or @c "documents". Anything
  *        else resolves as @c "cache", matching how the Kotlin and Dart sides
- *        treat an unrecognised wire value — a mismatch should degrade to the
+ *        treat an unrecognised wire value - a mismatch should degrade to the
  *        safe location identically at both ends, not throw.
  * @param name Directory name below the resolved location.
  *

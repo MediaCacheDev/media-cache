@@ -1,4 +1,4 @@
-# V5.2 — prefetchSeconds (detached): warm a duration-proportional head
+# V5.2 - prefetchSeconds (detached): warm a duration-proportional head
 # (≈ bytes(5s)), bounded well under the file, ranges from byte 0.
 appId: ${APP_ID}
 ---

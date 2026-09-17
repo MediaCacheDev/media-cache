@@ -4,7 +4,7 @@
 # Swift suite is the exception and lives in e2e-ios.yml, because `swift test`
 # needs a Mac.
 #
-# Manual dispatch only — see docs/ci-plan.md.
+# Manual dispatch only - see docs/ci-plan.md.
 
 name: Unit tests
 

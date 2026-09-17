@@ -106,7 +106,7 @@ describe("eviction logging", () => {
   it("evicts past a vetoed candidate instead of abandoning the pass", async () => {
     // The hook vetoes *an* eviction. It used to end the whole sweep, so a
     // single protected entry at the front of the candidate order left
-    // everything behind it cached and the budget permanently exceeded — while
+    // everything behind it cached and the budget permanently exceeded - while
     // the C++ core skipped the candidate and carried on (`++vetoed; continue;`
     // in `eviction_manager.cpp`). A "pin these assets" plugin is the ordinary
     // use of this hook, which made the divergence easy to hit.

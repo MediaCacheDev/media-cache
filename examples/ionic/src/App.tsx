@@ -46,7 +46,7 @@ export function useCacheId(): string {
 }
 
 /**
- * Cache configuration — pluggable per platform.
+ * Cache configuration - pluggable per platform.
  *
  * Shared fields apply to all platforms. Platform sections override:
  *   - `web`     → JS engine: pluggable storage, eviction policy, fetcher
@@ -111,7 +111,7 @@ export default function App() {
       })
       // Render the failure instead of swallowing it. Without this a rejected
       // create() leaves the spinner below on screen forever, and every Maestro
-      // flow fails on `"Test Runner" is visible` with no hint as to why — which
+      // flow fails on `"Test Runner" is visible` with no hint as to why - which
       // is indistinguishable from a WebView that never loaded at all.
       .catch((err: unknown) => {
         setInitError(err instanceof Error ? err.message : String(err));

@@ -81,7 +81,7 @@ export class TeeBuffer {
   resize(key: string, newCapacity: number): void {
     const clamped = Math.max(MIN_CAPACITY, Math.min(MAX_CAPACITY, newCapacity));
     // A window size outside the supported range is quietly replaced, which looks
-    // like the setting having no effect — so say which bound was applied.
+    // like the setting having no effect - so say which bound was applied.
     if (clamped !== newCapacity) {
       this.log.warn("config.option_downgraded", {
         field: "teeBuffer.capacity",
@@ -204,7 +204,7 @@ export class TeeBuffer {
     return this.writeLegacy(kb, offset, src);
   }
 
-  /** Hot-zone write — clips data to [hotStart, hotStart + capacity). */
+  /** Hot-zone write - clips data to [hotStart, hotStart + capacity). */
   private writeHotZone(kb: KeyBuffer, offset: number, src: Uint8Array): boolean {
     const cap = kb.capacity;
     const hotEnd = kb.hotStart + cap;
@@ -260,7 +260,7 @@ export class TeeBuffer {
     return true;
   }
 
-  /** Sliding-window write — accepts all writes; used when the hot-zone optimisation isn't active. */
+  /** Sliding-window write - accepts all writes; used when the hot-zone optimisation isn't active. */
   private writeLegacy(kb: KeyBuffer, offset: number, src: Uint8Array): boolean {
     if (kb.bufLen === 0) {
       kb.bufStart = offset;

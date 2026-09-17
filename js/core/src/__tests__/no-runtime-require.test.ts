@@ -14,7 +14,7 @@ import { join } from "node:path";
  * app dies on launch with `Requiring unknown module "x"`, the surrounding
  * `try`/`catch` having had no say in it.
  *
- * That is invisible in review — the source reads as a guarded require — and
+ * That is invisible in review - the source reads as a guarded require - and
  * invisible in testing, because every development build takes the branch that
  * behaves. So it is asserted here, against the built output, where the helper
  * either appears or does not. Reach for a dynamic `import()` instead: Metro
@@ -35,7 +35,7 @@ function stripComments(source: string): string {
 
 const bundles = readdirSync(DIST).filter((f) => f.endsWith(".js") || f.endsWith(".cjs"));
 
-describe("built output — no runtime resolution by name", () => {
+describe("built output - no runtime resolution by name", () => {
   it("has bundles to check", () => {
     expect(bundles.length).toBeGreaterThan(0);
   });
@@ -46,7 +46,7 @@ describe("built output — no runtime resolution by name", () => {
     expect(
       [...new Set(calls)],
       `${file} resolves these by name at runtime, which is fatal under Metro in ` +
-        `release builds — use a dynamic import()`,
+        `release builds - use a dynamic import()`,
     ).toEqual([]);
   });
 });

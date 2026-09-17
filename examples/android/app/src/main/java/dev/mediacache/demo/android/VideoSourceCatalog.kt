@@ -12,7 +12,7 @@ package dev.mediacache.demo.android
  * WebM/VP9 has no iOS decoder and AVPlayer has no DASH demuxer, so including them
  * would force per-platform gaps. Dropping them keeps the manual showcase uniform
  * on every platform (progressive MP4 + HLS). The automated E2E suite still
- * exercises WebM/DASH where supported — this file has no E2E dependency, so those
+ * exercises WebM/DASH where supported - this file has no E2E dependency, so those
  * assets are simply omitted here rather than gated.
  */
 object VideoSourceCatalog {
@@ -36,7 +36,7 @@ object VideoSourceCatalog {
 
     /**
      * Progressive + adaptive fixtures, keyed by id (values from `manifest.json`).
-     * WebM/DASH omitted by design — see the class KDoc.
+     * WebM/DASH omitted by design - see the class KDoc.
      */
     val ASSETS: Map<String, VideoAsset> = linkedMapOf(
         "faststart" to VideoAsset(

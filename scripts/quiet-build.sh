@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# quiet-build.sh — run a build step with suppressed output.
+# quiet-build.sh - run a build step with suppressed output.
 #
 # Usage: quiet-build.sh LABEL -- CMD [ARG...]
 #
@@ -41,7 +41,7 @@ tail_lines="${QUIET_BUILD_TAIL_LINES:-200}"
 # Capturing output is right on a dev machine, where `tail -f` is a keystroke
 # away. On CI it is the opposite: nobody can attach to the log, so a 40-minute
 # RN/Gradle build shows one "→ rn-android-build" line and then nothing, which is
-# indistinguishable from a hang — and if the job is cancelled or times out the
+# indistinguishable from a hang - and if the job is cancelled or times out the
 # log dies with the workspace, taking the only copy of the output with it.
 # Stream there, and keep writing the file so the artifact upload still gets it.
 #

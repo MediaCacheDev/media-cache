@@ -3,7 +3,7 @@ import { createMediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { MediaCache, VideoShape } from "../types.js";
 
-/** A 1 KiB asset whose byte `i` equals `i % 256` — easy to assert slices. */
+/** A 1 KiB asset whose byte `i` equals `i % 256` - easy to assert slices. */
 const TOTAL = 1024;
 function makeAsset(): Uint8Array {
   const a = new Uint8Array(TOTAL);
@@ -55,7 +55,7 @@ function rangeFetcher(asset: Uint8Array, opts: { ignoreRanges?: boolean } = {}) 
 const URL_ = "https://cdn.example.com/video.mp4";
 const SHAPES: VideoShape[] = ["whole", "chunk"];
 
-describe("get({ range }) — byte-range path", () => {
+describe("get({ range }) - byte-range path", () => {
   let asset: Uint8Array;
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof rangeFetcher>;
@@ -78,7 +78,7 @@ describe("get({ range }) — byte-range path", () => {
     expect(bytes.byteLength).toBe(100);
     expect([...bytes]).toEqual([...asset.slice(100, 200)]);
 
-    // Ranged fetch — the server saw a Range header, not a full GET.
+    // Ranged fetch - the server saw a Range header, not a full GET.
     const init = fetcher.mock.calls.find((c) => c[1]?.method !== "HEAD")?.[1];
     expect(new Headers(init?.headers).get("Range")).toBe("bytes=100-199");
   });
@@ -88,7 +88,7 @@ describe("get({ range }) — byte-range path", () => {
 
     // The bytes of a ranged read live in the packed chunk table, not on the
     // parent row, so reading the raw row reported a window that did arrive as
-    // zero — and every facade maps its size off this entry.
+    // zero - and every facade maps its size off this entry.
     expect(result!.metadata.size).toBe(100);
     expect(result!.metadata.bytesReceived).toBe(100);
   });
@@ -207,7 +207,7 @@ describe("get({ range }) — byte-range path", () => {
   // ─── Soft miss: seconds on a non-time-addressable asset ──
 
   it("soft-misses a seconds range on a non-MP4 asset: null, no throw", async () => {
-    // The 1 KiB fixture has no moov, so seconds can't be resolved to bytes —
+    // The 1 KiB fixture has no moov, so seconds can't be resolved to bytes -
     // the transient probe finds no track table and we soft-miss (warn + null),
     // never throwing. (A probe fetch may occur; the contract is the null result.)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

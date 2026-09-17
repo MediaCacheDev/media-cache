@@ -1,14 +1,14 @@
 /// Cookie session sharing between Dart's HTTP client and the cache's.
 ///
 /// Flutter is the one SDK where this does not happen by itself. React Native's
-/// `fetch` is OkHttp on Android and `URLSession` on iOS — the very clients the
-/// cache uses — and Capacitor bridges the WebView's cookies into both. Dart's
+/// `fetch` is OkHttp on Android and `URLSession` on iOS - the very clients the
+/// cache uses - and Capacitor bridges the WebView's cookies into both. Dart's
 /// `HttpClient` keeps cookies inside the VM, so a Flutter app that logs in
 /// through `package:http`, dio or `HttpClient` directly leaves the native jar
 /// empty and every cache request unauthenticated.
 ///
-/// The SDK closes that gap by itself — `MediaCache.create` installs the bridge
-/// unless `shareDartCookies: false` says not to — so most of these tests opt
+/// The SDK closes that gap by itself - `MediaCache.create` installs the bridge
+/// unless `shareDartCookies: false` says not to - so most of these tests opt
 /// out first, in order to pin what each layer underneath does: the isolation an
 /// opted-out cache still has, the explicit hand-off through `cache.cookies`,
 /// and the automatic exchange `MediaCacheHttpOverrides` performs. One test
@@ -40,7 +40,7 @@ void main() {
   late MediaCache cache;
   late String basePath;
 
-  /// A client with no bridge attached — what an app has before it opts in.
+  /// A client with no bridge attached - what an app has before it opts in.
   Future<Map<String, Object?>> plainLogin() async {
     final client = HttpClient();
     try {
@@ -100,7 +100,7 @@ void main() {
     testWidgets('a plain dart:io login is invisible to a cache that opted out',
         (tester) async {
       // The gap this whole feature exists to close, still there for anyone who
-      // asked for it to be. Nothing is wrong with the login — the session is
+      // asked for it to be. Nothing is wrong with the login - the session is
       // real, it just lives somewhere the native client cannot see.
       await plainLogin();
 

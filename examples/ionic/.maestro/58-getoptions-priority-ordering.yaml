@@ -3,7 +3,7 @@
 # `priority` (mc_get_options_t.priority) must determine queue order across
 # the remaining slots. The op stalls slot 0 with a `__delay_ms=6000` blocker,
 # waits on `getStats()` until it really holds the slot, then enqueues low →
-# normal → high in inverse priority — the assertion is that completion order
+# normal → high in inverse priority - the assertion is that completion order
 # is high → normal → low. Capacitor parity test for
 # the matching cases in MediaCacheTests.swift / MediaCacheInstrumentedTest.kt /
 # the RN `getoptions-priority-ordering` op. Closed by Bucket B5 of the

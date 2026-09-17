@@ -31,15 +31,15 @@ Pod::Spec.new do |s|
   #
   # `static_framework` is only valid on pods that ship a vendored
   # binary (our `CMediaCache` + `MediaCacheKit` podspecs do). Setting
-  # it on a *source* pod like this one — which compiles .mm against
-  # `React-Core` — quietly flips CocoaPods into modular-headers mode
+  # it on a *source* pod like this one - which compiles .mm against
+  # `React-Core` - quietly flips CocoaPods into modular-headers mode
   # for React-Core on this subgraph, while plain consumers (e.g.
   # ExpoModulesCore) still see it in non-modular mode. CocoaPods
   # resolves the conflict by splitting React-Core into two pod
   # targets (`React-Core-<hash>` + `React-Core.common`), each with
   # its own umbrella header. ExpoModulesCore then fails to compile
   # with `'React/React-Core-umbrella.h' file not found`, because the
-  # un-hashed umbrella no longer exists — it's called
+  # un-hashed umbrella no longer exists - it's called
   # `React-Core-<hash>-umbrella.h` now.
   #
   # MediaCacheKit + CMediaCache are themselves marked

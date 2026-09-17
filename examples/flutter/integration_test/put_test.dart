@@ -2,12 +2,12 @@
 ///
 /// These are the Flutter-side anchors for the cross-SDK `.put()` rollout
 /// (cross-sdk_put_method plan). Other SDKs' anchor suites:
-///   • JS       — packages/media-cache/test/put.test.ts
-///   • C++      — libmediacache/tests/put_test.cpp
-///   • Swift    — MediaCacheKit/Tests/MediaCacheKitTests/MediaCachePutTests.swift
-///   • Kotlin   — media-cache-android/.../MediaCachePutInstrumentedTest.kt
-///   • RN       — test-app-rn/.../TestRunnerScreen `put-*` ops + Detox cases
-///   • Capacitor — test-app-capacitor/.../TestRunnerPage `put-*` flows
+///   • JS       - packages/media-cache/test/put.test.ts
+///   • C++      - libmediacache/tests/put_test.cpp
+///   • Swift    - MediaCacheKit/Tests/MediaCacheKitTests/MediaCachePutTests.swift
+///   • Kotlin   - media-cache-android/.../MediaCachePutInstrumentedTest.kt
+///   • RN       - test-app-rn/.../TestRunnerScreen `put-*` ops + Detox cases
+///   • Capacitor - test-app-capacitor/.../TestRunnerPage `put-*` flows
 ///
 /// Run with:
 ///   flutter test integration_test/put_test.dart -d <device_id>
@@ -63,10 +63,10 @@ void main() {
         expect(entry, isNotNull,
             reason: 'put() should produce a retrievable CacheEntry');
         expect(entry!.complete, isTrue,
-            reason: 'put() inserts complete bytes — never partial');
+            reason: 'put() inserts complete bytes - never partial');
         expect(entry.totalSize, 8,
             reason: 'totalSize should match the bytes we wrote');
-        // refetchable must be true — `put(url, …)` persists the URL
+        // refetchable must be true - `put(url, …)` persists the URL
         // so the strategy engine can refetch on expiry.
         expect(entry.requestDefaults.refetchable, isTrue,
             reason: 'url-bound puts must persist the URL for refetch');
@@ -94,7 +94,7 @@ void main() {
         expect(entry!.complete, isTrue);
         expect(entry.totalSize, 4);
         // Empty URL is the wire-level signal that this entry was inserted
-        // without a refetch source — strategy engine must not attempt
+        // without a refetch source - strategy engine must not attempt
         // network I/O on expiry.
         expect(entry.url, anyOf('', isNull));
         expect(entry.requestDefaults.refetchable, isFalse,
@@ -175,7 +175,7 @@ void main() {
         );
 
         final r = await cache.get(
-          // Pass the key as the URL — `cache-only` resolves via cacheKey
+          // Pass the key as the URL - `cache-only` resolves via cacheKey
           // first, then falls back to URL hashing. Matches the contract
           // we exercise in the JS / Swift / Kotlin anchor tests.
           'put-then-get',

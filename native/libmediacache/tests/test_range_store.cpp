@@ -44,7 +44,7 @@ TEST_F(RangeStoreTest, CoverageBeyondTheFileIsRepairedRatherThanRetriedForever) 
     store_->persistIndex("k");
     ASSERT_EQ(store_->getCachedBytes("k"), 4096);
 
-    // The file loses its tail behind the store's back — a truncating crash, a
+    // The file loses its tail behind the store's back - a truncating crash, a
     // partial restore, a filesystem repair. Coverage still claims 4096 bytes.
     fs::path file;
     for (const auto& e : fs::recursive_directory_iterator(testDir_)) {
@@ -62,7 +62,7 @@ TEST_F(RangeStoreTest, CoverageBeyondTheFileIsRepairedRatherThanRetriedForever) 
     EXPECT_EQ(store_->getCachedBytes("k"), 1024);
     EXPECT_TRUE(store_->readRange("k", 0, 1024).has_value());
 
-    // The repair survives a reload — otherwise the next process start inherits
+    // The repair survives a reload - otherwise the next process start inherits
     // the same lie from the persisted manifest.
     RangeStore reopened(testDir_);
     reopened.loadIndex("k");

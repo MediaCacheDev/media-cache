@@ -25,7 +25,7 @@ Stream<dynamic> _getSharedBroadcastStream() {
 // Records from the native half ride their own channel rather than the event
 // one: they have a different shape, a different cadence, and a subscriber who
 // wants logs rarely wants to pay for cache events too. Multiplexed for the same
-// reason as events — the plugin holds a single sink.
+// reason as events - the plugin holds a single sink.
 Stream<dynamic>? _sharedLogStream;
 Stream<dynamic> _getSharedLogStream() {
   return _sharedLogStream ??= _logChannel.receiveBroadcastStream().asBroadcastStream();
@@ -103,7 +103,7 @@ class MediaCacheChannel {
       'logLevel': config.logLevel.name,
       'redactUrls': config.redactUrls,
       // With no host sink installed, the native half writes to logcat / os_log
-      // instead — visible in `flutter run` either way, and nothing crosses a
+      // instead - visible in `flutter run` either way, and nothing crosses a
       // channel nobody is listening on.
       'forwardLogs': forwardLogs,
       'forwardTrace': config.forwardTrace,
@@ -146,7 +146,7 @@ class MediaCacheChannel {
       // Read by the plugins rather than the shared C++ parser: it selects the
       // platform HTTP transport, which each side builds for itself.
       'cookies': config.cookies,
-      // stale-if-error (RFC 5861) — parsed by the shared C++ config parser
+      // stale-if-error (RFC 5861) - parsed by the shared C++ config parser
       // (`parseMediaCacheConfigJson`): 0 = never, >0 = seconds, omitted =
       // default (unlimited window).
       if (config.staleIfError != null) 'staleIfError': config.staleIfError,
@@ -160,7 +160,7 @@ class MediaCacheChannel {
         return {'type': p.toString()};
       }).toList(),
       // Pluggable storage/index backends (design §11): a type name + a scalar
-      // JSON map. Only a name + scalars cross the channel — never bytes.
+      // JSON map. Only a name + scalars cross the channel - never bytes.
       'storageAdapterType':
           (config.storageAdapterType?.isNotEmpty ?? false) ? config.storageAdapterType : null,
       'storageAdapterConfigJson':
@@ -173,7 +173,7 @@ class MediaCacheChannel {
           (config.indexAdapterConfig?.isNotEmpty ?? false)
               ? jsonEncode(config.indexAdapterConfig)
               : null,
-      // Index write cadence + cross-realm coherence (index-persistence §5) —
+      // Index write cadence + cross-realm coherence (index-persistence §5) -
       // nested canonical shape parsed by the shared C++ config parser.
       'indexPersistence': config.indexPersistence?.toJson(),
       'indexCoherence': config.indexCoherence?.toJson(),
@@ -224,7 +224,7 @@ class MediaCacheChannel {
         );
       },
       onError: (Object error) {
-        // The channel itself broke — report it through the sink that is still
+        // The channel itself broke - report it through the sink that is still
         // working rather than losing the fact that logs stopped arriving.
         _log.warn(LogEvents.bridgeCallFailed, () => {
               LogFields.method: 'logStream',
@@ -244,7 +244,7 @@ class MediaCacheChannel {
     _eventsController = controller;
 
     // Subscribing to the shared broadcast FIRST ensures the native eventSink
-    // is active by the time we register listeners below — otherwise early
+    // is active by the time we register listeners below - otherwise early
     // events could be dropped on the native side.
     _eventChannelSub = _getSharedBroadcastStream().listen((raw) {
       if (raw is! Map) return;
@@ -287,8 +287,8 @@ class MediaCacheChannel {
         }) ?? 0;
         if (id > 0) _autoListenerIds.add(id);
       } catch (e) {
-        // Registration failure doesn't fail init — the other types still
-        // deliver — but it means this one silently never will, which is
+        // Registration failure doesn't fail init - the other types still
+        // deliver - but it means this one silently never will, which is
         // otherwise indistinguishable from "nothing happened".
         _log.warn(LogEvents.bridgeCallFailed, () => {
               LogFields.method: 'onEvent',
@@ -327,7 +327,7 @@ class MediaCacheChannel {
           'listenerId': id,
         });
       } catch (e) {
-        // Best-effort: continue cleaning up the rest. Worth a record — a
+        // Best-effort: continue cleaning up the rest. Worth a record - a
         // listener that outlives its cache is how a teardown leak starts.
         _log.debug(LogEvents.bridgeCallFailed, () => {
               LogFields.method: 'removeEvent',
@@ -395,7 +395,7 @@ class MediaCacheChannel {
       'tags': opts.tags,
       'headerKeys': opts.headers.keys.toList(),
       'headerValues': opts.headers.values.toList(),
-      // `pinned` + `priority` — closes the Bucket B5 channel-path gap
+      // `pinned` + `priority` - closes the Bucket B5 channel-path gap
       // where the FFI direct path (`media_cache_io.dart`) was already
       // wiring these but the MethodChannel fallback (used on iOS today
       // and Android-debug-without-prefab) silently dropped both fields.
@@ -407,16 +407,16 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       if (opts.negativeCache != null)
         'negativeCacheJson': jsonEncode(opts.negativeCache!.toJson()),
-      // Byte-range slice get() — half-open [fromBytes, toBytes). The platform plugin's
+      // Byte-range slice get() - half-open [fromBytes, toBytes). The platform plugin's
       // handleGet maps these to mc_get_options_t.from_bytes/to_bytes.
       if (opts.range != null) 'fromBytes': opts.range!.fromBytes,
       if (opts.range != null) 'toBytes': opts.range!.toBytes,
-      // Seconds window (progressive-MP4 slice get) — half-open [fromSeconds, toSeconds).
+      // Seconds window (progressive-MP4 slice get) - half-open [fromSeconds, toSeconds).
       // Maps to mc_get_options_t.from_seconds/to_seconds; native resolves it
       // against the moov. Honoured only when no byte range is given.
       if (opts.rangeSeconds != null) 'fromSeconds': opts.rangeSeconds!.fromSeconds,
       if (opts.rangeSeconds != null) 'toSeconds': opts.rangeSeconds!.toSeconds,
-      // Change-detection re-render stamp — accepted on get() for full parity
+      // Change-detection re-render stamp - accepted on get() for full parity
       // with put() (the FFI direct path already wires it). The platform
       // plugin's handleGet maps it to mc_get_options_t.version.
       if (opts.version != null) 'version': opts.version,
@@ -424,14 +424,14 @@ class MediaCacheChannel {
     final map = jsonDecode(json!) as Map<String, dynamic>;
     // The C++ core reports failures on the wire `error` key (download
     // failure, cache-only miss, range fetch failure). Throw the real cause
-    // — aligns with the JS core's rejection contract ("response or throw").
+    // - aligns with the JS core's rejection contract ("response or throw").
     final error = map['error'] as String?;
     if (error != null && error.isNotEmpty) {
       throw MediaCacheException(error);
     }
     // Wire-format key is `src` (Android JNI: `jni_bridge.cpp` writes
     // `obj["src"] = result.uri;`; iOS plugin: `FlutterMediaCachePlugin.mm`
-    // emits `@"src"` likewise) — the C++ struct field stays `uri`
+    // emits `@"src"` likewise) - the C++ struct field stays `uri`
     // historically, but every cross-platform binding (JS, TS, Swift,
     // Kotlin, Dart `CachedMedia.src`) now uses `src` for parity with the
     // `useCachedMedia` hooks. Stage 5 (April 2026).
@@ -440,7 +440,7 @@ class MediaCacheChannel {
     final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
 
     if (src.isEmpty && !fromCache && sizeBytes == 0) {
-      // Soft miss (no error) — e.g. an unresolvable seconds-range window.
+      // Soft miss (no error) - e.g. an unresolvable seconds-range window.
       return null;
     }
     return CachedMedia(
@@ -453,13 +453,13 @@ class MediaCacheChannel {
 
   /// Insert or replace a cache entry from caller-provided bytes via the
   /// platform `MethodChannel`. Mirrors the cross-SDK `MediaCache.put`
-  /// contract — `url` may be null/empty for "key-only" entries (no
+  /// contract - `url` may be null/empty for "key-only" entries (no
   /// refetch on expiry); `cacheKey` is mandatory in that case (Dart-side
   /// validation lives in [MediaCache.put] before we get here).
   ///
   /// Bytes cross the channel as a `Uint8List` (the standard Flutter
   /// codec carries it as a typed-data binary payload, so no base64
-  /// round-trip is needed on the channel path — only the JS / RN bridge
+  /// round-trip is needed on the channel path - only the JS / RN bridge
   /// has to base64 because RN's old-arch JSON bridge can't carry
   /// binary data).
   Future<String> put(String? url, Uint8List data, PutOptions opts) async {
@@ -500,7 +500,7 @@ class MediaCacheChannel {
     return result;
   }
 
-  /// Shared option marshaller for put + putFromPath — keeps the wire
+  /// Shared option marshaller for put + putFromPath - keeps the wire
   /// format identical so the native handlers can reuse one decoder.
   Map<String, dynamic> _serialisePutOpts(PutOptions opts) => {
     'strategy': opts.strategy.value,
@@ -545,7 +545,7 @@ class MediaCacheChannel {
     });
   }
 
-  /// See `MediaCache.has` — accepts a URL or a cache key.
+  /// See `MediaCache.has` - accepts a URL or a cache key.
   Future<bool> has(String urlOrKey) async {
     _checkDisposed();
     return await _channel.invokeMethod<bool>('has', {
@@ -895,8 +895,8 @@ class MediaCacheChannel {
           : (opts.includeQueryString! ? 1 : 0),
     });
     if (resolved == null) {
-      // Falling back to the raw URL is right — a key is better than an
-      // exception here — but it silently changes which key a listener attaches
+      // Falling back to the raw URL is right - a key is better than an
+      // exception here - but it silently changes which key a listener attaches
       // to, so the mismatch is worth a record.
       _log.warn(LogEvents.bridgeCallFailed, () => {
             LogFields.method: 'resolveCacheKey',
@@ -964,7 +964,7 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
-      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      // Seconds - the C++ core converts to ms internally. Do NOT scale here.
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       // Omitted when unset, so the core keeps "not specified" apart from an
       // explicit `whole` (only the latter refuses chunk eviction).
@@ -977,7 +977,7 @@ class MediaCacheChannel {
     return _checkedSessionPtr(ptr, key, 'createSessionWithOptions');
   }
 
-  /// Detached feed-warm — registers the entry + warms the head
+  /// Detached feed-warm - registers the entry + warms the head
   /// (`opts.prefetchBytes`/`prefetchSeconds`), then forgets it. Serialized like
   /// [createSessionWithOptions] minus the download mode (always progressive for
   /// a feed warm); returns nothing.
@@ -1003,7 +1003,7 @@ class MediaCacheChannel {
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
-      // Seconds — the C++ core converts to ms internally. Do NOT scale here.
+      // Seconds - the C++ core converts to ms internally. Do NOT scale here.
       if (opts.fetchAheadSeconds != 0) 'fetchAheadSeconds': opts.fetchAheadSeconds,
       // Omitted when unset, so the core keeps "not specified" apart from an
       // explicit `whole` (only the latter refuses chunk eviction).
@@ -1309,7 +1309,7 @@ class MediaCacheChannel {
     });
     if (signed == null) {
       // The unsigned URL is the only fallback available, and it will very
-      // likely 403 — which reads as a network failure unless this says why.
+      // likely 403 - which reads as a network failure unless this says why.
       _log.warn(LogEvents.signedUrlResolveFailed, () => {
             LogFields.url: url,
             LogFields.reason: 'null-result',

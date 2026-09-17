@@ -7,12 +7,12 @@ import type { VideoSession } from "../mse-session.js";
  * Stall recovery, which is the one part of the controller that acts on its own
  * rather than in response to a call. Left to itself it used to nudge a
  * playhead that could never move: five nudges, an error, a counter reset, five
- * more — forwarding an `onSeek` for the same timestamp each time, forever. The
+ * more - forwarding an `onSeek` for the same timestamp each time, forever. The
  * playground surfaced it as an endless `seekStart`/`seekComplete` pair at
  * 9981 ms and a video that buffered a few frames short of its end for good.
  *
  * These tests drive the detector through a fake element, since the behaviour
- * under test is a timer loop reading `currentTime`/`buffered` — jsdom's
+ * under test is a timer loop reading `currentTime`/`buffered` - jsdom's
  * HTMLMediaElement has neither playback nor buffered ranges.
  */
 
@@ -23,13 +23,13 @@ interface FakeVideoOptions {
   bufferedEnd: number;
   /**
    * Whether writes to `currentTime` take effect. False models an element that
-   * refuses to move — a seek past the buffered end, which is what makes a
+   * refuses to move - a seek past the buffered end, which is what makes a
    * stall unrecoverable and the nudges pointless.
    */
   seekable?: boolean;
   /**
    * Defaults to HAVE_ENOUGH_DATA. Lower it to model a pipeline that has
-   * under-run while `buffered` still reports data ahead — which is what a
+   * under-run while `buffered` still reports data ahead - which is what a
    * hole shorter than the range-coalescing fuzz looks like from the outside.
    */
   readyState?: number;
@@ -90,7 +90,7 @@ function createFakeSession() {
   };
 }
 
-describe("playback controller — stall recovery", () => {
+describe("playback controller - stall recovery", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -180,8 +180,8 @@ describe("playback controller — stall recovery", () => {
     // Observed in the playground with a 2s fetch-ahead window: the playhead
     // stopped at 8.92s with the element reporting 0–10.98s buffered, one
     // contiguous range, no error and zero corrupted frames. Recovery was
-    // vetoed on the margin alone — 2.06s ahead, therefore "not a data
-    // problem" — and since a stalled playhead never spends that margin, the
+    // vetoed on the margin alone - 2.06s ahead, therefore "not a data
+    // problem" - and since a stalled playhead never spends that margin, the
     // veto held for good. A 1 ms nudge cleared it and playback ran to the end.
     //
     // readyState is the discriminator: the pipeline had under-run and said so.

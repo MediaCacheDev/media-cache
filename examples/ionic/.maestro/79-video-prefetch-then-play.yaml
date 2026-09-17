@@ -1,4 +1,4 @@
-# V5.6 — prefetch-then-play: warm the head [0, 512 KB] detached, then play the
+# V5.6 - prefetch-then-play: warm the head [0, 512 KB] detached, then play the
 # same key and assert no request during playback re-fetches the warmed head.
 appId: ${APP_ID}
 ---

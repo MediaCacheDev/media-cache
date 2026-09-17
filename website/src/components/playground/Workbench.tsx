@@ -2,7 +2,7 @@
  * The playground root: one live cache, one simulated origin, and the panels
  * that show what happened between them.
  *
- * Layout follows the design doc — a stage that swaps, controls that persist,
+ * Layout follows the design doc - a stage that swaps, controls that persist,
  * and four instruments that always reflect whatever the stage just did. The
  * breakpoint is the Configurator's `NARROW_MAX`, which is where Docusaurus
  * folds its sidebar away and this gets the full page.
@@ -153,7 +153,7 @@ export default function Workbench() {
   }, []);
 
   // Every event type, capped, with the chatty one throttled at the
-  // subscription rather than filtered after the fact — `downloadProgress` on an
+  // subscription rather than filtered after the fact - `downloadProgress` on an
   // unthrottled fetch can fire faster than React can render. Video events do
   // not come through here at all; VideoStage feeds those in via `pushEvent`.
   useEffect(() => {
@@ -168,8 +168,8 @@ export default function Workbench() {
             key: event.key,
             timestamp: event.timestamp,
           }),
-        // Both of these fire in exactly the pathology they exist for — a
-        // broken asset re-requested on every render — so they are throttled
+        // Both of these fire in exactly the pathology they exist for - a
+        // broken asset re-requested on every render - so they are throttled
         // at the subscription rather than filtered after the fact.
         type === "downloadProgress" || type === "fetchSuppressed"
           ? { everyMs: 150 }
@@ -195,7 +195,7 @@ export default function Workbench() {
 
   /**
    * The draft is mirrored in a ref because a story edits it and applies it in
-   * the same tick — `setDraft(...)` then `applyConfig()` — and at that point
+   * the same tick - `setDraft(...)` then `applyConfig()` - and at that point
    * no render has happened, so `draft` still holds the old value. Reading the
    * state there applied the *previous* draft and silently dropped the edit.
    * Every write goes through `updateDraft` so the two never diverge.
@@ -212,7 +212,7 @@ export default function Workbench() {
     setGeneration((n) => n + 1);
   }, []);
 
-  /** Drop the entries but keep the configuration — the other half of §5. */
+  /** Drop the entries but keep the configuration - the other half of §5. */
   const clearData = useCallback(async () => {
     await cache.clear();
     setGeneration((n) => n + 1);
@@ -224,7 +224,7 @@ export default function Workbench() {
    * minus the video element.
    *
    * Asked for in seconds rather than the byte count we happen to know, because
-   * the library clamps a seconds request to the file's real length — so "the
+   * the library clamps a seconds request to the file's real length - so "the
    * whole thing" cannot overshoot into a 416, and the request reads in the same
    * units as the controls beside the button.
    */
@@ -275,7 +275,7 @@ export default function Workbench() {
           <h1 className={styles.title}>Playground</h1>
           <p className={styles.lede}>
             A real <code>createMediaCache</code> against a simulated origin, both
-            running in this tab. Nothing is downloaded from a server —{" "}
+            running in this tab. Nothing is downloaded from a server -{" "}
             <strong>the point is the requests that don't happen</strong>, so
             watch the request log while you press things.
           </p>
@@ -311,7 +311,7 @@ export default function Workbench() {
               Keyed on the cache instance. The streaming hook only re-runs when
               its URL changes, so after an Apply or a Clear it would happily go
               on talking to the cache we just destroyed. Remounting is both the
-              honest thing and the demonstration — the gallery repopulating from
+              honest thing and the demonstration - the gallery repopulating from
               a rebuilt cache is the point of Apply.
             */}
             <div className={styles.stage} key={generation}>
@@ -320,7 +320,7 @@ export default function Workbench() {
                   Keyed on the streaming options as well as the cache. They are
                   read once when `cache.stream()` opens a session and the feed
                   loop closes over them, so a live session cannot be re-steered
-                  — remounting is what makes the controls mean anything. The
+                  - remounting is what makes the controls mean anything. The
                   bytes already cached are untouched, so the buffer bar refills
                   from storage immediately, which is its own demonstration.
                 */

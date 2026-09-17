@@ -13,7 +13,7 @@ namespace mediacache {
  * `VideoMemberStore`: **resolve-once / reuse-until-expiry / re-resolve-once on a
  * stale-signature auth failure**. Mirrors the web `signUrl()` helper and the
  * leader's inline signed-URL block, so all three surfaces (`get`, `stream`,
- * members) — and both stacks (JS / C++) — share one tested implementation and
+ * members) - and both stacks (JS / C++) - share one tested implementation and
  * can't drift.
  *
  * Storage-agnostic: *where* resolved signatures live is the {@link SignedUrlStore}'s
@@ -26,7 +26,7 @@ namespace mediacache {
 /** Outcome of resolving a fetch URL for an id. */
 struct ResolvedSignedUrl {
     /** The URL to fetch. **Empty** = no signed URL available (no resolver, or
-     *  the resolver returned nothing) — the caller falls back to its own URL. */
+     *  the resolver returned nothing) - the caller falls back to its own URL. */
     std::string url;
     int64_t expiresAt = 0;   ///< epoch ms; 0 = unknown.
     bool wasReused = false;  ///< true = a stored non-expired signature was reused.
@@ -97,8 +97,8 @@ public:
     /**
      * Whether a failed fetch earns the single **free** re-resolve: only when a
      * resolver is active and the URL used was **reused** (a possibly-stale cached
-     * signature). `authFailure` is the caller's status verdict — the `get()`
-     * leader treats `403` as auth; `VideoMemberStore` treats `401`/`403` — kept
+     * signature). `authFailure` is the caller's status verdict - the `get()`
+     * leader treats `403` as auth; `VideoMemberStore` treats `401`/`403` - kept
      * at the call site because the two surfaces legitimately differ. A
      * fresh-URL failure is real and governed by the retry policy, never here.
      */

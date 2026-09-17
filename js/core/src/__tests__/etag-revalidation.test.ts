@@ -1,5 +1,5 @@
 /**
- * JS ETag & conditional revalidation tests — mirrors C++ test_etag_revalidation.cpp.
+ * JS ETag & conditional revalidation tests - mirrors C++ test_etag_revalidation.cpp.
  *
  * Covers: ETag/Last-Modified storage, conditional request headers,
  * 304 handling, TTL refresh, strategy-specific behaviour, persist/load roundtrip.
@@ -114,7 +114,7 @@ function getRequestHeaders(fetcher: ReturnType<typeof vi.fn>, callIndex = 0) {
 
 // ─── Tests ───────────────────────────────────────────────────
 
-describe("ETag Revalidation — Storage", () => {
+describe("ETag Revalidation - Storage", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -173,7 +173,7 @@ describe("ETag Revalidation — Storage", () => {
   });
 });
 
-describe("ETag Revalidation — Conditional Request Headers", () => {
+describe("ETag Revalidation - Conditional Request Headers", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -254,7 +254,7 @@ describe("ETag Revalidation — Conditional Request Headers", () => {
   });
 });
 
-describe("ETag Revalidation — 304 Handling", () => {
+describe("ETag Revalidation - 304 Handling", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -291,7 +291,7 @@ describe("ETag Revalidation — 304 Handling", () => {
 
   it("SWR emits entryRevalidated for a changed-bytes 200, not just a 304", async () => {
     // The C++ core emits EntryRevalidated from both arms of its SWR background
-    // path. This one — new bytes replaced the old ones — is the arm consumers
+    // path. This one - new bytes replaced the old ones - is the arm consumers
     // actually need, and it used to be the silent one.
     let hit = 0;
     const fetcher = vi.fn(async () => {
@@ -391,7 +391,7 @@ describe("ETag Revalidation — 304 Handling", () => {
   });
 });
 
-describe("ETag Revalidation — network-only skips conditional", () => {
+describe("ETag Revalidation - network-only skips conditional", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -423,7 +423,7 @@ describe("ETag Revalidation — network-only skips conditional", () => {
   });
 });
 
-describe("ETag Revalidation — stale-while-revalidate", () => {
+describe("ETag Revalidation - stale-while-revalidate", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -499,7 +499,7 @@ describe("ETag Revalidation — stale-while-revalidate", () => {
   });
 });
 
-describe("ETag Revalidation — SWR outcome verification", () => {
+describe("ETag Revalidation - SWR outcome verification", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -602,7 +602,7 @@ describe("ETag Revalidation — SWR outcome verification", () => {
   });
 });
 
-describe("ETag Revalidation — If-Modified-Since only", () => {
+describe("ETag Revalidation - If-Modified-Since only", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -624,7 +624,7 @@ describe("ETag Revalidation — If-Modified-Since only", () => {
   });
 });
 
-describe("ETag Revalidation — Reactive SWR handle", () => {
+describe("ETag Revalidation - Reactive SWR handle", () => {
   let storage: MemoryStorageAdapter;
 
   beforeEach(() => {
@@ -661,7 +661,7 @@ describe("ETag Revalidation — Reactive SWR handle", () => {
     // Populate cache (max-age=0 → immediately stale)
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
-    // SWR get — returns stale, fires background revalidation
+    // SWR get - returns stale, fires background revalidation
     const handle = cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
     const statuses: string[] = [];
@@ -715,7 +715,7 @@ describe("ETag Revalidation — Reactive SWR handle", () => {
   });
 });
 
-describe("ETag Revalidation — Metadata Persistence", () => {
+describe("ETag Revalidation - Metadata Persistence", () => {
   it("ETag and Last-Modified survive persist/load cycle", async () => {
     const storage = new MemoryStorageAdapter();
     const fetcher = bothValidatorsFetcher('"persist-etag"', "Sat, 01 Nov 2025 06:00:00 GMT");

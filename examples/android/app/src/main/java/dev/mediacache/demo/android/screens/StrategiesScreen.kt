@@ -163,7 +163,7 @@ fun StrategiesScreen(cache: MediaCache) {
                                         )
                                     )
                                 } else {
-                                    // Soft miss only — hard failures (cache-only
+                                    // Soft miss only - hard failures (cache-only
                                     // miss, failed fetch with nothing servable)
                                     // throw MediaCacheException and land in the
                                     // catch below with the real error message.

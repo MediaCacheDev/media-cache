@@ -35,7 +35,7 @@ struct EventsView: View {
 
                 Section {
                     if events.isEmpty {
-                        Text("No events yet — interact with other tabs to generate events")
+                        Text("No events yet - interact with other tabs to generate events")
                             .foregroundStyle(.secondary)
                             .font(.subheadline)
                     } else {

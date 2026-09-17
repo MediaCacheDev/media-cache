@@ -1,7 +1,7 @@
 # iOS device e2e: Swift, Detox, Flutter and Maestro suites on a simulator.
 #
 # ⚠️  Cost. macOS runners bill at 10× against the private-repo allowance, and a
-# full pass here is roughly 600–900 quota minutes — about a third of a month on
+# full pass here is roughly 600–900 quota minutes - about a third of a month on
 # the Free plan, or ~$40 in overage. It is free and unmetered once the repo is
 # public. Until then prefer dispatching a single `suite` over `all`, which is
 # why the input defaults to `native` rather than everything.
@@ -10,7 +10,7 @@
 # nothing, and for iOS it is the machine you already keep working: Xcode,
 # simulators, CocoaPods and applesimutils are installed, so the steps below are
 # written to *check before installing* rather than treating the machine as a
-# disposable image. Nothing here runs in a container — the runner agent executes
+# disposable image. Nothing here runs in a container - the runner agent executes
 # each step in your own shell, under `_work/` in the runner's directory.
 #
 # Setting one up (once):
@@ -34,7 +34,7 @@
 #
 # Manual dispatch only. See docs/ci-plan.md.
 
-name: E2E — iOS
+name: E2E - iOS
 
 on:
   workflow_dispatch:
@@ -48,7 +48,7 @@ on:
         description: "Simulator device name (must exist on whichever runner you pick)"
         default: "iPhone 16 Pro"
       runner:
-        description: "Where to run — your own Mac, or GitHub's macOS runners at 10× billing"
+        description: "Where to run - your own Mac, or GitHub's macOS runners at 10× billing"
         type: choice
         default: self-hosted
         options: [self-hosted, github]
@@ -104,8 +104,8 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.matrix.outputs.suites) }}
     env:
-      # Consumed by ensure-ios-simulator, by e2e-flutter-ios, and — since the
-      # .detoxrc.js fix — by Detox. HEADLESS=1 skips `open -a Simulator`, which
+      # Consumed by ensure-ios-simulator, by e2e-flutter-ios, and - since the
+      # .detoxrc.js fix - by Detox. HEADLESS=1 skips `open -a Simulator`, which
       # has no display to open on a runner.
       IOS_SIMULATOR: ${{ inputs.simulator }}
       HEADLESS: "1"
@@ -126,7 +126,7 @@ jobs:
           fi
 
       # Fail early and legibly. Runner images rotate simulator devices between
-      # releases — and your own Mac has whatever devices you installed — so a
+      # releases - and your own Mac has whatever devices you installed - so a
       # missing one otherwise surfaces much later as an opaque `simctl boot`
       # failure part-way through the run.
       - name: Verify simulator exists
@@ -162,7 +162,7 @@ jobs:
           # your own, holding data that is none of this workflow's business, and
           # `brew services start` on top of it would restart it.
           if nc -z localhost 27017; then
-            echo "MongoDB already listening on 27017 — using it."
+            echo "MongoDB already listening on 27017 - using it."
             exit 0
           fi
           brew tap mongodb/brew

@@ -2,7 +2,7 @@
  * The gallery: six `<CachedImage>` tiles and nothing else.
  *
  * This is the "second load is free" moment, and it is worth noticing how
- * little code it takes — `CachedImage` is a drop-in `<img>` that happens to go
+ * little code it takes - `CachedImage` is a drop-in `<img>` that happens to go
  * through the cache. The interesting output is not on this stage at all, it is
  * the request log going quiet on the reload.
  */
@@ -62,7 +62,7 @@ export function ImagesStage({ request, pass, onReload }: Props) {
 
       <p className={styles.stageHint}>
         The first pass fetches six images. Reload and the tiles come back
-        instantly with an empty log — then switch the strategy to{" "}
+        instantly with an empty log - then switch the strategy to{" "}
         <code>network-only</code> and reload again to see the difference.
       </p>
     </div>

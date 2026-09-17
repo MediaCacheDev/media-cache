@@ -1,7 +1,7 @@
 import XCTest
 @testable import MediaCacheKit
 
-/// Unit tests for ``ProgressCadence`` — the subscription-driven native
+/// Unit tests for ``ProgressCadence`` - the subscription-driven native
 /// producer-cadence aggregator (design §10.6). Pure Swift, no C++ bridge: it
 /// collapses many `everyMs` subscriptions into a single resolved interval per
 /// `(kind, key)` (min across per-key subscribers + global floor) and pushes only
@@ -63,7 +63,7 @@ final class ProgressCadenceTests: XCTestCase {
         _ = r.cadence.register(kind: kindDownload, key: "a.mp4", everyMs: 200)
         let offFast = r.cadence.register(kind: kindDownload, key: "a.mp4", everyMs: 50)
         offFast()
-        offFast() // second call must be a no-op — no extra relax
+        offFast() // second call must be a no-op - no extra relax
         XCTAssertEqual(r.pushed.map { $0.2 }, [200, 50, 200])
     }
 

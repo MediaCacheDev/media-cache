@@ -17,7 +17,7 @@ using namespace mediacache;
  * (HLS/DASH / VideoMemberStore) must keep its CacheEntry.cachedBytes in step
  * with Layer-1 coverage, so it counts toward the eviction budget and a
  * scheduled sweep can reclaim it. Before the fix, composite parents stayed at
- * 0 bytes and were invisible to the budget — sweeps never fired on video data.
+ * 0 bytes and were invisible to the budget - sweeps never fired on video data.
  */
 class CompositeEvictionBudgetTest : public ::testing::Test {
 protected:
@@ -229,7 +229,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
         vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
                    MemberKind::Segment);
         // onCompositeCoverageChanged persists the index on each member write, so
-        // the packed table is already on disk here — no explicit flush needed.
+        // the packed table is already on disk here - no explicit flush needed.
         return vms->parentKey();
     }();
 
@@ -285,12 +285,12 @@ TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks)
     EXPECT_GT(evicted, 0);
 
     // Parent SURVIVES (chunk-level): only enough individual chunks are dropped to
-    // fall under the target — unlike the video-granularity wholesale reclaim.
+    // fall under the target - unlike the video-granularity wholesale reclaim.
     entry = cache_->getMetadata(parentKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_LE(entry->cachedBytes, 500);
     EXPECT_FALSE(entry->chunks.empty());
-    EXPECT_LT(entry->chunks.size(), 4u);  // some — but not all — chunks evicted
+    EXPECT_LT(entry->chunks.size(), 4u);  // some - but not all - chunks evicted
     // cachedBytes stays consistent with the surviving packed records.
     int64_t packed = 0;
     for (const auto& [id, c] : entry->chunks) packed += c.length;
@@ -342,7 +342,7 @@ TEST_F(CompositeEvictionBudgetTest, AdaptiveDefaultsToWholeEviction) {
     cache_ = std::make_unique<MediaCache>(config);
 
     // Adaptive parents are always chunk-*stored*, but what eviction reclaims is
-    // still the caller's choice and defaults to the whole video — the storage
+    // still the caller's choice and defaults to the whole video - the storage
     // shape no longer decides it.
     auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
     vms->note(kMaster, /*isManifest=*/true);

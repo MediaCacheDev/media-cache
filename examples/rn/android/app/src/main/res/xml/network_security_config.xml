@@ -7,8 +7,8 @@
   server on the developer's machine, over http. Until this file existed that was
   papered over by `usesCleartextTraffic="true"` in the *debug* manifest, so the
   moment CI built a release APK to avoid running Metro, Detox could not open its
-  own socket to the app — 134 tests failing with "Detox can't seem to connect to
-  the test app(s)!" — and every request to the test server would have been
+  own socket to the app - 134 tests failing with "Detox can't seem to connect to
+  the test app(s)!" - and every request to the test server would have been
   blocked behind it.
 
   Scoped to three names rather than a blanket permit, so a demo people copy does

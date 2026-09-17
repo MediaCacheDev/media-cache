@@ -278,7 +278,7 @@ describe("TeeBuffer", () => {
     const tee = new TeeBuffer({ defaultCapacity: 100 });
     tee.setReadCursor("k", 500);
 
-    // Write within hot zone [500, 600) — should be buffered
+    // Write within hot zone [500, 600) - should be buffered
     const result = tee.write("k", 500, makeSequence(50));
     expect(result).toBe(true);
     expect(tee.read("k", 500, 550)).not.toBeNull();
@@ -301,7 +301,7 @@ describe("TeeBuffer", () => {
     const tee = new TeeBuffer({ defaultCapacity: 100 });
     tee.setReadCursor("k", 500);
 
-    // Write spans [450, 550) — only [500, 550) should be buffered
+    // Write spans [450, 550) - only [500, 550) should be buffered
     const result = tee.write("k", 450, makeSequence(100, 0));
     expect(result).toBe(true);
 
@@ -315,7 +315,7 @@ describe("TeeBuffer", () => {
     const tee = new TeeBuffer({ defaultCapacity: 100 });
     tee.setReadCursor("k", 500);
 
-    // Write spans [550, 650) — only [550, 600) should be buffered
+    // Write spans [550, 650) - only [550, 600) should be buffered
     const result = tee.write("k", 550, makeSequence(100, 0));
     expect(result).toBe(true);
 
@@ -333,7 +333,7 @@ describe("TeeBuffer", () => {
     tee.write("k", 100, makeSequence(100, 0));
     expect(tee.read("k", 100, 200)).not.toBeNull();
 
-    // Move cursor forward — trims data before offset 150
+    // Move cursor forward - trims data before offset 150
     tee.setReadCursor("k", 150);
 
     expect(tee.read("k", 100, 150)).toBeNull();
@@ -345,7 +345,7 @@ describe("TeeBuffer", () => {
   it("legacy mode (no setReadCursor) still works as before", () => {
     const tee = new TeeBuffer({ defaultCapacity: 200 });
 
-    // No setReadCursor — should behave exactly like the old sliding-window
+    // No setReadCursor - should behave exactly like the old sliding-window
     tee.write("k", 0, makeSequence(100));
     tee.write("k", 100, makeSequence(100, 100));
 
@@ -377,7 +377,7 @@ describe("TeeBuffer", () => {
     tee.setReadCursor("k", 100);
     tee.write("k", 100, makeSequence(50));
 
-    // Seek to 500 — repositions hot zone to [500, 600)
+    // Seek to 500 - repositions hot zone to [500, 600)
     tee.setReadCursor("k", 500);
 
     // Old data should be gone (trimmed because 500 > old bufEnd)
@@ -421,7 +421,7 @@ describe("RangeStore with TeeBuffer", () => {
     const storage = new MemoryStorageAdapter();
     const store = new RangeStore(storage, tee);
 
-    // Write 200 bytes — tee capacity is 100 so only last 100 bytes remain
+    // Write 200 bytes - tee capacity is 100 so only last 100 bytes remain
     await store.writeRange("file", 0, makeData(200));
 
     // First 100 bytes: tee misses, storage should have it
@@ -479,11 +479,11 @@ describe("RangeStore with TeeBuffer", () => {
 
     store.setReadCursor("file", 500);
 
-    // Write within hot zone — tee should buffer it
+    // Write within hot zone - tee should buffer it
     await store.writeRange("file", 500, makeData(50));
     expect(tee.read("file", 500, 550)).not.toBeNull();
 
-    // Write outside hot zone — tee should NOT buffer (but storage still has it)
+    // Write outside hot zone - tee should NOT buffer (but storage still has it)
     await store.writeRange("file", 0, makeData(50));
     expect(tee.read("file", 0, 50)).toBeNull();
 

@@ -59,13 +59,13 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         if (cancelled()) break;
 
         // Child chunk rows are owned by their parent (their bytes are parent
-        // coverage, never a standalone file) — never orphan-check them directly
+        // coverage, never a standalone file) - never orphan-check them directly
         // (design §9.7). Composite parents carry no child rows, so this only
         // skips legacy progressive child entries.
         if (!entry.parentKey.empty()) continue;
 
         // A negative-cache row is a record with no bytes behind it by design, so
-        // it looks exactly like the orphan this pass exists to reclaim — and
+        // it looks exactly like the orphan this pass exists to reclaim - and
         // reclaiming it would delete the failure history that is suppressing the
         // requests, handing a permanently dead asset its full request budget
         // back on the next sync. It has no disk footprint to reclaim either, so
@@ -76,7 +76,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
         // Hydrate the per-key coverage manifest from disk before judging.
         // Without this, a post-restart sync sees an empty in-memory manifest
-        // (getCachedBytes == 0) and wrongly orphans valid entries — including
+        // (getCachedBytes == 0) and wrongly orphans valid entries - including
         // every HLS/DASH/range composite whose bytes are RangeStore coverage
         // under entry.key (design §9.7 gap #2).
         store_.loadIndex(entry.key);
@@ -85,7 +85,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
         // Coverage is not the only way bytes exist. A plain put()/blob entry is a
         // single file whose range map is pure accounting, and that map does not
-        // always survive a restart — `RangeStore::loadIndexLocked` documents
+        // always survive a restart - `RangeStore::loadIndexLocked` documents
         // "coverage lost, bytes still on disk" as a reachable state, and a
         // URL-less put reaches it routinely. Judging such an entry by coverage
         // alone deletes an index row whose file is sitting right there, so ask the
@@ -111,7 +111,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         } else if (diskBytes != entry.cachedBytes) {
             // In place, not `put(snapshot)`: `entries` was copied at the top of
             // the pass, and a whole-record write would post that stale copy back
-            // over whatever the app has done since — a re-read's lastAccessedAt
+            // over whatever the app has done since - a re-read's lastAccessedAt
             // among it, which is what LRU eviction ranks on.
             bool repaired = index_.update(entry.key, [&](CacheEntry& live) {
                 live.cachedBytes = diskBytes;
@@ -131,7 +131,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
         // Directories belonging to a download still in flight. Its index row is
         // written after its bytes, so between those two moments the directory
-        // looks exactly like an orphan — and reclaiming it deletes the bytes a
+        // looks exactly like an orphan - and reclaiming it deletes the bytes a
         // writer is still appending to (§4.3b). Snapshot the keys now and
         // re-check immediately before each delete: that narrows the window to the
         // span of one `remove_all` rather than the whole sweep. It does not close
@@ -147,13 +147,13 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
         // Precise mode (design §9.7 #6): on the Hashed layout every key owns
         // exactly one directory (baseDir/<hash>), so we can attribute each disk
-        // directory to a key and reclaim any that maps to none — now that the
+        // directory to a key and reclaim any that maps to none - now that the
         // storage restructure exposes the key→path mapping (exclusiveKeyDir).
         // Layouts that co-locate keys in shared directories (Flat/Mirror) return
         // nullopt and fall back to the safe empty-dir sweep. `baseDir` is the
         // dedicated data subtree (basePath/data), never the index storage, and
         // we additionally restrict precise deletion to directories whose name is
-        // exactly the 16-hex hashKey shape — so internal dirs (`.index`,
+        // exactly the 16-hex hashKey shape - so internal dirs (`.index`,
         // `.assembled`) or anything unexpected are never touched.
         std::unordered_set<std::string> ownedDirs;
         bool precise = false;

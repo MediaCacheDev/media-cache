@@ -256,8 +256,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
                 LogFields.durationMs: elapsedMs,
             ])
         } else {
-            // Playback can still work — AVPlayer asks for ranges and the engine
-            // discovers the size — but seeking stays poor until it does, and
+            // Playback can still work - AVPlayer asks for ranges and the engine
+            // discovers the size - but seeking stays poor until it does, and
             // nothing else reports that, so it is a warning rather than a debug.
             log.warn(LogEvents.videoProbeResolved, [
                 LogFields.reason: "unresolved",
@@ -277,8 +277,8 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             if let http = response as? HTTPURLResponse {
                 resolved = http.expectedContentLength
             }
-            // The transport error is the whole story when the probe fails —
-            // an expired signature, a DNS failure, ATS refusing the origin —
+            // The transport error is the whole story when the probe fails -
+            // an expired signature, a DNS failure, ATS refusing the origin -
             // and it used to be dropped on the floor here.
             if let error {
                 log.debug(LogEvents.videoProbeResolved, [

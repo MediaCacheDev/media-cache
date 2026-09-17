@@ -1,6 +1,6 @@
 name: media_cache_video_player_android
 description: >-
-  Reserved name for the MediaCache project — the Android implementation of the
+  Reserved name for the MediaCache project - the Android implementation of the
   media_cache_video_player federated plugin. The real release supersedes this
   placeholder; see https://mediacache.dev.
 version: 0.0.1

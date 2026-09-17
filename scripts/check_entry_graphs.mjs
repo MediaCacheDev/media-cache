@@ -3,7 +3,7 @@
  * Asserts what each built entry of `media-cache` may and may not reach.
  *
  * Subpath entries are only worth having if their graphs really are separate,
- * and nothing in the source says so — `media-cache/react-native/hooks` stays
+ * and nothing in the source says so - `media-cache/react-native/hooks` stays
  * engine-free because of which modules its barrel happens to import, which one
  * stray `import` would undo silently. Metro does not tree-shake, so "silently"
  * means a C++-engine app quietly starts bundling the JavaScript engine again
@@ -16,8 +16,8 @@
  *   make build-js && node scripts/check_entry_graphs.mjs
  *
  * Two properties per rule:
- *   forbidden — markers that must not appear anywhere in the entry's closure.
- *   sharedWith — a module that must sit in a chunk both entries import, so the
+ *   forbidden - markers that must not appear anywhere in the entry's closure.
+ *   sharedWith - a module that must sit in a chunk both entries import, so the
  *                two paths hand out one object rather than two (the store is
  *                stateful; two copies would be two answers from
  *                `useCacheState()`).
@@ -91,7 +91,7 @@ function sizeOf(closure) {
 
 if (!existsSync(DIST)) {
   console.error(
-    "js/core/dist is missing — this checks the built output.\n" +
+    "js/core/dist is missing - this checks the built output.\n" +
       "Run `make build-js` (or `cd js/core && pnpm run build`) first.",
   );
   process.exit(1);
@@ -103,7 +103,7 @@ for (const rule of RULES) {
   for (const format of FORMATS) {
     const entryFile = `${rule.entry}${format}`;
     if (!existsSync(join(DIST, entryFile))) {
-      failures.push(`${entryFile} was not built — is it missing from tsup.config.ts?`);
+      failures.push(`${entryFile} was not built - is it missing from tsup.config.ts?`);
       continue;
     }
 
@@ -116,7 +116,7 @@ for (const rule of RULES) {
         failures.push(
           `${entryFile} reaches ${what} (in ${found}).\n` +
             `    ${rule.entry} is ${rule.why}, so it must not.\n` +
-            `    Something it imports now leads to "${marker}" — most likely a new\n` +
+            `    Something it imports now leads to "${marker}" - most likely a new\n` +
             `    import in src/react-native/hooks-entry.ts or in a module it pulls.`,
         );
       }
@@ -128,12 +128,12 @@ for (const rule of RULES) {
       const home = findMarker(closure, share.marker);
       if (!home) {
         failures.push(
-          `${entryFile} no longer contains ${share.what} — the rule is stale, or the entry lost an export.`,
+          `${entryFile} no longer contains ${share.what} - the rule is stale, or the entry lost an export.`,
         );
       } else if (!closureOf(otherFile).has(home)) {
         failures.push(
           `${entryFile} and ${otherFile} each carry their own copy of ${share.what} (${home}).\n` +
-            `    Two copies are two instances, and it holds state — an app importing\n` +
+            `    Two copies are two instances, and it holds state - an app importing\n` +
             `    from both paths would get two of it. tsup's chunk splitting normally\n` +
             `    shares such a module; check that "splitting" is still on.`,
         );
@@ -143,7 +143,7 @@ for (const rule of RULES) {
     const kb = (sizeOf(closure) / 1024).toFixed(0);
     const verdict = failures.length === before ? "clean" : "FAILED, see below";
     console.log(
-      `  ${entryFile.padEnd(26)} ${String(closure.size).padStart(2)} files, ${kb.padStart(4)} KB unminified — ${verdict}`,
+      `  ${entryFile.padEnd(26)} ${String(closure.size).padStart(2)} files, ${kb.padStart(4)} KB unminified - ${verdict}`,
     );
   }
 }

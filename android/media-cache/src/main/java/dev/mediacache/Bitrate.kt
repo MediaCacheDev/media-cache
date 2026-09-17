@@ -6,7 +6,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 
 /**
- * Parser for the public `bitrate` option — the single knob that drives both
+ * Parser for the public `bitrate` option - the single knob that drives both
  * warm/prefetch rendition selection and player ABR capping across every layer.
  *
  * Mirrors the web `parseBitrate` / C++ core semantics: it turns a `bitrate`
@@ -23,7 +23,7 @@ object BitrateOption {
     /**
      * Parse a `bitrate` string. Accepts unset / `""` / `"highest"` / `"auto"`
      * (→ highest), `"lowest"`, plain bits/sec digits, or a numeric string with a
-     * `k`/`M`/`G` suffix. Lenient — unparseable input resolves to highest.
+     * `k`/`M`/`G` suffix. Lenient - unparseable input resolves to highest.
      */
     fun parse(bitrate: String?): Parsed {
         if (bitrate == null) return Parsed(0, -1L)

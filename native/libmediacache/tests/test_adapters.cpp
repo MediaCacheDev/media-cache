@@ -1,6 +1,6 @@
 // Tests for the host-swappable persistence backends (design §11):
 //   - IIndexAdapter / IStorageAdapter factory registries
-//   - the example SQLite adapters ("sqlite") from tester-plugins/ — NOT bundled
+//   - the example SQLite adapters ("sqlite") from tester-plugins/ - NOT bundled
 //     in the core; compiled into this binary only when the example is enabled
 //   - MediaCache config injection (index + storage), incl. persistence across
 //     reopen and the "unknown type → throw" contract
@@ -65,7 +65,7 @@ TEST(AdapterFactoryTest, BuiltInFilesystemBackendsAreRegisteredByName) {
 }
 
 TEST(AdapterFactoryTest, DefaultBackendsAreSelectableByNameExplicitly) {
-    // Naming the default has to be equivalent to leaving it unset — otherwise
+    // Naming the default has to be equivalent to leaving it unset - otherwise
     // the name is decoration rather than the route the core actually takes.
     auto tmp = makeTmpDir("explicit_default");
     MediaCacheConfig config;
@@ -94,7 +94,7 @@ TEST(AdapterFactoryTest, FilesystemStorageFactoryTakesDataDirOrBasePath) {
 }
 
 // A factory can only be handed a ScalarConfig, and the layout policy is not
-// expressible as one — resolving a key under `mirror` depends on the filename a
+// expressible as one - resolving a key under `mirror` depends on the filename a
 // download actually landed under, which RangeStore learns at runtime. So the
 // adapter is built without a resolver and given one after, and until then it
 // must degrade rather than crash.
@@ -135,7 +135,7 @@ TEST(AdapterFactoryTest, UnknownAdapterTypeThrowsAtConstruction) {
 // ─── Custom user-authored C++ index adapter (always) ────────────────────────
 //
 // Demonstrates the §11.6 mechanism: an app registers a factory by type name and
-// selects it from config — exactly how a host would drop in an encrypted/shared
+// selects it from config - exactly how a host would drop in an encrypted/shared
 // backend. Here it is a counting in-memory store so the test can assert the core
 // actually routed persistence through it.
 
@@ -305,7 +305,7 @@ TEST(GranularChunksIndexTest, OnlyChangedChunksRewrittenAndRemovalsPropagate) {
     idx.persist();
     ASSERT_EQ(adapter->putChunkCalls, 5);  // initial: all five written
 
-    // Mutate one chunk, add one, drop one — then flush again.
+    // Mutate one chunk, add one, drop one - then flush again.
     auto e = idx.get("vidY").value();
     e.chunks["seg2"].accessCount = 99;           // changed
     ChunkMeta add; add.offset = 80; add.length = 16; add.createdAt = 2000;

@@ -2,7 +2,7 @@ import SwiftUI
 import MediaCacheKit
 
 /// Collapses a burst of push events (esp. `downloadProgress`) into at most one
-/// UI refresh per interval — the event-driven replacement for a polling timer.
+/// UI refresh per interval - the event-driven replacement for a polling timer.
 private final class RefreshCoalescer {
     private var scheduled = false
     func schedule(after interval: TimeInterval = 0.1, _ work: @escaping () -> Void) {
@@ -30,7 +30,7 @@ struct DownloadsView: View {
     @State private var isEnqueuing = false
     @State private var isPrefetching = false
 
-    // Structural events that change the list shape or aggregate stats — these
+    // Structural events that change the list shape or aggregate stats - these
     // get one debounced snapshot reconcile. `downloadProgress` is handled
     // separately (patched from its payload), never triggering a re-pull.
     private static let structuralEvents: [EventType] = [
@@ -217,7 +217,7 @@ struct DownloadsView: View {
             }
             cancellables.append(cancel)
         }
-        // Hot path: patch the overlay straight from the payload — no re-pull.
+        // Hot path: patch the overlay straight from the payload - no re-pull.
         let progressCancel = cache.on(.downloadProgress) { event in
             let key = event.key
             let cached = event.bytesReceived

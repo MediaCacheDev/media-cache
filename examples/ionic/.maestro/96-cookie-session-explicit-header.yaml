@@ -1,6 +1,6 @@
 # Dispatches op 'cookie-session-explicit-header' via deep link (mctest://run/<id>).
 # With the ambient store off, a Cookie header the caller supplies itself is
-# still sent verbatim — the escape hatch for apps that manage sessions
+# still sent verbatim - the escape hatch for apps that manage sessions
 # themselves.
 appId: ${APP_ID}
 ---

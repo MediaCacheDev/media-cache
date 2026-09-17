@@ -25,7 +25,7 @@ const MAX_SCALE = 12;
 const UNMEASURED_FLOOR = 0.05;
 
 /**
- * The scale at which the whole diagram is on screen — the same calculation
+ * The scale at which the whole diagram is on screen - the same calculation
  * `zoomToElement` does, so fitting never has to fight the floor we derive
  * from it. Not 1: the overlay lets the SVG past its inline `max-width`, so a
  * wide diagram fits well below 1 and a small one above it.
@@ -51,7 +51,7 @@ function fitScaleOf(api: ReactZoomPanPinchRef, svg: SVGElement): number | null {
 export default function MermaidWrapper(props: Props): React.JSX.Element {
   const [open, setOpen] = useState(false);
   // Zooming out past the fitted view only shrinks the diagram into the middle
-  // of an increasingly empty panel — nothing more of it comes into view — so
+  // of an increasingly empty panel - nothing more of it comes into view - so
   // the fit is where zooming out stops.
   const [minScale, setMinScale] = useState(UNMEASURED_FLOOR);
   const apiRef = useRef<ReactZoomPanPinchRef | null>(null);
@@ -117,7 +117,7 @@ export default function MermaidWrapper(props: Props): React.JSX.Element {
     mo.observe(host, { childList: true, subtree: true });
     return () => {
       mo.disconnect();
-      // The next diagram — or this one at a different window size — measures
+      // The next diagram - or this one at a different window size - measures
       // its own floor, and must not inherit this one.
       setMinScale(UNMEASURED_FLOOR);
     };
@@ -194,7 +194,7 @@ export default function MermaidWrapper(props: Props): React.JSX.Element {
               </div>
 
               {/* Double-click anywhere in the stage refits, rather than the
-                  library's reset-to-1 — with a floor at the fitted scale, 1 is
+                  library's reset-to-1 - with a floor at the fitted scale, 1 is
                   an arbitrary place to land and can sit below the floor. */}
               <div className={styles.stage} onDoubleClick={fitToViewport}>
                 <TransformWrapper

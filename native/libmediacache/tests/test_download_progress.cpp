@@ -1,5 +1,5 @@
 // Verifies the C++ DownloadManager fans `DownloadProgress` events out
-// through the EventEmitter — gated on `hasListenersFor`, with payloads
+// through the EventEmitter - gated on `hasListenersFor`, with payloads
 // scoped per-key so SDK facades can build `handle.on()` on top.
 //
 // Mirrors the JS `download-progress.test.ts` matrix: cache-level
@@ -60,7 +60,7 @@ protected:
         HttpResponse resp;
         resp.statusCode = 200;
         // Header lookups go through `findHeader()` (case-insensitive) so
-        // adapters can emit any casing — let callers test that here.
+        // adapters can emit any casing - let callers test that here.
         resp.headers[contentLengthHeaderName] = std::to_string(bodySize);
         resp.body.resize(bodySize, 0xAB);
         mockHttp->setResponse(url, resp);
@@ -81,7 +81,7 @@ protected:
 TEST_F(DownloadProgressTest, NoListeners_NoEventsEmitted) {
     // The test fixture's emitter has no listeners. The DownloadManager
     // must run the download without emitting any DownloadProgress events
-    // — verified by attaching a listener AFTER the download to confirm
+    // - verified by attaching a listener AFTER the download to confirm
     // we never collected any (we don't have a backlog/queue, just the
     // assertion that the gate kept emit calls out of the flow).
     drive("https://example.com/silent.mp4", "silent.mp4", 64 * 1024);
@@ -156,7 +156,7 @@ TEST_F(DownloadProgressTest, Coalescing_CollapsesBurstButFlushesTerminal) {
 
     drive("https://example.com/c.mp4", "c.mp4", 64 * 1024);  // 4 chunks @ 16KB
 
-    // Leading emit + terminal flush — strictly fewer than the 4 raw chunks.
+    // Leading emit + terminal flush - strictly fewer than the 4 raw chunks.
     ASSERT_GE(events.size(), 1u);
     EXPECT_LT(events.size(), 4u);
     // The terminal always carries the final byte count / 100%.
@@ -280,7 +280,7 @@ TEST_F(DownloadProgressTest, ContentLength_PopulatesTotalBytesAndPercent) {
 
 TEST_F(DownloadProgressTest, ContentLength_IsCaseInsensitive) {
     // Different platform adapters emit `Content-Length` with different
-    // casings — CFNetwork lowercases, OkHttp/H1 mixed-case, libcurl
+    // casings - CFNetwork lowercases, OkHttp/H1 mixed-case, libcurl
     // preserves server casing. Each one must drive `totalBytes`/`percent`
     // identically.
     const std::vector<std::string> casings = {

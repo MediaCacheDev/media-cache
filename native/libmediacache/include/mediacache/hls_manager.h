@@ -22,7 +22,7 @@ struct HlsSegment {
     std::optional<std::pair<int64_t, int64_t>> byteRange; // offset, length
 };
 
-// `EXT-X-MAP` init/map segment — players need this before any media segment, so
+// `EXT-X-MAP` init/map segment - players need this before any media segment, so
 // the warm path always materialises it ahead of the windowed segments.
 struct HlsInitSegment {
     std::string uri;

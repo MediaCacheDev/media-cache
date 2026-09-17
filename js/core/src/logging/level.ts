@@ -2,7 +2,7 @@
  * Level resolution, including the environment override.
  *
  * See docs/logging-and-error-handling-design.md §7. The override exists to turn
- * on logging in a deployed app you cannot rebuild, so it **wins over config** —
+ * on logging in a deployed app you cannot rebuild, so it **wins over config** -
  * but it moves the level only, never the sink. An environment variable must not
  * be able to redirect an app's logs somewhere new.
  */

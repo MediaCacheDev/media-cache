@@ -10,9 +10,9 @@
  *   - 206 + Content-Range for `bytes=a-b` / `bytes=a-` / `bytes=-n`; 416 when
  *     unsatisfiable, and 416 for multi-range (`bytes=a-b,c-d`) rather than the
  *     first span alone, which would look like a correct answer to a client that
- *     asked for two. Nothing under test sends one — every Range we build is a
+ *     asked for two. Nothing under test sends one - every Range we build is a
  *     single span, and AVFoundation asks for one contiguous range per loading
- *     request — so the 416 is the signal to implement multipart/byteranges if
+ *     request - so the 416 is the signal to implement multipart/byteranges if
  *     that ever changes.
  *   - Correct Content-Type per extension (m3u8/mpd/ts/m4s/mp4/webm/key/jpg).
  *   - `?__throttle_kbps=N` paces the body at N kilobits/s in 16 KB chunks so
@@ -59,7 +59,7 @@ function serveMedia(req, res, parsed, relPath, mediaDir = DEFAULT_MEDIA_DIR, ext
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     return res.end(
-      'Not Found — run `make fixtures` (scripts/generate_test_media.sh) to generate test media',
+      'Not Found - run `make fixtures` (scripts/generate_test_media.sh) to generate test media',
     );
   }
 

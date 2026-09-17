@@ -19,7 +19,7 @@ import java.util.UUID
 /**
  * End-to-end tests for the EXAMPLE SQLite adapters in test-app-android.
  *
- * Sibling to [PluginE2ETest] / [EvictionPolicyE2ETest] — exercises the SAME
+ * Sibling to [PluginE2ETest] / [EvictionPolicyE2ETest] - exercises the SAME
  * shared tester-plugins library (libtester_plugins.so) but through the
  * host-swappable storage + index adapter registries (design §11.4). SQLite is
  * NOT bundled in media-cache-android; the `"sqlite"` backend is the copy-paste
@@ -28,11 +28,11 @@ import java.util.UUID
  * `scripts/fetch_sqlite.sh` before building). Its `__attribute__((constructor))`
  * registers the `"sqlite"` factories at load.
  *
- * - Sanity — .so loaded + example constructor ran.
- * - Index — put/getEntry round-trips through the SQLite index; index.sqlite is
+ * - Sanity - .so loaded + example constructor ran.
+ * - Index - put/getEntry round-trips through the SQLite index; index.sqlite is
  *   created; the example index factory was invoked.
- * - Persistence — the entry record survives a destroy + cold reopen (§9.6).
- * - Storage — selecting the SQLite storage backend creates data.sqlite and
+ * - Persistence - the entry record survives a destroy + cold reopen (§9.6).
+ * - Storage - selecting the SQLite storage backend creates data.sqlite and
  *   invokes the example storage factory.
  */
 @RunWith(AndroidJUnit4::class)

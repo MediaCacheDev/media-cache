@@ -178,7 +178,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
 
     jclass cls = env->GetObjectClass(httpExecutor_);
 
-    // 1. Open the stream — get status, headers, streamId without reading body
+    // 1. Open the stream - get status, headers, streamId without reading body
     jmethodID openMethod = env->GetMethodID(cls, "openStream",
         "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)[Ljava/lang/Object;");
     if (!openMethod) {
@@ -267,7 +267,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
         onHeaders(response.statusCode, response.headers);
     }
 
-    // 2. Read chunks in a loop — each chunk goes directly to onChunk callback
+    // 2. Read chunks in a loop - each chunk goes directly to onChunk callback
     std::string streamError;
     if (response.statusCode == 200 || response.statusCode == 206) {
         jmethodID readMethod = env->GetMethodID(cls, "readChunk", "(JI)[B");
@@ -311,7 +311,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
 
     env->DeleteLocalRef(cls);
 
-    // 4. Complete — response.body stays empty, all data was streamed via onChunk
+    // 4. Complete - response.body stays empty, all data was streamed via onChunk
     if (!streamError.empty() && response.error.empty()) response.error = streamError;
     if (onComplete) {
         onComplete(response);

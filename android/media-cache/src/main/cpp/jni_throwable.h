@@ -10,7 +10,7 @@ namespace mediacache::jni {
  * Clears a pending Java exception and returns what it said.
  *
  * JNI leaves a thrown exception pending on the thread, and every subsequent JNI
- * call is undefined until it is cleared — which is why the surrounding code
+ * call is undefined until it is cleared - which is why the surrounding code
  * clears it. The part worth keeping is the message: without this, an app
  * callback that throws produces a cache that silently does less than it was
  * asked to, and nothing anywhere says why.

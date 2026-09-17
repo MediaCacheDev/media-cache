@@ -19,7 +19,7 @@ constexpr int kMaxFields = 32;
 /** Left where a query string was, so a reader can tell stripped from absent. */
 constexpr const char* kStripped = "?\xE2\x80\xA6";  // "?…"
 
-/** `url`, and anything else whose name ends in "url" — `manifestUrl`, `baseURL`. */
+/** `url`, and anything else whose name ends in "url" - `manifestUrl`, `baseURL`. */
 bool isUrlFieldKey(const char* key) noexcept {
     if (key == nullptr) return false;
     const size_t n = std::strlen(key);
@@ -30,7 +30,7 @@ bool isUrlFieldKey(const char* key) noexcept {
 }
 
 /**
- * Keeps scheme, host and path — enough to identify what was fetched — and drops
+ * Keeps scheme, host and path - enough to identify what was fetched - and drops
  * everything that authorises fetching it. Mirrors `redactUrl` in the JS core so
  * the same URL reads the same way in both logs.
  */
@@ -63,7 +63,7 @@ std::string redactUrlValue(const char* raw) {
  * True when a field carries something worth stripping.
  *
  * Two rules, because a signature does not only travel in fields called "url".
- * The default cache key *is* the request URL — query string included — so a
+ * The default cache key *is* the request URL - query string included - so a
  * name-based rule alone leaks the signature in `cacheKey` on the very first
  * signed request. Any value that looks like an absolute URL is therefore
  * treated as one, whatever the field is called.
@@ -110,7 +110,7 @@ const char* levelName(int level) noexcept {
 
 const char* currentThreadName() noexcept {
     // Formatted once per thread and kept, because the point of the field is to
-    // separate interleaved records — it must not cost a stringstream per log
+    // separate interleaved records - it must not cost a stringstream per log
     // call on a download worker.
     static thread_local std::string name = [] {
         std::ostringstream out;
@@ -125,7 +125,7 @@ const char* currentThreadName() noexcept {
 LogTarget& LogTarget::process() noexcept {
     // Deliberately never destroyed: detached threads can outlive main's exit,
     // and a record arriving at a destroyed target would be a crash in the
-    // logging code — the least helpful place to put one.
+    // logging code - the least helpful place to put one.
     static LogTarget* instance = new LogTarget();
     return *instance;
 }
@@ -176,7 +176,7 @@ void LogTarget::deliver(int level, const char* event, const Field* fields,
     if (!sink || sink->cb == nullptr) return;
 
     // Redaction happens here, on the last line before the sink, so that every
-    // producer is covered — including call sites written after this and sinks
+    // producer is covered - including call sites written after this and sinks
     // supplied by the host.
     std::array<Field, kMaxFields> scrubbed{};
     std::vector<std::string> owned;

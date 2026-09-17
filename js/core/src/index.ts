@@ -1,6 +1,6 @@
 /**
  * One cache for images, audio, video and arbitrary files, on every JavaScript
- * runtime — browsers, service workers, Node, and React Native.
+ * runtime - browsers, service workers, Node, and React Native.
  *
  * Video is the reason this exists: {@link MediaCache.stream} fills the cache
  * over HTTP range requests *while the video plays*, so a stream is never
@@ -17,13 +17,13 @@
  * runtime- and framework-specific halves live behind their own subpaths so a
  * bundler only ever sees the one being used:
  *
- * - `media-cache/web`, `media-cache/node`, `media-cache/react-native` —
+ * - `media-cache/web`, `media-cache/node`, `media-cache/react-native` -
  *   storage and index adapters for a runtime
- * - `media-cache/react`, `/vue`, `/svelte`, `/solid`, `/preact`, `/angular` —
+ * - `media-cache/react`, `/vue`, `/svelte`, `/solid`, `/preact`, `/angular` -
  *   framework bindings
- * - `media-cache/video`, `/hls`, `/dash`, `/shaka` — video and adaptive streaming
- * - `media-cache/sw`, `/sw-register` — the service worker half
- * - `media-cache/testing` — fakes and helpers for testing against the cache
+ * - `media-cache/video`, `/hls`, `/dash`, `/shaka` - video and adaptive streaming
+ * - `media-cache/sw`, `/sw-register` - the service worker half
+ * - `media-cache/testing` - fakes and helpers for testing against the cache
  *
  * @packageDocumentation
  */
@@ -94,7 +94,7 @@ export type {
   Logger,
   LogLevel,
 } from "./logging/index.js";
-// `createLog` and `silentLog` are here for the bindings — the React Native and
+// `createLog` and `silentLog` are here for the bindings - the React Native and
 // Capacitor bridges log across their own boundary and need the same gated,
 // redacting facade the core uses, without a cache to borrow one from. An app
 // never constructs a log itself; it passes `logLevel` and `logger` to

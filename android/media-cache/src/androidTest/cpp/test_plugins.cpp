@@ -2,7 +2,7 @@
 // tests read hook counters through.
 //
 // Why this file exists at all: a plugin's hooks run in C++ and never cross the
-// bridge, which is the point of the design — so the only way to prove that a
+// bridge, which is the point of the design - so the only way to prove that a
 // plugin named from Kotlin actually runs is to have a real one in the process
 // and ask it afterwards. Until this existed, `CachePluginTest.kt` asserted
 // that a config data class holds the values it was given and nothing more,
@@ -80,7 +80,7 @@ public:
 
 /**
  * XOR the file in both directions. Self-inverse, so the caller sees plaintext
- * while the bytes on disk are not — which is what the test reads back to prove
+ * while the bytes on disk are not - which is what the test reads back to prove
  * the `key` scalar survived the trip from a Kotlin `Map<String, Any>`.
  */
 class XorPlugin final : public mediacache::CachePlugin {
@@ -130,7 +130,7 @@ private:
     std::string prefix_;
 };
 
-/** Vetoes eviction of keys under a prefix — the "pin this" case. */
+/** Vetoes eviction of keys under a prefix - the "pin this" case. */
 class EvictVetoPlugin final : public mediacache::CachePlugin {
 public:
     explicit EvictVetoPlugin(std::string protectedPrefix)

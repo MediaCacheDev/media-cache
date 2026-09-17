@@ -185,7 +185,7 @@ class MediaCachePlugin : Plugin() {
 
     /**
      * The log for a cache, or a silent one for calls that name a cache which is
-     * already gone — teardown races reach here and must not crash.
+     * already gone - teardown races reach here and must not crash.
      */
     private fun logFor(cacheId: String?): MediaCacheLog =
         logs[cacheId] ?: MediaCacheLog.SILENT
@@ -391,7 +391,7 @@ class MediaCachePlugin : Plugin() {
         val negativeCacheConfig = parseNegativeCacheConfig(config.optJSONObject("negativeCache"))
 
         // Pluggable storage/index backends (design §11): flatten the type name +
-        // scalar JSON object into the SDK config. Only scalars cross — no bytes.
+        // scalar JSON object into the SDK config. Only scalars cross - no bytes.
         fun adapterTypeOf(key: String): String? =
             config.optString(key, "").takeIf { it.isNotBlank() }
         fun adapterConfigOf(key: String): Map<String, Any>? {
@@ -539,7 +539,7 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
-                // Byte-range slice get() — {fromBytes, toBytes}, end exclusive. Absent ⇒
+                // Byte-range slice get() - {fromBytes, toBytes}, end exclusive. Absent ⇒
                 // null ⇒ whole-resource get. Routed into the C++ composite offset
                 // path natively (bytes stay native-side; read back with a ranged read).
                 val rangeObj = opts.optJSONObject("range")
@@ -555,7 +555,7 @@ class MediaCachePlugin : Plugin() {
                 // with a `CachedMedia | null`, so we await the handle here.
                 // Per-key event subscription / cancel / setPriority are
                 // exposed separately through `getLive` on the JS side
-                // (`js/capacitor/src/Handle.ts`) — see
+                // (`js/capacitor/src/Handle.ts`) - see
                 // PRE_RELEASE_AUDIT §P for the cross-platform shape.
                 val handle = cache.get(
                     url,
@@ -767,13 +767,13 @@ class MediaCachePlugin : Plugin() {
         call.resolve()
     }
 
-    // Warm a SECTION of an HLS/DASH video into the store's composite entry — the
+    // Warm a SECTION of an HLS/DASH video into the store's composite entry - the
     // native control-plane: bytes never cross the bridge. fromSeconds/toSeconds omitted
     // (or toSeconds <= fromSeconds) warm the whole video.
     @PluginMethod
     fun warmVideoSection(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        // The member store is optional — omit `storeId` for the implicit-store form.
+        // The member store is optional - omit `storeId` for the implicit-store form.
         val url = call.getString("url") ?: return call.reject("url required")
         val store = if (call.getString("storeId") != null) vmsOf(call) else null
         val fromSeconds = call.getDouble("fromSeconds") ?: -1.0
@@ -922,7 +922,7 @@ class MediaCachePlugin : Plugin() {
     fun put(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        // url MAY be null — that signals a key-only put. The JS proxy
+        // url MAY be null - that signals a key-only put. The JS proxy
         // already pre-flights the cacheKey requirement, but we re-check
         // here so any direct native call still gets the same error
         // shape every other SDK enforces.
@@ -1307,7 +1307,7 @@ class MediaCachePlugin : Plugin() {
     }
 
     /**
-     * Release the resources backing a resolved `src` — a web-only effect
+     * Release the resources backing a resolved `src` - a web-only effect
      * (revokes blob URLs minted by the web shim's `get()`). On Android the
      * resolved src is a `file://` path owned by the cache index, so there
      * is nothing to free: resolve as a no-op so cross-platform code can
@@ -1320,7 +1320,7 @@ class MediaCachePlugin : Plugin() {
 
     /**
      * Reprioritise an in-flight download. Args: cacheId, key,
-     * priority (0=high, 1=normal, 2=low, 3=background — same int
+     * priority (0=high, 1=normal, 2=low, 3=background - same int
      * mapping the rest of the cross-platform bindings use).
      * No-op when the key has no in-flight download (engine guard).
      * Used by the JS proxy's `Handle.setPriority(...)`.
@@ -1509,7 +1509,7 @@ class MediaCachePlugin : Plugin() {
                     data.put("bytesReceived", bytesReceived)
                     data.put("totalBytes", totalBytes)
                     // Only on the event types that carry them, so the common
-                    // progress payload keeps its old wire shape — the JS side
+                    // progress payload keeps its old wire shape - the JS side
                     // zero-defaults whatever is absent.
                     if (reason != null) data.put("reason", reason)
                     if (httpStatus != 0) data.put("httpStatus", httpStatus)
@@ -1660,7 +1660,7 @@ class MediaCachePlugin : Plugin() {
             (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
         val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
-        // selects — parse `bitrate` to the native wire pair. No-op for
+        // selects - parse `bitrate` to the native wire pair. No-op for
         // progressive URLs (the core ignores it).
         val prefetchBitrate = dev.mediacache.BitrateOption.parse(
             if (opts.has("bitrate")) opts.optString("bitrate", "").ifEmpty { null } else null)
@@ -1778,7 +1778,7 @@ class MediaCachePlugin : Plugin() {
         val isBehind = call.getString("playerPosition") == "behind"
         // Download-then-play (simple tier): caller already ran get(); `localSrc`
         // is the finished local file. Play it with a plain ExoPlayer (default
-        // data source) — no MediaCacheDataSourceFactory — while reusing the same
+        // data source) - no MediaCacheDataSourceFactory - while reusing the same
         // overlay (hole-punch) stacking as streaming.
         val isDownload = call.getString("playbackMode") == "download"
         val localSrc = call.getString("localSrc")
@@ -1786,7 +1786,7 @@ class MediaCachePlugin : Plugin() {
         // the `get()` request shape plus the streaming-only fields (downloadMode,
         // prefetch*, fetchAheadSeconds, videoStorageMode, videoEvictionMode,
         // chunkSizeBytes) and makes the streamed video a first-class cache entry.
-        // Signed-URL resolvers can't cross the bridge — resolve in JS and pass
+        // Signed-URL resolvers can't cross the bridge - resolve in JS and pass
         // the resolved `url`.
         val opts = if (isDownload) null else call.getObject("options")
         val strategy = mapDownloadMode(
@@ -1938,7 +1938,7 @@ class MediaCachePlugin : Plugin() {
 
             // Playhead loop: ExoPlayer position isn't event-driven, so the
             // playback tick (currentTime/duration/isPlaying) stays a light poll.
-            // Cache progress is NOT polled here — it rides the push subscription
+            // Cache progress is NOT polled here - it rides the push subscription
             // below.
             val pollRunnable = object : Runnable {
                 override fun run() {
@@ -1957,7 +1957,7 @@ class MediaCachePlugin : Plugin() {
             }
             mainHandler.postDelayed(pollRunnable, 250)
 
-            // Cache progress (byte ranges) — streaming tier only; the download
+            // Cache progress (byte ranges) - streaming tier only; the download
             // tier plays a finished local file with no live cache. Push-based:
             // the core emits coalesced CACHE_PROGRESS as bytes land, keyed by the
             // resolved cacheKey (no polling).
@@ -2227,7 +2227,7 @@ class MediaCachePlugin : Plugin() {
     }
 
     // Marshals a [dev.mediacache.CacheEntry] (the cache index/listing
-    // metadata record — `key`, `url`, `totalSize`, `cachedBytes`, …)
+    // metadata record - `key`, `url`, `totalSize`, `cachedBytes`, …)
     // into the JS-side wire format. NOT the resolved [dev.mediacache.CachedMedia]
     // returned by `cache.get()`, which only carries `{ src, fromCache,
     // sizeBytes, key }`.
@@ -2319,7 +2319,7 @@ class MediaCachePlugin : Plugin() {
     /**
      * Parse a Capacitor-serialised retry object (`JSONObject`, mirrors the
      * two-lane `RetryConfig` TS interface) into a [RetryConfig]. Returns
-     * `null` when the object is empty or null — letting the native layer
+     * `null` when the object is empty or null - letting the native layer
      * inherit cache defaults via per-lane sparse merge.
      */
     private fun parseRetryConfig(obj: org.json.JSONObject?): RetryConfig? {
@@ -2341,7 +2341,7 @@ class MediaCachePlugin : Plugin() {
 
     /**
      * Build a cache `GetOptions` from a JS-facing `requestOptions` JSObject
-     * (strategy/priority as strings, headers as an object, retry as an object —
+     * (strategy/priority as strings, headers as an object, retry as an object -
      * the same shape `get()` accepts). `fallbackStrategy` supplies the strategy
      * when the bundle omits it (e.g. the `cacheStrategy` shorthand). Mirrors the
      * inline parsing in `get()`; reused by the `<media-cache-player>` streaming tier.

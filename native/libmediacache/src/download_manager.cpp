@@ -43,7 +43,7 @@ void DownloadManager::start() {
         if (running_) return;
         running_ = true;
     }
-    // Treat <= 0 as "unlimited" — clamp to the safety ceiling so the worker
+    // Treat <= 0 as "unlimited" - clamp to the safety ceiling so the worker
     // pool stays bounded (mobile-friendly) and a 0 value never deadlocks the
     // queue with no workers spawned. See header doc for kUnlimitedConcurrencyCap.
     int effective = maxConcurrent_ > 0 ? maxConcurrent_ : kUnlimitedConcurrencyCap;
@@ -109,7 +109,7 @@ void DownloadManager::pruneCancelEpochLocked(const std::string& key) {
     // A key's counter only has to outlive the transfers it cancelled. Once
     // nothing for the key is queued or on the wire, drop it: the next request
     // starts from zero with nothing behind it. Otherwise one entry per
-    // cancelled key would accumulate for the life of the cache — small, but
+    // cancelled key would accumulate for the life of the cache - small, but
     // with no upper bound in a feed that cancels as it scrolls. The lookup is a
     // single hash hit for the overwhelmingly common never-cancelled key.
     auto it = cancelEpoch_.find(key);
@@ -144,7 +144,7 @@ bool DownloadManager::interruptibleSleep(const QueueEntry& entry, int64_t ms) {
 
 void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
     // Every retry decision in both lanes funnels through here, so this is the
-    // one place that has to describe them — a retried download is invisible to
+    // one place that has to describe them - a retried download is invisible to
     // the caller, which sees only a request that took longer than it should
     // have, or eventually failed.
     switch (ev.kind) {
@@ -190,13 +190,13 @@ void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
 void DownloadManager::executeDownload(QueueEntry entry) {
     // Bytes sitting in the store from the most recent attempt. Carried into the
     // cancelled result so the caller can tell whether there is anything to clean
-    // up — a cancel during the backoff between attempts happens after bytes have
+    // up - a cancel during the backoff between attempts happens after bytes have
     // already landed, and reporting zero there would strand them.
     int64_t bytesLanded = 0;
 
     // Surface the cancellation as a first-class event (parity across cores):
     // gated on a live listener, snapshot the emitter under the lock. Shared by
-    // both cancel exits — the one below, which catches a cancel between
+    // both cancel exits - the one below, which catches a cancel between
     // attempts, and `finish`, which is where a cancel that landed mid-body ends
     // up. That second path is the common one (a player moving on mid-transfer),
     // and it used to log the cancellation without emitting it, so the event was
@@ -259,7 +259,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                      log::i64(MC_LOG_FIELD_ATTEMPT, attempts));
         } else if (dr.errorMessage == "Cancelled") {
             emitCancelledEvent();
-            // A cancelled download is a decision, not a failure — usually a
+            // A cancelled download is a decision, not a failure - usually a
             // player that moved on. Reporting it at error level would train
             // people to ignore the level.
             MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
@@ -286,7 +286,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         ? *entry.request.retryOverride
         : retryPolicy_;
 
-    // Two independent attempt counters — HTTP-error retries and
+    // Two independent attempt counters - HTTP-error retries and
     // transport/reconnect retries have separate budgets.
     int httpAttempt = 0;
     int transportAttempt = 0;
@@ -297,7 +297,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     while (true) {
         // Per-iteration cancel gate. `fireCancelled` takes `mutex_` itself (and
         // then runs app callbacks), so the decision is made under the lock and
-        // acted on outside it — the same shape as the dequeue fast path above.
+        // acted on outside it - the same shape as the dequeue fast path above.
         // Calling it here while holding the lock self-deadlocks the worker, and
         // the destructor then blocks behind it forever.
         bool cancelledNow = false;
@@ -340,8 +340,8 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
         // A transfer that died because we cancelled it is not a failure to
         // retry. The platform reports our own `http_->cancel(url)` as an
-        // ordinary transport error — URLSession calls it "cancelled", OkHttp
-        // "Socket closed" — and the streaming path only recognises it as a
+        // ordinary transport error - URLSession calls it "cancelled", OkHttp
+        // "Socket closed" - and the streaming path only recognises it as a
         // cancel when a chunk happens to arrive after the flag is set, which a
         // promptly-killed socket never delivers. Retrying then resurrects a
         // download the caller has already walked away from: the request goes
@@ -358,7 +358,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
         // ── HTTP-error lane ──────────────────────────────────────
         // A body that died under a 2xx carries that 2xx in `httpStatus`, but
-        // it is a transport failure — retrying it against the status table
+        // it is a transport failure - retrying it against the status table
         // would ask "is 200 retryable?" and give up. It falls through.
         if (dr.httpStatus > 0 && !dr.bodyFailed) {
             if (!policy.http.enabled) {
@@ -402,7 +402,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             }
 
             if (!interruptibleSleep(entry, delayMs)) {
-                // Interrupted — honour cancel / shutdown.
+                // Interrupted - honour cancel / shutdown.
                 if (!running_.load()) return;
                 fireCancelled();
                 return;
@@ -418,7 +418,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         // `transport.waitForReconnect` + a wired `ConnectivityObserver`
         // additionally insert a wait-for-online step before each retry when
         // the device is offline. Without those, we just sleep the backoff
-        // curve and try again — bounded by the same cap.
+        // curve and try again - bounded by the same cap.
         //
         // Semantics matrix (transportAttempt < transport.maxRetries assumed):
         //   waitForReconnect=true  + observer + offline → wait-for-online + backoff + retry
@@ -543,8 +543,8 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
 
     int64_t writeOffset = (entry.request.fromBytes >= 0) ? entry.request.fromBytes : 0;
     // A whole-asset transfer replaces the key's contents; a ranged one adds to
-    // them. Everything downstream that differs between the two — the reset
-    // below, whether coverage is worth persisting on a failure — keys off this.
+    // them. Everything downstream that differs between the two - the reset
+    // below, whether coverage is worth persisting on a failure - keys off this.
     const bool wholeAsset = entry.request.fromBytes < 0;
     std::atomic<bool> didReset{false};
     std::atomic<int64_t> totalReceived{0};
@@ -554,7 +554,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // response is a 2xx/206. Defaults to `true` so platform HTTP impls that
     // never invoke the headers callback behave as before; `onHeaders` flips it
     // to false on a non-2xx (e.g. a 403 error body or a 304), so an error
-    // payload never corrupts the cached range — leaving any prior bytes intact.
+    // payload never corrupts the cached range - leaving any prior bytes intact.
     std::atomic<bool> writable{true};
     // Captured in `onHeaders` so per-chunk progress emits can carry totalBytes/percent.
     // 0 means "unknown" (server omitted Content-Length / chunked transfer encoding).
@@ -565,7 +565,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // Nothing may escape the three callbacks below. The platform HTTP layer
     // invokes them from inside a C frame (libcurl's write callback) or a
     // platform delegate thread, and an exception unwinding through those is
-    // undefined behaviour — in practice a crash whose stack names none of this.
+    // undefined behaviour - in practice a crash whose stack names none of this.
     // The store, the tee and the host's own progress/data callbacks are all
     // reachable from in there, so "it cannot throw" is not something this code
     // gets to assume. A throw is recorded, the attempt is failed once
@@ -621,7 +621,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
 
             // First body byte of a replacement: drop what the key held before
             // overwriting it. Deferred to here rather than done up-front so a
-            // 403/500/304 — which never reaches this line — leaves the cached
+            // 403/500/304 - which never reaches this line - leaves the cached
             // copy intact for stale-if-error to serve.
             if (wholeAsset && !didReset.exchange(true)) {
                 store_.resetKey(entry.request.key);
@@ -656,7 +656,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 entry.onProgress(progress);
             }
 
-            // Per HTTP chunk — hundreds to thousands per second on a fast
+            // Per HTTP chunk - hundreds to thousands per second on a fast
             // link. The level check inside the macro is the whole reason this
             // is affordable: below trace, nothing here is evaluated.
             MC_TRACE(log_, MC_LOG_EVENT_DOWNLOAD_PROGRESS,
@@ -664,7 +664,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                      log::i64(MC_LOG_FIELD_BYTES, totalReceived.load()),
                      log::i64(MC_LOG_FIELD_TOTAL_BYTES, contentLength.load()));
 
-            // EventEmitter fan-out — gated on `hasListenersFor` so the
+            // EventEmitter fan-out - gated on `hasListenersFor` so the
             // per-chunk `CacheEvent` allocation never happens when nobody is
             // subscribed (the common case). The lookup is a single hash hit
             // against the cache-level + per-key indexes.
@@ -681,7 +681,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 // CacheProgress, so a fast download doesn't fire one bridge crossing
                 // per HTTP chunk. Terminal (100%) always flushes. The interval /
                 // minBytes are resolved per emit from the subscription-driven
-                // cadence registry (design §10) — a live observer requesting a
+                // cadence registry (design §10) - a live observer requesting a
                 // finer rate retunes this in-flight download; default otherwise.
                 int intervalMs;
                 int64_t minBytes;
@@ -737,7 +737,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 finalResult.totalSize = detectedTotal;
 
                 // The status came from the headers, which arrived intact. A
-                // non-empty error after that means the *body* failed — a
+                // non-empty error after that means the *body* failed - a
                 // connection dropped mid-transfer, a read that threw. Reporting
                 // success here hands the caller a short file and tells it the
                 // download finished, which is the one thing a cache must never
@@ -787,7 +787,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
         };
 
     // Timed around this one attempt, so a retry's backoff sleep never lands in
-    // a latency figure — the retry loop calls this again and the last attempt
+    // a latency figure - the retry loop calls this again and the last attempt
     // is what `finish` reports.
     const auto attemptStartedAt = std::chrono::steady_clock::now();
     http_->executeStreaming(httpReq, guarded("chunk-callback", onChunk),
@@ -810,7 +810,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     }
 
     // Streamed-coverage durability: the per-chunk writeRange() above only
-    // updates the in-memory RangeMap — nothing on the streaming path persisted
+    // updates the in-memory RangeMap - nothing on the streaming path persisted
     // it, so warmed/streamed bytes silently vanished from the index on process
     // restart (V8.12). Persist once per attempt whenever bytes actually landed;
     // the ranged-get path's own persistIndex then becomes a no-op re-save.
@@ -910,7 +910,7 @@ void DownloadManager::cancel(const std::string& key) {
         // NOTE: do NOT touch inFlight_ here. Cancelling by base key cancels the
         // download for *every* subscriber (the epoch bump below is
         // unconditional), so each registered completion callback must still be
-        // invoked — with the "Cancelled" result — by the worker's cancel paths
+        // invoked - with the "Cancelled" result - by the worker's cancel paths
         // (dequeue fast-path / per-iteration gate / mid-stream abort), all of
         // which fan out through the inFlight_ entry and erase it afterwards.
         // Erasing the entry here orphaned those callbacks: a leader parked in
@@ -1037,7 +1037,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
     auto errorMtx = std::make_shared<std::mutex>();
     // Latency is averaged over the sub-requests rather than measured across the
     // whole fill. The fill is one download by design, but its gaps are fetched
-    // as separate requests — reporting the span would make `avgNetworkLatencyMs`
+    // as separate requests - reporting the span would make `avgNetworkLatencyMs`
     // grow with how fragmented a video happened to be. Microseconds so the
     // accumulator can stay a lock-free integer.
     auto latencyUsSum = std::make_shared<std::atomic<int64_t>>(0);

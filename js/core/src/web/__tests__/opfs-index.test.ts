@@ -197,7 +197,7 @@ describe.each(["hashed", "mirror", "flat"] as const)("OPFSIndexAdapter layout=%s
   });
 });
 
-describe("OPFSIndexAdapter — mirror layout is human-readable on disk", () => {
+describe("OPFSIndexAdapter - mirror layout is human-readable on disk", () => {
   beforeEach(() => { createOPFSMock(); });
 
   it("writes entries under the sanitized URL path with the real basename", async () => {

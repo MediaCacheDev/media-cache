@@ -1,6 +1,6 @@
 /**
  * A per-call `logLevel` exists so one problematic URL can be traced without
- * turning the level up for everything else the cache is doing — so the tests
+ * turning the level up for everything else the cache is doing - so the tests
  * that matter are the ones showing the *other* requests stay quiet.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ function setup() {
     // The default: nothing below `warn` is emitted.
     logLevel: "warn",
     // These tests count records exactly, and the automatic startup pass logs a
-    // summary at info — unrelated noise that would land between assertions.
+    // summary at info - unrelated noise that would land between assertions.
     sync: { onStartup: false },
   });
   return { cache, logger };

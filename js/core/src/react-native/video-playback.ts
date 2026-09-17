@@ -9,7 +9,7 @@ import type { ByteRange } from "../types.js";
  * the native half and `backend-conformance.test.ts` in that package asserts the
  * two stay compatible.
  *
- * These are *playback* concerns (volume, mute, loop, …) — orthogonal to the
+ * These are *playback* concerns (volume, mute, loop, …) - orthogonal to the
  * cache/streaming options (prefetch, fetch-ahead, downloadMode). The
  * cross-platform fields (`muted` / `loop` / `volume` / `rate`) map to both the
  * web `<video>` element and the native player (ExoPlayer / AVPlayer). The
@@ -32,7 +32,7 @@ export interface VideoPlaybackProps {
   /** Browser preload hint. **Web only.** */
   preload?: 'none' | 'metadata' | 'auto';
   /**
-   * Escape hatch — arbitrary properties assigned onto the underlying
+   * Escape hatch - arbitrary properties assigned onto the underlying
    * `<video>` element (e.g. `crossOrigin`, `disablePictureInPicture`).
    * **Web only.**
    */
@@ -40,7 +40,7 @@ export interface VideoPlaybackProps {
 }
 
 /**
- * **Cache** progress for a video — how much of the file is on disk, not where
+ * **Cache** progress for a video - how much of the file is on disk, not where
  * the playhead is. Reported by `<CachedVideo onCacheProgress>` and
  * `<StreamingVideo onCacheProgress>`, and shaped for `mapBytesToTimeline()` +
  * `<CacheBufferBar>`. Identical on the native binding, so a handler written
@@ -78,7 +78,7 @@ export function applyWebPlaybackProps(
       try {
         (video as unknown as Record<string, unknown>)[k] = v;
       } catch {
-        /* read-only / unknown attribute — ignore */
+        /* read-only / unknown attribute - ignore */
       }
     }
   }

@@ -1,21 +1,21 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     js/react-native/src/CacheBufferBar.tsx
 //   regenerate: make gen-rn-shared
 //
-// A view over props with no cache in it — no engine, wanted by both
+// A view over props with no cache in it - no engine, wanted by both
 // packages. The binding owns the original; see
 // docs/react-native-core-peer-dependency.md §11.3.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * `<CacheBufferBar>` — a YouTube-style cached-range bar for React Native (and
+ * `<CacheBufferBar>` - a YouTube-style cached-range bar for React Native (and
  * react-native-web). The RN counterpart of the web `<CacheBufferBar>`: it
  * renders `<View>`s instead of `<div>`s, so the web component (which emits DOM
  * `<div>`s) can't be used here.
  *
- * Purely presentational — it subscribes to nothing. Feed it a `timeline`
+ * Purely presentational - it subscribes to nothing. Feed it a `timeline`
  * (`TimelineRange[]`) built from the stream's cached byte ranges via
  * `mapBytesToTimeline()`. Get the ranges from `<StreamingVideo onCacheProgress>`
  * (push) or the handle's `getBufferedRanges()` (pull).

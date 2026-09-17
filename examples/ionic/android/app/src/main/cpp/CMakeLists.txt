@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # `mediacache/*.h` plugin headers) inside its published AAR (see
 # media-cache-android/build.gradle → `prefabPublishing`). AGP extracts the
 # module from the AAR before externalNativeBuild configures, so
-# `find_package(media-cache CONFIG)` resolves cleanly — no
+# `find_package(media-cache CONFIG)` resolves cleanly - no
 # task-ordering race because the AAR is immutable and was pre-built by
 # `make build-aar` before any app Gradle build started.
 find_package(media-cache REQUIRED CONFIG)
@@ -23,7 +23,7 @@ target_link_libraries(tester_plugins PRIVATE
     log)
 
 # ── Example SQLite storage/index adapter (design §11.4) ──────────────────────
-# SQLite is NOT bundled in media-cache-android — the "sqlite" backend ships only
+# SQLite is NOT bundled in media-cache-android - the "sqlite" backend ships only
 # as a copy-paste example under tester-plugins/. Compiling it + a fetched SQLite
 # amalgamation into libtester_plugins.so self-registers the "sqlite" factories at
 # dlopen. The sqlite3.{c,h} symlinks point into the git-ignored fetch dir, so run
@@ -31,7 +31,7 @@ target_link_libraries(tester_plugins PRIVATE
 enable_language(C)
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sqlite3.c)
     message(FATAL_ERROR
-        "SQLite amalgamation missing — run scripts/fetch_sqlite.sh at the repo root.")
+        "SQLite amalgamation missing - run scripts/fetch_sqlite.sh at the repo root.")
 endif()
 target_sources(tester_plugins PRIVATE
     sqlite_adapters_example.cpp

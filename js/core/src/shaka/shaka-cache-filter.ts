@@ -1,5 +1,5 @@
 /**
- * Shaka Player cache filter — transparent caching for HLS and DASH streams.
+ * Shaka Player cache filter - transparent caching for HLS and DASH streams.
  *
  * Uses Shaka's per-player `NetworkingEngine` request and response filters.
  *
@@ -68,7 +68,7 @@ export interface ShakaPlayer {
 export interface ShakaCacheFilterConfig {
   /** Include query string in cache keys (default: true). */
   includeQuery?: boolean;
-  /** Optional filter — return false to skip caching for a URL. */
+  /** Optional filter - return false to skip caching for a URL. */
   shouldCache?: (url: string) => boolean;
   /** TTL in seconds for manifest responses. Default: 60. */
   manifestTtl?: number;
@@ -130,7 +130,7 @@ export function attachShakaCacheFilter(
 
   const engine = player.getNetworkingEngine();
   if (!engine) {
-    throw new Error("[MediaCache/Shaka] Player has no NetworkingEngine — was it destroyed?");
+    throw new Error("[MediaCache/Shaka] Player has no NetworkingEngine - was it destroyed?");
   }
 
   const blobUrlMap = new Map<string, string>();

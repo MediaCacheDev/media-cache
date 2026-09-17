@@ -1,5 +1,5 @@
 /**
- * `usePlayerAdapter` — the one React Native hook that belongs to the JS engine.
+ * `usePlayerAdapter` - the one React Native hook that belongs to the JS engine.
  *
  * It takes a `MediaCache` rather than a `MediaCacheBackend`, so it cannot run
  * over the C++ engine at all, and through `createPlayerAdapter` it reaches the
@@ -17,7 +17,7 @@ import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
 
 /**
  * Hook that returns a player adapter for a video URL.
- * Requires a `MediaCache` instance (from `JsBackend.inner`) — this is a
+ * Requires a `MediaCache` instance (from `JsBackend.inner`) - this is a
  * lower-level API for streaming mode with the JS backend.
  */
 export function usePlayerAdapter(

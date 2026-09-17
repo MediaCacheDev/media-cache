@@ -33,9 +33,9 @@ for (const variant of ["light", "dark"]) {
 
     /**
      * The colour a reader actually sees behind an element. Neither `<pre>` nor
-     * `<body>` paints its own background here — Infima puts the page colour on
+     * `<body>` paints its own background here - Infima puts the page colour on
      * `<html>`, and Docusaurus puts the code block's on a container above the
-     * `<pre>` — so asking the element itself returns `transparent` and tells
+     * `<pre>` - so asking the element itself returns `transparent` and tells
      * you nothing about what the text sits on.
      */
     const effectiveBackground = (el) => {

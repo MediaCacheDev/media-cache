@@ -5,7 +5,7 @@ const DEFAULT_CACHE_NAME = "media-cache-index";
 
 /**
  * Synthetic origin for index records. `.invalid` is an RFC 2606 reserved TLD,
- * so these URLs can never collide with (or be fetched as) real resources —
+ * so these URLs can never collide with (or be fetched as) real resources -
  * the bucket is only ever read through this adapter, never by a SW handler.
  */
 const INDEX_ORIGIN = "https://mediacache-index.invalid";
@@ -22,16 +22,16 @@ export interface CacheApiIndexConfig {
  * Granular Cache API index adapter (design §9.4 tier 1/2; storage-vs-index §8
  * Phase 2). The Cache API is a perfectly good per-key KV store, so there is no
  * reason to degrade a Cache-API-backed index to the blob tier (one giant
- * `__meta_index__` JSON rewritten on every flush) — this adapter stores **one
+ * `__meta_index__` JSON rewritten on every flush) - this adapter stores **one
  * `Response` per record** and a single mutation touches exactly one of them.
  *
  * Keyspace (three disjoint synthetic-URL prefixes in one bucket):
- *  - `blob/<enc(key)>`                 — tier-0 string KV (sidecars, legacy blob key)
- *  - `entry/<enc(key)>`                — tier-1, one JSON `CacheEntry` per key
- *  - `chunk/<enc(parent)>/<enc(id)>`   — tier-2, one JSON `ChunkMeta` per chunk
+ *  - `blob/<enc(key)>`                 - tier-0 string KV (sidecars, legacy blob key)
+ *  - `entry/<enc(key)>`                - tier-1, one JSON `CacheEntry` per key
+ *  - `chunk/<enc(parent)>/<enc(id)>`   - tier-2, one JSON `ChunkMeta` per chunk
  *
  * Keys are `encodeURIComponent`-encoded into a single path segment, which is
- * lossless — no exact-key header is needed to round-trip `iterate()` /
+ * lossless - no exact-key header is needed to round-trip `iterate()` /
  * `getChunks()`.
  */
 export class CacheApiIndexAdapter implements IndexAdapter {
@@ -72,7 +72,7 @@ export class CacheApiIndexAdapter implements IndexAdapter {
     return response.text();
   }
 
-  // ── Tier 0 — blob KV (sidecars, legacy index key) ──
+  // ── Tier 0 - blob KV (sidecars, legacy index key) ──
   async getBlob(key: string): Promise<string | null> {
     return this.readText(BLOB_PREFIX + encodeURIComponent(key));
   }
@@ -86,7 +86,7 @@ export class CacheApiIndexAdapter implements IndexAdapter {
     await cache.delete(BLOB_PREFIX + encodeURIComponent(key));
   }
 
-  // ── Tier 1 — per-entry records ──
+  // ── Tier 1 - per-entry records ──
   async getEntry(key: string): Promise<CacheEntry | null> {
     const text = await this.readText(ENTRY_PREFIX + encodeURIComponent(key));
     return text ? (JSON.parse(text) as CacheEntry) : null;
@@ -106,7 +106,7 @@ export class CacheApiIndexAdapter implements IndexAdapter {
 
   async *iterate(): AsyncIterable<CacheEntry> {
     const cache = await this.getCache();
-    // Snapshot the request list first — the async awaits between yields must
+    // Snapshot the request list first - the async awaits between yields must
     // not observe a mutating key set.
     const requests = await cache.keys();
     for (const request of requests) {
@@ -117,7 +117,7 @@ export class CacheApiIndexAdapter implements IndexAdapter {
     }
   }
 
-  // ── Tier 2 — per-chunk records ──
+  // ── Tier 2 - per-chunk records ──
   private chunkUrl(parentKey: string, chunkId: string): string {
     return `${CHUNK_PREFIX}${encodeURIComponent(parentKey)}/${encodeURIComponent(chunkId)}`;
   }

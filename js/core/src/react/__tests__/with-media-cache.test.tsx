@@ -253,7 +253,7 @@ describe("React HOCs (class-component wrappers)", () => {
   });
 
   it("withCacheDownload accepts SubscribeKeyOptions for throttling", async () => {
-    // Smoke test that the throttle option is plumbed through —
+    // Smoke test that the throttle option is plumbed through -
     // detailed throttling behaviour is covered in state-store tests.
     const seen: (DownloadState | null)[] = [];
     class Probe extends Component<{

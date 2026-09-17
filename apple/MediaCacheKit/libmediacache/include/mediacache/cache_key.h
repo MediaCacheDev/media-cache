@@ -10,7 +10,7 @@ namespace mediacache {
 // Matches the JS normalizeUrl() in packages/media-cache/src/cache-key.ts.
 std::string normalizeUrl(const std::string& url, bool includeQueryString = false);
 
-// FNV-1a 64-bit hash — deterministic across all platforms/compilers.
+// FNV-1a 64-bit hash - deterministic across all platforms/compilers.
 uint64_t fnv1a64(const std::string& str);
 
 }  // namespace mediacache

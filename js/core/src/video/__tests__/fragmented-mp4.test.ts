@@ -217,7 +217,7 @@ function unstubMediaSource(): void {
   delete (globalThis as any).MediaSource;
 }
 
-describe("createVideoSession — fragmented MP4 passthrough", () => {
+describe("createVideoSession - fragmented MP4 passthrough", () => {
   let storage: MemoryStorageAdapter;
   let data: ArrayBuffer;
   let fetcher: ReturnType<typeof createRangeFetcher>;
@@ -238,7 +238,7 @@ describe("createVideoSession — fragmented MP4 passthrough", () => {
       cacheInterval: 20,
     });
 
-    // Caching-only (no attach) — the cache loop drives probe → ensureMoov,
+    // Caching-only (no attach) - the cache loop drives probe → ensureMoov,
     // which is where fragmentation is detected. Mirrors the mse-session suite,
     // which avoids attachTo() so it never touches URL.createObjectURL.
     vs.startCaching();

@@ -1,4 +1,4 @@
-// Unit tests for `ProgressCadence` — the subscription-driven native
+// Unit tests for `ProgressCadence` - the subscription-driven native
 // producer-cadence aggregator (design §10.6). Pure Dart, no FFI / channels: it
 // collapses many `everyMs` subscriptions into a single resolved interval per
 // `(kind, key)` (min across per-key subscribers + global floor) and pushes only

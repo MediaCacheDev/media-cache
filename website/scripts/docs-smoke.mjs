@@ -3,13 +3,13 @@ import { chromium } from "@playwright/test";
 // Docs are the site: `routeBasePath` is "/", so guide pages hang off the root.
 // This used to carry a `/docs` prefix throughout, and every navigation 404'd.
 //
-// Expects a *served production build*, not the dev server — `make docs-smoke`
+// Expects a *served production build*, not the dev server - `make docs-smoke`
 // builds, serves and tears one down. The port is overridable so a run cannot
 // collide with a dev server someone left on 3000.
 const BASE = process.env.DOCS_SMOKE_BASE ?? `http://localhost:${process.env.DOCS_SMOKE_PORT ?? 3777}`;
 const results = [];
 const ok = (name, cond, extra = "") =>
-  results.push(`${cond ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
+  results.push(`${cond ? "PASS" : "FAIL"} ${name}${extra ? " - " + extra : ""}`);
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -56,7 +56,7 @@ await page.waitForTimeout(300);
 const swVisible = await page.$eval(".mc-platform-section[data-platforms='web']", (e) => !e.hidden);
 ok("SW signed-url section visible for react", swVisible === true);
 
-// 4. Sidebar page gating — visit a video page so the category is expanded
+// 4. Sidebar page gating - visit a video page so the category is expanded
 await page.goto(`${BASE}/video/video-streaming/?platform=ios`);
 await page.waitForSelector(".menu__link");
 await page.waitForTimeout(300);
@@ -112,7 +112,7 @@ ok(
 // 7b. Admonitions on the generated API page actually render.
 //
 // MDX v3 parses admonitions as remark directives, so a title has to go in
-// brackets — `:::note[Title]`. The Docusaurus v2 form, `:::note Title`, is not
+// brackets - `:::note[Title]`. The Docusaurus v2 form, `:::note Title`, is not
 // a directive it recognises and renders as literal text, which is how this page
 // shipped its note as visible colons. Nothing failed the build, so only looking
 // at the page catches it. Asserting the absence of a raw `:::` as well as the
@@ -225,7 +225,7 @@ ok(
 //      members are). The regression this guards: a family stored as a single
 //      id can't express "all of Native except iOS", so unchecking a member
 //      used to leave the family claiming it.
-// A bare single id clears the checked set left over from test 13 — landing
+// A bare single id clears the checked set left over from test 13 - landing
 // with no param at all would just have the selection re-attached.
 await page.goto(`${BASE}/getting-started/quick-start/?platform=react`);
 await page.waitForSelector(".mc-platform-dropdown");
@@ -276,7 +276,7 @@ await page.click(".mc-version-dropdown .navbar__link");
 await page.waitForTimeout(200);
 const verGroups = await page.$$eval(".mc-version-dropdown .mc-selector-group-name", (els) => els.map((e) => e.textContent.trim()));
 // Groups are named after the packages themselves, and Flutter's are
-// `media_cache` / `media_cache_video_player` — neither contains "flutter".
+// `media_cache` / `media_cache_video_player` - neither contains "flutter".
 ok(
   "multi flutter+ios: version menu unions packages",
   verGroups.some((t) => /^media_cache/.test(t)) && verGroups.some((t) => /MediaCacheKit|CMediaCache/.test(t)),
@@ -344,13 +344,13 @@ const coldState = await page.evaluate(() => {
   const v = document.querySelector("video");
   return { paused: v?.paused, muted: v?.muted, t: v?.currentTime ?? 0 };
 });
-// A story that ends paused reads as a broken player — that is the bug this
+// A story that ends paused reads as a broken player - that is the bug this
 // guards, not a style preference.
 ok("cold play leaves the video playing", coldState.paused === false, JSON.stringify(coldState));
 ok("the demo video is muted", coldState.muted === true);
 ok("cold play reached the server", (await requestCount()) > 0);
 
-// Playback concerns — phase changes, seeks — are the stream handle's own
+// Playback concerns - phase changes, seeks - are the stream handle's own
 // events, not cache events, so they only reach the panel if the stage
 // subscribes to the handle as well.
 await page.getByRole("button", { name: "Events" }).click();
@@ -363,7 +363,7 @@ ok("warm replay reaches the server not at all", (await requestCount()) === 0);
 // The seek story's whole claim is that the fetch followed the playhead instead
 // of filling in everything before it, which is only visible if the jump lands
 // outside the fetch-ahead window. That makes the fixture's length load-bearing
-// — at 10s the default 10s window covered the file end to end, every seek
+// - at 10s the default 10s window covered the file end to end, every seek
 // landed in cached bytes, and the story quietly demonstrated nothing.
 await runStory("Seek ahead");
 const cachedRanges = Number(
@@ -381,8 +381,8 @@ ok("stale-while-revalidate swaps in the new version", /"version":\s*2/.test(swrB
 await runStory("Second load is free");
 ok("a warm gallery reaches the server not at all", (await requestCount()) === 0);
 
-// Negative caching. The claim is falsifiable in exactly one place — the
-// request count — because suppression is invisible everywhere else: no
+// Negative caching. The claim is falsifiable in exactly one place - the
+// request count - because suppression is invisible everywhere else: no
 // request leaves, so no stage state and no origin log line changes. Ten
 // attempts at a 404 must reach the origin once, since a 404 is deterministic
 // and remembered on the first failure.
@@ -413,7 +413,7 @@ ok(
   negGrid.slice(0, 120),
 );
 
-// The three new event types have to be in EVENT_TYPES to arrive at all —
+// The three new event types have to be in EVENT_TYPES to arrive at all -
 // the panel subscribes to that list and nothing else.
 await page.getByRole("button", { name: "Events" }).click();
 const negEvents = await page.locator('[class*=eventType][data-source="cache"]').allTextContents();
@@ -456,13 +456,13 @@ ok(
 // Being fully cached and fully fed is not enough on its own: the element also
 // has to be told where the media ends. `endOfStream()` throws while an append
 // is in flight and the append that feeds the tail always is, so without a
-// retry duration stayed at the appended extent — playback parked a few frames
+// retry duration stayed at the appended extent - playback parked a few frames
 // short, 'ended' never fired, and it read as buffering for good. The stall
 // detector then nudged that position on a loop.
 //
 // Seeking into the last second rather than watching the file out: the fixture
 // is 30s and playback is real time, so waiting for the end would cost the
-// whole 30s. It also aims at the bug more squarely than a play-through did —
+// whole 30s. It also aims at the bug more squarely than a play-through did -
 // the tail has to be fetched on demand from the seek, which is the exact
 // shape it was reported in.
 await page.evaluate(() => {

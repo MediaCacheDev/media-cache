@@ -58,7 +58,7 @@ std::string jStr(const json& j, const char* key, const std::string& def) {
 
 bool jHas(const json& j, const char* key) { return j.find(key) != j.end(); }
 
-// A missing key, a null, or an unrecognised word all read as "not specified" —
+// A missing key, a null, or an unrecognised word all read as "not specified" -
 // the same tri-state the C++ config carries, so an overlay that omits a video
 // knob leaves the caller's earlier choice (or the default) intact.
 std::optional<VideoShape> jVideoShape(const json& j, const char* key) {
@@ -161,8 +161,8 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     if (maxSize > 0) out.maxSizeBytes = maxSize;
 
     // Absent means "not specified", not "give me the default". This document is
-    // an overlay — some hosts send the whole config through it, others only a
-    // group or two on top of a struct they already filled in — so writing a
+    // an overlay - some hosts send the whole config through it, others only a
+    // group or two on top of a struct they already filled in - so writing a
     // default for a key nobody mentioned silently undoes the caller's choice.
     if (jHas(j, "defaultStrategy")) {
         out.defaultStrategy = static_cast<CacheStrategy>(
@@ -179,7 +179,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
 
     // `logLevel` arrives as a name ("warn"), matching the JS/Kotlin/Swift/Dart
     // config it was serialised from. An unrecognised name leaves the level unset
-    // rather than guessing, and is reported once — silently defaulting a typo'd
+    // rather than guessing, and is reported once - silently defaulting a typo'd
     // level is how someone ends up believing they enabled logging.
     {
         std::string levelName = jStr(j, "logLevel", "");
@@ -357,7 +357,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
 
     // ── Index persistence cadence (design §9.6 / persistence doc §5) ────────
     // Same object shape as the web `indexPersistence`. `flushOnHidden` is a
-    // web-only knob (no C++ lifecycle hook) and is ignored here — apps call
+    // web-only knob (no C++ lifecycle hook) and is ignored here - apps call
     // MediaCache::flushIndex() from their own lifecycle callbacks.
     if (auto it = j.find("indexPersistence"); it != j.end() && it->is_object()) {
         std::string mode = jStr(*it, "mode", "auto");

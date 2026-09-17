@@ -14,7 +14,7 @@ const resolveKey = (url: string) => new URL(url).pathname;
 
 /**
  * Worker-side adapter factories, keyed by id. MUST match what the page
- * constructs for scope "vs" (see the spec's `makeAdapter`). Memory is omitted —
+ * constructs for scope "vs" (see the spec's `makeAdapter`). Memory is omitted -
  * page and worker have separate heaps, so it can't be shared across the SW
  * boundary.
  */
@@ -33,7 +33,7 @@ function swAdapter(id: string): StorageAdapter {
 const handler = createMediaCacheSWHandler({
   cacheName: "e2e-video-stream-test",
   resolveKey,
-  // Top-level (no __mc) range serving — used by the default/auto-select tests.
+  // Top-level (no __mc) range serving - used by the default/auto-select tests.
   rangeStorage: {
     adapter: () => new OPFSStorageAdapter({ directoryName: "e2e-video-stream" }),
     urlPatterns: [VIDEO_PATTERN],

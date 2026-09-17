@@ -1,5 +1,5 @@
 /**
- * CacheApiIndexAdapter (storage-vs-index design §8 Phase 2) — the Cache API as
+ * CacheApiIndexAdapter (storage-vs-index design §8 Phase 2) - the Cache API as
  * a granular tier-0/1/2 index, plus the companion-factory / default-derivation
  * wiring that stops Cache-API-backed indexes degrading to the blob tier.
  */

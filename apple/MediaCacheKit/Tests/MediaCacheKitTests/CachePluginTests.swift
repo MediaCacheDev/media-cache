@@ -7,7 +7,7 @@ final class CachePluginTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Idempotent — registers `mc-test-marker` / `mc-test-key-rewriter` once.
+        // Idempotent - registers `mc-test-marker` / `mc-test-key-rewriter` once.
         mc_test_register_test_plugins()
         mc_test_marker_reset()
     }
@@ -55,7 +55,7 @@ final class CachePluginTests: XCTestCase {
 
         let url = server.url("/alpha")
         _ = try await cache.get(url).value
-        // Second call — plugin should fire again.
+        // Second call - plugin should fire again.
         _ = try await cache.get(url).value
         _ = try await cache.get(url).value
 

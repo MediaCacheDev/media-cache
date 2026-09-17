@@ -69,7 +69,7 @@ final class MediaCachePrefetchTests: XCTestCase {
     }
 
     func testSharedCacheKeyNeverCreatesCollisionEntry() {
-        // A cacheKey on the shared layer must be dropped — it would collide
+        // A cacheKey on the shared layer must be dropped - it would collide
         // across every URL. Even with unreachable URLs, no such entry appears.
         cache.prefetch(
             ["https://prefetch.test/c1.bin", "https://prefetch.test/c2.bin"],

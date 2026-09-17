@@ -268,7 +268,7 @@ describe("createCacheStore", () => {
   it("refreshes entries after a download completes", async () => {
     await cache.get("https://cdn.example.com/entry1.jpg");
 
-    // entries refresh happens asynchronously via microtask — give it a tick
+    // entries refresh happens asynchronously via microtask - give it a tick
     await new Promise((r) => setTimeout(r, 10));
 
     const snap = store.getSnapshot();
@@ -325,7 +325,7 @@ describe("createCacheStore", () => {
     const entry = store.getSnapshot().entries[url];
     expect(entry).toBeDefined();
     // `complete` is the resolution signal. `src` is empty here because memory
-    // storage off the web has no URL for its bytes — it used to be the origin
+    // storage off the web has no URL for its bytes - it used to be the origin
     // URL, which made this assertion pass while `src` pointed at the network.
     expect(entry.src).toBe("");
     expect(entry.complete).toBe(true);
@@ -371,7 +371,7 @@ describe("createCacheStore", () => {
     // The counterpart to the test above, and the reason the guard tests
     // `src !== null` rather than truthiness. Startup hydration projects
     // everything `cache.list()` reports, and it cannot know a `src` for any of
-    // them — so a reloaded page's entries arrive complete with `src: null`.
+    // them - so a reloaded page's entries arrive complete with `src: null`.
     // Reading that as "already resolved" would leave them without a URL
     // forever, which is the opposite failure to the memory-storage `""` case.
     const url = "https://cdn.example.com/hydrated.jpg";
@@ -422,7 +422,7 @@ describe("createCacheStore", () => {
 
   it("resolve() returns a thenable handle and starts a download", async () => {
     // After Tier 2 the store no longer paints a "resolving" placeholder
-    // entry — transient resolve state lives on the returned Handle / on
+    // entry - transient resolve state lives on the returned Handle / on
     // `downloads[key]`. The store still surfaces the entry once metadata is
     // persisted by the cache.
     const url = "https://cdn.example.com/resolving.jpg";
@@ -450,7 +450,7 @@ describe("createCacheStore", () => {
     });
     await new Promise((r) => setTimeout(r, 50));
 
-    // After Tier 2 the store no longer pre-resolves signed URLs itself —
+    // After Tier 2 the store no longer pre-resolves signed URLs itself -
     // it forwards `resolveSignedUrl` to `cache.get`, which calls the
     // resolver internally and stamps `signedUrlExpiresAt` on the entry.
     expect(resolver).toHaveBeenCalledWith("my-asset-key");
@@ -467,7 +467,7 @@ describe("createCacheStore", () => {
     expect(entry.complete).toBe(true);
     expect(entry.src).toBe("");
     expect(entry.signedUrlExpiresAt).toBeGreaterThan(Date.now());
-    // Internally the resolved URL was used as the fetch target — the entry
+    // Internally the resolved URL was used as the fetch target - the entry
     // records it as `url`.
     expect(entry.url).toBe(signedUrl);
 

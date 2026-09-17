@@ -1,5 +1,5 @@
 /**
- * Negative caching through the request path — what a caller actually sees.
+ * Negative caching through the request path - what a caller actually sees.
  *
  * The policy arithmetic is covered in `negative-cache-policy.test.ts`; this
  * file is about the wiring: which requests reach the fetcher, what the caller
@@ -124,7 +124,7 @@ describe("a remembered failure suppresses the next request", () => {
       expect(err).toBeInstanceOf(SuppressedRequestError);
     }
 
-    // One request, twenty-one renders — the whole point of the feature.
+    // One request, twenty-one renders - the whole point of the feature.
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(cache.getMetrics().suppressedRequests).toBe(20);
   });
@@ -144,7 +144,7 @@ describe("a remembered failure suppresses the next request", () => {
     await expectRejection(cache.get(URL_A));
 
     // Read as bags rather than as `CacheEvent`s, because half the assertion is
-    // that the old names are *gone* — which a typed read cannot express.
+    // that the old names are *gone* - which a typed read cannot express.
     const [remembered, suppressed] = events as unknown as [
       Record<string, unknown>,
       Record<string, unknown>,
@@ -178,7 +178,7 @@ describe("a remembered failure suppresses the next request", () => {
       cache.get(URL_A),
     )) as SuppressedRequestError;
 
-    // Suppression is invisible by construction — no request, no response — so
+    // Suppression is invisible by construction - no request, no response - so
     // these fields are how a UI explains itself.
     expect(err).toBeInstanceOf(SuppressedRequestError);
     expect(err.code).toBe("REQUEST_SUPPRESSED");
@@ -217,7 +217,7 @@ describe("a remembered failure suppresses the next request", () => {
       SuppressedRequestError,
     );
 
-    // No timer fires — the window is a stored timestamp, noticed only when
+    // No timer fires - the window is a stored timestamp, noticed only when
     // someone asks. Moving the clock is enough.
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
 
@@ -329,7 +329,7 @@ describe("recovery", () => {
     );
 
     expect(fetcher).toHaveBeenCalledTimes(2);
-    // Still remembered, and the retry counted — a bypass is not an amnesty.
+    // Still remembered, and the retry counted - a bypass is not an amnesty.
     expect(cache.getFailure(URL_A)).toMatchObject({ consecutive: 2 });
     expect(await expectRejection(cache.get(URL_A))).toBeInstanceOf(
       SuppressedRequestError,
@@ -343,7 +343,7 @@ describe("failures that must not be remembered", () => {
   it("does not let an offline spell poison the cache", async () => {
     // The worst failure mode this feature has: a train tunnel that suppresses
     // every asset requested during it. Transport failures describe the client's
-    // network, not the asset — so even with `transport: true` an offline device
+    // network, not the asset - so even with `transport: true` an offline device
     // records nothing.
     const fetcher = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
@@ -427,7 +427,7 @@ describe("composition", () => {
     expect((await stale.data()).byteLength).toBe(BODY.byteLength);
     expect(cache.getFailure(URL_A)).toMatchObject({ status: 500 });
 
-    // Now the refetch is suppressed — and the user still sees the image.
+    // Now the refetch is suppressed - and the user still sees the image.
     const suppressed = await cache.get(URL_A);
     expect((await suppressed.data()).byteLength).toBe(BODY.byteLength);
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -435,7 +435,7 @@ describe("composition", () => {
   });
 
   it("suppresses network-only too", async () => {
-    // Its contract is "do not read the cache", and a window is a cache read —
+    // Its contract is "do not read the cache", and a window is a cache read -
     // but a network-only render loop against a dead asset is the pathology.
     const { fetcher } = healableFetcher(404);
     const cache = makeCache({ fetcher, negativeCache: { enabled: true } });
@@ -524,7 +524,7 @@ describe("bounding", () => {
 
   it("keeps failure-only rows out of byte-pressure eviction", async () => {
     // They free nothing, and dropping one hands the dead asset its full
-    // request budget back — a size sweep would silently undo the suppression.
+    // request budget back - a size sweep would silently undo the suppression.
     const fetcher = vi.fn(async (url: string) => {
       if (url.includes("broken")) return new Response(null, { status: 404 });
       return new Response(BODY, {
@@ -641,7 +641,7 @@ describe("observability", () => {
     await cache.get(URL_A);
 
     // Two attempts failed on the way to a success that eventually worked, so
-    // the request did not fail — but a subscriber counting attempts sees both.
+    // the request did not fail - but a subscriber counting attempts sees both.
     expect(failed).toHaveLength(2);
     expect(failed.every((e) => !("terminal" in e) || !e.terminal)).toBe(true);
     expect(cache.getMetrics().failedDownloads).toBe(0);

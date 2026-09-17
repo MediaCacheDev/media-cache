@@ -69,7 +69,7 @@ describe("MemoryReadCache", () => {
     expect(mem.entryCount).toBe(2);
     expect(mem.size).toBe(80);
 
-    // Adding 40 more pushes total to 120 > 100 — evicts "a"
+    // Adding 40 more pushes total to 120 > 100 - evicts "a"
     mem.write("c", makeData(40, 0xcc));
     expect(mem.read("a")).toBeNull();
     expect(mem.read("b")).not.toBeNull();
@@ -85,7 +85,7 @@ describe("MemoryReadCache", () => {
     // Touch "a" to promote it
     mem.read("a");
 
-    // Add "c" — should evict "b" (oldest), not "a"
+    // Add "c" - should evict "b" (oldest), not "a"
     mem.write("c", makeData(40));
     expect(mem.read("a")).not.toBeNull();
     expect(mem.read("b")).toBeNull();
@@ -134,7 +134,7 @@ describe("createMemoryReadCacheAdapter", () => {
     const data = makeData(50);
     await adapter.write("seg1", data);
 
-    // Delete from inner storage — adapter should still read from memory
+    // Delete from inner storage - adapter should still read from memory
     await inner.delete("seg1");
 
     const result = await adapter.read("seg1");
@@ -228,7 +228,7 @@ describe("createMediaCache with memoryReadCache", () => {
     // Reset read spy after put (which triggers internal reads for init)
     readSpy.mockClear();
 
-    // A second put or has should work — the MemoryReadCache keeps the blob
+    // A second put or has should work - the MemoryReadCache keeps the blob
     // in-memory so future storage.read() calls can skip IndexedDB
     const exists = await cache.has(url);
     expect(exists).toBe(true);

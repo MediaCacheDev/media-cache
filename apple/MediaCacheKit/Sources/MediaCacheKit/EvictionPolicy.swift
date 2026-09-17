@@ -51,7 +51,7 @@ public struct EvictionEntry: Sendable {
 ///     NativeCustomEvictionPolicy(type: "priority", config: ["threshold": 0.5, "maxAge": 86400000])
 ///
 /// Each time a `MediaCache` is constructed (including from background sweeps),
-/// a fresh C++ instance is created via the factory — no stale pointers.
+/// a fresh C++ instance is created via the factory - no stale pointers.
 public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecked Sendable {
     /// Required. The C++ factory name registered via `registerEvictionPolicyFactory()`.
     public let type: String

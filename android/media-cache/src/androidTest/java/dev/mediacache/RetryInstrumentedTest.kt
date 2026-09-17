@@ -125,7 +125,7 @@ class RetryInstrumentedTest {
                     GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
                 fail("exhausted retries with nothing cached must throw")
             } catch (_: MediaCacheException) {
-                // expected — the real HTTP cause is carried on the message
+                // expected - the real HTTP cause is carried on the message
             }
             assertEquals("1 initial + 2 retries", 3, server.requestCount)
         } finally {
@@ -255,7 +255,7 @@ class RetryInstrumentedTest {
     // Mirror of `RetryTransportLaneTests` in the Swift package. The
     // socket policy `DISCONNECT_AT_START` makes MockWebServer accept
     // the TCP connection and then close it without ever reading the
-    // request or sending response bytes — OkHttp surfaces this as an
+    // request or sending response bytes - OkHttp surfaces this as an
     // `IOException`, the executor catches it and returns `code = 0`,
     // and the C++ engine routes the result to the transport lane.
     //
@@ -263,7 +263,7 @@ class RetryInstrumentedTest {
     // re-issue idempotent GETs internally a couple of times before
     // giving up on a single executor call, so the raw `requestCount`
     // is inflated relative to the cache engine's per-attempt count.
-    // We use range assertions for that reason — the meaningful invariants
+    // We use range assertions for that reason - the meaningful invariants
     // are (a) the engine made *at least* the expected attempts, and
     // (b) it didn't exceed `transport.maxRetries` by orders of magnitude.
 
@@ -322,7 +322,7 @@ class RetryInstrumentedTest {
             backoffDelayMs = 10,
         )))
         try {
-            // With waitForReconnect=true this would park indefinitely —
+            // With waitForReconnect=true this would park indefinitely -
             // but we set false, so the engine ignores the offline state
             // and just runs the bounded backoff loop.
             cache.setOnline(false)
@@ -363,14 +363,14 @@ class RetryInstrumentedTest {
             enabled = true,
             maxRetries = 2,
             waitForReconnect = true,
-            reconnectWaitMs = -1,     // unbounded — gated on setOnline()
+            reconnectWaitMs = -1,     // unbounded - gated on setOnline()
             backoff = RetryBackoff.FIXED,
             backoffDelayMs = 20,
         )))
         try {
             cache.setOnline(false)
 
-            // `getBlocking` is synchronous — drive it off-thread so we
+            // `getBlocking` is synchronous - drive it off-thread so we
             // can flip online halfway.
             val resultRef = AtomicReference<CachedMedia?>(null)
             val done = CountDownLatch(1)

@@ -65,7 +65,7 @@ const URL_B = "https://cdn.test/b.jpg";
 
 // ─── Strategy End-to-End Tests ────────────────────────────────
 
-describe("Strategy E2E — cache-first", () => {
+describe("Strategy E2E - cache-first", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -164,7 +164,7 @@ describe("Strategy E2E — cache-first", () => {
   });
 });
 
-describe("Strategy E2E — network-first", () => {
+describe("Strategy E2E - network-first", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -249,7 +249,7 @@ describe("Strategy E2E — network-first", () => {
   });
 });
 
-describe("Strategy E2E — network-only", () => {
+describe("Strategy E2E - network-only", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -358,7 +358,7 @@ describe("Strategy E2E — network-only", () => {
   });
 });
 
-describe("Strategy E2E — cache-only", () => {
+describe("Strategy E2E - cache-only", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -377,7 +377,7 @@ describe("Strategy E2E — cache-only", () => {
     ).rejects.toMatchObject({ name: "CacheOnlyMissError", code: "CACHE_ONLY_MISS" });
   });
 
-  it("never touches the network — even on miss", async () => {
+  it("never touches the network - even on miss", async () => {
     await cache.get(URL_A, { strategy: "cache-only" }).catch(() => {});
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -421,7 +421,7 @@ describe("Strategy E2E — cache-only", () => {
   });
 });
 
-describe("Strategy E2E — stale-while-revalidate", () => {
+describe("Strategy E2E - stale-while-revalidate", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -524,7 +524,7 @@ describe("Strategy E2E — stale-while-revalidate", () => {
 
   it("reports a failed background revalidation instead of swallowing it", async () => {
     // The caller is served stale-but-valid bytes and sees no error, which is the
-    // designed behaviour — so the log is the only place this failure can surface.
+    // designed behaviour - so the log is the only place this failure can surface.
     //
     // Seed with an entry that is stale but inside its SWR window, since that is
     // the one state that actually triggers a background revalidation.
@@ -557,7 +557,7 @@ describe("Strategy E2E — stale-while-revalidate", () => {
 
 // ─── Cross-Strategy Interaction Tests ─────────────────────────
 
-describe("Strategy E2E — cross-strategy interactions", () => {
+describe("Strategy E2E - cross-strategy interactions", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -570,7 +570,7 @@ describe("Strategy E2E — cross-strategy interactions", () => {
 
   afterEach(() => cache.destroy());
 
-  it("network-only does NOT populate cache — cache-first must re-fetch", async () => {
+  it("network-only does NOT populate cache - cache-first must re-fetch", async () => {
     await cache.get(URL_A, { strategy: "network-only" });
     fetcher.mockClear();
 
@@ -595,7 +595,7 @@ describe("Strategy E2E — cross-strategy interactions", () => {
 
     // Warm cache via network-first
     await c.get(URL_A, { strategy: "network-first" });
-    // Revalidate — gets 304
+    // Revalidate - gets 304
     const r2 = await c.get(URL_A, { strategy: "network-first" });
     expect(r2.status).toBe("revalidated");
 
@@ -624,7 +624,7 @@ describe("Strategy E2E — cross-strategy interactions", () => {
 
 // ─── Event Integrity Tests ───────────────────────────────────
 
-describe("Strategy E2E — event integrity", () => {
+describe("Strategy E2E - event integrity", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -714,7 +714,7 @@ describe("Strategy E2E — event integrity", () => {
 
 // ─── Concurrency & Deduplication ────────────────────────────
 
-describe("Strategy E2E — concurrency and deduplication", () => {
+describe("Strategy E2E - concurrency and deduplication", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let cache: MediaCache;
@@ -749,7 +749,7 @@ describe("Strategy E2E — concurrency and deduplication", () => {
 
 // ─── Cancellation ────────────────────────────────────────────
 
-describe("Strategy E2E — cancellation", () => {
+describe("Strategy E2E - cancellation", () => {
   let storage: MemoryStorageAdapter;
   let cache: MediaCache;
 

@@ -13,7 +13,7 @@ import { LogEvent } from './log-vocabulary';
 // ─── Public Handle types ───────────────────────────────────────────────────
 //
 // Mirrors the canonical `DownloadHandle` shape from
-// `js/core/src/types.ts` — RN gets the same JS surface
+// `js/core/src/types.ts` - RN gets the same JS surface
 // (awaitable + `on`/`once`/`onChange`/`cancel`/`setPriority` + live state)
 // on top of the existing native bridge. Native parity matrix lives in
 // `MediaCacheKit/Sources/MediaCacheKit/Handle.swift` (Swift) and
@@ -21,7 +21,7 @@ import { LogEvent } from './log-vocabulary';
 
 /**
  * Lifecycle status for a {@link Handle}. Mirrors `HandleStatus` on
- * every other binding — same five states, same meaning, so Configurator
+ * every other binding - same five states, same meaning, so Configurator
  * snippets and cross-platform tests can compare without translation.
  */
 export type HandleStatus =
@@ -49,7 +49,7 @@ export interface HandleState {
 }
 
 /**
- * Throttling rules for `Handle.on(...)`. ORed gates — any single rule
+ * Throttling rules for `Handle.on(...)`. ORed gates - any single rule
  * advancing is enough to deliver. Terminal events
  * (`downloadCompleted` / `downloadFailed` / `downloadCancelled`)
  * bypass throttling so consumers never miss the final signal.
@@ -149,7 +149,7 @@ interface HandleInit {
     /**
      * Subscribe to one event type on this handle's key. Returns an
      * unsubscribe function. Implemented by `MediaCache.onForKey` so we don't
-     * reach into the native module directly from here — and so the fallback
+     * reach into the native module directly from here - and so the fallback
      * for native binaries without a keyed bridge method lives in one place.
      *
      * The callback still only ever sees this key's events: `MediaCacheEvent`
@@ -203,7 +203,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   private _cache: HandleInit['cache'];
   private _options: GetOptions;
   /**
-   * The promise actually exposed via {@link then} — a race between the
+   * The promise actually exposed via {@link then} - a race between the
    * native `cache.get()` promise and a cancellation deferred that is
    * resolved by {@link cancel}. We need this wrapper because the
    * native bridge's `cancelDownload` is best-effort: on Android the
@@ -211,7 +211,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    * the native promise still settles successfully, while iOS can take
    * a few hundred ms to surface the URLSession cancellation. Without
    * the race, `await handle` after `handle.cancel()` would block on
-   * whichever side is slower — sometimes indefinitely on a paused
+   * whichever side is slower - sometimes indefinitely on a paused
    * download. The deferred always wins on cancel and resolves to
    * `null`, mirroring the cache-only-miss shape so callers branch on
    * `handle.status === 'cancelled'` rather than the resolved value.
@@ -250,7 +250,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     });
     this._promise = Promise.race([init.promise, cancelDeferred]);
     // Swallow the native promise's unhandled-rejection if cancel() wins
-    // the race — consumers observe failures via handle.error / state.
+    // the race - consumers observe failures via handle.error / state.
     init.promise.catch(() => {});
 
     this._setState({ status: 'loading' });
@@ -266,7 +266,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
           });
         } else {
           // `null` from `cache.get` is a SOFT miss only (e.g. an
-          // unresolvable seconds-range window) — hard failures, including
+          // unresolvable seconds-range window) - hard failures, including
           // cache-only misses, reject with the real native error and land
           // in the rejection branch below. Mirrors the web core's
           // download-handle null path (settles idle, no synthetic error).
@@ -337,7 +337,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   /**
    * Cancel this caller's fetch. The handle reports `cancelled` immediately; the
-   * *download* stops only if no other caller is still waiting on it — several
+   * *download* stops only if no other caller is still waiting on it - several
    * `get()` calls for one key share a single transfer, so closing one screen must
    * not abandon the same asset for the rest of the UI. Use
    * `cache.cancelDownload(key)` to stop a download regardless of who is waiting.
@@ -352,12 +352,12 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     const call = withdraw && this._requestId !== 0
       ? withdraw.call(this._cache.nm, this._cache.instanceId, this.key, this._requestId)
       : this._cache.nm.cancelDownload(this._cache.instanceId, this.key);
-    // `Promise.resolve` because the rest of this method — the state transition and
-    // unblocking `await handle` — must happen even if the bridge hands back
+    // `Promise.resolve` because the rest of this method - the state transition and
+    // unblocking `await handle` - must happen even if the bridge hands back
     // something that isn't a promise.
     void Promise.resolve(call)
       .catch((error: unknown) => {
-        // The handle is cancelled from the caller's point of view either way —
+        // The handle is cancelled from the caller's point of view either way -
         // most of these are just a download that finalised first. Worth a line
         // for the case where it isn't, and bytes keep arriving after a cancel.
         this.log.debug(LogEvent.bridgeCallFailed, {
@@ -370,7 +370,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       status: 'cancelled',
       error: new Error('cancelled'),
     });
-    // Unblock any `await handle` callers — see _promise comment.
+    // Unblock any `await handle` callers - see _promise comment.
     this._resolveCancelled?.();
     this._resolveCancelled = null;
   }
@@ -378,7 +378,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   /**
    * Reprioritise an in-flight download. No-op when the bridge is too
    * old to expose `setPriority` (older builds without the unified
-   * Handle API) — calls fall through silently to keep app code
+   * Handle API) - calls fall through silently to keep app code
    * forward-compatible.
    */
   setPriority(priority: DownloadPriority): void {
@@ -393,7 +393,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     void fn(this._cache.instanceId, this.key, PRIORITY_MAP[priority])
       .catch((error: unknown) => {
         // Priority is advisory, so the download continues at its old one. The
-        // symptom — a "high" request that never overtakes anything — is
+        // symptom - a "high" request that never overtakes anything - is
         // otherwise invisible.
         this.log.debug(LogEvent.bridgeCallFailed, {
           method: 'setPriority',
@@ -433,7 +433,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     off = this._cache.subscribe(eventType, wrapped);
     // Retune the per-key native producer to this subscriber's requested rate
     // (progress events only; no-op otherwise). `throttled` still filters this
-    // view on top — the producer just emits at the finest rate any live
+    // view on top - the producer just emits at the finest rate any live
     // observer of the key wants, and relaxes when they leave (design §10).
     const offCadence = this._cache.registerCadence(eventType, options?.everyMs);
     return () => {

@@ -8,8 +8,8 @@ import org.junit.Test
  * The video-shape rules themselves are resolved in the C++ core (and covered by
  * its own tests). What can go wrong on the Kotlin side is the wire: an intent
  * the caller expressed getting dropped, or an unset knob being serialised as an
- * explicit choice. Both are silent — the cache just quietly stores video the
- * wrong way — so these tests pin the marshalling rather than the semantics.
+ * explicit choice. Both are silent - the cache just quietly stores video the
+ * wrong way - so these tests pin the marshalling rather than the semantics.
  *
  * Pure JVM: the config JSON and the option bundles are built without touching
  * the native library.

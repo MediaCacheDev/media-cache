@@ -3,7 +3,7 @@ import XCTest
 
 /// Tests for the per-video ``VideoMemberStore`` registry on ``HlsProxyServer``.
 /// The proxy is a shared singleton, so it maps a `vid` token (the master
-/// playlist URL) → one store per video ("one cache entry per video"). Hermetic —
+/// playlist URL) → one store per video ("one cache entry per video"). Hermetic -
 /// no network: the offline test pre-seeds the manifest member and relies on a
 /// cache hit.
 final class HlsProxyStoreTests: XCTestCase {

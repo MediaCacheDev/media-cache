@@ -4,13 +4,13 @@
 // C ABI) call get()/put()/prefetch() on their own worker threads or GCD queues
 // while holding only a raw pointer to the cache. If the host frees the cache
 // while one of those calls is still on the wire, the native call dereferences
-// freed subsystems — the use-after-free that aborted the Android instrumented
+// freed subsystems - the use-after-free that aborted the Android instrumented
 // suite (SIGABRT in EventEmitter::emit on a destroyed mutex).
 //
 // `~MediaCache` now drains before tearing subsystems down:
-//   • Barrier 1 — in-flight *synchronous* public calls (get/put/warm/...),
-//   • Barrier 2 — detached `getAsync`/`prefetch` worker threads,
-//   • Barrier 3 — detached adaptive prefetch warms (pre-existing).
+//   • Barrier 1 - in-flight *synchronous* public calls (get/put/warm/...),
+//   • Barrier 2 - detached `getAsync`/`prefetch` worker threads,
+//   • Barrier 3 - detached adaptive prefetch warms (pre-existing).
 //
 // These tests pin barriers 1 and 2: with a hermetic blocking HTTP holding an
 // operation open, `~MediaCache` MUST block until the operation is released,
@@ -143,7 +143,7 @@ TEST_F(TeardownRaceTest, DestroyWaitsForInFlightSyncGet) {
 
     std::atomic<bool> destroyDone{false};
     std::thread destroyer([&] {
-        cache.reset();  // ~MediaCache — must block in Barrier 1
+        cache.reset();  // ~MediaCache - must block in Barrier 1
         destroyDone.store(true);
     });
 
@@ -168,7 +168,7 @@ TEST_F(TeardownRaceTest, DestroyWaitsForInFlightSyncGet) {
 // for 30s after the drain barrier landed: `DownloadManager::cancel()` erased
 // the key's inFlight_ entry (dropping the leader's completion callback), so
 // the worker's cancelled-completion fan-out found nothing to call and the
-// leader slept in `future.get()` forever — which Barrier 1 then converted
+// leader slept in `future.get()` forever - which Barrier 1 then converted
 // into an indefinite ~MediaCache hang. Pin the fix: cancel while the entry is
 // still QUEUED (worker busy), and the leader must still be completed.
 TEST_F(TeardownRaceTest, CancelQueuedDownloadWakesParkedLeader) {
@@ -241,7 +241,7 @@ TEST_F(TeardownRaceTest, DestroyWaitsForInFlightPrefetch) {
 
     std::atomic<bool> destroyDone{false};
     std::thread destroyer([&] {
-        cache.reset();  // ~MediaCache — must block in Barrier 2 (stopAsync)
+        cache.reset();  // ~MediaCache - must block in Barrier 2 (stopAsync)
         destroyDone.store(true);
     });
 

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit tests for [ProgressCadence] — the subscription-driven native
+ * Unit tests for [ProgressCadence] - the subscription-driven native
  * producer-cadence aggregator (design §10.6). Pure Kotlin, no JNI: it collapses
  * many `everyMs` subscriptions into a single resolved interval per `(kind, key)`
  * (min across per-key subscribers + global floor) and pushes only the diffs.

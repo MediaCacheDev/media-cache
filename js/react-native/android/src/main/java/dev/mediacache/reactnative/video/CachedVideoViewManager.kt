@@ -40,7 +40,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
             source.getString("streamOptionsJson") else null
         val videoEvictionMode = if (source.hasKey("videoEvictionMode"))
             source.getString("videoEvictionMode") else null
-        // Explicit adaptive-format override — wins over URL-extension sniffing so
+        // Explicit adaptive-format override - wins over URL-extension sniffing so
         // signed / extensionless manifest URLs still route through VideoMemberStore.
         val format = if (source.hasKey("format")) source.getString("format") else null
         view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, videoEvictionMode, format)

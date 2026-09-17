@@ -4,8 +4,8 @@ import os.log
 /// Where MediaCache's diagnostics go. See docs/logging-and-error-handling-design.md.
 ///
 /// A library does not own the host's output, so nothing here writes anywhere the
-/// app has not asked for. Install one of these and every record — from the Swift
-/// SDK *and* from the C++ core underneath it — arrives in one stream, correctly
+/// app has not asked for. Install one of these and every record - from the Swift
+/// SDK *and* from the C++ core underneath it - arrives in one stream, correctly
 /// interleaved, as structured fields rather than a formatted sentence.
 ///
 /// ```swift
@@ -21,7 +21,7 @@ import os.log
 ///
 /// **Your implementation is called from arbitrary threads.** Records originate on
 /// download workers, the index flush thread, eviction cleanup, cache sync and
-/// detached prefetch threads — up to six concurrent callers, none of them the
+/// detached prefetch threads - up to six concurrent callers, none of them the
 /// main thread. `os.Logger` and `os_log` are thread-safe, so the common cases
 /// need no thought; a sink appending to a file or mutating an array does. Wrap it
 /// with ``serialized(on:)`` if you would rather not think about it.
@@ -33,7 +33,7 @@ public protocol MediaCacheLogger: Sendable {
     ///   - level: severity; already filtered against the configured level, so
     ///     there is no need to check it again.
     ///   - event: a stable, low-cardinality name from ``LogEvents`` such as
-    ///     `download.failed` — safe to group and alert on.
+    ///     `download.failed` - safe to group and alert on.
     ///   - context: structured fields keyed by ``LogFields`` names. URLs are
     ///     already redacted (query strings and credentials stripped) unless the
     ///     cache was configured otherwise.
@@ -99,8 +99,8 @@ public struct ClosureMediaCacheLogger: MediaCacheLogger, @unchecked Sendable {
 
 /// Adapts the ObjC block the C boundary uses into the Swift protocol.
 ///
-/// The framework bridges receive one destination for the core's records — a
-/// block, because that is what crosses into ObjC++ — and this lets the Swift
+/// The framework bridges receive one destination for the core's records - a
+/// block, because that is what crosses into ObjC++ - and this lets the Swift
 /// SDK's own records take the same route, so a React Native or Flutter host
 /// installs one sink and sees all three layers rather than only the bottom one.
 struct BlockMediaCacheLogger: MediaCacheLogger, @unchecked Sendable {
@@ -138,7 +138,7 @@ extension LogLevel {
 ///
 /// Opt-in rather than automatic: most sinks already are, and forcing everyone
 /// through a queue would add a hop that `os_log` users do not need. Note the
-/// trade — records arrive later than the thing they describe, and one emitted
+/// trade - records arrive later than the thing they describe, and one emitted
 /// just before a crash may never be delivered at all.
 extension MediaCacheLogger {
     public func serialized(on queue: DispatchQueue) -> MediaCacheLogger {
@@ -200,7 +200,7 @@ public struct MediaCacheLog: @unchecked Sendable {
     /// A logger that never emits, for types constructed outside a cache.
     public static let silent = MediaCacheLog(sink: NoopMediaCacheLogger(), threshold: .silent)
 
-    /// A logger that adds `fields` to every record — a session id, a cache key.
+    /// A logger that adds `fields` to every record - a session id, a cache key.
     public func with(_ fields: [String: Any]) -> MediaCacheLog {
         MediaCacheLog(
             sink: sink,
@@ -233,7 +233,7 @@ public struct MediaCacheLog: @unchecked Sendable {
     }
 
     /// `@autoclosure` so the dictionary literal at the call site is not built
-    /// when the level is off — this sits in the resource-loader read path, which
+    /// when the level is off - this sits in the resource-loader read path, which
     /// runs once per range request.
     private func emit(_ level: LogLevel, _ event: String, _ context: () -> [String: Any]) {
         guard isEnabled(level) else { return }
@@ -265,7 +265,7 @@ enum Redaction {
         return copy ?? context
     }
 
-    /// `url`, and anything else whose name ends in "url" — `manifestUrl`, `baseURL`.
+    /// `url`, and anything else whose name ends in "url" - `manifestUrl`, `baseURL`.
     private static func isUrlField(_ key: String) -> Bool {
         key.count >= 3 && key.lowercased().hasSuffix("url")
     }

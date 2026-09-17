@@ -138,7 +138,7 @@ std::vector<std::string> DecayEvictionPolicy::getEvictionCandidates(
 
 // Pushdownable iff the score is pure recency/frequency: ranking by
 // effectiveScore = score * e^(-lambda * (now - lastAccessedAt)) is
-// order-equivalent to ranking by ln(score) + lambda * lastAccessedAt — the
+// order-equivalent to ranking by ln(score) + lambda * lastAccessedAt - the
 // common e^(-lambda * now) factor cancels (score <= 0 rows sort first). The
 // size/age weight multipliers make the ordering multi-term, so those configs
 // fall back to in-memory ranking.

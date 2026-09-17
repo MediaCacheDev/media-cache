@@ -20,7 +20,7 @@ import 'package:media_cache/src/types.dart';
 ///   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
 ///   - `media-cache-react-native/src/__tests__/event-type-parity.test.ts`
 void main() {
-  group('EventType — C++ canonical-enum parity', () {
+  group('EventType - C++ canonical-enum parity', () {
     // Source of truth: the C++ canonical enum order.
     // If you add a new event in C++, append it here AND in every mirror test.
     final expected = <MapEntry<String, int>>[

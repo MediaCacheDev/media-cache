@@ -21,30 +21,30 @@ import { EVENT_TYPE_MAP } from "../MediaCache";
  *   - `MediaCacheKit/Tests/MediaCacheKitTests/EventTypeParityTests.swift`
  *   - `media_cache/test/event_type_parity_test.dart`
  */
-describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
+describe("EVENT_TYPE_MAP - C++ canonical-enum parity", () => {
   // Source of truth: the C++ canonical enum order.
   // If you add a new event in C++, append it here AND in every mirror test.
   //
   // DELIBERATE EXCLUSION: the C++ enum also defines `CacheProgress` (17), but
   // it is intentionally NOT in this RN JS bridge map. `cacheProgress` is a
   // streaming/video event delivered to app code via the `<StreamingVideo>` /
-  // `CachedVideo` component `onCacheProgress` prop — the native view subscribes
+  // `CachedVideo` component `onCacheProgress` prop - the native view subscribes
   // to the SDK's type-17 event directly and re-emits it as a component event.
   // It never crosses the `MediaCache.on()` numeric bridge, so it is not part of
   // `EventType` / `EVENT_TYPE_MAP` here. The Kotlin/Swift/Dart SDK enums DO
   // include it (their `onCacheProgress` helpers subscribe by value), so their
-  // mirror tests list 21 entries — this one skips 17 by design.
+  // mirror tests list 21 entries - this one skips 17 by design.
   //
   // The web core deviates the same way and for the same reason: `cacheProgress`
   // is a StreamHandle event there, not a `CacheEventType`. It was briefly made
-  // one and reverted — the cadence gate lives in the stream layer, so a bus
+  // one and reverted - the cadence gate lives in the stream layer, so a bus
   // subscriber got no throttling at all. High-frequency progress belongs on the
   // surface that can throttle it, which is the handle on web and the component
   // prop here. Native keeps it on the bus because the C++ core gates it.
   //
   // The negative-cache events (18-20) ARE here. They read like the same
-  // exclusion — `fetchSuppressed` fires once per render in the pathology it
-  // exists for — but the reason to exclude 17 was that it already had a better
+  // exclusion - `fetchSuppressed` fires once per render in the pathology it
+  // exists for - but the reason to exclude 17 was that it already had a better
   // surface, the component prop. These have none, and suppression is invisible
   // by construction: no request, no failure, nothing in the network tab. The
   // event is the only evidence, so it has to reach `MediaCache.on()`, which
@@ -67,7 +67,7 @@ describe("EVENT_TYPE_MAP — C++ canonical-enum parity", () => {
     ["cacheSyncCompleted", 14],
     ["error", 15],
     ["entryRevalidated", 16],
-    // 17 = cacheProgress, deliberately absent — see above.
+    // 17 = cacheProgress, deliberately absent - see above.
     ["fetchSuppressed", 18],
     ["failureRemembered", 19],
     ["failureCleared", 20],

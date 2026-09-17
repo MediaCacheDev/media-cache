@@ -3,7 +3,7 @@
  *
  * The React Native promise is that you write the call once and it routes to
  * the C++ core on device and to the JS core on web. That only holds if both
- * seams return the same thing — and for a while neither did: the contract said
+ * seams return the same thing - and for a while neither did: the contract said
  * `Promise & { cancel? }`, the JS seam returned a bare promise, and the native
  * seam declared `cancel` without ever assigning it, so `handle.cancel()` was
  * `undefined` on every platform while typechecking clean.
@@ -48,14 +48,14 @@ describe("the native backend returns a real handle", () => {
 
   it("is still a real promise, not just awaitable", async () => {
     const handle = backend.get("https://cdn.test/hero.jpg");
-    // `.catch` / `.finally` exist only on a real promise — the native handle
+    // `.catch` / `.finally` exist only on a real promise - the native handle
     // is `PromiseLike`, so the seam has to adopt it rather than forward it.
     expect(typeof handle.catch).toBe("function");
     expect(typeof handle.finally).toBe("function");
     await expect(handle).resolves.toMatchObject({ key: expect.any(String) });
   });
 
-  it("cancels for real — the control used to be typed but never assigned", async () => {
+  it("cancels for real - the control used to be typed but never assigned", async () => {
     const handle = backend.get("https://cdn.test/hero.jpg");
     handle.cancel();
     expect(handle.status).toBe("cancelled");
@@ -76,7 +76,7 @@ describe("the native backend returns a real handle", () => {
     backend.get("https://cdn.test/hero.jpg", { onProgress });
     // Subscribing is the observable part here: the native mock never emits, so
     // asserting the callback fired would only test the mock. What matters is
-    // that the option reaches a subscription at all — it previously did not.
+    // that the option reaches a subscription at all - it previously did not.
     // Handle-scoped listeners register against the core's per-key index, so
     // the keyed bridge method is the one that should have been called.
     expect(

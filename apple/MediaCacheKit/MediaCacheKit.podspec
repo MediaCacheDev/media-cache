@@ -29,7 +29,7 @@ Pod::Spec.new do |s|
   # Sources/CMediaCache/include/mediacache -> ../../libmediacache/include/mediacache
   # (added for SPM plugin-authoring visibility) does NOT accidentally drag
   # the C++17 `mediacache/*.h` headers into CocoaPods' auto-generated
-  # framework umbrella — those headers can't live in a Swift-importable
+  # framework umbrella - those headers can't live in a Swift-importable
   # clang module.
   #
   # C++ plugin authors reach `<mediacache/cache_plugin.h>` via the

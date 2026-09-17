@@ -2,7 +2,7 @@
  * The two things the shared origin cannot serve in a browser: real video bytes
  * and real image bytes.
  *
- * Both end up as a `Blob`, which is all the Range route needs — `blob.slice()`
+ * Both end up as a `Blob`, which is all the Range route needs - `blob.slice()`
  * is a view, not a copy, so serving a hundred ranges out of a 720 KB video
  * costs 720 KB once.
  */
@@ -19,7 +19,7 @@ export const DEMO_VIDEO_MIME = 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"';
 
 /**
  * The fixture's shape, from the same pinned encode. The file is committed, so
- * these are facts rather than estimates — kept next to the path so the copy
+ * these are facts rather than estimates - kept next to the path so the copy
  * that quotes a size and the controls that reason in seconds cannot drift
  * from the bytes on disk.
  *
@@ -51,8 +51,8 @@ const imageCache = new Map<number, Promise<Blob>>();
  *
  * Generated rather than shipped: six real photos would be ~100 KB of committed
  * binary that only ever gets looked at once, and a canvas gives distinguishable
- * images — the number is legible, so "tile 4 came from cache" is checkable by
- * eye — for nothing. They are still real JPEG bytes taking a real trip through
+ * images - the number is legible, so "tile 4 came from cache" is checkable by
+ * eye - for nothing. They are still real JPEG bytes taking a real trip through
  * the cache.
  */
 export function demoImage(index: number): Promise<Blob> {

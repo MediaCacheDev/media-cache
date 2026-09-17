@@ -32,6 +32,12 @@ const index = (md) => splitBlocks(stripSkips(ann(md)));
 
 describe("slugify", () => {
   it("matches GitHub for the shapes our headings actually use", () => {
+    // The em dash here is test data, not prose, and is exempt from the
+    // repo-wide em-dash sweep: it is the third dropped character this test
+    // pins, and the only one that a naive sweep would silently convert into a
+    // *kept* character. A hyphen survives slugify, so the same heading written
+    // with one slugifies to `---`, not `--`, and every anchor pointing at it
+    // moves. Keeping it here is what makes that difference visible.
     expect(slugify("Checking What's Cached — `has()`")).toBe("checking-whats-cached--has");
     // A dropped character leaves its spaces behind, so `&` and `/` both widen
     // the gap to a double dash. GitHub does the same; our anchors must match it.
@@ -323,7 +329,7 @@ describe("tidy", () => {
 
 describe("escapeMdxProse", () => {
   it("escapes MDX-hostile characters in prose only", () => {
-    // Only the opening characters need escaping — a bare `>` or `}` parses fine.
+    // Only the opening characters need escaping - a bare `>` or `}` parses fine.
     expect(escapeMdxProse("a <T> and {x}")).toBe("a \\<T> and \\{x}");
     expect(escapeMdxProse("`<T>` stays")).toBe("`<T>` stays");
   });

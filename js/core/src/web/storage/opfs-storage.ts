@@ -29,7 +29,7 @@ export interface OPFSStorageConfig {
  * Origin Private File System (OPFS) storage adapter.
  *
  * Significantly faster than IndexedDB for large binary blobs because OPFS
- * bypasses the IDB transaction/structured-clone overhead — reads and writes
+ * bypasses the IDB transaction/structured-clone overhead - reads and writes
  * go almost directly to disk.
  *
  * Browser support: Chrome 102+, Firefox 111+, Safari 15.2+.
@@ -62,7 +62,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
   /**
    * Keys whose `.meta` sidecar already carries the exact `key` string.
    * Every on-disk layout is lossy (scheme stripped, `:` sanitized, …), so
-   * `listKeys` cannot reconstruct exact keys from paths alone — the sidecar
+   * `listKeys` cannot reconstruct exact keys from paths alone - the sidecar
    * stamp is the lossless source (same idea as CacheApiStorageAdapter's
    * `X-MediaCache-Key` header). This set makes the stamp a one-time cost
    * per key per adapter instance.
@@ -121,7 +121,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * Resolve a key to a `(parentDir, filename)` pair, walking
    * `getDirectoryHandle({ create: createDirs })` for each parent segment.
    * Returns `null` (instead of throwing) when `createDirs` is false and
-   * an intermediate folder is missing — convenient for `read`/`exists`.
+   * an intermediate folder is missing - convenient for `read`/`exists`.
    */
   private async resolveHandle(
     key: string,
@@ -205,7 +205,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
       await writable.write(data);
       await writable.close();
 
-      // Sparse-mode entries may only ever see writeAt — stamp them too.
+      // Sparse-mode entries may only ever see writeAt - stamp them too.
       if (!this.keyStamped.has(key)) {
         const existing = await this.readMeta(key);
         await this._writeMeta(key, {
@@ -219,7 +219,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
     });
   }
 
-  /** Serialized like {@link read} — sparse-mode files are rewritten in place. */
+  /** Serialized like {@link read} - sparse-mode files are rewritten in place. */
   readAt(
     key: string,
     offset: number,
@@ -260,14 +260,14 @@ export class OPFSStorageAdapter implements StorageAdapter {
     return this.withLock(key, () => this._writeMeta(key, { ...meta, key }));
   }
 
-  /** Unlocked meta write — callers must already hold the per-key lock. */
+  /** Unlocked meta write - callers must already hold the per-key lock. */
   private async _writeMeta(
     key: string,
     meta: {
       totalSize: number;
       contentType: string;
       ranges?: [number, number][];
-      /** Exact key string — the lossless source `listKeys` reads back. */
+      /** Exact key string - the lossless source `listKeys` reads back. */
       key?: string;
     },
   ): Promise<void> {
@@ -365,7 +365,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
   async listKeys(prefix?: string): Promise<string[]> {
     const dir = await this.getDir();
     // Walk the OPFS tree. For each data file, prefer the exact key stamped
-    // into its `.meta` sidecar — every on-disk layout is lossy (scheme
+    // into its `.meta` sidecar - every on-disk layout is lossy (scheme
     // stripped, `:` → `_`, …), so a path-derived key can fail exact-match
     // consumers like the namespaced wrapper's `${ns}::` prefix filter (which
     // getTotalSize / the eviction budget depend on). Files without a stamped

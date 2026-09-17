@@ -9,15 +9,15 @@ namespace mediacache {
  * Populate the plain-data + factory-name fields of `out` from a JSON config
  * document. This is the single, shared parser behind every host-language
  * binding (RN / Flutter / Capacitor via CMediaCache, Android via JNI) so the
- * "config map → MediaCacheConfig" semantics — defaults, guards, enum strings,
- * eviction/plugin/adapter factory resolution — live in exactly one place
+ * "config map → MediaCacheConfig" semantics - defaults, guards, enum strings,
+ * eviction/plugin/adapter factory resolution - live in exactly one place
  * instead of being re-implemented per bridge.
  *
  * The canonical key set is the JS/RN config shape (camelCase); see the parser
  * source for the full list. Unknown keys are ignored (forward-compatible).
  *
  * This deliberately does NOT set the fields that cannot be expressed as plain
- * JSON or are platform/host concerns — the caller injects these AFTER this
+ * JSON or are platform/host concerns - the caller injects these AFTER this
  * returns, exactly as the bridges do today:
  *   - `http`               (platform HTTP impl: URLSession / OkHttp)
  *   - `connectivity`       (created when `retryPolicy.transport.enabled && .waitForReconnect`)

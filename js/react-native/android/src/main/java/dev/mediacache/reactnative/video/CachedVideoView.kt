@@ -43,7 +43,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var explicitFormat: String? = null
     // "stream" = cache-backed progressive streaming (MediaCacheDataSource).
     // "file"   = plain playback of an already-downloaded local file (no cache
-    //            data source in the playback path — used by download-then-play).
+    //            data source in the playback path - used by download-then-play).
     private var playbackMode = "stream"
     // The cache backing the active stream session (null in "file" mode). Used to
     // poll buffered byte ranges for the cache-progress push event.
@@ -56,7 +56,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     // (mirrors the web cacheProgress subscriber-gating). Avoids idle native work.
     private var reportCacheProgress = false
     // Unsubscribe handle for the push-based core CACHE_PROGRESS subscription
-    // (no polling — the core pushes coalesced progress as bytes land).
+    // (no polling - the core pushes coalesced progress as bytes land).
     private var cacheProgressUnsub: (() -> Unit)? = null
     private var isPaused = false
     private var showControls = true
@@ -257,7 +257,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         val exo: ExoPlayer
         if (playbackMode == "file") {
             // Download-then-play: `url` is an already-cached local file. Play it
-            // with the default data source — no MediaCacheDataSource in the path.
+            // with the default data source - no MediaCacheDataSource in the path.
             exo = ExoPlayer.Builder(context).build()
             streamCache = null
         } else {
@@ -305,7 +305,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                     .build()
             } else {
                 // Pass the resolved cache key so the streaming write/read path
-                // uses it verbatim (not the URL) — honoring a user-supplied
+                // uses it verbatim (not the URL) - honoring a user-supplied
                 // `cacheKey` end-to-end, so writes land under the same key the
                 // CACHE_PROGRESS subscription (and JS) read from.
                 val dsFactory = MediaCacheDataSourceFactory(
@@ -373,7 +373,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
 
     /**
      * (Re)wire the push-based cache-progress subscription. Subscribes to the
-     * first-class core `CACHE_PROGRESS` event for the resolved key — no polling:
+     * first-class core `CACHE_PROGRESS` event for the resolved key - no polling:
      * the core pushes coalesced progress (cachedBytes / totalSize / ranges) as
      * streamed bytes land. Gated on `reportCacheProgress` so nothing runs unless
      * JS attached an `onCacheProgress` listener. Idempotent: any prior

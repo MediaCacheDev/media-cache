@@ -2,7 +2,7 @@
  * The boundary between Docusaurus and a live cache.
  *
  * Two guards, and both are needed. `BrowserOnly` keeps the tree off the
- * prerenderer — Docusaurus statically renders every page, and
+ * prerenderer - Docusaurus statically renders every page, and
  * `createMediaCache` touches storage APIs the moment it is constructed.
  * `React.lazy` keeps the library out of the shared docs bundle, so only this
  * route pays for it.

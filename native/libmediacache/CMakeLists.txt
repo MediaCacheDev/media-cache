@@ -27,7 +27,7 @@ option(MC_BUILD_SHARED "Build shared library" OFF)
 option(MC_COVERAGE "Build with code coverage instrumentation" OFF)
 option(MC_BUILD_CURL_HTTP "Build the reference cURL PlatformHttp backend" OFF)
 option(MC_USE_SYSTEM_NLOHMANN "Resolve nlohmann_json with find_package instead of the pinned fetch" OFF)
-# SQLite is NOT bundled in the cache core (design §11.4) — the "sqlite" backend
+# SQLite is NOT bundled in the cache core (design §11.4) - the "sqlite" backend
 # ships only as a copy-paste example under tester-plugins/. Turn this ON to
 # compile that example + the fetched amalgamation into the gtest binary so the
 # end-to-end "sqlite" path is exercised (run scripts/fetch_sqlite.sh first).
@@ -149,7 +149,7 @@ if(MC_BUILD_CURL_HTTP)
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/mediacache/contrib>
     )
     target_link_libraries(mediacache_curl_http PUBLIC mediacache CURL::libcurl)
-    # EXPORT_NAME so the install tree spells it MediaCache::curl_http too —
+    # EXPORT_NAME so the install tree spells it MediaCache::curl_http too -
     # the build-tree ALIAS above doesn't survive export.
     set_target_properties(mediacache_curl_http PROPERTIES
         POSITION_INDEPENDENT_CODE ON
@@ -275,7 +275,7 @@ if(MC_BUILD_TESTS)
 
     # Optionally compile the tester-plugins SQLite example + the fetched
     # amalgamation into the test binary so the end-to-end "sqlite" adapter path
-    # is exercised (design §11.4). OFF by default — run scripts/fetch_sqlite.sh
+    # is exercised (design §11.4). OFF by default - run scripts/fetch_sqlite.sh
     # then configure with -DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON.
     set(MC_SQLITE_EXAMPLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
     if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
@@ -283,7 +283,7 @@ if(MC_BUILD_TESTS)
         if(NOT EXISTS ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c)
             message(FATAL_ERROR
                 "MC_BUILD_SQLITE_EXAMPLE_TESTS=ON but the SQLite amalgamation is "
-                "missing — run scripts/fetch_sqlite.sh first.")
+                "missing - run scripts/fetch_sqlite.sh first.")
         endif()
         list(APPEND MC_TEST_SOURCES
             ${MC_SQLITE_EXAMPLE_DIR}/sqlite_adapters_example.cpp

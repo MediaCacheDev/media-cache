@@ -24,7 +24,7 @@ function captureFetcher() {
 
 // ─── Global headers ──────────────────────────────────────────
 
-describe("Credentials & Headers — global config.headers", () => {
+describe("Credentials & Headers - global config.headers", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -70,7 +70,7 @@ describe("Credentials & Headers — global config.headers", () => {
 
 // ─── Per-request header override ─────────────────────────────
 
-describe("Credentials & Headers — per-request overrides", () => {
+describe("Credentials & Headers - per-request overrides", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -112,7 +112,7 @@ describe("Credentials & Headers — per-request overrides", () => {
 
 // ─── Credentials ─────────────────────────────────────────────
 
-describe("Credentials & Headers — credentials forwarding", () => {
+describe("Credentials & Headers - credentials forwarding", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -170,7 +170,7 @@ describe("Credentials & Headers — credentials forwarding", () => {
 
 // ─── Stale-while-revalidate ──────────────────────────────────
 
-describe("Credentials & Headers — stale-while-revalidate", () => {
+describe("Credentials & Headers - stale-while-revalidate", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 

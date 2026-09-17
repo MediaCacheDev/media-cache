@@ -7,7 +7,7 @@ export default function PlaygroundPage() {
   return (
     <Layout
       title="Playground"
-      description="A live media-cache instance and a simulated origin, both running in your browser — watch which requests happen and which don't."
+      description="A live media-cache instance and a simulated origin, both running in your browser - watch which requests happen and which don't."
     >
       <main className="container margin-vert--lg">
         <Playground />

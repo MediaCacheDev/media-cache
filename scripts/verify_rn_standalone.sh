@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify_rn_standalone.sh — prove media-cache-react-native installs without the JS core.
+# verify_rn_standalone.sh - prove media-cache-react-native installs without the JS core.
 #
 # The binding declares `media-cache` an optional peer, and an app shipping only
 # iOS and Android is supposed to be able to take it at its word
@@ -56,7 +56,7 @@ cat > tsconfig.json <<'EOF'
 EOF
 
 # The surface a native-only app actually uses: create the cache, drive it, and
-# render the native video components. No provider and no hooks — those live in
+# render the native video components. No provider and no hooks - those live in
 # the core, by design.
 cat > App.tsx <<'EOF'
 import React from "react";
@@ -91,7 +91,7 @@ export async function boot(): Promise<Handle> {
 }
 
 // The provider ships in this package too, so the components resolve their
-// cache without media-cache anywhere in the tree — see
+// cache without media-cache anywhere in the tree - see
 // docs/react-native-core-peer-dependency.md §15.
 export function App(props: {
   backend: NativeBackend;
@@ -114,7 +114,7 @@ npm install --silent --no-audit --no-fund \
   "$TARBALL" react@18 react-native@0.74 @types/react@18 typescript@5 >/dev/null
 
 if [ -d node_modules/media-cache ]; then
-  echo "❌ media-cache got installed — the peer is not as optional as it claims."
+  echo "❌ media-cache got installed - the peer is not as optional as it claims."
   exit 1
 fi
 

@@ -6,7 +6,7 @@ import Network
 
 private final class TestHTTPServer {
     /// One queued reply. `chunkSize == 0` (default) means "send the whole
-    /// body in a single `conn.send`" — the legacy fast path. A positive
+    /// body in a single `conn.send`" - the legacy fast path. A positive
     /// `chunkSize` switches to a paced delivery loop (used by the
     /// `HandleSurfaceTests` throttle suite to emit deterministic
     /// `DOWNLOAD_PROGRESS` ticks).
@@ -50,7 +50,7 @@ private final class TestHTTPServer {
     /// Enqueue a binary response that the server delivers in
     /// `chunkSize`-byte slices with `interChunkDelay` seconds between
     /// each one. Used by the `Handle.on(.downloadProgress)` throttle
-    /// tests — by spacing chunks well apart we get a deterministic
+    /// tests - by spacing chunks well apart we get a deterministic
     /// number of `DOWNLOAD_PROGRESS` events from the native engine, so
     /// the test can assert "successive deliveries are ≥ everyMs apart"
     /// without flakes.
@@ -107,7 +107,7 @@ private final class TestHTTPServer {
             }
             self.lock.unlock()
 
-            // Always ship the headers first — even chunked bodies need
+            // Always ship the headers first - even chunked bodies need
             // the `Content-Length` up-front so the engine can populate
             // `totalBytes` on every `DOWNLOAD_PROGRESS` tick.
             let sendHeaders: () -> Void = {
@@ -126,7 +126,7 @@ private final class TestHTTPServer {
             // `chunkSize` slices with `interChunkDelay` between each.
             // Each `conn.send(...)` produces one TCP write, which the
             // client-side `URLSession` typically surfaces as a separate
-            // `urlSession(_:dataTask:didReceive:)` callback — and
+            // `urlSession(_:dataTask:didReceive:)` callback - and
             // therefore one `DOWNLOAD_PROGRESS` event from the native
             // engine. That gives the throttle suite a predictable
             // number of ticks to coalesce.
@@ -218,7 +218,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     @discardableResult
     private func fetchAssertOk(_ path: String, options: GetOptions = GetOptions()) async throws -> CachedMedia {
         let result = try await cache.get(server.url(path), options: options).value
-        XCTAssertNotNil(result, "get(\(path)) returned nil — HTTP fetch likely failed")
+        XCTAssertNotNil(result, "get(\(path)) returned nil - HTTP fetch likely failed")
         return result!
     }
 
@@ -467,7 +467,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     }
 
     func testNoStoreIsIgnoredAndCached() async throws{
-        // Policy: `no-store` is intentionally ignored — fetching through
+        // Policy: `no-store` is intentionally ignored - fetching through
         // MediaCache is treated as intent to cache, so the response is
         // stored like any other. The second get is therefore a cache hit
         // and only one HTTP request is made. (Use the `network-only`
@@ -479,7 +479,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(r1.fromCache)
 
         let r2 = try await fetchAssertOk("/nostore.txt")
-        XCTAssertTrue(r2.fromCache, "no-store must be ignored — the entry stays cached")
+        XCTAssertTrue(r2.fromCache, "no-store must be ignored - the entry stays cached")
         XCTAssertEqual(server.requestCount, 1)
     }
 
@@ -575,7 +575,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     func testDefaultStillIgnoresNoStore() async throws{
         // Companion: locks in that even at the default `ignoreServerHeaders`
         // (false), `no-store` is still ignored. The flag governs whether
-        // *freshness* headers (max-age/no-cache) are consulted — it is not
+        // *freshness* headers (max-age/no-cache) are consulted - it is not
         // what makes no-store non-blocking. Only the `network-only` strategy
         // opts out of storage. See README §TTL & Cache Headers.
         server.enqueue("no-store-default-1", headers: ["Cache-Control": "no-store"])
@@ -835,7 +835,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
     func testSignedUrl403TriggersReResolution() async throws{
         // The free re-resolve fires only for a *reused* (cached, still-unexpired)
-        // signature — a 403 on a *freshly* minted URL is a genuine auth error and
+        // signature - a 403 on a *freshly* minted URL is a genuine auth error and
         // is governed by the retry policy (see the C++
         // `GetFreshSignedUrl403IsRealNoFreeReResolve` test). So we must (1) seed a
         // reuse-eligible signature (future expiry, so the store keeps it) and
@@ -969,7 +969,7 @@ final class MediaCacheEvictionTests: XCTestCase {
 
     /// Async helper used by every fetch-and-assert test in this suite.
     /// `(try await cache.get(_:).value)` returns a ``Handle`` immediately; we await the
-    /// resolved entry and force-unwrap once for terseness — failures
+    /// resolved entry and force-unwrap once for terseness - failures
     /// surface as a direct test failure on the `XCTAssertNotNil` line.
     private func fetchOk(_ cache: MediaCache, _ path: String, options: GetOptions = GetOptions()) async throws -> CachedMedia {
         let r = try await cache.get(server.url(path), options: options).value
@@ -1219,7 +1219,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
 
     func testKParallelGetsOnColdUrlShareOneFetchAndStore() async throws{
         let k = 5
-        // 200 ms hold on the single response — long enough for the K-1
+        // 200 ms hold on the single response - long enough for the K-1
         // follower callers to reach `fetchAndStore` and subscribe to the
         // leader's shared_future before the HTTP body arrives back on the
         // socket.
@@ -1252,7 +1252,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
 
         // Fire K parallel async gets. `withTaskGroup` blocks the
         // surrounding `async throws` test until every child task
-        // resolves — giving us the same "all K finished" semantics as
+        // resolves - giving us the same "all K finished" semantics as
         // the original `DispatchGroup` + `concurrentPerform` shape.
         await withTaskGroup(of: (Int, CachedMedia?).self) { group in
             for i in 0..<k {
@@ -1278,7 +1278,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         XCTAssertTrue(sizes.allSatisfy { $0 == sizes.first && $0 > 0 },
                       "all K callers must receive identically-sized bytes")
 
-        // Work is deduped — exactly one HTTP request reached the server
+        // Work is deduped - exactly one HTTP request reached the server
         // even though K callers raced on the same cold URL.
         XCTAssertEqual(server.requestCount, 1,
                        "exactly 1 HTTP request should reach the server for K concurrent gets on the same cold URL")
@@ -1289,7 +1289,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         XCTAssertEqual(frozen[.cacheMiss] ?? 0, k,
                        "cacheMiss must fire once per caller")
         XCTAssertEqual(frozen[.cacheHit] ?? 0, 0,
-                       "no cacheHit expected — all K callers race on cold key")
+                       "no cacheHit expected - all K callers race on cold key")
 
         // Observability is per-work for download-lifecycle events.
         XCTAssertEqual(frozen[.downloadStarted] ?? 0, 1,
@@ -1301,12 +1301,12 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
     }
 }
 
-// MARK: - GetOptions per-request shape — Bucket B5 parity anchors
+// MARK: - GetOptions per-request shape - Bucket B5 parity anchors
 //
 // These tests are the Swift-side anchors for the cross-SDK config + per-request
 // shape alignment closed in §C20-B5 (PRE_RELEASE_AUDIT.md). The pinned-survives
 // case exists already as `MediaCacheEvictionTests.testPinnedEntrySurvivesEviction`
-// — what's covered here is the *priority* field which had no E2E coverage in
+// - what's covered here is the *priority* field which had no E2E coverage in
 // MediaCacheKit before B5 added `GetOptions.priority` to Swift. Mirrors the RN
 // `getoptions-priority-ordering` op + Kotlin `priorityOrderingDrivesQueueOrder`.
 final class MediaCacheGetOptionsTests: XCTestCase {
@@ -1352,7 +1352,7 @@ final class MediaCacheGetOptionsTests: XCTestCase {
     /// the only thing that decides which pending request runs next. We
     /// park the slot on a slow blocker, then enqueue three siblings at
     /// low → normal → high in inverse priority order so the assertion
-    /// proves priority — not enqueue-order — drives completion.
+    /// proves priority - not enqueue-order - drives completion.
     func testPriorityOrderingDrivesQueueOrder() async throws{
         // 4 server-side responses: the blocker holds the wire for 3.0s,
         // the other three return immediately. The queue inside the C++
@@ -1375,7 +1375,7 @@ final class MediaCacheGetOptionsTests: XCTestCase {
         // blocker is in flight while we still need to register more tasks.
         // Two task groups (or async let + group) keep that ordering clean.
         async let blocker: Void = {
-            // `cache` is a local — capture it (and the server) so the
+            // `cache` is a local - capture it (and the server) so the
             // child task isn't forced to reach back through `self`.
             let blockerCache = cache
             let blockerServer = server!
@@ -1413,7 +1413,7 @@ final class MediaCacheGetOptionsTests: XCTestCase {
             // instead of failing as a wrong order.
             let queued = await Self.waitUntil { cache.stats.queuedDownloads >= 3 }
             // Sort by completion timestamp so we observe the order in which
-            // the priority queue actually drained — independent of the
+            // the priority queue actually drained - independent of the
             // (non-deterministic) order TaskGroup yields finished children.
             var stamped: [(Date, String)] = []
             for await pair in group { stamped.append(pair) }
@@ -1475,7 +1475,7 @@ final class HandleSurfaceTests: XCTestCase {
 
     /// `try await handle.value` resolves to the same `CachedMedia` you
     /// would have gotten from the legacy synchronous `cache.get`. This
-    /// is the single most-used entry point — the rest of the surface
+    /// is the single most-used entry point - the rest of the surface
     /// builds on this contract.
     func testValue_resolvesAfterFetch() async throws {
         server.enqueue("hello-world")
@@ -1497,7 +1497,7 @@ final class HandleSurfaceTests: XCTestCase {
         let handle = cache.get(server.url("/aliased.bin"))
 
         // Three independent awaits across three accessors should all
-        // observe the same final entry — Swift `Task` memoises its
+        // observe the same final entry - Swift `Task` memoises its
         // result so the cost is one HTTP request.
         let v = try await handle.value
         let e = try await handle.entry
@@ -1509,7 +1509,7 @@ final class HandleSurfaceTests: XCTestCase {
                        "repeated awaits must NOT re-issue the HTTP request")
     }
 
-    // ─── Live state — sync + Combine ───────────────────────────────
+    // ─── Live state - sync + Combine ───────────────────────────────
 
     /// The handle starts in `.idle` (or `.downloading` if the engine
     /// races us), then transitions to `.cached` once the fetch lands.
@@ -1519,7 +1519,7 @@ final class HandleSurfaceTests: XCTestCase {
         server.enqueue("statey", delay: 0.1)
         let handle = cache.get(server.url("/state.bin"))
 
-        // Pre-await snapshot — must be in flight, not yet cached.
+        // Pre-await snapshot - must be in flight, not yet cached.
         XCTAssertTrue(handle.loading,
                       "handle should be loading immediately after get(...)")
         XCTAssertNotEqual(handle.status, .cached)
@@ -1562,7 +1562,7 @@ final class HandleSurfaceTests: XCTestCase {
 
     /// `onChange` is the lower-level callback shape (no Combine
     /// dependency). It MUST fire immediately on registration with the
-    /// current state — matches the JS `onChange` semantics.
+    /// current state - matches the JS `onChange` semantics.
     func testOnChange_firesOnRegistrationAndTransitions() async throws {
         server.enqueue("onchange-data", delay: 0.05)
         let handle = cache.get(server.url("/onchange.bin"))
@@ -1583,11 +1583,11 @@ final class HandleSurfaceTests: XCTestCase {
         XCTAssertFalse(final?.loading ?? true)
     }
 
-    // ─── Lifecycle — cancel ────────────────────────────────────────
+    // ─── Lifecycle - cancel ────────────────────────────────────────
 
     /// `cancel()` is a non-blocking operation that flips
     /// `task.isCancelled` immediately. This test exercises only that
-    /// synchronous contract — the "await unwinds with a
+    /// synchronous contract - the "await unwinds with a
     /// CancellationError" guarantee can't be tested at the SDK layer
     /// because the native `performBlockingGet` is a synchronous C++
     /// call that doesn't honour Swift `Task.cancel()`. Interrupt-on-
@@ -1595,7 +1595,7 @@ final class HandleSurfaceTests: XCTestCase {
     /// tests in the libmediacache suite).
     ///
     /// We pre-populate the cache and use `.cacheOnly` so the fetch
-    /// resolves immediately — that way the test method doesn't leave
+    /// resolves immediately - that way the test method doesn't leave
     /// an in-flight `Task` blocking the test runner's tear-down.
     func testCancel_isNonBlockingAndMarksTaskCancelled() async throws {
         // Seed the cache with a URL-less entry so `.cacheOnly` can
@@ -1610,19 +1610,19 @@ final class HandleSurfaceTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(t0)
 
         XCTAssertLessThan(elapsed, 0.1,
-                          "cancel() must return in <100 ms — actually took \(elapsed)s")
+                          "cancel() must return in <100 ms - actually took \(elapsed)s")
         XCTAssertTrue(handle.task.isCancelled,
                       "task.isCancelled must be true after cancel()")
 
-        // Cancel is idempotent — second call must be a no-op.
+        // Cancel is idempotent - second call must be a no-op.
         handle.cancel()
         XCTAssertTrue(handle.task.isCancelled, "cancel() must remain idempotent")
     }
 
-    // ─── Lifecycle — setPriority ───────────────────────────────────
+    // ─── Lifecycle - setPriority ───────────────────────────────────
 
     /// `setPriority` is a convenience over `cache.setPriority(forKey:)`
-    /// — for a fast-cached fetch it's a no-op but MUST NOT crash. We
+    /// - for a fast-cached fetch it's a no-op but MUST NOT crash. We
     /// also assert that bumping a queued download does not break the
     /// underlying fetch.
     func testSetPriority_doesNotBreakFetch() async throws {
@@ -1638,9 +1638,9 @@ final class HandleSurfaceTests: XCTestCase {
         XCTAssertGreaterThan(media!.sizeBytes, 0)
     }
 
-    // ─── Throttling — SubscribeOptions ─────────────────────────────
+    // ─── Throttling - SubscribeOptions ─────────────────────────────
 
-    /// Smoke test for `everyMs` — driving the same key through five
+    /// Smoke test for `everyMs` - driving the same key through five
     /// rapid `cacheStored` puts with a 100 ms throttle MUST collapse
     /// the deliveries. We don't pin to an exact count (timing is
     /// platform-dependent), only that it's strictly fewer than the
@@ -1670,7 +1670,7 @@ final class HandleSurfaceTests: XCTestCase {
     }
 
     /// Cache-level `on(_:options:)` shares the same throttler as
-    /// `Handle.on` — five rapid `cacheStored` puts under one key with a
+    /// `Handle.on` - five rapid `cacheStored` puts under one key with a
     /// 100 ms gate MUST collapse to strictly fewer deliveries.
     func testCacheLevelEveryMsThrottle_coalescesRapidEvents() async throws {
         let countBox = ThreadSafeCounter()
@@ -1693,7 +1693,7 @@ final class HandleSurfaceTests: XCTestCase {
     }
 
     /// Terminal events (`downloadCompleted` / `downloadFailed` /
-    /// `downloadCancelled`) MUST bypass throttling — consumers
+    /// `downloadCancelled`) MUST bypass throttling - consumers
     /// rendering a progress bar would otherwise miss the final tick.
     func testTerminalEventsBypassThrottle() async throws {
         server.enqueue("terminal-data")
@@ -1725,7 +1725,7 @@ final class HandleSurfaceTests: XCTestCase {
     /// Successive `downloadProgress` deliveries MUST be ≥ `everyMs`
     /// apart (modulo a small slack for the leading edge, which always
     /// fires immediately). 64 KiB body sent in 4 KiB chunks every
-    /// 50 ms ≈ 800 ms total — gives ≳15 raw ticks for the throttler
+    /// 50 ms ≈ 800 ms total - gives ≳15 raw ticks for the throttler
     /// to coalesce.
     func testProgressThrottle_everyMs_capsDeliveryRate() async throws {
         let payload = Data(count: 64 * 1024)
@@ -1796,7 +1796,7 @@ final class HandleSurfaceTests: XCTestCase {
     }
 
     /// `deltaBytes` is the byte-jump gate. Same isolation pattern as
-    /// the percent test — we block time and percent gates so only
+    /// the percent test - we block time and percent gates so only
     /// `deltaBytes` can let non-terminal events through.
     func testProgressThrottle_deltaBytes_filtersSmallJumps() async throws {
         let payload = Data(count: 128 * 1024)
@@ -1861,7 +1861,7 @@ final class HandleSurfaceTests: XCTestCase {
         await fulfillment(of: [completedFired], timeout: 5.0)
 
         // A 1-minute throttle on `progress` means at most the leading
-        // edge fires (≥1) — definitely not all the raw ticks.
+        // edge fires (≥1) - definitely not all the raw ticks.
         let pCount = progressFired.value
         XCTAssertGreaterThanOrEqual(pCount, 1,
             "leading-edge progress delivery should fire at least once")
@@ -1875,7 +1875,7 @@ final class HandleSurfaceTests: XCTestCase {
     // two below prove the *native producer* itself retunes: a coarse
     // cache-wide default (10 s) is tightened by a fine
     // `handle.on(everyMs:)` subscription, and the effect is visible to a
-    // RAW sibling listener that requested no cadence of its own — so the
+    // RAW sibling listener that requested no cadence of its own - so the
     // extra ticks can only come from the source emit rate, not
     // consumer-side filtering. Exercised through the full Swift facade →
     // `MCNativeCache` (ObjC++) → native `DownloadManager` bridge. Mirrors
@@ -1936,7 +1936,7 @@ final class HandleSurfaceTests: XCTestCase {
         ))
         defer { try? FileManager.default.removeItem(atPath: coarsePath) }
 
-        // Phase 1 — fine subscriber live during the first download.
+        // Phase 1 - fine subscriber live during the first download.
         server.enqueueChunked(
             body: Data(count: 64 * 1024), chunkSize: 4 * 1024, interChunkDelay: 0.03
         )
@@ -1952,7 +1952,7 @@ final class HandleSurfaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(fine.values().count, 6,
             "sanity: the fine subscriber saw per-chunk ticks in phase 1")
 
-        // Phase 2 — fresh key, only a raw observer. Producer has relaxed.
+        // Phase 2 - fresh key, only a raw observer. Producer has relaxed.
         server.enqueueChunked(
             body: Data(count: 64 * 1024), chunkSize: 4 * 1024, interChunkDelay: 0.03
         )
@@ -1974,7 +1974,7 @@ final class HandleSurfaceTests: XCTestCase {
 
 /// Thread-safe `[HandleState]` box used by the `statePublisher` /
 /// `onChange` tests. Sink closures fire on arbitrary queues so we
-/// guard the array with a lock — matches the pattern used elsewhere
+/// guard the array with a lock - matches the pattern used elsewhere
 /// in the suite.
 private final class SnapshotBox: @unchecked Sendable {
     private let lock = NSLock()

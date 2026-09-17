@@ -24,7 +24,7 @@ function createRangeFetcher(data: ArrayBuffer) {
       const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
       if (match) {
         const start = parseInt(match[1], 10);
-        // Inclusive `Range` end — the client asks for [start, end) as
+        // Inclusive `Range` end - the client asks for [start, end) as
         // `bytes=start-(end-1)`.
         const end = match[2] ? Math.min(parseInt(match[2], 10) + 1, data.byteLength) : data.byteLength;
         const slice = data.slice(start, end);
@@ -143,7 +143,7 @@ describe("createVideoSession", () => {
         fetcher: createRangeFetcher(bigData),
         mimeType: TEST_MIME,
         // Full, so the walker keeps fetching rather than idling on a satisfied
-        // buffer window — the gate is what this measures, not the window.
+        // buffer window - the gate is what this measures, not the window.
         downloadMode: "full",
         chunkSize: 8 * 1024,
         cacheInterval: 20,

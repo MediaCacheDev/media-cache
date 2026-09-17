@@ -4,7 +4,7 @@
 #
 # A raw `Log.d` / `os_log` / `print` / `debugPrint` bypasses the host's sink and
 # the configured level, which is the whole thing the logging design exists to
-# prevent — and it is the kind of line that arrives back one PR at a time.
+# prevent - and it is the kind of line that arrives back one PR at a time.
 #
 # Two escape hatches, both narrow:
 #   - the file that *implements* a sink obviously writes to the platform logger;

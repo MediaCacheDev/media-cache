@@ -40,7 +40,7 @@ class EvictionInstrumentedTest {
 
     private fun fetchAssertOk(urlPath: String, options: GetOptions = GetOptions()): CachedMedia {
         val result = cache.getBlocking(url(urlPath), options)
-        assertNotNull("getBlocking($urlPath) returned null — fetch likely failed", result)
+        assertNotNull("getBlocking($urlPath) returned null - fetch likely failed", result)
         return result!!
     }
 

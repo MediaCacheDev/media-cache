@@ -1,10 +1,10 @@
-// V8.8–V8.13 (iOS side) — the native SQLite storage/index adapter matrix
+// V8.8–V8.13 (iOS side) - the native SQLite storage/index adapter matrix
 // from video-e2e-test-plan.md, run with the REAL video workload (AVPlayer
 // decode against the Node test-server at localhost:4567).
 //
 // Sibling of VideoPlaybackE2ETests (playback on the default filesystem
-// adapters); here the CORE subset — cold play, warm replay with zero
-// requests, offline replay — runs once per adapter config {sqlite-index,
+// adapters); here the CORE subset - cold play, warm replay with zero
+// requests, offline replay - runs once per adapter config {sqlite-index,
 // sqlite-storage, sqlite-both}, plus byte-exact reads out of the SQLite blob
 // store, restart persistence, and HLS composite members on sqlite-both.
 //
@@ -92,7 +92,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         if !Self.fixtureMeta.isEmpty { return }
         guard let health = try? httpGet("/health"), health == "ok" else {
             throw XCTSkip(
-                "test-server not reachable at \(Self.base) — run `make start-test-server` first"
+                "test-server not reachable at \(Self.base) - run `make start-test-server` first"
             )
         }
         let raw = try httpGet("/media/manifest.json")
@@ -198,7 +198,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         player.replaceCurrentItem(with: nil)
     }
 
-    // ═══ V8.8 / V8.9 / V8.10 — CORE {cold, warm-0-requests, offline} × config ═══
+    // ═══ V8.8 / V8.9 / V8.10 - CORE {cold, warm-0-requests, offline} × config ═══
 
     func test_v8_8to10_coreColdWarmOfflinePerConfig() {
         for cfg in configs {
@@ -252,7 +252,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         }
     }
 
-    // ═══ V8.9 — SQLite blob storage serves byte-exact reads ═════════════
+    // ═══ V8.9 - SQLite blob storage serves byte-exact reads ═════════════
 
     func test_v8_9_sqliteStorageByteExactReads() throws {
         let cfg = configs.first { $0.name == "sqlite-storage" }!
@@ -274,7 +274,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         XCTAssertEqual(got, expected, "bytes out of SQLite must equal origin bytes")
     }
 
-    // ═══ V8.12 — restart persistence on sqlite-both ═════════════════════
+    // ═══ V8.12 - restart persistence on sqlite-both ═════════════════════
 
     func test_v8_12_restartPersistenceOfflineRead() throws {
         let cfg = configs.first { $0.name == "sqlite-both" }!
@@ -312,7 +312,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         XCTAssertEqual(got, expected, "restart must not corrupt cached bytes")
     }
 
-    // ═══ V8.13 — HLS composite members on sqlite-both + warm replay ═════
+    // ═══ V8.13 - HLS composite members on sqlite-both + warm replay ═════
 
     func test_v8_13_hlsMembersOnSqliteAndWarmReplay() {
         let cfg = configs.first { $0.name == "sqlite-both" }!

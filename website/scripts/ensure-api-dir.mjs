@@ -3,7 +3,7 @@
  * Guarantee the `api/` docs instance has something to load.
  *
  * The generated API reference is gitignored (~30 MB of derived files across
- * five toolchains — see scripts/gen-api.mjs), so on a fresh clone `website/api`
+ * five toolchains - see scripts/gen-api.mjs), so on a fresh clone `website/api`
  * does not exist and Docusaurus fails with "The docs folder does not exist for
  * version current", which says nothing about how to fix it.
  *
@@ -12,7 +12,7 @@
  * overwrites the placeholder with the real index; `make docs` does both in
  * order and is the intended entry point.
  *
- * Deliberately does nothing when the directory already exists — it must never
+ * Deliberately does nothing when the directory already exists - it must never
  * clobber generated output.
  */
 
@@ -41,7 +41,7 @@ sidebar_position: 0
 The generated reference is not in this checkout yet.
 
 It is built from the source of each published package by five separate
-toolchains — TypeDoc, Doxygen, DocC, Dokka and dartdoc — and the output is
+toolchains - TypeDoc, Doxygen, DocC, Dokka and dartdoc - and the output is
 gitignored rather than committed, so it has to be generated once locally:
 
 \`\`\`bash

@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Unit tests for the site's pure logic — the platform/version registry, the
+ * Unit tests for the site's pure logic - the platform/version registry, the
  * API reference routing rules, and the README → docs parsing in scripts/.
  *
  * Nothing here renders a component or boots Docusaurus; those modules are

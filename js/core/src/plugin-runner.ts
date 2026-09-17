@@ -10,7 +10,7 @@ import type {
 /**
  * Runs plugin lifecycle hooks in registration order.
  *
- * All hooks here are **blocking / synchronous-semantic** — the cache waits
+ * All hooks here are **blocking / synchronous-semantic** - the cache waits
  * for each plugin's promise to settle before continuing. They exist to
  * **transform** (key, read data, write data), **decide** (block eviction,
  * recover from error), or **early-inspect** a request (`requestWillStart`).
@@ -18,7 +18,7 @@ import type {
  * For fire-and-forget observation (progress, completion, eviction notice,
  * etc.) subscribe to the async event system instead: `cache.events.on(...)`.
  * Observational hooks (`downloadDid*`, `cacheDid*`) are intentionally NOT
- * part of this surface — they duplicated the event bus without adding
+ * part of this surface - they duplicated the event bus without adding
  * cancel/transform power, and doubled the work on every request.
  */
 export class PluginRunner {
@@ -31,7 +31,7 @@ export class PluginRunner {
    * Name the plugin behind a thrown hook.
    *
    * A hook that throws reaches the app as a bare error from `get()`, with
-   * nothing to say which of its plugins produced it — this record supplies the
+   * nothing to say which of its plugins produced it - this record supplies the
    * plugin and the hook. Whether the throw is then fatal is the caller's
    * decision, taken per hook below and stated in each one.
    */
@@ -198,7 +198,7 @@ export class PluginRunner {
   }
 
   /**
-   * Recovery hook — fired when a handler throws. The first plugin that
+   * Recovery hook - fired when a handler throws. The first plugin that
    * returns a non-null `CachedMedia` short-circuits the error and that
    * result is returned to the caller.
    */

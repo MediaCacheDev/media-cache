@@ -1,9 +1,9 @@
 /**
- * Playwright config for `test-app-rn` Web — exercises the **RN Web**
+ * Playwright config for `test-app-rn` Web - exercises the **RN Web**
  * (Expo Web / `react-native-web`) runtime in a real Chromium browser.
  *
  * Detox covers the iOS / Android RN runtimes against the same
- * `testRegistry` op table; this Playwright suite covers Web —
+ * `testRegistry` op table; this Playwright suite covers Web -
  * specifically the `media-cache-react-native` package's `index.web.ts`
  * stub (so `createNativeBackend` is never bundled), plus the JS
  * `createJSBackend` driving `media-cache`'s Cache API storage adapter.
@@ -25,7 +25,7 @@ const TEST_SERVER_PORT = 4567;
 export default defineConfig({
   testDir: './e2e',
   // The `e2e/` dir also contains Detox suites (`cache-integration.test.ts`)
-  // which use Jest's `describe` / `beforeAll` globals — scope Playwright
+  // which use Jest's `describe` / `beforeAll` globals - scope Playwright
   // strictly to `*.spec.ts` so it ignores them.
   testMatch: '**/*.spec.ts',
   timeout: 30_000,
@@ -47,7 +47,7 @@ export default defineConfig({
     },
     {
       // `npx serve` serves the static Expo Web export from `dist/`
-      // (must exist — the Makefile `e2e-rn-web` target runs
+      // (must exist - the Makefile `e2e-rn-web` target runs
       // `expo export -p web` first, which writes to `dist/`).
       // `--single` makes it SPA-friendly (returns index.html for any
       // unknown path), matching how Expo's dev server behaves.

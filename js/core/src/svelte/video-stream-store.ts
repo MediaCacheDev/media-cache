@@ -25,11 +25,11 @@ export interface VideoStreamOptions {
   pauseOnPause?: boolean;
   /** Per-request retry policy for range/probe fetches (merged over the cache default). */
   retry?: RetryConfig;
-  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  /** External abort signal - cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   autoStart?: boolean;
   /**
-   * Opt-in cache-progress callback. Subscribed **only** when provided — progress
+   * Opt-in cache-progress callback. Subscribed **only** when provided - progress
    * is otherwise never computed/returned (avoids per-tick store churn). For
    * reactive progress, subscribe via the store's `getHandle()`.
    */

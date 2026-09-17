@@ -18,7 +18,7 @@ PROJECT_BRIEF          = "C ABI and C++ core for media-cache"
 # pointing Doxygen at the directory pulls in DownloadManager::QueueEntry,
 # TeeBuffer::KeyBuffer and MockPlatformHttp, which are implementation detail
 # that happens to live in a header. What follows is the surface a consumer
-# actually writes against — the C ABI, the C++ facade, and the extension points
+# actually writes against - the C ABI, the C++ facade, and the extension points
 # they implement.
 #
 # Adding a header here is a deliberate act: it promises the contents are stable.

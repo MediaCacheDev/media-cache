@@ -19,7 +19,7 @@ import org.junit.Test
  * that what the store returns is sent on the next request, that a login's
  * redirect hop is not the one place it all falls apart, and that a caller who
  * names a cookie themselves is not overruled. [InMemoryCookieJar] stands in for
- * the store — it is the same fallback production uses when WebView is absent,
+ * the store - it is the same fallback production uses when WebView is absent,
  * so it is real code rather than a test double.
  */
 class CookieHandlingTest {
@@ -110,7 +110,7 @@ class CookieHandlingTest {
     }
 
     // Streaming is the path video takes, and it builds its request separately
-    // from `execute` — so it gets its own proof that the session travels.
+    // from `execute` - so it gets its own proof that the session travels.
     @Test
     fun `a streamed request carries the session too`() {
         server.enqueue(MockResponse().setBody("ok").addHeader("Set-Cookie", "sid=streamed; Path=/"))

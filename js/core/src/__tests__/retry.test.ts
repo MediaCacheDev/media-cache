@@ -325,7 +325,7 @@ describe("withRetry (HTTP lane)", () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it("does NOT auto-retry SignedUrlExpiredError — recovery is inline at the call site", async () => {
+  it("does NOT auto-retry SignedUrlExpiredError - recovery is inline at the call site", async () => {
     // Signed-URL 403 recovery moved to a single, free inline re-resolution in
     // the fetch strategies. By the time the retry loop sees anything the URL is
     // already fresh, so a `SignedUrlExpiredError` (HTTP 403) flows through the
@@ -434,7 +434,7 @@ describe("withRetry (transport lane)", () => {
   it("when already online, applies bounded backoff using transport.maxRetries", async () => {
     // In Node / jsdom `navigator.onLine === true`, so the wait-for-online
     // phase is a no-op. We still sleep the backoff curve and retry up to
-    // `transport.maxRetries` — the HTTP-lane cap is irrelevant for
+    // `transport.maxRetries` - the HTTP-lane cap is irrelevant for
     // transport-style errors.
     const fn = vi
       .fn()
@@ -445,7 +445,7 @@ describe("withRetry (transport lane)", () => {
     const result = await withRetry(
       fn,
       opts(
-        { enabled: false }, // HTTP lane explicitly off — must not bound transport retries
+        { enabled: false }, // HTTP lane explicitly off - must not bound transport retries
         {
           waitForReconnect: true,
           maxRetries: 2,
@@ -570,7 +570,7 @@ describe("lane independence", () => {
   });
 });
 
-describe("isTransportLike — classifier", () => {
+describe("isTransportLike - classifier", () => {
   // Affirmative cases: real connectivity failures we actively want to park
   // on the transport lane (so `waitForReconnect` + `transport.maxRetries`
   // kick in).

@@ -1,13 +1,13 @@
 /// End-to-end custom eviction-policy tests for test-app-flutter.
 ///
-/// Sibling to plugins_test.dart — exercises the `IEvictionPolicy`
+/// Sibling to plugins_test.dart - exercises the `IEvictionPolicy`
 /// factory registry instead of the `CachePlugin` hook path, using the
 /// same distribution-faithful shape: Dart `MediaCache.create` with
 /// `EvictionPolicyWithConfig(type, config)`, a MethodChannel read-back
 /// of counter state, and no Dart-side policy logic.
 ///
 /// Matches test-app-ios DemoEvictionPoliciesE2ETests.swift and
-/// test-app-android EvictionPolicyE2ETest.kt — same three scenarios:
+/// test-app-android EvictionPolicyE2ETest.kt - same three scenarios:
 /// sanity / priority-prefix behavioral / evict-none behavioral.
 ///
 /// Run with:
@@ -165,7 +165,7 @@ void main() {
       options: const GetOptions(cacheKey: 'd'),
     );
 
-    // All four must still be there — the engine MUST honour an empty
+    // All four must still be there - the engine MUST honour an empty
     // candidate list even when over budget.
     for (final key in const ['a', 'b', 'c', 'd']) {
       expect(

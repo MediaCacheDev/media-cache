@@ -58,7 +58,7 @@ TEST(PrefetchSecondsResolver, CapsAtTotalSizeWhenSecondsEqualsDuration) {
 }
 
 TEST(PrefetchSecondsResolver, UsesFirstTrackOnly) {
-    // 30s first track, 60s second track — first wins
+    // 30s first track, 60s second track - first wins
     auto tracks = std::vector<Mp4TrackInfo>{
         makeTrack(30'000, 1000),
         makeTrack(60'000, 1000),

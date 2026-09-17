@@ -1,12 +1,12 @@
 /**
- * TestRegistry — deep-link dispatcher for Detox e2e.
+ * TestRegistry - deep-link dispatcher for Detox e2e.
  *
  * Lets mctestrn://run/<op-id> URLs invoke the op fn directly, bypassing
  * UI scroll/tap/label-match. TestRunnerScreen registers its ops table
  * on mount and App.tsx wires the Linking handler.
  *
  * Result format: { ok, data?, error?, _opId } written to the same
- * testID="result" Text element the UI uses — Detox matches on _opId
+ * testID="result" Text element the UI uses - Detox matches on _opId
  * so stale results from prior tests are ignored.
  *
  * Scheme note: the RN test app uses `mctestrn://` and the Ionic test
@@ -61,7 +61,7 @@ class TestRegistry {
   /**
    * Dispatch by id. If the ops table isn't registered yet, queue the id
    * and drain the queue when `setOpProvider` is next called. This is the
-   * single entry point the Linking handler should use — it removes the
+   * single entry point the Linking handler should use - it removes the
    * race between Detox `openURL` and the React tree mounting.
    */
   enqueue(id: string): void {

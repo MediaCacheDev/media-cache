@@ -11,9 +11,9 @@ const int _kPrefetchSeconds = 3;
 
 enum _Prefetch { none, bytes, seconds }
 
-/// Video-tab showcase — drives the whole video surface from the shared catalog:
+/// Video-tab showcase - drives the whole video surface from the shared catalog:
 /// tier (stream-while-cache vs download-then-play), progressive MP4 formats +
-/// HLS, `bitrate` cap, downloadMode, and one-shot prefetch — with a live cache
+/// HLS, `bitrate` cap, downloadMode, and one-shot prefetch - with a live cache
 /// buffer bar, byte-range list, and push-driven cacheProgress stats. WebM/DASH
 /// are excluded from the catalog subset so the demo is uniform on every platform.
 class VideoStreamingScreen extends StatefulWidget {
@@ -47,7 +47,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
 
   VideoAsset get _asset => videoAssets[_assetId]!;
   bool get _hls => isAdaptive(_assetId);
-  // HLS/DASH are adaptive — download-then-play of a manifest is meaningless, so
+  // HLS/DASH are adaptive - download-then-play of a manifest is meaningless, so
   // adaptive sources are always the streaming tier.
   bool get _effectiveDownload => _hls ? false : _download;
 
@@ -194,7 +194,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
 
     await controller.initialize();
-    // Muted by default — this demo screen asserts caching/streaming behaviour,
+    // Muted by default - this demo screen asserts caching/streaming behaviour,
     // not audio, and keeps parity with the muted e2e harness.
     await controller.setVolume(0);
     controller.play();
@@ -224,7 +224,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   }
 
   void _tearDown() {
-    // dispose() returns void — do NOT await it.
+    // dispose() returns void - do NOT await it.
     _controller?.dispose();
     _controller = null;
     setState(() {
@@ -277,7 +277,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Manual showcase of the video surface — cache-backed streaming, '
+              'Manual showcase of the video surface - cache-backed streaming, '
               'adaptive HLS, bitrate, prefetch, and live cache introspection.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
@@ -315,7 +315,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                       _hint(
                         tt,
                         cs,
-                        'HLS is adaptive — always stream-while-cache (segments '
+                        'HLS is adaptive - always stream-while-cache (segments '
                         'cached as composite members).',
                       ),
 
@@ -484,7 +484,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                       label: 'Buffered',
                       value: displayTotal > 0
                           ? '${cachedPercent.toStringAsFixed(1)}%'
-                          : '—',
+                          : '-',
                     ),
                     _InfoRow(label: 'State', value: _playerState),
                     _InfoRow(

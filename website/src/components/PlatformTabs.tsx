@@ -1,11 +1,11 @@
 /**
- * Platform-synced tab group — a wrapper over the theme's `<Tabs>` that pins
+ * Platform-synced tab group - a wrapper over the theme's `<Tabs>` that pins
  * `groupId="platform"`, the storage slot the navbar Platform dropdown
  * reads/writes. Picking a tab therefore updates the global selection and
  * every other platform-conditional block on the site (and vice versa).
  *
  * In MULTI-SELECT mode (navbar checkboxes) the tab strip is filtered down to
- * the tabs relevant to the checked set — checking iOS + Android hides the
+ * the tabs relevant to the checked set - checking iOS + Android hides the
  * web-framework tabs entirely. A tab is relevant when:
  *   - its value is one of the checked platforms (families expand to their
  *     members), or
@@ -36,7 +36,7 @@ import { usePlatform } from "@site/src/lib/platform-context";
 import { getPlatform } from "@site/src/platforms";
 
 /** `useLayoutEffect` measures the DOM before paint (no arrow "flash"), but it
- *  warns under SSR where there's no DOM — fall back to `useEffect` on the
+ *  warns under SSR where there's no DOM - fall back to `useEffect` on the
  *  server (Docusaurus static render). */
 const useIsoLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -58,8 +58,8 @@ const EDGE_PAD = 28;
  *
  * The native scrollbar is hidden (it would collide with the active-tab
  * underline); the arrows + fades are the affordance. The active tab is scrolled
- * into view on any selection — click, keyboard, or the navbar Platform dropdown
- * — via a MutationObserver on the `--active` class, so external changes track
+ * into view on any selection - click, keyboard, or the navbar Platform dropdown
+ * - via a MutationObserver on the `--active` class, so external changes track
  * too. `signature` changes whenever the visible set or selection changes and
  * forces the observers to re-bind against the freshly-rendered tablist.
  */
@@ -76,7 +76,7 @@ function ScrollableTabStrip({
 
   // Always resolve the tablist LIVE from the wrapper. `<Tabs>` can re-mount its
   // DOM (storage-slot selection changes, hydration, HMR) without our
-  // `signature` changing — a cached node would then be detached and measure
+  // `signature` changing - a cached node would then be detached and measure
   // 0×0, silently hiding the arrows until the next re-bind.
   const getList = useCallback(
     () => wrapRef.current?.querySelector<HTMLUListElement>('[role="tablist"]') ?? null,
@@ -116,10 +116,10 @@ function ScrollableTabStrip({
     // Everything binds to the WRAPPER (our own div, never replaced by React)
     // rather than the tablist node: `<Tabs>` can swap its DOM out from under us
     // (hydration, storage-sync re-render) and listeners bound to the old node
-    // would go silently dead — arrows stuck hidden until the next re-bind.
+    // would go silently dead - arrows stuck hidden until the next re-bind.
 
     // Measure synchronously (before paint) so the arrows + strip height are
-    // correct on the very first frame — no top-flash, no "hidden until you
+    // correct on the very first frame - no top-flash, no "hidden until you
     // click a tab".
     refresh();
     let raf = 0;
@@ -135,7 +135,7 @@ function ScrollableTabStrip({
       revealActive("auto");
     });
 
-    // Scroll doesn't bubble, but it DOES propagate in the capture phase — so a
+    // Scroll doesn't bubble, but it DOES propagate in the capture phase - so a
     // capture listener on the wrapper hears the tablist scrolling whichever
     // node it currently is.
     const onScroll = () => refresh();
@@ -147,9 +147,9 @@ function ScrollableTabStrip({
     if (list) ro.observe(list);
 
     // Selection can change from a tab click, keyboard nav, or the navbar
-    // dropdown — all surface as the `--active` class moving on a tab item.
+    // dropdown - all surface as the `--active` class moving on a tab item.
     // Watching the wrapper subtree also survives the tablist being replaced
-    // (childList). Only a selection change scrolls the active tab into view —
+    // (childList). Only a selection change scrolls the active tab into view -
     // our own --left/--right class toggles must NOT, or they'd yank the strip
     // back while the user is scrolling it.
     const mo = new MutationObserver((muts) => {

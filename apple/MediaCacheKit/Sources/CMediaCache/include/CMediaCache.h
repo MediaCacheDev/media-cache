@@ -62,11 +62,11 @@ typedef void* mc_session_t;
 #define MC_EVICTION_DECAY  2
 
 /* TTL, in seconds. Three states:
-     MC_TTL_UNSET (-1)  not specified — cache default, then Cache-Control /
+     MC_TTL_UNSET (-1)  not specified - cache default, then Cache-Control /
                         Expires, then no expiry. Any other negative reads the
                         same way.
      0                  expire immediately: written, servable while stale, but
-                        every read revalidates. Not a way to avoid caching —
+                        every read revalidates. Not a way to avoid caching -
                         use MC_NETWORK_ONLY for that.
      > 0                an explicit lifetime; server headers are ignored.
 
@@ -74,7 +74,7 @@ typedef void* mc_session_t;
    Start from mc_config_init / mc_get_options_init below. */
 #define MC_TTL_UNSET (-1)
 
-/* Cache config — start from mc_config_init (declared after the struct). */
+/* Cache config - start from mc_config_init (declared after the struct). */
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       /* 0 = use default (500MB) */
@@ -124,7 +124,7 @@ typedef struct {
     int plugin_count;
 } mc_config_t;
 
-/* Zero the struct, then set the fields whose "unset" is not 0 — today just
+/* Zero the struct, then set the fields whose "unset" is not 0 - today just
    default_ttl, where 0 means "expire immediately". Safe on an already-zeroed
    struct, and forward-compatible with fields added later. */
 void mc_config_init(mc_config_t* config);
@@ -146,10 +146,10 @@ typedef struct {
     const char* _Nullable error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
-/* Get options — start from mc_get_options_init (declared after the struct).
+/* Get options - start from mc_get_options_init (declared after the struct).
    IMPORTANT: this struct layout MUST stay byte-for-byte identical to the
    canonical `mediacache::mc_get_options_t` in
-   `mediacache/mediacache.h` (same field order/types) — the C++ side
+   `mediacache/mediacache.h` (same field order/types) - the C++ side
    (`mediacache_capi.cpp`) reads it back through that header, so any divergence
    is an ABI mismatch. Keep the two in sync. */
 typedef struct {
@@ -218,7 +218,7 @@ typedef enum {
 /* Streaming */
 mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
                                          int download_mode, int cache_strategy);
-/* Streaming with the full per-request option bundle (mc_get_options_t) — makes
+/* Streaming with the full per-request option bundle (mc_get_options_t) - makes
    the streamed video a first-class cache entry honouring
    ttl/tags/headers/priority/retry/pinned/signed-URL/version on its range
    fetches. The video shape for the stream travels in `options`. `options` may
@@ -235,7 +235,7 @@ void mc_session_player_idle(mc_session_t session);
  * or 0 if metadata isn't yet known. */
 int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
-/* Buffered ranges — returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
+/* Buffered ranges - returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);
 
@@ -322,7 +322,7 @@ void* _Nullable mc_create_connectivity_observer(void);
 void mc_destroy_connectivity_observer(void* _Nullable observer);
 void mc_set_online(void* observer, int online);
 
-/* Tee buffer — resize the in-memory sliding window for a cache key. */
+/* Tee buffer - resize the in-memory sliding window for a cache key. */
 /* Compute an ideal capacity from video totalSize (bytes) and duration (ms). */
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
 /* Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]). */
@@ -334,17 +334,17 @@ int mc_run_proactive_sweep(mc_cache_t cache);
 int mc_run_idle_sweep(mc_cache_t cache);
 int mc_run_background_sweep(mc_cache_t cache);
 
-/* Pin / unpin — pinned entries survive eviction policies and sweeps (only TTL removes them) */
+/* Pin / unpin - pinned entries survive eviction policies and sweeps (only TTL removes them) */
 void mc_pin(mc_cache_t cache, const char* key);
 void mc_unpin(mc_cache_t cache, const char* key);
 
 /* Change what unit an existing video evicts by. `mode` is mc_video_shape_t.
-   Returns 0 when the entry cannot honour it — a whole-stored video has no
+   Returns 0 when the entry cannot honour it - a whole-stored video has no
    chunks to reclaim. */
 int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode);
 int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
 
-/* Events — full struct payload (mirrors mc_event_t in mediacache.h). For
+/* Events - full struct payload (mirrors mc_event_t in mediacache.h). For
    CacheProgress (event_type 17): bytes_received = cachedBytes,
    total_bytes = totalSize, percent = 0..100, and
    [from_bytes, from_bytes+range_length) is the range that just changed. */
@@ -374,14 +374,14 @@ int mc_on_event_owned(mc_cache_t cache, int event_type,
 void mc_event_free(mc_event_t* _Nullable ev);
 void mc_remove_event(mc_cache_t cache, int listener_id);
 
-/* Custom eviction policy — wrap an app-provided IEvictionPolicy* into an opaque handle.
+/* Custom eviction policy - wrap an app-provided IEvictionPolicy* into an opaque handle.
    The raw_policy_ptr must point to a heap-allocated std::shared_ptr<IEvictionPolicy>.
    Ownership transfers to the handle; pass the handle via mc_config_t.custom_eviction_policy.
    Call mc_destroy_custom_eviction_policy only if the handle is never used in a cache. */
 void* _Nullable mc_create_custom_eviction_policy(void* raw_shared_ptr);
 void  mc_destroy_custom_eviction_policy(void* _Nullable handle);
 
-/* Eviction policy factory registry — lets app code register a factory by type name
+/* Eviction policy factory registry - lets app code register a factory by type name
    so background workers can recreate the custom policy after a process restart.
 
    Preferred: use the C++ API directly from .cpp / .mm files:
@@ -400,7 +400,7 @@ int   mc_has_eviction_policy_factory(const char* type_name);
 
 /* ───────────────────────── Cache Plugins ─────────────────────────────
 
-   Same story as the eviction-policy factory registry above — hybrid SDKs
+   Same story as the eviction-policy factory registry above - hybrid SDKs
    register plugins by NAME (string identifier + scalar config map) to
    keep data-heavy bytes off the language bridge. Users drop a C++ file
    into their native target that calls:

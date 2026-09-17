@@ -8,7 +8,7 @@ import java.util.concurrent.Executor
  *
  * A library does not own the host's output, so nothing here writes anywhere by
  * default that the app has not asked for. Install one of these and every record
- * — from the Kotlin SDK *and* from the C++ core underneath it — arrives in one
+ * - from the Kotlin SDK *and* from the C++ core underneath it - arrives in one
  * stream, correctly interleaved, as structured fields rather than a formatted
  * sentence.
  *
@@ -23,7 +23,7 @@ import java.util.concurrent.Executor
  *
  * **Your implementation is called from arbitrary threads.** Records originate on
  * download workers, the index flush thread, eviction cleanup, cache sync and
- * detached prefetch threads — up to six concurrent callers, none of them the
+ * detached prefetch threads - up to six concurrent callers, none of them the
  * main thread. `Timber` and `android.util.Log` are thread-safe, so the common
  * cases need no thought; a sink that appends to a file or mutates a list does.
  * Wrap it with [serialized] if you would rather not think about it.
@@ -40,7 +40,7 @@ public fun interface MediaCacheLogger {
      * @param level severity; already filtered against the configured level, so
      *   there is no need to check it again.
      * @param event a stable, low-cardinality name from [LogEvents] such as
-     *   `download.failed` — safe to group and alert on.
+     *   `download.failed` - safe to group and alert on.
      * @param context structured fields keyed by [LogFields] names. URLs are
      *   already redacted (query strings and credentials stripped) unless the
      *   cache was configured otherwise.
@@ -80,7 +80,7 @@ public fun interface MediaCacheLogger {
  *
  * Opt-in rather than automatic: most sinks are already thread-safe, and forcing
  * everyone through a queue would add a hop that Timber and logcat users do not
- * need. Note the trade — records arrive later than the thing they describe, and
+ * need. Note the trade - records arrive later than the thing they describe, and
  * a record emitted just before a crash may never be delivered at all.
  */
 public fun MediaCacheLogger.serialized(executor: Executor): MediaCacheLogger =
@@ -119,7 +119,7 @@ public class MediaCacheLog(
     /** Per-instance rather than global: two caches may disagree about it. */
     @PublishedApi internal val redactUrls: Boolean = true,
 ) {
-    /** A logger that adds [fields] to every record — a session id, a cache key. */
+    /** A logger that adds [fields] to every record - a session id, a cache key. */
     public fun with(vararg fields: Pair<String, Any?>): MediaCacheLog =
         MediaCacheLog(sink, threshold, bound + fields.toMap(), redactUrls)
 
@@ -142,7 +142,7 @@ public class MediaCacheLog(
         emit(LogLevel.ERROR, event, context)
 
     /**
-     * Inline so the [context] lambda is not allocated when the level is off —
+     * Inline so the [context] lambda is not allocated when the level is off -
      * this sits in the ExoPlayer read loop, which runs thousands of times per
      * file.
      */
@@ -153,7 +153,7 @@ public class MediaCacheLog(
     }
 
     /**
-     * A throwing sink must not take down the caller — which here is often a
+     * A throwing sink must not take down the caller - which here is often a
      * playback thread. There is nowhere to report the failure to, so it goes to
      * logcat as the one destination that cannot itself be the broken sink.
      */

@@ -3,7 +3,7 @@
  *
  * - `indexCoherence.readThrough` re-reads a key from the backing index on
  *   coherent reads, so another realm's create / update / delete becomes
- *   visible (granular adapters only — disabled + warned on blob).
+ *   visible (granular adapters only - disabled + warned on blob).
  * - `staleMs` gates re-read frequency per key.
  * - A locally-dirty (un-flushed) key always wins over the backend copy.
  * - `shared` implies read-through and turns local periodic sweeps OFF.
@@ -78,7 +78,7 @@ afterEach(() => {
 
 // ─── Read-through: cross-realm visibility ────────────────────
 
-describe("indexCoherence.readThrough — cross-realm visibility", () => {
+describe("indexCoherence.readThrough - cross-realm visibility", () => {
   it("sees another realm's create", async () => {
     const adapter = new Tier1IndexAdapter();
     const realmA = new MetadataStore(storage(), adapter);
@@ -128,7 +128,7 @@ describe("indexCoherence.readThrough — cross-realm visibility", () => {
     expect(await realmB.getCoherent("song")).toBeNull();
     expect(realmB.get("song")).toBeNull();
     // The drop must not be re-persisted as a local removal (the other realm
-    // already deleted the record) — no pending work.
+    // already deleted the record) - no pending work.
     await realmB.persist();
     expect(adapter.entries.has("song")).toBe(false);
   });
@@ -142,7 +142,7 @@ describe("indexCoherence.readThrough — cross-realm visibility", () => {
     await realmA.persist();
     await realmB.load();
 
-    // Local un-flushed write is newer than the store — must not be clobbered.
+    // Local un-flushed write is newer than the store - must not be clobbered.
     const mine = realmB.get("song")!;
     mine.version = "mine";
     realmB.set("song", mine);
@@ -165,7 +165,7 @@ describe("indexCoherence.readThrough — cross-realm visibility", () => {
     expect(Object.keys(localChunks)).toHaveLength(1);
 
     // Realm A bumps the parent (no chunks in its copy of the record matters
-    // not — B keeps its own table).
+    // not - B keeps its own table).
     const bumped = realmA.get("video")!;
     bumped.accessCount = 42;
     realmA.set("video", bumped);
@@ -201,11 +201,11 @@ describe("indexCoherence.staleMs", () => {
     });
 
     await store.getCoherent("k");
-    await store.getCoherent("k"); // fresh — skipped
+    await store.getCoherent("k"); // fresh - skipped
     expect(getEntry).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(6_000);
-    await store.getCoherent("k"); // stale — re-read
+    await store.getCoherent("k"); // stale - re-read
     expect(getEntry).toHaveBeenCalledTimes(2);
   });
 });
@@ -266,7 +266,7 @@ describe("indexPersistence.flushOnHidden", () => {
     const store = new MetadataStore(storage(), adapter);
 
     store.set("song", makeEntry("song"));
-    store.schedulePersist(); // coalesced — not yet in the adapter
+    store.schedulePersist(); // coalesced - not yet in the adapter
     expect(adapter.entries.has("song")).toBe(false);
 
     (page.doc as { visibilityState: string }).visibilityState = "hidden";

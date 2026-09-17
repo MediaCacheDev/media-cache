@@ -1,7 +1,7 @@
 /// Read-back of the fields an entry persists.
 ///
 /// `RequestDefaults.retry` was declared here from the start and never once
-/// populated — there was no `fromJson` to populate it with, and a null that
+/// populated - there was no `fromJson` to populate it with, and a null that
 /// should have held a policy looks exactly like a policy that was never set.
 /// See docs/js-facade-entry-mapping.md.
 import 'package:flutter_test/flutter_test.dart';

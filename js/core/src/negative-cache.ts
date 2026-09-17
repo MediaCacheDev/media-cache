@@ -1,5 +1,5 @@
 /**
- * Negative caching — remembering that a fetch failed, so a permanently broken
+ * Negative caching - remembering that a fetch failed, so a permanently broken
  * asset stops being re-requested on every render.
  *
  * The design lives in `docs/negative-caching-design.md`. The short version:
@@ -7,7 +7,7 @@
  * re-attempts inside one request, with timers, in memory, and forgets
  * everything when the process ends. This records the *terminal* outcome on the
  * entry and compares a stored timestamp against the clock on the next request,
- * so there are no timers here at all — a suppression window is only ever
+ * so there are no timers here at all - a suppression window is only ever
  * noticed by someone asking.
  *
  * They compose in series: retry exhausts itself, then this writes down what
@@ -26,7 +26,7 @@ import type {
 /** Mirrors the retry lanes' curve names, tied to the public config so it cannot drift. */
 type BackoffKind = NonNullable<NegativeCacheConfig["backoff"]>;
 
-/** Fully-resolved policy — every field concrete. */
+/** Fully-resolved policy - every field concrete. */
 export interface NegativeCacheOptions {
   enabled: boolean;
   consult: boolean;
@@ -91,7 +91,7 @@ const TRANSIENT: StatusPolicy = {
 
 /**
  * A statement about the *client*, not the asset. 401/403 succeed the moment
- * credentials or a signed URL change, and that change is invisible from here —
+ * credentials or a signed URL change, and that change is invisible from here -
  * remembering them means an app that re-authenticates stays broken.
  */
 const NEVER: StatusPolicy = {
@@ -126,7 +126,7 @@ function defaultPolicyForStatus(status: number): StatusPolicy {
       // wrong, and repeating it verbatim will stay wrong.
       if (status >= 400) return DETERMINISTIC;
       // Not a failure status at all. Reached only if something upstream
-      // classified a 2xx/3xx as an error, which is a bug elsewhere — do not
+      // classified a 2xx/3xx as an error, which is a bug elsewhere - do not
       // compound it by remembering.
       return NEVER;
   }
@@ -138,7 +138,7 @@ export const DEFAULT_NEGATIVE_CACHE: NegativeCacheOptions = {
   // is damage control for production traffic. See the design doc §14.2.
   //
   // Every other field here is the recommended policy, so `{ enabled: true }` is
-  // the whole opt-in — which is why there is no boolean shorthand for it.
+  // the whole opt-in - which is why there is no boolean shorthand for it.
   enabled: false,
   consult: true,
   remember: true,
@@ -185,7 +185,7 @@ function applyOverlay(
 
 /**
  * Resolve cache-level and per-request policy into one concrete set, or `null`
- * when the feature is off — which lets every call site skip the work with a
+ * when the feature is off - which lets every call site skip the work with a
  * single null check, exactly as `resolveRetryOptions` does.
  */
 export function resolveNegativeCacheOptions(
@@ -199,13 +199,13 @@ export function resolveNegativeCacheOptions(
 }
 
 /**
- * True when a row holds a failure and nothing else — no bytes, never completed.
+ * True when a row holds a failure and nothing else - no bytes, never completed.
  *
  * Two invariants hang off this, both worth a test of their own. Such a row must
  * never be *served*: a zero-byte incomplete entry returned as a cache hit is how
  * a broken asset becomes a permanent hit serving an empty URI. And it must never
  * be mistaken for the other kind of bytes-less row, an interrupted download's
- * provisional stub — the discriminator is `failure`, plus the `url` these rows
+ * provisional stub - the discriminator is `failure`, plus the `url` these rows
  * always carry and stubs never do.
  */
 export function isFailureOnlyEntry(entry: {
@@ -242,7 +242,7 @@ export interface FailureOutcome {
  *
  * Reuses the retry lane classifier (`isTransportLike`) rather than duplicating
  * it, so the two features can never disagree about what "transport" means.
- * Returns `null` for anything that is not a failure to remember — an abort, or
+ * Returns `null` for anything that is not a failure to remember - an abort, or
  * a signed-URL 403 that has its own one-shot recovery path.
  */
 export function classifyFailure(error: unknown): FailureOutcome | null {
@@ -322,7 +322,7 @@ function curve(attempt: number, base: number, kind: BackoffKind): number {
  * Server guidance from an error response, in seconds, or `undefined`.
  *
  * RFC 9111 already makes 404 and 410 cacheable, and `Retry-After` exists
- * precisely to say when — an origin with an opinion about its own errors should
+ * precisely to say when - an origin with an opinion about its own errors should
  * beat any default of ours. `null` means "explicitly do not remember"
  * (`Cache-Control: no-store`), which is distinct from "nothing to say".
  */
@@ -356,7 +356,7 @@ export function parseServerHint(
  * Fold a terminal failure into the record for that key.
  *
  * Returns the record to persist, or `null` when this outcome is not remembered
- * at all — in which case any existing record is left alone, since a 403 arriving
+ * at all - in which case any existing record is left alone, since a 403 arriving
  * after two 404s says nothing about the 404s.
  *
  * `suppressUntil: 0` on the result means "counting, not yet suppressing": the

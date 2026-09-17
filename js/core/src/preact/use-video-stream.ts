@@ -27,12 +27,12 @@ export interface VideoStreamOptions {
   pauseOnPause?: boolean;
   /** Per-request retry policy for range/probe fetches (merged over the cache default). */
   retry?: RetryConfig;
-  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  /** External abort signal - cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   autoStart?: boolean;
   /**
    * Opt-in **cache**-progress callback (cached bytes / percent / byte `ranges`).
-   * Subscribed **only** when this (or the `onProgress` alias) is provided —
+   * Subscribed **only** when this (or the `onProgress` alias) is provided -
    * progress is otherwise never computed/returned (avoids per-tick re-renders).
    * Prefer `onCacheProgress` for cross-platform clarity (RN's component
    * `onProgress` reports playback, not cache).
@@ -52,7 +52,7 @@ export interface VideoStreamState {
 
 export interface UseVideoStreamResult extends VideoStreamState {
   videoRef: (el: HTMLVideoElement | null) => void;
-  /** Imperative attach — alias of `videoRef`, for cross-framework symmetry. */
+  /** Imperative attach - alias of `videoRef`, for cross-framework symmetry. */
   attachTo: (el: HTMLVideoElement | null) => void;
   startCaching: () => void;
   stopCaching: () => void;

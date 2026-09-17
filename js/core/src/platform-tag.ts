@@ -7,7 +7,7 @@
  *
  * ## Nothing may resolve `react-native` by name at runtime
  *
- * The obvious implementation — `require("react-native")` inside a `try` — is
+ * The obvious implementation - `require("react-native")` inside a `try` - is
  * not merely unreliable under Metro. It is fatal, and only in release builds.
  *
  * tsup rewrites a bare `require` into its own `__require()` helper. Metro
@@ -23,13 +23,13 @@
  * catch (e) { global.ErrorUtils.reportFatalError(e); }
  * ```
  *
- * It swallows the error and reports it as **fatal** — the app is torn down
+ * It swallows the error and reports it as **fatal** - the app is torn down
  * with `Requiring unknown module "react-native"` and the surrounding `catch`
  * never runs, because nothing was rethrown. So the guard reads as harmless,
  * every development build agrees, and the app dies on launch in production.
  *
  * Read this tag instead. {@link detectPlatformAsync} covers the case where
- * nothing has set it, using a dynamic `import()` — which Metro resolves at
+ * nothing has set it, using a dynamic `import()` - which Metro resolves at
  * bundle time into a numeric id, and so never reaches that path.
  */
 const PLATFORM_TAG = "__MEDIA_CACHE_PLATFORM__";

@@ -5,14 +5,14 @@
  * reaches `fetch`. These tests start from the other end: the origin refuses
  * anything unauthenticated, so a request that quietly loses its credentials
  * fails the test rather than passing it on a technicality. What is really under
- * examination is the seams — which requests carry the credentials, what is
+ * examination is the seams - which requests carry the credentials, what is
  * replayed from the stored entry, what two callers end up sharing, and where
  * the core stops helping and hands the problem back.
  *
  * The schemes are the ones real backends use: HTTP Basic, Bearer/JWT, an
  * API-key header, a session cookie from a form login, OAuth2
  * client-credentials with refresh, and signed URLs. Client certificates (mTLS)
- * and SPNEGO/Kerberos are absent on purpose — both are transport-level, below
+ * and SPNEGO/Kerberos are absent on purpose - both are transport-level, below
  * anything `fetch` exposes, so there is nothing here for the cache to get
  * right or wrong.
  */
@@ -23,7 +23,7 @@ import type { CachedMedia, Fetcher, MediaCache } from "../types.js";
 
 const PAYLOAD = new TextEncoder().encode("the-protected-bytes");
 
-/** `user:pass`, spelled out rather than computed — a test that encodes its own
+/** `user:pass`, spelled out rather than computed - a test that encodes its own
  *  expectation can agree with itself while disagreeing with every real client. */
 const BASIC = "Basic dXNlcjpwYXNz";
 
@@ -89,7 +89,7 @@ function origin(
   return { fetcher: fetcher as unknown as Fetcher, attempts, calls: fetcher };
 }
 
-/** The whole payload came back — i.e. the origin let this request through. */
+/** The whole payload came back - i.e. the origin let this request through. */
 async function expectServed(media: CachedMedia | null): Promise<void> {
   expect(media).not.toBeNull();
   expect((await media!.data()).byteLength).toBe(PAYLOAD.byteLength);
@@ -109,11 +109,11 @@ function cacheWith(fetcher: Fetcher, extra: Record<string, unknown> = {}): Media
 //
 // Each one asserts the same pair from both sides: without the credential the
 // get fails and nothing is cached, with it the bytes land. The "nothing is
-// cached" half is the one that bites — a 401 body is still a body, and a cache
+// cached" half is the one that bites - a 401 body is still a body, and a cache
 // that stores it will serve an error page as content long after the token is
 // fixed.
 
-describe("Authenticated origins — schemes", () => {
+describe("Authenticated origins - schemes", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -156,7 +156,7 @@ describe("Authenticated origins — schemes", () => {
   });
 
   // `credentials: "include"` only means anything where a cookie jar exists.
-  // Off the browser — React Native, a worker with an injected fetcher — the
+  // Off the browser - React Native, a worker with an injected fetcher - the
   // session has to travel as an ordinary header, and that has to work too.
   it("gets through a session cookie sent as a plain header", async () => {
     const { fetcher } = origin((a) => a.headers.cookie === "sid=8f14e45fceea167a");
@@ -203,11 +203,11 @@ describe("Authenticated origins — schemes", () => {
 
 // ─── Which requests carry the credentials ───────────────────────────────────
 //
-// The interesting failures are not "the header never worked" — they are "the
+// The interesting failures are not "the header never worked" - they are "the
 // header worked on the first download and nowhere else", which produces a
 // cache that behaves until the moment it needs to refresh.
 
-describe("Authenticated origins — every request that goes out", () => {
+describe("Authenticated origins - every request that goes out", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -298,11 +298,11 @@ describe("Authenticated origins — every request that goes out", () => {
 
 // ─── Dynamic credentials ────────────────────────────────────────────────────
 //
-// Tokens expire, and the core has no hook for refreshing a header — only for
+// Tokens expire, and the core has no hook for refreshing a header - only for
 // re-minting a signed URL. The supported answer is to wrap the fetcher, so
 // that pattern is tested as the load-bearing thing it is.
 
-describe("Authenticated origins — credentials that expire", () => {
+describe("Authenticated origins - credentials that expire", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -316,7 +316,7 @@ describe("Authenticated origins — credentials that expire", () => {
     const backend = async (_url: string, init?: RequestInit) => {
       const sent = headersOf(init).authorization ?? "";
       attempts.push(sent);
-      // Only the newest token is accepted — the first one has expired.
+      // Only the newest token is accepted - the first one has expired.
       return sent === `Bearer access-2` ? ok() : challenge(401, 'Bearer error="invalid_token"');
     };
 
@@ -354,7 +354,7 @@ describe("Authenticated origins — credentials that expire", () => {
     expect(await cache.has(URL_A)).toBe(false);
   });
 
-  // Signed URLs are the one credential the cache *does* renew by itself — but
+  // Signed URLs are the one credential the cache *does* renew by itself - but
   // only on a 403. An origin that answers 401 to a dead signature is not
   // recognised as such, which matches the native core (`test_auth_schemes.cpp`)
   // and is worth pinning in both places.
@@ -379,7 +379,7 @@ describe("Authenticated origins — credentials that expire", () => {
 // These pin behaviour rather than endorse it. Each is somewhere a reasonable
 // person would guess wrong, so the test exists to make guessing unnecessary.
 
-describe("Authenticated origins — what two callers share", () => {
+describe("Authenticated origins - what two callers share", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 

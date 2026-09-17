@@ -237,7 +237,7 @@ describe("cache sync events", () => {
     await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
     await m.write("seg1", new Uint8Array(8).buffer as ArrayBuffer);
 
-    // There is no blob at KEY itself — bytes live under :range:/:members. The
+    // There is no blob at KEY itself - bytes live under :range:/:members. The
     // old exists(KEY) check would wrongly orphan + delete the whole video.
     expect(await storage.exists(NS + KEY)).toBe(false);
 
@@ -257,7 +257,7 @@ describe("cache sync events", () => {
     const m = c.composite(KEY, { composite: { format: "hls" } }).members();
     await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
 
-    // Wipe the coverage (all byte blobs + manifest) — simulate data loss.
+    // Wipe the coverage (all byte blobs + manifest) - simulate data loss.
     for (const k of await storage.listKeys()) {
       if (k.startsWith(NS + KEY)) await storage.delete(k);
     }
@@ -310,7 +310,7 @@ describe("cache sync events", () => {
     const first = createMediaCache({ storage, request: fetcher, sync: { onStartup: false } });
     await first.get(url);
     await first.destroy();
-    // Bytes gone, row left behind — plus a file that no row claims.
+    // Bytes gone, row left behind - plus a file that no row claims.
     await storage.delete(NS + url);
     await storage.write(rogueKey, new TextEncoder().encode("rogue").buffer as ArrayBuffer);
 
@@ -334,7 +334,7 @@ describe("cache sync events", () => {
   it("does not delete a record the app is still writing", async () => {
     // A composite parent is registered before its first member lands, so for a
     // moment it has neither bytes nor a chunk table. An automatic pass that
-    // judged it then would delete a video mid-write — so even with deletion
+    // judged it then would delete a video mid-write - so even with deletion
     // asked for, a live key is off limits.
     cache = createMediaCache({
       storage,
@@ -384,7 +384,7 @@ describe("cache sync events", () => {
     expect((await cache.sync({ removeOrphans: false })).removedOrphanedFiles).toBe(0);
     expect(await storage.exists(rogue())).toBe(true);
 
-    // Absent inherits the configured true — this is the case a plain `false`
+    // Absent inherits the configured true - this is the case a plain `false`
     // default would have silently broken.
     expect((await cache.sync()).removedOrphanedFiles).toBe(1);
     expect(await storage.exists(rogue())).toBe(false);

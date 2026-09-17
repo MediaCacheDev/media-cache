@@ -64,7 +64,7 @@ public final class HlsProxyServer {
     private var stores: [String: VideoMemberStore] = [:]
 
     /// Return the existing store for `videoId`, or create one via `makeConfig`
-    /// and register it. Idempotent — safe to call once per asset.
+    /// and register it. Idempotent - safe to call once per asset.
     @discardableResult
     func acquireStore(videoId: String, makeConfig: () -> VideoMemberStoreConfig) -> VideoMemberStore {
         storesLock.lock()
@@ -90,7 +90,7 @@ public final class HlsProxyServer {
     }
 
     /// The proxy is a singleton shared by every HLS player, so it logs through
-    /// whichever cache acquired it first — the same one whose bytes it serves.
+    /// whichever cache acquired it first - the same one whose bytes it serves.
     private let log: MediaCacheLog
 
     // MARK: - Lifecycle
@@ -99,7 +99,7 @@ public final class HlsProxyServer {
         do {
             let params = NWParameters.tcp
             // Bind to the loopback interface (lo0). `acceptLocalOnly` restricts to
-            // the local *link*, which on the iOS simulator EXCLUDES loopback — so
+            // the local *link*, which on the iOS simulator EXCLUDES loopback - so
             // AVPlayer's inbound 127.0.0.1 connection was dropped at the NW layer
             // before any HTTP request reached us (client saw NSURLError -1005; the
             // proxy never logged a request). macOS tolerated `acceptLocalOnly`,
@@ -117,7 +117,7 @@ public final class HlsProxyServer {
         }
 
         // `acquire()` → `hlsAsset` reads `port` synchronously to build the
-        // asset URL, but NWListener binds asynchronously — without blocking
+        // asset URL, but NWListener binds asynchronously - without blocking
         // here the first player gets a `http://127.0.0.1:0/…` URL and fails
         // with "Could not connect to the server".
         let bound = DispatchSemaphore(value: 0)
@@ -163,7 +163,7 @@ public final class HlsProxyServer {
         listener?.cancel()
         listener = nil
         port = 0
-        // Release per-video stores before the owning cache is torn down — they
+        // Release per-video stores before the owning cache is torn down - they
         // borrow the cache's composite/range storage + HTTP client.
         storesLock.lock()
         stores.removeAll()
@@ -277,7 +277,7 @@ public final class HlsProxyServer {
                     data = try store.fetchThrough(url: urlString, kind: .manifest)
                 } else {
                     // Defensive fallback: no store registered (should not happen
-                    // for the proxy-driven path) — fetch the playlist live.
+                    // for the proxy-driven path) - fetch the playlist live.
                     data = try Data(contentsOf: playlistURL)
                 }
                 guard let text = String(data: data, encoding: .utf8) else {

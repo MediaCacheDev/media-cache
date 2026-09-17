@@ -22,7 +22,7 @@ export type VideoSessionPhase = "idle" | "prefetching" | "streaming" | "paused" 
 export interface VideoSessionConfig {
   /**
    * MediaCache instance. The video session uses the cache's storage, fetcher,
-   * and default strategy — ensuring the video belongs to the cache and obeys
+   * and default strategy - ensuring the video belongs to the cache and obeys
    * its rules (eviction, metrics, etc.).
    */
   cache: MediaCache;
@@ -38,7 +38,7 @@ export interface VideoSessionConfig {
   feedInterval?: number;
   /**
    * Emit-side coalescing cadence (ms) for `cacheProgress` on the stream handle.
-   * Default **100 ms** — the shared cross-core progress cadence (matches the
+   * Default **100 ms** - the shared cross-core progress cadence (matches the
    * native C++ core's `progressIntervalMs`).
    */
   cacheInterval?: number;
@@ -47,7 +47,7 @@ export interface VideoSessionConfig {
    * `everyMs` requested across live `cacheProgress` subscribers of the owning
    * stream handle, or `0` when none asked. `emitCacheProgress` uses it to skip
    * the per-tick `getBufferedRanges()` / emit work when the resolved cadence is
-   * coarser than the elapsed time — genuine source-side coalescing rather than
+   * coarser than the elapsed time - genuine source-side coalescing rather than
    * consumer-side filtering. Omitted ⇒ emit on every tick (historical default).
    */
   getCacheProgressGateMs?: () => number;
@@ -61,19 +61,19 @@ export interface VideoSessionConfig {
    */
   prefetchSeconds?: number;
   /**
-   * Sliding buffer-ahead window in ms during streaming — how far ahead of the
+   * Sliding buffer-ahead window in ms during streaming - how far ahead of the
    * playhead to keep cached (internal ms unit). Falls back to
    * `cache.videoPrefetch.fetchAheadSeconds` (seconds × 1000), then 10000 (10s).
    *
    * Also sets how far ahead the MSE feeder appends, clamped to
-   * [{@link MIN_FEED_AHEAD_SEC}, {@link MAX_FEED_AHEAD_SEC}] — see
+   * [{@link MIN_FEED_AHEAD_SEC}, {@link MAX_FEED_AHEAD_SEC}] - see
    * {@link resolveFeedAheadSec}. So this is the one knob for "how far ahead",
    * on the wire and in the SourceBuffer both.
    */
   bufferAheadMs?: number;
   /** Download mode: 'progressive' streams sequentially, 'full' downloads entire file. Falls back to cache config. */
   downloadMode?: "progressive" | "full";
-  /** Stop downloading when user pauses (default: false — continues in background). */
+  /** Stop downloading when user pauses (default: false - continues in background). */
   pauseOnPause?: boolean;
   /** Called when a streaming session is created or when totalSize is discovered. */
   onMetadataUpdate?: StreamingCacheConfig["onMetadataUpdate"];
@@ -112,7 +112,7 @@ export interface VideoSessionConfig {
    * run as a single attempt (plus the default transport/reconnect lane).
    */
   retry?: RetryConfig;
-  /** External abort signal — cancels in-flight fetches + retry backoff. */
+  /** External abort signal - cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   /**
    * Seconds of already-played data to retain in the MSE SourceBuffer behind
@@ -233,7 +233,7 @@ function globalFetch(): Fetcher {
  * track's duration + the total size in bytes. Returns `null` when
  * metadata is insufficient (no tracks, missing duration/timescale).
  *
- * Assumes roughly-uniform bitrate — fine for a warm-up budget but not
+ * Assumes roughly-uniform bitrate - fine for a warm-up budget but not
  * precise for VBR content late in the file.
  *
  * @param seconds    Seconds of video to target (must be >= 0).
@@ -260,7 +260,7 @@ export function resolveSecondsToBytes(
  * Smallest range request the progressive loop will make, bytes.
  *
  * `windowEnd` advances only as fast as the playhead, so refilling on every
- * tick asks for precisely what was just played — 2.4 KB per request on a
+ * tick asks for precisely what was just played - 2.4 KB per request on a
  * 200 kbps file, twenty requests where two would do. A floor turns that back
  * into blocks. Half the default `chunkSize`, and the same order as the 32 KiB
  * blocks Chromium's own buffered data source reads in.
@@ -271,7 +271,7 @@ export const MIN_FETCH_BYTES = 64 * 1024;
  * The fraction of the download window the feeder is allowed to reach.
  *
  * Under 1 on purpose. The cache has to stay *ahead* of the feeder, and the
- * gap between them is the cushion that absorbs network variance — the reason
+ * gap between them is the cushion that absorbs network variance - the reason
  * for downloading further ahead than the SourceBuffer holds in the first
  * place. Level with it, the feeder sits on the cache frontier and is
  * permanently short of the next fragment: measured on a 20-second window,
@@ -290,8 +290,8 @@ const FEED_AHEAD_FRACTION = 0.75;
  * window, so it does not eat the cushion at ordinary settings.
  *
  * The ceiling keeps a large download window from becoming a large
- * SourceBuffer. Bytes cached beyond it are not wasted — they cover seeks and
- * survive going offline — they just do not need to be decode-ready. With the
+ * SourceBuffer. Bytes cached beyond it are not wasted - they cover seeks and
+ * survive going offline - they just do not need to be decode-ready. With the
  * 30-second `backBufferSec` default this bounds the SourceBuffer at about a
  * minute of media either side of the playhead.
  */
@@ -302,9 +302,9 @@ export const MAX_FEED_AHEAD_SEC = 30;
  * How far ahead of the playhead to append, from the configured download
  * window.
  *
- * These are two jobs — the SourceBuffer holds enough coded frames that the
+ * These are two jobs - the SourceBuffer holds enough coded frames that the
  * decoder does not under-run, the cache holds enough bytes that the network
- * does not starve the feeder — but they are coupled in both directions:
+ * does not starve the feeder - but they are coupled in both directions:
  * nothing can be fed that was not downloaded, and bytes downloaded but never
  * fed are bytes paid for and not used. A horizon that ignores the window gets
  * both wrong. It was a hardcoded 15 seconds, which meant a reader who asked
@@ -327,7 +327,7 @@ export function resolveFeedAheadSec(bufferAheadMs: number): number {
  * The window is normally playhead + fetch-ahead. The exception is a fragment
  * that begins inside the window and ends past it: the feeder can only append a
  * fragment once every one of its sample ranges is cached, so such a fragment
- * is never completed, never fed, and never reached — the playhead stops, and
+ * is never completed, never fed, and never reached - the playhead stops, and
  * with it the window that is anchored on it. Covering it costs one fragment.
  *
  * Only a fragment that *begins* inside, though. The feed horizon follows the
@@ -359,7 +359,7 @@ export function resolveWindowEnd(
  *
  * Without this the loop tops the window up on every tick, and since the window
  * only advances as fast as the playhead, each request is one tick's worth of
- * playback — a few kilobytes on a low-bitrate file. Waiting until enough has
+ * playback - a few kilobytes on a low-bitrate file. Waiting until enough has
  * drained turns twenty dribbles into two blocks.
  *
  * The gate cannot exceed half the window, or a narrow window would have to
@@ -555,8 +555,8 @@ export function createVideoSession(
   let fmp4Configured = false;
   // Already-fragmented MP4 (fMP4): set once the moov is parsed and found to
   // contain `mvex`. Such files are fed to MSE verbatim (ftyp+moov as init,
-  // moof+mdat pairs as media) via the sequential passthrough feeder — no
-  // transmuxing — exactly like WebM. Detected at runtime (unlike WebM, which
+  // moof+mdat pairs as media) via the sequential passthrough feeder - no
+  // transmuxing - exactly like WebM. Detected at runtime (unlike WebM, which
   // is known from the MIME type up front).
   let fragmentedMp4 = false;
   let videoSamples: SampleInfo[] = [];
@@ -573,7 +573,7 @@ export function createVideoSession(
   let lastNoopSeekMs = Number.NEGATIVE_INFINITY;
 
   // How many seconds of data to keep ahead of the playhead in the
-  // SourceBuffer, from the configured download window — see
+  // SourceBuffer, from the configured download window - see
   // `resolveFeedAheadSec` for why it follows it rather than standing alone.
   const feedAheadSec = resolveFeedAheadSec(bufferAheadMs);
 
@@ -582,7 +582,7 @@ export function createVideoSession(
    *
    * The feeder can only append a fragment once every one of its sample ranges
    * is cached, and in progressive mode the cache stops at the fetch-ahead
-   * window — so a fragment that begins inside the window and ends past it is
+   * window - so a fragment that begins inside the window and ends past it is
    * never completed, never fed, and the playhead never reaches it. It then
    * stops advancing, which freezes the window, which is anchored on it.
    *
@@ -590,7 +590,7 @@ export function createVideoSession(
    * steers the `full` walker; the progressive branch derives its position from
    * the playhead and ignores it. This is what progressive reads instead.
    *
-   * Honoured only for a fragment that starts within the window — see
+   * Honoured only for a fragment that starts within the window - see
    * `resolveWindowEnd`. The feed horizon follows the window but has a floor,
    * so for a narrow window the feeder still reads past it, and honouring
    * whatever it asked for would widen the window the reader chose.
@@ -661,7 +661,7 @@ export function createVideoSession(
     if (ms.readyState !== "open") return;
 
     // Bound memory first: drop already-played data behind the playhead. If a
-    // remove was started the SourceBuffer is now updating — skip feeding this
+    // remove was started the SourceBuffer is now updating - skip feeding this
     // tick; the remove's 'updateend' reschedules us.
     if (evictBackBuffer(sb)) return;
 
@@ -749,7 +749,7 @@ export function createVideoSession(
   }
 
   /**
-   * Sequential passthrough feed — for containers that are already a valid MSE
+   * Sequential passthrough feed - for containers that are already a valid MSE
    * byte stream and need no transmuxing:
    *
    *   - **WebM / Matroska:** the EBML+Segment+Tracks header acts as the init
@@ -759,7 +759,7 @@ export function createVideoSession(
    *
    * In both cases the browser's own demuxer consumes the file one contiguous
    * chunk at a time starting from byte 0. No fragment planning, no init
-   * rebuild — we just append cached bytes in order until the file is fully fed.
+   * rebuild - we just append cached bytes in order until the file is fully fed.
    */
   async function feedPassthroughTick(
     sb: SourceBuffer,
@@ -810,7 +810,7 @@ export function createVideoSession(
 
     const total = session.totalSize ?? 0;
 
-    // Streamable containers (WebM, or already-fragmented MP4 once detected) —
+    // Streamable containers (WebM, or already-fragmented MP4 once detected) -
     // sequential passthrough, no transmuxing.
     if (isPassthroughContainer || fragmentedMp4) {
       return feedPassthroughTick(sb, ms, total);
@@ -897,7 +897,7 @@ export function createVideoSession(
       if (destroyed) return;
       if (fed) return; // one append per tick (appendBuffer is async)
 
-      // Past our buffer window — stop for this tick
+      // Past our buffer window - stop for this tick
       if (fi > currentFrag && fragmentEndTimeSec(fi - 1) > bufferTarget) break;
 
       if (fedFragments.has(fi)) continue;
@@ -919,7 +919,7 @@ export function createVideoSession(
         // Only redirect when the cache walker is OUTSIDE the fragment's byte
         // span: a fragment usually spans several chunkSize fetches, and
         // rewinding to its start on every feed tick would pin the walker to
-        // the (already cached) head — the loop then no-ops chunk 1 forever and
+        // the (already cached) head - the loop then no-ops chunk 1 forever and
         // the fragment tail never arrives (feed/cache livelock).
         if (isCaching && neededRanges.length > 0) {
           const fragStart = neededRanges[0].fromBytes;
@@ -996,7 +996,7 @@ export function createVideoSession(
     }
 
     // Also back-fill earlier unfed fragments when we have idle capacity
-    // (low priority — only if the buffer ahead is satisfied). Stay within the
+    // (low priority - only if the buffer ahead is satisfied). Stay within the
     // back-buffer window so we don't re-feed fragments eviction just dropped.
     if (!fed) {
       const minKeepSec =
@@ -1029,7 +1029,7 @@ export function createVideoSession(
     // Last fragment fed → the element can be told where the media ends, even
     // with earlier fragments still missing. A forward seek deliberately skips
     // bytes, so a hole behind the playhead is a normal state, not an
-    // incomplete stream — and while the MediaSource stays "open" the element
+    // incomplete stream - and while the MediaSource stays "open" the element
     // assumes more data is coming: it reaches the end of the appended range,
     // fires 'waiting' and sits there for good rather than firing 'ended'. That
     // reads as buffering forever a few frames short of the end, and it used to
@@ -1038,7 +1038,7 @@ export function createVideoSession(
     //
     // Safe to call before every fragment is in: appending to an "ended"
     // MediaSource reopens it (MSE §appendBuffer), which is what lets `doSeek`
-    // fill the hole afterwards — and once reopened, the tail being fed ends it
+    // fill the hole afterwards - and once reopened, the tail being fed ends it
     // again. The readyState checks keep it to one call per open period.
     const tailFed =
       fragmentPlans.length > 0 && fedFragments.has(fragmentPlans.length - 1);
@@ -1060,7 +1060,7 @@ export function createVideoSession(
     // Feeding is only *finished* when nothing is outstanding AND the element
     // has been told where the end is. Stopping before then stranded a failed
     // `endOfStream` with no later tick to retry it, which left duration at the
-    // appended extent — a video fully cached and fully fed would park a few
+    // appended extent - a video fully cached and fully fed would park a few
     // frames short of the end, 'ended' never firing, apparently buffering for
     // good. Holes also keep the loop alive, so seeking back into one can still
     // be served.
@@ -1190,7 +1190,7 @@ export function createVideoSession(
       const durationMs = (track.duration / track.timescale) * 1000;
       if (durationMs > 0) return Math.floor((total / durationMs) * bufferAheadMs);
     }
-    // Passthrough (WebM/Matroska) has no MP4 sample table — fall back to the
+    // Passthrough (WebM/Matroska) has no MP4 sample table - fall back to the
     // <video> element's reported duration once metadata has loaded.
     const vidDur = attachedVideo?.duration;
     if (vidDur && isFinite(vidDur) && vidDur > 0) {
@@ -1230,14 +1230,14 @@ export function createVideoSession(
           // Passthrough containers (WebM/Matroska) have no MP4 sample table, so
           // a time→byte playhead can't be computed. They're also fed strictly
           // sequentially, so the contiguous feed frontier (appendedUpTo) is the
-          // correct byte-space playhead — keep caching a window ahead of it.
+          // correct byte-space playhead - keep caching a window ahead of it.
           const playheadBytes =
             isPassthroughContainer || fragmentedMp4 ? appendedUpTo : getPlayheadBytes();
           const windowBytes = getWindowBytes();
           const windowEnd = resolveWindowEnd(playheadBytes, windowBytes, total, feedShortOf);
 
           if (await session.hasRange(playheadBytes, windowEnd)) {
-            return; // buffer ahead is sufficient — idle
+            return; // buffer ahead is sufficient - idle
           }
 
           // Fetch the first byte in the window we do NOT have, rather than
@@ -1250,20 +1250,20 @@ export function createVideoSession(
           //
           // The tail of the file is where that showed: the last fragment can
           // only be fed once every one of its bytes is cached, and until it is
-          // fed the MediaSource is never ended — so playback hung a few frames
+          // fed the MediaSource is never ended - so playback hung a few frames
           // from the end waiting on a chunk no one would ask for again.
           const ranges = await session.getBufferedRanges();
           let fetchStart = playheadBytes;
           for (const r of ranges) {
             if (r.toBytes <= fetchStart) continue;
             if (r.fromBytes > fetchStart) break; // fetchStart itself is missing
-            fetchStart = r.toBytes; // covered this far — keep looking
+            fetchStart = r.toBytes; // covered this far - keep looking
           }
           if (fetchStart >= windowEnd) return;
 
           // Only a fragment inside the window is urgent enough to skip the
           // refill gate. The feed horizon has a floor, so with a narrow window
-          // the feeder is routinely short of something outside it — treating
+          // the feeder is routinely short of something outside it - treating
           // that as urgent would bypass the gate on most ticks and put the
           // dribble straight back.
           const feedUrgent = !!feedShortOf && feedShortOf.fromBytes <= windowEnd;
@@ -1279,7 +1279,7 @@ export function createVideoSession(
           // to EOF and wrapping to earlier holes. The walker can't just fetch
           // [cachePosition, +chunk) blindly: the feeder/seek paths redirect
           // cachePosition to fragment starts they need, which usually sit on
-          // already-cached bytes — a blind walker then no-ops one chunk per
+          // already-cached bytes - a blind walker then no-ops one chunk per
           // tick, gets redirected again, and livelocks without ever reaching
           // the actual holes. Resolving to the next gap keeps redirects
           // effective (they bias WHERE we look) while guaranteeing progress.
@@ -1352,11 +1352,11 @@ export function createVideoSession(
     }, cacheInterval);
   }
 
-  // Last wall-clock ms a `cacheProgress` actually emitted — the anchor for the
+  // Last wall-clock ms a `cacheProgress` actually emitted - the anchor for the
   // subscription-driven producer-cadence gate (design §10).
   let lastCacheProgressEmitMs = 0;
   async function emitCacheProgress(force = false): Promise<void> {
-    // Skip the buffered-range computation entirely when nobody is listening —
+    // Skip the buffered-range computation entirely when nobody is listening -
     // the cache loop calls this every tick, so gating avoids per-tick
     // getBufferedRanges()/getBufferedPercent() work for the common
     // no-subscriber case. (The handle attaches a forwarder only on demand.)
@@ -1501,7 +1501,7 @@ export function createVideoSession(
       const total = session.totalSize ?? 0;
 
       if (total > 0) {
-        try { await session.ensureMoov(); } catch { /* moov unavailable — use probe only */ }
+        try { await session.ensureMoov(); } catch { /* moov unavailable - use probe only */ }
         const resolved = resolveSecondsToBytes(
           prefetchSeconds!,
           total,
@@ -1509,7 +1509,7 @@ export function createVideoSession(
         );
         prefetchEnd = resolved != null ? Math.max(resolved, probeBytes) : probeBytes;
       } else {
-        // Couldn't discover total size — emit ready with what we have.
+        // Couldn't discover total size - emit ready with what we have.
         prefetchEnd = probeBytes;
       }
 
@@ -1572,13 +1572,13 @@ export function createVideoSession(
   /**
    * Drop already-played data behind the playhead from the SourceBuffer so it
    * doesn't grow to the full file size during long playback. Returns `true`
-   * if a remove was started (the SourceBuffer is now `updating` — the caller
+   * if a remove was started (the SourceBuffer is now `updating` - the caller
    * should skip appending this tick; the resulting 'updateend' reschedules
    * the feed loop).
    *
    * For fMP4 we also forget any fragments that fell entirely within the
    * evicted window so a backward seek re-feeds them. Passthrough (WebM) has
-   * no fragment table — backward seeks into evicted data are handled by
+   * no fragment table - backward seeks into evicted data are handled by
    * rewinding the sequential feeder in `onSeek()`.
    */
   function evictBackBuffer(sb: SourceBuffer): boolean {
@@ -1641,7 +1641,7 @@ export function createVideoSession(
    * gaps smaller than MAX_BUFFER_HOLE (hls.js BufferHelper pattern).
    * Returns 0 if `timeSec` is not within any buffered range.
    */
-  const MAX_BUFFER_HOLE = 0.5; // seconds — gaps smaller than this are ignored
+  const MAX_BUFFER_HOLE = 0.5; // seconds - gaps smaller than this are ignored
 
   function forwardBufferLength(timeSec: number): number {
     const sb = sourceBuffer;
@@ -1661,7 +1661,7 @@ export function createVideoSession(
             toBytes = end;
             found = true;
           } else if (timeSec < start && (start - timeSec) <= MAX_BUFFER_HOLE) {
-            // timeSec is in a small gap just before this range — merge
+            // timeSec is in a small gap just before this range - merge
             toBytes = end;
             found = true;
           }
@@ -1770,7 +1770,7 @@ export function createVideoSession(
           });
         }
       } else {
-        // A segment the decoder rejected outright — a truncated range, a
+        // A segment the decoder rejected outright - a truncated range, a
         // codec mismatch. The caller only sees `false`, so without this the
         // video simply stops with nothing said.
         log.warn("video.append_failed", {
@@ -1848,7 +1848,7 @@ export function createVideoSession(
       return;
     }
 
-    // Serialise — only one seek runs at a time; latest wins
+    // Serialise - only one seek runs at a time; latest wins
     if (seekBusy) {
       pendingSeekMs = timeMs;
       return;
@@ -1878,7 +1878,7 @@ export function createVideoSession(
         } catch (err) {
           // Best-effort: reopening an ended MediaSource lets us append the
           // seeked-to fragments. If it refuses, the seek still proceeds and the
-          // player may simply not move — which is impossible to work out from
+          // player may simply not move - which is impossible to work out from
           // silence.
           log.debug("video.seek", { positionMs: timeMs, reason: "reopen-ended-failed", error: asError(err) });
         }

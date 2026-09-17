@@ -9,8 +9,8 @@ import {
 export const CACHE_INJECT_KEY = Symbol("media-cache");
 
 /**
- * Vue 3 plugin that provides a {@link MediaCache} instance — or a
- * named registry of caches — via inject/provide.
+ * Vue 3 plugin that provides a {@link MediaCache} instance - or a
+ * named registry of caches - via inject/provide.
  *
  * ```ts
  * // Single cache

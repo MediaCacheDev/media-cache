@@ -50,7 +50,7 @@
   }
 }
 
-/* Dimmed full-viewport backdrop — darkens the page behind the lightbox. */
+/* Dimmed full-viewport backdrop - darkens the page behind the lightbox. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -64,7 +64,7 @@
   -webkit-backdrop-filter: blur(2px);
 }
 
-/* The lightbox panel — a distinct surface, clearly separated from the page. */
+/* The lightbox panel - a distinct surface, clearly separated from the page. */
 .panel {
   position: relative;
   display: flex;
@@ -120,7 +120,7 @@
   color: var(--ifm-color-emphasis-600);
 }
 
-/* Fills the panel so the zoom surface — and the double-click-to-fit target —
+/* Fills the panel so the zoom surface - and the double-click-to-fit target -
    covers the whole chart area. */
 .stage {
   position: relative;

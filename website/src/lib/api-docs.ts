@@ -2,7 +2,7 @@
  * Typed view of the API package registry, plus the routing rules for versioned
  * reference pages.
  *
- * The registry itself is `../api-packages.mjs` — plain JavaScript so
+ * The registry itself is `../api-packages.mjs` - plain JavaScript so
  * `scripts/gen-api.mjs` can import it too. This module is the site's door onto
  * it: it pins the loose `string` ids to real package ids, and owns the
  * URL⇄package⇄version translation the navbar dropdown needs.
@@ -23,7 +23,7 @@
  *
  * Versions are per package. `media_cache_video_player` is already at 2.0.0
  * while everything else is at 1.0.0, so there is no site-wide version segment
- * that could mean anything — the package always comes first in the path, and
+ * that could mean anything - the package always comes first in the path, and
  * the version qualifies it.
  */
 
@@ -59,7 +59,7 @@ export const API_PACKAGES = RAW_PACKAGES as ApiPackage[];
 /** Route base for the `api` docs plugin, without a trailing slash. */
 const API_ROUTE_BASE = "/api";
 
-/** The current release of a package — what an unversioned route serves. */
+/** The current release of a package - what an unversioned route serves. */
 export function latestApiVersion(pkgId: PublishedPackageId): string {
   return CURRENT_VERSIONS[pkgId];
 }
@@ -71,7 +71,7 @@ export function isApiPath(pathname: string): boolean {
 
 export interface ApiLocation {
   pkg: ApiPackage;
-  /** The release this URL addresses — the latest when the path carries none. */
+  /** The release this URL addresses - the latest when the path carries none. */
   version: string;
   /** Whether the version was spelled out in the path. */
   pinned: boolean;

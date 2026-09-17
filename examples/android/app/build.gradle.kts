@@ -51,7 +51,7 @@ android {
 }
 
 dependencies {
-    // Consume the published media-cache-android AAR from mavenLocal — the
+    // Consume the published media-cache-android AAR from mavenLocal - the
     // exact same coord/install path downstream users will go through. The
     // AAR ships libmediacache_jni.so and the prefab module, so the app's
     // CMake (src/main/cpp/CMakeLists.txt) can call

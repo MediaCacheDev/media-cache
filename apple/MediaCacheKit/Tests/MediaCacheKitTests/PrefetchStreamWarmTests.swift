@@ -1,7 +1,7 @@
 import XCTest
 @testable import MediaCacheKit
 
-/// Phase 4 — canonical video-prefetch shapes on the Swift facade:
+/// Phase 4 - canonical video-prefetch shapes on the Swift facade:
 ///   - `prefetchStream(_ url:, options:)`     url-first (key from options.cacheKey)
 ///   - `warmVideoSection(_ url:, options:)`   cache-level, implicit member store
 ///
@@ -9,7 +9,7 @@ import XCTest
 /// suite (`VideoPlaybackE2ETests`, which drives a local server). These hermetic
 /// tests cover what the Swift facade owns: the new overloads are callable, are
 /// fire-and-forget, and route to the core without a server (cache-only, so no
-/// network) — matching the JS-core `cache.prefetchStream` / `cache.warmVideoSection`.
+/// network) - matching the JS-core `cache.prefetchStream` / `cache.warmVideoSection`.
 final class PrefetchStreamWarmTests: XCTestCase {
 
     private var cache: MediaCache!
@@ -31,13 +31,13 @@ final class PrefetchStreamWarmTests: XCTestCase {
         super.tearDown()
     }
 
-    // ── prefetchStream(url, options) — canonical, fire-and-forget ──────────
+    // ── prefetchStream(url, options) - canonical, fire-and-forget ──────────
 
     func testPrefetchStreamUrlFirstRegistersEntryAndIsFireAndForget() {
         // The call returns immediately (fire-and-forget) and never throws.
         // prefetchStream's contract is to register a first-class cache entry for
         // the key (so the warmed head is never orphaned bytes) and release the
-        // session — so the entry exists afterward even though no bytes downloaded
+        // session - so the entry exists afterward even though no bytes downloaded
         // under cache-only.
         let url = "https://psw.test/video.mp4"
         cache.prefetchStream(url,
@@ -50,7 +50,7 @@ final class PrefetchStreamWarmTests: XCTestCase {
 
     func testPrefetchStreamUrlFirstDerivesKeyFromCacheKey() throws {
         // Pre-seed the entry under a custom key, then head-warm by URL with that
-        // key in options — cache-first ⇒ idempotent hit, entry survives.
+        // key in options - cache-first ⇒ idempotent hit, entry survives.
         _ = try cache.put("k-vid", data: Data("head".utf8))
         XCTAssertTrue(cache.has("k-vid"))
 
@@ -62,7 +62,7 @@ final class PrefetchStreamWarmTests: XCTestCase {
                       "url-first prefetchStream must key off options.cacheKey")
     }
 
-    // ── warmVideoSection(url, options) — cache-level, implicit store ───────
+    // ── warmVideoSection(url, options) - cache-level, implicit store ───────
 
     func testWarmVideoSectionCacheLevelReturnsResultWithoutServer() {
         // cache-only ⇒ the manifest member misses, nothing is warmed, and the

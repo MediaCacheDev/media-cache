@@ -25,7 +25,7 @@ function makeCache(storage: MemoryStorageAdapter, fetcher: ReturnType<typeof cre
   return createMediaCache({ storage, request: fetcher, defaultStrategy: strategy });
 }
 
-describe("Strategy lifecycle — storage side-effects", () => {
+describe("Strategy lifecycle - storage side-effects", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
   let cache: MediaCache;
@@ -151,10 +151,10 @@ describe("Strategy lifecycle — storage side-effects", () => {
 
   // ─── SWR 3-state lifecycle ─────────────────────────────────────
 
-  describe("stale-while-revalidate — 3-state model", () => {
+  describe("stale-while-revalidate - 3-state model", () => {
     const strategy: CacheStrategy = "stale-while-revalidate";
 
-    it("STATE 1: fresh entry — serves cache, no network", async () => {
+    it("STATE 1: fresh entry - serves cache, no network", async () => {
       const freshFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=3600, stale-while-revalidate=600",
       });
@@ -174,7 +174,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       freshCache.destroy();
     });
 
-    it("STATE 2: stale in window — serves stale + bg revalidation", async () => {
+    it("STATE 2: stale in window - serves stale + bg revalidation", async () => {
       const staleFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0, stale-while-revalidate=3600",
       });
@@ -194,7 +194,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       staleCache.destroy();
     });
 
-    it("STATE 3: too stale (past SWR window) — blocking fetch", async () => {
+    it("STATE 3: too stale (past SWR window) - blocking fetch", async () => {
       const tooStaleFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0, stale-while-revalidate=0",
       });
@@ -213,7 +213,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
       tooStaleCache.destroy();
     });
 
-    it("no SWR header — unlimited window default, serves stale", async () => {
+    it("no SWR header - unlimited window default, serves stale", async () => {
       const noSwrFetcher = createMockFetcher(TEST_BODY, 200, {
         "Cache-Control": "max-age=0",
       });
@@ -330,7 +330,7 @@ describe("Strategy lifecycle — storage side-effects", () => {
   });
 });
 
-describe("Strategy lifecycle — events", () => {
+describe("Strategy lifecycle - events", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
   let cache: MediaCache;

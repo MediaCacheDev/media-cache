@@ -4,7 +4,7 @@ package dev.mediacache.demo.android
  * Thin Kotlin wrapper around the `mc_demo_policy_*` C API exposed by
  * libtester_plugins.so (symlinked from repo-root `tester-plugins/`).
  *
- * Companion to [DemoPluginCounters] — same .so, same library load, just
+ * Companion to [DemoPluginCounters] - same .so, same library load, just
  * routed through the sibling `demo_eviction_policies.cpp`. Three custom
  * `IEvictionPolicy` factories (`fifo`, `priority-prefix`, `evict-none`)
  * auto-register via `__attribute__((constructor))` when the library
@@ -12,16 +12,16 @@ package dev.mediacache.demo.android
  * `NativeCustomEvictionPolicy("fifo")` and the factory registry will
  * know how to fulfil it.
  *
- * The counters assert that the factory path was actually traversed —
+ * The counters assert that the factory path was actually traversed -
  * e.g. `createdCount("priority-prefix") >= 1` after the first
- * `MediaCache(config)` call — which complements the behavioral
+ * `MediaCache(config)` call - which complements the behavioral
  * assertions (which entries survived, which didn't).
  */
 object DemoEvictionPolicyCounters {
 
     init {
         // Piggy-back on DemoPluginCounters' System.loadLibrary("tester_plugins")
-        // — accessing the object forces its class-init, which in turn loads
+        // - accessing the object forces its class-init, which in turn loads
         // the .so once for both counter surfaces.
         DemoPluginCounters
     }

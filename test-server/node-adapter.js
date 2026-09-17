@@ -3,7 +3,7 @@
  * served over a real socket without knowing anything about `http`.
  *
  * Deliberately the only file in test-server that has to understand both, and
- * deliberately small — the routes are the interesting part, and they get to
+ * deliberately small - the routes are the interesting part, and they get to
  * stay portable because this exists.
  */
 

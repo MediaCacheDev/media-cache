@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
   xcodeVersion: "16.0"
 
-# Binary distribution — consume the xcframeworks produced by
+# Binary distribution - consume the xcframeworks produced by
 # `make build-xcframework`. xcodegen adds their Headers/ to the
 # framework search path automatically via the frameworks:sources: list.
 targets:

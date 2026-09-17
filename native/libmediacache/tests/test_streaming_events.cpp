@@ -3,7 +3,7 @@
 //
 // It was not. StreamingSession went straight to DownloadManager::downloadMissing,
 // which emits DownloadProgress and CacheProgress but never the hit/miss/completed
-// lifecycle that MetricsCollector counts — so a whole video could be probed,
+// lifecycle that MetricsCollector counts - so a whole video could be probed,
 // downloaded, cached and replayed while totalRequests, cacheHits, cacheMisses
 // and totalBytesDownloaded all stayed at zero. Every binding (Swift, Kotlin,
 // Dart) inherits this core, so every platform reported a video as free.
@@ -103,7 +103,7 @@ TEST_F(StreamingEventsTest, SessionEmitsRequestLifecycleOnTheCacheBus) {
     settle();
 
     EXPECT_EQ(rec.of(EventType::MediaRequested).size(), 1u);
-    // Cold key, so a miss — and never both.
+    // Cold key, so a miss - and never both.
     EXPECT_EQ(rec.of(EventType::CacheMiss).size(), 1u);
     EXPECT_EQ(rec.of(EventType::CacheHit).size(), 0u);
 }
@@ -207,7 +207,7 @@ TEST_F(StreamingEventsTest, CachedWindowEmitsNoDownloadAndLeavesActiveBalanced) 
 
     Recorder rec;
     rec.watch(*cache, {EventType::DownloadStarted, EventType::DownloadCompleted});
-    // Same window again — nothing is missing, so nothing should be reported.
+    // Same window again - nothing is missing, so nothing should be reported.
     session->requestRange(0, 64 * 1024);
     settle();
 
@@ -222,11 +222,11 @@ TEST_F(StreamingEventsTest, CachedWindowEmitsNoDownloadAndLeavesActiveBalanced) 
 //
 //   1. StrategyEngine emitted DownloadCompleted without setting latencyMs at
 //      all, so every ordinary get() contributed the default 0 while still
-//      counting — enough plain traffic and the average reads as zero.
+//      counting - enough plain traffic and the average reads as zero.
 //   2. A streamed window fill reported the wall time of the whole fill. One
 //      fill is deliberately one download, but its gaps are separate requests,
 //      so the figure grew with how fragmented the file happened to be and with
-//      time spent queued behind other downloads — neither of which is latency.
+//      time spent queued behind other downloads - neither of which is latency.
 
 TEST_F(StreamingEventsTest, PlainGetReportsItsRequestLatency) {
     mockHttp->setRequestDelay(kUrl, 40);
@@ -237,7 +237,7 @@ TEST_F(StreamingEventsTest, PlainGetReportsItsRequestLatency) {
 
     const auto metrics = cache->getMetrics();
     ASSERT_EQ(metrics.completedDownloads, 1);
-    // The point is that it is reported at all — 0 was the bug.
+    // The point is that it is reported at all - 0 was the bug.
     EXPECT_GT(metrics.avgNetworkLatencyMs, 20.0);
 }
 

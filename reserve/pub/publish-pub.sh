@@ -42,7 +42,7 @@ for p in "${PKGS[@]}"; do
     echo "✅  published $p 0.0.1"
   else
     ( cd "$p" && dart pub publish --dry-run )
-    echo "ℹ️   dry run only — set CONFIRM=1 to publish $p 0.0.1"
+    echo "ℹ️   dry run only - set CONFIRM=1 to publish $p 0.0.1"
   fi
   echo
 done

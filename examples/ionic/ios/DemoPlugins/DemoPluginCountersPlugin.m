@@ -3,7 +3,7 @@
 // `DemoPluginCountersPlugin` at runtime even though it's an @objc class.
 //
 // Every method callable from JS must be listed here with
-// CAP_PLUGIN_METHOD — the Swift `pluginMethods` array on
+// CAP_PLUGIN_METHOD - the Swift `pluginMethods` array on
 // `CAPBridgedPlugin` only advertises the methods, it does not register
 // them with the Obj-C method table the bridge actually dispatches
 // against. Forgetting to list a method here fails silently at runtime

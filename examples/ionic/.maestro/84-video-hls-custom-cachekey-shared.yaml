@@ -1,4 +1,4 @@
-# V3.12 — custom cacheKey shares distinct manifest URLs: two plays with the SAME
+# V3.12 - custom cacheKey shares distinct manifest URLs: two plays with the SAME
 # cacheKey but DIFFERENT manifest URLs (query variants) resolve to one composite
 # entry, so the warm replay re-fetches ZERO .ts segments (URL != identity).
 appId: ${APP_ID}

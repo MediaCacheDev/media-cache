@@ -71,7 +71,7 @@ dependencies {
     implementation "com.facebook.react:react-android:+"
     // Resolved from mavenLocal() (staged by `make build-aar`) in dev, and
     // from the public Maven repo once the SDK is released. Same coord
-    // either way — the bridge module doesn't care where it came from.
+    // either way - the bridge module doesn't care where it came from.
     implementation 'dev.mediacache:media-cache:1.0.0'
     implementation "androidx.media3:media3-exoplayer:1.2.1"
     // HLS/DASH manifest parsing for DefaultMediaSourceFactory when the view

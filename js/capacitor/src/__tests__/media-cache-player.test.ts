@@ -107,7 +107,7 @@ describe('<media-cache-player> cache-progress forwarding', () => {
 
     expect(received).toHaveLength(1);
     expect(received[0]).toEqual(payload);
-    // Payload passes through verbatim — the DOM contract is the plugin payload.
+    // Payload passes through verbatim - the DOM contract is the plugin payload.
     expect(received[0].ranges[0].fromBytes).toBe(0);
     expect(received[0].percent).toBe(20);
   });

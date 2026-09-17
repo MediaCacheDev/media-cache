@@ -37,7 +37,7 @@ export class RangeMap {
         }
         merged.push(existing);
       } else {
-        // Overlapping or adjacent — absorb into newRange
+        // Overlapping or adjacent - absorb into newRange
         newRange.fromBytes = Math.min(newRange.fromBytes, existing.fromBytes);
         newRange.toBytes = Math.max(newRange.toBytes, existing.toBytes);
       }

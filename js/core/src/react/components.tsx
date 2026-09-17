@@ -84,7 +84,7 @@ export interface StreamingVideoProps
 
 /**
  * Drop-in `<video>` for the streaming tier (stream-while-cache). Backed by
- * `useVideoStream` / `cache.stream()` — MSE feed with the shared stall/seek
+ * `useVideoStream` / `cache.stream()` - MSE feed with the shared stall/seek
  * robustness layer. Use `<CachedVideo>` instead for download-then-play.
  *
  * ```tsx
@@ -141,7 +141,7 @@ export interface TimelineRange {
 export interface CacheBufferBarProps {
   /**
    * Timeline ranges to render. Derive these from the stream's cached byte
-   * ranges via `mapBytesToTimeline()` (`media-cache/video`) — see the usage
+   * ranges via `mapBytesToTimeline()` (`media-cache/video`) - see the usage
    * example below. `CacheBufferBar` itself subscribes to nothing.
    */
   timeline: TimelineRange[];
@@ -167,7 +167,7 @@ export interface CacheBufferBarProps {
 
 /**
  * Renders a YouTube-style buffer bar showing cached byte ranges mapped to
- * video timeline positions. This is a **pure presentational** component — it
+ * video timeline positions. This is a **pure presentational** component - it
  * subscribes to nothing. You feed it a `timeline`, which you build from the
  * stream's cached byte ranges.
  *

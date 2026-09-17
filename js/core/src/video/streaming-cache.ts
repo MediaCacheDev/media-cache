@@ -43,14 +43,14 @@ export interface StreamingCacheConfig {
   strategy?: CacheStrategy;
   /**
    * Resolve the real fetch URL for this key (signed/URL-less streams). When set,
-   * the `url` argument is treated as a logical identifier only — every network
+   * the `url` argument is treated as a logical identifier only - every network
    * fetch goes to the resolved URL instead. Resolved **once** and cached (in the
    * RangeStore manifest, so a controlling SW can reuse it), re-resolving only on
    * expiry or a `401`/`403`.
    */
   resolveSignedUrl?: SignedUrlResolver;
   /**
-   * How `resolveSignedUrl` was supplied — persisted alongside the resolved URL
+   * How `resolveSignedUrl` was supplied - persisted alongside the resolved URL
    * so a controlling SW can route a refresh to the matching resolver tier.
    * `"item"` = per-call `cache.stream({ resolveSignedUrl })`; `"cache"` =
    * `MediaCacheConfig.resolveSignedUrl`.
@@ -86,7 +86,7 @@ export interface StreamingSession {
   /** Whether moov is at the start (fast-start). */
   fastStart: boolean;
   /**
-   * Whether the MP4 is already fragmented (fMP4 — `moov` contains `mvex`,
+   * Whether the MP4 is already fragmented (fMP4 - `moov` contains `mvex`,
    * media is `moof+mdat` pairs). Known only after the moov is parsed; `false`
    * until then and for non-MP4 containers. Fragmented files are fed to MSE as
    * a sequential passthrough (no transmuxing).
@@ -163,7 +163,7 @@ export function createStreamingSession(
         signedUrl = meta.signedUrl ?? null;
         signedExpiresAt = meta.signedUrlExpiresAt ?? null;
       } catch {
-        /* manifest not yet written — resolve fresh below */
+        /* manifest not yet written - resolve fresh below */
       }
       signedLoaded = true;
     }
@@ -184,7 +184,7 @@ export function createStreamingSession(
   /**
    * {@link fetchRange} against the resolved fetch URL. On a `401`/`403` with a
    * resolver configured, re-resolve once and retry (the signature likely
-   * expired between resolve and fetch). Single network attempt — transient
+   * expired between resolve and fetch). Single network attempt - transient
    * retry/backoff is layered on by {@link fetchRangeResolved}.
    */
   async function fetchRangeOnce(
@@ -217,7 +217,7 @@ export function createStreamingSession(
   }
 
   /**
-   * {@link fetchRangeOnce} wrapped in the configured retry policy — retries
+   * {@link fetchRangeOnce} wrapped in the configured retry policy - retries
    * transient HTTP (5xx/429/408, per `retryOptions`) and transport/reconnect
    * failures with backoff, aborting on `controller.signal`.
    *
@@ -225,7 +225,7 @@ export function createStreamingSession(
    * request**: the `reresolve` flag is shared across retry attempts, so the
    * signature is minted fresh at most once and every subsequent attempt reuses
    * that fresh URL. A signature that *still* 403s after re-resolution is then a
-   * "real" status — not retried by default, retried only when the app opts in
+   * "real" status - not retried by default, retried only when the app opts in
    * via `perStatusCode[403]` (matching `cache.get()`).
    */
   async function fetchRangeResolved(
@@ -266,7 +266,7 @@ export function createStreamingSession(
   // Bridge an external abort (e.g. `cache.stream({ signal })`) into the
   // session's internal controller so it cancels in-flight fetches and any
   // retry/backoff sleeps. Unlike `abort()`, this does not re-arm a fresh
-  // controller — an external cancel is terminal for the session.
+  // controller - an external cancel is terminal for the session.
   if (externalSignal) {
     if (externalSignal.aborted) controller.abort();
     else externalSignal.addEventListener("abort", () => controller.abort(), { once: true });
@@ -286,7 +286,7 @@ export function createStreamingSession(
   /**
    * Warm-fromBytes: hydrate probe state from the persisted range manifest instead
    * of the network. Succeeds when a previous session already recorded
-   * `totalSize` and cached the probe window — the common warm-replay and
+   * `totalSize` and cached the probe window - the common warm-replay and
    * offline-replay case, which must not emit any request.
    */
   async function probeFromCache(): Promise<boolean> {
@@ -328,8 +328,8 @@ export function createStreamingSession(
       });
       return true;
     } catch (err) {
-      // A stored sidecar that won't read is not fatal — we fall through to the
-      // network probe — but it means we are paying for a round-trip we had
+      // A stored sidecar that won't read is not fatal - we fall through to the
+      // network probe - but it means we are paying for a round-trip we had
       // already avoided once, which is worth knowing about.
       log.warn("storage.read_failed", {
         cacheKey: key,
@@ -344,7 +344,7 @@ export function createStreamingSession(
    * The once-per-session half of the cache-level accounting.
    *
    * A streaming session is one request for one media item, so it emits one
-   * `mediaRequested` and exactly one `cacheHit` or `cacheMiss` — which keeps
+   * `mediaRequested` and exactly one `cacheHit` or `cacheMiss` - which keeps
    * `totalRequests` and `hitRate` meaning the same thing they mean for an
    * image. Downloads are counted separately, per logical fetch, by
    * {@link fetchRangeTracked} and {@link fetchGapsAggregated}, so bytes stay
@@ -353,7 +353,7 @@ export function createStreamingSession(
    *
    * Partial coverage is a **miss**: the session still has to reach the
    * network. The bytes already on disk ride along on the event so they are
-   * credited to `totalBytesServedFromCache` anyway — a half-watched video
+   * credited to `totalBytesServedFromCache` anyway - a half-watched video
    * genuinely did save that bandwidth.
    */
   async function announceRequest(): Promise<void> {
@@ -370,12 +370,12 @@ export function createStreamingSession(
       knownSize = meta.totalSize ?? null;
       cachedBytes = (await rangeStore.getRangeMap(key)).getTotalBytes();
       // The store's own notion of complete, rather than comparing byte totals
-      // here — range ends are exclusive and a hand-rolled comparison gets the
+      // here - range ends are exclusive and a hand-rolled comparison gets the
       // boundary wrong by one, which silently turns a hit into a miss.
       complete =
         knownSize != null && (await rangeStore.isComplete(key, knownSize));
     } catch {
-      // No manifest yet, which is simply a cold key — and a cold key is a miss.
+      // No manifest yet, which is simply a cold key - and a cold key is a miss.
     }
 
     if (complete && knownSize != null) {
@@ -401,7 +401,7 @@ export function createStreamingSession(
   /**
    * {@link fetchRangeResolved} plus the cache-level download lifecycle, for a
    * fetch that *is* one logical operation on its own: the probe, or a moov
-   * fetch. A window fill is not one of these — see
+   * fetch. A window fill is not one of these - see
    * {@link fetchGapsAggregated}.
    */
   async function fetchRangeTracked(
@@ -431,12 +431,12 @@ export function createStreamingSession(
    * One window fill = one download, however many gaps it turns out to span.
    *
    * `requestRange` is asked for a window, and how that window happens to be
-   * fragmented is an artefact of what was cached before — not something a
+   * fragmented is an artefact of what was cached before - not something a
    * consumer should see. The C++ core already reports it that way:
    * `downloadMissing` fans out to one sub-request per gap internally, sums the
    * bytes, and calls back once. Emitting a pair per gap here meant the same
    * playback produced N downloads on web and 1 on native, so
-   * `completedDownloads` could not be compared across cores — and it matched
+   * `completedDownloads` could not be compared across cores - and it matched
    * neither core's own `get()` path, which emits one pair per call no matter
    * how many gaps it fills.
    *
@@ -457,7 +457,7 @@ export function createStreamingSession(
     // Latency is the mean over the gaps, not the span of the fill. The fill is
     // one download by design, but its gaps are separate requests, so the span
     // would make `avgNetworkLatencyMs` grow with how fragmented the file
-    // happened to be — on native the same mistake read 135 ms for a 30 ms
+    // happened to be - on native the same mistake read 135 ms for a 30 ms
     // request. `get()` reports one request's latency, and so should this.
     let latencySum = 0;
     let latencySamples = 0;
@@ -465,7 +465,7 @@ export function createStreamingSession(
       for (const gap of gaps) {
         if (controller.signal.aborted) {
           // A `downloadStarted` with no terminal event leaves the reactive
-          // store showing this key as "downloading" for good — it keys status
+          // store showing this key as "downloading" for good - it keys status
           // off exactly these events, and nothing else will arrive to correct
           // it. Per-gap tracking hid this by completing each pair before the
           // abort check.
@@ -514,7 +514,7 @@ export function createStreamingSession(
     totalSize = headResult.totalSize;
     supportsRanges = headResult.supportsRanges;
 
-    // Always fetch the first chunk — this is the definitive range-support test.
+    // Always fetch the first chunk - this is the definitive range-support test.
     // Many servers/proxies support Range but don't advertise it via HEAD.
     const toBytes = supportsRanges && totalSize
       ? Math.min(probeSize, totalSize)
@@ -533,7 +533,7 @@ export function createStreamingSession(
 
     // Persist totalSize + contentType into the range manifest so a controlling
     // SW can serve correct headers and skip its own `discoverTotalSize` probe
-    // (the manifest is the cross-thread source of truth — see sw/handler.ts).
+    // (the manifest is the cross-thread source of truth - see sw/handler.ts).
     if (totalSize != null || probeResult.contentType) {
       await rangeStore.setMeta(key, {
         totalSize: totalSize ?? undefined,
@@ -629,7 +629,7 @@ export function createStreamingSession(
       // Tracked like every other fetch: this is the moov-last path (a
       // non-faststart file, or an eager moov fetch that failed during probe),
       // and the moov can be megabytes. Untracked, those bytes never reached
-      // `totalBytesDownloaded` — so the videos that cost the most to start
+      // `totalBytesDownloaded` - so the videos that cost the most to start
       // were the ones metrics under-reported.
       const moovResult = await fetchRangeTracked(moovStart, moovEnd);
 
@@ -637,7 +637,7 @@ export function createStreamingSession(
       onChunkReceived?.(moovBox.offset, moovResult.data);
       onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
 
-      // Use the data we already have in hand — no storage round-trip
+      // Use the data we already have in hand - no storage round-trip
       applyMoov(moovResult.data, moovStart);
       return;
     }
@@ -747,7 +747,7 @@ export function createStreamingSession(
         return response;
       };
       // The no-Range fallback pulls the whole file, which is still one
-      // download and must show up as one — otherwise a server without Range
+      // download and must show up as one - otherwise a server without Range
       // support looks, to metrics, like a video that cost nothing.
       const fullStartedAt = Date.now();
       emitter.emit({ type: "downloadStarted", timestamp: fullStartedAt, key, url });
@@ -783,7 +783,7 @@ export function createStreamingSession(
 
     // Each gap fetch already retries internally per `retryOptions` (transient
     // HTTP + transport/reconnect). A gap that still fails after its retry
-    // budget throws and propagates — the caller decides how to surface it.
+    // budget throws and propagates - the caller decides how to surface it.
     await fetchGapsAggregated(missing, async (result) => {
       await rangeStore.writeRange(key, result.fromBytes, result.data);
       onChunkReceived?.(result.fromBytes, result.data);

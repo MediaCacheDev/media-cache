@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  *
  * The unit suite covers the Kotlin facade in isolation; this is the half that
  * needs a device, because the thing being tested is records crossing JNI from
- * C++ threads into a Kotlin lambda — the attach, the marshalling, the level
+ * C++ threads into a Kotlin lambda - the attach, the marshalling, the level
  * gate, and the lifetime of the global refs at teardown.
  */
 @RunWith(AndroidJUnit4::class)
@@ -85,7 +85,7 @@ class LoggingInstrumentedTest {
         val created = cacheWith(recorder)
 
         // The sink is installed before construction, so the record describing
-        // construction itself is not lost — which is exactly the record that
+        // construction itself is not lost - which is exactly the record that
         // matters when a config is rejected.
         val record = recorder.await(LogEvents.LIFECYCLE_CREATED)
         assertNotNull("lifecycle.created should cross the bridge", record)
@@ -176,8 +176,8 @@ class LoggingInstrumentedTest {
             // Expected: the host does not resolve.
         }
 
-        // Redaction happens in the core, before the callback, so no sink — ours
-        // or a host's — can ever see the signature.
+        // Redaction happens in the core, before the callback, so no sink - ours
+        // or a host's - can ever see the signature.
         val leaked = recorder.records.flatMap { record ->
             record.context.entries
                 .filter { (_, value) -> value is String && value.contains("deadbeef") }

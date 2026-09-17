@@ -9,8 +9,8 @@
 // it first. Two things followed from that, and both were live defects:
 //
 //   1. Of two transfers sharing a key, one saw the cancel and the other did not.
-//   2. The one that did not saw its socket die under it — because we cancelled
-//      it — read that as a transport failure, and *retried* it a backoff later.
+//   2. The one that did not saw its socket die under it - because we cancelled
+//      it - read that as a transport failure, and *retried* it a backoff later.
 //      The retry outran the session that started it: a video torn down after two
 //      seconds went on to pull the whole file, minutes after the player was gone.
 //
@@ -20,7 +20,7 @@
 //
 // The fix is a per-key cancel counter stamped onto each queue entry: a cancel
 // bumps it, every transfer queued before the bump sees itself behind it, and
-// nothing consumes the state. These tests pin both halves — the reach, and the
+// nothing consumes the state. These tests pin both halves - the reach, and the
 // refusal to retry what we ourselves killed.
 
 #include <gtest/gtest.h>
@@ -50,7 +50,7 @@ namespace {
 ///
 /// The cancelled ending is modelled the way the platforms actually report it:
 /// the headers already arrived (so the status is a 206) and the abort surfaces
-/// as an error on an otherwise-good response — `NSURLErrorCancelled` through
+/// as an error on an otherwise-good response - `NSURLErrorCancelled` through
 /// URLSession, a closed socket through OkHttp. Notably there is *no* chunk
 /// after the cancel, which is the case the core used to miss.
 class ParkingStreamHttp : public PlatformHttp {
@@ -72,7 +72,7 @@ public:
                           HeadersCallback onHeaders = nullptr) override {
         streamRequests.fetch_add(1);
         // The task exists from here, so a cancel from here on is one that
-        // reaches it — snapshotting at the park below would miss a cancel that
+        // reaches it - snapshotting at the park below would miss a cancel that
         // arrives while the response is still being set up, which is exactly
         // when a teardown tends to fire.
         uint64_t startedAt;
@@ -182,8 +182,8 @@ protected:
         fs::remove_all(tmpDir);
     }
 
-    /// A short, jitter-free backoff so a retry — the thing these tests are
-    /// watching for — would show up well inside their wait rather than after it.
+    /// A short, jitter-free backoff so a retry - the thing these tests are
+    /// watching for - would show up well inside their wait rather than after it.
     void startManager(int workers) {
         RetryPolicy policy;
         policy.transport.enabled = true;
@@ -224,8 +224,8 @@ protected:
     }
 };
 
-// The regression. Two ranges of one asset are streaming — the ordinary shape of
-// a video session — and the session is torn down. Both must stop, and neither
+// The regression. Two ranges of one asset are streaming - the ordinary shape of
+// a video session - and the session is torn down. Both must stop, and neither
 // may come back: the count of transfers the server saw stays where it was.
 TEST_F(CancelTeardownTest, CancelStopsEveryTransferSharingTheKey) {
     startManager(/*workers*/ 4);
@@ -254,7 +254,7 @@ TEST_F(CancelTeardownTest, CancelStopsEveryTransferSharingTheKey) {
 
 // The half that made the leak long-lived. One transfer, cancelled by us: the
 // platform reports that as a plain transport error, and the retry lane used to
-// take it at face value and re-issue the request — to nobody.
+// take it at face value and re-issue the request - to nobody.
 TEST_F(CancelTeardownTest, OurOwnCancelIsNotATransportFailureToRetry) {
     startManager(/*workers*/ 2);
 
@@ -271,7 +271,7 @@ TEST_F(CancelTeardownTest, OurOwnCancelIsNotATransportFailureToRetry) {
 }
 
 // Work still in the queue when the cancel lands is just as cancelled as work on
-// the wire — it never reaches the network at all. With one worker the second
+// the wire - it never reaches the network at all. With one worker the second
 // range is queued behind the first, which is where a consumed flag used to let
 // it slip through.
 TEST_F(CancelTeardownTest, QueuedWorkIsCancelledTooNotJustTheTransferInFlight) {
@@ -293,8 +293,8 @@ TEST_F(CancelTeardownTest, QueuedWorkIsCancelledTooNotJustTheTransferInFlight) {
 
 // The other direction, and the reason the cancel state is a counter rather than
 // a sticky flag: a cancel speaks about the transfers alive when it is called.
-// A player that re-mounts on the same key a moment later — V1.11's second pass,
-// every seek back into a released session — must download normally.
+// A player that re-mounts on the same key a moment later - V1.11's second pass,
+// every seek back into a released session - must download normally.
 TEST_F(CancelTeardownTest, WorkQueuedAfterACancelStillRuns) {
     startManager(/*workers*/ 4);
 

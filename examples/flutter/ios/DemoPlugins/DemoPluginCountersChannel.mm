@@ -3,7 +3,7 @@
 // implicit engine the app spawns.
 //
 // Symmetric with test-app-ios/DemoPluginsE2ETests + test-app-rn/Detox +
-// test-app-android/PluginE2ETest — the three methods (pluginsLoaded,
+// test-app-android/PluginE2ETest - the three methods (pluginsLoaded,
 // getCounter, reset) are the public surface every tester app exposes on
 // top of the shared `tester-plugins/demo_plugins.cpp`.
 

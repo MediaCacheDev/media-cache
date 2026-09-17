@@ -131,7 +131,7 @@ TEST_F(SegmentedStorageTest, DeleteRangeKeepsPartiallyCoveredSegment) {
     auto data = makeData(2 * kSeg);
     store_->writeRange("vid", 0, data.data(), data.size());
 
-    // Remove only the first half of segment 0 — file must stay (bytes remain).
+    // Remove only the first half of segment 0 - file must stay (bytes remain).
     store_->deleteRange("vid", 0, kSeg / 2);
     EXPECT_TRUE(fs::exists(segPath("vid", 0)));
 

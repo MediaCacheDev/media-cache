@@ -1,5 +1,5 @@
 /**
- * Playwright config for `test-app-ionic` Web — exercises the Capacitor
+ * Playwright config for `test-app-ionic` Web - exercises the Capacitor
  * MediaCache plugin against `vite preview` in a real Chromium browser.
  *
  * Maestro covers the **iOS / Android** WebView paths against the same
@@ -11,7 +11,7 @@
  * Two `webServer` entries:
  *
  *   1. The deterministic test HTTP server at port 4567 (shared with
- *      every other test app's e2e runs). Idempotent — `reuseExisting`
+ *      every other test app's e2e runs). Idempotent - `reuseExisting`
  *      means a `make start-test-server` from another suite does not
  *      conflict.
  *
@@ -21,7 +21,7 @@
  *
  * The Capacitor app's `vite.config.ts` aliases `media-cache/*` to the
  * local `js/core/dist`, so this suite always pins to the
- * just-built JS core — same model the Maestro flows use after `cap sync`.
+ * just-built JS core - same model the Maestro flows use after `cap sync`.
  */
 import { defineConfig } from '@playwright/test';
 
@@ -53,7 +53,7 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      // `vite preview` serves the prebuilt `dist/` (must exist — the
+      // `vite preview` serves the prebuilt `dist/` (must exist - the
       // Makefile `e2e-ionic-web` target runs `npm run build` first).
       command: `npx vite preview --port ${VITE_PORT}`,
       port: VITE_PORT,

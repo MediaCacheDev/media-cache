@@ -3,8 +3,8 @@
 // K concurrent `get()` calls for one key are deduplicated onto a single
 // transfer (see test_concurrent_gets.cpp). That makes "cancel" ambiguous: the
 // caller who cancels is one of K, and the other K-1 are still waiting for the
-// same bytes. Keyed on the cache key alone — which is all `cancelDownload(key)`
-// can do — closing one screen aborts the same image for the nav bar and the
+// same bytes. Keyed on the cache key alone - which is all `cancelDownload(key)`
+// can do - closing one screen aborts the same image for the nav bar and the
 // menu, and since a cancelled whole-asset transfer discards its bytes
 // (docs/partial-bytes-cancellation-and-coverage.md §7), they refetch from zero.
 //
@@ -16,7 +16,7 @@
 // The HTTP mock parks every request until released, so all K callers are
 // guaranteed to be inside `fetchAndStore` when the cancel arrives. `cancel()` on
 // the mock counts and releases, standing in for a real client aborting a
-// connection — so `httpCancels` is a direct read on "was the transfer actually
+// connection - so `httpCancels` is a direct read on "was the transfer actually
 // stopped", independent of what the callers were told.
 
 #include <gtest/gtest.h>
@@ -243,7 +243,7 @@ TEST_F(CancelRefcountTest, TheLastCallerToCancelStopsTheDownload) {
     GetResult rb = b.get();
     GetResult rc = c.get();
 
-    // Nobody wanted it, so it stopped — and everyone waiting is told.
+    // Nobody wanted it, so it stopped - and everyone waiting is told.
     EXPECT_EQ(http->httpCancels.load(), 1);
     EXPECT_FALSE(ra.error.empty());
     EXPECT_FALSE(rb.error.empty());
@@ -251,7 +251,7 @@ TEST_F(CancelRefcountTest, TheLastCallerToCancelStopsTheDownload) {
     EXPECT_EQ(countOf(EventType::DownloadCancelled), 1);
 
     // The partial bytes go with it, and the key is not left claiming to hold
-    // something — the defect that the discard rule fixed, which must survive
+    // something - the defect that the discard rule fixed, which must survive
     // being routed through the refcount.
     EXPECT_FALSE(cache->has(kUrl));
 }
@@ -294,7 +294,7 @@ TEST_F(CancelRefcountTest, AnUnrecognisedIdCancelsNothingWhileOthersWait) {
 }
 
 // A failure is a property of the download, not of one caller's interest, so it
-// fans out to everyone — unchanged, and the regression guard for reading the
+// fans out to everyone - unchanged, and the regression guard for reading the
 // refcount as "make cancellation and failure symmetric".
 TEST_F(CancelRefcountTest, AFailureStillReachesEveryCaller) {
     http->statusCode.store(500);

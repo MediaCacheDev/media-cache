@@ -2,7 +2,7 @@
 import PackageDescription
 
 // ────────────────────────────────────────────────────────────────────
-//  test-app-ios — local SwiftPM consumer (LOCAL DEV ONLY)
+//  test-app-ios - local SwiftPM consumer (LOCAL DEV ONLY)
 // ────────────────────────────────────────────────────────────────────
 //
 // This Package.swift exercises the SAME `.binaryTarget` ABI boundary
@@ -11,7 +11,7 @@ import PackageDescription
 // directory instead of `url:`+`checksum:` against a GitHub Release.
 //
 // In other words: this is a path-based local mirror, equivalent in
-// spirit to `npm install file:../tarball.tgz` — fast dev loop, no
+// spirit to `npm install file:../tarball.tgz` - fast dev loop, no
 // network, but does NOT exercise SwiftPM's binary-download or sha256
 // checksum-verification code paths. Real consumers' `.binaryTarget`
 // entries are `url:`+`checksum:`-based; ours are `path:`-based.
@@ -50,8 +50,8 @@ import PackageDescription
 //     $ pod install && open YourApp.xcworkspace
 //
 // Both install paths resolve to the same xcframeworks hosted on the
-// matching GitHub Release — `make publish` pushes both indexes on
-// every tagged release. See README §"SwiftPM vs CocoaPods — which
+// matching GitHub Release - `make publish` pushes both indexes on
+// every tagged release. See README §"SwiftPM vs CocoaPods - which
 // should I use?" for the decision matrix; in short, new Swift-first
 // apps tend to prefer SwiftPM, existing Podfile-based apps stay on
 // CocoaPods, and React Native / Capacitor / Flutter consumers
@@ -62,11 +62,11 @@ import PackageDescription
 // The cross-platform test apps (test-app-{rn,ionic,flutter}) already
 // exercise the public CocoaPods install path 1:1 via their iOS
 // Podfiles, which `source` from `~/.cocoapods/repos/media-cache-local/`
-// — populated by `make publish-local-pods` on every release-build.
+// - populated by `make publish-local-pods` on every release-build.
 // The path-based SwiftPM ref here is the cheapest possible way to
 // keep a pure-SwiftPM iOS test target alive without standing up a
 // local SwiftPM "registry" (bare git repo + HTTP server hosting
-// xcframework zips) — which is doable but ~300 lines of new daemon
+// xcframework zips) - which is doable but ~300 lines of new daemon
 // infrastructure for one test app. See README §"How it will be
 // published" for the full local/public mapping across all 5
 // channels (SwiftPM, CocoaPods, Maven, npm, pub.dev).
@@ -93,11 +93,11 @@ let package = Package(
         // app too). The flat-header copy at dist/mediacache-headers/
         // (also produced by build_xcframework.sh) lets this Clang
         // target resolve `#include <CMediaCache/mediacache/cache_plugin.h>`
-        // via a plain -I search path — SPM's .binaryTarget exposes
+        // via a plain -I search path - SPM's .binaryTarget exposes
         // framework Headers/ to Swift import but NOT to dependent
         // Clang C/C++ targets.
         // Also compiles the example SQLite adapter (sqlite_adapters_example.cpp)
-        // + a fetched SQLite amalgamation (sqlite3.c) — both symlinks into the
+        // + a fetched SQLite amalgamation (sqlite3.c) - both symlinks into the
         // shared tester-plugins/ + its git-ignored third_party/sqlite3/ fetch
         // dir. SQLite is NOT bundled in MediaCacheKit (design §11.4); run
         // `scripts/fetch_sqlite.sh` at the repo root before `swift build`.
@@ -106,7 +106,7 @@ let package = Package(
         // (the flat-header copy emitted by build_xcframework.sh). SwiftPM
         // rejects a `.headerSearchPath` that lexically escapes the package
         // root, so we point at the symlink (which lives inside the target)
-        // rather than at `../../dist/...` directly — same trick the sqlite3.c
+        // rather than at `../../dist/...` directly - same trick the sqlite3.c
         // symlink uses. Run `make build-xcframework` before `swift build` so
         // the symlink target exists.
         .target(

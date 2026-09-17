@@ -1,8 +1,8 @@
-# Maven Central — reserve the `dev.mediacache` namespace
+# Maven Central - reserve the `dev.mediacache` namespace
 
 Maven Central doesn't reserve individual artifacts; you claim the **namespace**
 (groupId). Owning `dev.mediacache` reserves **every** artifact under it
-(`dev.mediacache:media-cache` and anything future) — no placeholder publish
+(`dev.mediacache:media-cache` and anything future) - no placeholder publish
 needed. Because you own `mediacache.dev`, verify it by DNS.
 
 ## Steps (one-time, ~5 min + DNS propagation)
@@ -21,13 +21,13 @@ needed. Because you own `mediacache.dev`, verify it by DNS.
    ```
 
 5. Back in the portal, click **Verify**. Once DNS propagates (minutes to a few
-   hours), the namespace flips to **Verified** — you now own `dev.mediacache`.
+   hours), the namespace flips to **Verified** - you now own `dev.mediacache`.
 6. You can delete the TXT record afterward (optional; leaving it is harmless).
 
 ## Notes
 
 - This is **manual** (portal + DNS); there's no CLI for namespace verification.
-- No `0.0.1` placeholder AAR is required — verification alone reserves the whole
+- No `0.0.1` placeholder AAR is required - verification alone reserves the whole
   namespace. (You chose namespace-only.)
 - Publishing actual artifacts later is already scripted in
   `../../scripts/publish_maven.sh` (uses a Central **user token**, which you

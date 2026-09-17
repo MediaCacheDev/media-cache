@@ -2,7 +2,7 @@
 # Capacitor-side `watchMedia(MediaCache, cacheId, url)` reactive primitive
 # re-emits a fresh CachedMediaState (`src#v=…` and `version` both flipped)
 # after the C++ core fires entryRevalidated on a SWR 200 background
-# revalidation — same path Ionic React/Vue/Angular consumers use.
+# revalidation - same path Ionic React/Vue/Angular consumers use.
 #
 # Pulls bytes from `${TEST_SERVER}/etag/update`, which the test server
 # serves with strong-ETag + `max-age=0` so the second hit is a 200 with

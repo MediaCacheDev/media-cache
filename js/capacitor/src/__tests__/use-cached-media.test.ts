@@ -500,7 +500,7 @@ describe('watchMedia', () => {
     await w.destroy();
   });
 
-  it('tolerates getEntry throwing — still emits with fallback version', async () => {
+  it('tolerates getEntry throwing - still emits with fallback version', async () => {
     const { plugin } = makeHarness({
       result: makeResult({ sizeBytes: 444 }),
     });
@@ -601,17 +601,17 @@ describe('watchMedia', () => {
     await flush();
     await flush();
 
-    // The harness plugin has no `release` — destroy must not throw.
+    // The harness plugin has no `release` - destroy must not throw.
     await expect(w.destroy()).resolves.toBeUndefined();
   });
 
-  it('destroy() before resolution has no observed key — release not called', async () => {
+  it('destroy() before resolution has no observed key - release not called', async () => {
     const { plugin } = makeHarness({});
     const release = vi.fn().mockResolvedValue(undefined);
     (plugin as unknown as { release: typeof release }).release = release;
 
     const w = watchMedia(plugin, CACHE_ID, URL_A);
-    await w.destroy(); // no flush — get() has not resolved yet
+    await w.destroy(); // no flush - get() has not resolved yet
 
     expect(release).not.toHaveBeenCalled();
   });
@@ -662,7 +662,7 @@ describe('watchMedia', () => {
     await flush();
     await new Promise((r) => setTimeout(r, 10));
 
-    // Fire 3 concurrent refreshes — only one should run at a time.
+    // Fire 3 concurrent refreshes - only one should run at a time.
     await Promise.all([w.refresh(), w.refresh(), w.refresh()]);
     expect(peakInflight).toBe(1);
     await w.destroy();

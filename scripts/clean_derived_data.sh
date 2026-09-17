@@ -7,7 +7,7 @@
 #
 #   rm -rf ~/Library/Developer/Xcode/DerivedData/MediaCacheDemo-* Runner-* App-* Pods-*
 #
-# `MediaCacheDemo-*` is ours. The other three are not names we chose — they are
+# `MediaCacheDemo-*` is ours. The other three are not names we chose - they are
 # what the tooling calls things. Every Flutter app in existence builds a workspace
 # called `Runner`, every Capacitor app one called `App`, and `Pods-*` belongs to
 # whatever project CocoaPods generated it for. So the glob reached into unrelated
@@ -17,7 +17,7 @@
 # Xcode records the workspace each directory was built from, in
 # `<dir>/info.plist` under `WorkspacePath`. Reading that is exact where a name
 # cannot be: a directory goes only if the workspace it belongs to is inside this
-# repo. A directory with no readable `info.plist` is left alone — better a stale
+# repo. A directory with no readable `info.plist` is left alone - better a stale
 # build directory of ours than a deleted one of someone else's.
 #
 #   scripts/clean_derived_data.sh              # remove ours
@@ -66,9 +66,9 @@ if [ "$EVERY_PROJECT" = "1" ]; then
   if [ "$count" = "0" ]; then
     [ "$QUIET" = "1" ] || echo "    DerivedData is already empty"
   elif [ "$DRY_RUN" = "1" ]; then
-    echo "    would remove all $count DerivedData entries — every project's, plus Xcode's shared caches"
+    echo "    would remove all $count DerivedData entries - every project's, plus Xcode's shared caches"
   else
-    echo "    🗑   removed all $count DerivedData entries — every project's, plus Xcode's shared caches"
+    echo "    🗑   removed all $count DerivedData entries - every project's, plus Xcode's shared caches"
   fi
   exit 0
 fi

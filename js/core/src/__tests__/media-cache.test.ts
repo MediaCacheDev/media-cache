@@ -44,7 +44,7 @@ describe("createMediaCache", () => {
       request: fetcher,
       name: "__fixture__",
       // The fixture starts empty, so the automatic startup pass has nothing to
-      // reconcile — but it still emits a completed event, which the sync tests
+      // reconcile - but it still emits a completed event, which the sync tests
       // below count. Off, so each test sees only the passes it asked for.
       sync: { onStartup: false },
     });
@@ -89,7 +89,7 @@ describe("createMediaCache", () => {
   //
   // `version` is a change-detection stamp persisted on the entry. It is the
   // manual fallback for change detection when the origin ships no ETag, and it
-  // is NOT part of the cache key — so it never forks storage into "v1"/"v2"
+  // is NOT part of the cache key - so it never forks storage into "v1"/"v2"
   // entries (that is what a distinct cacheKey is for). It does not delete or
   // re-download bytes; it only flips the derived stamp so the UI re-renders.
   // These guard the docs' and configurator's framing against contract drift.
@@ -109,7 +109,7 @@ describe("createMediaCache", () => {
       );
     });
 
-    it("is NOT a cache-key discriminator — a different version hits the same entry", async () => {
+    it("is NOT a cache-key discriminator - a different version hits the same entry", async () => {
       await cache.get("https://cdn.example.com/hero.jpg", { version: "v3" });
       fetcher.mockClear();
 
@@ -465,7 +465,7 @@ describe("createMediaCache", () => {
       });
 
       await c.get("https://cdn.example.com/a.jpg");
-      // Second call — still fires once per call (even on cache hit)
+      // Second call - still fires once per call (even on cache hit)
       await c.get("https://cdn.example.com/a.jpg");
 
       expect(plugin.requestWillStart).toHaveBeenCalledTimes(2);
@@ -492,7 +492,7 @@ describe("createMediaCache", () => {
         plugins: [plugin],
       });
 
-      // First call populates the cache — does NOT trigger cacheWillRead
+      // First call populates the cache - does NOT trigger cacheWillRead
       await c.get("https://cdn.example.com/a.jpg");
       expect(plugin.cacheWillRead).not.toHaveBeenCalled();
 
@@ -569,7 +569,7 @@ describe("createMediaCache", () => {
   // Signed-URL 403 recovery model (mirrors the C++ leader + JS stream):
   //   • a 403 on a *reused/cached* signed URL earns ONE free re-resolve
   //     (not counted against the retry budget, fires even with retries off);
-  //   • a 403 on a *freshly-minted* URL is real — no free re-resolve, governed
+  //   • a 403 on a *freshly-minted* URL is real - no free re-resolve, governed
   //     by `perStatusCode`/defaults, and retries reuse that same fresh URL.
   describe("signed URL re-resolution on 403", () => {
     const okBody = () => {
@@ -631,7 +631,7 @@ describe("createMediaCache", () => {
       const far = Date.now() + 600_000;
       let token1Forbidden = false;
       const fetcher = vi.fn(async (url: string) => {
-        // Fresh URL (token=2) is *also* 403 — a real auth failure now.
+        // Fresh URL (token=2) is *also* 403 - a real auth failure now.
         if (url.includes("token=2")) return new Response("Forbidden", { status: 403 });
         if (url.includes("token=1") && token1Forbidden) {
           return new Response("Forbidden", { status: 403 });
@@ -739,7 +739,7 @@ describe("createMediaCache", () => {
 
     it("spends the opted-in re-resolve only once (a still-403 fresh URL is real)", async () => {
       // The flag widens *when* the single free re-resolve is available, not
-      // how many there are — otherwise a genuinely forbidden resource would
+      // how many there are - otherwise a genuinely forbidden resource would
       // loop against the resolver.
       const fetcher = vi.fn(async () => new Response("Forbidden", { status: 403 }));
       let resolveN = 0;
@@ -859,7 +859,7 @@ describe("createMediaCache", () => {
       expect(c.getMetrics().totalRetries).toBe(2);
 
       // A request that needs no retry must not move it, and the reset must
-      // clear it — unlike the gauges, which are re-derived on every read.
+      // clear it - unlike the gauges, which are re-derived on every read.
       await c.get("https://cdn.example.com/flaky.bin", { strategy: "network-only" });
       expect(c.getMetrics().totalRetries).toBe(2);
       c.resetMetrics();
@@ -872,7 +872,7 @@ describe("createMediaCache", () => {
   // ─── Key-addressed get() with a config-level resolver ───────────────
   //   • get({ cacheKey }) type-checks and works when the cache carries a
   //     config-level resolver (the per-call resolver is no longer required);
-  //   • the key is derived identically to the URL form — options.cacheKey wins,
+  //   • the key is derived identically to the URL form - options.cacheKey wins,
   //     and the resolver is invoked with that key;
   //   • passing BOTH a URL and an explicit cacheKey while a resolver is active
   //     warns (the URL is dead), but still works via the resolver;
@@ -907,7 +907,7 @@ describe("createMediaCache", () => {
       expect(resolver).toHaveBeenCalledWith("user-avatars/alice");
       expect(fetcher.mock.calls[0][0]).toContain("signed/user-avatars/alice");
 
-      // Stored under the cacheKey — a subsequent bare get hits cache.
+      // Stored under the cacheKey - a subsequent bare get hits cache.
       const hit = await c.get({ cacheKey: "user-avatars/alice" });
       expect(hit.fromCache).toBe(true);
 
@@ -932,7 +932,7 @@ describe("createMediaCache", () => {
       });
 
       expect(result.fromCache).toBe(false);
-      // The positional URL is ignored — the resolver mints the fetch URL.
+      // The positional URL is ignored - the resolver mints the fetch URL.
       expect(resolver).toHaveBeenCalledWith("user-avatars/bob");
       expect(fetcher.mock.calls[0][0]).toContain("signed/user-avatars/bob");
       expect(fetcher.mock.calls[0][0]).not.toContain("ignored.mp4");
@@ -1197,7 +1197,7 @@ describe("createMediaCache", () => {
       swCache.destroy();
     });
 
-    // ─── put(null, ...) — URL-less puts ─────────────────────────
+    // ─── put(null, ...) - URL-less puts ─────────────────────────
 
     it("throws synchronously when url is null and no cacheKey provided", async () => {
       const data = new Uint8Array([1]).buffer as ArrayBuffer;
@@ -1288,13 +1288,13 @@ describe("createMediaCache", () => {
       const data = new Uint8Array([1]).buffer as ArrayBuffer;
       await cache.put(url, data, { strategy: "cache-first", priority: "low" });
 
-      // Bare get — no overrides — entry should retain put-time defaults.
+      // Bare get - no overrides - entry should retain put-time defaults.
       await cache.get(url);
       const entry1 = cache.getEntrySync(url);
       expect(entry1!.strategy).toBe("cache-first");
       expect(entry1!.priority).toBe("low");
 
-      // get with overrides — last wins.
+      // get with overrides - last wins.
       await cache.get(url, { strategy: "network-first", priority: "high" });
       const entry2 = cache.getEntrySync(url);
       expect(entry2!.strategy).toBe("network-first");
@@ -1325,7 +1325,7 @@ describe("createMediaCache", () => {
       });
       await new Promise((r) => setTimeout(r, 5));
 
-      // Bare get — should refetch (TTL expired) and use the stored auth header.
+      // Bare get - should refetch (TTL expired) and use the stored auth header.
       const handle = await localCache.get(url);
       await handle;
 
@@ -1343,7 +1343,7 @@ describe("createMediaCache", () => {
       await cache.prefetch(url);
 
       expect(fetcher).toHaveBeenCalledTimes(1);
-      // The next get() should be a cache hit — prefetch must have stored, not just fetched.
+      // The next get() should be a cache hit - prefetch must have stored, not just fetched.
       fetcher.mockClear();
       const result = await cache.get(url);
       expect(result.fromCache).toBe(true);
@@ -1415,7 +1415,7 @@ describe("createMediaCache", () => {
     });
 
     it("defaults to priority='low' but lets caller override", async () => {
-      // Spy on get() indirectly by checking behavior — explicit priority must reach the
+      // Spy on get() indirectly by checking behavior - explicit priority must reach the
       // request path, while default prefetch must use 'low'.
       const seenPriorities: Array<string | undefined> = [];
       const trackingFetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -1439,7 +1439,7 @@ describe("createMediaCache", () => {
       });
 
       // Both calls happened; whether `priority` is forwarded into RequestInit is an
-      // implementation detail of the platform fetcher — the important contract here
+      // implementation detail of the platform fetcher - the important contract here
       // is that `prefetch` accepts the option without throwing and reaches the
       // download path twice.
       expect(trackingFetcher).toHaveBeenCalledTimes(2);
@@ -1535,7 +1535,7 @@ describe("createMediaCache", () => {
       expect(fetcher).not.toHaveBeenCalled();
     });
 
-    it("merges sharedOptions with per-item options — item wins per field", async () => {
+    it("merges sharedOptions with per-item options - item wins per field", async () => {
       await cache.prefetch(
         [
           // Item overrides the shared ttl; inherits shared priority.

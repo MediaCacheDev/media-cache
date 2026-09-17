@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// GENERATED FILE — do not edit.
+// GENERATED FILE - do not edit.
 //
 //   source:     js/core/src/react-native/backend.ts
 //   regenerate: make gen-rn-shared
@@ -23,7 +23,7 @@ export interface BackendGetOptions {
   /** Resolve a fresh signed URL for the given cache key. Resolution runs on the JS side. */
   resolveSignedUrl?: SignedUrlResolver;
   /**
-   * Extra request headers for this get only — auth tokens, `Referer`, a CDN
+   * Extra request headers for this get only - auth tokens, `Referer`, a CDN
    * signature. Merged over any headers already persisted on the entry from a
    * previous fetch, with these winning.
    *
@@ -35,7 +35,7 @@ export interface BackendGetOptions {
   /**
    * Retry policy for this get only, overriding the cache-level `retry`.
    * Executed natively (C++ `DownloadManager`) on the native backend and by
-   * `withRetry()` on the JS backend — the config shape is identical.
+   * `withRetry()` on the JS backend - the config shape is identical.
    */
   retry?: RetryConfig;
   /**
@@ -46,7 +46,7 @@ export interface BackendGetOptions {
    */
   negativeCache?: NegativeCacheConfig;
   /**
-   * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get — serves the
+   * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get - serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section
    * warming). Read it back with {@link MediaCacheBackend.readRange}. Omitted =
@@ -59,7 +59,7 @@ export interface BackendGetOptions {
    * store and not part of the cache key: the core persists it on every resolve
    * (hit or download) and the read side surfaces it (ETag → version → size), so
    * `useCachedMedia().version` / the `#v=` URI fragment flip and the image
-   * loader re-decodes the *same* on-disk bytes — no delete, no re-download. Use
+   * loader re-decodes the *same* on-disk bytes - no delete, no re-download. Use
    * a distinct {@link cacheKey} to store variants side by side.
    */
   version?: string;
@@ -69,7 +69,7 @@ export interface BackendGetOptions {
  * One entry in a per-item {@link MediaCacheBackend.prefetch} batch: a URL plus
  * its own optional {@link BackendGetOptions}. Item options win over the batch's
  * `sharedOptions` (except `tags`, which union), and a per-item `cacheKey` is
- * the ONLY place a prefetch cache key may be set — a shared `cacheKey` would
+ * the ONLY place a prefetch cache key may be set - a shared `cacheKey` would
  * collide across URLs and is ignored.
  */
 export interface BackendPrefetchItem {
@@ -79,14 +79,14 @@ export interface BackendPrefetchItem {
 
 /**
  * Options for a backend `put()` call. Mirrors the persistable subset of
- * `CacheRequestOptions` from the JS core — fields here are written onto the
+ * `CacheRequestOptions` from the JS core - fields here are written onto the
  * resulting entry's request defaults and replayed on later refetches via
  * the 3-tier resolver.
  *
  * Kept deliberately wider than `BackendGetOptions` because `put()` is the
  * single entry point that seeds an entry with credentials / naming /
  * filename metadata that has no place on a per-`get()` call. (`version` lives
- * on {@link BackendGetOptions} — it is valid on both `get()` and `put()`.)
+ * on {@link BackendGetOptions} - it is valid on both `get()` and `put()`.)
  */
 export interface BackendPutOptions extends BackendGetOptions {
   ignoreServerHeaders?: boolean;
@@ -104,7 +104,7 @@ export interface BackendProgressEvent {
   percent: number | null;
 }
 
-/** Result of a successful get() call — common shape across backends. */
+/** Result of a successful get() call - common shape across backends. */
 export interface BackendCachedMedia {
   /**
    * Local file path for the cached entry. Renamed from `uri` → `src`
@@ -118,7 +118,7 @@ export interface BackendCachedMedia {
   sizeBytes: number;
 }
 
-/** Cache statistics — common shape across backends. */
+/** Cache statistics - common shape across backends. */
 export interface BackendCacheStats {
   totalSizeBytes: number;
   maxSizeBytes: number;
@@ -127,7 +127,7 @@ export interface BackendCacheStats {
   queuedDownloads: number;
 }
 
-/** Cache metrics — full shape matching C++ CacheMetrics. */
+/** Cache metrics - full shape matching C++ CacheMetrics. */
 export interface BackendCacheMetrics {
   totalRequests: number;
   cacheHits: number;
@@ -146,7 +146,7 @@ export interface BackendCacheMetrics {
   queuedDownloads: number;
   completedDownloads: number;
   /**
-   * Requests the negative cache answered from a remembered failure — the origin
+   * Requests the negative cache answered from a remembered failure - the origin
    * round-trips it saved. 0 while negative caching is disabled.
    */
   suppressedRequests: number;
@@ -162,7 +162,7 @@ export interface BackendCacheMetrics {
  * through. The native backend passed the richer object up and it worked; the
  * JS backend built the 9 by hand and the other six were quietly missing on
  * web, with no type to notice. Widened so the contract says what the facade
- * promises — a future omission is now a type error rather than an `undefined`.
+ * promises - a future omission is now a type error rather than an `undefined`.
  */
 export interface BackendCacheEntry {
   key: string;
@@ -221,7 +221,7 @@ export type BackendEventType =
  * advertised content length on `downloadProgress` (may be `null` for
  * unknown-length streams). Native plugins (iOS / Android / Capacitor)
  * are expected to populate `totalBytes` from the response's
- * `Content-Length` header / equivalent — older plugin builds that
+ * `Content-Length` header / equivalent - older plugin builds that
  * don't send it will simply leave it `undefined`, in which case the
  * store falls back to the previous value (or `null`).
  */
@@ -236,7 +236,7 @@ export interface BackendCacheEvent {
    * Negative-cache payload, on `fetchSuppressed` / `failureRemembered` /
    * `failureCleared` only; `undefined` on every other type and on every event
    * while negative caching is off. `httpStatus` is `undefined` for a transport
-   * failure — nothing answered, so there is no status — and `suppressUntil` is
+   * failure - nothing answered, so there is no status - and `suppressUntil` is
    * `undefined` while a failure is still only counting towards its status's
    * `after` threshold, so nothing is being suppressed yet.
    *
@@ -252,7 +252,7 @@ export interface BackendCacheEvent {
 
 /**
  * One member of a composite entry, normalized across backends. Uses the
- * JS-core `{id, size, present}` shape — the native facades additionally expose
+ * JS-core `{id, size, present}` shape - the native facades additionally expose
  * an internal `offset`, but it's never consumed by callers, so the unified
  * surface omits it.
  */
@@ -280,7 +280,7 @@ export interface BackendCompositeEntry {
   evict(memberId: string): Promise<void>;
 }
 
-/** Member class — drives per-class TTL on a {@link BackendVideoMemberStore}. */
+/** Member class - drives per-class TTL on a {@link BackendVideoMemberStore}. */
 export type BackendMemberKind = "manifest" | "segment" | "key";
 
 /**
@@ -330,8 +330,8 @@ export interface BackendVideoMemberStore {
  * Where a {@link BackendHandle}'s request has got to.
  *
  * This is the native `Handle`'s vocabulary, so the native backend passes it
- * straight through. The JS core draws finer distinctions — it separates a first
- * download from a revalidation — and the JS backend folds those in: both
+ * straight through. The JS core draws finer distinctions - it separates a first
+ * download from a revalidation - and the JS backend folds those in: both
  * `downloading` and `revalidating` read as `loading`, both `cached` and
  * `revalidated` as `cached`, and `error` as `failed`.
  */
@@ -358,7 +358,7 @@ export interface BackendHandleControls {
   readonly status: BackendHandleStatus;
 
   /**
-   * Subscribe to this request's events — scoped to this key, not the whole
+   * Subscribe to this request's events - scoped to this key, not the whole
    * cache. `everyMs` throttles a high-frequency stream (`downloadProgress`)
    * to at most one delivery per interval.
    */
@@ -393,7 +393,7 @@ export interface BackendHandleControls {
  * Deliberately coarse. Byte counts are not here: `downloadProgress` is a
  * subscriber-gated, throttled event on both cores, and folding it into state
  * would mean every handle subscribed to it whether or not anyone was watching
- * — which is the one thing the event design forbids. Ask for progress
+ * - which is the one thing the event design forbids. Ask for progress
  * explicitly with `handle.on("downloadProgress", cb, { everyMs })`.
  */
 export interface BackendHandleState {
@@ -407,7 +407,7 @@ export interface BackendHandleState {
  * What `backend.get()` hands back.
  *
  * A real `Promise`, not merely a `PromiseLike`, so `await`, `.catch()` and
- * `.finally()` all behave as callers expect — the controls are added to the
+ * `.finally()` all behave as callers expect - the controls are added to the
  * promise rather than replacing it.
  */
 export type BackendHandle = Promise<BackendCachedMedia> & BackendHandleControls;
@@ -428,7 +428,7 @@ export interface BackendVideoSource {
  */
 export interface MediaCacheBackend {
   /**
-   * Fetch a resource — from cache or network based on strategy.
+   * Fetch a resource - from cache or network based on strategy.
    *
    * Returns a {@link BackendHandle}: awaitable like a plain promise, and also
    * observable and controllable while the request is still in flight. Both
@@ -444,10 +444,10 @@ export interface MediaCacheBackend {
    * Requests default to `priority: "low"` unless an item/shared option overrides.
    *
    * Three call forms:
-   *  - `prefetch(url, options?)` — a single URL (`options` are that URL's own, so
+   *  - `prefetch(url, options?)` - a single URL (`options` are that URL's own, so
    *    a `cacheKey` is allowed here).
-   *  - `prefetch(urls[], sharedOptions?)` — many URLs sharing one option set.
-   *  - `prefetch(items[], sharedOptions?)` — per-URL {@link BackendPrefetchItem}
+   *  - `prefetch(urls[], sharedOptions?)` - many URLs sharing one option set.
+   *  - `prefetch(items[], sharedOptions?)` - per-URL {@link BackendPrefetchItem}
    *    options; item wins over shared (tags union), shared `cacheKey` ignored.
    */
   prefetch?(
@@ -457,7 +457,7 @@ export interface MediaCacheBackend {
 
   /**
    * Insert or replace a cache entry from caller-provided bytes. Mirrors
-   * the cross-platform `MediaCache.put` contract — `url` may be `null`
+   * the cross-platform `MediaCache.put` contract - `url` may be `null`
    * for key-only entries (which are evicted on TTL expiry rather than
    * refetched), in which case `options.cacheKey` is required.
    *
@@ -469,7 +469,7 @@ export interface MediaCacheBackend {
     options?: BackendPutOptions,
   ): Promise<string>;
 
-  /** Existence check — accepts a URL or an already-resolved cache key. */
+  /** Existence check - accepts a URL or an already-resolved cache key. */
   has(urlOrKey: string): Promise<boolean>;
 
   /** Invalidate a cached entry. */
@@ -493,7 +493,7 @@ export interface MediaCacheBackend {
   /**
    * What is known about this asset's failures, or `null` if nothing is.
    *
-   * Async on both backends, unlike the JS core's synchronous `getFailure` —
+   * Async on both backends, unlike the JS core's synchronous `getFailure` -
    * the native backend has to cross the bridge for it.
    */
   getFailure(urlOrKey: string): Promise<FailureRecord | null>;
@@ -518,7 +518,7 @@ export interface MediaCacheBackend {
 
   /**
    * Create a video source for native player integration.
-   * Only meaningful on the native backend — JS backend returns a simple file URI.
+   * Only meaningful on the native backend - JS backend returns a simple file URI.
    */
   createVideoSource?(key: string, url: string): BackendVideoSource | Promise<BackendVideoSource>;
 
@@ -538,13 +538,13 @@ export interface MediaCacheBackend {
    * Read a byte range `[fromBytes, toBytes)` (`toBytes` EXCLUSIVE) from a cached entry,
    * spanning segment boundaries in `segmented` storage. The read-back companion
    * to `get({ range })`. Returns `null` when the range isn't fully present (no
-   * implicit network fetch). Optional — present on backends that support the
+   * implicit network fetch). Optional - present on backends that support the
    * HLS/DASH + byte-range composite surface.
    */
   readRange?(key: string, start: number, end: number): Promise<ArrayBuffer | null>;
 
   /**
-   * Open a composite entry handle (members under one parent key). Optional —
+   * Open a composite entry handle (members under one parent key). Optional -
    * present on backends that support the "one cache entry per video" surface.
    */
   composite?(parentKey: string): BackendCompositeEntry;
@@ -552,7 +552,7 @@ export interface MediaCacheBackend {
   /**
    * Build a stateful per-video member store ("one cache entry per video"):
    * captures the parent key from the first request and serves/writes every
-   * other request as a member under a single composite entry. Optional —
+   * other request as a member under a single composite entry. Optional -
    * present on backends that support the HLS/DASH member surface. The native
    * backend owns the signed-URL lifecycle and calls back into JS for fresh
    * signatures; the JS backend resolves inline.

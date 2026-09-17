@@ -1,6 +1,6 @@
 import Foundation
 
-/// One-shot dispose latch — makes a returned cancellation closure idempotent
+/// One-shot dispose latch - makes a returned cancellation closure idempotent
 /// across threads without capturing a mutable local `var` (which would break
 /// `@Sendable`). Calling ``tryDispose()`` more than once returns `false`.
 private final class DisposeOnce: @unchecked Sendable {
@@ -17,15 +17,15 @@ private final class DisposeOnce: @unchecked Sendable {
 /// Subscription-driven native producer-cadence aggregator (design §10.6).
 ///
 /// Collapses many `Handle.on(…, everyMs:)` / keyless `MediaCache.on(…, everyMs:)`
-/// subscriptions into a single resolved interval per `(kind, key)` — the finest
+/// subscriptions into a single resolved interval per `(kind, key)` - the finest
 /// (min) `everyMs` across that key's subscribers combined with the global floor
-/// — and pushes only the *diffs* to native (`MCNativeCache.setProgressCadence` /
+/// - and pushes only the *diffs* to native (`MCNativeCache.setProgressCadence` /
 /// `clearProgressCadence`). The C++ core stores the pushed value and feeds it to
 /// its coalescer; each subscriber still filters its own view via the
 /// `SubscribeOptions` throttle on top.
 ///
 /// `kind` mirrors the C ABI `ProgressKind`: `0` = downloadProgress,
-/// `1` = cacheProgress. Thread-safe — subscriptions and disposals can race
+/// `1` = cacheProgress. Thread-safe - subscriptions and disposals can race
 /// across the SDK's dispatch queues, so all mutation happens under one lock.
 final class ProgressCadence: @unchecked Sendable {
     private let push: (Int32, String, Int32) -> Void

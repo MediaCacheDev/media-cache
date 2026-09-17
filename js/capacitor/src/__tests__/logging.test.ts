@@ -4,7 +4,7 @@
  * carries records from Kotlin/Swift/C++ up to a sink installed in JavaScript.
  *
  * The facade is a separate copy of the core's (see `../logging`), so it is
- * tested separately — an untested copy is one that will drift.
+ * tested separately - an untested copy is one that will drift.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

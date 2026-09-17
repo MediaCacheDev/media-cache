@@ -52,8 +52,8 @@ data class CacheEvent(
     /**
      * Negative-cache payload ([EventType.FETCH_SUPPRESSED],
      * [EventType.FAILURE_REMEMBERED], [EventType.FAILURE_CLEARED]); 0 on every
-     * other type. `httpStatus` is 0 for a transport failure — there was no
-     * response to read a status from — and `suppressUntil` is 0 while a
+     * other type. `httpStatus` is 0 for a transport failure - there was no
+     * response to read a status from - and `suppressUntil` is 0 while a
      * failure is still only counting towards its status's `after` threshold,
      * so nothing is being suppressed yet.
      */
@@ -78,9 +78,9 @@ enum class DownloadPriority(val value: Int) {
 }
 
 /**
- * One entry in a batch [MediaCache.prefetch] — a URL plus its own per-URL
+ * One entry in a batch [MediaCache.prefetch] - a URL plus its own per-URL
  * [GetOptions]. The only prefetch form that can carry a per-URL
- * [GetOptions.cacheKey] (a batch's shared options can't set one — every URL
+ * [GetOptions.cacheKey] (a batch's shared options can't set one - every URL
  * would collide). Per-item options are merged over the batch's shared options
  * (item wins per field; `tags` are unioned).
  */
@@ -107,11 +107,11 @@ data class StatusCodeRetryConfig(
 )
 
 /**
- * HTTP-lane retry policy — retries for requests that **completed** but came
+ * HTTP-lane retry policy - retries for requests that **completed** but came
  * back with a retryable HTTP error status (5xx / 408 / 429 by default,
  * per-code overrides via [perStatusCode]).
  *
- * **Disabled by default** — the engine never blindly retries HTTP error codes
+ * **Disabled by default** - the engine never blindly retries HTTP error codes
  * unless you opt in with `enabled = true`.
  */
 data class HttpRetryConfig(
@@ -131,7 +131,7 @@ data class HttpRetryConfig(
 )
 
 /**
- * Transport-lane retry policy — retries for requests that **never completed**
+ * Transport-lane retry policy - retries for requests that **never completed**
  * (offline, DNS, TCP reset, timeout).
  *
  * **Enabled by default** with `waitForReconnect = true`, so a download
@@ -164,11 +164,11 @@ data class TransportRetryConfig(
  * Two-lane retry policy, identical shape at the cache level ([CacheConfig.retry])
  * and per-request ([GetOptions.retry]).
  *
- * The lanes are fully independent — each has its own `enabled` switch, retry
+ * The lanes are fully independent - each has its own `enabled` switch, retry
  * cap, and backoff curve:
- * - [transport] — connectivity failures (offline / DNS / timeout) with optional
+ * - [transport] - connectivity failures (offline / DNS / timeout) with optional
  *   wait-for-online. **On by default.**
- * - [http] — retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
+ * - [http] - retryable HTTP error statuses (5xx / 408 / 429). **Off by default.**
  *
  * `null` fields inherit from the cache-level default via per-lane sparse merge
  * in the native layer.
@@ -182,8 +182,8 @@ data class RetryConfig(
      * Returns `null` when every field is `null` (= "inherit everything").
      *
      * Public because [fromJsonString] is, and because the plugins built on
-     * this SDK — the Capacitor and React Native bridges, in their own Gradle
-     * modules — have to put a policy read back off an entry onto their wire.
+     * this SDK - the Capacitor and React Native bridges, in their own Gradle
+     * modules - have to put a policy read back off an entry onto their wire.
      * Only the parse half was reachable before, so they could not.
      */
     fun toJsonString(): String? {
@@ -313,7 +313,7 @@ data class StatusNegativeCacheConfig(
 )
 
 /**
- * Negative caching — remembering that a fetch *failed*, so a permanently broken
+ * Negative caching - remembering that a fetch *failed*, so a permanently broken
  * asset stops being re-requested on every recomposition.
  *
  * Distinct from [RetryConfig], and composed with it in series rather than
@@ -323,12 +323,12 @@ data class StatusNegativeCacheConfig(
  * suppressed request never reaches the retry machinery, because no request is
  * made.
  *
- * **Off by default** — [enabled] must be set explicitly. Suppression swallows
+ * **Off by default** - [enabled] must be set explicitly. Suppression swallows
  * errors, and in development you want to see them; this is a damage-control
  * feature for production traffic. Everything else has a recommended default, so
  * `NegativeCacheConfig(enabled = true)` is the whole opt-in.
  *
- * The recommended policy is deliberately conservative — it remembers failures
+ * The recommended policy is deliberately conservative - it remembers failures
  * that are statements about the *asset* (404, 410, and the other deterministic
  * 4xx) on the first failure, gives transient failures (429, 5xx) three chances
  * and a short window, and never remembers 401/403 or transport failures at all.
@@ -367,7 +367,7 @@ data class NegativeCacheConfig(
     val honorServerHeaders: Boolean? = null,
     /**
      * Remember transport failures (offline, DNS, connection reset) too.
-     * Default `false` — see the note on this class.
+     * Default `false` - see the note on this class.
      */
     val transport: Boolean? = null,
     /**
@@ -480,7 +480,7 @@ data class NegativeCacheConfig(
 }
 
 /**
- * What is known about an asset's failures — the record [MediaCache.getFailure]
+ * What is known about an asset's failures - the record [MediaCache.getFailure]
  * returns. An annotation on the entry rather than an entry of its own, so an
  * asset can have *both* bytes and a failure: a cached image whose revalidation
  * now 500s keeps serving under `staleIfError` while the origin is still spared.
@@ -498,7 +498,7 @@ data class FailureRecord(
     val consecutive: Int,
     /**
      * Wall-clock ms until which requests are answered from this record. `0`
-     * means the failure is being *counted* but not yet suppressed — the status
+     * means the failure is being *counted* but not yet suppressed - the status
      * has an `after` threshold that has not been reached.
      */
     val suppressUntil: Long,
@@ -528,9 +528,9 @@ data class FailureRecord(
 }
 
 enum class VideoDownloadMode {
-    /** Download the entire file from byte 0 while playing — caches for offline. */
+    /** Download the entire file from byte 0 while playing - caches for offline. */
     FULL,
-    /** Download only the byte ranges the player needs on demand — saves bandwidth. */
+    /** Download only the byte ranges the player needs on demand - saves bandwidth. */
     PROGRESSIVE
 }
 
@@ -551,7 +551,7 @@ data class VideoPrefetchConfig(
 )
 
 /**
- * Index write cadence (mirrors the web/C++ `indexPersistence` group —
+ * Index write cadence (mirrors the web/C++ `indexPersistence` group -
  * index-persistence design §5). `mode = "auto"` resolves to coalesced;
  * `"through"` writes every mutation's record immediately (O(1) per key on
  * every native index backend).
@@ -564,7 +564,7 @@ data class IndexPersistenceConfig(
 )
 
 /**
- * Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group —
+ * Cross-realm index coherence (mirrors the web/C++ `indexCoherence` group -
  * index-persistence design §5). [shared] marks this holder as a secondary
  * realm on a shared index: implies [readThrough] and turns local periodic
  * sweeps OFF (the designated eviction owner uses `readThrough = true`
@@ -595,7 +595,7 @@ data class IdleCacheDecayConfig(
  * The cache does this once shortly after it opens, because an index that
  * over-reports its size makes eviction budget against bytes that are not there,
  * and that is something it can fix by itself. The pass runs off the critical
- * path — building a [MediaCache] does not wait for it — and by default it only
+ * path - building a [MediaCache] does not wait for it - and by default it only
  * *repairs* accounting. Deleting is opt-in, see [removeOrphanedFiles].
  */
 data class SyncConfig(
@@ -612,7 +612,7 @@ data class SyncConfig(
     /**
      * Let the automatic passes delete: files on disk that no index entry
      * claims, and rows whose bytes are gone. Deliberately separate from
-     * [onStartup] — repairing records is safe and repeatable, deleting is
+     * [onStartup] - repairing records is safe and repeatable, deleting is
      * neither.
      *
      * Two cases decide it. A version rollback: an older build cannot read newer
@@ -630,7 +630,7 @@ data class SyncConfig(
 /**
  * Opt-in storage-pressure eviction (storage-pressure design). When the device
  * runs low on free space, the cache evicts its least important entries via
- * the configured eviction policy — instead of the OS deleting files blindly.
+ * the configured eviction policy - instead of the OS deleting files blindly.
  *
  * Triggers when enabled:
  * - the OS `ACTION_DEVICE_STORAGE_LOW` broadcast (call
@@ -681,7 +681,7 @@ enum class VideoShape(val wireValue: String) {
  * a path.
  *
  * The same three names mean the same three things on iOS, and are what the
- * React Native, Capacitor and Flutter bindings expose — they all resolve
+ * React Native, Capacitor and Flutter bindings expose - they all resolve
  * through [resolveBasePath] rather than each spelling out `context.cacheDir`,
  * which is how the three of them managed to disagree in the first place.
  *
@@ -691,7 +691,7 @@ enum class VideoShape(val wireValue: String) {
  */
 enum class CacheLocation(val wireValue: String) {
     /**
-     * `context.cacheDir` — the default, and the honest place for a cache.
+     * `context.cacheDir` - the default, and the honest place for a cache.
      *
      * Android reclaims it when the device runs low on storage, without asking
      * and without telling the app. That is correct for content that can be
@@ -702,7 +702,7 @@ enum class CacheLocation(val wireValue: String) {
     CACHE("cache"),
 
     /**
-     * `context.noBackupFilesDir` — persistent, survives storage pressure.
+     * `context.noBackupFilesDir` - persistent, survives storage pressure.
      *
      * `noBackupFilesDir` rather than `filesDir`, because Android Auto Backup
      * covers `filesDir` and would upload the cache to the user's Drive quota.
@@ -714,7 +714,7 @@ enum class CacheLocation(val wireValue: String) {
     FILES("files"),
 
     /**
-     * `getExternalFilesDir(DIRECTORY_DOCUMENTS)` — app-specific external
+     * `getExternalFilesDir(DIRECTORY_DOCUMENTS)` - app-specific external
      * storage, still private to the app and removed with it.
      *
      * The counterpart of iOS's Documents, and the one place the three names are
@@ -769,12 +769,12 @@ data class CacheConfig(
     /**
      * Default TTL in seconds.
      *
-     * Your explicit settings always win — server headers are only consulted when no TTL is set.
+     * Your explicit settings always win - server headers are only consulted when no TTL is set.
      *
-     * - `null` (default) — use server Cache-Control / Expires headers. If no headers, content
+     * - `null` (default) - use server Cache-Control / Expires headers. If no headers, content
      *   lives until evicted by size/policy.
-     * - `0` — expire immediately (forces revalidation every time).
-     * - `> 0` — explicit TTL in seconds. Server headers are completely ignored.
+     * - `0` - expire immediately (forces revalidation every time).
+     * - `> 0` - explicit TTL in seconds. Server headers are completely ignored.
      *
      * Translated to the C-API sentinel `MC_TTL_UNSET` (`-1L`) at the JNI
      * boundary; `null` is the public-API representation.
@@ -783,7 +783,7 @@ data class CacheConfig(
     /**
      * Cap on concurrent in-flight downloads.
      *
-     * `0` (the default) means "unlimited" — the underlying C++ `DownloadManager`
+     * `0` (the default) means "unlimited" - the underlying C++ `DownloadManager`
      * applies an internal safety ceiling (currently 64) so the worker pool stays
      * bounded on memory-constrained devices. HTTP/2 multiplexes over one
      * connection per host anyway, so the OS HTTP stack throttles long before
@@ -812,7 +812,7 @@ data class CacheConfig(
      * How much MediaCache reports. Everything at this severity or above reaches
      * [logger]; the rest costs an int comparison and is never built.
      *
-     * Replaces the old `debug` flag, which was accepted and then ignored — it
+     * Replaces the old `debug` flag, which was accepted and then ignored - it
      * never reached the native core, so setting it did nothing at all.
      */
     val logLevel: LogLevel = LogLevel.WARN,
@@ -822,14 +822,14 @@ data class CacheConfig(
      * MediaCache into Timber, Crashlytics or Datadog.
      *
      * Records from the C++ core arrive here too, so one sink covers the whole
-     * stack. Called from arbitrary threads — see [MediaCacheLogger].
+     * stack. Called from arbitrary threads - see [MediaCacheLogger].
      */
     val logger: MediaCacheLogger? = null,
     /**
      * Whether `trace` records cross from C++ into [logger].
      *
-     * Off because trace fires per chunk — thousands per second across
-     * concurrent downloads — and each crossing is a JNI call plus a HashMap.
+     * Off because trace fires per chunk - thousands per second across
+     * concurrent downloads - and each crossing is a JNI call plus a HashMap.
      * With it off, trace still reaches logcat, which is where someone debugging
      * chunk-level behaviour is already looking. Turn it on for a deliberate
      * deep-debug session.
@@ -846,14 +846,14 @@ data class CacheConfig(
     /**
      * Whether the app's cookie store is attached to cache requests.
      *
-     * On, so a session your app established elsewhere — a WebView login, a
-     * `fetch`, your own OkHttp client — is presented by the cache too, and a
+     * On, so a session your app established elsewhere - a WebView login, a
+     * `fetch`, your own OkHttp client - is presented by the cache too, and a
      * `Set-Cookie` a cache request receives is stored for the next one. Cookies
      * live in the WebView store, shared with the rest of the app, exactly as
      * they do on Apple platforms via `URLSession`. The cache never keeps a
      * cookie of its own.
      *
-     * Turn it off for a cache that must never send ambient credentials — a
+     * Turn it off for a cache that must never send ambient credentials - a
      * shared or public asset origin, say, where a stray session cookie would
      * fragment the CDN's cache or, worse, be logged by it. A `Cookie` header
      * you pass to `get()` yourself is honoured either way, and takes precedence
@@ -866,11 +866,11 @@ data class CacheConfig(
      * last resort when the network attempt fails? Applies to `CACHE_FIRST`,
      * `NETWORK_FIRST`, and the too-stale `STALE_WHILE_REVALIDATE` branch;
      * `CACHE_ONLY` is exempt (it never attempts the network). A reachable
-     * network always refetches — expired content is never the first choice.
+     * network always refetches - expired content is never the first choice.
      *
-     *   - `null` (default) — unlimited window (serve any expired fallback),
-     *   - `0`              — never serve expired content,
-     *   - `> 0`            — only within N seconds past the entry's expiry.
+     *   - `null` (default) - unlimited window (serve any expired fallback),
+     *   - `0`              - never serve expired content,
+     *   - `> 0`            - only within N seconds past the entry's expiry.
      */
     val staleIfError: Long? = null,
     /**
@@ -880,7 +880,7 @@ data class CacheConfig(
      */
     val retry: RetryConfig? = null,
     /**
-     * Negative caching — stop re-requesting an asset that keeps failing.
+     * Negative caching - stop re-requesting an asset that keeps failing.
      * Off until `NegativeCacheConfig(enabled = true)`; see [NegativeCacheConfig].
      */
     val negativeCache: NegativeCacheConfig? = null,
@@ -896,7 +896,7 @@ data class CacheConfig(
     val sync: SyncConfig = SyncConfig(),
     /**
      * How a streamed video's bytes are laid out. `null` (default) means "not
-     * specified", which resolves to [VideoShape.WHOLE] — one growable file —
+     * specified", which resolves to [VideoShape.WHOLE] - one growable file -
      * except where asking for chunk eviction promotes it (see
      * [videoEvictionMode]).
      *
@@ -906,7 +906,7 @@ data class CacheConfig(
     val videoStorageMode: VideoShape? = null,
     /**
      * What unit eviction reclaims from a video. `null` (default) resolves to
-     * [VideoShape.WHOLE] — the whole video is one eviction candidate.
+     * [VideoShape.WHOLE] - the whole video is one eviction candidate.
      * [VideoShape.CHUNK] makes individual chunks candidates, and is what turns
      * on the per-write chunk bookkeeping, so it costs nothing unless asked for.
      *
@@ -918,7 +918,7 @@ data class CacheConfig(
     val videoEvictionMode: VideoShape? = null,
     /**
      * The chunk unit in bytes: the segment-file size for chunk storage, and the
-     * granularity at which chunk eviction reclaims. Progressive video only —
+     * granularity at which chunk eviction reclaims. Progressive video only -
      * adaptive segment sizes come from the manifest.
      */
     val chunkSizeBytes: Long = 4L * 1024 * 1024,
@@ -933,7 +933,7 @@ data class CacheConfig(
     /**
      * On-disk layout for cached entries inside [basePath]. See the
      * cross-platform `StorageLayout` docs for full semantics.
-     * Default: `"mirror"` — cacheKey path segments preserved as folders.
+     * Default: `"mirror"` - cacheKey path segments preserved as folders.
      */
     val layout: String = "mirror",
     /**
@@ -945,7 +945,7 @@ data class CacheConfig(
     /**
      * Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
      *
-     * Plugins run entirely in C++ — bytes never cross the Kotlin ↔ C++ bridge.
+     * Plugins run entirely in C++ - bytes never cross the Kotlin ↔ C++ bridge.
      * See [NativeCustomCachePlugin] for how to register and use plugin types.
      */
     val plugins: List<NativeCustomCachePlugin> = emptyList(),
@@ -974,7 +974,7 @@ data class CacheConfig(
 )
 
 /**
- * Result of [MediaCache.get] — a resolved cached media entry.
+ * Result of [MediaCache.get] - a resolved cached media entry.
  *
  * Renamed `uri` → `src` (April 2026) to match the canonical field name
  * used by the cross-platform [CachedMedia] types (TS / Dart / Swift) and
@@ -989,7 +989,7 @@ data class CachedMedia(
 ) {
     /**
      * Strip `file://` prefix from [src] so the path is usable with [File].
-     * Crash-safe — non-`file://` schemes (HLS proxy URLs, etc.) are returned
+     * Crash-safe - non-`file://` schemes (HLS proxy URLs, etc.) are returned
      * as-is and will fail at [File.readBytes] time with a meaningful error.
      */
     private fun srcAsFile(): File {
@@ -1002,11 +1002,11 @@ data class CachedMedia(
      *
      * Mirrors `Response.arrayBuffer()` / the cross-platform
      * `CachedMedia.data()` method on TS / Swift / Dart. Reads directly from
-     * the on-disk cache file pointed to by [src] — bytes never cross the
+     * the on-disk cache file pointed to by [src] - bytes never cross the
      * JNI bridge. Throws [java.io.IOException] when the file is missing,
      * unreadable, or [src] is a non-`file://` URI.
      *
-     * Wrap in `withContext(Dispatchers.IO) { ... }` for use in coroutines —
+     * Wrap in `withContext(Dispatchers.IO) { ... }` for use in coroutines -
      * disk reads will block the calling thread.
      */
     fun data(): ByteArray = srcAsFile().readBytes()
@@ -1033,12 +1033,12 @@ fun interface SignedUrlResolver {
 
 /**
  * Options accepted by [MediaCache.put]. A strict superset of [GetOptions]
- * (every field is persisted onto the entry as a "request default" — see the
+ * (every field is persisted onto the entry as a "request default" - see the
  * 3-tier resolution model in the README), with put-specific extras like
  * [credentials], [naming], [filename], and [version].
  *
  * For URL-less puts (`url == null` on `MediaCache.put`), [cacheKey] is
- * REQUIRED — the call will throw [IllegalArgumentException] otherwise.
+ * REQUIRED - the call will throw [IllegalArgumentException] otherwise.
  *
  * Defaults match [GetOptions] exactly so a `cache.put(url, bytes)` with no
  * options behaves like a freshly-fetched entry.
@@ -1054,9 +1054,9 @@ data class PutOptions(
     val includeQueryString: Boolean? = null,
     val priority: DownloadPriority = DownloadPriority.NORMAL,
     val retry: RetryConfig? = null,
-    /** "include" | "omit" | "same-origin" — null = inherit cache config. */
+    /** "include" | "omit" | "same-origin" - null = inherit cache config. */
     val credentials: String? = null,
-    /** "original" | "uuid" | "custom" — null = inherit cache config. */
+    /** "original" | "uuid" | "custom" - null = inherit cache config. */
     val naming: String? = null,
     /** Override the on-disk filename for this entry. */
     val filename: String? = null,
@@ -1069,9 +1069,9 @@ data class GetOptions(
     /**
      * TTL in seconds for this request. Overrides config-level [CacheConfig.defaultTTL].
      *
-     * - `null` (default) — fall through to [CacheConfig.defaultTTL], then server headers.
-     * - `0` — expire immediately.
-     * - `> 0` — explicit TTL. Server headers are completely ignored.
+     * - `null` (default) - fall through to [CacheConfig.defaultTTL], then server headers.
+     * - `0` - expire immediately.
+     * - `> 0` - explicit TTL. Server headers are completely ignored.
      *
      * Translated to the C-API sentinel `MC_TTL_UNSET` (`-1L`) at the JNI
      * boundary; `null` is the public-API representation.
@@ -1095,7 +1095,7 @@ data class GetOptions(
      * (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
      * Capacitor `GetOptions.priority`, Flutter `GetOptions.priority`,
      * Swift `GetOptions.priority`). The C++ engine schedules concurrent
-     * downloads using this value — high-priority requests preempt the
+     * downloads using this value - high-priority requests preempt the
      * queue ahead of normal/low/background ones.
      *
      * Default: [DownloadPriority.NORMAL]. Added in Bucket B5 (April 2026)
@@ -1119,7 +1119,7 @@ data class GetOptions(
      * EXCLUSIVE (matching [ByteRange]), mirroring the cross-platform top-level
      * `range` option. When set, the get serves the slice from cached bytes,
      * gap-fills the missing sub-ranges over a ranged HTTP request, and persists
-     * them under the same key — enabling offline / partial playback and section
+     * them under the same key - enabling offline / partial playback and section
      * warming. Read the bytes back with [MediaCache.readRange] (spans segments).
      * `null` (default) = whole-resource get.
      */
@@ -1136,7 +1136,7 @@ data class GetOptions(
     val rangeSeconds: SecondsRange? = null,
     /**
      * Change-detection **re-render stamp** written onto the entry (web `version`);
-     * `null` = unset. Not a version store and not part of the cache key — the C++
+     * `null` = unset. Not a version store and not part of the cache key - the C++
      * core persists it via `applyRequestDefaultsToEntry` on every resolve (hit or
      * download), and the read side derives a stamp (ETag → version → size) so
      * reactive consumers re-render when the bytes change. Full native parity
@@ -1146,7 +1146,7 @@ data class GetOptions(
     val version: String? = null,
     /**
      * Opaque per-call identity for subscriber-aware cancellation, for hosts that
-     * mint their own — the React Native and Capacitor bridges do, because the
+     * mint their own - the React Native and Capacitor bridges do, because the
      * handle a user cancels lives in JavaScript while the fetch runs down here.
      * `0` (the default) lets [MediaCache.get] mint one, which is what direct
      * Kotlin callers want; [Handle.cancel] then uses whichever id was used.
@@ -1214,7 +1214,7 @@ data class GetOptions(
  * Per-session options for the streaming verbs (`prefetchStream`,
  * `dataSourceFactory`). Composes the per-request [GetOptions] bundle (Kotlin
  * `data class` can't inherit another, so we embed it as [request]) and layers
- * the streaming-only knobs on top — mirroring web `StreamOptions` and the RN
+ * the streaming-only knobs on top - mirroring web `StreamOptions` and the RN
  * `StreamingSessionOptions`. Keeps `get()`/`put()`'s [GetOptions] clean of
  * streaming-only fields.
  */
@@ -1243,13 +1243,13 @@ data class StreamingSessionOptions @JvmOverloads constructor(
     /** Per-session chunk unit in bytes. `0` = inherit the cache-level value. */
     val chunkSizeBytes: Long = 0L,
     /**
-     * Rendition / bitrate selection for adaptive (HLS/DASH) sources — caps
+     * Rendition / bitrate selection for adaptive (HLS/DASH) sources - caps
      * player ABR (`DefaultTrackSelector.setMaxVideoBitrate`). `null`/`"highest"`/
      * `"auto"` = uncapped; `"lowest"`; or a bits/sec cap (`"2500000"`/`"2500k"`/
      * `"2.5M"`). No-op for a progressive source. Mirrors web `StreamOptions.bitrate`.
      * Declared last, and the primary constructor is `@JvmOverloads`, so existing
-     * positional callers — including Java ones like `cached_video_player`'s
-     * `CacheVideoAsset` that can't use Kotlin default args — stay compatible via
+     * positional callers - including Java ones like `cached_video_player`'s
+     * `CacheVideoAsset` that can't use Kotlin default args - stay compatible via
      * the generated shorter-arity constructors.
      */
     val bitrate: String? = null,
@@ -1308,7 +1308,7 @@ data class CacheStats(
  * fields populated last-write-wins by every successful `put()` and `get()`.
  * Replayed on later refetches by the 3-tier resolver.
  *
- * All fields nullable — a `null` means "unset, fall through to cache
+ * All fields nullable - a `null` means "unset, fall through to cache
  * config at resolve time".
  */
 data class RequestDefaults(
@@ -1371,7 +1371,7 @@ data class CacheMetrics(
     val queuedDownloads: Int,
     val completedDownloads: Int,
     /**
-     * Requests the negative cache answered from a remembered failure — the
+     * Requests the negative cache answered from a remembered failure - the
      * origin round-trips it saved. 0 while negative caching is disabled.
      */
     val suppressedRequests: Long = 0L,
@@ -1388,7 +1388,7 @@ data class ByteRange(val fromBytes: Long, val toBytes: Long)
 data class SecondsRange(val fromSeconds: Double, val toSeconds: Double)
 
 /**
- * Cache-progress snapshot delivered to [MediaCache.onCacheProgress] — the
+ * Cache-progress snapshot delivered to [MediaCache.onCacheProgress] - the
  * cached byte `ranges` plus totals, mirroring the web `cacheProgress` event so
  * a buffer bar can be driven identically across platforms.
  */
@@ -1447,7 +1447,7 @@ class MediaCache private constructor(nativePtr: Long) {
     private var storagePressureReceiver: android.content.BroadcastReceiver? = null
     private var storagePressureReceiverContext: Context? = null
 
-    // Parent of every background coroutine this cache spawns — get() handle
+    // Parent of every background coroutine this cache spawns - get() handle
     // fetches and prefetch() batches. destroy() cancels AND joins this before
     // freeing the native cache: performBlockingGet makes a blocking,
     // non-cancellable JNI call, so cancelling alone can't stop one already on
@@ -1518,7 +1518,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * usually wires this up automatically via a `ConnectivityManager`
      * `NetworkCallback` (see the README setup), but tests and apps that
      * own their own connectivity tracking can poke the observer
-     * directly through this helper — mirror of `MediaCache.setOnline`
+     * directly through this helper - mirror of `MediaCache.setOnline`
      * on iOS / `MediaCache.setOnline` on the JS package.
      *
      * No-op if the cache was constructed without a connectivity observer
@@ -1541,19 +1541,19 @@ class MediaCache private constructor(nativePtr: Long) {
 
     // ─── Main API ─────────────────────────────────────────────────────
     //
-    // `get(...)` returns a [Handle] synchronously — the actual fetch is
+    // `get(...)` returns a [Handle] synchronously - the actual fetch is
     // dispatched onto [Dispatchers.IO] via the cache's internal
     // `getScope`. This matches the iOS / JS shape:
     //
     //     val handle = cache.get(url)         // non-blocking
-    //     val entry  = handle.await()          // suspending — resolves
+    //     val entry  = handle.await()          // suspending - resolves
     //                                          //   CachedMedia? when ready
     //     handle.on(EventType.DOWNLOAD_PROGRESS) { ev -> … }
     //     handle.cancel()                      // abort in-flight fetch
     //
     // For callers that *must* block (legacy fetchers, ExoPlayer's
     // synchronous data sources, …) [getBlocking] is preserved as an
-    // escape hatch — it runs the same native call, just without the
+    // escape hatch - it runs the same native call, just without the
     // Handle wrapper.
 
     fun get(
@@ -1574,7 +1574,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val requestId = if (options.requestId != 0L) options.requestId
                         else requestIdCounter.incrementAndGet()
         val identifiedOptions = options.copy(requestId = requestId)
-        // Per-handle scope — cancelling the handle cancels exactly its
+        // Per-handle scope - cancelling the handle cancels exactly its
         // own fetch coroutine without touching sibling handles. The
         // [SupervisorJob] keeps state-mirror coroutines (in [Handle])
         // independent so a single failure doesn't bring the whole
@@ -1624,7 +1624,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
     /**
      * Blocking companion to [get]. Throws [MediaCacheException] when the
-     * strategy cannot produce a result — a failed download with nothing
+     * strategy cannot produce a result - a failed download with nothing
      * servable cached, or a `CACHE_ONLY` miss (`code == "CACHE_ONLY_MISS"`).
      * Returns `null` only for soft misses (e.g. an unresolvable
      * seconds-range window).
@@ -1635,15 +1635,15 @@ class MediaCache private constructor(nativePtr: Long) {
         ttl: Long? = null
     ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
-    /** See the strategy/ttl overload — throws [MediaCacheException] on failure. */
+    /** See the strategy/ttl overload - throws [MediaCacheException] on failure. */
     fun getBlocking(url: String, options: GetOptions): CachedMedia? =
         performBlockingGet(url, options)
 
     /**
      * Is there an entry for this URL or cache key?
      *
-     * Accepts either — the argument is tried as a key first, then resolved as a
-     * URL — so passing the URL you called [get] with is always correct.
+     * Accepts either - the argument is tried as a key first, then resolved as a
+     * URL - so passing the URL you called [get] with is always correct.
      *
      * Existence only: an expired entry returns `true`, and so does a video with
      * a single byte range cached. For "can I play this offline?" inspect the
@@ -1663,7 +1663,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * [DownloadPriority.LOW] unless the caller sets another priority explicitly.
      * Returns immediately; per-URL failures are swallowed (fire-and-forget).
      *
-     * Single URL — `options` are that URL's own (a per-URL [GetOptions.cacheKey]
+     * Single URL - `options` are that URL's own (a per-URL [GetOptions.cacheKey]
      * is allowed here).
      */
     @JvmOverloads
@@ -1672,7 +1672,7 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Shared batch — `options` apply to every URL. A [GetOptions.cacheKey] on
+     * Shared batch - `options` apply to every URL. A [GetOptions.cacheKey] on
      * shared options is **ignored** (it would collide across URLs).
      */
     @JvmName("prefetchUrls")
@@ -1682,7 +1682,7 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Per-item batch (canonical) — each [PrefetchItem]'s `options` override
+     * Per-item batch (canonical) - each [PrefetchItem]'s `options` override
      * `shared` (item wins per field; `tags` are unioned). The only form that can
      * set a per-URL [GetOptions.cacheKey].
      */
@@ -1741,7 +1741,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * fetch path. Mirrors `MediaCache.put` on every other binding (web,
      * Swift, Flutter, Capacitor, RN).
      *
-     * **URL handling.** [url] may be `null` for "URL-less" puts — in that
+     * **URL handling.** [url] may be `null` for "URL-less" puts - in that
      * case [PutOptions.cacheKey] is REQUIRED (throws
      * [IllegalArgumentException] otherwise). When provided, the URL is
      * stored on the entry and used for refetches once the entry expires.
@@ -1794,7 +1794,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * Variant of [put] that adopts an existing on-disk file rather than
      * accepting bytes in memory. Hot-path optimisation for callers who
      * already have the bytes on disk (downloaded video, exported asset,
-     * temp file) — the bytes never enter user-space buffers.
+     * temp file) - the bytes never enter user-space buffers.
      *
      * @param srcPath Absolute path to the source file. MUST live outside
      *   the cache's storage tree.
@@ -1885,7 +1885,7 @@ class MediaCache private constructor(nativePtr: Long) {
         /**
          * Resolved cache key for the streamed entry. When set, the streaming
          * write/read path uses it verbatim as the native key (instead of the
-         * request URL) — honoring a user-supplied `cacheKey` identically to
+         * request URL) - honoring a user-supplied `cacheKey` identically to
          * `get()`. `null` keeps the URL-keyed default.
          */
         cacheKey: String? = null
@@ -1900,7 +1900,7 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * ExoPlayer `DataSource.Factory` for **adaptive streaming (HLS/DASH)** that
      * routes every manifest, segment and key fetch through a single per-video
-     * [VideoMemberStore] — "one cache entry per video".
+     * [VideoMemberStore] - "one cache entry per video".
      *
      * ExoPlayer parses the manifest itself and pulls each URL through this one
      * factory, so (unlike iOS) no local proxy or playlist rewriting is needed.
@@ -1908,7 +1908,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * manifest); per-class TTLs, signed-URL resolution (resolve / reuse /
      * re-sign + retry on 401/403) and offline replay all apply via the store.
      *
-     * Usage — wrap with `DefaultMediaSourceFactory` (auto-detects HLS/DASH from
+     * Usage - wrap with `DefaultMediaSourceFactory` (auto-detects HLS/DASH from
      * the `MediaItem` URI) and **close the factory when the player is released**:
      * ```
      * val dsf = cache.videoMemberDataSourceFactory(
@@ -1922,7 +1922,7 @@ class MediaCache private constructor(nativePtr: Long) {
      *
      * A `null` [VideoMemberStoreConfig.resolveSignedUrl] inherits the cache-level
      * resolver. Requires `media3-exoplayer-hls` / `media3-exoplayer-dash` on the
-     * classpath (declared by this SDK). One factory per video — the owned store
+     * classpath (declared by this SDK). One factory per video - the owned store
      * anchors its parent key to the first manifest it sees.
      */
     @UnstableApi
@@ -2088,7 +2088,7 @@ class MediaCache private constructor(nativePtr: Long) {
      *
      * @param removeOrphans whether to also reclaim files no index entry claims.
      *   `null` (the default) inherits [SyncConfig.removeOrphanedFiles], which is
-     *   not the same as `false` — an app that configured deletion still gets it
+     *   not the same as `false` - an app that configured deletion still gets it
      *   from a bare `sync()`.
      */
     fun sync(removeOrphans: Boolean? = null): SyncResult {
@@ -2104,11 +2104,11 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Feed-style stream prefetch — the native analogue of web `cache.stream()`
+     * Feed-style stream prefetch - the native analogue of web `cache.stream()`
      * called without attaching a player. Registers `url` as a first-class cache
      * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
-     * written) and warms just its head — [StreamingSessionOptions.prefetchBytes]
-     * (preferred) or [StreamingSessionOptions.prefetchSeconds] — then forgets it.
+     * written) and warms just its head - [StreamingSessionOptions.prefetchBytes]
+     * (preferred) or [StreamingSessionOptions.prefetchSeconds] - then forgets it.
      * No session is kept open; a later
      * [dataSourceFactory]/player for the same key resumes from the cached
      * head. Ideal for warming many near-viewport feed items cheaply.
@@ -2121,7 +2121,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val req = options.request
         val key = cacheKey(url, req)
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
-        // selects — parse `bitrate` to the native (preference, maxBitrate) wire
+        // selects - parse `bitrate` to the native (preference, maxBitrate) wire
         // pair. No-op for progressive URLs (the core ignores it).
         val bitrate = BitrateOption.parse(options.bitrate)
         NativeBridge.prefetchStream(
@@ -2164,7 +2164,7 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * Stop the download for [key] outright. The transfer is aborted and its
      * partial bytes discarded even if other `get()` calls were sharing it, and
-     * those callers get a cancelled result — this is an imperative statement
+     * those callers get a cancelled result - this is an imperative statement
      * about the download. [Handle.cancel] is the one that expresses a single
      * caller's waning interest, and leaves the download alone while others want
      * it.
@@ -2180,7 +2180,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * Backs [Handle.cancel]; see [cancelDownload] for the unconditional form.
      *
      * Public for host bridges that mint their own ids (see
-     * [GetOptions.requestId]) — direct Kotlin callers should use
+     * [GetOptions.requestId]) - direct Kotlin callers should use
      * [Handle.cancel], which already carries the right id.
      */
     fun cancelDownloadRequest(key: String, requestId: Long) {
@@ -2212,7 +2212,7 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Flush coalesced index changes to the backing store now — the explicit
+     * Flush coalesced index changes to the backing store now - the explicit
      * lifecycle durability point (index-persistence design §5.6). Call from
      * `onPause`/`onStop`; clean shutdown already flushes on [destroy].
      */
@@ -2229,7 +2229,7 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * Reclaim on demand down to [ProactiveSweepConfig.targetPercent] of the
      * cache budget (default 50%), returning the number of entries evicted.
-     * Runs regardless of [ProactiveSweepConfig.enabled] — that flag only gates
+     * Runs regardless of [ProactiveSweepConfig.enabled] - that flag only gates
      * the automatic background timer, not this manual call.
      */
     fun runProactiveSweep(): Int {
@@ -2252,7 +2252,7 @@ class MediaCache private constructor(nativePtr: Long) {
      *
      * @param deviceFreeBytes free space on the volume holding the cache, or a
      *   negative value (default) to let the native core measure it itself.
-     * @param signalled `true` when the OS itself flagged low storage — the OS
+     * @param signalled `true` when the OS itself flagged low storage - the OS
      *   signal is authoritative and bypasses the configured `thresholdBytes`
      *   gate (deficit math, aggressiveness caps, and cooldown still apply).
      * @return bytes evicted. Always `0` unless [CacheConfig.storagePressure]
@@ -2268,7 +2268,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * Register a context-registered [android.content.BroadcastReceiver] for
      * `ACTION_DEVICE_STORAGE_LOW` / `ACTION_DEVICE_STORAGE_OK` that feeds
      * [checkStoragePressure]. The LOW broadcast triggers a `signalled = true`
-     * check (bypasses `thresholdBytes` — the OS said storage is low); the OK
+     * check (bypasses `thresholdBytes` - the OS said storage is low); the OK
      * broadcast resets the hysteresis state.
      *
      * No-op unless [CacheConfig.storagePressure] is enabled. Unregistered
@@ -2293,7 +2293,7 @@ class MediaCache private constructor(nativePtr: Long) {
                         android.content.Intent.ACTION_DEVICE_STORAGE_LOW ->
                             NativeBridge.checkStoragePressure(nativePtr, -1L, true)
                         android.content.Intent.ACTION_DEVICE_STORAGE_OK ->
-                            // Free space is healthy again — a gated check above
+                            // Free space is healthy again - a gated check above
                             // threshold resets the native hysteresis state.
                             NativeBridge.checkStoragePressure(nativePtr, Long.MAX_VALUE, false)
                     }
@@ -2428,7 +2428,7 @@ class MediaCache private constructor(nativePtr: Long) {
         const val FAILURE_REMEMBERED = 19
 
         /**
-         * A failure record was dropped — by a success, a revalidation, an
+         * A failure record was dropped - by a success, a revalidation, an
          * explicit clear, or the retention sweep.
          */
         const val FAILURE_CLEARED = 20
@@ -2442,7 +2442,7 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * Cache-level event subscription with client-side throttling. Applies the
      * same `everyMs` / `deltaPercent` / `deltaBytes` OR-gate as
-     * [Handle.on] — useful for high-frequency `DOWNLOAD_PROGRESS` /
+     * [Handle.on] - useful for high-frequency `DOWNLOAD_PROGRESS` /
      * `CACHE_PROGRESS` streams. Backed by the rich keyed payload
      * (`bytesReceived` / `totalBytes`), so `deltaBytes` gating works.
      * Returns an unsubscribe lambda.
@@ -2491,7 +2491,7 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * Per-key event subscription. Fires only for events whose `key` matches.
      * Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
-     * index — emit fan-out is a single hash lookup, no key comparison runs
+     * index - emit fan-out is a single hash lookup, no key comparison runs
      * in the hot path. Returns a listener id that can be passed to
      * [removeEventListener] (same id space as [on]).
      */
@@ -2519,7 +2519,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
     /**
      * `true` when at least one cache-level OR per-key listener is
-     * registered for `(eventType, key)`. Producer-side gate — lets host
+     * registered for `(eventType, key)`. Producer-side gate - lets host
      * code skip building expensive event payloads when nobody is watching.
      */
     fun hasListeners(key: String, eventType: Int): Boolean {
@@ -2549,7 +2549,7 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Build a [Handle] for `url` — bundles the resolved cache key with
+     * Build a [Handle] for `url` - bundles the resolved cache key with
      * this cache so callers can subscribe to per-item events ergonomically:
      *
      * ```kotlin
@@ -2563,7 +2563,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * ```
      */
     fun handle(url: String, options: GetOptions = GetOptions()): Handle {
-        // Subscribe-only mode — no fetch is dispatched. We hand the
+        // Subscribe-only mode - no fetch is dispatched. We hand the
         // factory a pre-completed `null` deferred so callers can
         // attach listeners *before* calling `get()` and then await on
         // the handle returned from `get()` itself if they later want
@@ -2578,7 +2578,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * Reprioritise an in-flight download. Forwards verbatim to the C++
      * `MediaCache::setPriority`; idempotent and a no-op if `key` has
      * no active download. See also [Handle.setPriority] which is the
-     * preferred entry point — this raw method is exposed for callers
+     * preferred entry point - this raw method is exposed for callers
      * that have a key but not a handle (e.g. when reprioritising
      * URL-less entries inserted via `put(...)`).
      */
@@ -2697,9 +2697,9 @@ class MediaCache private constructor(nativePtr: Long) {
     /**
      * Binds a cache entry to a callback. Calls [onUpdate] immediately with the
      * current result, and again whenever SWR background revalidation produces new data.
-     * Returns a [Closeable] — call `close()` to stop updates.
+     * Returns a [Closeable] - call `close()` to stop updates.
      *
-     * Works with any content type — images, video, audio, arbitrary files:
+     * Works with any content type - images, video, audio, arbitrary files:
      * ```
      * // Image
      * val handle = cache.bind(url) { result ->
@@ -2783,7 +2783,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * read bytes written by a byte-range [get] (whose result `src` is empty for
      * segmented keys). Returns `null` if the bytes are not fully present.
      *
-     * Reads block on the calling thread — wrap in `withContext(Dispatchers.IO)`.
+     * Reads block on the calling thread - wrap in `withContext(Dispatchers.IO)`.
      */
     fun readRange(key: String, fromBytes: Long, toBytes: Long): ByteArray? {
         checkNotDestroyed()
@@ -2901,13 +2901,13 @@ class MediaCache private constructor(nativePtr: Long) {
 
     /**
      * Warm a time SECTION of an HLS/DASH video into the single composite entry
-     * that [store] owns — the control-plane mirror of the web get()/prefetch()
+     * that [store] owns - the control-plane mirror of the web get()/prefetch()
      * composite warm path. Parses the manifest natively (HlsManager/DashManager),
      * picks a variant/representation per [bitrate] (default highest), windows its
      * segments to `[fromSeconds, toSeconds)` (snap outward to whole segments;
      * `fromSeconds < 0` OR `toSeconds <= fromSeconds` warms the whole video) and fetch-throughs
      * the init/map, each distinct key, and the windowed segments as members. Bytes
-     * never cross the bridge — a later player / get(range) on the same video reuses
+     * never cross the bridge - a later player / get(range) on the same video reuses
      * them.
      *
      * [bitrate] is the same string form as [StreamingSessionOptions.bitrate]:
@@ -2937,7 +2937,7 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Canonical (Phase 4) explicit-window adaptive warm on the **cache** — the
+     * Canonical (Phase 4) explicit-window adaptive warm on the **cache** - the
      * member store is implicit (auto-created from [options], used, and closed
      * internally), matching `cache.warmVideoSection(url, opts)` on the JS core
      * and the other SDKs. Pass [WarmVideoSectionOptions.store] to reuse a member
@@ -2978,7 +2978,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val json = JSONObject(jsonStr)
         // The C++ core reports failures on `GetResult.error` (download
         // failure, cache-only miss, range fetch failure). Surface the real
-        // cause instead of collapsing it into a null — aligns with the JS
+        // cause instead of collapsing it into a null - aligns with the JS
         // core's rejection contract ("response or throw").
         val error = json.optString("error", "")
         if (error.isNotEmpty()) {
@@ -2990,7 +2990,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
         if (src.isEmpty() && !fromCache && sizeBytes == 0L) {
-            // Soft miss (no error) — e.g. an unresolvable seconds-range window.
+            // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return null
         }
         return CachedMedia(
@@ -3093,7 +3093,7 @@ class MediaCache private constructor(nativePtr: Long) {
         /**
          * The Kotlin SDK's own logger, built from the same config as the core's
          * so that both halves obey one level and reach one sink. Null [logger]
-         * means logcat — matching the core, and matching the JS SDK's console
+         * means logcat - matching the core, and matching the JS SDK's console
          * default, so "set a level and look" works with no other setup.
          */
         private fun logFor(config: CacheConfig): MediaCacheLog = MediaCacheLog(
@@ -3109,7 +3109,7 @@ class MediaCache private constructor(nativePtr: Long) {
          * Only a shape the caller actually chose is emitted. The core has to
          * tell "unset" from an explicit [VideoShape.WHOLE], because only the
          * latter refuses a chunk-eviction request rather than promoting storage
-         * to satisfy it — so a key that were always present would silently turn
+         * to satisfy it - so a key that were always present would silently turn
          * every default cache into an explicit choice.
          */
         @JvmStatic
@@ -3143,9 +3143,9 @@ class MediaCache private constructor(nativePtr: Long) {
 
             // Serialise the plain-data + factory fields of CacheConfig into the
             // canonical JSON the shared C++ parser understands (iOS/Android
-            // parity). In-process objects that JSON can't carry — a custom
+            // parity). In-process objects that JSON can't carry - a custom
             // native eviction policy, cache-plugin handles, the OkHttp executor,
-            // the connectivity observer, and the signed-URL resolver — are passed
+            // the connectivity observer, and the signed-URL resolver - are passed
             // out-of-band and injected native-side. When a custom native policy
             // is supplied we OMIT the eviction keys so the native override wins.
             val cfgJson = JSONObject().apply {
@@ -3269,7 +3269,7 @@ class MediaCache private constructor(nativePtr: Long) {
          * for consumers that hold only the pointer (e.g. the Flutter plugin)
          * rather than a [MediaCache] instance. Mirrors the instance method
          * [videoMemberDataSourceFactory]; the returned factory owns a per-video
-         * [VideoMemberStore] over the referenced cache — call
+         * [VideoMemberStore] over the referenced cache - call
          * [VideoMemberDataSourceFactory.close] when the player is released,
          * before the cache is destroyed.
          *
@@ -3324,7 +3324,7 @@ data class CompositeMemberInfo(
 
 /**
  * Fluent handle for the members of one composite entry (`one cache entry per
- * video`). Mirrors the web `cache.composite(parent).members()` shape — sub-
+ * video`). Mirrors the web `cache.composite(parent).members()` shape - sub-
  * resources are id-addressed and stored under a single [parentKey].
  */
 class CompositeEntry internal constructor(
@@ -3350,7 +3350,7 @@ class CompositeEntry internal constructor(
      * Low-level Layer-1: write [data] at a caller-chosen byte [offset]
      * (half-open slot `[offset, offset+data.size)`). Mirrors the web
      * `cache.composite(parent).writeChunk(offset, data)`. Unlike id-addressed
-     * members, offsets are yours to choose — useful for tiled assets / model
+     * members, offsets are yours to choose - useful for tiled assets / model
      * shards / any "one entry, many offset-addressed chunks" layout.
      */
     fun writeChunk(offset: Long, data: ByteArray) =
@@ -3383,7 +3383,7 @@ class CompositeEntry internal constructor(
 
 // ── VideoMemberStore ───────────────────────────────────────────────────
 
-/** Member class — drives per-class TTL. Mirrors C++ `mediacache::MemberKind`. */
+/** Member class - drives per-class TTL. Mirrors C++ `mediacache::MemberKind`. */
 enum class MemberKind(val value: Int) {
     MANIFEST(0),
     SEGMENT(1),
@@ -3409,8 +3409,8 @@ data class VideoMemberStoreConfig(
      */
     val cacheKey: String? = null,
     /**
-     * Adaptive members are always chunk-stored — the manifest has already split
-     * them into separate objects — so only the eviction unit is a choice here.
+     * Adaptive members are always chunk-stored - the manifest has already split
+     * them into separate objects - so only the eviction unit is a choice here.
      * `null` inherits the cache-level [CacheConfig.videoEvictionMode].
      */
     val videoEvictionMode: VideoShape? = null,
@@ -3427,7 +3427,7 @@ data class VideoMemberStoreConfig(
     val ttl: Long? = null,
     /** Tags stamped on the parent entry. */
     val tags: List<String> = emptyList(),
-    /** Pin the parent entry — survives eviction sweeps (offline downloads). */
+    /** Pin the parent entry - survives eviction sweeps (offline downloads). */
     val pinned: Boolean = false,
     /** Download priority for the parent entry; null = inherit. */
     val priority: DownloadPriority? = null,
@@ -3445,7 +3445,7 @@ data class VideoMemberStoreConfig(
 data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)
 
 /**
- * Options for the canonical [MediaCache.warmVideoSection] (url-first) — the
+ * Options for the canonical [MediaCache.warmVideoSection] (url-first) - the
  * explicit `[fromSeconds, toSeconds)` adaptive (HLS/DASH) warm on the cache. Bundles the
  * window + rendition knobs with the full [GetOptions] request set; omit the
  * window to warm the whole video. Pass [store] to reuse an explicit member store
@@ -3467,7 +3467,7 @@ class VideoMemberException(message: String) : RuntimeException(message)
 
 /**
  * Library-originated failure surfaced from the C++ core by [MediaCache.get] /
- * [MediaCache.getBlocking] — a failed download with nothing servable cached,
+ * [MediaCache.getBlocking] - a failed download with nothing servable cached,
  * or a `CACHE_ONLY` miss. Mirrors the JS core's `MediaCacheError` rejection
  * contract ("response or throw"): the message carries the real transport /
  * HTTP cause instead of collapsing every failure into a null.
@@ -3482,7 +3482,7 @@ class MediaCacheException(
 ) : RuntimeException(message) {
     /**
      * The negative cache answered from a remembered failure and NO REQUEST WAS
-     * MADE — distinct from a request that was made and failed.
+     * MADE - distinct from a request that was made and failed.
      * [MediaCache.getFailure] has the detail, including when the asset will
      * next be probed.
      */

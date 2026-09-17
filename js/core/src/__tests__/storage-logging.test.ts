@@ -1,7 +1,7 @@
 /**
  * Storage adapters are built by the app, so they receive the cache's log through
  * `_attachLog`. The records that matter are the ones where a failed read is
- * reported as an absence: the cache then looks smaller — or emptier — than it is.
+ * reported as an absence: the cache then looks smaller - or emptier - than it is.
  */
 import { describe, expect, it, vi } from "vitest";
 import { attachLog, createLog, createRecordingLogger } from "../logging/index.js";

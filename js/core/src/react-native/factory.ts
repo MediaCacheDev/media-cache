@@ -26,7 +26,7 @@ export type BackendFactory = () =>
  * that returns one. Factories are recommended on RN because they let the
  * web-only and native-only construction paths coexist in the same call to
  * `createReactNativeCache` without `Platform.OS` branching at the call
- * site — only the factory matching the current platform is invoked.
+ * site - only the factory matching the current platform is invoked.
  */
 export type BackendSpec = MediaCacheBackend | BackendFactory;
 
@@ -109,7 +109,7 @@ function pickSpec(
  * `createNativeBackend()` is async on RN-native). Pass `createStore: true`
  * to also receive a `CacheStore` for state management.
  *
- * @example Factory functions (recommended — no platform branching at call site):
+ * @example Factory functions (recommended - no platform branching at call site):
  * ```ts
  * import { createReactNativeCache } from "media-cache/react-native";
  * import { createNativeBackend, createJSBackend } from "media-cache-react-native";

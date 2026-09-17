@@ -1,5 +1,5 @@
 /**
- * Real integration tests for JsBackend — the React Native web/JS backend.
+ * Real integration tests for JsBackend - the React Native web/JS backend.
  *
  * No mocks. Uses real createMediaCache + MemoryStorageAdapter + controlled fetch.
  * Verifies the full MediaCacheBackend contract end-to-end.
@@ -27,7 +27,7 @@ function spyFetcher(body: Uint8Array = BODY) {
 const URL_A = "https://cdn.test/a.bin";
 const URL_B = "https://cdn.test/b.bin";
 
-describe("JsBackend — real integration", () => {
+describe("JsBackend - real integration", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
   let backend: JsBackend;
@@ -172,8 +172,8 @@ describe("JsBackend — real integration", () => {
 
     it("carries the negative-cache payload across the seam", async () => {
       // This seam used to narrow every event to six fields, so a suppression
-      // arrived saying only that *something* was withheld — no status, no
-      // retry time — while `MediaCache.on()` beside it carried all three.
+      // arrived saying only that *something* was withheld - no status, no
+      // retry time - while `MediaCache.on()` beside it carried all three.
       const notFound = vi.fn(async () => new Response("nope", { status: 404 }));
       const b = new JsBackend({
         storage: new MemoryStorageAdapter(),
@@ -315,7 +315,7 @@ describe("JsBackend — real integration", () => {
      * What every real RN adapter (RNFS, Expo, blob-util) looks like to the
      * core: memory semantics plus a `getFilePath`. The JS backend used to hand
      * `result.src` straight through with no scheme applied, so it returned the
-     * cache key while the docs claimed it returned a path — `toFileUri` lives
+     * cache key while the docs claimed it returned a path - `toFileUri` lives
      * in the RN binding and only ever ran on the *native* path.
      */
     class FileBackedStorage extends MemoryStorageAdapter {

@@ -21,8 +21,8 @@
    * override for dark mode, because Infima's primary flipped from a dark green
    * to a light teal between themes and neither label worked for both. The
    * theme's accent is gold in both variants and its own buttons write the
-   * ground colour on top — 9.0:1 dark, 4.7:1 light, where white on the dark
-   * variant's gold would be 1.9:1 — so one value now covers both and the
+   * ground colour on top - 9.0:1 dark, 4.7:1 light, where white on the dark
+   * variant's gold would be 1.9:1 - so one value now covers both and the
    * override below it is gone.
    */
   --pg-on-accent: var(--otoe-bg);
@@ -97,7 +97,7 @@
   font-size: 0.9em;
 }
 
-/* A pulsing diamond, matching the theme's ornament — it was a dot, and the
+/* A pulsing diamond, matching the theme's ornament - it was a dot, and the
    house rules have no round corners in them. */
 .step::before {
   content: "";
@@ -216,7 +216,7 @@
 
 /* The two literals in this block are deliberate, and the only ones left in the
    site outside the palette. Letterbox bars are black because that is what
-   letterbox bars are — a parchment-coloured bar beside a 16:9 video would read
+   letterbox bars are - a parchment-coloured bar beside a 16:9 video would read
    as a rendering fault, not a theme. The overlay below sits on top of video
    frames rather than on any surface of ours, so it is light-on-dark whichever
    variant is showing. */
@@ -388,7 +388,7 @@
 }
 
 /*
- * A suppressed attempt is the interesting one, so it gets the accent — and it
+ * A suppressed attempt is the interesting one, so it gets the accent - and it
  * reads as a *success* of the feature rather than an error, which is why it is
  * not coloured like the failed row.
  */
@@ -517,7 +517,7 @@
    tall enough to grab with a thumb.
 
    The track is a hard-stop gradient because neither engine offers a portable
-   "filled so far" pseudo-element — `--pg-fill` is the value as a percentage,
+   "filled so far" pseudo-element - `--pg-fill` is the value as a percentage,
    handed over by the Slider component. */
 .slider {
   -webkit-appearance: none;

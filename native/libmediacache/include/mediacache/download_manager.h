@@ -32,7 +32,7 @@ struct DownloadRequest {
     DownloadPriority priority = DownloadPriority::Normal;
     std::unordered_map<std::string, std::string> headers;
     /** Optional per-request retry policy override. When set, fully replaces
-     *  the DownloadManager's default policy for this request — hosts are
+     *  the DownloadManager's default policy for this request - hosts are
      *  expected to merge cache-level and item-level configs before enqueuing. */
     std::optional<RetryPolicy> retryOverride;
 };
@@ -82,7 +82,7 @@ struct DownloadResult {
     /// One attempt, not the whole retry sequence: each attempt is timed
     /// separately and this reports the last one, so backoff sleeps do not land
     /// in a latency figure. For the aggregate result of `downloadMissing` it is
-    /// the *mean* over the sub-requests it fanned out to — a window fill is one
+    /// the *mean* over the sub-requests it fanned out to - a window fill is one
     /// download, but its latency should still read as a per-request number
     /// rather than the wall time of the whole fill.
     ///
@@ -94,7 +94,7 @@ struct DownloadResult {
     /// The response headers were fine (2xx) and the body died partway through.
     /// `httpStatus` still reports the status the server sent, so callers that
     /// key on 304 / 403 keep working, but the download failed and retries
-    /// belong in the transport lane rather than the HTTP-status one — nothing
+    /// belong in the transport lane rather than the HTTP-status one - nothing
     /// about a 200 is worth re-evaluating when the socket is what broke.
     bool bodyFailed = false;
 };
@@ -115,7 +115,7 @@ public:
      * Internal safety ceiling applied when the caller passes `maxConcurrent <= 0`
      * ("unlimited"). Worker threads are pre-spawned, so an unbounded value would
      * either deadlock (0 → no workers) or exhaust system resources. 64 is well
-     * above what TCP/HTTP can usefully drive on a mobile device — HTTP/2
+     * above what TCP/HTTP can usefully drive on a mobile device - HTTP/2
      * multiplexes over one connection per host, and HTTP/1.1 user agents
      * typically cap at 6 concurrent connections per host anyway.
      */
@@ -163,7 +163,7 @@ public:
     bool isKeyInFlight(const std::string& key) const;
 
     /** Every distinct base key with a download in flight. `isKeyInFlight` answers
-     *  "is this one busy?"; sync's orphan sweep needs the other direction — the
+     *  "is this one busy?"; sync's orphan sweep needs the other direction - the
      *  keys whose on-disk directory must be spared even though no index entry
      *  claims it yet, because the row is written after the bytes. Queued-but-not-
      *  started downloads are deliberately absent: they have written nothing, so
@@ -198,7 +198,7 @@ public:
     /**
      * Wire an `EventEmitter` so the streaming chunk path emits
      * `EventType::DownloadProgress` events as bytes arrive. Each emit is
-     * gated on `emitter->hasListenersFor(DownloadProgress, key)` — when
+     * gated on `emitter->hasListenersFor(DownloadProgress, key)` - when
      * nobody is subscribed (cache-level or per-key), the per-chunk
      * `CacheEvent` allocation is skipped entirely. SDK facades can hook
      * `emitter.onForKey(DownloadProgress, key, fn)` to build per-handle
@@ -236,7 +236,7 @@ private:
         /**
          * The key's cancel counter as it stood when this request was queued.
          * `cancel(key)` bumps the counter, so every transfer that existed at
-         * that moment — queued or already streaming — is left behind it and
+         * that moment - queued or already streaming - is left behind it and
          * knows it was cancelled, however many of them share the key. Work
          * queued afterwards carries the new value and runs: a cancel speaks
          * about the transfers alive when it is called, not about the key
@@ -301,7 +301,7 @@ private:
     void workerLoop();
     void executeDownload(QueueEntry entry);
     DownloadResult executeSingleAttempt(QueueEntry& entry);
-    /** Sleep up to `ms` on retryCv_ — wakes early if the engine stops or this
+    /** Sleep up to `ms` on retryCv_ - wakes early if the engine stops or this
      *  entry is cancelled. Returns true if the wait completed normally, false
      *  if it was interrupted. */
     bool interruptibleSleep(const QueueEntry& entry, int64_t ms);

@@ -192,8 +192,8 @@ TEST_F(CacheSyncEventsTest, CompletedEvent_FreedBytesTracksRemovedFiles) {
 }
 
 // Design §9.7 #6: on the Hashed layout, sync() can precisely attribute each disk
-// directory to a key (via RangeStore::exclusiveKeyDir) and reclaim unowned ones —
-// even non-empty ones the old empty-dir heuristic missed — while never touching
+// directory to a key (via RangeStore::exclusiveKeyDir) and reclaim unowned ones -
+// even non-empty ones the old empty-dir heuristic missed - while never touching
 // live data or directories outside the hashKey naming shape.
 TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
     fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_precise_" +
@@ -224,7 +224,7 @@ TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
     ASSERT_TRUE(fs::exists(liveDir));
 
     // A non-empty directory that looks like our hash dirs (16 lowercase hex) but
-    // maps to no live key — the old empty-dir sweep would have missed it.
+    // maps to no live key - the old empty-dir sweep would have missed it.
     fs::path orphanHashDir = dataDir / "0123456789abcdef";
     fs::create_directories(orphanHashDir);
     { std::ofstream(orphanHashDir / "data.bin") << "junk"; }
@@ -322,7 +322,7 @@ TEST(CacheSyncInFlightGuard, SparesDirectoriesOfInFlightDownloads) {
 
     // One settled entry, so the sweep runs in precise mode. Without a single
     // attributable key it falls back to the empty-dir heuristic and reclaims
-    // nothing that holds data — which would make this test pass for the wrong
+    // nothing that holds data - which would make this test pass for the wrong
     // reason.
     const std::string settledKey = "https://example.com/settled.mp4";
     std::vector<uint8_t> settled(64, 0xAB);
@@ -367,7 +367,7 @@ TEST(CacheSyncInFlightGuard, SparesDirectoriesOfInFlightDownloads) {
 
 // §5 / the defect the default flip surfaced: a plain blob entry's range map is
 // accounting, not the data, and it does not always survive a restart. Judging
-// such an entry by coverage alone deletes an index row whose file is present —
+// such an entry by coverage alone deletes an index row whose file is present -
 // which, with onStartup now on, would have happened silently on launch.
 TEST(CacheSyncPresence, KeepsPlainEntryWhoseCoverageIsLostButFileRemains) {
     fs::path tmpDir = fs::temp_directory_path() / ("mc_sync_presence_" +

@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * V3 (HLS) / V4 (DASH) — component-level adaptive playback with REAL media
+ * V3 (HLS) / V4 (DASH) - component-level adaptive playback with REAL media
  * through `createAdaptiveStream` (media-cache/video), the exact helper the
  * RN-web `<StreamingVideo>` and Capacitor web player use.
  *
@@ -142,7 +142,7 @@ async function streamViaFacade(
       video.style.width = "320px";
       document.body.appendChild(video);
       // `parentKey` is the composite identity the façade resolved for this
-      // stream (`handle.key` === resolveCacheKey(url) — the manifest URL when
+      // stream (`handle.key` === resolveCacheKey(url) - the manifest URL when
       // no explicit cacheKey is given). `memberUrls()` reads it.
       w.__ad = { cache, handle, video, url, parentKey: handle.key ?? url };
       // Head warm (adaptive prefetch) completes before playback if requested.
@@ -234,7 +234,7 @@ async function originHits(page: Page, part: string): Promise<string[]> {
 }
 
 // ===========================================================================
-// V3 — HLS via hls.js + cache loader
+// V3 - HLS via hls.js + cache loader
 // ===========================================================================
 test.describe("V3 HLS adaptive playback", () => {
   test("V3.1 cold play (TS segments): decodes; composite members = manifest + playlist + segments", async ({ page }) => {
@@ -338,9 +338,9 @@ test.describe("V3 HLS adaptive playback", () => {
 });
 
 // ===========================================================================
-// V3 leftovers — variant switch, live playlist, signed HLS, invalidate
+// V3 leftovers - variant switch, live playlist, signed HLS, invalidate
 // ===========================================================================
-test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
+test.describe("V3 HLS adaptive - variants, live, signed, invalidate", () => {
   /**
    * Direct hls.js + createHlsCacheLoader mount (bypasses createAdaptiveStream)
    * for cases that need hls.js knobs the handle doesn't expose (level pinning,
@@ -411,7 +411,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
     await playHlsDirect(page, "/cdn/media/hls/master.m3u8", {
       dir: `ad-switch-${Date.now()}`,
     });
-    // Pin the first variant (v480 — listed first in master.m3u8), play a bit,
+    // Pin the first variant (v480 - listed first in master.m3u8), play a bit,
     // then force-switch: the setter disables ABR and flushes forward buffer.
     await page.evaluate(() => ((window as any).__ad.hls.currentLevel = 0));
     await waitForPlayback(page, 2);
@@ -431,7 +431,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
     await setupPage(page);
     await resetLog(page);
     const tag = `live-${Date.now()}`;
-    // manifestTtl 1 s: a live playlist must revalidate on (2 s) reload ticks —
+    // manifestTtl 1 s: a live playlist must revalidate on (2 s) reload ticks -
     // the default 10 s TTL would serve the stale playlist and never see the
     // appended segments.
     await playHlsDirect(page, `/cdn/live/${tag}.m3u8`, {
@@ -456,7 +456,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
     const dir = `ad-signed-${stem}`;
     const SEG = "/cdn/media/hls/v480_001.ts";
 
-    // Phase 1 — seed: play the v480 media playlist with token p1; every
+    // Phase 1 - seed: play the v480 media playlist with token p1; every
     // member fetch carries it and succeeds. The loader persists the signed
     // URLs (sidecar) alongside the OPFS entry.
     await playHlsDirect(page, "/cdn/media/hls/v480.m3u8", {
@@ -480,7 +480,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
     await page.evaluate(
       async ({ dir, seg }) => {
         const w = window as any;
-        // Same `name` as the playback cache — the namespace prefix is part
+        // Same `name` as the playback cache - the namespace prefix is part
         // of every storage key, so a different name would miss the entry.
         const cache = w.createMediaCache({
           name: `${dir}-cache`,
@@ -545,7 +545,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
 });
 
 // ===========================================================================
-// V3.12–V3.15 — bitrate cap (NEW) + unified cache.stream() façade (NEW)
+// V3.12–V3.15 - bitrate cap (NEW) + unified cache.stream() façade (NEW)
 // ===========================================================================
 // These exercise capabilities that did not exist before the `bitrate` knob and
 // the format-aware `cache.stream()` façade landed. Fixture variants:
@@ -553,7 +553,7 @@ test.describe("V3 HLS adaptive — variants, live, signed, invalidate", () => {
 //   v240 → BANDWIDTH=380000 (segments v240_NNN.ts)
 // so a cap strictly between them (e.g. "500k") must pin the LOW rendition, and
 // the segment-name split gives an unambiguous which-rendition-played assertion.
-test.describe("V3 HLS adaptive — bitrate cap + unified stream() façade", () => {
+test.describe("V3 HLS adaptive - bitrate cap + unified stream() façade", () => {
   test('V3.12 bitrate:"lowest" pins the low rendition: only v240 segments, zero v480', async ({ page }) => {
     test.setTimeout(45_000);
     await setupPage(page);
@@ -668,7 +668,7 @@ test.describe("V3 HLS adaptive — bitrate cap + unified stream() façade", () =
 });
 
 // ===========================================================================
-// V4 — DASH via dash.js + cache interceptor
+// V4 - DASH via dash.js + cache interceptor
 // ===========================================================================
 test.describe("V4 DASH adaptive playback", () => {
   test("V4.1 cold play: decodes; members = MPD + init + media segments (video & audio)", async ({ page }) => {

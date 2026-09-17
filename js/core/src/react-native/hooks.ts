@@ -7,7 +7,7 @@ import type {
 } from "./backend.js";
 import { isCancellation } from "../errors.js";
 
-/** The get handle returned by a backend — a cancellable promise. */
+/** The get handle returned by a backend - a cancellable promise. */
 export type BackendGetHandle = Promise<BackendCachedMedia> & {
   cancel?: () => void;
 };
@@ -134,7 +134,7 @@ export interface UseCachedVideoResult {
   cancel: () => void;
   /**
    * Underlying backend get handle (a cancellable promise) for imperative use.
-   * Progress is opt-in via the `onProgress` option — it is intentionally not
+   * Progress is opt-in via the `onProgress` option - it is intentionally not
    * returned as reactive state to avoid per-tick re-renders.
    */
   handle: BackendGetHandle | null;
@@ -158,6 +158,6 @@ export function useBackendEvents(
 
 // `usePlayerAdapter` is deliberately *not* re-exported here. It lives in
 // ./use-player-adapter.ts and is exported from ./index.ts, so that these two
-// hooks — which need only the backend interface — can be served by the
+// hooks - which need only the backend interface - can be served by the
 // engine-free `media-cache/react-native/hooks` entry
 // (docs/react-native-core-peer-dependency.md §15.7).

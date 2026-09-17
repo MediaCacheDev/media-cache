@@ -42,7 +42,7 @@ enum class HandleStatus {
 /**
  * Live, observable snapshot of a [Handle]. Emitted by
  * [Handle.state] (a [StateFlow]) every time the underlying fetch
- * transitions phase. `version` is monotonically increasing — useful
+ * transitions phase. `version` is monotonically increasing - useful
  * when binding the state into a UI that needs to know "is this the
  * latest emission?". Equivalent to the Swift `HandleState` and JS
  * `HandleState`.
@@ -59,7 +59,7 @@ enum class HandleStatus {
  * Byte counts are deliberately absent, matching the JS core and the Swift
  * SDK. `DOWNLOAD_PROGRESS` is subscriber-gated in the C++ core, so carrying
  * `bytesReceived` here meant every handle subscribed to it just to keep the
- * field warm — work the caller never asked for. Ask for progress explicitly
+ * field warm - work the caller never asked for. Ask for progress explicitly
  * with [Handle.on] and `DOWNLOAD_PROGRESS`, which throttles per subscription.
  */
 data class HandleState(
@@ -77,7 +77,7 @@ data class HandleState(
  * with the Swift `SubscribeOptions` and the JS `HandleSubscribeOptions`
  * so the Configurator can emit identical snippets across stacks. The
  * three rate-gates ([everyMs], [deltaPercent], [deltaBytes]) are OR-ed
- * — a non-terminal event passes when **any** configured rule elapses.
+ * - a non-terminal event passes when **any** configured rule elapses.
  *
  * Terminal events ([MediaCache.EventType.DOWNLOAD_COMPLETED],
  * [MediaCache.EventType.DOWNLOAD_FAILED],
@@ -91,7 +91,7 @@ data class HandleState(
  * - [deltaBytes]   : minimum absolute change in `bytesReceived`
  *                    between deliveries. `0` (default) disables.
  * - [leading]      : deliver the first matching event immediately.
- *                    Default `true` — set to `false` to wait for the
+ *                    Default `true` - set to `false` to wait for the
  *                    first window to elapse before emitting.
  * - [trailing]     : always deliver terminal download events
  *                    ([MediaCache.EventType.DOWNLOAD_COMPLETED] /
@@ -111,17 +111,17 @@ data class SubscribeOptions(
 /**
  * Per-item awaitable handle returned by [MediaCache.get]. Combines:
  *
- * 1. **Awaitable result** — [await], [src], [entry] suspend until the
+ * 1. **Awaitable result** - [await], [src], [entry] suspend until the
  *    fetch resolves (or throws if it fails). Mirrors the JS
  *    `await handle` / Swift `try await handle.value` shape.
- * 2. **Live state** — [state] is a [StateFlow]\<[HandleState]> that
+ * 2. **Live state** - [state] is a [StateFlow]\<[HandleState]> that
  *    emits whenever the fetch transitions phase, plus periodic
  *    progress ticks while [HandleStatus.LOADING].
- * 3. **Per-item subscriptions** — [on] / [once] subscribe to
+ * 3. **Per-item subscriptions** - [on] / [once] subscribe to
  *    [CacheEvent]s scoped to this handle's [key], routed through the
  *    C++ `EventEmitter`'s per-key index (no key comparison runs in
  *    the hot path).
- * 4. **Lifecycle control** — [cancel], [setPriority] forward to the
+ * 4. **Lifecycle control** - [cancel], [setPriority] forward to the
  *    C++ `DownloadManager` so the host can abandon or re-prioritise an
  *    in-flight fetch.
  *
@@ -138,7 +138,7 @@ data class SubscribeOptions(
  * | `handle.cancel()`         | `handle.cancel()`           | `handle.cancel()`       |
  * | `handle.setPriority(…)`   | `handle.setPriority(…)`     | `handle.setPriority(…)` |
  *
- * `Handle` is a reference type (class, not a `data class`) — the
+ * `Handle` is a reference type (class, not a `data class`) - the
  * underlying [Deferred] and [StateFlow] live for the duration of the
  * fetch, so two callers with the same `(url, options)` pair will
  * receive *different* `Handle` instances backed by the same
@@ -150,7 +150,7 @@ class Handle internal constructor(
     /** Source URL the caller passed to [MediaCache.get] / [MediaCache.handle]. */
     val url: String,
     /**
-     * Resolved cache key — stable across retries, revalidations, and
+     * Resolved cache key - stable across retries, revalidations, and
      * the explicit-`cacheKey` shortcut. Equals
      * `cache.cacheKey(url, options)`.
      */
@@ -164,7 +164,7 @@ class Handle internal constructor(
     private val deferred: Deferred<CachedMedia?>,
     /**
      * Scope owning [deferred]. Cancelling [Handle.cancel] cancels this
-     * scope — which both aborts the awaiting coroutine and tells the
+     * scope - which both aborts the awaiting coroutine and tells the
      * C++ engine to drop the in-flight HTTP request.
      */
     private val scope: CoroutineScope,
@@ -185,7 +185,7 @@ class Handle internal constructor(
      * Internal lifecycle-binding listener IDs (DOWNLOAD_STARTED /
      * DOWNLOAD_PROGRESS subscriptions used to mirror the engine's
      * download events into [mutableState]). Auto-detached when the
-     * handle reaches a terminal state via [forwardDeferredToState] —
+     * handle reaches a terminal state via [forwardDeferredToState] -
      * once the entry is on disk, mirroring more progress events into
      * the state flow is meaningless.
      */
@@ -193,18 +193,18 @@ class Handle internal constructor(
 
     /**
      * Caller-registered listener IDs from [on]. Persist for the
-     * lifetime of the handle (matching the Swift contract — listeners
+     * lifetime of the handle (matching the Swift contract - listeners
      * live until [cancel] or the caller's `off()` lambda is invoked).
      * Tracked separately from [stateBindingListenerIds] so the
      * terminal-teardown in [forwardDeferredToState] doesn't race with
      * a caller registering an `on(...)` listener immediately after
-     * `cache.handle(url)` — which is the entire point of subscribe-
+     * `cache.handle(url)` - which is the entire point of subscribe-
      * only mode.
      */
     private val userListenerIds = mutableListOf<Int>()
 
     /**
-     * Producer-cadence disposers from [on] (design §10) — one per user
+     * Producer-cadence disposers from [on] (design §10) - one per user
      * subscription that requested an `everyMs`. Tracked alongside
      * [userListenerIds] so [cancel] relaxes the native producer for this key
      * just like it detaches the listeners.
@@ -213,7 +213,7 @@ class Handle internal constructor(
 
     init {
         // Mirror download lifecycle into [state]. Subscriptions live as
-        // long as the handle does — they are explicitly removed when
+        // long as the handle does - they are explicitly removed when
         // the deferred resolves (success or failure) so we don't keep
         // dangling listeners around when the caller has already moved
         // on.
@@ -226,14 +226,14 @@ class Handle internal constructor(
     /**
      * Suspend until the fetch resolves. Returns the resolved
      * [CachedMedia]. Throws [MediaCacheException] when the strategy cannot
-     * produce a result — a failed download with nothing servable cached, or
+     * produce a result - a failed download with nothing servable cached, or
      * a [CacheStrategy.CACHE_ONLY] miss (`code == "CACHE_ONLY_MISS"`); the
      * same failure is also mirrored into [state] as [HandleStatus.ERROR]
      * with [HandleState.error] set, for consumers that prefer observing
      * over try/catch. Returns `null` only for soft misses (e.g. an
      * unresolvable seconds-range window).
      *
-     * Repeated calls return the same value — the underlying [Deferred]
+     * Repeated calls return the same value - the underlying [Deferred]
      * is cached.
      */
     suspend fun await(): CachedMedia? = deferred.await()
@@ -265,15 +265,15 @@ class Handle internal constructor(
     /** Last terminal error, if any. */
     val error: Throwable? get() = mutableState.value.error
 
-    /** Live `src` value — `null` until the fetch lands. */
+    /** Live `src` value - `null` until the fetch lands. */
     val srcSnapshot: String? get() = mutableState.value.src
 
-    /** Live entry value — `null` until the fetch lands. */
+    /** Live entry value - `null` until the fetch lands. */
     val entrySnapshot: CachedMedia? get() = mutableState.value.entry
 
     /**
      * Subscribe to [HandleState] changes. Returns an `unsubscribe`
-     * lambda. The listener fires synchronously on every emission — if
+     * lambda. The listener fires synchronously on every emission - if
      * you need throttling, use [on] with a [SubscribeOptions].
      */
     fun onChange(listener: (HandleState) -> Unit): () -> Unit {
@@ -291,7 +291,7 @@ class Handle internal constructor(
      * [kotlinx.coroutines.CancellationException]. Idempotent.
      *
      * This handle is cancelled either way, immediately. The *download* stops
-     * only if no other caller is still waiting on it — several `get()` calls for
+     * only if no other caller is still waiting on it - several `get()` calls for
      * one key share a single transfer, so closing one screen must not abandon the
      * same asset for the rest of the UI. Use [MediaCache.cancelDownload] to stop
      * a download regardless of who is waiting.
@@ -306,7 +306,7 @@ class Handle internal constructor(
                 version = versionCounter.incrementAndGet(),
             )
         }
-        // Explicit cancel signals "I'm done with this handle" — nuke
+        // Explicit cancel signals "I'm done with this handle" - nuke
         // both tiers (state bindings + user listeners). Differs from
         // the natural-terminal path in [forwardDeferredToState], which
         // intentionally preserves user listeners.
@@ -317,7 +317,7 @@ class Handle internal constructor(
 
     /**
      * Reprioritise the in-flight fetch. No-op if the handle has
-     * already resolved — once an entry is on disk there's nothing left
+     * already resolved - once an entry is on disk there's nothing left
      * to reorder.
      */
     fun setPriority(priority: DownloadPriority) {
@@ -329,7 +329,7 @@ class Handle internal constructor(
 
     /**
      * Subscribe to per-item [CacheEvent]s. Routed through the C++
-     * per-key index — no key comparison runs in the hot path. Returns
+     * per-key index - no key comparison runs in the hot path. Returns
      * an `unsubscribe` lambda; the listener is also auto-removed when
      * the handle is [cancel]ed or the underlying scope is closed.
      *
@@ -363,7 +363,7 @@ class Handle internal constructor(
         })
         // Retune the per-key native producer to this subscriber's requested
         // rate (progress events only; no-op otherwise). `gated` still filters
-        // this view — the producer just emits at the finest rate any live
+        // this view - the producer just emits at the finest rate any live
         // observer of the key wants, and relaxes when they leave (design §10).
         val offCadence = cache.registerProgressCadence(eventType, key, options.everyMs)
         synchronized(userListenerIds) { userListenerIds.add(id) }
@@ -401,21 +401,21 @@ class Handle internal constructor(
     }
 
     /**
-     * Producer-side gate — `true` when at least one cache-level OR
+     * Producer-side gate - `true` when at least one cache-level OR
      * per-key listener is registered for `eventType` on this handle's
      * key. Mirrors the C++ `EventEmitter::hasListenersFor` check that
      * the engine uses internally.
      */
     fun hasListeners(eventType: Int): Boolean = cache.hasListeners(key, eventType)
 
-    // ─── Internal — state plumbing ───────────────────────────────────
+    // ─── Internal - state plumbing ───────────────────────────────────
 
     /**
      * Subscribe to per-key download lifecycle events and mirror them
      * into [mutableState]. Listeners auto-detach in
      * [forwardDeferredToState] once the deferred terminates.
      *
-     * `DOWNLOAD_STARTED` only — one event per fetch. This used to also bind
+     * `DOWNLOAD_STARTED` only - one event per fetch. This used to also bind
      * `DOWNLOAD_PROGRESS` to keep `bytesReceived` on the state fresh, which
      * meant every handle satisfied the core's progress gate and paid for
      * events nobody had asked for. The byte counts are gone from
@@ -447,11 +447,11 @@ class Handle internal constructor(
      *
      * On natural terminal we **only** detach the internal state-binding
      * listeners ([stateBindingListenerIds]). User-registered listeners
-     * from [on] persist for the lifetime of the handle — the JS /
+     * from [on] persist for the lifetime of the handle - the JS /
      * Swift contract is that subscriptions live until the caller
      * explicitly removes them (via the returned `off()` lambda) or
      * calls [cancel]. Tearing down user listeners here would race
-     * against `cache.handle(url)` callers — the deferred there is
+     * against `cache.handle(url)` callers - the deferred there is
      * pre-completed `null`, so this `finally` block runs almost
      * immediately, often *before* the caller's next-line `handle.on
      * (...)` registration. The resulting "no events ever delivered"
@@ -526,13 +526,13 @@ class Handle internal constructor(
     /**
      * Wraps a listener with [SubscribeOptions]-driven throttling.
      * Mirrors the JS `download-handle.ts#makeThrottled`, Dart
-     * `_makeThrottled` and Swift `Handle.swift#makeThrottled` — the three
+     * `_makeThrottled` and Swift `Handle.swift#makeThrottled` - the three
      * rate gates ([SubscribeOptions.everyMs], [SubscribeOptions.deltaPercent],
      * [SubscribeOptions.deltaBytes]) are OR-ed: a non-terminal event passes
      * when **any** gate has elapsed since the previous delivery. Terminal
      * download events bypass throttling when [SubscribeOptions.trailing]
      * (the default) so consumers never miss the final signal (`CACHE_HIT` /
-     * `CACHE_STORED` are NOT terminal — callers can throttle those like any
+     * `CACHE_STORED` are NOT terminal - callers can throttle those like any
      * other event).
      */
     private fun wrapWithThrottle(
@@ -572,7 +572,7 @@ internal fun MediaCache.makeHandle(
 /**
  * Terminal download events that bypass any configured throttle so a
  * progress-bar consumer never misses the final tick. `CACHE_HIT` /
- * `CACHE_STORED` are NOT terminal — regular cache-lifecycle events that the
+ * `CACHE_STORED` are NOT terminal - regular cache-lifecycle events that the
  * caller may throttle if desired.
  */
 private fun mckIsTerminalDownloadEvent(type: Int): Boolean {

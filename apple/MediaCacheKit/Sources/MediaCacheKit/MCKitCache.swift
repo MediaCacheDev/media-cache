@@ -15,7 +15,7 @@ import Foundation
 @objc(MCKitCache)
 public final class MCKitCache: NSObject {
     /// The owned SDK cache. A stable identity (not a throwaway), so the HLS proxy
-    /// — a refcounted singleton that retains its bound cache — stays valid for the
+    /// - a refcounted singleton that retains its bound cache - stays valid for the
     /// lifetime of this facade.
     public let cache: MediaCache
 
@@ -61,8 +61,8 @@ public final class MCKitCache: NSObject {
     /// As above, with somewhere for the core's log records to go.
     ///
     /// The level and the redaction flag travel inside `configJSON`; the sink
-    /// cannot, so bridges whose host installed a logger — a JavaScript one in
-    /// React Native, a Dart one in Flutter — hand it over here. With no handler
+    /// cannot, so bridges whose host installed a logger - a JavaScript one in
+    /// React Native, a Dart one in Flutter - hand it over here. With no handler
     /// the core writes to the unified log itself, which is what `logLevel`
     /// alone should give you.
     ///
@@ -90,7 +90,7 @@ public final class MCKitCache: NSObject {
         super.init()
     }
 
-    /// Borrow a C++ `mediacache::MediaCache*` WITHOUT taking ownership — for
+    /// Borrow a C++ `mediacache::MediaCache*` WITHOUT taking ownership - for
     /// cross-plugin use where the native cache is owned elsewhere (e.g. Flutter's
     /// cache plugin owns the `cachePtr`; its player plugin borrows it). The caller
     /// must keep `handle` alive for this facade's lifetime.
@@ -102,7 +102,7 @@ public final class MCKitCache: NSObject {
     }
 
     /// Borrowed `mediacache::MediaCache*` for the C++ hot paths (JSI host
-    /// functions, imperative calls, player). Owned by this facade — do not free.
+    /// functions, imperative calls, player). Owned by this facade - do not free.
     @objc public var cppHandle: UnsafeMutableRawPointer {
         cache.nativeWrapper.cppHandle()
     }
@@ -179,7 +179,7 @@ public final class MCKitCache: NSObject {
         let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"
         let evictionMode = (videoEvictionMode ?? (obj["videoEvictionMode"] as? String))
             .flatMap(VideoShape.init(rawValue:))
-        // One-shot head warm (bytes wins over seconds) — previously dropped here,
+        // One-shot head warm (bytes wins over seconds) - previously dropped here,
         // so a per-video prefetchBytes/prefetchSeconds override never reached the
         // native session on the Flutter player path.
         let prefetchBytes = (obj["prefetchBytes"] as? NSNumber)?.int64Value ?? 0

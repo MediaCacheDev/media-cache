@@ -464,7 +464,7 @@ describe("reference sinks", () => {
 
     log.warn("storage.corrupt", { message: "index reset", reason: "bad-json" });
 
-    expect(warn.mock.calls[0][0]).toBe("[MediaCache] storage.corrupt — index reset");
+    expect(warn.mock.calls[0][0]).toBe("[MediaCache] storage.corrupt - index reset");
   });
 
   it("console sink honours a custom prefix", () => {

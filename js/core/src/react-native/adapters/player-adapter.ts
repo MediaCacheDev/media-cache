@@ -32,7 +32,7 @@ class AdapterBus {
 }
 
 /**
- * Creates a player adapter — the bridge between a video player and MediaCache.
+ * Creates a player adapter - the bridge between a video player and MediaCache.
  *
  * Operates in two modes:
  *
@@ -123,7 +123,7 @@ export function createPlayerAdapter(
   function initStreamingMode(): void {
     const emitter = (cache as unknown as { _emitter?: unknown })._emitter;
     // Namespaced storage (config.storage) keeps streamed range blobs inside the
-    // cache's `${ns}::` keyspace — the one eviction/stats operate on.
+    // cache's `${ns}::` keyspace - the one eviction/stats operate on.
     const storage = cache._config?.storage ?? cache._storage;
     const fetcher = cache._fetcher;
 
@@ -141,7 +141,7 @@ export function createPlayerAdapter(
     }
 
     // The module, not `../../video/index.js`: Metro does not tree-shake, so a
-    // barrel specifier puts every sibling in the bundle — 83 KB against the
+    // barrel specifier puts every sibling in the bundle - 83 KB against the
     // 32 KB this needs (docs/react-native-core-peer-dependency.md §15.7).
     import("../../video/streaming-adapter.js").then(({ createStreamingAdapter }) => {
       if (destroyed) return;

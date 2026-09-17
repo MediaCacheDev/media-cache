@@ -90,7 +90,7 @@ function toBackendEvent(
     ((evAny.error as { message?: unknown })?.message as string | undefined) ??
     (typeof evAny.reason === "string" ? evAny.reason : undefined);
 
-  // Negative-cache payload, present only on the three negative-cache events —
+  // Negative-cache payload, present only on the three negative-cache events -
   // no other core event declares these names, so no type gate is needed.
   // Narrowing this event to bytes-and-percent is why they never reached a
   // `createReactNativeCache` subscriber while the type declared them, and
@@ -131,8 +131,8 @@ const HANDLE_STATUS_MAP: Record<HandleStatus, BackendHandleStatus> = {
  * Dress the mapped promise as a {@link BackendHandle}.
  *
  * The controls are defined *on* the promise rather than wrapping it, so the
- * result is still a real `Promise` — `await`, `.catch()` and `.finally()` keep
- * working — and every control reads through to the live core handle rather
+ * result is still a real `Promise` - `await`, `.catch()` and `.finally()` keep
+ * working - and every control reads through to the live core handle rather
  * than to a snapshot taken here.
  */
 function attachHandleControls(
@@ -217,7 +217,7 @@ function attachHandleControls(
 
 /**
  * One line, because the translation belongs to the core rather than to a
- * binding — see `facade-entry.ts`. This used to be a hand-written copy that
+ * binding - see `facade-entry.ts`. This used to be a hand-written copy that
  * filled 9 of the 15 fields the RN facade's `CacheEntry` declares, so
  * `requestDefaults`, `tags`, `filename`, `chunkIndex`, `cachedChunkCount` and
  * `videoEvictionMode` were absent on web while the Capacitor shim's own copy
@@ -243,7 +243,7 @@ export class JsBackend implements MediaCacheBackend {
       // so a signed-URL `get()` recovers on iOS/Android from a resolver whose
       // first answer was already expired. The core is stricter by default, and
       // this backend is the only RN path where the core's rule is the one a
-      // caller sees — so match the facade here rather than leave `get()`
+      // caller sees - so match the facade here rather than leave `get()`
       // behaving differently on web. An explicit config value still wins.
       reresolveFreshSignedUrlOn403: true,
       ...config,
@@ -359,7 +359,7 @@ export class JsBackend implements MediaCacheBackend {
     data: PutData,
     options?: BackendPutOptions,
   ): Promise<string> {
-    // Pass through to the JS engine — its `put()` already implements the
+    // Pass through to the JS engine - its `put()` already implements the
     // URL-less branch + request-defaults persistence + 3-tier resolver,
     // so this is a thin adapter that just widens `BackendPutOptions`
     // back to the engine's `CacheRequestOptions`. `range` is a get-only
@@ -428,7 +428,7 @@ export class JsBackend implements MediaCacheBackend {
   }
 
   // Declared optional on the contract, and left unimplemented here for a while
-  // because the JS core only answered this through a live `StreamHandle` —
+  // because the JS core only answered this through a live `StreamHandle` -
   // which is no use to a caller asking about a video it is not playing. The
   // core reads it off the range manifest now, so web can answer too.
   async getBufferedRanges(key: string): Promise<BackendByteRange[]> {
@@ -508,10 +508,10 @@ export class JsBackend implements MediaCacheBackend {
   ): Promise<ArrayBuffer | null> {
     if (start < 0 || !(end > start)) {
       throw new Error(
-        `JsBackend.readRange: invalid range [${start}, ${end}) — need 0 <= start < end`,
+        `JsBackend.readRange: invalid range [${start}, ${end}) - need 0 <= start < end`,
       );
     }
-    // Layer-1 offset read over the composite entry — the JS-core equivalent of
+    // Layer-1 offset read over the composite entry - the JS-core equivalent of
     // the native `readBlocking(key, start, end)` cross-mode read.
     return this._cache.composite(key).readChunk(start, end - start);
   }
@@ -532,7 +532,7 @@ export class JsBackend implements MediaCacheBackend {
                 data.byteOffset,
                 data.byteOffset + data.byteLength,
               ) as ArrayBuffer);
-        // `-1` is the cross-binding "inherit default" sentinel — treat it (and
+        // `-1` is the cross-binding "inherit default" sentinel - treat it (and
         // omitted) as "no per-member TTL" so the parent/class TTL applies.
         await members.write(
           memberId,
@@ -543,7 +543,7 @@ export class JsBackend implements MediaCacheBackend {
       read: (memberId: string) => members.read(memberId),
       has: (memberId: string) => members.has(memberId),
       async list(): Promise<BackendCompositeMemberInfo[]> {
-        // JS-core member info is already `{id, size, present}` — pass through.
+        // JS-core member info is already `{id, size, present}` - pass through.
         return members.list();
       },
       evict: (memberId: string) => members.evict(memberId),
@@ -606,7 +606,7 @@ export class JsBackend implements MediaCacheBackend {
       async invalidateSignedUrl(url: string): Promise<void> {
         store.invalidateSignedUrl(url);
       },
-      // No native handle to release on the JS engine — the store is GC'd.
+      // No native handle to release on the JS engine - the store is GC'd.
       async close(): Promise<void> {},
     };
   }
@@ -619,7 +619,7 @@ export class JsBackend implements MediaCacheBackend {
 }
 
 /**
- * Create a `JsBackend` — a `MediaCacheBackend` backed by the JavaScript cache engine.
+ * Create a `JsBackend` - a `MediaCacheBackend` backed by the JavaScript cache engine.
  *
  * Use this on Web or when a native C++ backend is unavailable / unwanted.
  * Mirrors the `createNativeBackend()` API from `media-cache-react-native`.
@@ -630,7 +630,7 @@ export class JsBackend implements MediaCacheBackend {
  * import { createNativeBackend, createJSBackend } from "media-cache-react-native";
  *
  * // Pass factory functions so each backend is only resolved on the
- * // platform that needs it — the `ios` / `android` factories never
+ * // platform that needs it - the `ios` / `android` factories never
  * // run on web (where `createNativeBackend` is a throwing stub), and
  * // the `web` factory never runs on native.
  * const cache = await createReactNativeCache({

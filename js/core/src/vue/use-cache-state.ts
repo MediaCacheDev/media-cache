@@ -41,7 +41,7 @@ export function useCacheState(
  * Returns a ref that updates whenever the store emits an event for
  * this key.
  *
- * Backed by {@link CacheStore.subscribeKey} — events for other keys
+ * Backed by {@link CacheStore.subscribeKey} - events for other keys
  * never wake this listener.
  *
  * ```vue
@@ -77,7 +77,7 @@ export function useCacheDownload(
 /**
  * Vue composable that reactively reads a single {@link StoreEntry}
  * and auto-triggers `store.resolve()` if no entry exists yet.
- * Returns the *raw* store row — for render-ready output use
+ * Returns the *raw* store row - for render-ready output use
  * {@link useCachedMedia} instead.
  *
  * Backed by {@link CacheStore.subscribeKey}.

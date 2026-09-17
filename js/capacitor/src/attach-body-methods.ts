@@ -4,12 +4,12 @@ import { toWebViewSrc } from './webview-src';
 /**
  * Wraps a slim wire-format {@link CachedMediaWire} returned by the native
  * plugin (or web shim) into a public {@link CachedMedia} with `data()`,
- * `text()`, and `json()` body-reader methods. Reads bytes via `fetch(src)` —
+ * `text()`, and `json()` body-reader methods. Reads bytes via `fetch(src)` -
  * over Capacitor's local bridge server on iOS/Android and the object URL on
  * web. See {@link toWebViewSrc}, which is what makes the native path
  * fetchable in the first place.
  *
- * Bytes do not re-cross the native bridge — they go straight from the
+ * Bytes do not re-cross the native bridge - they go straight from the
  * file system to JS via the platform's networking layer.
  *
  * Lives in a standalone module (rather than `index.ts`) so reactive

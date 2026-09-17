@@ -10,7 +10,7 @@ class DemoConfig {
   /// ~30 s, ~5 MB: long enough that download progress is watchable.
   static final videoUrl = mediaUrl('testvideo-long.mp4');
 
-  /// Five visibly different frames — the galleries show them side by side.
+  /// Five visibly different frames - the galleries show them side by side.
   static final imageUrls = List.generate(
     5,
     (i) => mediaUrl('images/photo_0${i + 1}.jpg'),

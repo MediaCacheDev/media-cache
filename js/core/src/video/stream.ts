@@ -1,8 +1,8 @@
 /**
- * `cache.stream()` — the unified video-streaming verb.
+ * `cache.stream()` - the unified video-streaming verb.
  *
  * Registers a range manifest for the key, warms the head into the cache
- * (prefetch-only — it does NOT pull the whole file), and returns a
+ * (prefetch-only - it does NOT pull the whole file), and returns a
  * {@link StreamHandle}. SW-vs-MSE is just what you do with the handle:
  *
  *   - SW controls the page → bind `handle.src` to a plain `<video src>`; the
@@ -41,7 +41,7 @@ import {
 // Imported statically, not via `await import()` inside `attach()`.
 // Metro's production web bundler (Expo) splits a dynamic `import()` of an
 // internal module into its own chunk, and its runtime registry then fails to
-// resolve it — `attach()` threw `Requiring unknown module "583"` and
+// resolve it - `attach()` threw `Requiring unknown module "583"` and
 // StreamingVideo silently fell back to uncached, event-less playback. Same
 // bundler defect `App.tsx` and `platform-tag.ts` already document.
 import { createVideoSession, type VideoSession } from "./mse-session.js";
@@ -58,7 +58,7 @@ import { logOf } from "../logging/index.js";
  * Build a {@link StreamHandle} for a video.
  *
  * `url` is the real (logical) stream URL for a regular video, or `null` for a
- * **URL-less** signed stream — in which case `options.cacheKey` +
+ * **URL-less** signed stream - in which case `options.cacheKey` +
  * `options.resolveSignedUrl` (or `cache._config.resolveSignedUrl`) drive
  * fetching and `handle.src` is synthesized. Used to back `cache.stream()`.
  */
@@ -70,7 +70,7 @@ export function createStream(
   // Format-aware façade: adaptive (HLS/DASH) sources route to the cached
   // adaptive player (hls.js / dash.js) wrapped as a StreamHandle. Progressive
   // MP4/WebM keep the RangeStore + MSE/SW path below. Signed (URL-less) streams
-  // stay progressive — the adaptive player needs a manifest URL.
+  // stay progressive - the adaptive player needs a manifest URL.
   const adaptiveFormat = options.format ?? (url ? detectAdaptiveFormat(url) : null);
   if (adaptiveFormat && url) {
     return createAdaptiveStreamHandle(cache, url, adaptiveFormat, options);
@@ -119,7 +119,7 @@ export function createStream(
 
   const fetcher = options.fetcher ?? cache._fetcher;
   const strategy = options.strategy ?? cache.defaultStrategy;
-  // Per-request `retry` merged over the cache-level default — same resolution
+  // Per-request `retry` merged over the cache-level default - same resolution
   // as the `get()` pipeline, so streamed fetches honor the same policy.
   const retryOptions = resolveRetryOptions(options.retry, cache._config?.retry) ?? undefined;
 
@@ -177,7 +177,7 @@ export function createStream(
     set.add(stored);
     // The cadence tracker owns the `everyMs` multiset and the `includeRanges`
     // count (default on), so `emitProgress` can gate the buffered-range walk on
-    // real demand — parity with the native gate.
+    // real demand - parity with the native gate.
     const dropCadence =
       type === "cacheProgress" ? progressCadence.add(opts) : null;
     if (type === "cacheProgress") syncCacheProgressForwarder();
@@ -205,16 +205,16 @@ export function createStream(
   }
   /**
    * Progress is expensive to compute (a walk of the buffered ranges), so it is
-   * produced on demand only — and demand means a *handle* subscriber.
+   * produced on demand only - and demand means a *handle* subscriber.
    *
    * `cacheProgress` is deliberately not on the cache bus here (see
    * `event-emitter.ts`): the bus carries the coarse, per-item lifecycle, and a
-   * per-write progress tick on it would flood every consumer — worst across the
+   * per-write progress tick on it would flood every consumer - worst across the
    * RN/Capacitor/Flutter bridges. It briefly did count bus listeners as demand,
    * which is how a `cache.on("cacheProgress")` subscriber ended up unthrottled:
    * the cadence gate below is fed by handle subscriptions, so a bus-only
    * listener resolved to "emit on every write" and paid a full buffered-range
-   * walk each time — 24 walks where a throttled handle subscriber paid none.
+   * walk each time - 24 walks where a throttled handle subscriber paid none.
    */
   function wantsProgress(): boolean {
     return progressCadence.hasSubscribers();
@@ -243,8 +243,8 @@ export function createStream(
   }
 
   // The session's events belong to the cache that owns the video. This used to
-  // be `new CacheEventEmitter()` — a throwaway nobody subscribed to, created
-  // only to satisfy the parameter — which is why `cache.on(...)` never fired
+  // be `new CacheEventEmitter()` - a throwaway nobody subscribed to, created
+  // only to satisfy the parameter - which is why `cache.on(...)` never fired
   // for a video and `getMetrics()` counted a streamed byte as nothing at all.
   const emitter =
     (cache as { _emitter?: CacheEventEmitter })._emitter ?? new CacheEventEmitter();
@@ -277,7 +277,7 @@ export function createStream(
   // requestRange(0,1) triggers probe(), which fetches the first chunk (+ eager
   // moov for non-faststart) and writes the manifest. After this the key is
   // serveable: the SW finds a manifest (serve-and-fill) and totalSize is known.
-  // Cheap — it does NOT wait for the prefetch window.
+  // Cheap - it does NOT wait for the prefetch window.
   async function probeHead(): Promise<void> {
     try {
       await session.requestRange(0, 1);
@@ -355,7 +355,7 @@ export function createStream(
   }
 
   // Mirror the bound element's transport events onto the handle so a single
-  // `handle.on(...)` is a superset of the old `MsePlayer.on` — works on both
+  // `handle.on(...)` is a superset of the old `MsePlayer.on` - works on both
   // the MSE and SW/native paths since both end up with a real `<video>`.
   function wirePlaybackEvents(video: HTMLVideoElement): void {
     const emitTime = (type: StreamEventMap["timeupdate"]["type"]) => {

@@ -25,7 +25,7 @@ ResolvedSignedUrl SignedUrlSession::resolve(const std::string& id,
     }
 
     // The resolver is app code doing a network round-trip on the request's
-    // critical path, so its cost belongs in the record — a slow one shows up
+    // critical path, so its cost belongs in the record - a slow one shows up
     // to the user as a slow cache.
     const auto startedAt = std::chrono::steady_clock::now();
     SignedUrlResult resolved = normalizeSignedUrlResult(resolver_(id));

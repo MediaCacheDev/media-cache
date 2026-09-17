@@ -6,7 +6,7 @@
  * virtual `@docusaurus/useDocusaurusContext` module (which webpack aliases at
  * build time and Node cannot resolve) and its own `.js` sources ship
  * untransformed JSX. So requiring `Configurator.tsx` threw before a single
- * template was generated — which is how both `smoke:templates` and
+ * template was generated - which is how both `smoke:templates` and
  * `check:hocs` silently stopped running.
  *
  * Redirecting the package boundary rather than the leaf matters: stubbing

@@ -14,7 +14,7 @@ private final class AtomicCounter: @unchecked Sendable {
 /// Cross-SDK parity tests for the composite-entry / per-video member surface
 /// (`cache.composite(parent)`, `cache.createVideoMemberStore`, byte-range
 /// `get`/`readRange`). Mirrors the C-API suite in
-/// `libmediacache/tests/test_video_member_capi.cpp`. Hermetic — no network.
+/// `libmediacache/tests/test_video_member_capi.cpp`. Hermetic - no network.
 final class CompositeAndVideoMemberTests: XCTestCase {
 
     private var cache: MediaCache!
@@ -97,7 +97,7 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         XCTAssertNil(store.read(url: "https://cdn.example.com/hls/seg_99999.ts"))
     }
 
-    /// A parent TTL of 0 means "expire immediately" — the entry is written, but
+    /// A parent TTL of 0 means "expire immediately" - the entry is written, but
     /// already stale, so the next read revalidates the manifest. Both the Swift
     /// `ttl ?? -1` lowering and the C++ side have to keep 0 distinct from
     /// absent for that to hold; folding them together cached the video forever.

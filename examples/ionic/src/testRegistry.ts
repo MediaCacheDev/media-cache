@@ -1,12 +1,12 @@
 /**
- * TestRegistry — deep-link dispatcher for Maestro e2e.
+ * TestRegistry - deep-link dispatcher for Maestro e2e.
  *
  * Lets mctest://run/<op-id> URLs invoke the op fn directly, bypassing
  * UI scroll/tap/label-match. TestRunnerPage registers its ops table
  * on mount and App.tsx wires the appUrlOpen listener from @capacitor/app.
  *
  * Result format: { ok, data?, error?, _opId } written to the same
- * data-testid="result" element the UI uses — the "RESULT OK" / "RESULT
+ * data-testid="result" element the UI uses - the "RESULT OK" / "RESULT
  * FAIL" status button reflects the latest run, which Maestro asserts
  * against with extendedWaitUntil.
  */
