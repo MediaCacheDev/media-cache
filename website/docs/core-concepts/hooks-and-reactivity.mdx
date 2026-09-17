@@ -45,7 +45,7 @@ Per-framework names (same primitives, framework-idiomatic naming):
 > Render with the snapshot fields; reach for `handle` only for actions
 > (`handle.play()`, `handle.setPriority(...)`) or opt-in subscriptions
 > (`handle.on('cacheProgress', …)`) - see the [`handle.on(...)` vs
-> `useCacheDownload(...)`](#handleon-vs-usecachedownload---when-to-use-which)
+> `useCacheDownload(...)`](#handleon-vs-usecachedownload-when-to-use-which)
 > note below. The five media primitives deliberately *don't* expose a handle:
 > use `refresh()` / `cancel()` for their imperative needs.
 
@@ -87,7 +87,7 @@ A few notes:
 <PlatformSection platforms="react preact react-native">
 
 
-## Class components - HOC wrappers (`with*`)
+## Class components: HOC wrappers (`with*`)
 
 Class components, and therefore HOCs, are a React idea: this section
 applies to the React, Preact and React Native entrypoints only. Vue,
@@ -239,7 +239,7 @@ forward the result.
 
 </PlatformSection>
 
-## `handle.on(...)` vs `useCacheDownload(...)` - when to use which
+## `handle.on(...)` vs `useCacheDownload(...)`: when to use which
 
 Both deliver progress updates for a single download - they're the
 event-driven and reactive-store sides of the same coin. The trade-offs:

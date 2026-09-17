@@ -20,7 +20,7 @@ One streaming engine, three moving parts:
 2. **The TeeBuffer keeps the hot zone in RAM.** A small (~2 MB) per-stream
    buffer holds bytes near the playback position, so freshly downloaded data
    reaches the decoder without a disk round-trip. See
-   [TeeBuffer - Zero-Copy Streaming](/video/video-streaming#teebuffer---zero-copy-streaming).
+   [TeeBuffer - Zero-Copy Streaming](/video/video-streaming#teebuffer-zero-copy-streaming).
 3. **Everything lands in the RangeStore.** Sparse byte ranges persist across
    sessions; seeking ahead creates a second range and the ranges merge as the
    gaps fill. See

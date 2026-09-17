@@ -15,7 +15,7 @@ reaches **ExoPlayer** on Android and **AVPlayer** on iOS. The two platforms
 expose opposite interception points, and that asymmetry explains every
 behavioral difference between them.
 
-## Android - `MediaCacheDataSource` *is* the byte path
+## Android: `MediaCacheDataSource` *is* the byte path
 
 ExoPlayer (media3) loads media through a pluggable `DataSource`; MediaCache's
 `MediaCacheDataSource` implements it, so **every byte the player consumes flows
@@ -42,7 +42,7 @@ val player = ExoPlayer.Builder(context)
     .build()
 ```
 
-## iOS - `AVAssetResourceLoaderDelegate` intercepts, AVPlayer owns loading
+## iOS: `AVAssetResourceLoaderDelegate` intercepts, AVPlayer owns loading
 
 AVPlayer offers no `DataSource` equivalent - it keeps ownership of loading and
 buffering. MediaCacheKit intercepts instead: `cache.playerItem(for:)` rewrites
@@ -80,7 +80,7 @@ play". `downloadMode` / `fetchAheadSeconds` bound how much the cache pulls,
 and the player signals `playerIdle()` to cancel downloads once its buffer is
 full. For exact head-warming *before* a player attaches, use
 `prefetchStream()` /
-[head warming](/video/video-prefetch-strategies#head-warming---prefetchstream-the-everyday-video-prefetch-verb),
+[head warming](/video/video-prefetch-strategies#head-warming-prefetchstream-the-everyday-video-prefetch-verb),
 which is precise on every platform. The full per-platform exactness table
 lives in
 [Prefetch / fetch-ahead support by platform](/video/video-prefetch-strategies#prefetch--fetch-ahead-support-by-platform).

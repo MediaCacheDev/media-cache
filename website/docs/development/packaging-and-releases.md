@@ -89,7 +89,7 @@ open YourApp.xcworkspace
 
 Both `CMediaCache.podspec` and `MediaCacheKit.podspec` are pushed to CocoaPods Trunk by `make publish-pods` on every release. The trunk-shape podspecs (in `dist/podspecs/`) carry `s.vendored_frameworks` + `s.source = { :http => '…/v<X>/<artifact>.xcframework.zip', :sha256 => '…' }` - so consumers download the pre-built xcframework directly from the matching GitHub Release, identical artefact to what SwiftPM consumers receive. No source compilation, no Xcode workspace surgery.
 
-## SwiftPM vs CocoaPods - which should I use?
+## SwiftPM vs CocoaPods: which should I use?
 
 Both install paths resolve to the **same xcframework binaries** hosted on GitHub Releases - pick whichever fits your project:
 
@@ -106,7 +106,7 @@ Modern greenfield projects tend to prefer SwiftPM (no extra tool, native Xcode i
 
 Cross-platform consumers don't see this choice: React Native, Capacitor, and Flutter all route their iOS dependency layer through CocoaPods (it integrates better with their generated Xcode projects), so installing `media-cache-react-native` / `media-cache-capacitor` / `media_cache` automatically pulls in the CocoaPods variant of `MediaCacheKit` + `CMediaCache`. Consumers writing pure-Swift iOS apps pick whichever channel they prefer.
 
-## Versioning model - `versions.env`
+## Versioning model: `versions.env`
 
 A media-cache release pushes to **five public registries** (SwiftPM, CocoaPods Trunk, Maven Central, npm, pub.dev). Each registry reads its version from a different file (`Package.swift`, `*.podspec`, `build.gradle`, `package.json`, `pubspec.yaml`). To make per-package version control sane, the repo has **one source-of-truth file** at `/versions.env`:
 

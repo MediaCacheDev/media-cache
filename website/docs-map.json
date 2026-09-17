@@ -19,7 +19,7 @@
         { "h2": "Configuration", "slug": "configuration" },
         { "h2": "Per-Request Options", "slug": "per-request-options" },
         { "h2": "Reading Cached Data", "slug": "reading-cached-data" },
-        { "h2": "Checking What's Cached - `has()`", "slug": "checking-whats-cached", "title": "Checking What's Cached" }
+        { "h2": "Checking What's Cached: `has()`", "slug": "checking-whats-cached", "title": "Checking What's Cached" }
       ]
     },
     {
@@ -30,10 +30,10 @@
         { "h2": "Prefetching", "slug": "prefetching" },
         { "h2": "Pluggable Storage & Index", "slug": "pluggable-storage-index" },
         { "h2": "TTL & Cache Headers", "slug": "ttl-and-cache-headers" },
-        { "h2": "Handle - `cache.get(...)` cross-platform surface", "slug": "the-handle", "title": "The Handle" },
+        { "h2": "Handle: `cache.get(...)` cross-platform surface", "slug": "the-handle", "title": "The Handle" },
         { "h2": "Signed URLs & Custom Cache Keys", "slug": "signed-urls-custom-keys" },
-        { "h2": "Hook layering - picking the right reactive primitive", "slug": "hooks-and-reactivity", "title": "Hooks & Reactivity" },
-        { "h2": "Multi-Cache - One App, Several Caches", "slug": "multi-cache", "title": "Multi-Cache" },
+        { "h2": "Hook layering: picking the right reactive primitive", "slug": "hooks-and-reactivity", "title": "Hooks & Reactivity" },
+        { "h2": "Multi-Cache: One App, Several Caches", "slug": "multi-cache", "title": "Multi-Cache" },
         { "h2": "Event System", "slug": "event-system" },
         { "h2": "Retry & Network Reconnect", "slug": "retry-network-reconnect" },
       { "h2": "Negative Caching", "slug": "negative-caching" },
@@ -58,8 +58,8 @@
       "label": "Storage",
       "pages": [
         { "h2": "Storage Layout & Filenaming", "slug": "storage-layout-filenaming" },
-        { "h2": "The Metadata Index - Adapters, Capability Tiers & Persistence", "slug": "metadata-index", "title": "The Metadata Index" },
-        { "h2": "Inserting Entries Manually - `put()`", "slug": "inserting-entries-put", "title": "Inserting Entries - put()" },
+        { "h2": "The Metadata Index: Adapters, Capability Tiers & Persistence", "slug": "metadata-index", "title": "The Metadata Index" },
+        { "h2": "Inserting Entries Manually: `put()`", "slug": "inserting-entries-put", "title": "Inserting Entries - put()" },
         { "h2": "Zero-Copy Mapped Reads", "slug": "zero-copy-mapped-reads" },
         { "h2": "Cache maintenance & reconciliation", "slug": "maintenance-reconciliation", "title": "Maintenance & Reconciliation" }
       ]
@@ -68,7 +68,7 @@
       "dir": "web-serving",
       "label": "Web & Serving",
       "pages": [
-        { "h2": "Service Worker - Do You Need One?", "slug": "service-worker-do-you-need-one", "gate": { "platforms": ["web"] } },
+        { "h2": "Service Worker: Do You Need One?", "slug": "service-worker-do-you-need-one", "gate": { "platforms": ["web"] } },
         { "h2": "Service Worker", "slug": "service-worker", "title": "Service Worker Setup & PWA", "gate": { "platforms": ["web"] } },
         { "h2": "In-Memory Read Cache (Web / JS)", "slug": "in-memory-read-cache", "title": "In-Memory Read Cache", "gate": { "platforms": ["js"] } },
         { "h2": "Electron Integration", "slug": "electron", "title": "Electron", "gate": { "platforms": ["electron"] } }
@@ -81,8 +81,8 @@
       "pages": [
         { "h2": "Video & Streaming Overview", "slug": "overview", "title": "Video & Streaming Overview" },
         { "h2": "Video Streaming", "slug": "video-streaming" },
-        { "h2": "Web Video Playback - Service Worker vs MSE", "slug": "web-playback-sw-vs-mse", "title": "Web Playback: SW vs MSE", "gate": { "platforms": ["web"] } },
-        { "h2": "Native Video Playback - DataSource & Resource Loader", "slug": "native-playback", "title": "Native Playback: DataSource & Resource Loader", "gate": { "platforms": ["native", "hybrid"] } },
+        { "h2": "Web Video Playback: Service Worker vs MSE", "slug": "web-playback-sw-vs-mse", "title": "Web Playback: SW vs MSE", "gate": { "platforms": ["web"] } },
+        { "h2": "Native Video Playback: DataSource & Resource Loader", "slug": "native-playback", "title": "Native Playback: DataSource & Resource Loader", "gate": { "platforms": ["native", "hybrid"] } },
         { "h2": "Composite Entries & Byte-Range Caching", "slug": "composite-entries-byte-ranges" },
         { "h2": "HLS & DASH Streaming", "slug": "hls-dash-streaming" },
         { "h2": "Third-Party Video Players", "slug": "third-party-video-players" },

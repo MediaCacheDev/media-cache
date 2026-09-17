@@ -69,7 +69,7 @@ const cache = await createCache({ name: "my-cache", plugins: [xorEncrypt] });
 
 Native plugins live in your app's native code and operate on on-disk file paths - no data ever leaves C++.
 
-### Step 1 - Write the C++ plugin
+### Step 1: Write the C++ plugin
 
 ```cpp
 #include <mediacache/cache_plugin.h>
@@ -117,7 +117,7 @@ static void registerPlugins() {
 
 Drop the `.cpp` file into your app's native target (CMake on Android, SPM/Xcode on iOS). The `__attribute__((constructor))` ensures the factory is registered before any cache is constructed.
 
-### Step 2 - Reference it from the host language
+### Step 2: Reference it from the host language
 
 **Swift (iOS / MediaCacheKit)**
 

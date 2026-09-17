@@ -1,5 +1,5 @@
 ---
-title: "Service Worker - Do You Need One?"
+title: "Service Worker: Do You Need One?"
 sidebar_position: 1
 sidebar_custom_props:
   platforms: ["web"]
@@ -39,7 +39,7 @@ audio decoder - no blob URLs, no extra copies, nothing to clean up.
 | Availability | everywhere | not in some embedded WebViews (e.g. Capacitor iOS WKWebView), sandboxed iframes, non-secure origins |
 
 Video is orthogonal to this choice: MSE playback never uses blob-per-file
-URLs (it feeds a `MediaSource`), and [`cache.stream()`](/video/video-streaming#web---cachestream-mse--service-worker-auto-selected)
+URLs (it feeds a `MediaSource`), and [`cache.stream()`](/video/video-streaming#web-cachestream-mse--service-worker-auto-selected)
 auto-selects between the SW pull path and the MSE feed path.
 
 ## Rules of thumb

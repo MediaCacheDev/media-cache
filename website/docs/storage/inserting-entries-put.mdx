@@ -23,7 +23,7 @@ await cache.put("https://cdn.example.com/asset.bin", arrayBuffer, {
 });
 ```
 
-## Three input shapes - bytes, base64, or file-path
+## Three input shapes: bytes, base64, or file-path
 
 `data` is a discriminated union (`PutData`) so the same `put()` covers every common "I have this thing - store it" shape without a verbose options soup:
 
@@ -52,7 +52,7 @@ await cache.put("https://cdn/x.bin", { path: tmp, move: true });
 
 **Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead - the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
 
-## URL is optional - pass `null` for key-only entries
+## URL is optional: pass `null` for key-only entries
 
 When you don't have a refetch URL (e.g. the bytes came from a one-shot signed-URL endpoint, or there simply is no canonical URL), pass `null` and supply `cacheKey` instead. Key-only entries are **never refetched** - once they expire, eviction simply removes them.
 
@@ -64,7 +64,7 @@ const cached = await cache.get("intro-video", { strategy: "cache-only" });
 
 Passing `null` without `cacheKey` throws synchronously on every binding (web, RN, Flutter, Capacitor, Swift, Kotlin) - the cache has nothing to address the entry by.
 
-## Options persist on the entry - last-write-wins
+## Options persist on the entry: last-write-wins
 
 Whatever `CacheRequestOptions` you pass to `put()` (or `get()`) are stored on the resulting `CacheEntry` as **request defaults**. The next time the cache fetches that URL - for SWR revalidation, TTL refetch, or on-demand `get()` - those defaults are replayed via a 3-tier resolver:
 
@@ -94,7 +94,7 @@ The envelope carries `strategy`, `priority`, `ignoreServerHeaders`, `includeQuer
 <PlatformSection platforms="react-native">
 
 
-## Wire format on React Native - JSI fast path + bridge fallback
+## Wire format on React Native: JSI fast path + bridge fallback
 
 `MediaCache.put(url, bytes, options)` on RN dispatches through a two-tier chain that mirrors the body-read fast path (`__mc_readBytes`):
 
@@ -105,7 +105,7 @@ Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in J
 
 You can verify the fast path is live in JS via `typeof globalThis.__mc_writeBytes === 'function'` (the SDK's Detox e2e suite does exactly this on every device run). The cache instance lifetime in the registry is bounded by `MediaCacheModule.create()` / `destroy()` - `unregisterInstance` runs *before* the C++ pointer is freed, so racing JSI puts on the JS thread can never resolve a freed pointer.
 
-## Index & state sharing on React Native - JSI fast path + bridge fallback
+## Index & state sharing on React Native: JSI fast path + bridge fallback
 
 The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
 
@@ -141,7 +141,7 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.ge
 
 > `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager - those pick the fast path automatically.
 
-## Bridge-free downloads on React Native (JS core) - `downloadToStorage`
+## Bridge-free downloads on React Native (JS core): `downloadToStorage`
 
 > **Applies only to the JS core on RN native** (e.g. Expo-managed apps that can't ship the C++ module). If you use the native C++ core, downloads are already bridge-free and stream-while-caching - this section doesn't apply.
 

@@ -305,7 +305,7 @@ let cache = MediaCache(config: CacheConfig(
 
 The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
 
-### Step 1 - Write the C++ policy
+### Step 1: Write the C++ policy
 
 Create a `.cpp` file in your app project (not inside `libmediacache`). The factory function receives a `ScalarConfig` map whose values can be `int64_t`, `double`, `std::string`, or `bool`. Use the `configDouble()`, `configInt()`, `configString()`, and `configBool()` helpers for type-safe extraction with defaults:
 
@@ -362,7 +362,7 @@ static void registerPriorityPolicy() {
 
 The `__attribute__((constructor))` ensures the factory is registered as soon as the binary loads - before any `MediaCache` instance is created.
 
-### Step 2 - Wire it up in Swift / Kotlin
+### Step 2: Wire it up in Swift / Kotlin
 
 **iOS (Swift):**
 
@@ -406,7 +406,7 @@ val cache = MediaCache(CacheConfig(
 
 `NativeCustomEvictionPolicy` stores the type name and an optional config map (values can be `Int`/`Long`, `Double`, `String`, or `Bool`) - both are lightweight, serializable values. Each time a `MediaCache` is created - including from a background sweep worker after an app kill - a fresh C++ instance is obtained from the factory registry with the stored config. No stale pointers, no serialization issues.
 
-### Step 3 - Build setup
+### Step 3: Build setup
 
 **iOS:** Add the `.cpp` file to your Xcode target. `MediaCacheKit` already exposes the `mediacache/` headers through its module. The file is compiled as C++17 alongside the rest of your app.
 

@@ -19,7 +19,7 @@ Both are **low-priority, fire-and-forget, and idempotent** - they never block a
 foreground `get()`, never reject on a single bad URL, and skip anything already
 fresh in the cache.
 
-## `cache.prefetch(...)` - batch file warm
+## `cache.prefetch(...)`: batch file warm
 
 `prefetch` warms **N whole files** through the same strategy-aware, deduplicated,
 retry-backed path as `get()`, but at [`DownloadPriority.low`](/getting-started/per-request-options)

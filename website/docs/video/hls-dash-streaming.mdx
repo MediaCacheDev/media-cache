@@ -128,7 +128,7 @@ away. Need Shaka, or ABR logic the wrapper doesn't model? Drop to **Tier 3** and
 bring your own player - the adapters below give the cache-interception layer with
 zero opinions about the player.
 
-## `bitrate` - one knob for warm + playback
+## `bitrate`: one knob for warm + playback
 
 `bitrate` is a single **string** that controls both which rendition the cache
 warms/prefetches **and** how high the player is allowed to climb during ABR - so
@@ -213,7 +213,7 @@ On Android, build the factory from the cache - `cache.videoMemberDataSourceFacto
 <PlatformSection platforms="hybrid flutter">
 
 
-## Frameworks (React Native / Flutter / Ionic) - native vs web
+## Frameworks (React Native / Flutter / Ionic): native vs web
 
 The framework video components act as the **control-plane**: on **native**
 (Android/iOS) they drive the platform player, which does the adaptive work
@@ -245,7 +245,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
   the root instead (below). For finer control you can still wire the JS adapters
   (`media-cache/hls` · `/dash` · `/shaka`) directly against your `cache` instance.
 
-### React Native web - supplying hls.js / dash.js
+### React Native web: supplying hls.js / dash.js
 
 Install them in your app (`npm i hls.js dashjs`), then keep them out of the
 native bundle with a platform-split module. Metro resolves `.web.ts` ahead of
@@ -288,7 +288,7 @@ adaptive playback throws with a message saying so.
 `<CachedVideo>` is download-then-play and refuses a manifest URL by design -
 adaptive sources belong to `<StreamingVideo>`.
 
-### Capacitor / Ionic web - supplying hls.js / dash.js
+### Capacitor / Ionic web: supplying hls.js / dash.js
 
 Same reasoning, one function instead of a provider. Install the libraries in
 your app (`npm i hls.js dashjs`) and register them once at startup:

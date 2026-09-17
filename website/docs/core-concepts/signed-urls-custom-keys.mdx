@@ -18,7 +18,7 @@ three resolver levels you're at:
 | **Cache-level resolver** (`resolveSignedUrl` in config) | the **cache key** (any stable identifier) | the resolver |
 | **Item-level resolver** (`resolveSignedUrl` in options) | the **cache key** | the per-call resolver - takes precedence over cache-level |
 
-## Without a resolver - custom keys only
+## Without a resolver: custom keys only
 
 No resolver, no indirection: the argument is a URL, it's fetched as-is, and it
 doubles as the cache key. A per-request `cacheKey` overrides only the
@@ -158,7 +158,7 @@ With a cache-level resolver active, passing a URL *and* a `cacheKey` in the
 same call is contradictory - the resolver owns URL minting, so the passed URL
 is dead; the JS core warns about it in development builds.
 
-## Item-level resolver - takes precedence
+## Item-level resolver: takes precedence
 
 A per-call `resolveSignedUrl` gives one item its own minting logic. It
 **overrides the cache-level resolver** for that call, with the same key

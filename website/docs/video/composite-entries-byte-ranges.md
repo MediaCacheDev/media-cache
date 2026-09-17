@@ -16,7 +16,7 @@ It's built on the existing `RangeStore`, so every storage adapter works
 unchanged: a composite's parts are separate objects on any adapter, with no
 random-access `writeAt` required.
 
-## `cache.composite(key)` - two layers
+## `cache.composite(key)`: two layers
 
 ```typescript
 // Layer 1 - offset-addressed (the general primitive):
@@ -105,7 +105,7 @@ sprite atlases). On the frameworks the chunk bytes cross the bridge on the
 explicit read/write verbs (RN/Capacitor base64; Flutter FFI); for adaptive video
 prefer the members / `VideoMemberStore` control-plane so bytes stay native-side.
 
-## `range` option - partial fetch for any asset
+## `range` option: partial fetch for any asset
 
 `range` is a top-level, fetch-time-only option on `get`/`prefetch`/`stream`
 (ignored by `put`, never persisted). It accepts **bytes or seconds**:
@@ -139,7 +139,7 @@ single byte range - pass `composite`/`bitrate` so the **manifest-aware warm**
 **One `bitrate` knob, symmetric across web and native.** Both the web `composite`
 warm path and the native `warmVideoSection` pick which rendition to materialise
 from a single `bitrate` **string** - the same value that caps player ABR during
-playback (see [`bitrate` - one knob for warm + playback](/video/hls-dash-streaming#bitrate---one-knob-for-warm--playback)).
+playback (see [`bitrate` - one knob for warm + playback](/video/hls-dash-streaming#bitrate-one-knob-for-warm--playback)).
 Accepted forms: `"highest"` (default / `"auto"`), `"lowest"`, or a **bits/sec
 cap** - plain digits or a `k`/`M`/`G` suffix (`"2500000"` / `"2500k"` / `"2.5M"`)
 = the highest rendition at or below the cap, falling back to the lowest if nothing

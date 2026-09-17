@@ -111,4 +111,4 @@ pub.dev), and **MongoDB** (unpub's metadata store,
 `brew install mongodb-community`). The `install-test-app-*` targets boot and
 publish to them automatically; the full model - daemons, force republish,
 `.npmrc` / `PUB_HOSTED_URL` wiring - is documented under
-[Local publish](/development/local-registry-publishing#local-publish---the-dev-loop-equivalent-of-public-publish).
+[Local publish](/development/local-registry-publishing#local-publish-the-dev-loop-equivalent-of-public-publish).

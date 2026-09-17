@@ -19,7 +19,7 @@ MediaCache provides stream-while-caching on all platforms. The player reads from
 
 Seeking ahead of the download creates a second cached range. The download manager handles sparse/non-contiguous ranges natively.
 
-## TeeBuffer - Zero-Copy Streaming
+## TeeBuffer: Zero-Copy Streaming
 
 The TeeBuffer is a per-key bounded in-memory buffer (~2 MB per active stream) that sits between the DownloadManager and BlockingReader. It holds only data near the **active playback position** (the "hot zone"), so background downloads that are far from the read cursor bypass the buffer entirely and write only to disk.
 
@@ -56,7 +56,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 <PlatformSection platforms="web">
 
 
-## Web - `cache.stream()` (MSE + Service Worker, auto-selected)
+## Web: `cache.stream()` (MSE + Service Worker, auto-selected)
 
 `cache.stream()` is the single web entry point for stream-while-caching. One
 call returns a `StreamHandle` and **auto-selects the playback path**: when a
@@ -166,7 +166,7 @@ destroy it on unmount, exposing reactive state along the way. Call
 vanilla JS, a custom player integration, or prefetch-style warming without a
 mounted component (`cache.stream()` without `attach()`).
 
-### `<CacheBufferBar>` - rendering the cached-range bar
+### `<CacheBufferBar>`: rendering the cached-range bar
 
 `<CacheBufferBar>` is **purely presentational**: it takes a `timeline`
 (`TimelineRange[]`), a `durationSeconds` and an optional `currentTimeSeconds`,
@@ -388,7 +388,7 @@ separate `videoPlaybackEvent` (playback position) - same `onProgress` vs
 <PlatformSection platforms="web">
 
 
-## Component vs hook - do I need both?
+## Component vs hook: do I need both?
 
 **No - they're complementary layers, and you pick *one* per video.** The
 component is built **on top of** the hook (`<StreamingVideo>` calls
@@ -595,7 +595,7 @@ cache.destroyStreamingSession(session.sessionId);
 cache.destroy(); // releases the native C++ instance
 ```
 
-### `stream()` - web-symmetric handle
+### `stream()`: web-symmetric handle
 
 `cache.stream()` is the native counterpart of web `cache.stream()`: it creates a
 streaming session (registering the key as a first-class entry and auto-warming
@@ -620,7 +620,7 @@ await handle.destroy();
 `<CachedVideo>` components own playback and resume from this session's cached
 bytes.)
 
-### `prefetchStream()` - feed warm (no session kept open)
+### `prefetchStream()`: feed warm (no session kept open)
 
 For social-feed warming - "warm the head of many near-viewport items, never pull
 the whole file" - use `cache.prefetchStream()`. It is the native analogue of

@@ -160,7 +160,7 @@ const unsub = cache.on(
 Net default: progress events arrive at ~10 fps, everything else is delivered in
 full - and you can tighten (or loosen) either via config or per subscription.
 
-## Awaiting a single event - `once()`
+## Awaiting a single event: `once()`
 
 Every SDK that has first-class async primitives exposes a Promise/coroutine/async companion to `on()` called `once()`. It resolves with the next matching event and auto-unsubscribes - so you can write linear "do X after Y happens" code without manual listener bookkeeping or timers.
 
@@ -237,7 +237,7 @@ final event = await cache
 - Uses the same native→SDK event bridge as `on()` - not a separate event source.
 - Cancellation is automatic: JS `AbortSignal`, Kotlin coroutine cancellation, and Swift `Task.cancel()` all unsubscribe the underlying listener.
 
-## Request Deduplication - and why events are **not** deduplicated
+## Request Deduplication: and why events are **not** deduplicated
 
 The cache separates two concerns:
 

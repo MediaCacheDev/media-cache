@@ -127,7 +127,7 @@ dead URLs (2048 records is roughly 400 KB of index, evicted least-recent-first).
 also drops `consecutive`, which would reset the escalation and hand a
 chronically dead asset its full request budget back every hour.
 
-## Rollout mode - count without suppressing
+## Rollout mode: count without suppressing
 
 `consult: false` records and logs every failure but suppresses nothing. Turn it
 on in production, watch `suppressedRequests` climb in your metrics for a day,

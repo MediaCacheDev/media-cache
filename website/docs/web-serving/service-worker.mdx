@@ -184,7 +184,7 @@ The SW is a **read-only serving layer** - on cache miss it falls through to the 
 
 The Service Worker can serve `206 Partial Content` for streamed video straight from a `RangeStore` (over any persistent adapter - OPFS, IndexedDB, Cache API), filling any uncached byte ranges from the network as the player seeks (**serve-and-fill**). The page plays a plain `<video src>` - no MSE boilerplate, the browser buffers naturally.
 
-**How it works**: the page registers a streaming manifest with [`cache.stream()`](/video/video-streaming#web---cachestream-mse--service-worker-auto-selected), which writes a single self-describing manifest into the `RangeStore` (cached-range map + `totalSize` + `contentType`, no `.meta` sidecar) and warms the head. The SW intercepts Range requests, reads the manifest, serves cached bytes, and fetches+persists any missing range from the network on demand. Warmed ranges survive reloads and replay offline.
+**How it works**: the page registers a streaming manifest with [`cache.stream()`](/video/video-streaming#web-cachestream-mse--service-worker-auto-selected), which writes a single self-describing manifest into the `RangeStore` (cached-range map + `totalSize` + `contentType`, no `.meta` sidecar) and warms the head. The SW intercepts Range requests, reads the manifest, serves cached bytes, and fetches+persists any missing range from the network on demand. Warmed ranges survive reloads and replay offline.
 
 Serving is **manifest-driven**: the SW only range-serves a key once the page has registered a manifest for it. A bare `<video src>` that was never streamed falls straight through to the network and is never implicitly cached.
 
@@ -220,7 +220,7 @@ await handle.ready;          // manifest registered → the SW can serve this ke
 video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 ```
 
-`cache.stream()` writes the manifest + warmed bytes into the same adapter the SW reads from, so the SW serves Range requests from cache and fills misses transparently. No hand-written video files or `.meta` sidecars are needed. (Without a controlling SW the *same* call auto-selects the MSE feed path instead - see [Web - `cache.stream()`](/video/video-streaming#web---cachestream-mse--service-worker-auto-selected).)
+`cache.stream()` writes the manifest + warmed bytes into the same adapter the SW reads from, so the SW serves Range requests from cache and fills misses transparently. No hand-written video files or `.meta` sidecars are needed. (Without a controlling SW the *same* call auto-selects the MSE feed path instead - see [Web - `cache.stream()`](/video/video-streaming#web-cachestream-mse--service-worker-auto-selected).)
 
 ## SW pull vs MSE feed
 

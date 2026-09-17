@@ -29,7 +29,7 @@ caches](/platform-integration/networking-http-adapters#avoid-double-caching-disa
 <PlatformSection platforms="ios">
 
 
-## Kingfisher (iOS) - zero-copy mmap + SWR
+## Kingfisher (iOS): zero-copy mmap + SWR
 
 [Kingfisher](https://github.com/onevcat/Kingfisher) exposes an `ImageDataProvider` protocol for custom data sources. Implement it once to route all image fetches through MediaCache with zero-copy mmap reads:
 
@@ -117,7 +117,7 @@ Task {
 <PlatformSection platforms="android">
 
 
-## Glide (Android) - file-based + SWR
+## Glide (Android): file-based + SWR
 
 [Glide](https://github.com/bumptech/glide) supports custom `ModelLoader` + `DataFetcher` components. This fetcher resolves URLs through MediaCache and returns a file-backed `InputStream`:
 
@@ -199,7 +199,7 @@ lifecycleScope.launch {
 }
 ```
 
-## Coil (Android) - file-based + SWR
+## Coil (Android): file-based + SWR
 
 [Coil](https://github.com/coil-kt/coil) uses a `Fetcher` interface with Okio sources. The fetcher returns a file-backed Okio source:
 

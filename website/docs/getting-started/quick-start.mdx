@@ -93,7 +93,7 @@ function Version() {
 
 > **Two video tiers, every framework.** `<StreamingVideo>` (hook:
 > `useVideoStream`) is **stream-while-cache** - it wraps
-> [`cache.stream()`](/video/video-streaming#web---cachestream-mse--service-worker-auto-selected) and
+> [`cache.stream()`](/video/video-streaming#web-cachestream-mse--service-worker-auto-selected) and
 > manages the handle's lifecycle for you (attach on mount, teardown on
 > unmount), so you only reach for `cache.stream()` directly in vanilla JS or
 > custom player integrations. `<CachedVideo>` (hook: `useCachedVideo`) is
@@ -496,7 +496,7 @@ nothing to release. See
 [Service Worker - Do You Need One?](/web-serving/service-worker-do-you-need-one) for the
 trade-offs and [Service Worker](/web-serving/service-worker) for the 3-step setup. For
 streaming options (download modes, prefetch, HLS/DASH) see
-[Web - `cache.stream()`](/video/video-streaming#web---cachestream-mse--service-worker-auto-selected).
+[Web - `cache.stream()`](/video/video-streaming#web-cachestream-mse--service-worker-auto-selected).
 
 **No bundler?** An IIFE build ships in the package - everything hangs off a
 `MediaCache` global. Serve it from your own origin: copy
@@ -788,7 +788,7 @@ function Gallery() {
 That's the whole quick start. The React Native deep dives live in their own chapters:
 [video components](/video/video-streaming#react-native-video-components),
 [streaming sessions](/video/video-streaming#react-native-streaming-session-api),
-[prefetch & fetch-ahead control](/video/video-prefetch-strategies#controlling-when-a-stream-caches---prefetch-fetch-ahead-and-autostart),
+[prefetch & fetch-ahead control](/video/video-prefetch-strategies#controlling-when-a-stream-caches-prefetch-fetch-ahead-and-autostart),
 [native cache configuration](/getting-started/configuration#react-native-native-cache-configuration),
 [events](/core-concepts/event-system#react-native-events), and [hooks](/core-concepts/hooks-and-reactivity#react-native-hooks).
 
@@ -976,7 +976,7 @@ pod 'MediaCacheKit', '~> 1.0'   # CMediaCache is pulled in transitively
 Both channels resolve the same prebuilt xcframeworks from GitHub Releases -
 see [SwiftPM consumer install](/development/packaging-and-releases#swiftpm-consumer-install), [CocoaPods
 consumer install](/development/packaging-and-releases#cocoapods-consumer-install), and [SwiftPM vs
-CocoaPods](/development/packaging-and-releases#swiftpm-vs-cocoapods---which-should-i-use).
+CocoaPods](/development/packaging-and-releases#swiftpm-vs-cocoapods-which-should-i-use).
 
 ```swift
 import AVFoundation

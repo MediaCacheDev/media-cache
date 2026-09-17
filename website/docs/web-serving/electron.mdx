@@ -24,7 +24,7 @@ process. Electron's two process types have different capabilities:
 | `node:fs` | No (unless `nodeIntegration`) | Yes |
 | MSE / `<video>` | Yes | No |
 
-## Renderer process - just the web path
+## Renderer process: just the web path
 
 The renderer is a full Chromium browser, so the entire web feature set works
 unchanged: web storage adapters, the Service Worker, MSE streaming, framework
@@ -33,7 +33,7 @@ as-is (see the [web quick start](/getting-started/quick-start)). Use this when t
 needs to live while a window is open, or for maximum parity with a web
 deployment.
 
-## Main process - persistent Node cache
+## Main process: persistent Node cache
 
 For disk-backed caching that survives window reloads and serves multiple
 `BrowserWindow`s, run a cache in the main process on the filesystem adapter:
@@ -88,7 +88,7 @@ contextBridge.exposeInMainWorld("mediaCache", {
 Use this for background download managers and persistent caches that outlive
 individual windows.
 
-## Hybrid - two caches, two jobs
+## Hybrid: two caches, two jobs
 
 Complex apps run **one cache per process**: the main process prefetches and
 persists to disk (headless, survives restarts); the renderer keeps its own

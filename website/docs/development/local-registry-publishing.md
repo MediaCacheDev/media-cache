@@ -7,7 +7,7 @@ sidebar_position: 3
 
 The dev loop installs the test apps from **real registries**, not symlinks - Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the local-publish workflow; shipping to public registries lives in [Packaging & Releases](/development/packaging-and-releases).
 
-## Dev workflow - local registries for every layer
+## Dev workflow: local registries for every layer
 
 When building from this repo, every package is published to a per-user local registry that the matching ecosystem tool consumes transparently:
 
@@ -19,7 +19,7 @@ When building from this repo, every package is published to a per-user local reg
 | JS packages | **Verdaccio** local npm registry | `.local-registries/verdaccio/storage/` | yes - `make verdaccio-{start,stop,status}` |
 | Flutter packages | **unpub** local pub registry | `.local-registries/unpub/` | yes - `make unpub-{start,stop,status}` |
 
-The full local-publish flow is `make publish-local` (boots daemons + publishes everything). See [Local publish](#local-publish---the-dev-loop-equivalent-of-public-publish) below for the complete model.
+The full local-publish flow is `make publish-local` (boots daemons + publishes everything). See [Local publish](#local-publish-the-dev-loop-equivalent-of-public-publish) below for the complete model.
 
 A tester-app Podfile in this repo therefore looks like this - no file paths, no relative references:
 
@@ -50,7 +50,7 @@ allprojects {
 
 That's the **only** difference between dev resolution and published resolution - swap `mavenLocal()` for `mavenCentral()`, and the `ENV['COCOAPODS_LOCAL_REPO']` source for `'https://cdn.cocoapods.org/'`. Nothing else in the tester apps' configuration changes.
 
-## Local publish - the dev-loop equivalent of public publish
+## Local publish: the dev-loop equivalent of public publish
 
 Every public registry has a local-mirror counterpart so the dev loop can install **by package name** (not by tarball path) - exactly like a public consumer would. Test apps ship configured for the local mirrors:
 
@@ -87,7 +87,7 @@ make mongo-status
 
 > **Why a wrapper around unpub?** unpub's bundled `bin/unpub.dart` validates every upload's bearer token by calling `oauth2.googleapis.com/tokeninfo` - making fully offline operation impossible and surfacing as a confusing `DetailedApiRequestError(status: 400)`. The fix is upstream-friendly: `unpub.App` exposes `overrideUploaderEmail`, but the bundled CLI doesn't. Our 30-line wrapper at `tools/unpub_local/bin/unpub_local.dart` re-uses the same App class with that flag set. No fork, no patched pub-cache.
 
-## Same-version republish - the dev-loop reality
+## Same-version republish: the dev-loop reality
 
 The whole point of local registries is **iterating without bumping versions**. `make publish-local{,-npm,-pub}` defaults to **force mode**: it wipes the existing version from the local registry before publishing fresh. Edit code, run, see the change in your test app - no version dance.
 

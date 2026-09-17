@@ -20,7 +20,7 @@ What keeps instances apart is **identity**, and it differs by core:
 - **JS core** - the `name` field. It namespaces both the on-disk bytes and
   the index inside the storage adapter (two caches can even share one
   adapter - see [Multi-cache naming - index + data
-  isolation](/storage/metadata-index#multi-cache-naming---index--data-isolation)). Creating a second
+  isolation](/storage/metadata-index#multi-cache-naming-index--data-isolation)). Creating a second
   *live* cache with a name already in use throws - call `destroy()` first
   (see [Hot reload during development](#hot-reload-during-development)).
 - **C++ core** - the resolved directory: `basePath`, or the `location` +
@@ -226,12 +226,12 @@ Platform notes:
   pressure](/eviction-cleanup/storage-pressure-eviction) independently.
 - **`indexCoherence.shared` is the opposite feature** - several *realms*
   (tabs, SW, workers) sharing **one** cache, not one app holding several. See
-  [Cross-realm coherence](/storage/metadata-index#cross-realm-coherence---indexcoherence).
+  [Cross-realm coherence](/storage/metadata-index#cross-realm-coherence-indexcoherence).
 
 <PlatformSection platforms="react preact vue solid react-native">
 
 
-## Framework bindings - provider registry & hook selectors
+## Framework bindings: provider registry & hook selectors
 
 Every binding with a provider layer accepts either a single cache *or* a
 name → cache registry, and resolves lookups through the same shared helper.
@@ -361,7 +361,7 @@ always accepted as a fallback.
 <PlatformSection platforms="svelte">
 
 
-## Svelte - explicit instances, no provider layer
+## Svelte: explicit instances, no provider layer
 
 The Svelte binding has no context provider or registry: every store factory
 takes the cache instance as its first argument, so multi-cache is just
@@ -392,7 +392,7 @@ export const videos = await createMediaCache({ name: "videos", storage, maxSizeB
 <PlatformSection platforms="angular">
 
 
-## Angular - one injection token per cache
+## Angular: one injection token per cache
 
 The Angular binding is DI-based with no name registry: provide each cache
 under its own token and wrap each in its own `MediaCacheService`. Components

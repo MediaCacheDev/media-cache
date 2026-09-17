@@ -85,7 +85,7 @@ On Android, the progressive window size is duration-based rather than a fixed by
 
 On iOS, AVPlayer manages its own buffer window natively. The cache responds to AVPlayer's range requests and cancel events - progressive mode simply stops downloading when the player signals it has enough data.
 
-## Head warming - `prefetchStream`, the everyday video-prefetch verb
+## Head warming: `prefetchStream`, the everyday video-prefetch verb
 
 Beyond the download mode, every streaming entry can be **head-warmed** so the
 first frames are already on disk before playback starts. `cache.prefetchStream`
@@ -164,7 +164,7 @@ Precedence is uniform across platforms: `prefetchBytes` wins over
 `prefetchSeconds`; with neither set the entry is still registered and only a
 cheap head probe runs.
 
-## Adaptive (HLS/DASH) warming - `warmVideoSection`
+## Adaptive (HLS/DASH) warming: `warmVideoSection`
 
 For an **adaptive** source you rarely want the whole file - you want a specific
 **rendition** and a **window**. `cache.warmVideoSection(url, options?)` is the
@@ -251,7 +251,7 @@ await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8",
 </TabItem>
 </PlatformTabs>
 
-## Controlling *when* a stream caches - prefetch, fetch-ahead, and `autoStart`
+## Controlling *when* a stream caches: prefetch, fetch-ahead, and `autoStart`
 
 A streaming session has **two distinct download phases**, and they are
 independent of whether the video is *playing*:

@@ -24,7 +24,7 @@ It provides:
 
 - **RangeStore** - Sparse byte-range storage with mmap-backed I/O. Writes stream directly to disk; reads are zero-copy via memory mapping.
 - **DownloadManager** - Priority queue with configurable concurrency. Streams HTTP response bodies chunk-by-chunk to the RangeStore without buffering the full response.
-- **TeeBuffer** - Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data - the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](/video/video-streaming#teebuffer---zero-copy-streaming).
+- **TeeBuffer** - Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data - the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](/video/video-streaming#teebuffer-zero-copy-streaming).
 - **BlockingReader** - Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
 - **StreamingSession** - Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
 - **StrategyEngine** - Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.

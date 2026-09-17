@@ -126,12 +126,12 @@ const cache = await createMediaCache({
 > cannot claim to know the whole set when another realm writes it too.
 >
 > Both surfaces are also **host-swappable** by type name (an example **SQLite**
-> backend you compile into your app, plus any user-authored C++ adapters) - see [Native pluggable backends (C++)](#native-pluggable-backends-c---swappable-storage--index) below.
+> backend you compile into your app, plus any user-authored C++ adapters) - see [Native pluggable backends (C++)](#native-pluggable-backends-c-swappable-storage--index) below.
 
 
 </PlatformSection>
 
-## Index persistence cadence - `indexPersistence`
+## Index persistence cadence: `indexPersistence`
 
 The index is persisted by **coalesced write-back**: a burst of mutations (e.g.
 per-segment chunk-table updates during a download) is collapsed onto a debounced
@@ -161,7 +161,7 @@ const cache = await createMediaCache({
   backends** (it's cheap there - one record per write); on a blob backend it
   warns and falls back to coalesced (a whole-blob write per mutation is O(n)).
 
-## Cross-realm coherence - `indexCoherence`
+## Cross-realm coherence: `indexCoherence`
 
 For sharing **one index across realms** (multiple tabs / native processes /
 replicas) - which strict naming (below) deliberately prevents within a single
@@ -189,7 +189,7 @@ C++ core and all bindings (Swift, Kotlin, React Native, Flutter, Capacitor) -
 the native per-entry filesystem index (or a custom granular backend such as the
 SQLite example) is the shared store there.
 
-## Multi-cache naming - index + data isolation
+## Multi-cache naming: index + data isolation
 
 `name` is the **universal isolation prefix** applied to *both* surfaces: every
 data key, the index, the range manifests and the composite sidecars are stored
@@ -265,7 +265,7 @@ import type { StorageLayout } from "media-cache";
 <PlatformSection platforms="cpp">
 
 
-## Native pluggable backends (C++) - swappable storage & index
+## Native pluggable backends (C++): swappable storage & index
 
 On the native core (iOS / Android / desktop) **both** persistence surfaces are
 host-swappable, selected **by type name** with an optional **scalar config map**

@@ -89,7 +89,7 @@ function Avatar({ url }) {
 <PlatformSection platforms="js">
 
 
-## Vanilla JS - `handle.bind()` and `handle.onChange()`
+## Vanilla JS: `handle.bind()` and `handle.onChange()`
 
 The `bind()` method sets a property on any target object and keeps it updated. It works with `<img>`, `<video>`, `<audio>`, `<source>`, `<a>`, `<link>`, or any plain JS object:
 
@@ -111,7 +111,7 @@ unbind();
 
 `bind(target, attribute?)` sets `target[attribute]` immediately (attribute defaults to `"src"`) and subscribes to `onChange` so the property is updated on every state change. It returns an unbind function.
 
-### `handle.onChange()` - full lifecycle control
+### `handle.onChange()`: full lifecycle control
 
 For full control over the update lifecycle:
 
@@ -132,11 +132,11 @@ handle.onChange(({ src, status }) => {
 <PlatformSection platforms="ios android">
 
 
-## Native SDKs (iOS & Android) - three levels of reactivity
+## Native SDKs (iOS & Android): three levels of reactivity
 
 Native SDKs provide three levels of reactivity - pick whichever fits your architecture:
 
-### `bind()` - callback-based, works with any content type
+### `bind()`: callback-based, works with any content type
 
 The generic `bind(url:onUpdate:)` calls your closure immediately with the current result, then again whenever SWR revalidation produces new data. It manages the event listener lifecycle for you - just call the returned cancel/close handle when done. No coroutine scope or async context required.
 
@@ -182,7 +182,7 @@ let cancel = cache.bind(imageView, url: "https://cdn.example.com/hero.jpg")
 val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 ```
 
-### Reactive streams - for Compose / SwiftUI / custom views
+### Reactive streams: for Compose / SwiftUI / custom views
 
 `getFlow()` / `getStream()` return `CachedMedia` (src, key, size) - content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
@@ -238,7 +238,7 @@ struct CachedImage: View {
 
 > **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory - useful for custom JNI decoders or direct `ByteBuffer` consumers.
 
-### Raw revalidation event - for maximum control
+### Raw revalidation event: for maximum control
 
 ```swift
 // iOS

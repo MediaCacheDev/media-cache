@@ -56,7 +56,7 @@ sidebar_position: 1
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
 | **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
-## Video Prefetch - the three concerns
+## Video Prefetch: the three concerns
 
 Video prefetch is organized as three separate concerns, with consistent naming on JS and a largely parallel shape on native:
 
