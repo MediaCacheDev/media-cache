@@ -29,6 +29,7 @@
  */
 
 export { createMediaCache } from "./media-cache.js";
+export { DEFAULT_CACHE_NAME } from "./namespaced-storage.js";
 export {
   createEvictionPolicy,
   LRUEvictionPolicy,

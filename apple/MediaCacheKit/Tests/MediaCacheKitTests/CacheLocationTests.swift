@@ -22,6 +22,23 @@ final class CacheLocationTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(atPath: path) }
     }
 
+    /// The word itself, pinned where it is declared rather than only where a
+    /// caller happens to use it. It had already drifted: this target resolved
+    /// `MediaCache` while its own React Native and Capacitor bridges resolved
+    /// `mediacache`, so one app reached two directories depending on which
+    /// binding it went through - and whether those are even distinct depends
+    /// on volume case-sensitivity. Android and Dart spell the same word.
+    func testDefaultNameIsTheWordEveryBindingUses() {
+        XCTAssertEqual(MCDefaultCacheName, "mediacache")
+
+        let path = CacheLocation.resolveBasePath()
+        removeAfterTest(path)
+        XCTAssertEqual(
+            path,
+            standardDirectory(.cachesDirectory).appendingPathComponent("mediacache").path
+        )
+    }
+
     func testCacheResolvesUnderTheReclaimableCachesDirectory() {
         let name = uniqueName()
         let path = CacheLocation.resolveBasePath(location: .cache, name: name)
@@ -133,7 +150,7 @@ final class CacheLocationTests: XCTestCase {
         removeAfterTest(config.basePath)
         XCTAssertEqual(
             config.basePath,
-            standardDirectory(.cachesDirectory).appendingPathComponent("MediaCache").path
+            standardDirectory(.cachesDirectory).appendingPathComponent("mediacache").path
         )
     }
 }

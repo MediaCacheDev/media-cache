@@ -5,7 +5,7 @@ import { WebPlugin } from '@capacitor/core';
 // where the engine itself is loaded lazily below: this module is only reached
 // on web (index.ts loads the whole shim behind `web: () => import('./web')`),
 // and it carries no runtime dependencies of its own.
-import { toFacadeEntry, entryCachedBytes } from 'media-cache';
+import { toFacadeEntry, entryCachedBytes, DEFAULT_CACHE_NAME } from 'media-cache';
 // The engine's own type. The instance is created by a lazy `import('media-cache')`,
 // which is why this was left as `any` for a long time - but a type-only import
 // costs nothing at runtime, and typing the handle is what surfaces a `??` chain
@@ -258,7 +258,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private async resolveStorage(resolved: ResolvedWebConfig): Promise<WebStorageAdapter> {
     if (resolved.storage) return resolved.storage;
 
-    const dbName = resolved.name || 'mediacache';
+    const dbName = resolved.name || DEFAULT_CACHE_NAME;
     const bucket = resolved.cacheName ?? 'media-cache';
 
     switch (resolved.storageType) {
@@ -357,7 +357,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       sink: options.config.logger,
       level: resolved.logLevel,
       redactUrls: resolved.redactUrls,
-      defaults: { cacheId: resolved.name || 'mediacache' },
+      defaults: { cacheId: resolved.name || DEFAULT_CACHE_NAME },
     });
     const storage = await this.resolveStorage(resolved);
     const { evictionPolicy, decayPolicy } = this.resolveEvictionPolicy(resolved);
@@ -367,7 +367,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     }
 
     const cache = createMediaCache({
-      name: resolved.name || 'mediacache',
+      name: resolved.name || DEFAULT_CACHE_NAME,
       storage,
       resolveSignedUrl: options.config.resolveSignedUrl,
       maxSizeBytes: resolved.maxSizeBytes ?? 500 * 1024 * 1024,

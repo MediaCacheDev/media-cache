@@ -194,6 +194,7 @@ QUIET := scripts/quiet-build.sh
         start-test-server stop-test-server start-metro stop-metro fixtures \
         sync-cpp verify-tester-plugins fetch-sqlite \
         gen-log-vocabulary check-log-vocabulary check-log-sinks \
+        check-default-cache-name \
         gen-rn-shared check-rn-shared check-entry-parity \
         verify-rn-standalone check-entry-graphs \
         gen-rn-oldarch-spec check-rn-oldarch-spec \
@@ -518,6 +519,12 @@ check-log-vocabulary:
 # what it covers and the two ways out of it.
 check-log-sinks:
 	@./scripts/check-log-sinks.sh
+
+# Keeps the five surfaces agreeing on one default cache name, and keeps call
+# sites from re-spelling it. They already drifted once: Swift said `MediaCache`
+# where its own bridges said `mediacache`, pointing one app at two directories.
+check-default-cache-name:
+	@./scripts/check-default-cache-name.sh
 
 # ── Generate the API reference for every publishable module ──
 #

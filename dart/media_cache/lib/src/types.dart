@@ -650,6 +650,16 @@ class IdleCacheDecayConfig {
   });
 }
 
+/// The directory name a cache takes when the app does not choose one.
+///
+/// Declared once for the same reason the location mapping is: it used to be
+/// written out at every call site, and the copies drifted. The Swift SDK said
+/// `MediaCache` while its own React Native and Capacitor bridges said
+/// `mediacache`, so one app reached two directories depending on which binding
+/// it went through. Dart, Android (`CacheLocation.DEFAULT_NAME`) and Apple
+/// (`MCDefaultCacheName`) now spell this same word.
+const String defaultCacheName = 'mediacache';
+
 /// Where on the device the cache keeps its bytes.
 ///
 /// |  | Android | iOS |
@@ -1041,7 +1051,7 @@ class CacheConfig {
   const CacheConfig({
     this.basePath,
     this.location = CacheLocation.cache,
-    this.name = 'mediacache',
+    this.name = defaultCacheName,
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.defaultStrategy = CacheStrategy.cacheFirst,
     this.defaultTTL,

@@ -726,6 +726,18 @@ enum class CacheLocation(val wireValue: String) {
     DOCUMENTS("documents");
 
     companion object {
+        /**
+         * The directory name a cache takes when the app does not choose one.
+         *
+         * Declared here for the same reason the resolver is: it used to be
+         * written out at every call site, and the copies drifted. The Swift
+         * SDK said `MediaCache` while its own React Native and Capacitor
+         * bridges said `mediacache`, so one app reached two directories
+         * depending on which binding it went through. Android, Apple and Dart
+         * now spell this same word.
+         */
+        const val DEFAULT_NAME = "mediacache"
+
         @JvmStatic
         fun fromWire(value: String?): CacheLocation? = when (value) {
             "cache" -> CACHE
@@ -748,7 +760,7 @@ enum class CacheLocation(val wireValue: String) {
         fun resolveBasePath(
             context: Context,
             location: CacheLocation = CACHE,
-            name: String = "mediacache",
+            name: String = DEFAULT_NAME,
         ): String {
             val base = when (location) {
                 CACHE -> context.cacheDir
@@ -1470,7 +1482,7 @@ class MediaCache private constructor(nativePtr: Long) {
         context: Context,
         maxSizeBytes: Long = 500L * 1024 * 1024,
         location: CacheLocation = CacheLocation.CACHE,
-        name: String = "mediacache",
+        name: String = CacheLocation.DEFAULT_NAME,
     ) : this(
         CacheConfig(
             basePath = CacheLocation.resolveBasePath(context, location, name),

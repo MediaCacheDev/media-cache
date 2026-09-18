@@ -1065,12 +1065,12 @@ describe("createMediaCache", () => {
       await c.has("https://cdn.example.com/x.jpg");
 
       const data = new TextEncoder().encode("orphan").buffer as ArrayBuffer;
-      await storage.write("default::orphan-file.dat", data);
+      await storage.write("mediacache::orphan-file.dat", data);
 
       const result = await c.sync();
       expect(result.orphanedFiles).toContain("orphan-file.dat");
       expect(result.removedOrphanedFiles).toBe(1);
-      expect(await storage.exists("default::orphan-file.dat")).toBe(false);
+      expect(await storage.exists("mediacache::orphan-file.dat")).toBe(false);
 
       c.destroy();
     });

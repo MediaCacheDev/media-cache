@@ -58,6 +58,7 @@ import {
   createNamespacedStorageAdapter,
   createNamespacedIndexAdapter,
   registerCacheNamespace,
+  DEFAULT_CACHE_NAME,
 } from "./namespaced-storage.js";
 import { fetchRange } from "./range-fetch.js";
 import { createHandle, makeThrottled } from "./handle.js";
@@ -229,7 +230,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   // component (data writes, RangeStore manifests, composite sidecars, eviction,
   // the index) is isolated automatically. Uniqueness is enforced per backend so
   // two caches sharing one adapter can't collide.
-  const cacheName = config.name ?? "default";
+  const cacheName = config.name ?? DEFAULT_CACHE_NAME;
   const unregisterNamespace = registerCacheNamespace(storageInitial, cacheName);
   config = { ...config, storage: createNamespacedStorageAdapter(config.storage, cacheName) };
   // Index resolution (storage-vs-index design §8 Phase 2):

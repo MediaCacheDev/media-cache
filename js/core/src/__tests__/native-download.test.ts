@@ -10,9 +10,9 @@ import type {
 
 const BODY = new TextEncoder().encode("native-direct-to-disk-bytes");
 const URL_A = "https://cdn.test/a.bin";
-// Unnamed cache → data is stored under the `default` namespace; raw-store
+// Unnamed cache → data is stored under the `mediacache` namespace; raw-store
 // assertions target the namespaced key (the URL passed to get() is unchanged).
-const NK = "default::" + URL_A;
+const NK = "mediacache::" + URL_A;
 
 /**
  * Mock adapter that implements the optional `downloadToStorage` native

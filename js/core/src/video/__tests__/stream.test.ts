@@ -76,7 +76,7 @@ describe("cache.stream()", () => {
 
     // Manifest persisted under the cache's namespace (`${ns}::${key}:rangemap`)
     // - the SW discovers the prefix via listKeys (see sw/handler.ts).
-    const manifest = await storage.read(`default::${handle.key}:rangemap`);
+    const manifest = await storage.read(`mediacache::${handle.key}:rangemap`);
     expect(manifest).not.toBeNull();
 
     // The streamed resource is a first-class parent cache entry.
@@ -111,7 +111,7 @@ describe("cache.stream()", () => {
 
     await handle.ready;
     // Serveable: manifest exists and the head is present...
-    expect(await storage.read(`default::${handle.key}:rangemap`)).not.toBeNull();
+    expect(await storage.read(`mediacache::${handle.key}:rangemap`)).not.toBeNull();
     expect(await handle.session.hasRange(0, 1)).toBe(true);
     // ...but the full prefetch window has NOT been pulled yet.
     expect(maxFetchedEnd(ranges)).toBeLessThan(200 * 1024);

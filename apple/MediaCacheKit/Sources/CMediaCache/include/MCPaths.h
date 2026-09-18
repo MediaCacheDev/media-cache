@@ -27,6 +27,20 @@ NS_ASSUME_NONNULL_BEGIN
  * | `files` | `noBackupFilesDir` | `Library/Application Support` |
  * | `documents` | app-specific external Documents | `Documents` |
  */
+/**
+ * The directory name a cache takes when the host app does not choose one:
+ * @c mediacache.
+ *
+ * Declared here for the same reason the resolver is: it used to be spelled out
+ * at every call site, and the copies drifted. MediaCacheKit's @c CacheConfig
+ * said @c MediaCache while the React Native and Capacitor bridges said
+ * @c mediacache, so one app reached two directories depending on which binding
+ * it went through - and whether those are the same directory depends on volume
+ * case-sensitivity, which differs between a device and the host a simulator
+ * runs on. The Android and Dart sides spell this same word.
+ */
+extern NSString * const MCDefaultCacheName;
+
 @interface MCPaths : NSObject
 
 /**

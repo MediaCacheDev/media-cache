@@ -186,7 +186,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // also excludes the persistent locations from backup, which matters
         // more here than on Android: Apple asks for it on re-downloadable
         // content and reviews against it.
-        let name = config["name"] as? String ?? "mediacache"
+        let name = config["name"] as? String ?? MCDefaultCacheName
         let basePath = config["basePath"] as? String
             ?? CacheLocation.resolveBasePath(
                 location: CacheLocation(rawValue: config["location"] as? String ?? "cache") ?? .cache,

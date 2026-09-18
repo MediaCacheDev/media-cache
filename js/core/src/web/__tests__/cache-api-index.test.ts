@@ -166,7 +166,7 @@ describe("CacheApiIndexAdapter", () => {
   });
 
   it("keys with URLs / colons / slashes / unicode round-trip losslessly", async () => {
-    const nasty = "default::https://cdn.example.com/α/β.m3u8?tok=a:b/c";
+    const nasty = "mediacache::https://cdn.example.com/α/β.m3u8?tok=a:b/c";
     await index.putEntry(makeEntry(nasty));
     expect((await index.getEntry(nasty))?.key).toBe(nasty);
 

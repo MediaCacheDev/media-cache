@@ -693,7 +693,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
-            NSString *name = config[@"name"] ?: @"mediacache";
+            NSString *name = config[@"name"] ?: MCDefaultCacheName;
             NSString *location = config[@"location"] ?: @"cache";
             NSString *basePath = config[@"basePath"];
             if (!basePath || [basePath isKindOfClass:[NSNull class]]) {

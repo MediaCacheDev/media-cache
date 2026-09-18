@@ -335,10 +335,10 @@ describe("Node cache end to end", () => {
 
     // The blob-tier fallback would have parked one `__meta_index__` file in the
     // data tree; the granular companion writes one record per entry next door.
-    expect(await storage.listKeys()).not.toContain("default::__meta_index__");
+    expect(await storage.listKeys()).not.toContain("mediacache::__meta_index__");
     const indexed = await storage
       .createIndexAdapter()
-      .getBlob("default::__meta_index__");
+      .getBlob("mediacache::__meta_index__");
     expect(indexed).toBeNull();
   });
 

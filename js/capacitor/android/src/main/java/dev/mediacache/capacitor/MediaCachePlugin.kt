@@ -258,7 +258,7 @@ class MediaCachePlugin : Plugin() {
                     context,
                     CacheLocation.fromWire(config.optString("location", "cache"))
                         ?: CacheLocation.CACHE,
-                    config.optString("name", "mediacache"),
+                    config.optString("name", CacheLocation.DEFAULT_NAME),
                 )
             }
 

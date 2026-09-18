@@ -147,7 +147,7 @@ describe("TTL Resolution - user-first cascade", () => {
 
     expect(entry).not.toBeNull();
     expect(entry!.ttl).toBe(1800);
-    expect(await storage.exists("default::" + URL_A)).toBe(true);
+    expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
   });
 
   it("no TTL set + no headers = no expiry (cache until evicted)", async () => {
@@ -317,7 +317,7 @@ describe("TTL Resolution - Cache-Control directives", () => {
 
     expect(entry).not.toBeNull();
     expect(entry!.stale).toBe(true);
-    expect(await storage.exists("default::" + URL_A)).toBe(true);
+    expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
   });
 
   it("must-revalidate → stored but marked stale", async () => {
@@ -350,7 +350,7 @@ describe("TTL Resolution - Cache-Control directives", () => {
     const result = await cache.get(URL_A);
 
     expect(result.fromCache).toBe(false);
-    expect(await storage.exists("default::" + URL_A)).toBe(true);
+    expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
     const entries = await cache.list();
     expect(entries.some((e) => e.key === URL_A)).toBe(true);
   });
@@ -488,7 +488,7 @@ describe("TTL Resolution - explicit TTL ignores all headers", () => {
 
     expect(entry).not.toBeNull();
     expect(entry!.ttl).toBe(3600);
-    expect(await storage.exists("default::" + URL_A)).toBe(true);
+    expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
 
     cache.destroy();
   });
@@ -515,7 +515,7 @@ describe("TTL Resolution - explicit TTL ignores all headers", () => {
 
     expect(entry).not.toBeNull();
     expect(entry!.ttl).toBe(600);
-    expect(await storage.exists("default::" + URL_A)).toBe(true);
+    expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
 
     cache.destroy();
   });

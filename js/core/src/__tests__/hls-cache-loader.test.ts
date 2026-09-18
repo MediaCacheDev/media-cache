@@ -319,7 +319,7 @@ describe("createHlsCacheLoader (member-backed)", () => {
       await load(L1, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
 
       // The signature lives in the index storage, not the (fresh) file storage.
-      const sidecar = await indexStorage.getBlob(`default::${normalizeUrl(segUrl, true)}:signed-urls`);
+      const sidecar = await indexStorage.getBlob(`mediacache::${normalizeUrl(segUrl, true)}:signed-urls`);
       expect(sidecar).toContain("sig=X");
 
       // A restart that keeps the index storage but swaps file storage still reuses it.

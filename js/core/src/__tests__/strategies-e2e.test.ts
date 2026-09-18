@@ -487,7 +487,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
 
     await vi.waitFor(async () => {
-      const data = await storage.read("default::" + URL_A);
+      const data = await storage.read("mediacache::" + URL_A);
       expect(data!.byteLength).toBe(v2.byteLength);
     }, { timeout: 2000, interval: 50 });
 

@@ -4890,7 +4890,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (cacheName) {
         swiftLines.push(`    name: ${JSON.stringify(cacheName)},`);
       } else if (opts.verbose) {
-        swiftLines.push(`    name: "MediaCache", // default - directory name under the location`);
+        swiftLines.push(`    name: "mediacache", // default - directory name under the location`);
       }
     }
     if (customNativeStorage) {

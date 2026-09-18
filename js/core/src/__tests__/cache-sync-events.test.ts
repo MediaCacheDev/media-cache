@@ -16,10 +16,10 @@ function createMockFetcher(responseBody = "file-content") {
   );
 }
 
-// Unnamed caches resolve to the `default` namespace; data lands under this
+// Unnamed caches resolve to the `mediacache` namespace; data lands under this
 // prefix on the shared backend (design §9.2). Tests that poke raw storage keys
 // directly must account for it.
-const NS = "default::";
+const NS = "mediacache::";
 
 describe("cache sync events", () => {
   let storage: MemoryStorageAdapter;

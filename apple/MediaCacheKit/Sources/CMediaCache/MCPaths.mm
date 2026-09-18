@@ -1,5 +1,7 @@
 #import "MCPaths.h"
 
+NSString * const MCDefaultCacheName = @"mediacache";
+
 @implementation MCPaths
 
 + (NSString *)resolveBasePathWithLocation:(NSString *)location name:(NSString *)name {

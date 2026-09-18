@@ -401,14 +401,14 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
     cache.destroy();
 
     // Chunk records actually landed in the tier-2 store (they were silently
-    // never written before §9), namespaced under `default::`.
+    // never written before §9), namespaced under `mediacache::`.
     const chunkKeys = [...adapter.chunks.keys()];
     expect(chunkKeys.sort()).toEqual([
-      `default::${KEY}\u00000-4`,
-      `default::${KEY}\u00004-10`,
+      `mediacache::${KEY}\u00000-4`,
+      `mediacache::${KEY}\u00004-10`,
     ]);
     // Parent record has no embedded table.
-    expect(adapter.entries.get(`default::${KEY}`)!.chunks).toBeUndefined();
+    expect(adapter.entries.get(`mediacache::${KEY}`)!.chunks).toBeUndefined();
     // No per-chunk child rows were persisted.
     expect([...adapter.entries.keys()].filter((k) => /:range:\d+-\d+$/.test(k))).toEqual([]);
 
@@ -443,7 +443,7 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
 
     await (cache as any)._metadata.persist();
     cache.destroy();
-    expect(adapter.chunks.has("default::vid.mp4\u00000-100")).toBe(true);
-    expect(adapter.chunks.has("default::vid.mp4\u0000100-200")).toBe(true);
+    expect(adapter.chunks.has("mediacache::vid.mp4\u00000-100")).toBe(true);
+    expect(adapter.chunks.has("mediacache::vid.mp4\u0000100-200")).toBe(true);
   });
 });

@@ -108,7 +108,7 @@ describe("indexStorage config option", () => {
     await cache.get("https://cdn.example.com/a.jpg");
 
     // The index should be stored as a key in the storage adapter
-    const indexData = await storage.read("default::__meta_index__");
+    const indexData = await storage.read("mediacache::__meta_index__");
     expect(indexData).not.toBeNull();
     expect(indexData!.byteLength).toBeGreaterThan(0);
   });
@@ -126,8 +126,8 @@ describe("indexStorage config option", () => {
     // The blob tier would have parked one whole-index JSON in the data store
     // and rewritten it on every flush. The companion keeps per-entry records
     // out of the payload namespace instead.
-    expect(await storage.read("default::__meta_index__")).toBeNull();
-    expect(await storage.listKeys()).not.toContain("default::__meta_index__");
+    expect(await storage.read("mediacache::__meta_index__")).toBeNull();
+    expect(await storage.listKeys()).not.toContain("mediacache::__meta_index__");
   });
 
   it("keeps one index per storage instance so a re-opened cache still loads", async () => {

@@ -25,7 +25,7 @@ import { IndexedDBStorageAdapter } from "media-cache/web"
 
 const cache = createMediaCache({
   // ── Identity & storage ──────────────────────────────────────────────
-  name: "media",                                       // namespace for index keys when sharing storage
+  name: "mediacache",                                  // namespace for index keys when sharing storage
   storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required - pluggable: IndexedDB / CacheAPI / OPFS
   indexStorage: undefined,                             // optional IndexAdapter for the metadata index (IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } - index write-back cadence
@@ -507,7 +507,7 @@ import { MediaCache } from 'media-cache-capacitor'
 const { cacheId } = await MediaCache.create({
   config: {
     // ── Identity & location ───────────────────────────────────────────
-    name: 'media',                                       // cache directory name, under the resolved location
+    name: 'mediacache',                                  // cache directory name, under the resolved location
     location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
     basePath: undefined,                                 // absolute path override (native only - ignored on web)
 
@@ -678,7 +678,7 @@ let cache = MediaCache(config: CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
     basePath: nil,                                      // absolute path; nil = resolve from location + name below
     location: .cache,                                   // .cache (Library/Caches) | .files (Application Support) | .documents
-    name: "MediaCache",                                 // directory name under the resolved location
+    name: "mediacache",                                 // directory name under the resolved location
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes

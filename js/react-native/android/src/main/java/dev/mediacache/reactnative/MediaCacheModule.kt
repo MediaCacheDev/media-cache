@@ -308,7 +308,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // Reserved before the cache is built so the logger can tag the
                 // records the constructor itself emits.
                 val id = synchronized(this) { nextInstanceId++ }
-                val name = config.getString("name") ?: "mediacache"
+                val name = config.getString("name") ?: CacheLocation.DEFAULT_NAME
                 val location = config.getString("location") ?: "cache"
                 val basePath = if (config.hasKey("basePath") && !config.isNull("basePath")) {
                     config.getString("basePath")!!

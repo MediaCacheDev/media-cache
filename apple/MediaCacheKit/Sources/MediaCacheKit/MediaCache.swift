@@ -585,7 +585,7 @@ public enum CacheLocation: String, Sendable {
     /// header. One implementation, three bindings, no room to drift.
     public static func resolveBasePath(
         location: CacheLocation = .cache,
-        name: String = "MediaCache"
+        name: String = MCDefaultCacheName
     ) -> String {
         MCPaths.resolveBasePath(withLocation: location.rawValue, name: name)
     }
@@ -778,7 +778,7 @@ public struct CacheConfig: @unchecked Sendable {
     public init(
         basePath: String? = nil,
         location: CacheLocation = .cache,
-        name: String = "MediaCache",
+        name: String = MCDefaultCacheName,
         maxSizeBytes: Int64 = 500 * 1024 * 1024,
         defaultStrategy: CacheStrategy = .cacheFirst,
         defaultTTL: Int64? = nil,

@@ -880,7 +880,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             cfgMap["basePath"] = CacheLocation.resolveBasePath(
                 ctx,
                 CacheLocation.fromWire(cfgMap["location"] as? String) ?: CacheLocation.CACHE,
-                (cfgMap["name"] as? String)?.takeIf { it.isNotEmpty() } ?: "mediacache",
+                (cfgMap["name"] as? String)?.takeIf { it.isNotEmpty() } ?: CacheLocation.DEFAULT_NAME,
             )
         }
 

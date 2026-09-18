@@ -20,6 +20,18 @@ import type { IndexAdapter } from "./index-storage.js";
 export const NAMESPACE_SEPARATOR = "::";
 
 /**
+ * The namespace a cache takes when `config.name` is not set.
+ *
+ * Shared with the native bindings, which use the same word for the directory
+ * they create under the OS cache location. The value has no meaning to the
+ * engine beyond being a prefix, but a reader debugging storage keys should not
+ * have to learn a different vocabulary per platform - and Capacitor's web shim
+ * already defaulted to `mediacache` while the core it wraps said `default`,
+ * so the same app disagreed with itself across the bridge.
+ */
+export const DEFAULT_CACHE_NAME = "mediacache";
+
+/**
  * Wrap a {@link StorageAdapter} so every key is transparently namespaced with
  * `${ns}::`. Optional capabilities (`writeAt`, `readAt`, `writeFromPath`,
  * `downloadToStorage`, `move`, `getFilePath`) are forwarded only when the inner adapter

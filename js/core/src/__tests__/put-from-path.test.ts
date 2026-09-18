@@ -143,7 +143,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const src = await makeSourceFile(scratch, "hello-from-disk", "fallback.bin");
       const key = await cache.put("https://cdn.example.com/fallback.bin", { path: src });
 
-      const stored = await storage.read("default::" + key);
+      const stored = await storage.read("mediacache::" + key);
       expect(stored).not.toBeNull();
       expect(new TextDecoder().decode(stored!)).toBe("hello-from-disk");
 
@@ -191,7 +191,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const uri = `file://${src}`;
 
       const key = await cache.put("https://cdn.example.com/fb-uri.bin", { path: uri });
-      const stored = await storage.read("default::" + key);
+      const stored = await storage.read("mediacache::" + key);
       expect(new TextDecoder().decode(stored!)).toBe("fb-uri");
     });
   });
@@ -205,7 +205,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const b64 = Buffer.from(text, "utf-8").toString("base64");
 
       const key = await cache.put("https://cdn.example.com/b64.bin", b64);
-      const stored = await storage.read("default::" + key);
+      const stored = await storage.read("mediacache::" + key);
       expect(new TextDecoder().decode(stored!)).toBe(text);
     });
   });

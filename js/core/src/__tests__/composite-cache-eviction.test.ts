@@ -59,7 +59,7 @@ describe("composite eviction through the real cache", () => {
 
     // Mimic the eviction engine's chunk-evict callback (a separate RangeStore
     // over the same storage, like `evictionRangeStore`).
-    await new RangeStore(storage).deleteRange("default::" + KEY, 0, 4);
+    await new RangeStore(storage).deleteRange("mediacache::" + KEY, 0, 4);
 
     const members = cache.composite(KEY).members();
     expect(await members.has("a")).toBe(false);

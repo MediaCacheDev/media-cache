@@ -1139,7 +1139,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         id rawName = cfgDict[@"name"];
         NSString *name = [rawName isKindOfClass:[NSString class]] && [rawName length] > 0
                              ? rawName
-                             : @"mediacache";
+                             : MCDefaultCacheName;
         id rawLocation = cfgDict[@"location"];
         NSString *location = [rawLocation isKindOfClass:[NSString class]] ? rawLocation : @"cache";
         cfgDict[@"basePath"] = [MCPaths resolveBasePathWithLocation:location name:name];

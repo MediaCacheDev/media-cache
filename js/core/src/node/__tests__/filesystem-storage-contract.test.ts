@@ -44,7 +44,7 @@ describe("FilesystemStorageAdapter - logical keys", () => {
 
   it("round-trips keys containing the namespace separator", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
-    const key = `default::${URL_KEY}`;
+    const key = `mediacache::${URL_KEY}`;
     await storage.write(key, bytes(10));
 
     expect(await storage.listKeys()).toEqual([key]);
