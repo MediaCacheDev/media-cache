@@ -878,7 +878,7 @@ class MediaCacheChannel {
   /// Resolve the cache key for `(url, options)` *without* dispatching
   /// a fetch. Honours the explicit-cacheKey precedence and the
   /// `includeQueryString` cache-default fallback exactly as `get(...)`
-  /// does. Used by [DownloadHandle] to install per-key listeners
+  /// does. Used by [Handle] to install per-key listeners
   /// before the fetch dispatches so a fast cache-hit can't fire
   /// events between the two calls.
   Future<String> resolveCacheKey(String url, GetOptions opts) async {

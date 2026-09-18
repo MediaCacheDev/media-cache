@@ -62,7 +62,7 @@ export function isServiceWorkerControlling(): boolean {
  * The caller is responsible for revoking the blob URL when done
  * (`URL.revokeObjectURL(src)` when `isBlob` is true).
  *
- * Note: This logic is now built into the `DownloadHandle` returned by
+ * Note: This logic is now built into the `Handle` returned by
  * `cache.get()`. In SW mode, `handle.src` is the original URL; without SW,
  * `handle.src` becomes a blob URL after resolution - and the handle owns its
  * lifecycle: call `handle.release()` (the framework hooks do it on unmount)

@@ -303,7 +303,7 @@ sequenceDiagram
     participant F as fetch + ReadableStream
     participant SA as Storage adapter<br/>(Cache API / OPFS / IndexedDB)
 
-    App->>MC: get(url) → DownloadHandle (thenable)
+    App->>MC: get(url) → Handle (thenable)
     MC->>S: resolveWithStrategy
     S->>Q: enqueue - leader/follower dedup<br/>(inFlight map + subscriber count)
     Q->>F: leader: fetch(url), stream body
@@ -445,7 +445,7 @@ concurrent `dev.mediacache.flutter.work` queue → `mediacache::MediaCache::get`
 directly via C++ headers (skips Swift MediaCacheKit) → result hopped back to
 main for `FlutterResult`.
 
-- **cancel** - `DownloadHandle.cancel` (from `getLive`/`download`) →
+- **cancel** - `Handle.cancel` (from `getLive`/`download`) →
   MethodChannel `cancelDownload` → `NativeBridge.cancelDownload` (Android, sync
   on the platform thread) / `cache->cancelDownload` (iOS, main).
 - **dispose** - Dart `dispose()` → remove event registrations → MethodChannel

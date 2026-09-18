@@ -96,7 +96,7 @@ const mintedObjectUrls = new WeakMap<object, Promise<string>>();
  * lazy, because the download handle reads `src` on every resolution.
  *
  * Memoised so that calling it twice hands back the same URL and a single
- * revoke is enough; `DownloadHandle.release()` does that revoke for you.
+ * revoke is enough; `Handle.release()` does that revoke for you.
  */
 export function objectUrlFor(
   owner: object,

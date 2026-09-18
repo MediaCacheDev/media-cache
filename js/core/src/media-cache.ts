@@ -11,7 +11,7 @@ import type {
   CacheStats,
   CacheStrategy,
   CompositeEntry,
-  DownloadHandle,
+  Handle,
   HandleSubscribeOptions,
   InvalidationMode,
   MediaCache,
@@ -60,7 +60,7 @@ import {
   registerCacheNamespace,
 } from "./namespaced-storage.js";
 import { fetchRange } from "./range-fetch.js";
-import { createDownloadHandle, makeThrottled } from "./download-handle.js";
+import { createHandle, makeThrottled } from "./handle.js";
 import { parseHlsManifest } from "./hls/manifest-parser.js";
 import { parseDashMpd } from "./dash/mpd-parser.js";
 import {
@@ -563,7 +563,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   function get(
     urlOrOptions: string | (CacheRequestOptions & { cacheKey: string }),
     maybeOptions?: CacheRequestOptions
-  ): DownloadHandle {
+  ): Handle {
     const { url, options } = resolveGetArgs(urlOrOptions, maybeOptions);
     // One request's level, when the caller asked to trace just this URL. The
     // cache's own log is used unchanged otherwise, so the common path allocates
@@ -706,7 +706,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
     })();
 
-    return createDownloadHandle({
+    return createHandle({
       promise,
       cancel: () => {
         queueHandle?.cancel();
@@ -828,7 +828,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     url: string,
     key: string,
     options: CacheRequestOptions,
-  ): DownloadHandle {
+  ): Handle {
     const log = requestLog(options);
     const range = options.range!;
     const outerAbort = new AbortController();
@@ -1015,7 +1015,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       return media;
     })();
 
-    return createDownloadHandle({
+    return createHandle({
       promise,
       cancel: onCallerAbort,
       setPriority: () => {},
@@ -1107,7 +1107,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
     // returns a `WarmVideoSectionResult`; a plain `get()` leaves this undefined
     // and keeps its fail-fast behavior.
     warm?: { warmed: number; failed: number },
-  ): DownloadHandle {
+  ): Handle {
     const log = requestLog(options);
     const outerAbort = new AbortController();
     const onCallerAbort = () => outerAbort.abort();
@@ -1256,7 +1256,7 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
       return media;
     })();
 
-    return createDownloadHandle({
+    return createHandle({
       promise,
       cancel: onCallerAbort,
       setPriority: () => {},

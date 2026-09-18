@@ -1415,7 +1415,7 @@ describe("MediaCache Integration", () => {
   // iOS Swift (`HandleTests.swift`), Android Kotlin (`HandleE2ETest.kt`),
   // and Capacitor (`web-runtime.spec.ts` + Maestro). Web is skipped at
   // the op level because the JS-backend already covers Handle behaviour
-  // via `download-handle.test`; we still run the assertions to catch
+  // via `handle.test`; we still run the assertions to catch
   // regressions in the skip-shortcut.
   it("handle: await resolves to CachedMedia, .key matches at create time", async () => {
     const r = await tapAndWaitForResult("handle-await");

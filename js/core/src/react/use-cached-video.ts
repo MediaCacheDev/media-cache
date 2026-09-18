@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import type {
   CacheRequestOptions,
   MediaCache,
-  DownloadHandle,
+  Handle,
 } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isSSR } from "./ssr.js";
@@ -18,13 +18,13 @@ export interface UseCachedVideoResult {
   /** Cancel the download. */
   cancel: () => void;
   /**
-   * Underlying `DownloadHandle` for imperative ops and opt-in subscriptions
+   * Underlying `Handle` for imperative ops and opt-in subscriptions
    * (e.g. `handle.onChange(...)`, `handle.setPriority(...)`, or
    * `cache.events.onForKey(handle.key, 'downloadProgress', …)`). `null` until a
    * download is started. Render with `src`/`loading`/`error`; use `handle` only
    * for actions/subscriptions.
    */
-  handle: DownloadHandle | null;
+  handle: Handle | null;
 }
 
 /**
@@ -51,7 +51,7 @@ export function useCachedVideo(
     }
     return { src: null, loading: false, error: null };
   });
-  const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  const [handle, setHandle] = useState<Handle | null>(null);
 
   const cancelRef = useRef<(() => void) | null>(null);
 

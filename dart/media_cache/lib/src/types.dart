@@ -1720,7 +1720,7 @@ class CacheEvent {
   /// Bytes received so far for the in-flight download. Populated on
   /// `downloadProgress`; zero on every other event type. Mirrors the
   /// field on the canonical JS / Swift / Kotlin / RN `CacheEvent`.
-  /// Carried so [DownloadHandle.on] and its throttler can byte-delta
+  /// Carried so [Handle.on] and its throttler can byte-delta
   /// gate without a second round-trip.
   final int bytesReceived;
 
@@ -2136,7 +2136,7 @@ class CacheProgress {
 }
 
 
-// ── DownloadHandle & live state ─────────────────────────────────────────
+// ── Handle & live state ─────────────────────────────────────────
 
 /// Lifecycle status reported by [HandleState] and [CachedMediaState].
 ///
@@ -2188,7 +2188,7 @@ HandleStatus parseHandleStatus(String s) {
 /// SDK. `downloadProgress` is subscriber-gated in the C++ core, so carrying
 /// `bytesReceived` here meant every handle subscribed to the event stream just
 /// to keep the field warm - work the caller never asked for. Ask for progress
-/// explicitly with [DownloadHandle.on], which throttles per subscription.
+/// explicitly with [Handle.on], which throttles per subscription.
 class HandleState {
   /// Local file path (or web blob/object URL) - what you'd hand to
   /// `Image.file` / `VideoPlayerController.file`. Matches [CachedMedia.src]
@@ -2237,7 +2237,7 @@ class HandleState {
   }
 }
 
-/// Throttling rules for [DownloadHandle.on]. ORed gates - any single
+/// Throttling rules for [Handle.on]. ORed gates - any single
 /// rule advancing is enough to deliver. Terminal events
 /// (`downloadCompleted` / `downloadFailed` / `downloadCancelled`)
 /// bypass throttling so consumers never miss the final signal.

@@ -159,7 +159,7 @@ test.describe('Capacitor Web - Handle (cache.getLive)', () => {
   // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op below is also exercised
   // on iOS Swift (`HandleTests.swift`), Android Kotlin
   // (`HandleE2ETest.kt`), and React Native (`cache-integration.test.ts`).
-  // Web runs against the JS-core's `DownloadHandle` (delegated through
+  // Web runs against the JS-core's `Handle` (delegated through
   // `MediaCacheWeb`); native platforms route through the SDK Handles.
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);

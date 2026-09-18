@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
+// dart:ffi exports its own `Handle` NativeType, which the one declared below
+// would silently shadow; hidden so an FFI signature cannot bind to the wrong
+// one.
+import 'dart:ffi' hide Handle;
 import 'dart:io' show File, Platform;
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
@@ -67,13 +70,13 @@ class MediaCache {
   /// version.
   late final MediaCacheCookies cookies = _ChannelCookies(this);
 
-  /// Mints the per-`getLive` identity that makes [DownloadHandle.cancel]
+  /// Mints the per-`getLive` identity that makes [Handle.cancel]
   /// subscriber-aware. Starts at 1 because the engine reads 0 as "no identity".
   /// Dart is single-threaded per isolate, so `++` needs no synchronisation.
   int _requestIdCounter = 0;
 
   /// Subscription-driven native producer cadence (design §10). Fed by per-key
-  /// `DownloadHandle.on(…, everyMs: …)` for progress events; pushes resolved
+  /// `Handle.on(…, everyMs: …)` for progress events; pushes resolved
   /// intervals to native and relaxes them as observers leave. See
   /// [registerProgressCadence].
   late final ProgressCadence _cadence =
@@ -436,7 +439,7 @@ class MediaCache {
       _getWithRequestId(url, options, 0);
 
   /// [requestId] identifies this caller to the engine's cancel bookkeeping so
-  /// that [DownloadHandle.cancel] withdraws one caller rather than stopping a
+  /// that [Handle.cancel] withdraws one caller rather than stopping a
   /// download other callers still want. `0` = no identity, which is what a plain
   /// [get] or a [prefetch] passes: the fetch still holds the shared download up
   /// while it runs, it just cannot be withdrawn individually.
@@ -563,22 +566,22 @@ class MediaCache {
         includeQueryString: opts?.includeQueryString ?? true);
   }
 
-  /// Returns a {@link DownloadHandle} with full event / state /
+  /// Returns a {@link Handle} with full event / state /
   /// cancel / setPriority surface - the Flutter equivalent of
   /// `cache.get(url)` returning a Handle on Swift / Kotlin / JS / RN.
   ///
   /// `cache.get(...)` continues to return `Future<CachedMedia?>` for
   /// idiomatic Dart awaitability; use `getLive(...)` (or the new
   /// `getHandle(...)` alias) when you need observation hooks.
-  DownloadHandle getLive(String url, {GetOptions? options}) {
+  Handle getLive(String url, {GetOptions? options}) {
     final opts = options ?? const GetOptions();
     final key = cacheKey(url, opts);
-    // Identity for this one fetch, so [DownloadHandle.cancel] can say "*this*
+    // Identity for this one fetch, so [Handle.cancel] can say "*this*
     // caller is done" rather than "stop this key". Several handles on the same
     // key share one download in the native engine; without an id the first
     // cancel would abort it for all of them and discard the bytes.
     final requestId = ++_requestIdCounter;
-    return DownloadHandle.internalFromCacheGet(
+    return Handle.internalFromCacheGet(
       cache: this,
       url: url,
       key: key,
@@ -595,7 +598,7 @@ class MediaCache {
   /// rely on the C++ engine's de-duplication: a parallel
   /// `cache.get(url)` and `cache.getHandle(url)` for the same key
   /// share a single underlying download.
-  DownloadHandle getHandle(String url, {GetOptions? options}) =>
+  Handle getHandle(String url, {GetOptions? options}) =>
       getLive(url, options: options);
 
   /// Reprioritise an in-flight download. No-op when no in-flight
@@ -639,7 +642,7 @@ class MediaCache {
   /// (design §10). No-op (inert disposer) for non-progress event types or a
   /// non-positive [everyMs]. [key] `null` registers a global (keyless) floor.
   /// Returns a disposer that relaxes the native producer once the finest
-  /// observer of that rate unsubscribes. Used by [DownloadHandle.on].
+  /// observer of that rate unsubscribes. Used by [Handle.on].
   void Function() registerProgressCadence(
       EventType eventType, String? key, int everyMs) {
     if (_disposed) return () {};
@@ -1671,7 +1674,7 @@ class MediaCache {
   /// Stop the download for [key] outright. The transfer is aborted and its
   /// partial bytes discarded even if other `get()` calls were sharing it, and
   /// those callers get a cancelled result - this is an imperative statement about
-  /// the download. [DownloadHandle.cancel] is the one that expresses a single
+  /// the download. [Handle.cancel] is the one that expresses a single
   /// caller's waning interest and leaves the download alone while others want it.
   Future<void> cancelDownload(String key) async {
     _checkDisposed();
@@ -1683,7 +1686,7 @@ class MediaCache {
 
   /// Withdraw one caller's interest, identified by the [requestId] its `get()`
   /// carried, stopping the download only if nobody else is waiting on it. Backs
-  /// [DownloadHandle.cancel]; see [cancelDownload] for the unconditional form.
+  /// [Handle.cancel]; see [cancelDownload] for the unconditional form.
   Future<void> _cancelDownloadRequest(String key, int requestId) async {
     _checkDisposed();
     if (requestId == 0) return cancelDownload(key);
@@ -2832,7 +2835,7 @@ class StreamingSession {
 }
 
 /// Terminal events that conclude a handle's request lifecycle.
-/// Per-handle subscribers registered through [DownloadHandle.on] are
+/// Per-handle subscribers registered through [Handle.on] are
 /// torn down right after one of these fires so short-lived handles
 /// don't leak listeners on the cache-level event stream.
 const _terminalEvents = <EventType>{
@@ -2910,12 +2913,12 @@ void Function(CacheEvent) _makeThrottled(
 /// use [on] / [once] / [onChange] / [cancel] / [setPriority] / [state]
 /// for live observation.
 ///
-/// Mirrors the canonical `DownloadHandle` shape from the JS package
-/// (`packages/media-cache/src/download-handle.ts`) and its Swift /
+/// Mirrors the canonical `Handle` shape from the JS package
+/// (`packages/media-cache/src/handle.ts`) and its Swift /
 /// Kotlin / RN twins - same field names, same defaults, same
 /// terminal-event teardown rules so cross-platform tests can compare
 /// without translation.
-class DownloadHandle {
+class Handle {
   /// Original URL passed to `cache.get(...)`. Useful for logging and
   /// for the rare consumer that wants to differentiate between two
   /// handles whose `key` collapsed to the same canonical form.
@@ -2950,7 +2953,7 @@ class DownloadHandle {
   /// still waiting for. `0` for subscribe-only handles, which own no fetch.
   final int _requestId;
 
-  DownloadHandle._({
+  Handle._({
     required MediaCache cache,
     required this.url,
     required this.key,
@@ -2975,7 +2978,7 @@ class DownloadHandle {
         // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
         // window) - hard failures, including cache-only misses, reject with
         // the real native error and land in `onError` below. Mirrors the web
-        // core's download-handle null path (settles idle, no synthetic error).
+        // core's handle null path (settles idle, no synthetic error).
         _setState(_state.copyWith(
           status: HandleStatus.idle,
           loading: false,
@@ -3187,7 +3190,7 @@ class DownloadHandle {
   /// Internal factory used by [MediaCache.getLive] / [MediaCache.get].
   /// Builds a handle with a pre-resolved `key` so per-key listeners
   /// can attach before the fetch starts.
-  static DownloadHandle internalFromCacheGet({
+  static Handle internalFromCacheGet({
     required MediaCache cache,
     required String url,
     required String key,
@@ -3198,7 +3201,7 @@ class DownloadHandle {
     // `options` is currently descriptive - it shapes the underlying
     // `future` that's already in flight. Reserved for future
     // refresh()/replay() calls that need the original options.
-    return DownloadHandle._(
+    return Handle._(
       cache: cache,
       url: url,
       key: key,

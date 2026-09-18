@@ -3302,7 +3302,7 @@ const TestRunnerPage: React.FC = () => {
     // class (`media-cache-capacitor/src/Handle.ts`); on iOS / Android
     // the Handle's `cancel` / `setPriority` / per-key event filtering
     // is forwarded through the native plugin. On web (Playwright) it
-    // delegates to the JS-core's `DownloadHandle`.
+    // delegates to the JS-core's `Handle`.
     {
       id: 'handle-await',
       label: 'Handle (getLive): await resolves to CachedMedia',
@@ -3566,7 +3566,7 @@ const TestRunnerPage: React.FC = () => {
           url: `${TEST_URL_A}?__delay_ms=300`,
         });
         // No-throw across all four priorities. On web, this routes
-        // through the JS core's `DownloadHandle.setPriority` (in-flight
+        // through the JS core's `Handle.setPriority` (in-flight
         // index lookup, see `media-cache-capacitor/src/web.ts`); on
         // iOS / Android it goes through the bridge `setPriority`
         // method to the native SDK. What we pin here is non-throw

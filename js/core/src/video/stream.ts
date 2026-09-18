@@ -163,7 +163,7 @@ export function createStream(
       listeners.set(type, set);
     }
     // Per-subscription consumer throttle for `cacheProgress` (mirrors
-    // `makeThrottled` on `DownloadHandle.on`): the producer emits at the finest
+    // `makeThrottled` on `Handle.on`): the producer emits at the finest
     // rate any observer wants, but *this* listener still only sees its own
     // requested `everyMs`. Leading edge + the terminal 100% frame always pass.
     const everyMs = type === "cacheProgress" ? (opts?.everyMs ?? 0) : 0;

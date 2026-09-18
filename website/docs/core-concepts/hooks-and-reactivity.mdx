@@ -34,12 +34,12 @@ Per-framework names (same primitives, framework-idiomatic naming):
 > primitives above project *cache-index state*. Video playback is a separate
 > tier because each primitive owns a player / MSE feed, so it returns a
 > reactive snapshot for rendering **and** the underlying `handle`
-> (`DownloadHandle` / `StreamHandle`) for imperative ops and opt-in
+> (`Handle` / `StreamHandle`) for imperative ops and opt-in
 > subscriptions:
 >
 > | Tier | React / Preact / RN / Vue | Solid | Svelte | Angular | Returns |
 > |---|---|---|---|---|---|
-> | Cached video (download-then-play) | `useCachedVideo(url)` | `createCachedVideo(url)` | `createCachedVideoStore(cache, url)` | `service.getVideo(url)` | `{ src, loading, error, cancel, handle }` (`handle: DownloadHandle \| null`) |
+> | Cached video (download-then-play) | `useCachedVideo(url)` | `createCachedVideo(url)` | `createCachedVideoStore(cache, url)` | `service.getVideo(url)` | `{ src, loading, error, cancel, handle }` (`handle: Handle \| null`) |
 > | Streaming video (stream-while-cache) | `useVideoStream(opts)` *(RN: `<StreamingVideo>` component)* | `createVideoStream(url, opts)` | `createVideoStreamStore(cache, url)` | `service.videoStream(url, opts)` | `{ phase, attached, caching, loading, error, videoRef, attachTo, startCaching, stopCaching, destroy, session, handle }` (`handle: StreamHandle \| null`) |
 >
 > Render with the snapshot fields; reach for `handle` only for actions
@@ -292,7 +292,7 @@ the lifetime you need:
 | Imperative side effect for one request (analytics, throttled writes) | `cache.get(url).on('downloadProgress', cb, opts?)` | tied to the handle (auto-disposed when it settles) |
 | Durable / arbitrary keyed events that outlive a request | `cache.events.onForKey(key, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
 
-`cache.get(url)` already *returns* the `DownloadHandle`, so you never need
+`cache.get(url)` already *returns* the `Handle`, so you never need
 the hook to hand one back - subscribe in an effect and return the handle's
 `off()` for cleanup. (The video hooks expose a handle because the player
 needs imperative control bound to the same resolution; the media tier gets
@@ -336,7 +336,7 @@ with different surface idioms:
 
 | Layer | iOS (Combine) | Android (Flow) | Flutter |
 |---|---|---|---|
-| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `DownloadHandle`; `handle.state` is `Stream<HandleState>` |
+| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `Handle`; `handle.state` is `Stream<HandleState>` |
 | URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
 | Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
 | Live download | `handle.state` is the per-handle stream | same | same |

@@ -120,19 +120,19 @@ fire-and-forget form of the same fan-out at low priority.
 
 | Binding | `cache.get(url)` returns | Awaitable via | Per-item events | Cancel / SetPriority |
 |---|---|---|---|---|
-| JS core (`media-cache`) | `DownloadHandle` (extends `Promise<CachedMedia>`) | `await handle` | `handle.on(...)` / `handle.once(...)` | `handle.cancel()` / `handle.setPriority(...)` |
+| JS core (`media-cache`) | `Handle` (extends `Promise<CachedMedia>`) | `await handle` | `handle.on(...)` / `handle.once(...)` | `handle.cancel()` / `handle.setPriority(...)` |
 | React Native | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Capacitor / Ionic | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Swift (`MediaCacheKit`) | `Handle` (class) | `try await handle.value` | `handle.on(.downloadProgress, ...)` | same |
 | Kotlin (`media-cache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
-| **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
+| **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)`, which returns the same `Handle` | `cache.getLive(url).cancel()` |
 
 <PlatformSection platforms="flutter">
 
 
 ### Flutter is the deliberate exception
 
-Dart's `await` is not extensible - an arbitrary `DownloadHandle` class
+Dart's `await` is not extensible - an arbitrary `Handle` class
 can't await directly to a `CachedMedia`. So that `await cache.get(url)`
 keeps its natural Dart shape (instead of forcing
 `(await cache.get(url).asFuture)` everywhere), the Flutter binding keeps
@@ -180,7 +180,7 @@ off();
 
 > **Capacitor web parity.** On the web backend, `cancelDownload`,
 > `cancelAllDownloads`, and `setPriority` reach into the JS core's
-> `DownloadHandle.cancel()` / `.setPriority(...)`, so behaviour matches
+> `Handle.cancel()` / `.setPriority(...)`, so behaviour matches
 > iOS / Android.
 
 ---

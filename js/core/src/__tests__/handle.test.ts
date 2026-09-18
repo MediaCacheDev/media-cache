@@ -5,7 +5,7 @@
 // because Node happens to have `URL.createObjectURL` - the same coincidence
 // that let `src` be wrong off the web for so long.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createDownloadHandle } from "../download-handle.js";
+import { createHandle } from "../handle.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import type { CachedMedia, HandleState, StorageAdapter } from "../types.js";
 
@@ -50,11 +50,11 @@ function makeCacheEntry(overrides: Partial<CachedMedia> = {}): CachedMedia {
   };
 }
 
-describe("createDownloadHandle", () => {
+describe("createHandle", () => {
   // ─── Initial state ────────────────────────────────────────────
 
   it("starts with loading=true, status=downloading, src=null when no immediateSrc", () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -70,7 +70,7 @@ describe("createDownloadHandle", () => {
   });
 
   it("starts with src set when immediateSrc provided (SW mode)", () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -86,7 +86,7 @@ describe("createDownloadHandle", () => {
 
   it("resolves to cached state after promise settles", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -119,7 +119,7 @@ describe("createDownloadHandle", () => {
         version: "ignored-because-etag-wins",
       },
     });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -134,7 +134,7 @@ describe("createDownloadHandle", () => {
     const result = makeCacheEntry({
       metadata: { ...makeCacheEntry().metadata, etag: null, version: "v42" },
     });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -149,7 +149,7 @@ describe("createDownloadHandle", () => {
     const result = makeCacheEntry({
       metadata: { ...makeCacheEntry().metadata, etag: '"abc"' },
     });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -175,7 +175,7 @@ describe("createDownloadHandle", () => {
       src: "https://cdn.example.com/clip.mp4#t=10,20",
       metadata: { ...makeCacheEntry().metadata, etag: '"v1"' },
     });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -201,7 +201,7 @@ describe("createDownloadHandle", () => {
     });
 
     const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(stale),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -221,7 +221,7 @@ describe("createDownloadHandle", () => {
 
   it("is thenable and awaitable", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -237,7 +237,7 @@ describe("createDownloadHandle", () => {
 
   it("supports .catch()", async () => {
     const error = new Error("network fail");
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.reject(error),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -251,7 +251,7 @@ describe("createDownloadHandle", () => {
   it("supports .finally()", async () => {
     const finallyCb = vi.fn();
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -268,7 +268,7 @@ describe("createDownloadHandle", () => {
     const result = makeCacheEntry();
     const states: HandleState[] = [];
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -290,7 +290,7 @@ describe("createDownloadHandle", () => {
     let { promise, resolve } = makeDeferred<CachedMedia>();
     const listener = vi.fn();
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise,
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -311,7 +311,7 @@ describe("createDownloadHandle", () => {
     const l1 = vi.fn();
     const l2 = vi.fn();
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -332,7 +332,7 @@ describe("createDownloadHandle", () => {
     const error = new Error("download failed");
     const states: HandleState[] = [];
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.reject(error),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -349,7 +349,7 @@ describe("createDownloadHandle", () => {
   });
 
   it("wraps non-Error rejection in Error", async () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.reject("string error"),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -368,7 +368,7 @@ describe("createDownloadHandle", () => {
   it("reports cancelled, not idle, on AbortError", async () => {
     const abortError = new DOMException("cancelled", "AbortError");
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.reject(abortError),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -401,7 +401,7 @@ describe("createDownloadHandle", () => {
     it("reports cancelled on an AbortError that is a plain Error", async () => {
       const abortError = Object.assign(new Error("cancelled"), { name: "AbortError" });
 
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.reject(abortError),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -417,7 +417,7 @@ describe("createDownloadHandle", () => {
     it("surfaces the real failure rather than a missing-global error", async () => {
       const failure = new Error("Download interrupted.");
 
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.reject(failure),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -434,7 +434,7 @@ describe("createDownloadHandle", () => {
 
   it("delegates cancel to init.cancel", () => {
     const cancel = vi.fn();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel,
       setPriority: vi.fn(),
@@ -450,7 +450,7 @@ describe("createDownloadHandle", () => {
   // `downloadCancelled` event is coming. A handle that waited for the bus would
   // sit at `downloading` forever in the case only it knows about.
   it("reports cancelled immediately, without waiting for the download", () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -470,7 +470,7 @@ describe("createDownloadHandle", () => {
   // back to life.
   it("stays cancelled when the shared download later succeeds", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -488,7 +488,7 @@ describe("createDownloadHandle", () => {
   });
 
   it("does not rewrite the status of a handle that already resolved", async () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(makeCacheEntry()),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -504,7 +504,7 @@ describe("createDownloadHandle", () => {
 
   it("delegates setPriority to init.setPriority", () => {
     const setPriority = vi.fn();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority,
@@ -529,7 +529,7 @@ describe("createDownloadHandle", () => {
     vi.stubGlobal("Blob", globalThis.Blob);
 
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -565,7 +565,7 @@ describe("createDownloadHandle", () => {
 
     // A custom cache key, which is when the placeholder stops being loadable.
     const result = makeCacheEntry({ src: "v-dl" });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -598,7 +598,7 @@ describe("createDownloadHandle", () => {
     };
 
     const result = makeCacheEntry({ src: "https://cdn.example.com/network-only.bin" });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -618,7 +618,7 @@ describe("createDownloadHandle", () => {
     };
 
     const result = makeCacheEntry({ src: "https://cdn.example.com/fallback.jpg" });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -637,7 +637,7 @@ describe("createDownloadHandle", () => {
     };
 
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -670,7 +670,7 @@ describe("createDownloadHandle", () => {
 
     it("revokes the blob URL created on resolution", async () => {
       const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/u1"]);
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(makeCacheEntry()),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -687,7 +687,7 @@ describe("createDownloadHandle", () => {
 
     it("is idempotent - second call is a no-op", async () => {
       const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/u1"]);
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(makeCacheEntry()),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -707,7 +707,7 @@ describe("createDownloadHandle", () => {
       vi.stubGlobal("URL", { ...URL, revokeObjectURL });
 
       // SW mode: immediateSrc is the original URL, no storage read.
-      const swHandle = createDownloadHandle({
+      const swHandle = createHandle({
         promise: Promise.resolve(makeCacheEntry()),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -717,7 +717,7 @@ describe("createDownloadHandle", () => {
       swHandle.release();
 
       // Cache-key fallback: no storage → src stays result.src (the key).
-      const keyHandle = createDownloadHandle({
+      const keyHandle = createHandle({
         promise: Promise.resolve(makeCacheEntry({ src: "hero.jpg" })),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -732,7 +732,7 @@ describe("createDownloadHandle", () => {
 
     it("survives a throwing URL.revokeObjectURL (React Native stub)", async () => {
       stubBlobUrls(["blob:http://localhost/u1"], { revokeThrows: true });
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(makeCacheEntry()),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -748,7 +748,7 @@ describe("createDownloadHandle", () => {
     it("revokes a blob created after release (late resolution)", async () => {
       const { revokeObjectURL } = stubBlobUrls(["blob:http://localhost/late"]);
       const { promise, resolve } = makeDeferred<CachedMedia>();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise,
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -773,7 +773,7 @@ describe("createDownloadHandle", () => {
         "blob:http://localhost/fresh",
       ]);
       const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(makeCacheEntry({ status: "cached", fromCache: true })),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -802,7 +802,7 @@ describe("createDownloadHandle", () => {
         "blob:http://localhost/fresh",
       ]);
       const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(makeCacheEntry({ status: "cached", fromCache: true })),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -843,7 +843,7 @@ describe("createDownloadHandle", () => {
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -882,7 +882,7 @@ describe("createDownloadHandle", () => {
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -910,7 +910,7 @@ describe("createDownloadHandle", () => {
     const revalidation = { promise: revalPromise };
 
     const states: HandleState[] = [];
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -949,7 +949,7 @@ describe("createDownloadHandle", () => {
     const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -981,7 +981,7 @@ describe("createDownloadHandle", () => {
     const result = makeCacheEntry({ status: "cached", fromCache: true });
     const states: HandleState[] = [];
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1002,7 +1002,7 @@ describe("createDownloadHandle", () => {
 
   it("bind() sets target.src immediately when URI is available", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1017,7 +1017,7 @@ describe("createDownloadHandle", () => {
 
   it("bind() updates target.src on state change", async () => {
     const result = makeCacheEntry({ src: "resolved-key" });
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1033,7 +1033,7 @@ describe("createDownloadHandle", () => {
 
   it("bind() uses custom attribute name", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1060,7 +1060,7 @@ describe("createDownloadHandle", () => {
     const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1096,7 +1096,7 @@ describe("createDownloadHandle", () => {
     const { promise: revalPromise, resolve: resolveReval } = makeDeferred<CachedMedia | null>();
     const revalidation = { promise: revalPromise };
 
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(staleResult),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1122,7 +1122,7 @@ describe("createDownloadHandle", () => {
 
   it("bind() works with arbitrary object property", async () => {
     const result = makeCacheEntry();
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: Promise.resolve(result),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1137,19 +1137,19 @@ describe("createDownloadHandle", () => {
 
   // ─── Symbol.toStringTag ───────────────────────────────────────
 
-  it("has DownloadHandle as toStringTag", () => {
-    const handle = createDownloadHandle({
+  it("has Handle as toStringTag", () => {
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority: vi.fn(),
       immediateSrc: null,
     });
 
-    expect(handle[Symbol.toStringTag]).toBe("DownloadHandle");
+    expect(handle[Symbol.toStringTag]).toBe("Handle");
   });
 
   it("is instanceof Promise (not just thenable)", () => {
-    const handle = createDownloadHandle({
+    const handle = createHandle({
       promise: new Promise(() => {}),
       cancel: vi.fn(),
       setPriority: vi.fn(),
@@ -1164,7 +1164,7 @@ describe("createDownloadHandle", () => {
   describe("per-handle event subscriptions", () => {
     it("exposes the cache key supplied at construction", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1177,7 +1177,7 @@ describe("createDownloadHandle", () => {
 
     it("on() routes events scoped to the handle's key only", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1198,7 +1198,7 @@ describe("createDownloadHandle", () => {
 
     it("on() returned unsubscribe removes the listener", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1216,7 +1216,7 @@ describe("createDownloadHandle", () => {
     it("auto-disposes per-handle listeners when the promise resolves", async () => {
       const emitter = new CacheEventEmitter();
       const result = makeCacheEntry();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.resolve(result),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1239,7 +1239,7 @@ describe("createDownloadHandle", () => {
 
     it("auto-disposes per-handle listeners when the promise rejects", async () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: Promise.reject(new Error("boom")),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1254,7 +1254,7 @@ describe("createDownloadHandle", () => {
     });
 
     it("on() is a no-op (returns inert unsubscribe) when no emitter is provided", () => {
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1268,7 +1268,7 @@ describe("createDownloadHandle", () => {
 
     it("once() resolves with a matching event for this handle's key", async () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1291,7 +1291,7 @@ describe("createDownloadHandle", () => {
   describe("throttling", () => {
     it("delivers all events when no throttle options are passed", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1309,7 +1309,7 @@ describe("createDownloadHandle", () => {
 
     it("`every` rate-limits time-adjacent emits but always lets the leading event through", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1328,7 +1328,7 @@ describe("createDownloadHandle", () => {
 
     it("`deltaPercent` lets bigger jumps through even when `everyMs` blocks", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),
@@ -1350,7 +1350,7 @@ describe("createDownloadHandle", () => {
 
     it("terminal events bypass throttling when trailing=true (default)", () => {
       const emitter = new CacheEventEmitter();
-      const handle = createDownloadHandle({
+      const handle = createHandle({
         promise: new Promise(() => {}),
         cancel: vi.fn(),
         setPriority: vi.fn(),

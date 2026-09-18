@@ -97,11 +97,11 @@ hot events, and its knobs aren't reachable from any binding.
 
 | Layer | Cache-level subscribe | Throttle on cache-level? | Per-handle throttle | Throttle field name |
 |---|---|---|---|---|
-| **JS/web core** | `cache.on(type, cb)` / `once` (`media-cache.ts:1416`) | **No** | `handle.on(type, cb, opts)` via private `makeThrottled` (`download-handle.ts:343`) | `every` |
+| **JS/web core** | `cache.on(type, cb)` / `once` (`media-cache.ts:1416`) | **No** | `handle.on(type, cb, opts)` via private `makeThrottled` (`handle.ts:343`) | `every` |
 | **JS store/hooks** | event-driven `CacheSnapshot` (`state-store.ts`) | download hooks only, via `subscribeKeyThrottled` | `useCacheDownload(..., opts)` | `everyMs` |
 | **React Native** | `MediaCache.on(type, cb)` (native filter + `NativeEventEmitter`) | **No** | `Handle.on(type, cb, opts)` JS-side (`Handle.ts:368`) | `every` |
 | **Capacitor** | `plugin.on({cacheId,eventType})` + `addListener('MediaCacheEvent')` | **No** | `getLive().on(type, cb, opts)` JS-side (`Handle.ts:337`) | `every` |
-| **Flutter** | `cache.eventStream()` broadcast (`EventChannel`/FFI) | **No** | `DownloadHandle.on(type, cb, opts)` via `_makeThrottled` | `every` |
+| **Flutter** | `cache.eventStream()` broadcast (`EventChannel`/FFI) | **No** | `Handle.on(type, cb, opts)` via `_makeThrottled` | `every` |
 | **Native Android** | `MediaCache.on(Int, EventCallback): Int` (`MediaCache.kt:1339`) | **No** | `Handle.on(eventType, SubscribeOptions, listener)` (`Handle.kt:315`) | `everyMs` |
 | **Native iOS** | `MediaCache.on(EventType, handler): Cancellable` (`MediaCache.swift:1292`) | **No** | `Handle.on(eventType, options:, handler:)` (`Handle.swift:266`) | `everyMs` |
 
@@ -274,7 +274,7 @@ C++ underneath; it emits `downloadProgress` per chunk in `strategies.ts`
 with no coalescing. Apply the **same** interval + min-bytes gate there, with the
 **same** `downloadProgressIntervalMs` / `downloadProgressMinBytes` config and
 terminal-flush semantics, so web behaves identically to the native cores. A shared
-`makeThrottled`-style helper already exists (`download-handle.ts:84`); factor a
+`makeThrottled`-style helper already exists (`handle.ts:84`); factor a
 source-side variant keyed per download.
 
 ### 4.2 Add `SubscribeOptions` to cache-level subscription everywhere (I2)
@@ -653,7 +653,7 @@ bridge hop). Documenting this two-layer model is the actionable output.
 ### 9.3 The real defect this surfaced - stale `every` (renamed to `everyMs`)
 
 §4.3 renamed the throttle field `every → everyMs` in every **core**
-(`download-handle.ts`, RN `Handle.ts`, Flutter `SubscribeOptions`; native
+(`handle.ts`, RN `Handle.ts`, Flutter `SubscribeOptions`; native
 Android/iOS already used `everyMs`). But several **call sites** were not updated
 and still pass `every`, which:
 
@@ -737,7 +737,7 @@ The two layers of §9.2 are asymmetric in reach:
   and **is** passed to native (`mc_config_t.download_progress_interval_ms`). It
   is the floor - the fastest anyone can receive.
 - **L2** (`handle.on(…, { everyMs })`) is a **consumer** filter applied in JS by
-  `makeThrottled` (`download-handle.ts:84,357`) - it is **not** sent to native.
+  `makeThrottled` (`handle.ts:84,357`) - it is **not** sent to native.
   It can only *drop* already-emitted events, never synthesise ones that don't
   exist.
 
@@ -936,7 +936,7 @@ retunable via the same C ABI, reserved for the streaming path.
 |---|---|---|
 | **C++ core** | `progress_gate.h` (`ProgressCadence`), `download_manager.{h,cpp}`, `media_cache.{h,cpp}` | `(key→interval/minBytes)` registry + `"*"` global; `setProgressCadence(kind,…)` / `clearProgressCadence`; both gates `resolve()` per emit. Tests: `test_download_progress.cpp`, `test_capi_events.cpp`. |
 | **C ABI** | `mediacache.h`, `mediacache_capi.cpp` | `mc_set_progress_cadence(cache, kind, key, interval_ms, min_bytes)` / `mc_clear_progress_cadence`. |
-| **Web / JS-core** | `event-emitter.ts` (`registerProgressCadence`/`minProgressInterval`), `download-handle.ts`, `media-cache.ts`, `strategies.ts` | Emitter cadence registry (min across per-key + global); `handle.on`/`cache.on` register on sub/unsub; `makeProgressGate` reads the resolved interval per tick. `downloadProgress` only (see B). Tests: `event-emitter.test.ts`. |
+| **Web / JS-core** | `event-emitter.ts` (`registerProgressCadence`/`minProgressInterval`), `handle.ts`, `media-cache.ts`, `strategies.ts` | Emitter cadence registry (min across per-key + global); `handle.on`/`cache.on` register on sub/unsub; `makeProgressGate` reads the resolved interval per tick. `downloadProgress` only (see B). Tests: `event-emitter.test.ts`. |
 | **RN JS** | `MediaCache.ts` (`NativeProgressCadence`), `Handle.ts`, `NativeMediaCache.ts`, `types.ts` | JS ref-count + min + diff-push to `nm.setProgressCadence`/`clearProgressCadence` (optional → old builds degrade). Tests: `progress-cadence.test.ts`. |
 | **RN iOS** | `ios/MediaCacheModule.mm` | `setProgressCadence` / `clearProgressCadence` → `cache->setProgressCadence(...)`. |
 | **RN Android** | `NativeBridge.kt`, `jni_bridge.cpp`, Kotlin `MediaCache.kt`, `MediaCacheModule.kt`, oldarch spec | JNI + `@ReactMethod` → `cache->setProgressCadence(...)`. |
@@ -983,7 +983,7 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
     `create` config now also forwards `downloadProgress*`/`cacheProgress*`
     interval/min-bytes so an app's coarse default is honoured there as on native.
 - **Flutter.** A pure-Dart `ProgressCadence` aggregator on `MediaCache`;
-  `DownloadHandle.on(…, everyMs: …)` registers via `registerProgressCadence`.
+  `Handle.on(…, everyMs: …)` registers via `registerProgressCadence`.
   The push/clear callbacks dispatch on the hybrid bridge - MethodChannel on
   Android/iOS, direct FFI on desktop. New C-ABI bindings
   (`mc_set_progress_cadence` / `mc_clear_progress_cadence`, nullable/lazy so old
@@ -1000,12 +1000,12 @@ The two remaining bridge SDKs now self-wire cadence exactly like RN, and the web
   buffer-bar consumer stops the source walking buffered ranges every tick. Each
   subscription *also* gets a per-listener consumer throttle
   (`makeCacheProgressThrottle`, leading + terminal-100% always pass), mirroring
-  `makeThrottled` on `DownloadHandle.on`.
+  `makeThrottled` on `Handle.on`.
 
 | Layer | File(s) | What |
 |---|---|---|
 | **Capacitor** | `src/progress-cadence.ts`, `src/index.ts` (per-`cacheId` aggregator + `destroy` cleanup + `getLive` wiring), `src/Handle.ts` (`registerCadence`), `src/definitions.ts`, `ios/Plugin/MediaCachePlugin.swift`, `android/.../MediaCachePlugin.kt`; plus public `MediaCacheKit.MediaCache.setProgressCadence/clear`. **Web:** `src/web.ts` (`setProgressCadence`/`clearProgressCadence` → JS-core `_emitter.registerProgressCadence`; config forwards `*ProgressIntervalMs`/`*MinBytes`). `downloadProgress` only. Tests: `src/__tests__/progress-cadence.test.ts` (10), `src/__tests__/web-cadence.test.ts` (8); e2e `test-app-ionic/e2e/web-runtime.spec.ts` (`handle-cadence-retune`, now runs on web). |
-| **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `DownloadHandle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
+| **Flutter** | `lib/src/progress_cadence.dart`, `lib/src/media_cache_io.dart` (`registerProgressCadence` + `Handle.on`), `lib/src/bindings.dart` (FFI), `lib/src/media_cache_channel.dart`, `android/.../FlutterMediaCachePlugin.kt`, `ios/Classes/FlutterMediaCachePlugin.mm`. Both kinds. Tests: `test/progress_cadence_test.dart` (11). |
 | **Web (`media-cache`) - progressive/MSE** | `types.ts` (`StreamSubscribeOptions.everyMs`), `video/cache-progress-cadence.ts` (shared `makeCacheProgressThrottle`), `video/stream.ts` (stream-scoped cadence + warm gate + provider), `video/mse-session.ts` (`getCacheProgressGateMs` + `emitCacheProgress` gate). Tests: `video/__tests__/stream.test.ts`, `video/__tests__/mse-session.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`. |
 | **Web (`media-cache`) - adaptive (HLS/DASH)** | `video/adaptive-stream-handle.ts` (forwards `StreamSubscribeOptions` to the producer and re-applies them on delivery), `video/adaptive-player.ts` (producer: composite coverage as members land, gated on the shared cadence), `video/video-member-store.ts` (`onMemberWritten`), threaded through `hls/hls-cache-loader.ts` and `dash/dash-cache-interceptor.ts`. `everyMs` + `includeRanges` gate the coverage read, not just the payload. `totalSize` / `percent` are 0 by contract - a manifest carries no byte lengths, same as the C++ core for a composite parent. Tests: `video/__tests__/adaptive-cache-progress.test.ts`, `video/__tests__/video-member-coverage.test.ts`, `video/__tests__/cache-progress-cadence.test.ts`; e2e `video-hls-cache-progress` on both web suites. |
 

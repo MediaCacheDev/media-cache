@@ -525,7 +525,7 @@ class Handle internal constructor(
 
     /**
      * Wraps a listener with [SubscribeOptions]-driven throttling.
-     * Mirrors the JS `download-handle.ts#makeThrottled`, Dart
+     * Mirrors the JS `handle.ts#makeThrottled`, Dart
      * `_makeThrottled` and Swift `Handle.swift#makeThrottled` - the three
      * rate gates ([SubscribeOptions.everyMs], [SubscribeOptions.deltaPercent],
      * [SubscribeOptions.deltaBytes]) are OR-ed: a non-terminal event passes

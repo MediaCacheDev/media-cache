@@ -1502,7 +1502,7 @@ export interface CachedMedia {
    * - **File-backed storage** (Node's `FilesystemStorageAdapter`, the React
    *   Native adapters): a `file://` URI. Zero-copy and streamable - unlike a
    *   `blob:` URL, which would copy the whole asset into the heap and pin it
-   *   there until {@link DownloadHandle.release}.
+   *   there until {@link Handle.release}.
    * - **On the web**: a `blob:` URL created from the cached bytes.
    * - **Neither** (memory storage off the web): `""`, with a warning. There is
    *   no honest URL for bytes that live only in a heap `Map` - the cache key
@@ -1534,7 +1534,7 @@ export interface CachedMedia {
    *
    * Nothing is allocated unless you call this. The result is memoised, so
    * calling it twice returns the same URL, and
-   * {@link DownloadHandle.release} revokes it. If you are holding a bare
+   * {@link Handle.release} revokes it. If you are holding a bare
    * `CachedMedia` with no handle, revoke it yourself with
    * `URL.revokeObjectURL` - until you do, the bytes stay pinned in the heap.
    */
@@ -1542,7 +1542,7 @@ export interface CachedMedia {
 }
 
 /**
- * Live state exposed by a DownloadHandle - same shape regardless of SW mode.
+ * Live state exposed by a Handle - same shape regardless of SW mode.
  *
  * `"cancelled"` means this caller withdrew: `handle.cancel()` was called, or the
  * `options.signal` passed to `get()` was aborted. It is reported immediately and
@@ -1672,7 +1672,7 @@ export interface HandleSubscribeOptions {
  * main-thread cache resolution; without SW `src` starts as `null` and
  * becomes a blob URL once the data is downloaded.
  */
-export interface DownloadHandle extends Promise<CachedMedia> {
+export interface Handle extends Promise<CachedMedia> {
   cancel(): void;
   setPriority(priority: Priority): void;
 
@@ -1955,7 +1955,7 @@ export interface StreamSubscribeOptions {
    * walking buffered ranges 10× a second. `0` / omitted = unthrottled (the
    * historical default: emit on every head-fill write / cache-loop tick). Finer
    * than the cache-loop tick is bounded by the tick - the producer cannot emit
-   * faster than it fetches. Mirrors `everyMs` on `DownloadHandle.on` for
+   * faster than it fetches. Mirrors `everyMs` on `Handle.on` for
    * `downloadProgress`.
    */
   everyMs?: number;
@@ -2352,8 +2352,8 @@ export interface MediaCache {
    * is redundant - the URL is ignored (the resolver mints it from the key).
    * Prefer the options-only overload for key-addressed requests.
    */
-  get(url: string, options?: CacheRequestOptions): DownloadHandle;
-  get(options: CacheRequestOptions & { cacheKey: string }): DownloadHandle;
+  get(url: string, options?: CacheRequestOptions): Handle;
+  get(options: CacheRequestOptions & { cacheKey: string }): Handle;
 
   /**
    * Store data directly into the cache with full metadata/eviction tracking.

@@ -15,7 +15,7 @@ library;
 ///
 /// The sort is the part that bites. The core treats `?b=2&a=1` and `?a=1&b=2`
 /// as one key, so a caller that derives a key locally and compares it against
-/// the key on an event (which is what `DownloadHandle.on` does to filter) will
+/// the key on an event (which is what `Handle.on` does to filter) will
 /// match nothing at all if it skips the sort and the URL's params happen to be
 /// written out of alphabetical order.
 ///

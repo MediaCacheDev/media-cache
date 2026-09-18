@@ -26,7 +26,7 @@ export type {
   CacheEvent,
   CacheEventType,
   CacheStats,
-  DownloadHandle,
+  Handle,
 } from "../types.js";
 export type {
   CacheStore,

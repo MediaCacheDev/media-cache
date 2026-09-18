@@ -33,7 +33,7 @@ val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 
 ## Reactive Stale-While-Revalidate
 
-When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
+When using the `stale-while-revalidate` strategy, the `Handle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
 
 The SWR implementation follows a **spec-compliant 3-state model** based on the HTTP `Cache-Control` directives `max-age` and `stale-while-revalidate` (per [RFC 5861](https://tools.ietf.org/html/rfc5861)):
 

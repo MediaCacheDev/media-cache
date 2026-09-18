@@ -58,10 +58,10 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 })
 ```
 
-`cache.get()` returns a `DownloadHandle` - a Promise you can also poll
+`cache.get()` returns a `Handle` - a Promise you can also poll
 synchronously via `handle.src` / `handle.status` / `handle.loading`,
 subscribe to via `handle.onChange()`, or bind directly to a DOM element via
-`handle.bind(imgEl)`. See the [DownloadHandle](/core-concepts/the-handle) section
+`handle.bind(imgEl)`. See the [Handle](/core-concepts/the-handle) section
 below for the full surface.
 
 </TabItem>

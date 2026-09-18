@@ -547,7 +547,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"resolveCacheKey"]) {
             // Resolve the cache key for `(url, options)` *without* dispatching
-            // a fetch. Lets `DownloadHandle` install per-key listeners *before*
+            // a fetch. Lets `Handle` install per-key listeners *before*
             // calling `get()` so a fast cache-hit can't fire events between
             // the two calls. Honours the explicit-cacheKey precedence and
             // the `includeQueryString` cache-default fallback exactly as
@@ -1802,7 +1802,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                 // `bytesReceived` / `totalBytes` are populated for
                 // `downloadProgress` and `cacheProgress` (cachedBytes /
                 // totalSize); zero on other event types. Carried so Dart
-                // `DownloadHandle.on(...)` / `cacheProgressStream` can do
+                // `Handle.on(...)` / `cacheProgressStream` can do
                 // byte-level updates without a second round-trip.
                 @"bytesReceived": @(event.bytesReceived),
                 @"totalBytes":    @(event.totalBytes),

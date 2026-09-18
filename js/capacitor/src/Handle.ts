@@ -20,7 +20,7 @@ import { LogEvent } from './log-vocabulary';
 
 // ─── Handle for media-cache-capacitor ──────────────────────────────────────
 //
-// Mirrors the canonical `DownloadHandle` from `js/core` and
+// Mirrors the canonical `Handle` from `js/core` and
 // its Swift / Kotlin / RN / Flutter twins. Same throttling semantics
 // (leading/trailing, ORed time/percent/byte gates), same terminal-event
 // teardown rules - Configurator snippets and cross-platform tests
@@ -235,7 +235,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
           // unresolvable seconds-range window) - hard failures, including
           // cache-only misses, reject with the real native error and land
           // in the rejection branch below. Mirrors the web core's
-          // download-handle null path (settles idle, no synthetic error).
+          // handle null path (settles idle, no synthetic error).
           this._setState({ status: 'idle' });
         }
       },

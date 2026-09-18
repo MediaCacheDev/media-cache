@@ -463,7 +463,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 // Resolve the cache key for `(url, options)` *without*
-                // dispatching a fetch. Lets `DownloadHandle` install per-
+                // dispatching a fetch. Lets `Handle` install per-
                 // key listeners *before* `get()` so a fast cache-hit
                 // can't fire events between the two calls.
                 "resolveCacheKey" -> {

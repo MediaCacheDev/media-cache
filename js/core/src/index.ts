@@ -221,7 +221,7 @@ export type {
   TimeRange,
   PrefetchItem,
   CachedMedia,
-  DownloadHandle,
+  Handle,
   StreamOptions,
   StreamHandle,
   WarmVideoSectionOptions,

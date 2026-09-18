@@ -2,7 +2,7 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CachedMedia,
-  DownloadHandle,
+  Handle,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
 import { isCancellation } from "../errors.js";
@@ -12,8 +12,8 @@ export interface UseCachedVideoResult {
   loading: boolean;
   error: Error | null;
   cancel: () => void;
-  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
-  handle: DownloadHandle | null;
+  /** Underlying `Handle` for imperative ops / opt-in subscriptions. */
+  handle: Handle | null;
 }
 
 /**
@@ -39,7 +39,7 @@ export function useCachedVideo(
     loading: boolean;
     error: Error | null;
   }>({ src: null, loading: false, error: null });
-  const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  const [handle, setHandle] = useState<Handle | null>(null);
 
   const cancelRef = useRef<(() => void) | null>(null);
   const cancel = useCallback(() => { cancelRef.current?.(); cancelRef.current = null; }, []);

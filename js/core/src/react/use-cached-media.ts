@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import type { CachedMedia, CacheRequestOptions, DownloadHandle, HandleStatus } from "../types.js";
+import type { CachedMedia, CacheRequestOptions, Handle, HandleStatus } from "../types.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useResolvedCache } from "./context.js";
 import { isSSR } from "./ssr.js";
@@ -122,7 +122,7 @@ export function useCachedMedia(
     };
   });
 
-  const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  const [handle, setHandle] = useState<Handle | null>(null);
   // Bumped by `refresh()` to retrigger the resolve effect with the same
   // `(url, options)`. Kept out of the public state shape because consumers
   // never need to read it.
@@ -168,7 +168,7 @@ export function useCachedMedia(
       h.cancel();
       // Revoke the handle's blob URL (non-SW web mode) so the bytes can be
       // freed - the consuming element is unmounting with us. No-op when
-      // `src` is not a blob URL. See DownloadHandle.release().
+      // `src` is not a blob URL. See Handle.release().
       h.release();
       setHandle(null);
     };

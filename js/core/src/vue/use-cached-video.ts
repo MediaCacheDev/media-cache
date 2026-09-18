@@ -2,7 +2,7 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CachedMedia,
-  DownloadHandle,
+  Handle,
 } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
 import { isCancellation } from "../errors.js";
@@ -12,8 +12,8 @@ export interface UseCachedVideoResult {
   loading: Ref<boolean>;
   error: Ref<Error | null>;
   cancel: () => void;
-  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
-  handle: Ref<DownloadHandle | null>;
+  /** Underlying `Handle` for imperative ops / opt-in subscriptions. */
+  handle: Ref<Handle | null>;
 }
 
 /**
@@ -35,7 +35,7 @@ export function useCachedVideo(
   const src = defaultRef<string | null>(null);
   const loading = defaultRef(false);
   const error = defaultRef<Error | null>(null);
-  const handle = defaultRef<DownloadHandle | null>(null);
+  const handle = defaultRef<Handle | null>(null);
 
   let cancelFn: (() => void) | null = null;
   let releaseFn: (() => void) | null = null;

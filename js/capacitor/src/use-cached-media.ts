@@ -292,7 +292,7 @@ export function watchMedia(
     try {
       // Surface the in-flight phase so consumers can render a subtle
       // overlay (e.g. spinner) without losing the previously resolved
-      // bytes. Mirrors the web `DownloadHandle` contract.
+      // bytes. Mirrors the web `Handle` contract.
       emit({
         ...state,
         loading: true,

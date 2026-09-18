@@ -12,7 +12,7 @@ import { LogEvent } from './log-vocabulary';
 
 // ─── Public Handle types ───────────────────────────────────────────────────
 //
-// Mirrors the canonical `DownloadHandle` shape from
+// Mirrors the canonical `Handle` shape from
 // `js/core/src/types.ts` - RN gets the same JS surface
 // (awaitable + `on`/`once`/`onChange`/`cancel`/`setPriority` + live state)
 // on top of the existing native bridge. Native parity matrix lives in
@@ -82,7 +82,7 @@ const PRIORITY_MAP: Record<DownloadPriority, number> = {
 
 /**
  * Wrap a user listener with throttling rules. Mirrors the canonical
- * implementation in `js/core/src/download-handle.ts` so
+ * implementation in `js/core/src/handle.ts` so
  * RN's behaviour (leading/trailing semantics, byte/percent/time gates,
  * terminal-event bypass) is identical bit-for-bit.
  */
@@ -269,7 +269,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
           // unresolvable seconds-range window) - hard failures, including
           // cache-only misses, reject with the real native error and land
           // in the rejection branch below. Mirrors the web core's
-          // download-handle null path (settles idle, no synthetic error).
+          // handle null path (settles idle, no synthetic error).
           this._setState({ status: 'idle' });
         }
       },

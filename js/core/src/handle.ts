@@ -7,7 +7,7 @@ import type {
   CacheEventType,
   CachedMedia,
   CacheDownloadProgressEvent,
-  DownloadHandle,
+  Handle,
   HandleChangeListener,
   HandleState,
   HandleStatus,
@@ -160,7 +160,7 @@ export function makeThrottled<T extends CacheEvent>(
 }
 
 /**
- * Build an enriched DownloadHandle from a raw promise.
+ * Build an enriched Handle from a raw promise.
  *
  * The handle is a real thenable/awaitable (delegates to the inner promise)
  * AND exposes live `.src`, `.loading`, `.status`, `.error`, `.entry`
@@ -169,7 +169,7 @@ export function makeThrottled<T extends CacheEvent>(
  * **With SW**: `src` is set to the original URL immediately.
  * **Without SW**: `src` starts null, then is set to a blob URL once cached.
  */
-export function createDownloadHandle(init: HandleInit): DownloadHandle {
+export function createHandle(init: HandleInit): Handle {
   const log = (init.log ?? silentLog).child(init.key ? { cacheKey: init.key } : {});
   const listeners = new Set<HandleChangeListener>();
   // Active per-handle event subscriptions - torn down on settle so we don't
@@ -514,7 +514,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
   // Errors are already surfaced through the onChange listeners above.
   settled.catch(() => {});
 
-  // Decorate the real Promise with DownloadHandle properties.
+  // Decorate the real Promise with Handle properties.
   // This makes `handle instanceof Promise === true` while keeping
   // all the live-state getters and control methods.
   Object.defineProperties(settled, {
@@ -602,7 +602,7 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
     bind: {
       value(target: Record<string, any>, attribute = "src"): () => void {
         if (state.src) target[attribute] = state.src;
-        const unsub = (settled as unknown as import("./types.js").DownloadHandle).onChange(
+        const unsub = (settled as unknown as import("./types.js").Handle).onChange(
           ({ src }) => { if (src) target[attribute] = src; },
         );
         return unsub;
@@ -610,8 +610,8 @@ export function createDownloadHandle(init: HandleInit): DownloadHandle {
       writable: false,
       configurable: true,
     },
-    [Symbol.toStringTag]: { value: "DownloadHandle", configurable: true },
+    [Symbol.toStringTag]: { value: "Handle", configurable: true },
   });
 
-  return settled as unknown as DownloadHandle;
+  return settled as unknown as Handle;
 }

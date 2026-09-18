@@ -1395,7 +1395,7 @@ export interface CacheEvent {
 
 // ─── Handle ────────────────────────────────────────────────────────────────
 //
-// Mirrors the canonical `DownloadHandle` shape on the rest of the SDK
+// Mirrors the canonical `Handle` shape on the rest of the SDK
 // (Swift / Kotlin / RN / JS / Flutter). Same field names, same
 // throttling semantics, same terminal-event teardown rules - so
 // cross-platform tests and Configurator snippets compare without

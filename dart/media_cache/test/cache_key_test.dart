@@ -4,7 +4,7 @@ import 'package:media_cache/src/cache_key.dart';
 /// These are the C++ core's own cases from
 /// `native/libmediacache/tests/test_cache_key.cpp`, ported one-for-one. The
 /// Dart rules have to agree with the engine's byte-for-byte: `MediaCache`
-/// derives keys locally (no round-trip) and `DownloadHandle.on` filters
+/// derives keys locally (no round-trip) and `Handle.on` filters
 /// events by comparing that local key against the key the engine put on the
 /// event, so any divergence shows up as a handle that silently sees nothing.
 void main() {

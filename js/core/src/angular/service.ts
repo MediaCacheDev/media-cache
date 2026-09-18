@@ -119,7 +119,7 @@ export class MediaCacheService {
    * 1. Never completes - keep listening until you unsubscribe.
    * 2. Re-issues `cache.get()` is **not** required to receive revalidation
    *    events; the underlying handle's `onChange` fires for SWR
-   *    transitions automatically, just like the JS-core `DownloadHandle`.
+   *    transitions automatically, just like the JS-core `Handle`.
    */
   watchMedia(url: string, options?: CacheRequestOptions): CacheObservable<HandleState> {
     return new CacheObservable((observer) => {

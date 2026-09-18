@@ -122,7 +122,7 @@ Stream<CachedMediaState> buildWatchStream({
       // resolved bytes. The previously resolved [entry] stays attached
       // - its `src` is stable across revalidation (same key → same
       // file), so `entry.data()` / `entry.text()` will read whatever
-      // bytes are currently on disk. Mirrors the web `DownloadHandle`
+      // bytes are currently on disk. Mirrors the web `Handle`
       // contract.
       controller.add(CachedMediaState(
         src: lastSrc,

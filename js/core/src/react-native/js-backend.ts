@@ -9,7 +9,7 @@ import type {
   CompositeOptions,
   CacheRequestOptions,
   PrefetchItem,
-  DownloadHandle,
+  Handle,
   HandleStatus,
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
@@ -138,7 +138,7 @@ const HANDLE_STATUS_MAP: Record<HandleStatus, BackendHandleStatus> = {
 function attachHandleControls(
   promise: Promise<BackendCachedMedia>,
   url: string,
-  handle: DownloadHandle,
+  handle: Handle,
 ): BackendHandle {
   const controls: BackendHandleControls = {
     get key() {

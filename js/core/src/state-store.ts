@@ -8,7 +8,7 @@ import type {
   CacheEvent,
   CacheEventType,
   CacheDownloadProgressEvent,
-  DownloadHandle,
+  Handle,
   CacheRequestOptions,
   CachedMedia,
   CacheStrategy,
@@ -194,7 +194,7 @@ export function subscribeKeyThrottled(
  *
  * Live, transient resolve state (loading flag, percent progress, status enum)
  * is **not** carried here - those overlap with the per-request
- * {@link DownloadHandle} and the per-key entry in `downloads`. Read them off
+ * {@link Handle} and the per-key entry in `downloads`. Read them off
  * the Handle returned by `cache.get()` / `store.resolve()`, or off
  * `snapshot.downloads[key]` if you only need progress.
  */
@@ -246,7 +246,7 @@ export interface ResolveOptions {
 
 /**
  * Awaitable result returned by `store.resolve()`. On the JS core this is a
- * full {@link DownloadHandle}; on the RN backend store it's the
+ * full {@link Handle}; on the RN backend store it's the
  * `Promise<BackendCachedMedia> & { cancel?(): void }` returned by
  * `backend.get()`. Both shapes are thenable and optionally cancellable, so
  * the shared interface widens to that lowest common denominator.
@@ -293,7 +293,7 @@ export interface CacheStore {
   getLastEventType(): CacheEventType | null;
   /**
    * Kick off a fetch for `urlOrKey` and return the underlying download
-   * handle (a {@link DownloadHandle} on the JS core; a backend-specific
+   * handle (a {@link Handle} on the JS core; a backend-specific
    * cancellable promise on RN). The store passively observes cache events
    * and keeps `entries[key]` / `downloads[key]` in sync - callers who only
    * care about the snapshot can ignore the return value.
@@ -656,7 +656,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   // Track in-flight resolves so back-to-back `resolve()` calls for the same
   // key dedupe at the store boundary too. We can't return the original handle
   // (its consumer owns its lifecycle) - null signals "in flight elsewhere".
-  const inFlightResolves = new Map<string, DownloadHandle>();
+  const inFlightResolves = new Map<string, Handle>();
 
   function resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null {
     const key = options?.cacheKey ?? urlOrKey;

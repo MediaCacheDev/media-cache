@@ -1,4 +1,4 @@
-/// Integration tests for the Flutter `DownloadHandle` (returned by
+/// Integration tests for the Flutter `Handle` (returned by
 /// `MediaCache.getLive(...)` / `MediaCache.getHandle(...)`).
 ///
 /// Cross-platform parity for the unified Handle surface introduced
@@ -81,10 +81,10 @@ void main() {
       expect(result.sizeBytes, greaterThan(0));
     });
 
-    testWidgets('cache.getLive(url) returns a DownloadHandle',
+    testWidgets('cache.getLive(url) returns a Handle',
         (tester) async {
       final handle = cache.getLive(urlA());
-      expect(handle, isA<DownloadHandle>());
+      expect(handle, isA<Handle>());
       // `key` is sync and stable from the moment the handle is
       // created - used for per-key event filtering before the fetch
       // resolves.
@@ -167,7 +167,7 @@ void main() {
         (tester) async {
       // Two concurrent downloads - each handle's listener should only
       // see its own key's events. This exercises the per-key filter
-      // inside `DownloadHandle.on`, which is the cross-platform
+      // inside `Handle.on`, which is the cross-platform
       // contract we promise (no listener-side comparison runs in user
       // code - every binding handles it internally).
       final hA = cache.getLive(urlA(delayMs: 100));

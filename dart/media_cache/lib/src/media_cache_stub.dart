@@ -43,9 +43,9 @@ class MediaCache {
       throw UnsupportedError(_kUnsupported);
   Future<CachedMedia?> getAsync(String url, {GetOptions? options}) =>
       get(url, options: options);
-  DownloadHandle getLive(String url, {GetOptions? options}) =>
+  Handle getLive(String url, {GetOptions? options}) =>
       throw UnsupportedError(_kUnsupported);
-  DownloadHandle getHandle(String url, {GetOptions? options}) =>
+  Handle getHandle(String url, {GetOptions? options}) =>
       getLive(url, options: options);
   Future<String> put(String? url, Uint8List data, {PutOptions? options}) async =>
       throw UnsupportedError(_kUnsupported);
@@ -224,7 +224,7 @@ class StreamingSession {
   Future<void> destroy() async => throw UnsupportedError(_kUnsupported);
 }
 
-class DownloadHandle {
+class Handle {
   String get url => throw UnsupportedError(_kUnsupported);
   String get key => throw UnsupportedError(_kUnsupported);
 

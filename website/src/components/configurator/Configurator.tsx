@@ -4609,7 +4609,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
 );
 print(result?.fromCache);
 
-// cache.getLive(...) returns a DownloadHandle with full live state +
+// cache.getLive(...) returns a Handle with full live state +
 // per-item events (on / once / onChange / cancel / setPriority / state):
 final handle = cache.getLive(${urlSrc === "resolver" ? `'${keyArg}'` : `'https://cdn.example.com/photo.jpg'`});
 handle.on(EventType.downloadProgress, (event) {

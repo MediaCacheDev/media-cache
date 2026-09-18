@@ -12,7 +12,7 @@ import type { StreamEventMap, StreamSubscribeOptions } from "../types.js";
  * Per-subscription consumer throttle for `cacheProgress`. Delivers the leading
  * frame for free, then at most one frame per `everyMs`; the terminal 100% frame
  * always passes so a coarse subscriber still lands the final buffer state.
- * Mirrors the `everyMs` gate of `makeThrottled` on `DownloadHandle.on`.
+ * Mirrors the `everyMs` gate of `makeThrottled` on `Handle.on`.
  */
 export function makeCacheProgressThrottle(
   listener: (event: StreamEventMap["cacheProgress"]) => void,

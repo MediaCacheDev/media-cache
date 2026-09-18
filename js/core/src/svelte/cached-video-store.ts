@@ -2,7 +2,7 @@ import type {
   MediaCache,
   CacheRequestOptions,
   CachedMedia,
-  DownloadHandle,
+  Handle,
 } from "../types.js";
 import type { Readable } from "./types.js";
 import { isCancellation } from "../errors.js";
@@ -14,8 +14,8 @@ export interface CachedVideoState {
 }
 
 export type CachedVideoStore = Readable<CachedVideoState> & {
-  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
-  handle: DownloadHandle;
+  /** Underlying `Handle` for imperative ops / opt-in subscriptions. */
+  handle: Handle;
 };
 
 /**

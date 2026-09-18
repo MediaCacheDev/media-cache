@@ -131,7 +131,7 @@ void main() {
       // stamp didn't move. We still emit a snapshot (so consumers can
       // observe the touch via metadata if they want), but the status
       // reverts to `cached` rather than `revalidated`. This matches the
-      // web `DownloadHandle` and avoids spurious "fresh bytes!" UI flashes.
+      // web `Handle` and avoids spurious "fresh bytes!" UI flashes.
       final emitted = <CachedMediaState>[];
       final eventCtrl = StreamController<CacheEvent>.broadcast();
       final stream = buildWatchStream(

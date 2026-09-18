@@ -78,7 +78,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
   - [Blob URL lifecycle & `release()`](#blob-url-lifecycle--release-without-a-sw)
 - [Service Worker](#service-worker)
   - [Setup](#setup-3-steps)
-  - [Enriched DownloadHandle (SW-aware)](#enriched-downloadhandle-sw-aware)
+  - [Enriched Handle (SW-aware)](#enriched-handle-sw-aware)
   - [SW Range Video Serving (serve-and-fill)](#sw-range-video-serving-serve-and-fill)
   - [Multiple Cache Instances (SW Routing)](#multiple-cache-instances-sw-routing)
   - [Building an Offline PWA](#building-an-offline-pwa)
@@ -524,7 +524,7 @@ sequenceDiagram
     participant F as fetch + ReadableStream
     participant SA as Storage adapter<br/>(Cache API / OPFS / IndexedDB)
 
-    App->>MC: get(url) → DownloadHandle (thenable)
+    App->>MC: get(url) → Handle (thenable)
     MC->>S: resolveWithStrategy
     S->>Q: enqueue - leader/follower dedup<br/>(inFlight map + subscriber count)
     Q->>F: leader: fetch(url), stream body
@@ -663,7 +663,7 @@ concurrent `dev.mediacache.flutter.work` queue → `mediacache::MediaCache::get`
 directly via C++ headers (skips Swift MediaCacheKit) → result hopped back to
 main for `FlutterResult`.
 
-- **cancel** - `DownloadHandle.cancel` (from `getLive`/`download`) →
+- **cancel** - `Handle.cancel` (from `getLive`/`download`) →
   MethodChannel `cancelDownload` → `NativeBridge.cancelDownload` (Android, sync
   on the platform thread) / `cache->cancelDownload` (iOS, main).
 - **dispose** - Dart `dispose()` → remove event registrations → MethodChannel
@@ -2991,10 +2991,10 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 })
 ```
 
-`cache.get()` returns a `DownloadHandle` - a Promise you can also poll
+`cache.get()` returns a `Handle` - a Promise you can also poll
 synchronously via `handle.src` / `handle.status` / `handle.loading`,
 subscribe to via `handle.onChange()`, or bind directly to a DOM element via
-`handle.bind(imgEl)`. See the [DownloadHandle](#handle-cacheget-cross-platform-surface) section
+`handle.bind(imgEl)`. See the [Handle](#handle-cacheget-cross-platform-surface) section
 below for the full surface.
 
 ### Per-request options (React Native)
@@ -3490,7 +3490,7 @@ val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 
 ### Reactive Stale-While-Revalidate
 
-When using the `stale-while-revalidate` strategy, the `DownloadHandle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
+When using the `stale-while-revalidate` strategy, the `Handle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.
 
 The SWR implementation follows a **spec-compliant 3-state model** based on the HTTP `Cache-Control` directives `max-age` and `stale-while-revalidate` (per [RFC 5861](https://tools.ietf.org/html/rfc5861)):
 
@@ -4196,18 +4196,18 @@ fire-and-forget form of the same fan-out at low priority.
 
 | Binding | `cache.get(url)` returns | Awaitable via | Per-item events | Cancel / SetPriority |
 |---|---|---|---|---|
-| JS core (`media-cache`) | `DownloadHandle` (extends `Promise<CachedMedia>`) | `await handle` | `handle.on(...)` / `handle.once(...)` | `handle.cancel()` / `handle.setPriority(...)` |
+| JS core (`media-cache`) | `Handle` (extends `Promise<CachedMedia>`) | `await handle` | `handle.on(...)` / `handle.once(...)` | `handle.cancel()` / `handle.setPriority(...)` |
 | React Native | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Capacitor / Ionic | `Handle` (PromiseLike) | `await handle` | `handle.on(...)` / `handle.once(...)` | same |
 | Swift (`MediaCacheKit`) | `Handle` (class) | `try await handle.value` | `handle.on(.downloadProgress, ...)` | same |
 | Kotlin (`media-cache-android`) | `Handle` (class) | `handle.await()` | `handle.on(EventType.DOWNLOAD_PROGRESS, ...)` | same |
-| **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)` instead | `cache.getLive(url).cancel()` |
+| **Flutter** | `Future<CachedMedia?>` | `await cache.get(url)` | use `cache.getLive(url)`, which returns the same `Handle` | `cache.getLive(url).cancel()` |
 
 <!-- docs:platforms flutter -->
 
 #### Flutter is the deliberate exception
 
-Dart's `await` is not extensible - an arbitrary `DownloadHandle` class
+Dart's `await` is not extensible - an arbitrary `Handle` class
 can't await directly to a `CachedMedia`. So that `await cache.get(url)`
 keeps its natural Dart shape (instead of forcing
 `(await cache.get(url).asFuture)` everywhere), the Flutter binding keeps
@@ -4254,7 +4254,7 @@ off();
 
 > **Capacitor web parity.** On the web backend, `cancelDownload`,
 > `cancelAllDownloads`, and `setPriority` reach into the JS core's
-> `DownloadHandle.cancel()` / `.setPriority(...)`, so behaviour matches
+> `Handle.cancel()` / `.setPriority(...)`, so behaviour matches
 > iOS / Android.
 
 ---
@@ -4594,12 +4594,12 @@ Per-framework names (same primitives, framework-idiomatic naming):
 > primitives above project *cache-index state*. Video playback is a separate
 > tier because each primitive owns a player / MSE feed, so it returns a
 > reactive snapshot for rendering **and** the underlying `handle`
-> (`DownloadHandle` / `StreamHandle`) for imperative ops and opt-in
+> (`Handle` / `StreamHandle`) for imperative ops and opt-in
 > subscriptions:
 >
 > | Tier | React / Preact / RN / Vue | Solid | Svelte | Angular | Returns |
 > |---|---|---|---|---|---|
-> | Cached video (download-then-play) | `useCachedVideo(url)` | `createCachedVideo(url)` | `createCachedVideoStore(cache, url)` | `service.getVideo(url)` | `{ src, loading, error, cancel, handle }` (`handle: DownloadHandle \| null`) |
+> | Cached video (download-then-play) | `useCachedVideo(url)` | `createCachedVideo(url)` | `createCachedVideoStore(cache, url)` | `service.getVideo(url)` | `{ src, loading, error, cancel, handle }` (`handle: Handle \| null`) |
 > | Streaming video (stream-while-cache) | `useVideoStream(opts)` *(RN: `<StreamingVideo>` component)* | `createVideoStream(url, opts)` | `createVideoStreamStore(cache, url)` | `service.videoStream(url, opts)` | `{ phase, attached, caching, loading, error, videoRef, attachTo, startCaching, stopCaching, destroy, session, handle }` (`handle: StreamHandle \| null`) |
 >
 > Render with the snapshot fields; reach for `handle` only for actions
@@ -4850,7 +4850,7 @@ the lifetime you need:
 | Imperative side effect for one request (analytics, throttled writes) | `cache.get(url).on('downloadProgress', cb, opts?)` | tied to the handle (auto-disposed when it settles) |
 | Durable / arbitrary keyed events that outlive a request | `cache.events.onForKey(key, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
 
-`cache.get(url)` already *returns* the `DownloadHandle`, so you never need
+`cache.get(url)` already *returns* the `Handle`, so you never need
 the hook to hand one back - subscribe in an effect and return the handle's
 `off()` for cleanup. (The video hooks expose a handle because the player
 needs imperative control bound to the same resolution; the media tier gets
@@ -4892,7 +4892,7 @@ with different surface idioms:
 
 | Layer | iOS (Combine) | Android (Flow) | Flutter |
 |---|---|---|---|
-| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `DownloadHandle`; `handle.state` is `Stream<HandleState>` |
+| Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `Handle`; `handle.state` is `Stream<HandleState>` |
 | URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
 | Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
 | Live download | `handle.state` is the per-handle stream | same | same |
@@ -9477,9 +9477,9 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 - `requestPersistentStorage()` - calls `navigator.storage.persist()` to request durable storage
 - `getStorageEstimate()` - wraps `navigator.storage.estimate()` for quota visibility
 
-### Enriched DownloadHandle (SW-aware)
+### Enriched Handle (SW-aware)
 
-`cache.get()` returns a `DownloadHandle` - a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
+`cache.get()` returns a `Handle` - a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
 
 Off the web the answer differs, because a blob URL there would copy the whole asset into the heap and pin it: with file-backed storage (`FilesystemStorageAdapter` on Node, the React Native adapters) `src` is a `file://` URI, and with memory storage it is an empty string, since bytes in a heap `Map` have no URL - use the body methods for those. A ranged `get({ range })` is a blob URL in the JS core, because no path can name "bytes X to Y". The native SDKs answer differently: with sparse storage `src` is the whole backing file's path (seek to the range yourself), and with segmented storage it is empty and you read the window with `readRange`.
 
@@ -9492,7 +9492,7 @@ const href = await media.objectUrl();   // blob: URL over the cached bytes
 media.release?.();                      // or URL.revokeObjectURL(href)
 ```
 
-Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `DownloadHandle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read - a log, a spread, a deep-equal in a test.
+Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `Handle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read - a log, a spread, a deep-equal in a test.
 
 ```typescript
 const handle = cache.get(imageUrl);
@@ -9603,7 +9603,7 @@ When your app uses **multiple `createMediaCache` instances** (e.g. one for image
 
 media-cache solves this with an automatic `__mc` query string tag:
 
-1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `src` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
+1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `Handle` whose `src` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
 2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
 
 **Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.
@@ -13071,7 +13071,7 @@ custom protocol is the safer alternative).
 | Persistence | Survives restarts | Cleared with browser data |
 | Networking | Background prefetch | On-demand, user-triggered |
 | Video | Pre-cache bytes | MSE streaming, `<video>` playback |
-| UI integration | None (headless) | Hooks, `DownloadHandle`, SW |
+| UI integration | None (headless) | Hooks, `Handle`, SW |
 
 ### Feature support by process
 

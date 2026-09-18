@@ -105,7 +105,7 @@ public struct SubscribeOptions: Sendable {
 // MARK: - Handle
 
 /// Per-item handle returned by ``MediaCache/get(_:)`` and friends.
-/// Mirrors the JS `DownloadHandle` shape - bundles the resolved cache
+/// Mirrors the JS `Handle` shape - bundles the resolved cache
 /// key with an awaitable result and a per-key event surface so callers
 /// don't juggle key strings or filter cache-level event streams.
 ///
@@ -123,7 +123,7 @@ public struct SubscribeOptions: Sendable {
 ///
 /// Cross-platform parity:
 ///
-/// | JS `DownloadHandle` | Swift `Handle` |
+/// | JS `Handle` | Swift `Handle` |
 /// | --- | --- |
 /// | `await handle` | `try await handle.value` |
 /// | `handle.entry` | `handle.entry` (async) / `state.entry` (sync) |

@@ -4885,7 +4885,7 @@ export function TestRunnerScreen() {
     // class isn't applicable - they go through `MediaCache.create()`
     // directly so the real RN bridge / iOS / Android Handle is on the
     // hot path. Web parity is already covered by the JS-core
-    // `download-handle.test`.
+    // `handle.test`.
     //
     // We cast `mc.get(...)` through `unknown` to a local `HandleLike`
     // shape because the test app pins `media-cache-react-native` from
@@ -4899,10 +4899,10 @@ export function TestRunnerScreen() {
       fn: async (): Promise<Result> => {
         if (Platform.OS === 'web') {
           // The web TestCache uses createJSBackend which returns a
-          // DownloadHandle from the JS core, already covered by
-          // `download-handle.test`. Skip this op on web (returns ok:true
+          // Handle from the JS core, already covered by
+          // `handle.test`. Skip this op on web (returns ok:true
           // with `_skipped` so Detox/Playwright don't flag it red).
-          return { ok: true, data: { _skipped: 'web (covered by download-handle.test)' } };
+          return { ok: true, data: { _skipped: 'web (covered by handle.test)' } };
         }
         const mc = await MediaCache.create({ name: `mctest-handle-await-${Date.now()}` });
         try {

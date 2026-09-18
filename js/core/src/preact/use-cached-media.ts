@@ -2,7 +2,7 @@ import type {
   MediaCache,
   CachedMedia,
   CacheRequestOptions,
-  DownloadHandle,
+  Handle,
   HandleStatus,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
@@ -79,7 +79,7 @@ export function useCachedMedia(
     entry: null,
   });
 
-  const [handle, setHandle] = useState<DownloadHandle | null>(null);
+  const [handle, setHandle] = useState<Handle | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const cancel = useCallback(() => {

@@ -1162,7 +1162,7 @@ async function buildResult(
 
   // On the web the key is the honest placeholder rather than the final answer:
   // blobbing here would force an eager read of every entry on every `get()`,
-  // so the handle path does it lazily instead (see `download-handle.ts`).
+  // so the handle path does it lazily instead (see `handle.ts`).
   const src = await resolveWholeEntrySrc({ storage, key, webFallback: key, log });
 
   const media: CachedMedia = {

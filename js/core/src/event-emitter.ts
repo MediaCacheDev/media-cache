@@ -94,7 +94,7 @@ export class CacheEventEmitter {
   /**
    * Subscribe to events of the given type **scoped to a specific cache key**.
    * Backed by an indexed `Map<type, Map<key, Set<fn>>>` - emit fan-out is
-   * O(1) by key, with no key comparison. Used by `DownloadHandle.on()`.
+   * O(1) by key, with no key comparison. Used by `Handle.on()`.
    */
   onForKey<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,

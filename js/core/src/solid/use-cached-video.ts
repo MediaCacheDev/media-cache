@@ -1,6 +1,6 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { CacheRequestOptions, DownloadHandle } from "../types.js";
+import type { CacheRequestOptions, Handle } from "../types.js";
 import { useMediaCacheContext } from "./context.js";
 import { isCancellation } from "../errors.js";
 
@@ -8,8 +8,8 @@ export interface CachedVideoState {
   src: string | null;
   loading: boolean;
   error: Error | null;
-  /** Underlying `DownloadHandle` for imperative ops / opt-in subscriptions. */
-  handle: DownloadHandle | null;
+  /** Underlying `Handle` for imperative ops / opt-in subscriptions. */
+  handle: Handle | null;
 }
 
 /**

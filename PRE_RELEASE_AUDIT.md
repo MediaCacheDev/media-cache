@@ -447,16 +447,16 @@ While closing C5, the multi-backend init API was reshaped so apps can declare pe
 |---|---|---|---|
 | Native Android (Kotlin) | ✅ shipped | `MediaCache.bind(url, cb)` / `getFlow(url)` | `bind()` covers `ImageView` directly. |
 | Native iOS (Swift) | ✅ shipped | `MediaCache.bind(url:)` / `getStream(url:)` | `bind()` covers `UIImageView` directly. |
-| JS web / Vanilla | ✅ shipped | `DownloadHandle.onChange(cb)` / `bindElement(img)` | The web equivalent of `bind()`; lives at the JS-core layer. |
-| React / Preact / Vue / Solid (web bindings) | ✅ shipped | `useCachedMedia` hook subscribes to `DownloadHandle.onChange` | Re-renders on every entry mutation incl. SWR revalidation. |
+| JS web / Vanilla | ✅ shipped | `Handle.onChange(cb)` / `bindElement(img)` | The web equivalent of `bind()`; lives at the JS-core layer. |
+| React / Preact / Vue / Solid (web bindings) | ✅ shipped | `useCachedMedia` hook subscribes to `Handle.onChange` | Re-renders on every entry mutation incl. SWR revalidation. |
 | **React Native** | ✅ shipped (2026-04-26) | `useCachedMedia(store, url)` returns reactive `{src, version, loading, error, entry, refresh}` | C14 fixed - `state-store.ts` now subscribes to `entryRevalidated`, native backend forwards event id 16, and the new `useCachedMedia` hook stamps the URI as `file://…#v=<stamp>` so `RCTImageLoader` reloads on every SWR mutation. 10 Vitest cases + Detox `usecachedmedia-revalidation` op exercise the full path. |
 | Flutter | ✅ shipped (2026-04-26) | `MediaCache.watch(url): Stream<CachedMediaState>` | Idiomatic `StreamBuilder` integration. Initial loading snapshot → resolved snapshot (path + version) → re-emits on every `entryRevalidated` for the matching key. Version derived from `${cachedBytes}:${lastAccessedAt}` so it flips on both 200 swap and 304 TTL refresh. 11 unit tests in `media_cache/test/watch_stream_test.dart` + 3 integration cases in `test-app-flutter/integration_test/media_cache_test.dart`. |
 | Capacitor (Ionic - native iOS/Android) | ✅ shipped (2026-04-26) | `watchMedia(plugin, cacheId, url)` → subscribable `MediaWatcher` | Framework-agnostic core (`useSyncExternalStore`-compatible `subscribe` / `getSnapshot`) so Ionic React, Vue, Angular consumers can wire it into their preferred reactivity primitive in 5 lines. Stamps `<src>#v=<version>` for `<img>` / `<video>` cache busting. 27 Vitest cases in `media-cache-capacitor/src/__tests__/use-cached-media.test.ts` + Maestro flow `56-watchmedia-revalidation.yaml` driving a real iOS/Android device end-to-end. |
-| Capacitor (Ionic - Web platform) | ✅ shipped | `watchMedia` works uniformly through the bridge (web `MediaCacheWeb` re-emits `MediaCacheEvent` from JS core); native primitive `DownloadHandle.onChange` still available for direct JS-core consumers. | Same hook works on all 3 platforms. |
+| Capacitor (Ionic - Web platform) | ✅ shipped | `watchMedia` works uniformly through the bridge (web `MediaCacheWeb` re-emits `MediaCacheEvent` from JS core); native primitive `Handle.onChange` still available for direct JS-core consumers. | Same hook works on all 3 platforms. |
 
 **Conclusions.**
 
-1. **`bind()` itself doesn't need to be ported to hybrid SDKs.** Every framework either already has a richer reactivity primitive (React hooks, Vue refs, Flutter Streams, Angular RxJS) or - for the imperative web path - already exposes `DownloadHandle.onChange` / `bindElement()` from the JS core. A dedicated `bind(url, cb)` API on RN/Flutter/Capacitor would just be a wrapper around primitives the user can already compose, and would force us to invent a "ImageView-equivalent" sink for declarative UIs (no good answer in React / Flutter widgets).
+1. **`bind()` itself doesn't need to be ported to hybrid SDKs.** Every framework either already has a richer reactivity primitive (React hooks, Vue refs, Flutter Streams, Angular RxJS) or - for the imperative web path - already exposes `Handle.onChange` / `bindElement()` from the JS core. A dedicated `bind(url, cb)` API on RN/Flutter/Capacitor would just be a wrapper around primitives the user can already compose, and would force us to invent a "ImageView-equivalent" sink for declarative UIs (no good answer in React / Flutter widgets).
 
 2. **RN bug fixed (C14, 2026-04-26).** `state-store.ts` now subscribes to `entryRevalidated` (added to both `ALL_EVENTS` and `MUTATION_EVENTS`), the React Native backend store maps the native event id 16 to a snapshot refresh, and the new high-level `useCachedMedia(store, url)` hook stamps the resolved URI with `#v=<stamp>` so `<Image source={{ uri: src }}>` reloads on every SWR mutation. The earlier "stale-then-stale" failure mode is gone - verified end-to-end by the new Detox case `usecachedmedia-revalidation` driving the real C++ → native bridge → JS store path.
 
@@ -611,7 +611,7 @@ The biggest cross-cutting change. Two sub-decisions:
 
 1. **Which web-only fields graduate to native bindings?**
    - `body` / `method` - only useful for non-GET requests; native cache pipelines only support GET (cf. retry section limitation). **Stay web-only.**
-   - `signal: AbortSignal` - already wired in JS core; native bindings could expose a `cancellationToken` equivalent. RN already supports cancellation via `DownloadHandle.cancel()` returned by the JS-level `MediaCache.get()`; the lower-level TurboModule doesn't take a signal. **Recommend: keep as-is - different abstraction (handle vs token), not a parity gap.**
+   - `signal: AbortSignal` - already wired in JS core; native bindings could expose a `cancellationToken` equivalent. RN already supports cancellation via `Handle.cancel()` returned by the JS-level `MediaCache.get()`; the lower-level TurboModule doesn't take a signal. **Recommend: keep as-is - different abstraction (handle vs token), not a parity gap.**
    - `onProgress` / `onCancel` - JS callbacks, not transferable across native bridges. **Stay web-only.**
    - `filename` / `naming` / `version` - used by web's optional rename-on-store path; native cache key derivation handles these via `cacheKey`. **Stay web-only.**
    - `priority` - exposed in C++ `GetOptions::priority`, surfaced on RN/web/Cap, **dropped on Swift / Kotlin / Flutter**. **Recommend: add to all native bindings.** ~2 fields × 3 bindings.
@@ -1166,7 +1166,7 @@ not breaking.
 ### What landed in this round
 
 - **JS core** (`packages/media-cache`): `cache.get(...)` returns
-  `DownloadHandle` (extends `Promise<CachedMedia>`), with `.on` /
+  `Handle` (extends `Promise<CachedMedia>`), with `.on` /
   `.once` / `.onChange` / `.cancel` / `.setPriority` / `.state` /
   `.status` / `.loading` / `.error` / `.entry` / `.src`. Per-key event
   index in `EventEmitter` for O(1) dispatch.
@@ -1179,7 +1179,7 @@ not breaking.
   `Promise<CachedMedia | null>` shape (idiomatic Capacitor); the
   Handle is exposed via `MediaCache.getLive(...)`. `setPriority` /
   `resolveCacheKey` plumbed through iOS Swift plugin + Android Kotlin
-  plugin + web adapter (which now tracks in-flight `DownloadHandle`s
+  plugin + web adapter (which now tracks in-flight `Handle`s
   by key so `cancelDownload` / `setPriority` reach the JS core
   correctly - they were no-ops before).
 - **iOS Swift** (`MediaCacheKit`): `Handle.swift` is a `final class`
@@ -1196,7 +1196,7 @@ not breaking.
   `onChange(...)` / `hasListeners`. `cache.get(...)` returns Handle on
   every overload. `KeyedEventCallback` carries `bytesReceived` /
   `totalBytes`.
-- **Flutter** (`media_cache`): `DownloadHandle` rewritten in
+- **Flutter** (`media_cache`): `Handle` rewritten in
   `media_cache_io.dart` - `asFuture`, `srcAsync()`, `entryAsync()`,
   `state`/`status`/`loading`/`error`/`src`/`entry` getters,
   `changes: Stream<HandleState>`, `onChange(cb)`, `cancel()` /
@@ -1301,7 +1301,7 @@ accident:
 Two related cleanups, scoped to the JavaScript state-store layer
 (`packages/media-cache/src/state-store.ts` +
 `packages/media-cache/src/react-native/backend-store.ts`), motivated by
-overlap between the per-request `DownloadHandle` and the keyed
+overlap between the per-request `Handle` and the keyed
 `StoreEntry` rows produced by `CacheStore`.
 
 **Tier 1 - incremental snapshot updates.** The JS-core `CacheStore`
@@ -1317,7 +1317,7 @@ subsequent change is incremental.
 **Tier 2a - `StoreEntry` slimmed to durable + sticky fields only.**
 Dropped `resolveStatus` and `progress` from `StoreEntry` (they
 duplicated transient state already carried by the per-request
-`DownloadHandle` and by `CacheSnapshot.downloads[key]`). Kept `src`
+`Handle` and by `CacheSnapshot.downloads[key]`). Kept `src`
 (stable per-entry on-disk path) and `error` (sticky last-known error,
 useful for "show error banner across renders" UX). `StoreEntry` is now
 exactly `CacheEntry` + `{ src, error }`.
@@ -1328,7 +1328,7 @@ duplicated signed-URL pre-resolution and 403-retry on the JS side. It
 now forwards every option (including `resolveSignedUrl`) to the
 underlying cache and observes the resulting events. Signed-URL refresh
 + retry now live exclusively in the cache engine, which already had
-them. `store.resolve()` returns the underlying `DownloadHandle` (was
+them. `store.resolve()` returns the underlying `Handle` (was
 `void`) so callers who want to `await` it or `cancel()` it can; legacy
 fire-and-forget callers ignore the return value.
 

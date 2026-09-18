@@ -106,9 +106,9 @@ Additional helpers from `media-cache/sw-register` and `media-cache/web`:
 - `requestPersistentStorage()` - calls `navigator.storage.persist()` to request durable storage
 - `getStorageEstimate()` - wraps `navigator.storage.estimate()` for quota visibility
 
-## Enriched DownloadHandle (SW-aware)
+## Enriched Handle (SW-aware)
 
-`cache.get()` returns a `DownloadHandle` - a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
+`cache.get()` returns a `Handle` - a thenable/awaitable object that also exposes **live synchronous state**. The handle is SW-aware: when a Service Worker is controlling the page, `handle.src` resolves immediately to the original URL (the SW serves it from cache). For [named multi-instance caches](#multiple-cache-instances-sw-routing), `handle.src` includes a `?__mc={name}` tag so the SW routes to the correct bucket. Without a SW, `handle.src` resolves to a blob URL after the cache operation completes.
 
 Off the web the answer differs, because a blob URL there would copy the whole asset into the heap and pin it: with file-backed storage (`FilesystemStorageAdapter` on Node, the React Native adapters) `src` is a `file://` URI, and with memory storage it is an empty string, since bytes in a heap `Map` have no URL - use the body methods for those. A ranged `get({ range })` is a blob URL in the JS core, because no path can name "bytes X to Y". The native SDKs answer differently: with sparse storage `src` is the whole backing file's path (seek to the range yourself), and with segmented storage it is empty and you read the window with `readRange`.
 
@@ -121,7 +121,7 @@ const href = await media.objectUrl();   // blob: URL over the cached bytes
 media.release?.();                      // or URL.revokeObjectURL(href)
 ```
 
-Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `DownloadHandle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read - a log, a spread, a deep-equal in a test.
+Nothing is allocated unless you call it, the result is memoised so repeated calls share one blob, and `Handle.release()` revokes it. It is a method rather than a lazily-computed `src` precisely so the allocation is visible at the call site: a getter would mint a pinned copy of the asset on any incidental read - a log, a spread, a deep-equal in a test.
 
 ```typescript
 const handle = cache.get(imageUrl);
@@ -232,7 +232,7 @@ When your app uses **multiple `createMediaCache` instances** (e.g. one for image
 
 media-cache solves this with an automatic `__mc` query string tag:
 
-1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `DownloadHandle` whose `src` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
+1. **Main thread**: when `config.name` is set and SW is controlling, `cache.get()` returns a `Handle` whose `src` is tagged with `?__mc={name}` (e.g. `https://cdn.com/photo.jpg?__mc=images`).
 2. **Service Worker**: the handler parses `__mc`, strips it from the URL, and routes the request to the matching instance config. The origin server and CDN never see the `__mc` parameter.
 
 **Zero overhead for single-instance setups**: if `config.name` is not set, no `__mc` tag is appended and routing is skipped entirely. Existing single-cache configurations work unchanged.

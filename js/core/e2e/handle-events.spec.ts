@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * E2E coverage for the unified `DownloadHandle` API in a real browser.
+ * E2E coverage for the unified `Handle` API in a real browser.
  *
- * `cache.get(...)` returns a Promise-like `DownloadHandle` that exposes:
+ * `cache.get(...)` returns a Promise-like `Handle` that exposes:
  *   - live state (`.status`, `.loading`, `.src`, `.entry`, `.error`, `.key`)
  *   - per-key event subscription (`.on(type, listener, opts?)`)
  *   - one-shot promise-style subscription (`.once(type, opts?)`)
@@ -69,7 +69,7 @@ function benchUrl(
 
 // ─── Live state surface ────────────────────────────────────────────────
 
-test.describe("DownloadHandle: live state", () => {
+test.describe("Handle: live state", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -168,7 +168,7 @@ test.describe("DownloadHandle: live state", () => {
 
 // ─── Per-key event subscription ────────────────────────────────────────
 
-test.describe("DownloadHandle.on(...)", () => {
+test.describe("Handle.on(...)", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -267,7 +267,7 @@ test.describe("DownloadHandle.on(...)", () => {
 
 // ─── Throttling - every / deltaPercent / terminal bypass ───────────────
 
-test.describe("DownloadHandle.on(...) throttling", () => {
+test.describe("Handle.on(...) throttling", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -353,7 +353,7 @@ test.describe("DownloadHandle.on(...) throttling", () => {
 
 // ─── once() promise-style subscription ─────────────────────────────────
 
-test.describe("DownloadHandle.once(...)", () => {
+test.describe("Handle.once(...)", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -411,7 +411,7 @@ test.describe("DownloadHandle.once(...)", () => {
 
 // ─── Lifecycle: cancel / setPriority ───────────────────────────────────
 
-test.describe("DownloadHandle lifecycle", () => {
+test.describe("Handle lifecycle", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
@@ -519,7 +519,7 @@ test.describe("DownloadHandle lifecycle", () => {
 
 // ─── bind(target, attribute) ───────────────────────────────────────────
 
-test.describe("DownloadHandle.bind(...)", () => {
+test.describe("Handle.bind(...)", () => {
   test.beforeEach(async ({ page }) => {
     await setupPage(page);
     await resetLog(page);
