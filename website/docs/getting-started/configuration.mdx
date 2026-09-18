@@ -91,6 +91,22 @@ const cache = createMediaCache({
     },
   },
 
+  // ── Negative caching (see §"Negative Caching") ──────────────────────
+  negativeCache: {
+    enabled: false,                                    // master switch - nothing is remembered or suppressed until true
+    consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                    // write records
+    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
+    honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
+    transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    perStatusCode: {
+      // 404: { remember: false },                     // per-code override wins over everything above
+    },
+  },
+
   // ── Eviction ────────────────────────────────────────────────────────
   evictionPolicy: new DecayEvictionPolicy({            // also accepts "lru" | "lfu" | "decay" string shorthand
     decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,          // 7 days - score halves if not accessed
@@ -255,6 +271,22 @@ const backend = createNativeBackend({
     },
   },
 
+  // ── Negative caching (see §"Negative Caching") ────────────────────
+  negativeCache: {
+    enabled: false,                                    // master switch - nothing remembered or suppressed until true
+    consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                    // write records
+    backoff: "exponential",                            // "fixed" | "exponential" | "linear"
+    honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
+    transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    perStatusCode: {
+      // "404": { remember: false },                   // 4-field `StatusNegativeCacheConfig`: remember / after / ttlSeconds / maxTtlSeconds
+    },
+  },
+
   // ── Eviction ──────────────────────────────────────────────────────
   evictionPolicy: "decay",                             // "lru" | "lfu" | "decay" - or { type: "priority", … } / new XEvictionPolicy(...)
   decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
@@ -398,6 +430,20 @@ final cache = MediaCache(
       ),
     ),
 
+    // ── Negative caching (see §"Negative Caching") ──────────────────
+    negativeCache: const NegativeCacheConfig(
+      enabled: false,                                 // master switch - nothing remembered or suppressed until true
+      consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
+      remember: true,                                 // write records
+      backoff: RetryBackoff.exponential,              // fixed | exponential | linear
+      honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
+      transport: false,                               // don't remember offline/DNS - that's your network, not the asset
+      maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
+      retainAfterExpirySeconds: 3600,                 // keep the record, and its escalation count, past the window
+      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+      // perStatusCode: { 404: StatusNegativeCacheConfig(remember: false) },
+    ),
+
     // ── Eviction ────────────────────────────────────────────────────
     evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
     decayHalfLifeMs: 604800000,                       // 7 days
@@ -513,6 +559,20 @@ const { cacheId } = await MediaCache.create({
         backoffJitter: 0.2,
         // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
       },
+    },
+
+    // ── Negative caching (see §"Negative Caching") ────────────────────
+    negativeCache: {
+      enabled: false,                                    // master switch - nothing remembered or suppressed until true
+      consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
+      remember: true,                                    // write records
+      backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
+      honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
+      transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
+      maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
+      retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
+      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+      // perStatusCode: { 404: { remember: false } },    // 4-field override: remember / after / ttlSeconds / maxTtlSeconds
     },
 
     // ── Eviction ──────────────────────────────────────────────────────
@@ -662,6 +722,20 @@ let cache = MediaCache(config: CacheConfig(
         )
     ),
 
+    // ── Negative caching (see §"Negative Caching") ──────────────────
+    negativeCache: NegativeCacheConfig(
+        enabled: false,                                 // master switch - nothing remembered or suppressed until true
+        consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
+        remember: true,                                 // write records
+        // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+        backoff: .exponential,                          // .fixed | .exponential | .linear
+        honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
+        transport: false,                               // don't remember offline/DNS - that's your network, not the asset
+        // perStatusCode: [404: StatusNegativeCacheConfig(remember: false)],
+        maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
+        retainAfterExpirySeconds: 3600                  // keep the record, and its escalation count, past the window
+    ),
+
     // ── Eviction & sweeps ───────────────────────────────────────────
     evictionPolicy: DecayEvictionPolicy(),              // also: LRUEvictionPolicy() / LFUEvictionPolicy() / native custom by name
     proactiveSweep: ProactiveSweepConfig(),             // .enabled = false by default; .targetPercent = 50; .intervalHours = 24
@@ -768,6 +842,20 @@ val cache = MediaCache(CacheConfig(
             backoffJitter = 0.2,
             // perStatusCode = mapOf(429 to StatusCodeRetryConfig(retry = true, backoffMs = 5000, maxRetries = 10))
         ),
+    ),
+
+    // ── Negative caching (see §"Negative Caching") ──────────────────
+    negativeCache = NegativeCacheConfig(
+        enabled = false,                                // master switch - nothing remembered or suppressed until true
+        consult = true,                                 // read records, i.e. actually suppress; false = record-only rollout
+        remember = true,                                // write records
+        backoff = RetryBackoff.EXPONENTIAL,             // FIXED | EXPONENTIAL | LINEAR
+        honorServerHeaders = true,                      // Retry-After / Cache-Control on the error response wins
+        transport = false,                              // don't remember offline/DNS - that's your network, not the asset
+        maxEntries = 2048,                              // ceiling on records, least-recently-used evicted first
+        retainAfterExpirySeconds = 3600,                // keep the record, and its escalation count, past the window
+        // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+        // perStatusCode = mapOf(404 to StatusNegativeCacheConfig(remember = false)),
     ),
 
     // ── Eviction ────────────────────────────────────────────────────

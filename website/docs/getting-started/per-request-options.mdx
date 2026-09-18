@@ -52,6 +52,9 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 
   // ── Retry override (sparse-merges per lane onto cache.retry) ──────
   retry: undefined,                                    // inherit both lanes; transport lane ON by default, http lane OFF (opt in via retry.http.enabled)
+
+  // ── Negative-cache override (merges onto cache.negativeCache) ─────
+  negativeCache: undefined,                            // inherit the cache-level policy; { consult: false } forces this one request through an active suppression window
 })
 ```
 
@@ -81,6 +84,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   priority: "normal",                                  // "high" | "normal" | "low" | "background"
   resolveSignedUrl: undefined,
   retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
+  negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
 })
 ```
 
@@ -102,6 +106,7 @@ final result = await cache.get(url, options: GetOptions(
   headers: const {},
   resolveSignedUrl: null,
   retry: null,                                        // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
+  negativeCache: null,                                // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
   pinned: false,                                      // survive eviction
   priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
@@ -129,6 +134,7 @@ const result = await MediaCache.get({
     headers: {},
     resolveSignedUrl: undefined,                         // per-request signed-URL resolver
     retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
+    negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
   },
 })
 ```
@@ -152,6 +158,7 @@ let result = try cache.get(url, options: GetOptions(
     pinned: false,                                      // survive eviction
     includeQueryString: nil,
     retry: nil,                                         // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
+    negativeCache: nil,                                 // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
     priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
@@ -175,6 +182,7 @@ val result = cache.get(url, GetOptions(
     pinned = false,                                     // survive eviction
     includeQueryString = null,
     retry = null,                                       // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
+    negativeCache = null,                               // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult = false) forces this request through an active suppression window
     priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```

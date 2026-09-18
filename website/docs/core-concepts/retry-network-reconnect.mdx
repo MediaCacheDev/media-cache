@@ -238,7 +238,7 @@ await MediaCache.get({
 binding (`retry`, `backoffMs`, `maxRetries`).
 
 ```dart
-final cache = await MediaCache.init(CacheConfig(
+final cache = await MediaCache.create(config: CacheConfig(
   basePath: path,
   retry: RetryConfig(
     transport: TransportRetryConfig(    // connectivity lane - ON by default
