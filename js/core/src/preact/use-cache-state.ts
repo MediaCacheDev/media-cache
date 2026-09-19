@@ -7,8 +7,8 @@ import {
   type SubscribeKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
-import type { MediaCache } from "../types.js";
 import type { PreactHooks } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Preact hook that subscribes to a cache's reactive store and

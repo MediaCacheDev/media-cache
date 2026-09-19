@@ -17,7 +17,6 @@
  */
 import type {
   ByteRange,
-  MediaCache,
   StreamEventMap,
   StreamHandle,
   StreamOptions,
@@ -33,6 +32,7 @@ import {
   type AdaptiveFormat,
 } from "./adaptive-player.js";
 import type { StreamingSession } from "./streaming-cache.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Build a {@link StreamHandle}-shaped façade over a cached adaptive (HLS/DASH)

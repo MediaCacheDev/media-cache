@@ -25,7 +25,7 @@ When enabled, the sweep runs on a configurable interval (default: every 24 hours
 **TypeScript (JS / Web)**
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
   proactiveSweep: {

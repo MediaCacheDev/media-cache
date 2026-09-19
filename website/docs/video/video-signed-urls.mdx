@@ -43,7 +43,7 @@ signature rotates:
   cache key works regardless of what the URL looks like.
 
 Resolver precedence mirrors `cache.get()`: a per-call `resolveSignedUrl` overrides a
-cache-level one set on `createMediaCache({ resolveSignedUrl })`. Define it once on the
+cache-level one set on `MediaCache.create({ resolveSignedUrl })`. Define it once on the
 cache for the common case; override per item only when needed.
 
 <PlatformSection platforms="web">
@@ -56,7 +56,7 @@ feed all call the resolver, reuse the cached signed URL, and re-resolve on
 expiry/`403`. No SW-side configuration exists or is needed.
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   name: "mc",
   storage,
   // One resolver for every signed item (get() and stream() alike):

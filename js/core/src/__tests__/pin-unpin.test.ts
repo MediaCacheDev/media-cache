@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 function createMockFetcher(responseBody = "file-content") {
   const body = new TextEncoder().encode(responseBody);
@@ -24,7 +23,7 @@ describe("pin / unpin facade API", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => {
@@ -80,7 +79,7 @@ describe("pin / unpin facade API", () => {
     cache.destroy();
 
     // Create a new instance pointing at same storage - metadata should reload
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
     await cache.has(url); // triggers init
 
     expect(cache.getMetadataSync(url)?.pinned).toBe(true);

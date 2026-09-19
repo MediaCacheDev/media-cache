@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 function createMockFetcher(prefix = "data") {
   let callCount = 0;
@@ -18,7 +17,7 @@ function createMockFetcher(prefix = "data") {
   });
 }
 
-describe("multi-instance createMediaCache", () => {
+describe("multi-instance MediaCache", () => {
   const instances: MediaCache[] = [];
 
   afterEach(() => {
@@ -28,7 +27,7 @@ describe("multi-instance createMediaCache", () => {
 
   function make(name: string | undefined, storage: MemoryStorageAdapter) {
     const fetcher = createMockFetcher(name ?? "default");
-    const c = createMediaCache({
+    const c = new MediaCache({
       storage,
       request: fetcher,
       name,

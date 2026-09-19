@@ -142,7 +142,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   │   media-cache (npm) - JS Core    │           │  libmediacache - C++17 Core      │
   │                                  │           │                                  │
   │  Core Engine                     │    ≈      │  RangeStore (mmap I/O)           │
-  │  createMediaCache()              │  equiv.   │  DownloadManager (priority queue)│
+  │  MediaCache.create()             │  equiv.   │  DownloadManager (priority queue)│
   │  StrategyEngine                  │  features │  StrategyEngine                  │
   │  EvictionManager (LRU/LFU/Decay) │           │  EvictionManager (LRU/LFU/Decay) │
   │  CacheStore (observable)         │           │  CacheIndex (persistent)         │
@@ -200,7 +200,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `createVideoStreamStore()`, `cachedSrc` action |
 | **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
 | **Preact** | `media-cache/preact` | `<MediaCacheProvider>`, Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
-| **Vanilla JS** | `media-cache` | `createMediaCache()`, `cache.stream()`, `cache.get()` |
+| **Vanilla JS** | `media-cache` | `MediaCache.create()`, `cache.stream()`, `cache.get()` |
 
 ### Hybrid Frameworks (JS Core on web, C++ Core on native)
 
@@ -518,7 +518,7 @@ to [The request lifecycle](#the-request-lifecycle).
 ```mermaid
 sequenceDiagram
     participant App as App code
-    participant MC as media-cache.ts<br/>createMediaCache().get
+    participant MC as media-cache.ts<br/>MediaCache.create().get
     participant S as strategies.ts<br/>resolveWithStrategy
     participant Q as queue.ts<br/>DownloadQueue
     participant F as fetch + ReadableStream
@@ -795,7 +795,7 @@ npm install media-cache
 
 ```tsx
 import { useEffect, useState } from "react"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
@@ -806,7 +806,7 @@ import {
 } from "media-cache/react"
 
 // Create the cache once at app startup
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -920,11 +920,11 @@ vue.watchEffect(async () => {
 ```typescript
 // main.ts - install the plugin
 import { createApp } from "vue"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { createCachePlugin } from "media-cache/vue"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
@@ -1035,7 +1035,7 @@ npm install media-cache
     createVideoStreamStore,
     cachedSrc,
   } from "media-cache/svelte"
-  import { cache } from "./cache.js"   // your createMediaCache() instance
+  import { cache } from "./cache.js"   // your MediaCache.create() instance
 
   const image = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg")
 
@@ -1083,7 +1083,7 @@ npm install media-cache
 
 ```tsx
 import { createEffect, createSignal, Show } from "solid-js"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
@@ -1094,7 +1094,7 @@ import {
 } from "media-cache/solid"
 
 // Create the cache once at app startup
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -1162,10 +1162,10 @@ import {
   CachedVideo,
   StreamingVideo,
 } from "media-cache/preact"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
@@ -1221,10 +1221,10 @@ npm install media-cache
 ```
 
 ```typescript
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -1271,7 +1271,7 @@ static assets live, and point a `<script>` at that.
 ```html
 <script src="/vendor/media-cache.global.min.js"></script>
 <script>
-  var cache = MediaCache.createMediaCache({
+  var cache = MediaCache.MediaCache.create({
     storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
     maxSizeBytes: 500 * 1024 * 1024,
   })
@@ -1350,7 +1350,7 @@ interface that *both* engines implement, so it is useful to an app running the
 C++ engine. It ships in `media-cache` because that is where it is written, and
 importing it from `media-cache/react-native` would bring the JavaScript engine
 along: Metro does not tree-shake, so one import from an entry pulls that entry's
-whole graph, and `createJSBackend` puts `createMediaCache` in it.
+whole graph, and `createJSBackend` puts `MediaCache` in it.
 
 `media-cache/react-native/hooks` is the same code with the engine left out of
 the graph - 20 KB minified against 223 KB:
@@ -1919,11 +1919,11 @@ media-cache works in Electron with no code changes. The **renderer process** is 
 ```typescript
 // main.ts (Electron main process)
 import { app } from "electron";
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 import { join } from "node:path";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
@@ -1958,16 +1958,16 @@ defaults.
 
 ### Full configuration surface (Vanilla JS / TypeScript)
 
-This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` -
+This is the **complete `MediaCacheConfig`** as accepted by `MediaCache.create()` -
 every field set to its default value, annotated with what it does. Use it as a
 "lay of the land" reference: copy whatever you need into your own
-`createMediaCache()` call; everything you don't set falls back to these defaults.
+`MediaCache.create()` call; everything you don't set falls back to these defaults.
 
 ```typescript
-import { createMediaCache, DecayEvictionPolicy } from "media-cache"
+import { MediaCache, DecayEvictionPolicy } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
   storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required - pluggable: IndexedDB / CacheAPI / OPFS
@@ -2105,7 +2105,7 @@ const cache = createMediaCache({
 ### Full configuration surface (React Native)
 
 Both backends accept the **same** config shape - the JS backend takes the
-same fields as `createMediaCache(...)` plus a required `storage` adapter,
+same fields as `MediaCache.create(...)` plus a required `storage` adapter,
 and the native backend (`MediaCacheConfig` from `media-cache-react-native`)
 mirrors it field-for-field (`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`,
 `maxConcurrentDownloads`, `retry`, `defaultStrategy`, …). The same config
@@ -2287,7 +2287,7 @@ const backend = createNativeBackend({
 
 #### Web: JS backend (`createJSBackend`)
 
-The web factory takes the same fields as `createMediaCache(...)` - every
+The web factory takes the same fields as `MediaCache.create(...)` - every
 knob from the [Vanilla JS configuration
 surface](#full-configuration-surface-vanilla-js--typescript) applies - plus
 a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
@@ -3872,10 +3872,10 @@ Every cache has **two persistence surfaces, and both are pluggable - independent
 Built-in adapters cover every browser storage technology (IndexedDB, Cache API, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
 
 ```ts
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { OPFSStorageAdapter, IndexedDBIndexAdapter } from "media-cache/web";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage: new OPFSStorageAdapter({ directoryName: "media-data" }),   // data plane
   indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }), // metadata
 });
@@ -3965,18 +3965,18 @@ three on every platform, for the cache-wide `defaultTTL` and the per-request
 ```ts
 // Absent - the server decides. Omitting the field, `undefined` and `null` are
 // the same thing; this is the default.
-const serverDriven = createMediaCache({ storage });
+const serverDriven = MediaCache.create({ storage });
 await serverDriven.get(url);                    // Cache-Control / Expires apply
 await serverDriven.get(url, { ttl: null });     // still server-driven
 
 // Positive - an explicit lifetime, whatever the server says.
-const oneHour = createMediaCache({ storage, defaultTTL: 3600 });
+const oneHour = MediaCache.create({ storage, defaultTTL: 3600 });
 await oneHour.get(url);                         // fresh for an hour
 await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
 // Zero - always revalidate, and still serve the cached bytes instantly while
 // that happens. Stored, readable, just never fresh.
-const alwaysRevalidate = createMediaCache({
+const alwaysRevalidate = MediaCache.create({
   storage,
   defaultTTL: 0,
   defaultStrategy: "stale-while-revalidate",
@@ -4346,7 +4346,7 @@ resolver mints the fetch URL.
 
 ```typescript
 // Web / JS - the resolver is an async function returning { url, expiresAt? }
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   resolveSignedUrl: async (key) => {
     // key === "user-avatars/alice" - ask your backend for a signed URL
@@ -4958,7 +4958,7 @@ not:
 // module scope - survives hot reloads, re-renders, and re-mounts
 let cachePromise: Promise<MediaCache> | null = null;
 export const getCache = () =>
-  (cachePromise ??= createMediaCache({ name: "media", storage /* … */ }));
+  (cachePromise ??= MediaCache.create({ name: "media", storage /* … */ }));
 ```
 
 The pattern is identical with every factory - swap in
@@ -4980,17 +4980,17 @@ if (import.meta.hot) {
 
 ```typescript
 // Web / JS - `name` isolates index + data, even on a shared adapter
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
-const thumbs = await createMediaCache({
+const thumbs = MediaCache.create({
   name: "thumbs",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 50 * 1024 * 1024,
   evictionPolicy: "lru",
 })
 
-const videos = await createMediaCache({
+const videos = MediaCache.create({
   name: "videos",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -5235,8 +5235,8 @@ import them where needed:
 
 ```typescript
 // caches.ts - a plain module is Svelte's "provider"
-export const thumbs = await createMediaCache({ name: "thumbs", storage, maxSizeBytes: 50 * 1024 * 1024 })
-export const videos = await createMediaCache({ name: "videos", storage, maxSizeBytes: 2 * 1024 * 1024 * 1024 })
+export const thumbs = MediaCache.create({ name: "thumbs", storage, maxSizeBytes: 50 * 1024 * 1024 })
+export const videos = MediaCache.create({ name: "videos", storage, maxSizeBytes: 2 * 1024 * 1024 * 1024 })
 ```
 
 ```svelte
@@ -5846,7 +5846,7 @@ fields on every binding).
 #### Web / JS
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   retry: {
     transport: {                   // connectivity lane - ON by default
       enabled: true,
@@ -6110,7 +6110,7 @@ re-requested on every render. One `NegativeCacheConfig` at the cache level
 it is **off until you turn it on**:
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   negativeCache: { enabled: true },
 });
 ```
@@ -6156,7 +6156,7 @@ five minutes is a genuinely confusing debugging experience. This is damage
 control for production traffic, so it asks to be switched on:
 
 ```ts
-createMediaCache({
+MediaCache.create({
   negativeCache: { enabled: process.env.NODE_ENV === "production" },
 });
 ```
@@ -6233,7 +6233,7 @@ on in production, watch `suppressedRequests` climb in your metrics for a day,
 and only then let it actually suppress:
 
 ```ts
-createMediaCache({
+MediaCache.create({
   negativeCache: { enabled: true, consult: false },
 });
 ```
@@ -6250,7 +6250,7 @@ override shape.
 #### Web / JS
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   negativeCache: {
     enabled: false,              // master switch - nothing happens until true
     consult: true,               // read records, i.e. actually suppress
@@ -6658,7 +6658,7 @@ config option adds default headers to every request; per-request headers merge
 on top via `cache.get(url, { headers })`:
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   headers: {
     Authorization: "Bearer my-token",
@@ -6680,7 +6680,7 @@ const api = axios.create({
   timeout: 30000,
 });
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: async (url, init) => {
     const response = await api.get(url, {
@@ -6716,7 +6716,7 @@ const api = ky.create({
   headers: { Authorization: "Bearer my-token" },
 });
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: (url, init) => api.get(url, { headers: init?.headers, signal: init?.signal }),
 });
@@ -6734,7 +6734,7 @@ When tokens rotate (refresh flows), inject them per request - this pattern
 works with any HTTP library:
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: async (url, init) => {
     const token = await getLatestAuthToken();   // your auth logic
@@ -6781,7 +6781,7 @@ that must never present ambient credentials - a public CDN origin, say, where a
 stray session cookie fragments the edge cache or ends up in its logs:
 
 ```typescript
-const cache = await createMediaCache({ name: "public-assets", cookies: false });
+const cache = MediaCache.create({ name: "public-assets", cookies: false });
 ```
 
 You can always send one explicitly instead, which wins over whatever the store
@@ -6902,10 +6902,10 @@ via undici; on older Node pass `request: fetch` from `node-fetch` or `undici`
 explicitly:
 
 ```typescript
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({ directory: "/tmp/media-cache" }),
   // request: fetch,   // only needed on Node < 18
 });
@@ -6916,7 +6916,7 @@ const cache = createMediaCache({
 ### Adapter rules of thumb
 
 1. **One fetcher per cache instance** - different networking for different
-   caches means separate `createMediaCache` calls.
+   caches means separate `MediaCache` calls.
 2. **Pass the `Range` header through** - resumable downloads and streaming
    depend on it; don't strip or override `init.headers`.
 3. **Pass `init?.signal` through** - it powers cancellation and timeouts.
@@ -7070,7 +7070,7 @@ under a `warn` cache costs a comparison.
 import pino from "pino";
 const pinoLogger = pino();
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   logLevel: "debug",
   logger: {
     log: (level, event, context) => pinoLogger[level]({ event, ...context }),
@@ -7339,10 +7339,10 @@ This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Reval
 **TypeScript (JS / Web)**
 
 ```ts
-import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
+import { MediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
 
 // Decay policy (default) with custom tuning
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 500 * 1024 * 1024,
   evictionPolicy: new DecayEvictionPolicy({
@@ -7353,21 +7353,21 @@ const cache = createMediaCache({
 })
 
 // Simple LRU
-const lruCache = createMediaCache({
+const lruCache = MediaCache.create({
   storage,
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LRUEvictionPolicy(),
 })
 
 // LFU - keep the most frequently accessed items
-const lfuCache = createMediaCache({
+const lfuCache = MediaCache.create({
   storage,
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LFUEvictionPolicy(),
 })
 
 // String shorthand for the built-in policies
-const shorthandCache = createMediaCache({
+const shorthandCache = MediaCache.create({
   storage,
   evictionPolicy: "decay",
 })
@@ -7487,7 +7487,7 @@ class FIFOEvictionPolicy implements EvictionPolicy {
   }
 }
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   evictionPolicy: new FIFOEvictionPolicy(),
 })
@@ -7873,7 +7873,7 @@ When enabled, the sweep runs on a configurable interval (default: every 24 hours
 **TypeScript (JS / Web)**
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 1024 * 1024 * 1024, // 1 GB
   proactiveSweep: {
@@ -7992,7 +7992,7 @@ effectiveBudget = max(effectiveBudget, minBudgetBytes)
 **TypeScript (JS / Web)**
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 500 * 1024 * 1024, // 500 MB
   idleCacheDecay: {
@@ -8084,7 +8084,7 @@ mc_mark_active(cache);  // call on app foregrounding
 Proactive sweep and idle cache decay work independently and can be enabled together. When both are active, `runBackgroundSweep()` executes both - the proactive sweep trims to the target percentage, then the idle sweep further reduces if the app has been inactive.
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 1024 * 1024 * 1024, // 1 GB limit
   proactiveSweep: {
@@ -8214,7 +8214,7 @@ Use pinning for critical assets that must remain cached regardless of storage pr
 **TypeScript (Web / Node)**
 
 ```ts
-const cache = createMediaCache({ storage, maxSizeBytes: 500 * 1024 * 1024 });
+const cache = MediaCache.create({ storage, maxSizeBytes: 500 * 1024 * 1024 });
 
 await cache.put("https://cdn.example.com/critical-asset.json", response);
 await cache.pin("https://cdn.example.com/critical-asset.json");
@@ -8368,9 +8368,9 @@ Same behaviour on every binding (libmediacache C++, Node FS, OPFS, Cache API, ID
 
 ```ts
 // Web / JS core
-import { createMediaCache } from 'media-cache';
+import { MediaCache } from 'media-cache';
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default - preserve URL hierarchy
   defaultNaming: 'original', // default - URL basename
@@ -8510,7 +8510,7 @@ import {
   BLOB_ONLY_CAPABILITIES,    // the all-false capability set, for custom blob adapters
 } from "media-cache";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
   // Granular index → per-record write-back, no whole-index rewrites:
   indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
@@ -8556,7 +8556,7 @@ crash inside the debounce window loses only the last few ms of *index* updates -
 the **data** is already on disk and a stale index just re-probes.
 
 ```ts
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage,
   indexStorage: new IndexedDBIndexAdapter(),
   indexPersistence: {
@@ -8583,7 +8583,7 @@ replicas) - which strict naming (below) deliberately prevents within a single
 realm - opt in on a **granular** backend:
 
 ```ts
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage,
   indexStorage: new IndexedDBIndexAdapter(),
   indexCoherence: {
@@ -8618,7 +8618,7 @@ colliding.
 - The name is **freed on `destroy()`**, so the re-open / HMR pattern works:
 
 ```ts
-const cache = createMediaCache({ storage, name: "images" });
+const cache = MediaCache.create({ storage, name: "images" });
 if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy());
 ```
 
@@ -9043,12 +9043,12 @@ What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`*
 **Costs:** it introduces a *second* transport the `Fetcher` never sees - the one part that genuinely cuts against the library's "single pluggable networking seam" design, which is why it's gated off whenever a custom fetcher is present. It's **additive and low-risk** (an optional adapter method with graceful fallback), but it optimizes a path most native users shouldn't be on: a nice-to-have for JS-core-on-native, not a replacement for the C++ core.
 
 ```ts
-import { createMediaCache } from 'media-cache/react-native';
+import { MediaCache } from 'media-cache/react-native';
 import { BlobUtilStorageAdapter } from 'media-cache/react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 // Downloads now stream straight to disk - no bytes through the JS bridge.
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil }),
 });
 await cache.get('https://cdn.example.com/large.mp4'); // network → disk, natively
@@ -9417,10 +9417,10 @@ await registerMediaCacheSW("/media-cache-sw.js", {
 **3. Use `CacheApiStorageAdapter` as your storage backend:**
 
 ```typescript
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { CacheApiStorageAdapter } from "media-cache/web";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
 });
 
@@ -9599,7 +9599,7 @@ video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 
 ### Multiple Cache Instances (SW Routing)
 
-When your app uses **multiple `createMediaCache` instances** (e.g. one for images, one for video, one for API data), each with its own storage bucket, the single Service Worker needs to know which cache bucket to serve from. Without routing, every SW-intercepted request would hit the same `cacheName` - causing "crosstalk" where data written by one instance leaks into another.
+When your app uses **multiple `MediaCache` instances** (e.g. one for images, one for video, one for API data), each with its own storage bucket, the single Service Worker needs to know which cache bucket to serve from. Without routing, every SW-intercepted request would hit the same `cacheName` - causing "crosstalk" where data written by one instance leaks into another.
 
 media-cache solves this with an automatic `__mc` query string tag:
 
@@ -9612,16 +9612,16 @@ media-cache solves this with an automatic `__mc` query string tag:
 
 ```typescript
 // main-thread - create two named cache instances
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { CacheApiStorageAdapter } from "media-cache/web";
 
-const imageCache = createMediaCache({
+const imageCache = MediaCache.create({
   name: "images",
   storage: new CacheApiStorageAdapter({ cacheName: "images" }),
   serviceWorkerControlled: true,
 });
 
-const videoCache = createMediaCache({
+const videoCache = MediaCache.create({
   name: "video",
   storage: new CacheApiStorageAdapter({ cacheName: "video" }),
   serviceWorkerControlled: true,
@@ -9676,7 +9676,7 @@ img.src = handle.src;
 
 **Key points:**
 
-- The `name` in `createMediaCache({ name })` determines the `__mc` value. The `cacheName` on `CacheApiStorageAdapter` and `SWInstanceConfig` determines the actual Cache API bucket. They must match between main thread and SW.
+- The `name` in `MediaCache.create({ name })` determines the `__mc` value. The `cacheName` on `CacheApiStorageAdapter` and `SWInstanceConfig` determines the actual Cache API bucket. They must match between main thread and SW.
 - Each instance in the `instances` map can have its own `cacheName`, `storage` adapter, `resolveKey`, and `rangeStorage`. Unset fields inherit from the top-level config.
 - `urlPatterns` (on the top-level config) still apply for untagged requests. Requests with `__mc` bypass `urlPatterns` since they are already routed by instance name.
 - Works with `<img src>`, `<video src>`, `fetch()`, and any browser-initiated request.
@@ -9697,13 +9697,13 @@ Everything goes through `cache.prefetch()` / `cache.get()` on the main thread - 
 
 ```typescript
 // main.ts
-import { registerMediaCacheSW, createMediaCache } from "media-cache";
+import { registerMediaCacheSW, MediaCache } from "media-cache";
 import { CacheApiStorageAdapter } from "media-cache/web";
 
 await registerMediaCacheSW("/sw.js");
 
 // App shell: stale-while-revalidate (instant load, auto-updates in background)
-const shellCache = createMediaCache({
+const shellCache = MediaCache.create({
   name: "shell",
   storage: new CacheApiStorageAdapter({ cacheName: "shell" }),
   defaultStrategy: "stale-while-revalidate",
@@ -9711,7 +9711,7 @@ const shellCache = createMediaCache({
 });
 
 // Media: cache-first with 500MB eviction budget
-const mediaCache = createMediaCache({
+const mediaCache = MediaCache.create({
   name: "media",
   storage: new CacheApiStorageAdapter({ cacheName: "media" }),
   defaultStrategy: "cache-first",
@@ -9842,7 +9842,7 @@ asset skip the IndexedDB / OPFS / Cache API round-trip entirely and resolve
 synchronously from RAM.
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "media" }),
   memoryReadCache: true,                      // defaults: 50 MB budget
   // or configure the budget:
@@ -9909,7 +9909,7 @@ primary store** - no browser storage APIs at all - skip the hybrid and use
 the memory adapter as the storage itself:
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new MemoryStorageAdapter(),   // everything in RAM, nothing persisted
   maxSizeBytes: 100 * 1024 * 1024,
 })
@@ -11180,10 +11180,10 @@ window of the **selected** rendition (warmed bytes == played bytes), and
 `bitrate` both caps playback ABR and picks the warmed rendition:
 
 ```typescript
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import Hls from "hls.js";
 
-const cache = createMediaCache({ storage: /* … */ });
+const cache = MediaCache.create({ storage: /* … */ });
 const video = document.querySelector("video")!;
 
 const handle = cache.stream("https://cdn.example.com/movie/master.m3u8", {
@@ -12166,7 +12166,7 @@ Only streamed video participates. Chunk entries are created on the streaming and
 
 ```typescript
 // Web / JS
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
   chunkSizeBytes: 4 * 1024 * 1024,   // the chunk unit (progressive video only)
@@ -12405,7 +12405,7 @@ signature rotates:
   cache key works regardless of what the URL looks like.
 
 Resolver precedence mirrors `cache.get()`: a per-call `resolveSignedUrl` overrides a
-cache-level one set on `createMediaCache({ resolveSignedUrl })`. Define it once on the
+cache-level one set on `MediaCache.create({ resolveSignedUrl })`. Define it once on the
 cache for the common case; override per item only when needed.
 
 <!-- docs:platforms web -->
@@ -12417,7 +12417,7 @@ feed all call the resolver, reuse the cached signed URL, and re-resolve on
 expiry/`403`. No SW-side configuration exists or is needed.
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   name: "mc",
   storage,
   // One resolver for every signed item (get() and stream() alike):
@@ -12830,7 +12830,7 @@ only within N seconds past the entry's expiry. `cache-only` is exempt: it
 never attempts the network, so it never serves expired entries.
 
 ```typescript
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   staleIfError: 3600,  // serve expired fallbacks up to 1h past expiry
 });
 await cache.get(url, { staleIfError: false });  // strict for this request
@@ -13008,11 +13008,11 @@ For disk-backed caching that survives window reloads and serves multiple
 ```typescript
 // main.ts
 import { app } from "electron";
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 import { join } from "node:path";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
@@ -13318,9 +13318,9 @@ The plugin API and wire-format is covered under [Cache Plugins](#cache-plugins);
 No native build changes. Import, pass in config:
 
 ```ts
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   name: "my-cache",
   plugins: [myJsPlugin],   // see "JS Plugins" section
 });
@@ -14418,7 +14418,7 @@ media-cache/
 ├── js/                         pnpm workspace - every npm package
 │   ├── core/                     `media-cache` - JS engine + all web bindings
 │   │   └── src/
-│   │       ├── index.ts            Engine entry + createMediaCache()
+│   │       ├── index.ts            Engine entry + MediaCache.create()
 │   │       ├── storage/ web/ node/ Storage adapters (IndexedDB, Cache API, OPFS, fs)
 │   │       ├── sw/                 Service Worker fetch handler + registration
 │   │       ├── react/ preact/ vue/ solid/ svelte/ angular/  Framework bindings

@@ -73,7 +73,7 @@ under a `warn` cache costs a comparison.
 import pino from "pino";
 const pinoLogger = pino();
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   logLevel: "debug",
   logger: {
     log: (level, event, context) => pinoLogger[level]({ event, ...context }),

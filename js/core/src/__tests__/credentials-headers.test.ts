@@ -3,9 +3,8 @@
  * are forwarded to all fetch paths (strategies + video/range).
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 const BODY = new TextEncoder().encode("ok");
 const URL_A = "https://cdn.test/protected.dat";
@@ -30,7 +29,7 @@ describe("Credentials & Headers - global config.headers", () => {
 
   it("forwards global headers to cache-first fetch", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { Authorization: "Bearer token123" },
@@ -43,7 +42,7 @@ describe("Credentials & Headers - global config.headers", () => {
 
   it("forwards global headers to network-first fetch", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { "X-API-Key": "secret" },
@@ -56,7 +55,7 @@ describe("Credentials & Headers - global config.headers", () => {
 
   it("forwards global headers to network-only fetch", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { Authorization: "Bearer abc" },
@@ -76,7 +75,7 @@ describe("Credentials & Headers - per-request overrides", () => {
 
   it("per-request headers override global headers", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { Authorization: "Bearer global" },
@@ -93,7 +92,7 @@ describe("Credentials & Headers - per-request overrides", () => {
 
   it("per-request adds headers alongside global", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { Authorization: "Bearer token" },
@@ -118,7 +117,7 @@ describe("Credentials & Headers - credentials forwarding", () => {
 
   it("forwards global credentials to cache-first fetch", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       credentials: "include",
@@ -130,7 +129,7 @@ describe("Credentials & Headers - credentials forwarding", () => {
 
   it("forwards global credentials to network-only fetch", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       credentials: "include",
@@ -142,7 +141,7 @@ describe("Credentials & Headers - credentials forwarding", () => {
 
   it("per-request credentials override global", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       credentials: "same-origin",
@@ -158,7 +157,7 @@ describe("Credentials & Headers - credentials forwarding", () => {
 
   it("no credentials when not configured", async () => {
     const fetcher = captureFetcher();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
     });
@@ -185,7 +184,7 @@ describe("Credentials & Headers - stale-while-revalidate", () => {
         },
       });
     });
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       headers: { Authorization: "Bearer swr" },
@@ -215,7 +214,7 @@ describe("Credentials & Headers - stale-while-revalidate", () => {
         },
       });
     });
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       credentials: "include",

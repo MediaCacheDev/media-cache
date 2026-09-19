@@ -1,11 +1,11 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
   CachedMedia,
   Handle,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
 import { isCancellation } from "../errors.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface UseCachedVideoResult {
   src: string | null;

@@ -101,7 +101,7 @@ async function playViaMse(
     async ({ fixture, dir, mimeCodec, streamOpts, play, query }) => {
       const w = window as any;
       const url = `${location.origin}/cdn/media/${fixture}${query ?? ""}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `${dir}-cache`,
         storage: new w.OPFSStorageAdapter({ directoryName: dir }),
       });
@@ -399,7 +399,7 @@ test.describe("V1 progressive playback - SW serve-and-fill", () => {
     await page.evaluate(async (fixture) => {
       const w = window as any;
       const url = `${location.origin}/cdn/media/${fixture}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: "e2e-vp-sw-page",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-vp-sw" }),
       });

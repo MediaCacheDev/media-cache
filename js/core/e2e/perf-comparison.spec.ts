@@ -141,7 +141,7 @@ test.describe("Performance comparison", () => {
       const result = await page.evaluate(
         async ({ size, iterations }) => {
           const w = window as any;
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `perf-sw-capi-${size}-${Date.now()}`,
             serviceWorkerControlled: true,
           });
@@ -183,7 +183,7 @@ test.describe("Performance comparison", () => {
           const storage = new w.CacheApiStorageAdapter({
             cacheName: `perf-nosw-capi-${size}-${Date.now()}`,
           });
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `perf-nosw-capi-${size}-${Date.now()}`,
             storage,
             serviceWorkerControlled: false,
@@ -224,7 +224,7 @@ test.describe("Performance comparison", () => {
           const storage = new w.OPFSStorageAdapter({
             directoryName: `perf-opfs-${size}-${Date.now()}`,
           });
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `perf-opfs-${size}-${Date.now()}`,
             storage,
             serviceWorkerControlled: false,
@@ -265,7 +265,7 @@ test.describe("Performance comparison", () => {
           const storage = new w.IndexedDBStorageAdapter({
             dbName: `perf-idb-${size}-${Date.now()}`,
           });
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `perf-idb-${size}-${Date.now()}`,
             storage,
             serviceWorkerControlled: false,
@@ -346,7 +346,7 @@ test.describe("Performance comparison", () => {
       const w = window as any;
       const cacheName = `perf-sw-overhead-${Date.now()}`;
       const storage = new w.CacheApiStorageAdapter({ cacheName });
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: cacheName,
         storage,
         serviceWorkerControlled: false,
@@ -370,7 +370,7 @@ test.describe("Performance comparison", () => {
 
     const swTimes = await page2.evaluate(async () => {
       const w = window as any;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `perf-sw-overhead-sw-${Date.now()}`,
         serviceWorkerControlled: true,
       });

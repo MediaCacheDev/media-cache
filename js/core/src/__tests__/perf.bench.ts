@@ -9,8 +9,7 @@
  * Run with: npx vitest bench js/core/src/__tests__/bench.test.ts
  */
 import { describe, bench, beforeAll } from "vitest";
-import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache } from "../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../index.js";
 
 const encoder = new TextEncoder();
 
@@ -34,7 +33,7 @@ describe("Cache write (MemoryStorage)", () => {
     const label = size >= 1024 * 1024 ? `${size / (1024 * 1024)}MB` : `${size / 1024}KB`;
     bench(`put ${label}`, async () => {
       const storage = new MemoryStorageAdapter();
-      const cache = createMediaCache({ storage, request: createFetcher(0) });
+      const cache = new MediaCache({ storage, request: createFetcher(0) });
       const data = new ArrayBuffer(size);
       await cache.put(`bench://write-${size}`, data);
     });
@@ -54,7 +53,7 @@ describe("Cache read - MemoryStorage (cache-first hit)", () => {
     }, {
       async setup() {
         const storage = new MemoryStorageAdapter();
-        cache = createMediaCache({ storage, request: createFetcher(size) });
+        cache = new MediaCache({ storage, request: createFetcher(size) });
         await cache.get(url, { strategy: "cache-first" });
       },
     });
@@ -71,7 +70,7 @@ describe("Strategy overhead - cache-first vs network-only", () => {
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
-      cfCache = createMediaCache({ storage, request: createFetcher(4096) });
+      cfCache = new MediaCache({ storage, request: createFetcher(4096) });
       await cfCache.get(url, { strategy: "cache-first" });
     },
   });
@@ -81,7 +80,7 @@ describe("Strategy overhead - cache-first vs network-only", () => {
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
-      noCache = createMediaCache({ storage, request: createFetcher(4096) });
+      noCache = new MediaCache({ storage, request: createFetcher(4096) });
     },
   });
 });
@@ -94,7 +93,7 @@ describe("Metadata operations", () => {
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
-      cache = createMediaCache({ storage, request: createFetcher(64) });
+      cache = new MediaCache({ storage, request: createFetcher(64) });
       for (let i = 0; i < 100; i++) {
         await cache.put(`bench://entry-${i}`, new ArrayBuffer(64));
       }
@@ -106,7 +105,7 @@ describe("Metadata operations", () => {
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
-      cache = createMediaCache({ storage, request: createFetcher(1024) });
+      cache = new MediaCache({ storage, request: createFetcher(1024) });
       for (let i = 0; i < 50; i++) {
         await cache.get(`https://bench.example.com/m-${i}`, { strategy: "cache-first" });
       }
@@ -117,9 +116,9 @@ describe("Metadata operations", () => {
 describe("Multi-instance isolation", () => {
   bench("create + put + list on separate instances", async () => {
     const s1 = new MemoryStorageAdapter();
-    const c1 = createMediaCache({ name: "bench-a", storage: s1, request: createFetcher(0) });
+    const c1 = new MediaCache({ name: "bench-a", storage: s1, request: createFetcher(0) });
     const s2 = new MemoryStorageAdapter();
-    const c2 = createMediaCache({ name: "bench-b", storage: s2, request: createFetcher(0) });
+    const c2 = new MediaCache({ name: "bench-b", storage: s2, request: createFetcher(0) });
 
     await c1.put("shared-key", new ArrayBuffer(128));
     await c2.put("shared-key", new ArrayBuffer(256));

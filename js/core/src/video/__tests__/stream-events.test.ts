@@ -17,9 +17,9 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import type { CacheEvent, CacheEventType, MediaCache } from "../../types.js";
+import type { CacheEvent, CacheEventType } from "../../types.js";
 
 const TEST_URL = "https://cdn.example.com/reel.mp4";
 const FILE_SIZE = 256 * 1024;
@@ -90,7 +90,7 @@ function record(cache: MediaCache) {
 describe("streamed video is visible to cache events", () => {
   it("emits the request lifecycle on the cache bus, not into a void", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -111,7 +111,7 @@ describe("streamed video is visible to cache events", () => {
 
   it("counts one request per session, not one per range", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -135,7 +135,7 @@ describe("streamed video is visible to cache events", () => {
 
   it("counts the bytes it actually pulled", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -161,7 +161,7 @@ describe("streamed video is visible to cache events", () => {
   it("a fully cached replay is a hit, and costs no requests", async () => {
     const storage = new MemoryStorageAdapter();
     const fetcher = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fetcher as never });
+    const cache = new MediaCache({ storage, request: fetcher as never });
 
     const first = cache.stream(TEST_URL);
     await first.ready;
@@ -187,7 +187,7 @@ describe("streamed video is visible to cache events", () => {
 
   it("a partly cached session is a miss that still credits the cached bytes", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -218,7 +218,7 @@ describe("streamed video is visible to cache events", () => {
 
   it("lists a streamed video at the size it actually occupies", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -252,7 +252,7 @@ describe("streamed video is visible to cache events", () => {
    */
   it("keeps streamed progress off the cache bus, and does no work for it", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -291,7 +291,7 @@ describe("streamed video is visible to cache events", () => {
 
   it("still delivers progress to a handle subscriber, at the cadence it asked for", async () => {
     const storage = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });
@@ -340,7 +340,7 @@ describe("streamed video is visible to cache events", () => {
   it("counts a fragmented window fill as one download, not one per gap", async () => {
     const storage = new MemoryStorageAdapter();
     const fetcher = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fetcher as never });
+    const cache = new MediaCache({ storage, request: fetcher as never });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 4096 });
     await handle.prefetched;
@@ -373,7 +373,7 @@ describe("streamed video is visible to cache events", () => {
   it("still terminates the download it announced when the fill is aborted", async () => {
     const storage = new MemoryStorageAdapter();
     const abort = new AbortController();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: rangeFetcher(makeData(FILE_SIZE)) as never,
     });

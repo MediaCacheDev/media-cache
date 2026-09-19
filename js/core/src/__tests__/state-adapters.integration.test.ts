@@ -16,7 +16,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { create } from "zustand";
 import { makeAutoObservable, runInAction, reaction, autorun } from "mobx";
 
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { createCacheStore } from "../state-store.js";
 import {
@@ -26,7 +26,6 @@ import {
   mediaCacheReducer,
 } from "../state-adapters.js";
 import type { CacheStore, CacheSnapshot } from "../state-store.js";
-import type { MediaCache } from "../types.js";
 
 function createMockFetcher(responseBody = "integration-content") {
   const encoder = new TextEncoder();
@@ -50,7 +49,7 @@ describe("state-adapters integration (real libraries)", () => {
   let cacheStore: CacheStore;
 
   beforeEach(() => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: createMockFetcher(),
     });

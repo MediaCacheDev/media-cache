@@ -11,7 +11,7 @@ re-requested on every render. One `NegativeCacheConfig` at the cache level
 it is **off until you turn it on**:
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   negativeCache: { enabled: true },
 });
 ```
@@ -57,7 +57,7 @@ five minutes is a genuinely confusing debugging experience. This is damage
 control for production traffic, so it asks to be switched on:
 
 ```ts
-createMediaCache({
+MediaCache.create({
   negativeCache: { enabled: process.env.NODE_ENV === "production" },
 });
 ```
@@ -134,7 +134,7 @@ on in production, watch `suppressedRequests` climb in your metrics for a day,
 and only then let it actually suppress:
 
 ```ts
-createMediaCache({
+MediaCache.create({
   negativeCache: { enabled: true, consult: false },
 });
 ```
@@ -150,7 +150,7 @@ override shape.
 <TabItem value="vanilla" label="Web / JS">
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   negativeCache: {
     enabled: false,              // master switch - nothing happens until true
     consult: true,               // read records, i.e. actually suppress

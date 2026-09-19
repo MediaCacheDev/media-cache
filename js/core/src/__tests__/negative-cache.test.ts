@@ -9,10 +9,10 @@
  * Design: docs/negative-caching-design.md.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { SuppressedRequestError } from "../errors.js";
-import type { CacheEvent, MediaCache, MediaCacheConfig } from "../types.js";
+import type { CacheEvent, MediaCacheConfig } from "../types.js";
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -45,7 +45,7 @@ function makeCache(
   config: Partial<MediaCacheConfig> & { fetcher?: MediaCacheConfig["request"] } = {},
 ): MediaCache {
   const { fetcher, ...rest } = config;
-  const cache = createMediaCache({
+  const cache = new MediaCache({
     name: `neg-${Math.random().toString(36).slice(2)}`,
     storage: new MemoryStorageAdapter(),
     request: fetcher,
@@ -569,11 +569,11 @@ describe("persistence", () => {
       negativeCache: { enabled: true, perStatusCode: { 404: { ttlSeconds: 3600 } } },
     } satisfies MediaCacheConfig;
 
-    const first = createMediaCache(config);
+    const first = new MediaCache(config);
     await expectRejection(first.get(URL_A));
     await first.destroy();
 
-    const second = createMediaCache(config);
+    const second = new MediaCache(config);
     caches.push(second);
     // `getFailure` is sync, so touch the cache once to force the index load.
     await second.has(URL_A);

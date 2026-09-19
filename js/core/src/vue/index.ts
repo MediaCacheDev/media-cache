@@ -19,7 +19,7 @@ export {
   StreamingVideo,
   CacheBufferBar,
 } from "./components.js";
-export { createMediaCache } from "../media-cache.js";
+export { MediaCache } from "../media-cache.js";
 
 export type { Ref, VueApi } from "./types.js";
 export type { UseCachedMediaResult } from "./use-cached-media.js";
@@ -33,7 +33,7 @@ export type {
   TimelineRange,
 } from "./components.js";
 export type { PiniaCacheState } from "./state-adapters.js";
-export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
+export type { CacheRequestOptions, CachedMedia } from "../types.js";
 export type {
   CacheStore,
   CacheSnapshot,

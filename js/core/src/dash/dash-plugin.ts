@@ -1,5 +1,4 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
   Fetcher,
 } from "../types.js";
@@ -9,6 +8,7 @@ import type {
   DashRepresentation,
   DashSegment,
 } from "./mpd-parser.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface DashSessionConfig {
   /** Number of segments to prefetch ahead of current playback. */

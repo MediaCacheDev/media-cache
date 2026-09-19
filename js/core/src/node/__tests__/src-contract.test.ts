@@ -16,9 +16,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FilesystemStorageAdapter } from "../filesystem-storage.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { toFileUri, isWebRuntime, blobSrcForWindow } from "../../src-resolution.js";
-import type { MediaCache } from "../../types.js";
 
 const URL_KEY = "https://cdn.example.com/media/clip.mp4";
 const BODY = "the actual cached bytes";
@@ -41,7 +40,7 @@ describe("CachedMedia.src on Node - file-backed storage", () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "mc-src-fs-"));
     fetchSpy = respondWith(BODY);
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new FilesystemStorageAdapter({ directory: dir }),
       request: fetchSpy,
       logLevel: "silent",
@@ -100,7 +99,7 @@ describe("CachedMedia.src on Node - memory storage", () => {
 
   it("is empty rather than the origin URL, which would silently re-download", async () => {
     const fetchSpy = respondWith(BODY);
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetchSpy,
       logLevel: "silent",
@@ -114,7 +113,7 @@ describe("CachedMedia.src on Node - memory storage", () => {
 
   it("warns so the empty src is not a silent surprise", async () => {
     const warn = vi.fn();
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: respondWith(BODY),
       logLevel: "warn",
@@ -133,7 +132,7 @@ describe("objectUrl() - the memory-storage escape hatch", () => {
   afterEach(() => cache?.destroy());
 
   function memoryCache() {
-    return createMediaCache({
+    return new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: respondWith(BODY),
       logLevel: "silent",
@@ -184,7 +183,7 @@ describe("objectUrl() - the memory-storage escape hatch", () => {
   });
 
   it("hands back the window's own blob for a ranged read, not a second one", async () => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: vi.fn(async () =>
         new Response(new TextEncoder().encode(BODY).slice(4, 10), {
@@ -241,7 +240,7 @@ describe("destroy() is awaitable", () => {
   });
 
   function fsCache() {
-    return createMediaCache({
+    return new MediaCache({
       storage: new FilesystemStorageAdapter({ directory: dir }),
       request: respondWith(BODY),
       logLevel: "silent",
@@ -264,7 +263,7 @@ describe("destroy() is awaitable", () => {
     // Memory-backed on purpose: this test keeps using the cache after tearing
     // it down, which would otherwise write files into `dir` behind the
     // teardown and make the removal above fail for an unrelated reason.
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: respondWith(BODY),
       logLevel: "silent",
@@ -294,7 +293,7 @@ describe("destroy() is awaitable", () => {
 
   it("never rejects, so an un-awaited destroy() cannot go unhandled", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
-    const cache = createMediaCache({ storage, request: respondWith(BODY), logLevel: "silent" });
+    const cache = new MediaCache({ storage, request: respondWith(BODY), logLevel: "silent" });
     await cache.get(URL_KEY);
 
     // A flush that cannot write is a lost flush, not a crash in teardown.

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import type {
-  MediaCache,
   StorageAdapter,
   DownloadToStorageInit,
   DownloadToStorageResult,
@@ -108,7 +107,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     // No custom fetcher, no write-transform plugin → eligible.
     // Stub fetch to throw so any accidental JS-path fetch fails loudly.
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     const result = await cache.get(URL_A);
 
@@ -127,7 +126,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
   it("forwards request headers and native byte-progress", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     const progress: number[] = [];
     cache.on("downloadProgress", (e) =>
@@ -148,7 +147,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       etag: '"v1"',
       "content-type": "image/png",
     };
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     const first = await cache.get(URL_A);
     expect(first.metadata.contentType).toBe("image/png");
@@ -164,7 +163,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     storage.serverStatus = 404;
     storage.serverBody = new TextEncoder().encode("Not Found");
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
     expect(storage.store.has(NK)).toBe(false); // cleaned up
@@ -176,7 +175,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
   it("Content-Length mismatch: discards the staged file and rejects (live key untouched)", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     storage.serverHeaders = { "content-length": String(BODY.byteLength + 999) };
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
     expect(storage.store.has(NK)).toBe(false);
@@ -194,7 +193,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       storage.store.set(key, BODY.slice().buffer);
       throw Object.assign(new Error("Aborted"), { name: "AbortError" });
     };
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
     expect(storage.store.has(`${NK}.part`)).toBe(false);
@@ -209,7 +208,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       storage.store.set(key, BODY.slice(0, 4).buffer);
       throw new Error("Connection reset by peer");
     };
-    const cache = createMediaCache({ storage, retry: { transport: { enabled: false } } });
+    const cache = new MediaCache({ storage, retry: { transport: { enabled: false } } });
 
     await expect(cache.get(URL_A)).rejects.toThrow();
     expect(storage.store.has(`${NK}.part`)).toBe(false);
@@ -219,7 +218,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
   it("commits via move() - never write() - and the staging file is gone afterwards", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     await cache.get(URL_A);
 
@@ -234,7 +233,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     let sig = 0;
     const resolveSignedUrl = vi.fn(async (k: string) => ({ url: `${k}?sig=${++sig}` }));
-    const cache = createMediaCache({ storage, resolveSignedUrl });
+    const cache = new MediaCache({ storage, resolveSignedUrl });
 
     // First fetch succeeds and caches the real bytes.
     await cache.get(URL_A);
@@ -267,7 +266,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
   it("transient 500 on refetch leaves the previously cached file intact", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
 
     await cache.get(URL_A);
     expect(new Uint8Array(storage.store.get(NK)!)).toEqual(BODY);
@@ -292,7 +291,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
         headers: { "Content-Length": String(body.byteLength) },
       }),
     );
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     const result = await cache.get(URL_A);
 
@@ -320,7 +319,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       name: "rewriter",
       cacheWillWrite: async () => transformed.slice().buffer,
     };
-    const cache = createMediaCache({ storage, plugins: [plugin] });
+    const cache = new MediaCache({ storage, plugins: [plugin] });
 
     await cache.get(URL_A);
 
@@ -336,7 +335,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     // First: native download caches with an ETag.
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
     storage.serverHeaders = { etag: '"v1"' };
-    const cache = createMediaCache({ storage });
+    const cache = new MediaCache({ storage });
     await cache.get(URL_A);
     expect(storage.downloadCalls).toHaveLength(1);
 
@@ -352,7 +351,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     // Re-open semantics: dispose the prior instance before re-opening the same
     // logical cache (same name+storage).
     await cache.destroy();
-    const cache2 = createMediaCache({ storage });
+    const cache2 = new MediaCache({ storage });
     const res = await cache2.get(URL_A, { strategy: "network-first" });
 
     expect(conditional).toHaveBeenCalledTimes(1);

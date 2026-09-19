@@ -17,9 +17,9 @@
  * right or wrong.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { CachedMedia, Fetcher, MediaCache } from "../types.js";
+import type { CachedMedia, Fetcher } from "../types.js";
 
 const PAYLOAD = new TextEncoder().encode("the-protected-bytes");
 
@@ -98,7 +98,7 @@ async function expectServed(media: CachedMedia | null): Promise<void> {
 const URL_A = "https://origin.test/private/asset.bin";
 
 function cacheWith(fetcher: Fetcher, extra: Record<string, unknown> = {}): MediaCache {
-  return createMediaCache({
+  return new MediaCache({
     storage: new MemoryStorageAdapter(),
     request: fetcher,
     ...extra,

@@ -14,8 +14,8 @@
  *
  * Latest is unversioned, older releases nest under it:
  *
- *   /api/media-cache/functions/createMediaCache          current release
- *   /api/media-cache/1.0.0/functions/createMediaCache    archived release
+ *   /api/media-cache/classes/MediaCache          current release
+ *   /api/media-cache/1.0.0/classes/MediaCache    archived release
  *
  * So a link written today keeps working forever and keeps pointing at current
  * documentation, and nothing needs generating until a package has a second
@@ -75,7 +75,7 @@ export interface ApiLocation {
   version: string;
   /** Whether the version was spelled out in the path. */
   pinned: boolean;
-  /** Everything after the package (and version), e.g. `functions/createMediaCache`. */
+  /** Everything after the package (and version), e.g. `classes/MediaCache`. */
   rest: string;
 }
 

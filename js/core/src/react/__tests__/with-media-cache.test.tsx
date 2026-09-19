@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, act, cleanup } from "@testing-library/react";
 import React, { Component, type ReactNode } from "react";
-import { createMediaCache, MemoryStorageAdapter } from "../../index.js";
+import { MediaCache, MemoryStorageAdapter } from "../../index.js";
 import { createCacheStore } from "../../state-store.js";
 import {
   CacheProvider,
@@ -22,7 +22,6 @@ import type {
   StoreEntry,
   UseCachedMediaResult,
 } from "../index.js";
-import type { MediaCache } from "../../types.js";
 
 function createMockFetcher(body = "photo-bytes") {
   const data = new TextEncoder().encode(body);
@@ -55,7 +54,7 @@ describe("React HOCs (class-component wrappers)", () => {
   let store: CacheStore;
 
   beforeEach(() => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: createMockFetcher(),
     });
@@ -297,7 +296,7 @@ describe("React HOCs (class-component wrappers)", () => {
     let registry: Record<string, MediaCache>;
 
     beforeEach(() => {
-      thumbs = createMediaCache({
+      thumbs = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher("thumb-bytes"),
       });

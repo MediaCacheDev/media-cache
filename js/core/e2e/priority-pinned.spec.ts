@@ -54,7 +54,7 @@ test.describe("GetOptions.priority (web/JS engine)", () => {
       const normalUrl = `${origin}/cdn/bench/${t}-normal?size=4096`;
       const highUrl = `${origin}/cdn/bench/${t}-high?size=4096`;
 
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "prio-" + t,
         // Strict cap so the blocker actually blocks. Without this the
         // browser HTTP/2 stack would race all four to completion in
@@ -109,7 +109,7 @@ test.describe("GetOptions.pinned (web/JS engine)", () => {
       // entry plus 6 unpinned ones exceeds the budget and forces the LRU
       // policy to start evicting. The pinned bit is the only thing that
       // should keep `pinnedUrl` alive - every other entry is fair game.
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "pinned-" + t,
         maxSizeBytes: 8000,
         evictionPolicy: "lru",

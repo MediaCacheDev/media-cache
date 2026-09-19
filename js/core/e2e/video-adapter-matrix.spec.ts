@@ -122,7 +122,7 @@ async function playViaMse(
       const makeAdapter = eval(makeAdapterSrc);
       const url = `${location.origin}/cdn/media/${fixture}`;
       const adapter = makeAdapter(adapterId, store);
-      const cache = w.createMediaCache({ name: cacheName, storage: adapter });
+      const cache = new w.MediaCache({ name: cacheName, storage: adapter });
       const handle = cache.stream(url, {
         cacheKey: `/cdn/media/${fixture}`,
         mimeType: mimeCodec,
@@ -329,7 +329,7 @@ for (const adapterId of ADAPTERS) {
         async ({ adapterId, store, SIZE, FROM, TO, makeAdapterSrc }) => {
           const w = window as any;
           const makeAdapter = eval(makeAdapterSrc);
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `${store}-cache`,
             storage: makeAdapter(adapterId, store),
           });
@@ -376,7 +376,7 @@ for (const adapterId of ADAPTERS) {
           const w = window as any;
           const makeAdapter = eval(makeAdapterSrc);
           const adapter = makeAdapter(adapterId, store);
-          const cache = w.createMediaCache({
+          const cache = new w.MediaCache({
             name: `${store}-cache`,
             storage: adapter,
             maxSizeBytes: BUDGET,
@@ -476,7 +476,7 @@ for (const adapterId of ADAPTERS) {
             const w = window as any;
             const makeAdapter = eval(makeAdapterSrc);
             const url = `${location.origin}/cdn/media/${fixture}`;
-            const cache = w.createMediaCache({
+            const cache = new w.MediaCache({
               name: `e2e-v8-${adapterId}-page`,
               storage: makeAdapter(adapterId, `e2e-v8-${adapterId}`),
             });
@@ -557,7 +557,7 @@ test.describe("V8.4 memory adapter", () => {
       const url = `${location.origin}/cdn/media/${fixture}`;
       // Memory is page-local: the SW can never see this store, so its
       // serve-and-fill finds no manifest and must fall through to the network.
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `v8-mem-sw-${Date.now()}`,
         storage: new w.MemoryStorageAdapter(),
       });
@@ -594,7 +594,7 @@ test.describe("V8.7 HLS composite across adapters", () => {
         const w = window as any;
         const makeAdapter = eval(makeAdapterSrc);
         const url = `${location.origin}/cdn/media/hls/v240.m3u8`;
-        const cache = w.createMediaCache({
+        const cache = new w.MediaCache({
           name: `${store}-cache`,
           storage: makeAdapter(adapterId, store),
         });

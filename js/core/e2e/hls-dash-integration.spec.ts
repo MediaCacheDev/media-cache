@@ -150,7 +150,7 @@ test.describe("HLS integration", () => {
 
     const prefetch = async (name: string) =>
       page.evaluate(async (n: string) => {
-        const cache = (window as any).createMediaCache({ name: n });
+        const cache = new (window as any).MediaCache({ name: n });
         const session = await (window as any).createHlsSession(
           `${location.origin}/cdn/media/hls/master.m3u8`,
           (u: string, init?: RequestInit) => fetch(u, init),
@@ -174,7 +174,7 @@ test.describe("HLS integration", () => {
   }) => {
     const nonce = `loaderman${Date.now()}`;
     const result = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `hls-${n}` });
+      const cache = new (window as any).MediaCache({ name: `hls-${n}` });
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
@@ -220,7 +220,7 @@ test.describe("HLS integration", () => {
   }) => {
     const nonce = `loaderseg${Date.now()}`;
     const result = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `hls-${n}` });
+      const cache = new (window as any).MediaCache({ name: `hls-${n}` });
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
@@ -272,7 +272,7 @@ test.describe("HLS integration", () => {
   }) => {
     const nonce = `loaderkey${Date.now()}`;
     const result = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `hls-${n}` });
+      const cache = new (window as any).MediaCache({ name: `hls-${n}` });
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const ctx = {
@@ -319,7 +319,7 @@ test.describe("HLS integration", () => {
     // verify the public callback contract against a real AbortController.
     const nonce = `loaderabort${Date.now()}`;
     const result = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `hls-${n}` });
+      const cache = new (window as any).MediaCache({ name: `hls-${n}` });
       const LoaderClass = (window as any).createHlsCacheLoader({ cache });
 
       const url = `${location.origin}/cdn/media/hls/v480_001.ts?nonce=${n}`;
@@ -423,7 +423,7 @@ test.describe("DASH integration", () => {
 
     const prefetch = async (name: string) =>
       page.evaluate(async (n: string) => {
-        const cache = (window as any).createMediaCache({ name: n });
+        const cache = new (window as any).MediaCache({ name: n });
         const session = await (window as any).createDashSession(
           `${location.origin}/cdn/media/dash/manifest.mpd`,
           (u: string, init?: RequestInit) => fetch(u, init),
@@ -446,7 +446,7 @@ test.describe("DASH integration", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `dash-intercept-resp-${Date.now()}`,
       });
 
@@ -504,7 +504,7 @@ test.describe("DASH integration", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `dash-intercept-req-${Date.now()}`,
       });
 
@@ -568,7 +568,7 @@ test.describe("DASH integration", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `dash-detach-${Date.now()}`,
       });
 

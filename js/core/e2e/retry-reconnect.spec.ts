@@ -96,7 +96,7 @@ test.describe("Retry (transport lane - reconnect)", () => {
     // Start the operation but don't await it yet - we need to come back
     // online while it's still pending.
     await page.evaluate((u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "reconnect-resume-cache",
       });
       // A simple "settled?" flag lets us verify the promise is still
@@ -161,7 +161,7 @@ test.describe("Retry (transport lane - reconnect)", () => {
     await context.setOffline(true);
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "reconnect-timeout-cache",
       });
       try {
@@ -216,7 +216,7 @@ test.describe("Retry (transport lane - reconnect)", () => {
 
     const start = Date.now();
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "no-reconnect-cache",
       });
       try {
@@ -264,7 +264,7 @@ test.describe("Retry (transport lane - reconnect)", () => {
 
     const start = Date.now();
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "no-online-wait-cache",
       });
       try {
@@ -310,7 +310,7 @@ test.describe("Retry (transport lane - reconnect)", () => {
     // nondeterministic - the test would occasionally race `afterEach` and
     // the pending request would resolve as a late success.
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "abort-reconnect-cache",
       });
       const ac = new AbortController();

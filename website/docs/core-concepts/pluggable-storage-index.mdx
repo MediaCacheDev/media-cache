@@ -15,10 +15,10 @@ Every cache has **two persistence surfaces, and both are pluggable - independent
 Built-in adapters cover every browser storage technology (IndexedDB, Cache API, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
 
 ```ts
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { OPFSStorageAdapter, IndexedDBIndexAdapter } from "media-cache/web";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage: new OPFSStorageAdapter({ directoryName: "media-data" }),   // data plane
   indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }), // metadata
 });

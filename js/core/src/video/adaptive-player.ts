@@ -20,7 +20,6 @@
 import type {
   ByteRange,
   CacheStrategy,
-  MediaCache,
   StreamSubscribeOptions,
 } from "../types.js";
 import { createCacheProgressCadence } from "./cache-progress-cadence.js";
@@ -30,6 +29,7 @@ import { parseBitrate, type BitratePreference } from "./manifest-plan.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
 import { detectAdaptiveFormat, type AdaptiveFormat } from "./adaptive-format.js";
+import type { MediaCache } from "../media-cache.js";
 
 // Re-exported from here for compatibility: this was their home before the
 // sniffer was split out so non-playback callers could ask without pulling in

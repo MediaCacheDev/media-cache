@@ -1,7 +1,7 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
 } from "../types.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Svelte action for cached image src.

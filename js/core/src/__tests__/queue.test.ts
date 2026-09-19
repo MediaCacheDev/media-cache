@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache } from "../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../index.js";
 
 function createSlowFetcher(delayMs: number = 50) {
   let fetchCount = 0;
@@ -20,7 +19,7 @@ describe("Download Queue", () => {
   describe("deduplication", () => {
     it("deduplicates concurrent requests for the same URL", async () => {
       const { fetcher, getFetchCount } = createSlowFetcher(30);
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -45,7 +44,7 @@ describe("Download Queue", () => {
 
     it("does not deduplicate different URLs", async () => {
       const { fetcher, getFetchCount } = createSlowFetcher(10);
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -73,7 +72,7 @@ describe("Download Queue", () => {
         });
       });
 
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         maxConcurrentDownloads: 1, // serialize to observe order
@@ -99,7 +98,7 @@ describe("Download Queue", () => {
   describe("queue state inspection", () => {
     it("reports active and queued counts", async () => {
       const { fetcher } = createSlowFetcher(100);
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         maxConcurrentDownloads: 2,
@@ -139,7 +138,7 @@ describe("Download Queue", () => {
         });
       });
 
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         maxConcurrentDownloads: 3,
@@ -181,7 +180,7 @@ describe("Download Queue", () => {
           });
         });
 
-        const cache = createMediaCache({
+        const cache = new MediaCache({
           storage: new MemoryStorageAdapter(),
           request: fetcher,
           maxConcurrentDownloads: maxConcurrent,

@@ -37,7 +37,7 @@ test.describe("state adapters e2e (real libraries, real downloads)", () => {
     const result = await page.evaluate(async (u) => {
       const w = window as any;
       const h = w.stateHarness;
-      const cache = w.createMediaCache({ name: `${Date.now()}-redux` });
+      const cache = new w.MediaCache({ name: `${Date.now()}-redux` });
       const cacheStore = h.createCacheStore(cache);
 
       const seenTypes: string[] = [];
@@ -80,7 +80,7 @@ test.describe("state adapters e2e (real libraries, real downloads)", () => {
       async ({ a, b }) => {
         const w = window as any;
         const h = w.stateHarness;
-        const cache = w.createMediaCache({ name: `${Date.now()}-zustand` });
+        const cache = new w.MediaCache({ name: `${Date.now()}-zustand` });
         const cacheStore = h.createCacheStore(cache);
 
         const useAppStore = h.zustandCreate((set: any) => ({
@@ -118,7 +118,7 @@ test.describe("state adapters e2e (real libraries, real downloads)", () => {
     const result = await page.evaluate(async (u) => {
       const w = window as any;
       const h = w.stateHarness;
-      const cache = w.createMediaCache({ name: `${Date.now()}-mobx` });
+      const cache = new w.MediaCache({ name: `${Date.now()}-mobx` });
       const cacheStore = h.createCacheStore(cache);
 
       const snap = cacheStore.getSnapshot();
@@ -165,7 +165,7 @@ test.describe("state adapters e2e (real libraries, real downloads)", () => {
     const result = await page.evaluate(async (u) => {
       const w = window as any;
       const h = w.stateHarness;
-      const cache = w.createMediaCache({ name: `${Date.now()}-vuex` });
+      const cache = new w.MediaCache({ name: `${Date.now()}-vuex` });
 
       const store = h.vuexCreateStore({
         state: () => ({ ownField: 42 }),
@@ -199,7 +199,7 @@ test.describe("state adapters e2e (real libraries, real downloads)", () => {
     const result = await page.evaluate(async (u) => {
       const w = window as any;
       const h = w.stateHarness;
-      const cache = w.createMediaCache({ name: `${Date.now()}-pinia` });
+      const cache = new w.MediaCache({ name: `${Date.now()}-pinia` });
 
       h.setActivePinia(h.createPinia());
       const cacheStoreDef = h.createPiniaCacheStore(cache);

@@ -46,7 +46,7 @@ test.describe("Bearer token authentication", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-test",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },
@@ -77,7 +77,7 @@ test.describe("Bearer token authentication", () => {
     await resetLog(page);
 
     const errorMessage = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-notoken",
         serviceWorkerControlled: true,
       });
@@ -101,7 +101,7 @@ test.describe("Bearer token authentication", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-override",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer wrong-token" },
@@ -124,7 +124,7 @@ test.describe("Bearer token authentication", () => {
     await resetLog(page);
 
     await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-log",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },
@@ -144,7 +144,7 @@ test.describe("Bearer token authentication", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-cached",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },
@@ -175,7 +175,7 @@ test.describe("Cookie-based authentication", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-cookie-test",
         serviceWorkerControlled: true,
         credentials: "include",
@@ -197,7 +197,7 @@ test.describe("Cookie-based authentication", () => {
     });
 
     const errorMessage = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-cookie-nocookie",
         serviceWorkerControlled: true,
         credentials: "include",
@@ -222,7 +222,7 @@ test.describe("Cookie-based authentication", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-cookie-cached",
         serviceWorkerControlled: true,
         credentials: "include",
@@ -251,7 +251,7 @@ test.describe("Mixed auth scenarios", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-no",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },
@@ -274,7 +274,7 @@ test.describe("Mixed auth scenarios", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-auth-swr",
         serviceWorkerControlled: true,
         headers: { Authorization: "Bearer test-token-abc123" },

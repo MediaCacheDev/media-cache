@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import { createVideoSession } from "../mse-session.js";
 import type { VideoSession, CacheProgressEvent } from "../mse-session.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 const TEST_URL = "https://cdn.example.com/video.webm";
 const TEST_MIME = 'video/webm; codecs="vp9"';

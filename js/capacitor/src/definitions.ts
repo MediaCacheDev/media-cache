@@ -848,7 +848,7 @@ export interface WebPlatformConfig
    * The native field takes factory type names, because a C++ plugin is
    * registered in your app's native code and only its name can cross the
    * bridge. There is no registry on web and nothing to cross, so this one
-   * takes the objects themselves, exactly as `createMediaCache` does. Same
+   * takes the objects themselves, exactly as `MediaCache` does. Same
    * reasoning as `evictionPolicy` above, and the same split: strings on
    * native, instances on web.
    *

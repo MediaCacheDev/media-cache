@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMemoryPressureHandler } from "../memory-pressure.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 function createMockCache(): MediaCache {
   return {

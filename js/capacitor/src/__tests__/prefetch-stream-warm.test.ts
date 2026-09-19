@@ -3,7 +3,7 @@
  *   - prefetchStream({ cacheId, url, options? })   key from options.cacheKey
  *   - warmVideoSection({ cacheId, url, ... })      storeId optional
  *
- * Real createMediaCache via MediaCacheWeb; global fetch serves an HLS fixture.
+ * Real MediaCache via MediaCacheWeb; global fetch serves an HLS fixture.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MediaCacheWeb } from "../web";

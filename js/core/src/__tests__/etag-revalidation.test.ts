@@ -5,9 +5,8 @@
  * 304 handling, TTL refresh, strategy-specific behaviour, persist/load roundtrip.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -123,7 +122,7 @@ describe("ETag Revalidation - Storage", () => {
 
   it("first fetch stores ETag in metadata", async () => {
     const fetcher = etagFetcher('"abc123"');
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     const entries = await cache.list();
@@ -136,7 +135,7 @@ describe("ETag Revalidation - Storage", () => {
   it("first fetch stores Last-Modified in metadata", async () => {
     const lm = "Wed, 15 Mar 2025 12:00:00 GMT";
     const fetcher = lastModifiedFetcher(lm);
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     const entries = await cache.list();
@@ -148,7 +147,7 @@ describe("ETag Revalidation - Storage", () => {
 
   it("first fetch stores both ETag and Last-Modified", async () => {
     const fetcher = bothValidatorsFetcher('"both"', "Mon, 10 Feb 2025 08:00:00 GMT");
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     const entries = await cache.list();
@@ -161,7 +160,7 @@ describe("ETag Revalidation - Storage", () => {
 
   it("response without validators stores null for etag/lastModified", async () => {
     const fetcher = noValidatorsFetcher();
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     const entries = await cache.list();
@@ -182,7 +181,7 @@ describe("ETag Revalidation - Conditional Request Headers", () => {
 
   it("expired entry sends If-None-Match with stored ETag", async () => {
     const fetcher = etagFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -196,7 +195,7 @@ describe("ETag Revalidation - Conditional Request Headers", () => {
   it("expired entry sends If-Modified-Since (no ETag)", async () => {
     const lm = "Tue, 01 Jan 2025 00:00:00 GMT";
     const fetcher = lastModifiedFetcher(lm);
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -211,7 +210,7 @@ describe("ETag Revalidation - Conditional Request Headers", () => {
 
   it("expired entry sends both conditional headers when both are stored", async () => {
     const fetcher = bothValidatorsFetcher('"dual"', "Fri, 20 Jun 2025 10:00:00 GMT");
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -226,7 +225,7 @@ describe("ETag Revalidation - Conditional Request Headers", () => {
 
   it("non-expired entry does not make a network request", async () => {
     const fetcher = etagFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 3600 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 3600 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     fetcher.mockClear();
@@ -240,7 +239,7 @@ describe("ETag Revalidation - Conditional Request Headers", () => {
 
   it("expired entry without validators sends no conditional headers", async () => {
     const fetcher = noValidatorsFetcher();
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -263,7 +262,7 @@ describe("ETag Revalidation - 304 Handling", () => {
 
   it("304 response returns revalidated status", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -276,7 +275,7 @@ describe("ETag Revalidation - 304 Handling", () => {
 
   it("304 emits entryRevalidated on the bus (C++-core parity)", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     const revalidated: string[] = [];
     cache.on("entryRevalidated", (e) => revalidated.push(e.key));
@@ -308,7 +307,7 @@ describe("ETag Revalidation - 304 Handling", () => {
         },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     const revalidated: string[] = [];
     cache.on("entryRevalidated", (e) => revalidated.push(e.key));
@@ -327,7 +326,7 @@ describe("ETag Revalidation - 304 Handling", () => {
 
   it("304 refreshes TTL when defaultTTL is set", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0.01 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0.01 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -342,7 +341,7 @@ describe("ETag Revalidation - 304 Handling", () => {
 
   it("304 clears stale flag", async () => {
     const fetcher = conditionalFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await cache.invalidate(URL_A, { mode: "soft" });
@@ -372,7 +371,7 @@ describe("ETag Revalidation - 304 Handling", () => {
         headers: { "Content-Length": String(BODY_V2.byteLength), "Content-Type": "application/octet-stream", ETag: '"new-etag"' },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -400,7 +399,7 @@ describe("ETag Revalidation - network-only skips conditional", () => {
 
   it("network-only never sends If-None-Match even with stored ETag", async () => {
     const fetcher = etagFetcher('"v1"');
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     fetcher.mockClear();
@@ -412,7 +411,7 @@ describe("ETag Revalidation - network-only skips conditional", () => {
 
   it("network-only never sends If-Modified-Since", async () => {
     const fetcher = lastModifiedFetcher();
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     fetcher.mockClear();
@@ -442,7 +441,7 @@ describe("ETag Revalidation - stale-while-revalidate", () => {
         },
       }),
     );
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     fetcher.mockClear();
@@ -478,7 +477,7 @@ describe("ETag Revalidation - stale-while-revalidate", () => {
         },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     const beforeRevalidate = Date.now();
@@ -530,7 +529,7 @@ describe("ETag Revalidation - SWR outcome verification", () => {
         },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     fetcher.mockClear();
@@ -576,7 +575,7 @@ describe("ETag Revalidation - SWR outcome verification", () => {
         },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
     fetcher.mockClear();
@@ -612,7 +611,7 @@ describe("ETag Revalidation - If-Modified-Since only", () => {
   it("expired entry with Last-Modified gets 304 via If-Modified-Since", async () => {
     const lm = "Mon, 01 Dec 2025 00:00:00 GMT";
     const fetcher = conditionalLmFetcher(lm);
-    const cache = createMediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
 
     await cache.get(URL_A, { strategy: "cache-first" });
     await new Promise((r) => setTimeout(r, 15));
@@ -656,7 +655,7 @@ describe("ETag Revalidation - Reactive SWR handle", () => {
         },
       });
     });
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     // Populate cache (max-age=0 → immediately stale)
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
@@ -688,7 +687,7 @@ describe("ETag Revalidation - Reactive SWR handle", () => {
 
   it("SWR handle: onChange does NOT fire 'revalidated' on 304", async () => {
     const fetcher = conditionalFetcher('"unchanged-etag"');
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
@@ -719,12 +718,12 @@ describe("ETag Revalidation - Metadata Persistence", () => {
   it("ETag and Last-Modified survive persist/load cycle", async () => {
     const storage = new MemoryStorageAdapter();
     const fetcher = bothValidatorsFetcher('"persist-etag"', "Sat, 01 Nov 2025 06:00:00 GMT");
-    const cache1 = createMediaCache({ storage, request: fetcher, name: "persist-test" });
+    const cache1 = new MediaCache({ storage, request: fetcher, name: "persist-test" });
 
     await cache1.get(URL_A, { strategy: "cache-first" });
     cache1.destroy();
 
-    const cache2 = createMediaCache({
+    const cache2 = new MediaCache({
       storage,
       request: vi.fn(),
       name: "persist-test",

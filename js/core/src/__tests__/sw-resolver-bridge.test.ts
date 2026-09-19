@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { connectSignedUrlBridge } from "../sw-register.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
@@ -60,7 +60,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("runs the per-key (item-scoped) resolver", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });
@@ -78,7 +78,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("item scope does NOT fall back to the cache-level resolver", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });
@@ -92,7 +92,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("cache scope uses the cache-level resolver", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}`, expiresAt: 789 }),
     });
@@ -106,7 +106,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("cache scope still prefers a per-key resolver when one exists", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });
@@ -122,7 +122,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("replies with an error when no resolver is configured at all", async () => {
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
     connectSignedUrlBridge(cache);
 
     expect(await askPage(sw, "video:none", "cache")).toEqual({
@@ -132,7 +132,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("propagates resolver errors as an error reply", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async () => {
         throw new Error("backend down");
@@ -146,7 +146,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
   });
 
   it("the unsubscribe function removes the message listener", () => {
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
     const off = connectSignedUrlBridge(cache);
     expect(sw.listenerCount).toBe(1);
     off();
@@ -160,7 +160,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
       configurable: true,
       writable: true,
     });
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
     const off = connectSignedUrlBridge(cache);
     expect(typeof off).toBe("function");
     off();
@@ -170,7 +170,7 @@ describe("connectSignedUrlBridge (SW→page client round-trip)", () => {
 
 describe("cache._resolveSignedUrlForKey precedence", () => {
   it("item scope uses only the per-key resolver", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });
@@ -184,7 +184,7 @@ describe("cache._resolveSignedUrlForKey precedence", () => {
   });
 
   it("cache scope falls back to the cache-level resolver", async () => {
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });

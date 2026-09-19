@@ -82,10 +82,10 @@ window of the **selected** rendition (warmed bytes == played bytes), and
 `bitrate` both caps playback ABR and picks the warmed rendition:
 
 ```typescript
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import Hls from "hls.js";
 
-const cache = createMediaCache({ storage: /* … */ });
+const cache = MediaCache.create({ storage: /* … */ });
 const video = document.querySelector("video")!;
 
 const handle = cache.stream("https://cdn.example.com/movie/master.m3u8", {

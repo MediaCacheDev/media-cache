@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import { createVideoSession, resolveSecondsToBytes } from "../mse-session.js";
 import type { PrefetchReadyEvent } from "../mse-session.js";
-import type { MediaCache } from "../../types.js";
 import type { Mp4TrackInfo } from "../mp4-parser.js";
+import type { MediaCache } from "../../media-cache.js";
 
 const TEST_URL = "https://cdn.example.com/seconds.mp4";
 const FILE_SIZE = 1_024 * 1024; // 1 MB

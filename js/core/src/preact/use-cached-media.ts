@@ -1,11 +1,11 @@
 import type {
-  MediaCache,
   CachedMedia,
   CacheRequestOptions,
   Handle,
   HandleStatus,
 } from "../types.js";
 import type { PreactHooks } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 export type CachedMediaStatus = HandleStatus | "passthrough";
 

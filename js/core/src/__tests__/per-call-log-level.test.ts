@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLog, createRecordingLogger } from "../logging/index.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { LOG_LEVEL_ENV_VAR } from "../logging/index.js";
 
@@ -18,7 +18,7 @@ function setup() {
         headers: { "Content-Type": "video/mp4", "Content-Length": "3" },
       }),
   );
-  const cache = createMediaCache({
+  const cache = new MediaCache({
     storage: new MemoryStorageAdapter(),
     request: fetcher,
     logger,
@@ -68,7 +68,7 @@ describe("per-call logLevel", () => {
 
   it("can also quiet a single noisy request", async () => {
     const logger = createRecordingLogger();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 })),
       logger,
@@ -109,7 +109,7 @@ describe("per-call logLevel", () => {
   it("cannot hide records from someone debugging with the environment override", async () => {
     process.env[LOG_LEVEL_ENV_VAR] = "debug";
     const logger = createRecordingLogger();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 })),
       logger,

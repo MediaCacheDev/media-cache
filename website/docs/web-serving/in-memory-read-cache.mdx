@@ -17,7 +17,7 @@ asset skip the IndexedDB / OPFS / Cache API round-trip entirely and resolve
 synchronously from RAM.
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "media" }),
   memoryReadCache: true,                      // defaults: 50 MB budget
   // or configure the budget:
@@ -84,7 +84,7 @@ primary store** - no browser storage APIs at all - skip the hybrid and use
 the memory adapter as the storage itself:
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new MemoryStorageAdapter(),   // everything in RAM, nothing persisted
   maxSizeBytes: 100 * 1024 * 1024,
 })

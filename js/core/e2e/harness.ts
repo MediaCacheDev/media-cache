@@ -4,7 +4,7 @@ import {
   isServiceWorkerControlling,
   connectSignedUrlBridge,
 } from "media-cache/sw-register";
-import { createMediaCache } from "media-cache/core";
+import { MediaCache } from "media-cache/core";
 import { RangeStore } from "../src/range-store.js";
 import { MemoryStorageAdapter } from "media-cache/memory";
 import {
@@ -49,7 +49,7 @@ declare global {
   interface Window {
     createAdapter: (dirName?: string) => OPFSStorageAdapter;
     createCacheApiAdapter: (cacheName?: string) => CacheApiStorageAdapter;
-    createMediaCache: (config: Record<string, any>) => any;
+    MediaCache: new (config?: Record<string, any>) => any;
     registerTestSW: () => Promise<ServiceWorkerRegistration>;
     registerSW: (scriptUrl: string) => Promise<ServiceWorkerRegistration>;
     isServiceWorkerControlling: () => boolean;
@@ -184,10 +184,13 @@ window.readOPFSFileSize = async (
   return (await adapter.getSize(key)) ?? 0;
 };
 
-window.createMediaCache = (config) => createMediaCache({
-  storage: new CacheApiStorageAdapter({ cacheName: config.name }),
-  ...config,
-});
+// The engine, with a Cache API adapter named after the cache, so a spec that
+// passes only `name` still gets storage of its own. An explicit `storage` wins.
+window.MediaCache = class extends MediaCache {
+  constructor(config: Record<string, any> = {}) {
+    super({ storage: new CacheApiStorageAdapter({ cacheName: config.name }), ...config });
+  }
+};
 
 window.OPFSStorageAdapter = OPFSStorageAdapter;
 window.CacheApiStorageAdapter = CacheApiStorageAdapter;

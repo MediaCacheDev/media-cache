@@ -45,7 +45,7 @@ resolver mints the fetch URL.
 
 ```typescript
 // Web / JS - the resolver is an async function returning { url, expiresAt? }
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   resolveSignedUrl: async (key) => {
     // key === "user-avatars/alice" - ask your backend for a signed URL

@@ -8,8 +8,8 @@ import { MetadataStore } from "../metadata-store.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { MemoryIndexAdapter } from "../index-storage.js";
 import type { IndexAdapter, IndexCapabilities } from "../index-storage.js";
-import { createMediaCache } from "../media-cache.js";
-import type { CacheEntry, ChunkMeta, MediaCache } from "../types.js";
+import { MediaCache } from "../media-cache.js";
+import type { CacheEntry, ChunkMeta } from "../types.js";
 
 /** A granular (tier-1/2) in-memory index adapter for exercising the granular path. */
 class GranularMemoryIndexAdapter implements IndexAdapter {
@@ -263,7 +263,7 @@ describe("MetadataStore - through mode", () => {
 
 // ─── End-to-end: namespaced granular adapter ─────────────────
 
-describe("createMediaCache - granular index adapter", () => {
+describe("MediaCache - granular index adapter", () => {
   let cache: MediaCache;
   afterEach(() => cache?.destroy());
 
@@ -281,7 +281,7 @@ describe("createMediaCache - granular index adapter", () => {
     const adapter = new GranularMemoryIndexAdapter();
     const storage = new MemoryStorageAdapter();
 
-    cache = createMediaCache({ storage, request: fetcher(), indexStorage: adapter, name: "v" });
+    cache = new MediaCache({ storage, request: fetcher(), indexStorage: adapter, name: "v" });
     await cache.get("https://cdn.example.com/a.jpg");
     cache.destroy();
 
@@ -292,7 +292,7 @@ describe("createMediaCache - granular index adapter", () => {
     expect(stored!.key).toBe("v::https://cdn.example.com/a.jpg");
 
     // Re-open: loads via iterate(), strips the namespace back to logical keys.
-    cache = createMediaCache({ storage, request: fetcher(), indexStorage: adapter, name: "v" });
+    cache = new MediaCache({ storage, request: fetcher(), indexStorage: adapter, name: "v" });
     expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(true);
   });
 });

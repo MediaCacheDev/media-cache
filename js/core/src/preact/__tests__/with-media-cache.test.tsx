@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Component, h, render, type ComponentChildren } from "preact";
 import { act, teardown } from "preact/test-utils";
-import { createMediaCache, MemoryStorageAdapter } from "../../index.js";
+import { MediaCache, MemoryStorageAdapter } from "../../index.js";
 import { createCacheStore } from "../../state-store.js";
 import {
   MediaCacheProvider,
@@ -22,7 +22,6 @@ import type {
   StoreEntry,
   UseCachedMediaResult,
 } from "../index.js";
-import type { MediaCache } from "../../types.js";
 
 function createMockFetcher(body = "photo-bytes") {
   const data = new TextEncoder().encode(body);
@@ -56,7 +55,7 @@ describe("Preact HOCs (class-component wrappers)", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: createMockFetcher(),
     });

@@ -108,7 +108,7 @@ async function streamInPage(
       const key = new URL(url).pathname; // must match the SW's resolveKey
       const adapter = makeAdapter(adapterId, scope);
       const cacheName = `e2e-${scope}-${adapterId}-page`;
-      const cache = w.createMediaCache({ name: cacheName, storage: adapter });
+      const cache = new w.MediaCache({ name: cacheName, storage: adapter });
       const streamOpts: Record<string, unknown> = { cacheKey: key, prefetchBytes };
       if (videoStorageMode) streamOpts.videoStorageMode = videoStorageMode;
       if (chunkSizeBytes) streamOpts.chunkSizeBytes = chunkSizeBytes;
@@ -151,24 +151,24 @@ async function bufferedRanges(page: Page): Promise<Array<{ fromBytes: number; to
   return page.evaluate(async () => (window as any).__vid.handle.getBufferedRanges());
 }
 
-/** Read bytes [start, end) back through the streaming session (page-side). */
+/** Read bytes [fromBytes, toBytes) back through the streaming session (page-side). */
 async function readBack(page: Page, fromBytes: number, toBytes: number): Promise<number[] | null> {
   return page.evaluate(
-    async ({ start, end }) => {
-      const buf = await (window as any).__vid.handle.session.readRange(start, end);
+    async ({ fromBytes, toBytes }) => {
+      const buf = await (window as any).__vid.handle.session.readRange(fromBytes, toBytes);
       return buf ? Array.from(new Uint8Array(buf as ArrayBuffer)) : null;
     },
-    { start, end },
+    { fromBytes, toBytes },
   );
 }
 
-/** Force the streaming session to cache [start, end) (MSE feed path). */
+/** Force the streaming session to cache [fromBytes, toBytes) (MSE feed path). */
 async function requestRangeInPage(page: Page, fromBytes: number, toBytes: number): Promise<void> {
   await page.evaluate(
-    async ({ start, end }) => {
-      await (window as any).__vid.handle.session.requestRange(start, end);
+    async ({ fromBytes, toBytes }) => {
+      await (window as any).__vid.handle.session.requestRange(fromBytes, toBytes);
     },
-    { start, end },
+    { fromBytes, toBytes },
   );
 }
 
@@ -281,7 +281,7 @@ for (const adapterId of SW_ADAPTERS) {
 
       const ranges = await bufferedRanges(page);
       const covers = (fromBytes: number, toBytes: number) =>
-        ranges.some((r) => r.fromBytes <= start && r.toBytes >= end);
+        ranges.some((r) => r.fromBytes <= fromBytes && r.toBytes >= toBytes);
       expect(covers(0, 1000)).toBe(true);
       expect(covers(5000, 6000)).toBe(true);
     });
@@ -460,11 +460,11 @@ test.describe("Video streaming - shared behaviors", () => {
     await page.evaluate(
       async ({ url1, url2 }) => {
         const w = window as any;
-        const c1 = w.createMediaCache({
+        const c1 = new w.MediaCache({
           name: "e2e-vs-opfs-multi1",
           storage: new w.OPFSStorageAdapter({ directoryName: "e2e-vs-opfs" }),
         });
-        const c2 = w.createMediaCache({
+        const c2 = new w.MediaCache({
           name: "e2e-vs-idb-multi2",
           storage: new w.IndexedDBStorageAdapter({ dbName: "e2e-vs-idb", storeName: "media" }),
         });

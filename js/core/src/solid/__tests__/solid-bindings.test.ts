@@ -11,7 +11,7 @@ import {
   createCacheState,
   createCacheDownload,
 } from "../index.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 /**
  * Run `fn` inside a `MediaCacheContext` Provider so that

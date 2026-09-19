@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { MemoryIndexAdapter, StorageBackedIndexAdapter } from "../index-storage.js";
-import type { MediaCache } from "../types.js";
 
 function createMockFetcher(responseBody = "file-content") {
   const body = new TextEncoder().encode(responseBody);
@@ -29,7 +28,7 @@ describe("indexStorage config option", () => {
     const indexStorage = new MemoryIndexAdapter();
     const spy = vi.spyOn(indexStorage, "setBlob");
 
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage,
@@ -45,7 +44,7 @@ describe("indexStorage config option", () => {
     const storage = new MemoryStorageAdapter();
     const indexStorage = new MemoryIndexAdapter();
 
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage,
@@ -57,7 +56,7 @@ describe("indexStorage config option", () => {
     cache.destroy();
 
     // New instance with same storage + indexStorage should see the entry
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage,
@@ -71,14 +70,14 @@ describe("indexStorage config option", () => {
     const indexA = new MemoryIndexAdapter();
     const indexB = new MemoryIndexAdapter();
 
-    const cacheA = createMediaCache({
+    const cacheA = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage: indexA,
       name: "a",
     });
 
-    const cacheB = createMediaCache({
+    const cacheB = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage: indexB,
@@ -99,7 +98,7 @@ describe("indexStorage config option", () => {
     const storage = new MemoryStorageAdapter();
     const indexStorage = new StorageBackedIndexAdapter(storage);
 
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: createMockFetcher(),
       indexStorage,
@@ -116,7 +115,7 @@ describe("indexStorage config option", () => {
   it("default (no indexStorage) uses the adapter's granular companion, not the blob tier", async () => {
     const storage = new MemoryStorageAdapter();
 
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: createMockFetcher(),
     });
@@ -134,11 +133,11 @@ describe("indexStorage config option", () => {
     const storage = new MemoryStorageAdapter();
     const request = createMockFetcher();
 
-    const first = createMediaCache({ storage, request });
+    const first = new MediaCache({ storage, request });
     await first.get("https://cdn.example.com/a.jpg");
     first.destroy();
 
-    cache = createMediaCache({ storage, request });
+    cache = new MediaCache({ storage, request });
     const reopened = await cache.get("https://cdn.example.com/a.jpg");
 
     expect(reopened.fromCache).toBe(true);

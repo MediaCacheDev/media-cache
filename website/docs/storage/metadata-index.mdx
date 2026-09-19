@@ -94,7 +94,7 @@ import {
   BLOB_ONLY_CAPABILITIES,    // the all-false capability set, for custom blob adapters
 } from "media-cache";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
   // Granular index → per-record write-back, no whole-index rewrites:
   indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
@@ -141,7 +141,7 @@ crash inside the debounce window loses only the last few ms of *index* updates -
 the **data** is already on disk and a stale index just re-probes.
 
 ```ts
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage,
   indexStorage: new IndexedDBIndexAdapter(),
   indexPersistence: {
@@ -168,7 +168,7 @@ replicas) - which strict naming (below) deliberately prevents within a single
 realm - opt in on a **granular** backend:
 
 ```ts
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   storage,
   indexStorage: new IndexedDBIndexAdapter(),
   indexCoherence: {
@@ -203,7 +203,7 @@ colliding.
 - The name is **freed on `destroy()`**, so the re-open / HMR pattern works:
 
 ```ts
-const cache = createMediaCache({ storage, name: "images" });
+const cache = MediaCache.create({ storage, name: "images" });
 if (import.meta.hot) import.meta.hot.dispose(() => cache.destroy());
 ```
 

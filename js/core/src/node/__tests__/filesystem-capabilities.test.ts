@@ -10,8 +10,7 @@ import { mkdtemp, rm, writeFile, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FilesystemStorageAdapter } from "../filesystem-storage.js";
-import { createMediaCache } from "../../media-cache.js";
-import type { MediaCache } from "../../types.js";
+import { MediaCache } from "../../media-cache.js";
 
 const KEY = "https://cdn.example.com/video/movie.mp4";
 const text = (buf: ArrayBuffer | null) => (buf ? new TextDecoder().decode(buf) : null);
@@ -316,7 +315,7 @@ describe("Node cache end to end", () => {
   it("serves the second read from disk instead of the network", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
     const request = fetcher();
-    cache = createMediaCache({ storage, request });
+    cache = new MediaCache({ storage, request });
 
     const first = await cache.get("https://cdn.example.com/a.jpg");
     expect(first.fromCache).toBe(false);
@@ -328,7 +327,7 @@ describe("Node cache end to end", () => {
 
   it("writes the index as granular records, not one whole-index blob", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
-    cache = createMediaCache({ storage, request: fetcher() });
+    cache = new MediaCache({ storage, request: fetcher() });
 
     await cache.get("https://cdn.example.com/a.jpg");
     await cache.get("https://cdn.example.com/b.jpg");
@@ -344,7 +343,7 @@ describe("Node cache end to end", () => {
 
   it("reports a size that eviction can act on", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
-    cache = createMediaCache({ storage, request: fetcher("0123456789") });
+    cache = new MediaCache({ storage, request: fetcher("0123456789") });
 
     await cache.get("https://cdn.example.com/a.jpg");
 
@@ -354,14 +353,14 @@ describe("Node cache end to end", () => {
 
   it("survives a restart against the same directory", async () => {
     const request = fetcher();
-    const first = createMediaCache({
+    const first = new MediaCache({
       storage: new FilesystemStorageAdapter({ directory: dir }),
       request,
     });
     await first.get("https://cdn.example.com/a.jpg");
     await first.destroy();
 
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new FilesystemStorageAdapter({ directory: dir }),
       request,
     });

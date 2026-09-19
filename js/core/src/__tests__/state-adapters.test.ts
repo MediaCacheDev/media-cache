@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { createCacheStore } from "../state-store.js";
 import {
@@ -11,7 +11,6 @@ import {
 } from "../state-adapters.js";
 import type { ReduxAction } from "../state-adapters.js";
 import type { CacheStore, CacheSnapshot } from "../state-store.js";
-import type { MediaCache } from "../types.js";
 
 function createMockFetcher(responseBody = "content") {
   const encoder = new TextEncoder();
@@ -35,7 +34,7 @@ describe("state-adapters", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     const fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
     store = createCacheStore(cache);
   });
 

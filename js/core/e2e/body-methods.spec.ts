@@ -31,7 +31,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test(".json() parses JSON response", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-json-${Date.now()}`,
       });
       const url = `${location.origin}/cdn/json/config-${Date.now()}.json?body=${encodeURIComponent('{"version":2,"enabled":true}')}`;
@@ -46,7 +46,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test(".text() reads plain text response", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-text-${Date.now()}`,
       });
       const url = `${location.origin}/cdn/text/readme-${Date.now()}.txt?body=${encodeURIComponent("Hello, world!")}`;
@@ -61,7 +61,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test(".data() returns raw ArrayBuffer with correct bytes", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-data-${Date.now()}`,
       });
       const expected = '{"version":1,"feature":"test"}';
@@ -78,7 +78,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test(".json() works on cache hit (second request)", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-hit-${Date.now()}`,
       });
       const body = encodeURIComponent('{"cached":true}');
@@ -96,7 +96,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test("repeated .text() calls return same value (cached promise)", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-repeat-${Date.now()}`,
       });
       const url = `${location.origin}/cdn/text/repeat-${Date.now()}.txt?body=same`;
@@ -112,7 +112,7 @@ test.describe("CachedMedia body methods - no SW", () => {
 
   test("network-only .json() works without storage", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `body-no-${Date.now()}`,
       });
       const body = encodeURIComponent('{"net":"only"}');
@@ -136,7 +136,7 @@ test.describe("CachedMedia body methods - with SW", () => {
 
   test(".json() parses JSON through SW-controlled cache", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `sw-body-json-${Date.now()}`,
         serviceWorkerControlled: true,
       });
@@ -153,7 +153,7 @@ test.describe("CachedMedia body methods - with SW", () => {
 
   test(".text() reads text through SW-controlled cache", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `sw-body-text-${Date.now()}`,
         serviceWorkerControlled: true,
       });
@@ -167,7 +167,7 @@ test.describe("CachedMedia body methods - with SW", () => {
 
   test(".json() on cache hit with SW", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `sw-body-hit-${Date.now()}`,
         serviceWorkerControlled: true,
       });
@@ -186,7 +186,7 @@ test.describe("CachedMedia body methods - with SW", () => {
 
   test(".data() returns ArrayBuffer with correct bytes through SW", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `sw-body-data-${Date.now()}`,
         serviceWorkerControlled: true,
       });

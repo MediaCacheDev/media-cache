@@ -71,9 +71,9 @@ Same behaviour on every binding (libmediacache C++, Node FS, OPFS, Cache API, ID
 
 ```ts
 // Web / JS core
-import { createMediaCache } from 'media-cache';
+import { MediaCache } from 'media-cache';
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default - preserve URL hierarchy
   defaultNaming: 'original', // default - URL basename

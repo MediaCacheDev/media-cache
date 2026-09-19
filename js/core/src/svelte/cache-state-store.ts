@@ -7,8 +7,8 @@ import {
   type SubscribeKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
-import type { MediaCache } from "../types.js";
 import type { Readable } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Svelte readable store for CacheSnapshot state. Resolves the

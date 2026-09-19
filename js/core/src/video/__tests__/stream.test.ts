@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 
 const TEST_URL = "https://cdn.example.com/manta.mp4";
@@ -66,7 +66,7 @@ describe("cache.stream()", () => {
   it("returns a handle and registers a range manifest for the key", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL);
     expect(handle.key).toBe("https://cdn.example.com/manta.mp4");
@@ -88,7 +88,7 @@ describe("cache.stream()", () => {
   it("is prefetch-only: warms the head, never the whole file", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 64 * 1024 });
     await handle.prefetched;
@@ -104,7 +104,7 @@ describe("cache.stream()", () => {
   it("ready resolves after the probe, before the prefetch window fills", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     // Large prefetch window so probe (≈32 KB) and prefetch are clearly distinct.
     const handle = cache.stream(TEST_URL, { prefetchBytes: 200 * 1024 });
@@ -125,7 +125,7 @@ describe("cache.stream()", () => {
   it("warms only the probe head when no prefetch window is given", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL);
     await handle.ready;
@@ -139,7 +139,7 @@ describe("cache.stream()", () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
 
-    const swCache = createMediaCache({
+    const swCache = new MediaCache({
       storage,
       request: fn as any,
       serviceWorkerControlled: true,
@@ -147,7 +147,7 @@ describe("cache.stream()", () => {
     expect(swCache.stream(TEST_URL).serviceWorker).toBe(true);
     swCache.destroy();
 
-    const noSwCache = createMediaCache({
+    const noSwCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fn as any,
       serviceWorkerControlled: false,
@@ -159,7 +159,7 @@ describe("cache.stream()", () => {
   it("applies streaming options to the parent entry (shape, tags, pinned)", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, {
       tags: ["feed"],
@@ -178,7 +178,7 @@ describe("cache.stream()", () => {
   it("defaults to whole storage and whole eviction, recorded on the entry", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL);
     await handle.ready;
@@ -192,7 +192,7 @@ describe("cache.stream()", () => {
   it("promotes storage to chunk when only chunk eviction is asked for", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { videoEvictionMode: "chunk" });
     await handle.ready;
@@ -207,7 +207,7 @@ describe("cache.stream()", () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, {
       videoStorageMode: "whole",
@@ -225,7 +225,7 @@ describe("cache.stream()", () => {
   it("emits cacheProgress via handle.on during the warm/prefetch", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 96 * 1024 });
     const events: number[] = [];
@@ -243,7 +243,7 @@ describe("cache.stream()", () => {
   it("consumer-throttles a coarse cacheProgress subscriber (everyMs) while an unthrottled sibling stays full rate", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 192 * 1024 });
     const fast: number[] = [];
@@ -269,7 +269,7 @@ describe("cache.stream()", () => {
   it("relaxes the warm producer cadence once a coarse subscriber is the only observer", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 192 * 1024 });
     const events: number[] = [];
@@ -289,7 +289,7 @@ describe("cache.stream()", () => {
   it("cancel() aborts the head warm", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL, { prefetchBytes: 128 * 1024 });
     handle.cancel();

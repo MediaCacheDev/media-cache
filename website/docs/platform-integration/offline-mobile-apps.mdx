@@ -31,7 +31,7 @@ only within N seconds past the entry's expiry. `cache-only` is exempt: it
 never attempts the network, so it never serves expired entries.
 
 ```typescript
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   staleIfError: 3600,  // serve expired fallbacks up to 1h past expiry
 });
 await cache.get(url, { staleIfError: false });  // strict for this request

@@ -104,7 +104,7 @@ config option adds default headers to every request; per-request headers merge
 on top via `cache.get(url, { headers })`:
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   headers: {
     Authorization: "Bearer my-token",
@@ -127,7 +127,7 @@ const api = axios.create({
   timeout: 30000,
 });
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: async (url, init) => {
     const response = await api.get(url, {
@@ -163,7 +163,7 @@ const api = ky.create({
   headers: { Authorization: "Bearer my-token" },
 });
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: (url, init) => api.get(url, { headers: init?.headers, signal: init?.signal }),
 });
@@ -182,7 +182,7 @@ When tokens rotate (refresh flows), inject them per request - this pattern
 works with any HTTP library:
 
 ```typescript
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter(),
   request: async (url, init) => {
     const token = await getLatestAuthToken();   // your auth logic
@@ -229,7 +229,7 @@ that must never present ambient credentials - a public CDN origin, say, where a
 stray session cookie fragments the edge cache or ends up in its logs:
 
 ```typescript
-const cache = await createMediaCache({ name: "public-assets", cookies: false });
+const cache = MediaCache.create({ name: "public-assets", cookies: false });
 ```
 
 You can always send one explicitly instead, which wins over whatever the store
@@ -353,10 +353,10 @@ via undici; on older Node pass `request: fetch` from `node-fetch` or `undici`
 explicitly:
 
 ```typescript
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({ directory: "/tmp/media-cache" }),
   // request: fetch,   // only needed on Node < 18
 });
@@ -368,7 +368,7 @@ const cache = createMediaCache({
 ## Adapter rules of thumb
 
 1. **One fetcher per cache instance** - different networking for different
-   caches means separate `createMediaCache` calls.
+   caches means separate `MediaCache` calls.
 2. **Pass the `Range` header through** - resumable downloads and streaming
    depend on it; don't strip or override `init.headers`.
 3. **Pass `init?.signal` through** - it powers cancellation and timeouts.

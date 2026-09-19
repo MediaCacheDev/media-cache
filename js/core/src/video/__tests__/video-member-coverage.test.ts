@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { VideoMemberStore } from "../video-member-store.js";
-import type { ByteRange, MediaCache } from "../../types.js";
+import type { ByteRange } from "../../types.js";
 
 /**
  * `onMemberWritten` is what lets an adaptive stream report cached bytes at all:
@@ -14,7 +14,7 @@ describe("VideoMemberStore - coverage hook", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
-    cache = createMediaCache();
+    cache = new MediaCache();
   });
 
   const MASTER = "https://cdn.example.com/hls/master.m3u8";

@@ -15,11 +15,12 @@
  *   hls.attachMedia(videoElement);
  */
 
-import type { MediaCache, CacheRequestOptions, CacheStrategy } from "../types.js";
+import type { CacheRequestOptions, CacheStrategy } from "../types.js";
 import {
   VideoMemberStore,
   type VideoMemberStoreConfig,
 } from "../video/video-member-store.js";
+import type { MediaCache } from "../media-cache.js";
 
 // ─── Public config ────────────────────────────────────────────
 

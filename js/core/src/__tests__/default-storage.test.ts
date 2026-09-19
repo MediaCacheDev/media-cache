@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { CacheApiStorageAdapter } from "../web/storage/cache-api-storage.js";
 
-describe("createMediaCache - default storage resolution", () => {
+describe("MediaCache - default storage resolution", () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -15,13 +15,13 @@ describe("createMediaCache - default storage resolution", () => {
   });
 
   it("can be called with no arguments", () => {
-    const cache = createMediaCache();
+    const cache = new MediaCache();
     expect(cache).toBeDefined();
     expect(typeof cache.get).toBe("function");
   });
 
   it("falls back to in-memory storage when Cache API is unavailable", () => {
-    const cache = createMediaCache();
+    const cache = new MediaCache();
     expect((cache as unknown as { _storage: unknown })._storage).toBeInstanceOf(MemoryStorageAdapter);
   });
 
@@ -30,7 +30,7 @@ describe("createMediaCache - default storage resolution", () => {
     const original = (globalThis as { caches?: unknown }).caches;
     (globalThis as { caches?: unknown }).caches = fakeCaches;
     try {
-      const cache = createMediaCache();
+      const cache = new MediaCache();
       expect((cache as unknown as { _storage: unknown })._storage).toBeInstanceOf(CacheApiStorageAdapter);
     } finally {
       if (original === undefined) {
@@ -43,7 +43,7 @@ describe("createMediaCache - default storage resolution", () => {
 
   it("respects an explicit storage adapter", () => {
     const memory = new MemoryStorageAdapter();
-    const cache = createMediaCache({ storage: memory });
+    const cache = new MediaCache({ storage: memory });
     expect((cache as unknown as { _storage: unknown })._storage).toBe(memory);
   });
 });

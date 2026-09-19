@@ -1,5 +1,5 @@
-import type { MediaCache } from "../types.js";
 import type { MemoryPressureLevel } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface MemoryPressureConfig {
   /**

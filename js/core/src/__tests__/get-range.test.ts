@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, VideoShape } from "../types.js";
+import type { VideoShape } from "../types.js";
 
 /** A 1 KiB asset whose byte `i` equals `i % 256` - easy to assert slices. */
 const TOTAL = 1024;
@@ -65,7 +65,7 @@ describe("get({ range }) - byte-range path", () => {
     asset = makeAsset();
     storage = new MemoryStorageAdapter();
     fetcher = rangeFetcher(asset);
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("fetches exactly the requested byte window", async () => {
@@ -157,7 +157,7 @@ describe("get({ range }) - byte-range path", () => {
   it("text()/json() decode the requested window", async () => {
     const payload = new TextEncoder().encode(JSON.stringify({ hi: "there" }));
     const jsonAsset = new Uint8Array(payload);
-    const c = createMediaCache({
+    const c = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: rangeFetcher(jsonAsset),
     });
@@ -268,7 +268,7 @@ describe("get({ range }) - byte-range path", () => {
     );
     const mp4Asset = new Uint8Array(mp4);
     const mp4Fetcher = rangeFetcher(mp4Asset);
-    const c = createMediaCache({
+    const c = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: mp4Fetcher,
     });
@@ -287,7 +287,7 @@ describe("get({ range }) - byte-range path", () => {
 
   it("falls back to the full file when the server ignores Range", async () => {
     const fullFetcher = rangeFetcher(asset, { ignoreRanges: true });
-    const c = createMediaCache({
+    const c = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fullFetcher,
     });
@@ -308,7 +308,7 @@ describe("get({ range }) - byte-range path", () => {
 
   describe.each(SHAPES)("videoStorageMode=%s", (shape) => {
     it("round-trips the requested window", async () => {
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: rangeFetcher(asset),
       });

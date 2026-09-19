@@ -212,11 +212,11 @@ describe("StorageAdapter.createIndexAdapter companions", () => {
   });
 });
 
-describe("createMediaCache index derivation (design §8 Phase 2)", () => {
+describe("MediaCache index derivation (design §8 Phase 2)", () => {
   it("Cache API storage without indexStorage gets the granular companion (not blob)", async () => {
-    const { createMediaCache } = await import("../../media-cache.js");
+    const { MediaCache } = await import("../../media-cache.js");
     const storage = new CacheApiStorageAdapter({ cacheName: "derive-test" });
-    const cache = createMediaCache({ storage, request: vi.fn() });
+    const cache = new MediaCache({ storage, request: vi.fn() });
 
     // The resolved index is granular: persisting an entry must create a record
     // in the companion bucket instead of a __meta_index__ blob in the data bucket.
@@ -235,12 +235,12 @@ describe("createMediaCache index derivation (design §8 Phase 2)", () => {
   });
 
   it("an explicit indexStorage still wins over the derived companion", async () => {
-    const { createMediaCache } = await import("../../media-cache.js");
+    const { MediaCache } = await import("../../media-cache.js");
     const { MemoryIndexAdapter } = await import("../../index-storage.js");
     const storage = new CacheApiStorageAdapter({ cacheName: "explicit-test" });
     const explicit = new MemoryIndexAdapter();
     const setBlob = vi.spyOn(explicit, "setBlob");
-    const cache = createMediaCache({ storage, request: vi.fn(), indexStorage: explicit });
+    const cache = new MediaCache({ storage, request: vi.fn(), indexStorage: explicit });
 
     const md = (cache as any)._metadata;
     md.set("k", makeEntry("k"));
@@ -252,9 +252,9 @@ describe("createMediaCache index derivation (design §8 Phase 2)", () => {
   });
 
   it("chunk records land granularly in the companion bucket (tier-2 end-to-end)", async () => {
-    const { createMediaCache } = await import("../../media-cache.js");
+    const { MediaCache } = await import("../../media-cache.js");
     const storage = new CacheApiStorageAdapter({ cacheName: "e2e-vid" });
-    const cache = createMediaCache({ storage, request: vi.fn() });
+    const cache = new MediaCache({ storage, request: vi.fn() });
     const KEY = "https://cdn.example.com/video.m3u8";
 
     const m = cache.composite(KEY, { composite: { format: "hls" } }).members();
@@ -273,7 +273,7 @@ describe("createMediaCache index derivation (design §8 Phase 2)", () => {
 
     // Reload from the same buckets: packed table rehydrates.
     cache.destroy();
-    const cache2 = createMediaCache({
+    const cache2 = new MediaCache({
       storage: new CacheApiStorageAdapter({ cacheName: "e2e-vid" }),
       request: vi.fn(),
     });

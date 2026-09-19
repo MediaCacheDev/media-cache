@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { attachShakaCacheFilter } from "../shaka/shaka-cache-filter.js";
 import type { ShakaPlayer, ShakaNetworkingEngine, ShakaRequest, ShakaResponse } from "../shaka/shaka-cache-filter.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { normalizeUrl } from "../cache-key.js";
-import type { MediaCache } from "../types.js";
 
 function makeMockEngine(): ShakaNetworkingEngine & {
   requestFilters: Array<(type: number, request: ShakaRequest) => Promise<void> | void>;
@@ -59,7 +58,7 @@ describe("attachShakaCacheFilter (member-backed)", () => {
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
-    cache = createMediaCache({ storage, request: vi.fn() });
+    cache = new MediaCache({ storage, request: vi.fn() });
     engine = makeMockEngine();
     player = makeMockPlayer(engine);
   });
@@ -189,7 +188,7 @@ describe("attachShakaCacheFilter (member-backed)", () => {
   });
 
   it("inherits defaultStrategy from cache", async () => {
-    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
     const engine2 = makeMockEngine();
     attachShakaCacheFilter(makeMockPlayer(engine2), c2);
     await engine2.fireResponse(0, res(MANIFEST_URL, new TextEncoder().encode("#EXTM3U").buffer as ArrayBuffer));
@@ -223,7 +222,7 @@ describe("attachShakaCacheFilter (member-backed)", () => {
 
   it("inherits the cache-level resolver for signing", async () => {
     const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=CACHE` }));
-    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), resolveSignedUrl: resolver });
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), resolveSignedUrl: resolver });
     const engine2 = makeMockEngine();
     attachShakaCacheFilter(makeMockPlayer(engine2), c2);
     await engine2.fireResponse(0, res(MANIFEST_URL, new TextEncoder().encode("#EXTM3U").buffer as ArrayBuffer));

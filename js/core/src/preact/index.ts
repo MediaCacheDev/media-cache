@@ -18,7 +18,7 @@ export {
   StreamingVideo,
   CacheBufferBar,
 } from "./components.js";
-export { createMediaCache } from "../media-cache.js";
+export { MediaCache } from "../media-cache.js";
 export {
   MediaCacheContext,
   MediaCacheProvider,
@@ -50,7 +50,7 @@ export type {
   CacheBufferBarProps,
   TimelineRange,
 } from "./components.js";
-export type { MediaCache, CacheRequestOptions, CachedMedia } from "../types.js";
+export type { CacheRequestOptions, CachedMedia } from "../types.js";
 export type {
   CacheStore,
   CacheSnapshot,

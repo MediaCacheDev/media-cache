@@ -24,7 +24,7 @@ npm install media-cache
 
 ```tsx
 import { useEffect, useState } from "react"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
@@ -35,7 +35,7 @@ import {
 } from "media-cache/react"
 
 // Create the cache once at app startup
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -150,11 +150,11 @@ vue.watchEffect(async () => {
 ```typescript
 // main.ts - install the plugin
 import { createApp } from "vue"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { createCachePlugin } from "media-cache/vue"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
@@ -267,7 +267,7 @@ npm install media-cache
     createVideoStreamStore,
     cachedSrc,
   } from "media-cache/svelte"
-  import { cache } from "./cache.js"   // your createMediaCache() instance
+  import { cache } from "./cache.js"   // your MediaCache.create() instance
 
   const image = createCachedMediaStore(cache, "https://cdn.example.com/hero.jpg")
 
@@ -316,7 +316,7 @@ npm install media-cache
 
 ```tsx
 import { createEffect, createSignal, Show } from "solid-js"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
@@ -327,7 +327,7 @@ import {
 } from "media-cache/solid"
 
 // Create the cache once at app startup
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -396,10 +396,10 @@ import {
   CachedVideo,
   StreamingVideo,
 } from "media-cache/preact"
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
@@ -456,10 +456,10 @@ npm install media-cache
 ```
 
 ```typescript
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -506,7 +506,7 @@ static assets live, and point a `<script>` at that.
 ```html
 <script src="/vendor/media-cache.global.min.js"></script>
 <script>
-  var cache = MediaCache.createMediaCache({
+  var cache = MediaCache.MediaCache.create({
     storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
     maxSizeBytes: 500 * 1024 * 1024,
   })
@@ -586,7 +586,7 @@ interface that *both* engines implement, so it is useful to an app running the
 C++ engine. It ships in `media-cache` because that is where it is written, and
 importing it from `media-cache/react-native` would bring the JavaScript engine
 along: Metro does not tree-shake, so one import from an entry pulls that entry's
-whole graph, and `createJSBackend` puts `createMediaCache` in it.
+whole graph, and `createJSBackend` puts `MediaCache` in it.
 
 `media-cache/react-native/hooks` is the same code with the engine left out of
 the graph - 20 KB minified against 223 KB:
@@ -1161,11 +1161,11 @@ media-cache works in Electron with no code changes. The **renderer process** is 
 ```typescript
 // main.ts (Electron main process)
 import { app } from "electron";
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 import { join } from "node:path";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),

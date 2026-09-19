@@ -1,5 +1,4 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
   Fetcher,
 } from "../types.js";
@@ -13,6 +12,7 @@ import type {
   HlsVariant,
   HlsStreamType,
 } from "./manifest-parser.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface HlsSessionConfig {
   /** Number of segments to prefetch ahead of current playback. */

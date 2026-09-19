@@ -7,7 +7,7 @@ import type {
   CacheProgressEvent,
   VideoSessionPhase,
 } from "../mse-session.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 const TEST_URL = "https://cdn.example.com/adaptive.mp4";
 const FILE_SIZE = 512 * 1024;

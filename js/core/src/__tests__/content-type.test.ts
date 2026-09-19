@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, StorageWriteOptions } from "../types.js";
+import type { StorageWriteOptions } from "../types.js";
 
 const PNG_BODY = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer as ArrayBuffer;
 const JSON_BODY = new TextEncoder().encode('{"ok":true}').buffer as ArrayBuffer;
@@ -43,7 +43,7 @@ describe("Content-Type preservation", () => {
     it("stores image/png contentType in metadata", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(PNG_BODY, "image/png");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/logo.png");
 
@@ -53,7 +53,7 @@ describe("Content-Type preservation", () => {
     it("stores application/json contentType in metadata", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/data.json");
 
@@ -63,7 +63,7 @@ describe("Content-Type preservation", () => {
     it("stores Content-Type with charset in metadata", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(JSON_BODY, "text/html; charset=utf-8");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/page.html");
 
@@ -73,7 +73,7 @@ describe("Content-Type preservation", () => {
     it("stores contentType in headers map too", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(PNG_BODY, "image/webp");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/photo.webp");
 
@@ -90,7 +90,7 @@ describe("Content-Type preservation", () => {
 
     it("passes contentType to storage.write when server sends Content-Type", async () => {
       const fetcher = createTypedFetcher(PNG_BODY, "image/png");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://cdn.example.com/logo.png");
 
@@ -102,7 +102,7 @@ describe("Content-Type preservation", () => {
     it("passes video/mp4 to storage.write", async () => {
       const body = new Uint8Array([0, 0, 0, 1]).buffer as ArrayBuffer;
       const fetcher = createTypedFetcher(body, "video/mp4");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://cdn.example.com/clip.mp4");
 
@@ -116,7 +116,7 @@ describe("Content-Type preservation", () => {
       const fetcher = vi.fn(async () =>
         new Response(body, { status: 200, headers: { "Content-Length": "3" } }),
       );
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://cdn.example.com/mystery.bin");
 
@@ -173,7 +173,7 @@ describe("Content-Type preservation", () => {
     it(".data() returns raw ArrayBuffer", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(PNG_BODY, "image/png");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/logo.png");
       const buf = await result.data();
@@ -185,7 +185,7 @@ describe("Content-Type preservation", () => {
     it(".text() returns UTF-8 string", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/data.json");
       const text = await result.text();
@@ -196,7 +196,7 @@ describe("Content-Type preservation", () => {
     it(".json() parses body as JSON", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/data.json");
       const parsed = await result.json<{ ok: boolean }>();
@@ -208,7 +208,7 @@ describe("Content-Type preservation", () => {
       storage = new SpyStorageAdapter();
       const readSpy = vi.spyOn(storage, "read");
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/lazy.json");
       const readsBefore = readSpy.mock.calls.length;
@@ -221,7 +221,7 @@ describe("Content-Type preservation", () => {
       storage = new SpyStorageAdapter();
       const readSpy = vi.spyOn(storage, "read");
       const fetcher = createTypedFetcher(JSON_BODY, "text/plain");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/repeat.txt");
       const t1 = await result.text();
@@ -235,7 +235,7 @@ describe("Content-Type preservation", () => {
     it("works on cached results too", async () => {
       storage = new SpyStorageAdapter();
       const fetcher = createTypedFetcher(JSON_BODY, "application/json");
-      cache = createMediaCache({ storage, request: fetcher });
+      cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/data.json");
       const cached = await cache.get("https://api.example.com/data.json");

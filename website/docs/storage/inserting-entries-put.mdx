@@ -175,12 +175,12 @@ What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`*
 **Costs:** it introduces a *second* transport the `Fetcher` never sees - the one part that genuinely cuts against the library's "single pluggable networking seam" design, which is why it's gated off whenever a custom fetcher is present. It's **additive and low-risk** (an optional adapter method with graceful fallback), but it optimizes a path most native users shouldn't be on: a nice-to-have for JS-core-on-native, not a replacement for the C++ core.
 
 ```ts
-import { createMediaCache } from 'media-cache/react-native';
+import { MediaCache } from 'media-cache/react-native';
 import { BlobUtilStorageAdapter } from 'media-cache/react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 // Downloads now stream straight to disk - no bytes through the JS bridge.
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil }),
 });
 await cache.get('https://cdn.example.com/large.mp4'); // network → disk, natively

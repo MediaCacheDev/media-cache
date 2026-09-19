@@ -1,5 +1,5 @@
 import type { SWRegisterConfig } from "./sw/types.js";
-import type { MediaCache } from "./types.js";
+import type { MediaCache } from "./media-cache.js";
 
 /** Message type for the SW→page signed-URL refresh round-trip. */
 const RESOLVE_SIGNED_URL_MSG = "media-cache:resolve-signed-url";
@@ -128,7 +128,7 @@ export async function getStorageEstimate(): Promise<StorageEstimate | null> {
  * Service Workers are unavailable.
  *
  * ```ts
- * const cache = createMediaCache({ name: "mc", resolveSignedUrl });
+ * const cache = new MediaCache({ name: "mc", resolveSignedUrl });
  * await registerMediaCacheSW("/media-cache-sw.js");
  * connectSignedUrlBridge(cache);
  * ```

@@ -46,7 +46,6 @@ import {
   type PropsWithoutRef,
   type RefAttributes,
 } from "react";
-import type { MediaCache } from "../types.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import type {
   CacheStore,
@@ -75,6 +74,7 @@ import {
   type UseCachedEntryOptions,
   type UseCacheDownloadOptions,
 } from "./use-cache-state.js";
+import type { MediaCache } from "../media-cache.js";
 
 // Re-export so the HOC entrypoint stays a one-stop import.
 export { CacheStoreContext, StoreProvider };

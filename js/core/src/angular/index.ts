@@ -14,12 +14,11 @@ export { MediaCacheService, MEDIA_CACHE_TOKEN } from "./service.js";
 export { provideMediaCache } from "./provider.js";
 import "./video.js";
 
-export { createMediaCache } from "../media-cache.js";
+export { MediaCache } from "../media-cache.js";
 
 export type { Observer, Subscription } from "./observable.js";
 export type { VideoStreamOptions, VideoStreamState, VideoStreamHandle } from "./video.js";
 export type {
-  MediaCache,
   MediaCacheConfig,
   CacheRequestOptions,
   CachedMedia,

@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MediaCacheService, CacheObservable, provideMediaCache, MEDIA_CACHE_TOKEN } from "../index.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import { createMediaCache } from "../../media-cache.js";
-import type { MediaCache } from "../../types.js";
+import { MediaCache } from "../../media-cache.js";
 
 function createTestCache(): MediaCache {
-  return createMediaCache({
+  return new MediaCache({
     storage: new MemoryStorageAdapter(),
   });
 }
@@ -27,7 +26,7 @@ describe("Angular binding", () => {
 
     it("get() resolves with CachedMedia on subscribe", async () => {
       const storage = new MemoryStorageAdapter();
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: async () => new Response(new ArrayBuffer(100), {
           status: 200,
@@ -132,7 +131,7 @@ describe("Angular binding", () => {
       });
 
       it("does NOT complete after first non-loading emission (long-lived)", async () => {
-        const c = createMediaCache({
+        const c = new MediaCache({
           storage: new MemoryStorageAdapter(),
           request: async () =>
             new Response(new ArrayBuffer(50), {
@@ -163,7 +162,7 @@ describe("Angular binding", () => {
       });
 
       it("unsubscribe stops emissions", async () => {
-        const c = createMediaCache({
+        const c = new MediaCache({
           storage: new MemoryStorageAdapter(),
           request: async () =>
             new Response(new ArrayBuffer(50), {

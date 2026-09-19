@@ -20,18 +20,18 @@ three on every platform, for the cache-wide `defaultTTL` and the per-request
 ```ts
 // Absent - the server decides. Omitting the field, `undefined` and `null` are
 // the same thing; this is the default.
-const serverDriven = createMediaCache({ storage });
+const serverDriven = MediaCache.create({ storage });
 await serverDriven.get(url);                    // Cache-Control / Expires apply
 await serverDriven.get(url, { ttl: null });     // still server-driven
 
 // Positive - an explicit lifetime, whatever the server says.
-const oneHour = createMediaCache({ storage, defaultTTL: 3600 });
+const oneHour = MediaCache.create({ storage, defaultTTL: 3600 });
 await oneHour.get(url);                         // fresh for an hour
 await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
 // Zero - always revalidate, and still serve the cached bytes instantly while
 // that happens. Stored, readable, just never fresh.
-const alwaysRevalidate = createMediaCache({
+const alwaysRevalidate = MediaCache.create({
   storage,
   defaultTTL: 0,
   defaultStrategy: "stale-while-revalidate",

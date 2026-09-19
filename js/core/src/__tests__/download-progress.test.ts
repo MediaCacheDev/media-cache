@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type {
   CacheDownloadProgressEvent,
-  MediaCache,
 } from "../types.js";
 
 /**
@@ -95,7 +94,7 @@ describe("downloadProgress streaming producer", () => {
 
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     // No `handle.on("downloadProgress", …)` - gate must short-circuit to
     // arrayBuffer().
@@ -118,7 +117,7 @@ describe("downloadProgress streaming producer", () => {
     fetcher = vi.fn(async () => streamingResponse(chunks, total));
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
 
@@ -149,7 +148,7 @@ describe("downloadProgress streaming producer", () => {
     fetcher = vi.fn(async () => streamingResponse(chunks, total));
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
     const handle = cache.get(URL_A);
@@ -179,7 +178,7 @@ describe("downloadProgress streaming producer", () => {
 
     fetcher = vi.fn(async () => streamingResponse(chunks, total));
     // Wide interval so all synchronous chunks collapse into leading + terminal.
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       downloadProgressIntervalMs: 10_000,
@@ -204,7 +203,7 @@ describe("downloadProgress streaming producer", () => {
     fetcher = vi.fn(async () => streamingResponse(chunks, 100));
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
     cache.on<CacheDownloadProgressEvent>("downloadProgress", (e) => events.push(e));
@@ -222,7 +221,7 @@ describe("downloadProgress streaming producer", () => {
 
     fetcher = vi.fn(async () => streamingResponse(chunks, total));
     // Source-side coalescing off so all 10 chunks reach the cache-level throttle.
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
     const off = cache.on<CacheDownloadProgressEvent>(
@@ -283,7 +282,7 @@ describe("downloadProgress streaming producer", () => {
 
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
     const handle = cache.get(URL_A);
@@ -307,7 +306,7 @@ describe("downloadProgress streaming producer", () => {
 
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
-    cache = createMediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
+    cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
     const events: CacheDownloadProgressEvent[] = [];
     const handle = cache.get(URL_A);

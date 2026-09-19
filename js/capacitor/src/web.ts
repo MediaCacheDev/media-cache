@@ -347,7 +347,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   async create(options: { config: CacheConfig }): Promise<{ cacheId: string }> {
-    const { createMediaCache } = await import('media-cache');
+    const { MediaCache } = await import('media-cache');
 
     const resolved = resolveWebConfig(options.config);
     // The plugin's own log, distinct from the engine's below: it covers what
@@ -366,7 +366,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       await this.registerSW(resolved.serviceWorker, log);
     }
 
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       name: resolved.name || DEFAULT_CACHE_NAME,
       storage,
       resolveSignedUrl: options.config.resolveSignedUrl,

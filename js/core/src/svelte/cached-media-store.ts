@@ -1,10 +1,10 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
   CachedMedia,
   HandleStatus,
 } from "../types.js";
 import type { Readable } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface CachedMediaState {
   /**

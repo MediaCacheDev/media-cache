@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, writeFile, stat, readFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMediaCache, MemoryStorageAdapter, isPutFilePath } from "../index.js";
+import { MediaCache, MemoryStorageAdapter, isPutFilePath } from "../index.js";
 import { FilesystemStorageAdapter } from "../node/filesystem-storage.js";
-import type { Fetcher, MediaCache } from "../types.js";
+import type { Fetcher } from "../types.js";
 
 const fetcher404: Fetcher = async () => new Response(null, { status: 404 });
 
@@ -53,7 +53,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
 
     beforeEach(() => {
       const storage = new FilesystemStorageAdapter({ directory: cacheDir });
-      cache = createMediaCache({ storage, request: fetcher404 });
+      cache = new MediaCache({ storage, request: fetcher404 });
     });
 
     // Without this the cache keeps writing into `cacheDir` while the outer
@@ -138,7 +138,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
   describe("MemoryStorageAdapter (fs.readFile fallback)", () => {
     it("reads the source via Node fs and persists into memory storage", async () => {
       const storage = new MemoryStorageAdapter();
-      const cache = createMediaCache({ storage, request: fetcher404 });
+      const cache = new MediaCache({ storage, request: fetcher404 });
 
       const src = await makeSourceFile(scratch, "hello-from-disk", "fallback.bin");
       const key = await cache.put("https://cdn.example.com/fallback.bin", { path: src });
@@ -154,7 +154,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
 
     it("move=true unlinks the source after readFile fallback", async () => {
       const storage = new MemoryStorageAdapter();
-      const cache = createMediaCache({ storage, request: fetcher404 });
+      const cache = new MediaCache({ storage, request: fetcher404 });
 
       const src = await makeSourceFile(scratch, "bye-disk", "fallback-move.bin");
       await cache.put("https://cdn.example.com/fb-move.bin", { path: src, move: true });
@@ -166,7 +166,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
   describe("file:// URI prefix stripping", () => {
     it("accepts file:/// URIs (zero-copy adapter path)", async () => {
       const storage = new FilesystemStorageAdapter({ directory: cacheDir });
-      const cache = createMediaCache({ storage, request: fetcher404 });
+      const cache = new MediaCache({ storage, request: fetcher404 });
 
       const src = await makeSourceFile(scratch, "uri-payload", "with-uri.bin");
       const uri = `file://${src}`;
@@ -185,7 +185,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
 
     it("accepts file:/// URIs (fs.readFile fallback path)", async () => {
       const storage = new MemoryStorageAdapter();
-      const cache = createMediaCache({ storage, request: fetcher404 });
+      const cache = new MediaCache({ storage, request: fetcher404 });
 
       const src = await makeSourceFile(scratch, "fb-uri", "fb-with-uri.bin");
       const uri = `file://${src}`;
@@ -199,7 +199,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
   describe("base64 string put", () => {
     it("decodes base64 and stores raw bytes", async () => {
       const storage = new MemoryStorageAdapter();
-      const cache = createMediaCache({ storage, request: fetcher404 });
+      const cache = new MediaCache({ storage, request: fetcher404 });
 
       const text = "hello base64";
       const b64 = Buffer.from(text, "utf-8").toString("base64");

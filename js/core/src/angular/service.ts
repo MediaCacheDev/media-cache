@@ -4,7 +4,7 @@
  * Usage:
  * ```typescript
  * // In a provider:
- * { provide: MEDIA_CACHE_TOKEN, useValue: createMediaCache({ ... }) }
+ * { provide: MEDIA_CACHE_TOKEN, useValue: new MediaCache({ ... }) }
  * { provide: MediaCacheService, useFactory: (cache) => new MediaCacheService(cache), deps: [MEDIA_CACHE_TOKEN] }
  *
  * // In a component:
@@ -18,7 +18,6 @@
  */
 
 import type {
-  MediaCache,
   CacheRequestOptions,
   CachedMedia,
   CacheEvent,
@@ -37,6 +36,7 @@ import type {
 import { subscribeKeyThrottled } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
 import { CacheObservable } from "./observable.js";
+import type { MediaCache } from "../media-cache.js";
 
 export const MEDIA_CACHE_TOKEN = "MEDIA_CACHE";
 

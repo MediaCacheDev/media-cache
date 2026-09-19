@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { attachDashCacheInterceptor } from "../dash/dash-cache-interceptor.js";
 import type { DashMediaPlayer, DashRequest, DashResponse } from "../dash/dash-cache-interceptor.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { normalizeUrl } from "../cache-key.js";
-import type { MediaCache } from "../types.js";
 
 function makeMockPlayer(): DashMediaPlayer & {
   requestInterceptors: Array<(req: DashRequest) => Promise<DashRequest>>;
@@ -63,7 +62,7 @@ describe("attachDashCacheInterceptor (member-backed)", () => {
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
-    cache = createMediaCache({ storage, request: vi.fn() });
+    cache = new MediaCache({ storage, request: vi.fn() });
     player = makeMockPlayer();
   });
 
@@ -192,7 +191,7 @@ describe("attachDashCacheInterceptor (member-backed)", () => {
   });
 
   it("inherits defaultStrategy from the cache", async () => {
-    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
     const p2 = makeMockPlayer();
     attachDashCacheInterceptor(p2, c2);
     await p2.fireResponse({ url: MPD_URL, status: 200, data: "<MPD/>" });
@@ -227,7 +226,7 @@ describe("attachDashCacheInterceptor (member-backed)", () => {
 
   it("inherits the cache-level resolver for signing", async () => {
     const resolver = vi.fn(async (u: string) => ({ url: `${u}?sig=CACHE` }));
-    const c2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), resolveSignedUrl: resolver });
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), resolveSignedUrl: resolver });
     const p2 = makeMockPlayer();
     attachDashCacheInterceptor(p2, c2);
     await p2.fireResponse({ url: MPD_URL, status: 200, data: "<MPD/>" });

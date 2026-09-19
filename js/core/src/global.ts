@@ -6,7 +6,7 @@
  */
 
 // Core
-export { createMediaCache } from "./media-cache.js";
+export { MediaCache } from "./media-cache.js";
 export {
   MediaCacheError,
   NetworkError,

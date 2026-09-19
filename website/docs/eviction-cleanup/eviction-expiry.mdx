@@ -42,10 +42,10 @@ This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Reval
 **TypeScript (JS / Web)**
 
 ```ts
-import { createMediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
+import { MediaCache, DecayEvictionPolicy, LRUEvictionPolicy, LFUEvictionPolicy } from "media-cache"
 
 // Decay policy (default) with custom tuning
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 500 * 1024 * 1024,
   evictionPolicy: new DecayEvictionPolicy({
@@ -56,21 +56,21 @@ const cache = createMediaCache({
 })
 
 // Simple LRU
-const lruCache = createMediaCache({
+const lruCache = MediaCache.create({
   storage,
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LRUEvictionPolicy(),
 })
 
 // LFU - keep the most frequently accessed items
-const lfuCache = createMediaCache({
+const lfuCache = MediaCache.create({
   storage,
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LFUEvictionPolicy(),
 })
 
 // String shorthand for the built-in policies
-const shorthandCache = createMediaCache({
+const shorthandCache = MediaCache.create({
   storage,
   evictionPolicy: "decay",
 })
@@ -198,7 +198,7 @@ class FIFOEvictionPolicy implements EvictionPolicy {
   }
 }
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   evictionPolicy: new FIFOEvictionPolicy(),
 })

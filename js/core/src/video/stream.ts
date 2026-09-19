@@ -16,7 +16,6 @@
 
 import type {
   ByteRange,
-  MediaCache,
   StreamEventMap,
   StreamHandle,
   StreamOptions,
@@ -53,6 +52,7 @@ import { detectAdaptiveFormat } from "./adaptive-player.js";
 import { createAdaptiveStreamHandle } from "./adaptive-stream-handle.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Build a {@link StreamHandle} for a video.

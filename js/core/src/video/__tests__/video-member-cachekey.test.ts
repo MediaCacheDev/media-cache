@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { VideoMemberStore } from "../video-member-store.js";
-import type { MediaCache } from "../../types.js";
 
 /**
  * Custom `cacheKey` for adaptive (HLS/DASH) member storage - the web mirror of
@@ -15,7 +14,7 @@ describe("VideoMemberStore - custom cacheKey", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
-    cache = createMediaCache();
+    cache = new MediaCache();
   });
 
   const MASTER = "https://cdn.example.com/hls/master.m3u8";

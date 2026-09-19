@@ -6,7 +6,7 @@ import { TeeBuffer } from "../../tee-buffer.js";
 import { createStreamingSession } from "../streaming-cache.js";
 import { createVideoSession } from "../mse-session.js";
 import { moovHasMvex } from "../mp4-parser.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 // ─── Minimal ISO-BMFF box builders ─────────────────────────────
 

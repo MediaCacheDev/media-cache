@@ -41,11 +41,11 @@ For disk-backed caching that survives window reloads and serves multiple
 ```typescript
 // main.ts
 import { app } from "electron";
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 import { FilesystemStorageAdapter } from "media-cache/node";
 import { join } from "node:path";
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage: new FilesystemStorageAdapter({
     directory: join(app.getPath("userData"), "media-cache"),
   }),

@@ -20,7 +20,7 @@ import { EvictionManager } from "../eviction.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { PluginRunner } from "../plugin-runner.js";
 import { RangeStore } from "../range-store.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import type { CacheEntry, ChunkMeta } from "../types.js";
 
 class Tier2IndexAdapter implements IndexAdapter {
@@ -384,7 +384,7 @@ describe("packed chunks - eviction integration", () => {
   });
 });
 
-// ─── End-to-end through createMediaCache with a tier-2 adapter ─
+// ─── End-to-end through MediaCache with a tier-2 adapter ─
 
 describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
   it("composite writes persist chunk records; reload rehydrates; no child rows", async () => {
@@ -392,7 +392,7 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
     const adapter = new Tier2IndexAdapter();
     const KEY = "https://cdn.example.com/video.m3u8";
 
-    let cache = createMediaCache({ storage, request: vi.fn(), indexStorage: adapter });
+    let cache = new MediaCache({ storage, request: vi.fn(), indexStorage: adapter });
     const m = cache.composite(KEY, { composite: { format: "hls" } }).members();
     await m.write("a", new ArrayBuffer(4));
     await m.write("b", new ArrayBuffer(6));
@@ -413,7 +413,7 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
     expect([...adapter.entries.keys()].filter((k) => /:range:\d+-\d+$/.test(k))).toEqual([]);
 
     // Reload: packed table rehydrates, members replay, eviction rows synthesize.
-    cache = createMediaCache({ storage, request: vi.fn(), indexStorage: adapter });
+    cache = new MediaCache({ storage, request: vi.fn(), indexStorage: adapter });
     await cache.has(KEY); // ensure initialized
     const entry = cache.getEntrySync(KEY)!;
     expect(Object.keys(entry.chunks ?? {}).sort()).toEqual(["0-4", "4-10"]);
@@ -430,7 +430,7 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
   it("progressive path (_registerVideoChunk) uses the packed table too", async () => {
     const storage = new MemoryStorageAdapter();
     const adapter = new Tier2IndexAdapter();
-    const cache = createMediaCache({ storage, request: vi.fn(), indexStorage: adapter });
+    const cache = new MediaCache({ storage, request: vi.fn(), indexStorage: adapter });
     await cache.has("vid.mp4"); // ensure initialized
 
     cache._registerVideoChunk("vid.mp4", "https://cdn/vid.mp4", 0, 100, 0);

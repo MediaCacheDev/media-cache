@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createVuexPlugin, createPiniaCacheStore, VUEX_MUTATION_TYPES } from "../index.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import { createMediaCache } from "../../media-cache.js";
-import type { MediaCache } from "../../types.js";
+import { MediaCache } from "../../media-cache.js";
 
 function createTestCache(): MediaCache {
-  return createMediaCache({
+  return new MediaCache({
     storage: new MemoryStorageAdapter(),
   });
 }

@@ -120,7 +120,7 @@ async function warmDetached(
     async ({ fixture, dir, streamOpts, cacheConfig }) => {
       const w = window as any;
       const url = `${location.origin}/cdn/media/${fixture}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `${dir}-cache`,
         storage: new w.OPFSStorageAdapter({ directoryName: dir }),
         ...cacheConfig,
@@ -183,7 +183,7 @@ async function playViaMse(
     async ({ fixture, dir, mimeCodec, streamOpts, cacheConfig, query }) => {
       const w = window as any;
       const url = `${location.origin}/cdn/media/${fixture}${query ?? ""}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `${dir}-cache`,
         storage: new w.OPFSStorageAdapter({ directoryName: dir }),
         ...cacheConfig,
@@ -501,7 +501,7 @@ test.describe("V5 prefetch - HLS segment window", () => {
 
     await page.evaluate(async () => {
       const w = window as any;
-      const cache = w.createMediaCache({ name: `vpf-hls-${Date.now()}` });
+      const cache = new w.MediaCache({ name: `vpf-hls-${Date.now()}` });
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
         range: { fromSeconds: 0, toSeconds: 4 },
       });

@@ -1,5 +1,4 @@
 import type {
-  MediaCache,
   CacheRequestOptions,
   CachedMedia,
   Fetcher,
@@ -14,6 +13,7 @@ import type {
 } from "../video/mse-session.js";
 import { CacheObservable, type Observer } from "./observable.js";
 import { MediaCacheService } from "./service.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Resolves a video URL through the cache and returns a local blob URI.

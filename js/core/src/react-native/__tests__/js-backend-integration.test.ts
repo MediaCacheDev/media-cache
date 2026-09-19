@@ -1,7 +1,7 @@
 /**
  * Real integration tests for JsBackend - the React Native web/JS backend.
  *
- * No mocks. Uses real createMediaCache + MemoryStorageAdapter + controlled fetch.
+ * No mocks. Uses real MediaCache + MemoryStorageAdapter + controlled fetch.
  * Verifies the full MediaCacheBackend contract end-to-end.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

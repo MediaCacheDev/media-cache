@@ -14,9 +14,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createRecordingLogger } from "../logging/index.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, MediaCacheConfig } from "../types.js";
+import type { MediaCacheConfig } from "../types.js";
 
 const BODY = new TextEncoder().encode("offline-suite-content");
 
@@ -48,7 +48,7 @@ async function warmThenGoOffline(
   storage: MemoryStorageAdapter,
   opts: { ttl?: number; config?: Partial<MediaCacheConfig> } = {},
 ): Promise<{ cache: MediaCache; fetcher: ReturnType<typeof offlineFetcher> }> {
-  const warm = createMediaCache({ storage, request: okFetcher() });
+  const warm = new MediaCache({ storage, request: okFetcher() });
   await warm.get(URL_A, opts.ttl !== undefined ? { ttl: opts.ttl } : undefined);
   warm.destroy(); // one live cache per name+storage
 
@@ -58,7 +58,7 @@ async function warmThenGoOffline(
   }
 
   const fetcher = offlineFetcher();
-  const cache = createMediaCache({ storage, request: fetcher, ...opts.config });
+  const cache = new MediaCache({ storage, request: fetcher, ...opts.config });
   return { cache, fetcher };
 }
 
@@ -70,7 +70,7 @@ describe("Offline - cache-first", () => {
   });
 
   it("nothing cached: rejects with the network error", async () => {
-    const cache = createMediaCache({ storage, request: offlineFetcher() });
+    const cache = new MediaCache({ storage, request: offlineFetcher() });
     await expect(
       cache.get(URL_A, { strategy: "cache-first" }),
     ).rejects.toThrow("Network failure (offline)");
@@ -208,12 +208,12 @@ describe("Offline - stale-while-revalidate", () => {
         },
       });
     });
-    const warm = createMediaCache({ storage, request: warmFetcher });
+    const warm = new MediaCache({ storage, request: warmFetcher });
     await warm.get(URL_A);
     warm.destroy();
     await new Promise((r) => setTimeout(r, 10));
 
-    const cache = createMediaCache({ storage, request: offlineFetcher() });
+    const cache = new MediaCache({ storage, request: offlineFetcher() });
     const result = await cache.get(URL_A, {
       strategy: "stale-while-revalidate",
     });
@@ -231,12 +231,12 @@ describe("Offline - stale-while-revalidate", () => {
         },
       });
     });
-    const warm = createMediaCache({ storage, request: warmFetcher });
+    const warm = new MediaCache({ storage, request: warmFetcher });
     await warm.get(URL_A);
     warm.destroy();
     await new Promise((r) => setTimeout(r, 10));
 
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: offlineFetcher(),
       staleIfError: false,
@@ -257,7 +257,7 @@ describe("Offline - cache-only / network-only", () => {
 
   it("cache-only miss: rejects with CacheOnlyMissError, no network attempt", async () => {
     const fetcher = offlineFetcher();
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await expect(
       cache.get(URL_A, { strategy: "cache-only" }),
@@ -315,7 +315,7 @@ describe("Offline - cache-only / network-only", () => {
   });
 
   it("handle surface: rejection also lands on handle.error / status", async () => {
-    const cache = createMediaCache({ storage, request: offlineFetcher() });
+    const cache = new MediaCache({ storage, request: offlineFetcher() });
 
     const handle = cache.get(URL_A, { strategy: "cache-only" });
     await expect(handle).rejects.toMatchObject({ code: "CACHE_ONLY_MISS" });

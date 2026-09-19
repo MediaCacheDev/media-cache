@@ -34,7 +34,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   │   media-cache (npm) - JS Core    │           │  libmediacache - C++17 Core      │
   │                                  │           │                                  │
   │  Core Engine                     │    ≈      │  RangeStore (mmap I/O)           │
-  │  createMediaCache()              │  equiv.   │  DownloadManager (priority queue)│
+  │  MediaCache.create()             │  equiv.   │  DownloadManager (priority queue)│
   │  StrategyEngine                  │  features │  StrategyEngine                  │
   │  EvictionManager (LRU/LFU/Decay) │           │  EvictionManager (LRU/LFU/Decay) │
   │  CacheStore (observable)         │           │  CacheIndex (persistent)         │
@@ -93,7 +93,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
 | **Svelte** | `media-cache/svelte` | `createCachedMediaStore()`, `createCachedVideoStore()`, `createVideoStreamStore()`, `cachedSrc` action |
 | **Solid** | `media-cache/solid` | `createCachedMedia()`, `createCachedVideo()`, `createVideoStream()`, `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
 | **Preact** | `media-cache/preact` | `<MediaCacheProvider>`, Preact-compatible hooks (same API as React) + `<CachedImage>`, `<CachedVideo>`, `<StreamingVideo>`, `<CacheBufferBar>` |
-| **Vanilla JS** | `media-cache` | `createMediaCache()`, `cache.stream()`, `cache.get()` |
+| **Vanilla JS** | `media-cache` | `MediaCache.create()`, `cache.stream()`, `cache.get()` |
 
 ### Hybrid Frameworks (JS Core on web, C++ Core on native)
 

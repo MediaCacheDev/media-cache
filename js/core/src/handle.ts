@@ -53,7 +53,7 @@ interface HandleInit {
    * Cache key for this resource. Used to scope `handle.on()` subscriptions
    * via the emitter's per-key index - no key comparison runs on the
    * emit hot path. Optional only because internal tests construct handles
-   * without a backing cache; `createMediaCache` always supplies it.
+   * without a backing cache; `MediaCache` always supplies it.
    */
   key?: string;
   /**

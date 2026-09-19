@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache, CacheMetrics } from "../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../index.js";
+import type { CacheMetrics } from "../types.js";
 
 function createFetcher(body: string, headers?: Record<string, string>) {
   const encoder = new TextEncoder();
@@ -26,7 +26,7 @@ describe("getMetrics()", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createFetcher("hello-world");
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("starts with all counters at zero", () => {
@@ -93,7 +93,7 @@ describe("getMetrics()", () => {
 
   it("accumulates across multiple downloads", async () => {
     const fetcher2 = createFetcher("longer-body-data-here");
-    const cache2 = createMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher2 });
+    const cache2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: fetcher2 });
 
     await cache2.get("https://cdn.example.com/a.bin");
     await cache2.get("https://cdn.example.com/b.bin");
@@ -123,7 +123,7 @@ describe("getMetrics()", () => {
     const failFetcher = vi.fn(async () => {
       throw new Error("Network failure");
     });
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: failFetcher,
     });
@@ -184,7 +184,7 @@ describe("resetMetrics()", () => {
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
-    cache = createMediaCache({ storage, request: createFetcher("hello-world") });
+    cache = new MediaCache({ storage, request: createFetcher("hello-world") });
   });
 
   it("zeroes the accumulated counters", async () => {

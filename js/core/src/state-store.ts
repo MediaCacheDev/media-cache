@@ -1,7 +1,6 @@
 import { asError } from "./errors.js";
 import { logOf } from "./logging/index.js";
 import type {
-  MediaCache,
   CacheMetrics,
   CacheEntry,
   QueueState,
@@ -15,6 +14,7 @@ import type {
   Priority,
   RetryConfig,
 } from "./types.js";
+import type { MediaCache } from "./media-cache.js";
 
 // ─── Types ───────────────────────────────────────────────
 

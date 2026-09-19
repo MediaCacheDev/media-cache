@@ -11,11 +11,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createStore } from "vuex";
 import { createPinia, setActivePinia, defineStore } from "pinia";
 
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import { createVuexPlugin, createPiniaCacheStore } from "../state-adapters.js";
 import type { CacheSnapshot } from "../../state-store.js";
-import type { MediaCache } from "../../types.js";
 
 function createMockFetcher(responseBody = "vue-integration-content") {
   const encoder = new TextEncoder();
@@ -37,7 +36,7 @@ describe("vue state-adapters integration (real libraries)", () => {
   let cache: MediaCache;
 
   beforeEach(() => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: createMockFetcher(),
     });

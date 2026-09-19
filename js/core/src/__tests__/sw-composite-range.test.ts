@@ -23,7 +23,7 @@ const networkFetch = vi.fn<typeof fetch>(async () => new Response("network", { s
 vi.stubGlobal("fetch", networkFetch);
 
 const { createMediaCacheSWHandler } = await import("../sw/handler.js");
-const { createMediaCache } = await import("../media-cache.js");
+const { MediaCache } = await import("../media-cache.js");
 const { MemoryStorageAdapter } = await import("../storage/memory-storage.js");
 const { RangeStore } = await import("../range-store.js");
 
@@ -56,7 +56,7 @@ describe("SW serves 206 from composite-written bytes", () => {
     networkFetch.mockClear();
     storage = new MemoryStorageAdapter();
     // Populate exactly as get({ range }) / composite.writeChunk would:
-    const cache = createMediaCache({ storage, request: networkFetch });
+    const cache = new MediaCache({ storage, request: networkFetch });
     await cache.composite(KEY).writeChunk(0, ramp(100));
     // The cache (unnamed → `mediacache` namespace) writes bytes under `mediacache::`;
     // the SW reads through its own `resolveKey`, so meta lands at the same key.

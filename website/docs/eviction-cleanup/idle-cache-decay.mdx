@@ -41,7 +41,7 @@ effectiveBudget = max(effectiveBudget, minBudgetBytes)
 **TypeScript (JS / Web)**
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 500 * 1024 * 1024, // 500 MB
   idleCacheDecay: {
@@ -140,7 +140,7 @@ mc_mark_active(cache);  // call on app foregrounding
 Proactive sweep and idle cache decay work independently and can be enabled together. When both are active, `runBackgroundSweep()` executes both - the proactive sweep trims to the target percentage, then the idle sweep further reduces if the app has been inactive.
 
 ```ts
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   maxSizeBytes: 1024 * 1024 * 1024, // 1 GB limit
   proactiveSweep: {

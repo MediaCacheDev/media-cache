@@ -49,7 +49,7 @@ test.describe("ETag conditional revalidation", () => {
     await resetLog(page);
 
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-test",
         serviceWorkerControlled: true,
       });
@@ -72,7 +72,7 @@ test.describe("ETag conditional revalidation", () => {
     const tag = `swr-etag-${Date.now()}`;
 
     await page.evaluate(async (tag) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-swr",
         serviceWorkerControlled: true,
       });
@@ -107,7 +107,7 @@ test.describe("ETag conditional revalidation", () => {
     const tag = `nf-etag-${Date.now()}`;
 
     const results = await page.evaluate(async (tag) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-nf",
         serviceWorkerControlled: true,
       });
@@ -146,7 +146,7 @@ test.describe("ETag conditional revalidation", () => {
     const tag = `etag-nobody-${Date.now()}`;
 
     const results = await page.evaluate(async (tag) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-nobody",
         serviceWorkerControlled: true,
       });
@@ -174,7 +174,7 @@ test.describe("ETag conditional revalidation", () => {
     const tag = `no-etag-${Date.now()}`;
 
     await page.evaluate(async (tag) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-no",
         serviceWorkerControlled: true,
       });
@@ -199,7 +199,7 @@ test.describe("ETag conditional revalidation", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-changed",
         serviceWorkerControlled: true,
       });
@@ -228,7 +228,7 @@ test.describe("ETag conditional revalidation", () => {
     const tag = `cf-etag-${Date.now()}`;
 
     await page.evaluate(async (tag) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-etag-cf",
         serviceWorkerControlled: true,
       });

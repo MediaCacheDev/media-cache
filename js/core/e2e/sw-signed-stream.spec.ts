@@ -6,7 +6,7 @@ import { test, expect, type Page } from "@playwright/test";
  *
  * Page (MSE) path - resolvers run on the main thread:
  *   - item-level resolver (`cache.stream({ resolveSignedUrl })`)
- *   - cache-level resolver (`createMediaCache({ resolveSignedUrl })`)
+ *   - cache-level resolver (`new MediaCache({ resolveSignedUrl })`)
  *   - custom cache key (`cache.stream(url, { cacheKey })`) tags `handle.src`
  *   - 403 → re-resolve → recover
  *
@@ -122,7 +122,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
       const cacheName = `ss-mse-item-${Date.now()}`;
-      const cache = w.createMediaCache({ name: cacheName, storage });
+      const cache = new w.MediaCache({ name: cacheName, storage });
       let calls = 0;
       const handle = cache.stream({
         cacheKey: "vid:mse-item",
@@ -173,7 +173,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
       const storage = new w.MemoryStorageAdapter();
       let calls = 0;
       const cacheName = `ss-mse-cfg-${Date.now()}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: cacheName,
         storage,
         resolveSignedUrl: async (key: string) => {
@@ -212,7 +212,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
       const cacheName = `ss-mse-key-${Date.now()}`;
-      const cache = w.createMediaCache({ name: cacheName, storage });
+      const cache = new w.MediaCache({ name: cacheName, storage });
       const url = `${location.origin}/cdn/video/mse-custom.mp4?size=${size}`;
       const handle = cache.stream(url, { cacheKey: "vid:mse-custom", prefetchBytes: 4096 });
       await handle.ready;
@@ -242,7 +242,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
     const res = await page.evaluate(async (size) => {
       const w = window as any;
       const storage = new w.MemoryStorageAdapter();
-      const cache = w.createMediaCache({ name: `ss-mse-403-${Date.now()}`, storage });
+      const cache = new w.MediaCache({ name: `ss-mse-403-${Date.now()}`, storage });
       let calls = 0;
       const handle = cache.stream({
         cacheKey: "vid:mse-403",
@@ -290,7 +290,7 @@ test.describe("Streaming signed URLs - SW serve-and-fill", () => {
 
     const src = await page.evaluate(async (url) => {
       const w = window as any;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: "e2e-ss-persist-page",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-ss-persist" }),
       });
@@ -317,7 +317,7 @@ test.describe("Streaming signed URLs - SW serve-and-fill", () => {
   }) => {
     const src = await page.evaluate(async (size) => {
       const w = window as any;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: "e2e-ss-persist-page2",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-ss-persist" }),
       });
@@ -399,7 +399,7 @@ test.describe("Streaming signed URLs - SW resolver tiers", () => {
   test("Tier 2 - client round-trip (postMessage), item-scoped page resolver", async ({ page }) => {
     await page.evaluate((size) => {
       const w = window as any;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: "e2e-ss-pm-item",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-ss-pm" }),
       });
@@ -436,7 +436,7 @@ test.describe("Streaming signed URLs - SW resolver tiers", () => {
     await page.evaluate((size) => {
       const w = window as any;
       w.__pmCalls = 0;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: "e2e-ss-pm-cache",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-ss-pm" }),
         resolveSignedUrl: async (key: string) => {

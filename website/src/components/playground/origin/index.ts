@@ -1,7 +1,7 @@
 /**
  * The simulated origin the playground's cache talks to.
  *
- * Everything here runs in the tab. `createMediaCache({ request })` resolves one
+ * Everything here runs in the tab. `new MediaCache({ request })` resolves one
  * fetcher and the whole stack - downloads, revalidation, MSE, fetch-ahead -
  * goes through it, so a function is a complete origin as far as the library is
  * concerned. Nothing reaches the network except the one-off load of the demo
@@ -103,7 +103,7 @@ export interface LogEntry {
 }
 
 export interface PlaygroundOrigin {
-  /** Pass this to `createMediaCache({ request })`. */
+  /** Pass this to `new MediaCache({ request })`. */
   fetcher: Fetcher;
   setKnobs(next: Partial<OriginKnobs>): void;
   getKnobs(): OriginKnobs;

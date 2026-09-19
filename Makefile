@@ -562,7 +562,7 @@ check-api:
 	@node scripts/gen-api.mjs --check
 
 # Depends on the core build because the site imports it: the playground page is
-# a real `createMediaCache` against a simulated origin, wired up through
+# a real `MediaCache` against a simulated origin, wired up through
 # `media-cache/react`, and npm resolves that to js/core/dist - which is
 # gitignored, so on a clean checkout it has to be built before Docusaurus can
 # bundle the page.
@@ -651,7 +651,7 @@ verify-rn-standalone:
 
 # Walks the built chunk graph and asserts what each subpath entry may reach.
 # `media-cache/react-native/hooks` is engine-free only as long as nothing it
-# imports leads back to createMediaCache, and Metro would bundle the engine
+# imports leads back to MediaCache, and Metro would bundle the engine
 # without complaining. Needs `make build-js` first - it reads dist/.
 check-entry-graphs:
 	@node scripts/check_entry_graphs.mjs

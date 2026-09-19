@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MetadataStore } from "../metadata-store.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 /**
  * One index load per cache, however many callers race for it.
@@ -23,8 +22,8 @@ describe("initialization runs once", () => {
     vi.restoreAllMocks();
   });
 
-  function make(config: Parameters<typeof createMediaCache>[0] = {}) {
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter(), ...config });
+  function make(config: ConstructorParameters<typeof MediaCache>[0] = {}) {
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter(), ...config });
     instances.push(cache);
     return cache;
   }

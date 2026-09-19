@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, CacheStrategy } from "../types.js";
+import type { CacheStrategy } from "../types.js";
 
 const TEST_URL = "https://cdn.example.com/resource.bin";
 const TEST_BODY = "test-data-payload";
@@ -22,7 +22,7 @@ function createFailingFetcher() {
 }
 
 function makeCache(storage: MemoryStorageAdapter, fetcher: ReturnType<typeof createMockFetcher>, strategy?: CacheStrategy) {
-  return createMediaCache({ storage, request: fetcher, defaultStrategy: strategy });
+  return new MediaCache({ storage, request: fetcher, defaultStrategy: strategy });
 }
 
 describe("Strategy lifecycle - storage side-effects", () => {

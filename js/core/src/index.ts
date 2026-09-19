@@ -7,9 +7,9 @@
  * downloaded twice, and playback can start before the file is complete.
  *
  * ```ts
- * import { createMediaCache } from "media-cache";
+ * import { MediaCache } from "media-cache";
  *
- * const cache = createMediaCache({ maxSizeBytes: 512 * 1024 * 1024 });
+ * const cache = new MediaCache({ maxSizeBytes: 512 * 1024 * 1024 });
  * const media = await cache.get("https://cdn.example.com/image.jpg");
  * ```
  *
@@ -28,7 +28,7 @@
  * @packageDocumentation
  */
 
-export { createMediaCache } from "./media-cache.js";
+export { MediaCache } from "./media-cache.js";
 export { DEFAULT_CACHE_NAME } from "./namespaced-storage.js";
 export {
   createEvictionPolicy,
@@ -254,7 +254,6 @@ export type {
   QueueState,
   CacheStats,
   CacheMetrics,
-  MediaCache,
   SyncConfig,
   SyncResult,
   EvictionPolicyType,

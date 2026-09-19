@@ -68,7 +68,7 @@ async function playAdaptive(
     async ({ manifestPath, dir, format, bitrate, cacheKey }) => {
       const w = window as any;
       const url = `${location.origin}${manifestPath}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `${dir}-cache`,
         storage: new w.OPFSStorageAdapter({ directoryName: dir }),
       });
@@ -125,7 +125,7 @@ async function streamViaFacade(
     async ({ manifestPath, dir, format, bitrate, prefetchSeconds, attach }) => {
       const w = window as any;
       const url = `${location.origin}${manifestPath}`;
-      const cache = w.createMediaCache({
+      const cache = new w.MediaCache({
         name: `${dir}-cache`,
         storage: new w.OPFSStorageAdapter({ directoryName: dir }),
       });
@@ -361,7 +361,7 @@ test.describe("V3 HLS adaptive - variants, live, signed, invalidate", () => {
       async ({ manifestPath, dir, hlsConfig, loaderConfig, signToken }) => {
         const w = window as any;
         const url = `${location.origin}${manifestPath}`;
-        const cache = w.createMediaCache({
+        const cache = new w.MediaCache({
           name: `${dir}-cache`,
           storage: new w.OPFSStorageAdapter({ directoryName: dir }),
         });
@@ -482,7 +482,7 @@ test.describe("V3 HLS adaptive - variants, live, signed, invalidate", () => {
         const w = window as any;
         // Same `name` as the playback cache - the namespace prefix is part
         // of every storage key, so a different name would miss the entry.
-        const cache = w.createMediaCache({
+        const cache = new w.MediaCache({
           name: `${dir}-cache`,
           storage: new w.OPFSStorageAdapter({ directoryName: dir }),
         });

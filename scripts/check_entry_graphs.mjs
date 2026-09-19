@@ -34,7 +34,7 @@ const DIST = join(REPO_ROOT, "js/core/dist");
  * rather than a file, because chunk names are content-hashed and change.
  */
 const ENGINE_MARKERS = [
-  ["function createMediaCache", "the JS engine"],
+  ["function buildCache", "the JS engine"],
   ["class JsBackend", "the JS backend"],
   ["function createStreamingAdapter", "the streaming/MSE stack"],
   ["function createVideoSession", "the MSE session"],

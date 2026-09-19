@@ -49,7 +49,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -74,7 +74,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -97,7 +97,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -115,7 +115,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -139,7 +139,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -168,7 +168,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -194,7 +194,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -221,7 +221,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -248,7 +248,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });
@@ -266,7 +266,7 @@ test.describe("Strategy + SW round-trip integration", () => {
     await resetLog(page);
 
     await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-sw-test",
         serviceWorkerControlled: true,
       });

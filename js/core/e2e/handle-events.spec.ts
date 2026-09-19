@@ -82,7 +82,7 @@ test.describe("Handle: live state", () => {
     const url = benchUrl(tag, { size: 4096 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `state-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `state-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
 
       // Synchronous live-state snapshot the moment the handle is born.
@@ -134,7 +134,7 @@ test.describe("Handle: live state", () => {
     const url = benchUrl(tag, { size: 2048 });
 
     const states = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `onchange-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `onchange-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
 
       const captured: { status: string; loading: boolean; hasEntry: boolean }[] = [];
@@ -186,7 +186,7 @@ test.describe("Handle.on(...)", () => {
 
     const counts = await page.evaluate(
       async ([a, b]) => {
-        const cache = (window as any).createMediaCache({ name: `perkey-${Date.now()}` });
+        const cache = new (window as any).MediaCache({ name: `perkey-${Date.now()}` });
         const handleA = cache.get(`${location.origin}${a}`);
         const handleB = cache.get(`${location.origin}${b}`);
 
@@ -220,7 +220,7 @@ test.describe("Handle.on(...)", () => {
     const url = benchUrl(tag, { size: 1024 });
 
     const captured = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `completed-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `completed-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
       const events: any[] = [];
       handle.on("downloadCompleted", (e: any) => events.push(e));
@@ -249,7 +249,7 @@ test.describe("Handle.on(...)", () => {
     const url = benchUrl(tag, { size: 128 * 1024 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `unsub-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `unsub-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
       let n = 0;
       const off = handle.on("downloadProgress", () => {
@@ -278,7 +278,7 @@ test.describe("Handle.on(...) throttling", () => {
     const url = benchUrl(tag, { size: 256 * 1024 });
 
     const counts = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `every-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `every-${Date.now()}` });
 
       // Subscribe BEFORE issuing the request so the streaming reader is
       // gated on by `hasListenersFor("downloadProgress", key)`. Two parallel
@@ -318,7 +318,7 @@ test.describe("Handle.on(...) throttling", () => {
     const url = benchUrl(tag, { size: 1024 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `term-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `term-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
       let progress = 0;
       let completed = 0;
@@ -366,7 +366,7 @@ test.describe("Handle.once(...)", () => {
     const url = benchUrl(tag, { size: 512 });
 
     const ev = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `once-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `once-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
       // Fire the request and the `once` watcher concurrently. `once`
       // returns a Promise; we don't await `handle` here so the assertion
@@ -387,7 +387,7 @@ test.describe("Handle.once(...)", () => {
     const result = await page.evaluate(async () => {
       // Build a cache but never call `get()` so no events ever flow for
       // this key - the watcher must time out cleanly.
-      const cache = (window as any).createMediaCache({ name: `once-timeout-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `once-timeout-${Date.now()}` });
       const handle = cache.get(`${location.origin}/cdn/bench/never?size=8&delay=4000&t=${Date.now()}`);
       let err: any = null;
       try {
@@ -426,7 +426,7 @@ test.describe("Handle lifecycle", () => {
     const url = benchUrl(tag, { size: 64 * 1024, delay: 3000 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `cancel-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `cancel-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
 
       // The JS engine cancels via AbortController and propagates the
@@ -499,7 +499,7 @@ test.describe("Handle lifecycle", () => {
     const url = benchUrl(tag, { size: 2048, delay: 200 });
 
     const ok = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `setprio-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `setprio-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`, { priority: "low" });
       // Yield long enough for the handle to be observed, then bump
       // priority. We can't directly observe queue reordering from JS
@@ -532,7 +532,7 @@ test.describe("Handle.bind(...)", () => {
     const url = benchUrl(tag, { size: 512 });
 
     const trace = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({ name: `bind-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `bind-${Date.now()}` });
       const handle = cache.get(`${location.origin}${u}`);
 
       // Plain object stand-in for an `<img>`/`<video>` element; we can

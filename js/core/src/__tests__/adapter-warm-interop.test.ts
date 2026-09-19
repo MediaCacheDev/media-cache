@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { createHlsCacheLoader } from "../hls/hls-cache-loader.js";
 import type { HlsLoaderContext, HlsLoaderCallbacks, HlsLoaderConfig } from "../hls/hls-cache-loader.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { normalizeUrl } from "../cache-key.js";
-import type { MediaCache } from "../types.js";
 
 /**
  * Warm path (`cache.get(manifest, { range })`) and the player adapters must share
@@ -51,7 +50,7 @@ describe("warm ↔ play interop (one composite entry)", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = interopFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   function makeCb(): HlsLoaderCallbacks & { ok: number; err: number } {
@@ -107,7 +106,7 @@ describe("warm ↔ play interop (one composite entry)", () => {
     // A fresh cache-only loader (no network) can still serve what was played.
     cache.destroy(); // re-open the same logical cache (same name+storage)
     const offlineFetcher = vi.fn(async () => { throw new Error("offline"); });
-    const offlineCache = createMediaCache({ storage, request: offlineFetcher });
+    const offlineCache = new MediaCache({ storage, request: offlineFetcher });
     const OfflineLoader = createHlsCacheLoader({ cache: offlineCache, strategy: "cache-only" });
 
     const m = await loadVia(OfflineLoader, { url: PLAYLIST, responseType: "text", type: "manifest" });

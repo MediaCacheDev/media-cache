@@ -1,13 +1,13 @@
 import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
 import type {
   Fetcher,
-  MediaCache,
   RetryConfig,
   StreamHandle,
   StreamOptions,
   StreamCacheProgressEvent,
 } from "../types.js";
 import type { Readable } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface VideoStreamOptions {
   mimeType: string;

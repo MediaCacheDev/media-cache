@@ -9,7 +9,7 @@
  *
  * That distinction has to be enforced by the entry rather than by intent:
  * Metro does not tree-shake, so importing one name from `media-cache/react-native`
- * brings the whole graph, and `createJSBackend` puts `createMediaCache` in it
+ * brings the whole graph, and `createJSBackend` puts `MediaCache` in it
  * (§15.5 - 226 KB against the 18 KB an app in this position uses). Nothing here
  * may import `./js-backend.js`, `./factory.js`, `./storage/*`,
  * `./use-player-adapter.js` or the video components; `dist-graph.test.ts`

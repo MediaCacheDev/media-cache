@@ -24,13 +24,13 @@
  */
 
 import type {
-  MediaCache,
   CacheStrategy,
   CacheRequestOptions,
 } from "../types.js";
 import { VideoMemberStore } from "../video/video-member-store.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
+import type { MediaCache } from "../media-cache.js";
 
 // ─── Shaka types (inlined to avoid hard dependency) ───────────
 

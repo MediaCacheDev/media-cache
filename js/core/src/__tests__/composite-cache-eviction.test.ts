@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { RangeStore } from "../range-store.js";
-import type { MediaCache } from "../types.js";
 
 /**
  * Phase 1.7 - eviction wiring through the real cache.
@@ -30,7 +29,7 @@ describe("composite eviction through the real cache", () => {
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
-    cache = createMediaCache({ storage, request: vi.fn() });
+    cache = new MediaCache({ storage, request: vi.fn() });
   });
 
   it("registers a parent entry with packed chunk records for members (no child rows)", async () => {

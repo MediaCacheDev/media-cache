@@ -24,7 +24,7 @@ Use pinning for critical assets that must remain cached regardless of storage pr
 **TypeScript (Web / Node)**
 
 ```ts
-const cache = createMediaCache({ storage, maxSizeBytes: 500 * 1024 * 1024 });
+const cache = MediaCache.create({ storage, maxSizeBytes: 500 * 1024 * 1024 });
 
 await cache.put("https://cdn.example.com/critical-asset.json", response);
 await cache.pin("https://cdn.example.com/critical-asset.json");

@@ -48,7 +48,7 @@ Only streamed video participates. Chunk entries are created on the streaming and
 
 ```typescript
 // Web / JS
-const cache = createMediaCache({
+const cache = MediaCache.create({
   storage,
   videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
   chunkSizeBytes: 4 * 1024 * 1024,   // the chunk unit (progressive video only)

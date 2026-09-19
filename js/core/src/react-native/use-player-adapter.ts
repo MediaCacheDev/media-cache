@@ -21,7 +21,7 @@ import type { PlayerAdapter, PlayerAdapterConfig } from "./types.js";
  * lower-level API for streaming mode with the JS backend.
  */
 export function usePlayerAdapter(
-  cache: import("../types.js").MediaCache,
+  cache: import("../media-cache.js").MediaCache,
   url: string | null | undefined,
   config?: PlayerAdapterConfig,
 ): PlayerAdapter | null {

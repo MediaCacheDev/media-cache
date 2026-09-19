@@ -1,5 +1,4 @@
 import type {
-  MediaCache,
   MediaCacheConfig,
   CacheEventType,
   CacheEvent,
@@ -13,7 +12,7 @@ import type {
   HandleStatus,
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { toFacadeEntry } from "../facade-entry.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
@@ -228,7 +227,7 @@ function metadataToEntry(m: CacheEntry): BackendCacheEntry {
 }
 
 /**
- * JsBackend wraps the JavaScript-based `createMediaCache()` engine to satisfy
+ * JsBackend wraps the JavaScript-based `new MediaCache()` engine to satisfy
  * the unified `MediaCacheBackend` contract.
  *
  * Use this backend on Web or when a native C++ backend is unavailable / unwanted.
@@ -237,7 +236,7 @@ export class JsBackend implements MediaCacheBackend {
   private _cache: MediaCache;
 
   constructor(config: MediaCacheConfig) {
-    this._cache = createMediaCache({
+    this._cache = new MediaCache({
       // RN's native facade re-resolves once on *any* 403 raised while a
       // resolver is active, freshly minted or not (`MediaCache._performGet`),
       // so a signed-URL `get()` recovers on iOS/Android from a resolver whose

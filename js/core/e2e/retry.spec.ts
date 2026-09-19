@@ -16,7 +16,7 @@ import { test, expect, type Page } from "@playwright/test";
  *      emitter (one emission per scheduled retry).
  *
  * These run against the in-memory storage adapter with no Service Worker -
- * retry lives entirely in the JS core between `createMediaCache` and fetch.
+ * retry lives entirely in the JS core between `MediaCache` and fetch.
  * We count real server hits via the `X-Flaky-Attempt` response header and
  * the `/__test-request-log` namespaced log, so "retry happened" is asserted
  * on the wire, not just on the observable event.
@@ -72,7 +72,7 @@ test.describe("Retry (HTTP lane)", () => {
     const url = flakyUrl("http-3-attempts", { failUntil: 2, status: 503 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-http-ok",
       });
       const events: string[] = [];
@@ -111,7 +111,7 @@ test.describe("Retry (HTTP lane)", () => {
     const url = flakyUrl("http-default", { failUntil: 5, status: 503 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-http-default",
       });
       // No `retry` at cache level → engine default kicks in (http.enabled: false).
@@ -137,7 +137,7 @@ test.describe("Retry (HTTP lane)", () => {
     const url429 = flakyUrl("ps-429", { failUntil: 2, status: 429 });
 
     const r429 = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-ps-429",
         retry: {
           http: {
@@ -170,7 +170,7 @@ test.describe("Retry (HTTP lane)", () => {
     const url = flakyUrl("override", { failUntil: 1, status: 503 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-override",
         // Cache default: lane on but zero blanket retries.
         retry: { http: { enabled: true, maxRetries: 0, backoff: "fixed", backoffDelayMs: 10 } },
@@ -195,7 +195,7 @@ test.describe("Retry (HTTP lane)", () => {
     const url = flakyUrl("exhausted", { always: true, status: 503 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-exhausted",
       });
       const events: string[] = [];
@@ -247,7 +247,7 @@ test.describe("Retry (fast-fail sanity)", () => {
     const url = flakyUrl("disabled-master", { failUntil: 3, status: 429 });
 
     const result = await page.evaluate(async (u) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "retry-disabled-master",
       });
       try {

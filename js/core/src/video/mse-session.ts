@@ -1,4 +1,4 @@
-import type { Fetcher, ByteRange, CacheStrategy, MediaCache, SignedUrlResolver, RetryConfig } from "../types.js";
+import type { Fetcher, ByteRange, CacheStrategy, SignedUrlResolver, RetryConfig } from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { physicalStorageMode, resolveVideoShape } from "../video-shape.js";
@@ -16,6 +16,7 @@ import {
 import type { SampleInfo, FragmentPlan } from "./mp4-transmuxer.js";
 import { asError } from "../errors.js";
 import { logOf } from "../logging/index.js";
+import type { MediaCache } from "../media-cache.js";
 
 export type VideoSessionPhase = "idle" | "prefetching" | "streaming" | "paused" | "complete";
 
@@ -394,7 +395,7 @@ export function shouldRefillNow(
  * starts caching, and the video plays while downloading.
  *
  * ```ts
- * const cache = createMediaCache({ storage: new IndexedDBStorageAdapter() });
+ * const cache = new MediaCache({ storage: new IndexedDBStorageAdapter() });
  * const vs = createVideoSession(url, {
  *   cache,
  *   mimeType: 'video/webm; codecs="vp9"',

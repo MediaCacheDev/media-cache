@@ -37,7 +37,7 @@ media-cache/
 ├── js/                         pnpm workspace - every npm package
 │   ├── core/                     `media-cache` - JS engine + all web bindings
 │   │   └── src/
-│   │       ├── index.ts            Engine entry + createMediaCache()
+│   │       ├── index.ts            Engine entry + MediaCache.create()
 │   │       ├── storage/ web/ node/ Storage adapters (IndexedDB, Cache API, OPFS, fs)
 │   │       ├── sw/                 Service Worker fetch handler + registration
 │   │       ├── react/ preact/ vue/ solid/ svelte/ angular/  Framework bindings

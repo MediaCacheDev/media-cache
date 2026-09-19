@@ -22,9 +22,9 @@
  * own context / DI plumbing on top.
  */
 
-import type { MediaCache } from "./types.js";
 import type { CacheStore } from "./state-store.js";
 import { createCacheStore } from "./state-store.js";
+import type { MediaCache } from "./media-cache.js";
 
 /**
  * Reserved key used by every framework binding to look up the

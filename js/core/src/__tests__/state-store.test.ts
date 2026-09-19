@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { createCacheStore } from "../state-store.js";
-import type { MediaCache } from "../types.js";
 import type { CacheStore, CacheSnapshot } from "../state-store.js";
 
 function createMockFetcher(responseBody = "file-content") {
@@ -29,7 +28,7 @@ describe("createCacheStore", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
     store = createCacheStore(cache);
   });
 
@@ -398,7 +397,7 @@ describe("createCacheStore", () => {
     const failingFetcher = vi.fn(async () => {
       throw new Error("Download failed");
     });
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: failingFetcher,
     });
@@ -485,7 +484,7 @@ describe("createCacheStore", () => {
     }
 
     it("a fresh store does NOT register itself as a downloadProgress listener", () => {
-      const cache2 = createMediaCache({
+      const cache2 = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
       });
@@ -495,7 +494,7 @@ describe("createCacheStore", () => {
     });
 
     it("attaches the cache-level downloadProgress listener when the first subscriber arrives", () => {
-      const cache2 = createMediaCache({
+      const cache2 = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
       });
@@ -512,7 +511,7 @@ describe("createCacheStore", () => {
     });
 
     it("subscribeKey also flips the cache listener on / off", () => {
-      const cache2 = createMediaCache({
+      const cache2 = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
       });
@@ -529,7 +528,7 @@ describe("createCacheStore", () => {
     });
 
     it("keeps the listener attached while ANY consumer is interested", () => {
-      const cache2 = createMediaCache({
+      const cache2 = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
       });
@@ -551,7 +550,7 @@ describe("createCacheStore", () => {
     });
 
     it("destroy() releases the lazy listener", () => {
-      const cache2 = createMediaCache({
+      const cache2 = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
       });

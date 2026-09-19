@@ -229,9 +229,9 @@ The plugin API and wire-format is covered under [Cache Plugins](/advanced/cache-
 No native build changes. Import, pass in config:
 
 ```ts
-import { createMediaCache } from "media-cache";
+import { MediaCache } from "media-cache";
 
-const cache = await createMediaCache({
+const cache = MediaCache.create({
   name: "my-cache",
   plugins: [myJsPlugin],   // see "JS Plugins" section
 });

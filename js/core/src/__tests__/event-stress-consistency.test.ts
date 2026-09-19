@@ -21,10 +21,10 @@
  * reentrancy, or the store missing events mid-notify).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { createCacheStore } from "../state-store.js";
-import type { MediaCache, CacheEvent } from "../types.js";
+import type { CacheEvent } from "../types.js";
 
 function createMockFetcher() {
   const encoder = new TextEncoder();
@@ -51,7 +51,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("delivers exact counts across M subscribers per event type under mixed burst", async () => {
@@ -216,7 +216,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
       });
     });
 
-    const coldCache = createMediaCache({
+    const coldCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: gatedFetcher as unknown as typeof fetch,
     });

@@ -1,7 +1,7 @@
 /**
  * Real integration tests for Capacitor MediaCacheWeb plugin.
  *
- * No mocks of the cache engine. Uses real createMediaCache + MemoryStorageAdapter
+ * No mocks of the cache engine. Uses real MediaCache + MemoryStorageAdapter
  * injected via `config.web.storage`. Tests the full Capacitor plugin interface
  * (create → get → has → stats → invalidate → clear → destroy) with real data.
  */
@@ -514,7 +514,7 @@ describe("MediaCacheWeb - real integration", () => {
   //
   // Verifies that both cache-level (`CacheConfig.ignoreServerHeaders`) and
   // per-request (`GetOptions.ignoreServerHeaders`) are forwarded from the
-  // Capacitor plugin surface down into `createMediaCache` so server
+  // Capacitor plugin surface down into `MediaCache` so server
   // Cache-Control headers are actually bypassed.
 
   describe("ignoreServerHeaders - cache-level (web)", () => {

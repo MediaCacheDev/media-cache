@@ -2,8 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import React from "react";
-import { createMediaCache, MemoryStorageAdapter } from "../../index.js";
-import type { MediaCache } from "../../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../../index.js";
 import { CacheProvider } from "../context.js";
 import { useCachedMedia } from "../use-cached-media.js";
 import { useCachedVideo } from "../use-cached-video.js";
@@ -33,7 +32,7 @@ describe("useCachedMedia", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("starts with loading state and resolves to cached", async () => {
@@ -69,7 +68,7 @@ describe("useCachedMedia", () => {
     const failFetcher = vi.fn(async () => {
       throw new Error("Network failure");
     });
-    const failCache = createMediaCache({ storage: new MemoryStorageAdapter(), request: failFetcher });
+    const failCache = new MediaCache({ storage: new MemoryStorageAdapter(), request: failFetcher });
 
     const { result } = renderHook(
       () => useCachedMedia("https://cdn.example.com/fail.jpg"),
@@ -198,7 +197,7 @@ describe("useCachedVideo", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     const fetcher = createMockFetcher("video-bytes");
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("resolves a src for the player", async () => {

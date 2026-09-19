@@ -297,7 +297,7 @@ to [The request lifecycle](#the-request-lifecycle).
 ```mermaid
 sequenceDiagram
     participant App as App code
-    participant MC as media-cache.ts<br/>createMediaCache().get
+    participant MC as media-cache.ts<br/>MediaCache.create().get
     participant S as strategies.ts<br/>resolveWithStrategy
     participant Q as queue.ts<br/>DownloadQueue
     participant F as fetch + ReadableStream

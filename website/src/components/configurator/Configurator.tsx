@@ -3576,7 +3576,7 @@ export function generateCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
 
 function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const pkgs = new Set(["media-cache"]);
-  const imports: string[] = ['import { createMediaCache } from "media-cache";'];
+  const imports: string[] = ['import { MediaCache } from "media-cache";'];
   const configLines: string[] = [];
   const setupLines: string[] = [];
   const interfaces: string[] = [];
@@ -3844,8 +3844,8 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   // matches what users actually write at the top of a fresh project.
   const loggerDef = customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.js] : [];
   const initLines = configLines.length === 0
-    ? [...imports, ...loggerDef, "", "const cache = createMediaCache();"]
-    : [...imports, ...loggerDef, "", "const cache = createMediaCache({", ...configLines, "});"];
+    ? [...imports, ...loggerDef, "", "const cache = MediaCache.create();"]
+    : [...imports, ...loggerDef, "", "const cache = MediaCache.create({", ...configLines, "});"];
   if (setupLines.length > 0) {
     initLines.push("", ...setupLines);
   }

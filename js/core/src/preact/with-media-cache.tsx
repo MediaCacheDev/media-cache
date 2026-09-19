@@ -47,7 +47,7 @@ import {
   useCallback as useCallbackHook,
   useRef as useRefHook,
 } from "preact/hooks";
-import type { MediaCache, CacheRequestOptions } from "../types.js";
+import type { CacheRequestOptions } from "../types.js";
 import type {
   CacheStore,
   CacheSnapshot,
@@ -74,6 +74,7 @@ import {
   useCachedEntry,
 } from "./use-cache-state.js";
 import type { PreactHooks } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 // Bind the runtime hooks once for this entrypoint. Existing
 // Preact-binding hooks accept a `PreactHooks` blob so they can

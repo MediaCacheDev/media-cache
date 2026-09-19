@@ -30,7 +30,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
 
   test("immediateUri includes __mc tag when name is set", async ({ page }) => {
     const uri = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "images",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-images",
@@ -53,8 +53,9 @@ test.describe("Multi-instance SW routing (__mc)", () => {
     page,
   }) => {
     const uri = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
-        name: "mc-default",
+      // No `name`, which is the whole point: the tag exists to route between
+      // named instances, so an unnamed cache must not emit one.
+      const cache = new (window as any).MediaCache({
         serviceWorkerControlled: true,
       });
 
@@ -70,7 +71,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
     page,
   }) => {
     const results = await page.evaluate(async () => {
-      const imgCache = (window as any).createMediaCache({
+      const imgCache = new (window as any).MediaCache({
         name: "images",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-images",
@@ -78,7 +79,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
         serviceWorkerControlled: true,
       });
 
-      const vidCache = (window as any).createMediaCache({
+      const vidCache = new (window as any).MediaCache({
         name: "video",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-video",
@@ -115,7 +116,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
     page,
   }) => {
     const results = await page.evaluate(async () => {
-      const imgCache = (window as any).createMediaCache({
+      const imgCache = new (window as any).MediaCache({
         name: "images",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-images",
@@ -123,7 +124,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
         serviceWorkerControlled: true,
       });
 
-      const vidCache = (window as any).createMediaCache({
+      const vidCache = new (window as any).MediaCache({
         name: "video",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-video",
@@ -219,7 +220,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
     expect(loaded).toBe(true);
   });
 
-  test("full roundtrip: createMediaCache.get() → SW → cached response", async ({
+  test("full roundtrip: MediaCache.get() → SW → cached response", async ({
     page,
   }) => {
     await page.evaluate(() =>
@@ -227,7 +228,7 @@ test.describe("Multi-instance SW routing (__mc)", () => {
     );
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "images",
         storage: new (window as any).CacheApiStorageAdapter({
           cacheName: "mc-images",

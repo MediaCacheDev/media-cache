@@ -68,7 +68,7 @@ describe("isApiPath", () => {
   it.each([
     ["/api", true],
     ["/api/", true],
-    ["/api/media-cache/functions/createMediaCache", true],
+    ["/api/media-cache/classes/MediaCache", true],
     ["/introduction", false],
     ["/apifoo", false],
   ])("%s → %s", (pathname, expected) => {
@@ -103,27 +103,27 @@ describe("apiLocation", () => {
   });
 
   it("treats an unversioned path as the latest release", () => {
-    const loc = apiLocation("/api/media-cache/functions/createMediaCache")!;
+    const loc = apiLocation("/api/media-cache/classes/MediaCache")!;
     expect(loc.pinned).toBe(false);
     expect(loc.version).toBe(latestApiVersion("media-cache"));
-    expect(loc.rest).toBe("functions/createMediaCache");
+    expect(loc.rest).toBe("classes/MediaCache");
   });
 
   it("reads a pinned version out of the path", () => {
     const pinned = latestApiVersion("media-cache");
-    const loc = apiLocation(`/api/media-cache/${pinned}/functions/createMediaCache`)!;
+    const loc = apiLocation(`/api/media-cache/${pinned}/classes/MediaCache`)!;
     expect(loc.pinned).toBe(true);
     expect(loc.version).toBe(pinned);
-    expect(loc.rest).toBe("functions/createMediaCache");
+    expect(loc.rest).toBe("classes/MediaCache");
   });
 
   it("only accepts a version the package actually released", () => {
     // Otherwise an invented version - or a symbol directory that happened to
     // look like one - would be reported as a real release the reader is on.
-    const loc = apiLocation("/api/media-cache/9.9.9/functions/createMediaCache")!;
+    const loc = apiLocation("/api/media-cache/9.9.9/classes/MediaCache")!;
     expect(loc.pinned).toBe(false);
     expect(loc.version).toBe(latestApiVersion("media-cache"));
-    expect(loc.rest).toBe("9.9.9/functions/createMediaCache");
+    expect(loc.rest).toBe("9.9.9/classes/MediaCache");
   });
 });
 
@@ -155,16 +155,16 @@ describe("apiHrefAtVersion", () => {
   const location = (pathname: string): ApiLocation => apiLocation(pathname)!;
 
   it("keeps the symbol when switching version", () => {
-    const loc = location("/api/media-cache/functions/createMediaCache");
+    const loc = location("/api/media-cache/classes/MediaCache");
     expect(apiHrefAtVersion(loc, "0.9.0"))
-      .toBe("/api/media-cache/0.9.0/functions/createMediaCache");
+      .toBe("/api/media-cache/0.9.0/classes/MediaCache");
   });
 
   it("drops back to the unversioned path when switching to latest", () => {
     const latest = latestApiVersion("media-cache");
-    const loc = location(`/api/media-cache/${latest}/functions/createMediaCache`);
+    const loc = location(`/api/media-cache/${latest}/classes/MediaCache`);
     expect(apiHrefAtVersion(loc, latest))
-      .toBe("/api/media-cache/functions/createMediaCache");
+      .toBe("/api/media-cache/classes/MediaCache");
   });
 
   it("lands on the package index when there is no symbol in the path", () => {

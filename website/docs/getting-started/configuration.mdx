@@ -14,16 +14,16 @@ defaults.
 <PlatformTabs>
 <TabItem value="vanilla" label="Vanilla JS / TypeScript">
 
-This is the **complete `MediaCacheConfig`** as accepted by `createMediaCache()` -
+This is the **complete `MediaCacheConfig`** as accepted by `MediaCache.create()` -
 every field set to its default value, annotated with what it does. Use it as a
 "lay of the land" reference: copy whatever you need into your own
-`createMediaCache()` call; everything you don't set falls back to these defaults.
+`MediaCache.create()` call; everything you don't set falls back to these defaults.
 
 ```typescript
-import { createMediaCache, DecayEvictionPolicy } from "media-cache"
+import { MediaCache, DecayEvictionPolicy } from "media-cache"
 import { IndexedDBStorageAdapter } from "media-cache/web"
 
-const cache = createMediaCache({
+const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
   storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required - pluggable: IndexedDB / CacheAPI / OPFS
@@ -162,7 +162,7 @@ const cache = createMediaCache({
 <TabItem value="react-native" label="React Native">
 
 Both backends accept the **same** config shape - the JS backend takes the
-same fields as `createMediaCache(...)` plus a required `storage` adapter,
+same fields as `MediaCache.create(...)` plus a required `storage` adapter,
 and the native backend (`MediaCacheConfig` from `media-cache-react-native`)
 mirrors it field-for-field (`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`,
 `maxConcurrentDownloads`, `retry`, `defaultStrategy`, …). The same config
@@ -344,7 +344,7 @@ const backend = createNativeBackend({
 
 ### Web: JS backend (`createJSBackend`)
 
-The web factory takes the same fields as `createMediaCache(...)` - every
+The web factory takes the same fields as `MediaCache.create(...)` - every
 knob from the [Vanilla JS configuration
 surface](/getting-started/configuration) applies - plus
 a **required** `storage` adapter. Web-only knobs (`request`, `headers`,

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 const HLS_BASE = "https://cdn.example.com/hls/";
 const MASTER = `${HLS_BASE}master.m3u8`;
@@ -81,7 +80,7 @@ describe("get() - HLS/DASH manifest path", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = manifestFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("bare manifest get caches text only - no segment downloads", async () => {

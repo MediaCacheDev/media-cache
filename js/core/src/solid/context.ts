@@ -1,5 +1,4 @@
 import { createContext, useContext, createMemo } from "solid-js";
-import type { MediaCache } from "../types.js";
 import type { CacheStore } from "../state-store.js";
 import {
   type CacheBindingOptions,
@@ -8,6 +7,7 @@ import {
   getOrCreateDefaultStore,
   resolveCache,
 } from "../cache-registry.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Solid context that supplies one or more {@link MediaCache}

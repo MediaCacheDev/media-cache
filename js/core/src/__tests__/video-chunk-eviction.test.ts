@@ -267,8 +267,8 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
   // ─── _registerVideoChunk via MediaCache ───────────────────
 
   it("_registerVideoChunk records what is cached without deciding how it evicts", async () => {
-    const { createMediaCache } = await import("../media-cache.js");
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const { MediaCache } = await import("../media-cache.js");
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
 
     cache._registerVideoChunk("vid.mp4", "https://cdn.example.com/vid.mp4", 0, 32768, 0);
     cache._registerVideoChunk("vid.mp4", "https://cdn.example.com/vid.mp4", 32768, 65536, 1);

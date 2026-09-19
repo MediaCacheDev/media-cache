@@ -50,7 +50,7 @@ test.describe("composite video model", () => {
 
   test("HLS warm: every part is a member under one composite parent", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({ name: `hls-one-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `hls-one-${Date.now()}` });
       const master = `${location.origin}/cdn/media/hls/master.m3u8`;
       await cache.get(master, { range: { fromSeconds: 0, toSeconds: 60 } });
 
@@ -75,7 +75,7 @@ test.describe("composite video model", () => {
 
   test("DASH warm: init + covering segments are members under one MPD parent", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({ name: `dash-one-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `dash-one-${Date.now()}` });
       const mpd = `${location.origin}/cdn/media/dash/manifest.mpd`;
       await cache.get(mpd, { range: { fromSeconds: 0, toSeconds: 6 } });
 
@@ -100,7 +100,7 @@ test.describe("composite video model", () => {
 
     // Phase A - warm the whole window into a cache instance.
     await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: n });
+      const cache = new (window as any).MediaCache({ name: n });
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
         range: { fromSeconds: 0, toSeconds: 60 },
       });
@@ -110,7 +110,7 @@ test.describe("composite video model", () => {
 
     // Phase B - fresh cache over the same storage (reload), cache-only loader.
     const replay = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: n });
+      const cache = new (window as any).MediaCache({ name: n });
       const Loader = (window as any).createHlsCacheLoader({ cache, strategy: "cache-only" });
 
       const run = (url: string, type: string, responseType: string) =>
@@ -144,7 +144,7 @@ test.describe("composite video model", () => {
 
   test("section get({ range }) warms only the covering segments", async ({ page }) => {
     await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({ name: `hls-section-${Date.now()}` });
+      const cache = new (window as any).MediaCache({ name: `hls-section-${Date.now()}` });
       // Each segment is 2s; [0,1) overlaps only the first.
       await cache.get(`${location.origin}/cdn/media/hls/master.m3u8`, {
         range: { fromSeconds: 0, toSeconds: 1 },
@@ -164,7 +164,7 @@ test.describe("composite video model", () => {
     const nonce = `clip${Date.now()}`;
 
     const first = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `byterange-${n}` });
+      const cache = new (window as any).MediaCache({ name: `byterange-${n}` });
       const url = `${location.origin}/cdn/video/${n}.bin?size=10000`;
       const media = await cache.get(url, { range: { fromBytes: 100, toBytes: 200 } });
       const bytes = new Uint8Array(await media.data());
@@ -179,7 +179,7 @@ test.describe("composite video model", () => {
     await resetLog(page);
 
     const second = await page.evaluate(async (n: string) => {
-      const cache = (window as any).createMediaCache({ name: `byterange-${n}` });
+      const cache = new (window as any).MediaCache({ name: `byterange-${n}` });
       const url = `${location.origin}/cdn/video/${n}.bin?size=10000`;
       const media = await cache.get(url, { range: { fromBytes: 100, toBytes: 200 } });
       const bytes = new Uint8Array(await media.data());

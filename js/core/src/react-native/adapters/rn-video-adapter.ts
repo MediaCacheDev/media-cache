@@ -1,6 +1,6 @@
-import type { MediaCache } from "../../types.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "../types.js";
 import { createPlayerAdapter } from "./player-adapter.js";
+import type { MediaCache } from "../../media-cache.js";
 
 /**
  * Creates a player adapter pre-configured for react-native-video.

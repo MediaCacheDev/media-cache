@@ -91,7 +91,7 @@ vi.mock("../adaptive-player.js", () => ({
 }));
 
 import { createAdaptiveStreamHandle } from "../adaptive-stream-handle.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 describe("adaptive StreamHandle.on cacheProgress passthrough", () => {
   const cache = { _config: {} } as unknown as MediaCache;

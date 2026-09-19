@@ -1,6 +1,6 @@
-import type { MediaCache } from "../types.js";
 import type { CacheSnapshot, DownloadState } from "../state-store.js";
 import { createCacheStore as createCacheStoreFromCore } from "../state-store.js";
+import type { MediaCache } from "../media-cache.js";
 
 // ─── Vuex Plugin ──────────────────────────────────────────────────────────────
 

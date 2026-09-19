@@ -67,7 +67,7 @@ async function prefetchInPage(
   await page.evaluate(
     async ({ input, shared, dir }) => {
       const w = window as any;
-      const cache = w.createMediaCache({ name: dir });
+      const cache = new w.MediaCache({ name: dir });
       w.__pf = { cache };
       await cache.prefetch(input, shared);
     },
@@ -207,7 +207,7 @@ test.describe("file prefetch - cache.prefetch()", () => {
     const settled = await page.evaluate(
       async ({ ok, bad, dir }) => {
         const w = window as any;
-        const cache = w.createMediaCache({ name: dir });
+        const cache = new w.MediaCache({ name: dir });
         w.__pf = { cache };
         try {
           await cache.prefetch([ok, bad]);

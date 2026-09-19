@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
   CacheRequestOptions,
-  MediaCache,
   Handle,
 } from "../types.js";
 import { useMediaCacheContext } from "./context.js";

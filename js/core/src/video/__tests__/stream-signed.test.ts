@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import {
   buildStreamSrc,
@@ -108,7 +108,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
   it("regular video + custom cacheKey tags handle.src with __mck", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = signedFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "custom:1" });
     expect(handle.key).toBe("custom:1");
@@ -120,7 +120,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
   it("URL-less: synthesizes src, resolves once, persists signed URL to manifest", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, urls } = signedFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     let calls = 0;
     const handle = cache.stream({
@@ -151,7 +151,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
   it("uses the cache-level resolver (scope: cache) when no per-call resolver", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = signedFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage,
       request: fn as any,
       resolveSignedUrl: async (key) => ({ url: `https://signed.example/${key}.mp4?sig=fresh` }),
@@ -169,7 +169,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
   it("re-resolves on a 403 (expired signature) and recovers", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = signedFetcher(makeData(FILE_SIZE), { requireFreshSig: true });
-    const cache = createMediaCache({ storage, request: fn as any });
+    const cache = new MediaCache({ storage, request: fn as any });
 
     let calls = 0;
     const handle = cache.stream({
@@ -193,13 +193,13 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
   });
 
   it("throws when called URL-less without a cacheKey", () => {
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
     expect(() => cache.stream({ resolveSignedUrl: async () => ({ url: "x" }) } as any)).toThrow();
     cache.destroy();
   });
 
   it("throws when called URL-less without any resolver", () => {
-    const cache = createMediaCache({ storage: new MemoryStorageAdapter() });
+    const cache = new MediaCache({ storage: new MemoryStorageAdapter() });
     expect(() => cache.stream({ cacheKey: "k" })).toThrow();
     cache.destroy();
   });

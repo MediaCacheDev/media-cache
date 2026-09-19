@@ -61,7 +61,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -91,7 +91,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -119,7 +119,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -149,7 +149,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -183,7 +183,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
         ignoreServerHeaders: true,
@@ -212,7 +212,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -240,7 +240,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
         defaultTTL: 7200,
@@ -271,7 +271,7 @@ test.describe("HTTP header-driven TTL", () => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
       });
@@ -309,7 +309,7 @@ async function ttlProbe(
 
   const results = await page.evaluate(
     async ({ tag, cc, extraOpts }) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: "e2e-ttl-edge",
         serviceWorkerControlled: true,
       });

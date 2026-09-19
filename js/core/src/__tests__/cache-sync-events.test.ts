@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache, CacheEvent } from "../types.js";
+import type { CacheEvent } from "../types.js";
 
 function createMockFetcher(responseBody = "file-content") {
   const body = new TextEncoder().encode(responseBody);
@@ -36,7 +36,7 @@ describe("cache sync events", () => {
   });
 
   function makeCache(syncConfig: Record<string, unknown> = {}) {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       // These tests are about what one explicit sync() emits, so the automatic
@@ -185,7 +185,7 @@ describe("cache sync events", () => {
   });
 
   it("orphaned files are reported but not removed when removeOrphanedFiles is false", async () => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       sync: { removeOrphanedFiles: false },
@@ -290,14 +290,14 @@ describe("cache sync events", () => {
     const url = "https://cdn.example.com/drift-on-boot.jpg";
 
     // A previous run leaves behind an entry claiming more bytes than it holds.
-    const first = createMediaCache({ storage, request: fetcher, sync: { onStartup: false } });
+    const first = new MediaCache({ storage, request: fetcher, sync: { onStartup: false } });
     await first.get(url);
     const actual = first.getEntrySync(url)!.size;
     first.getEntrySync(url)!.size = actual + 9_000;
     await first.destroy();
 
     // No sync config at all: the default has to be the one that heals.
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
     await cache.get(url);
 
     await vi.waitFor(() => expect(cache.getEntrySync(url)?.size).toBe(actual));
@@ -307,14 +307,14 @@ describe("cache sync events", () => {
     const url = "https://cdn.example.com/bytes-gone.jpg";
     const rogueKey = NS + "https://cdn.example.com/rogue.bin";
 
-    const first = createMediaCache({ storage, request: fetcher, sync: { onStartup: false } });
+    const first = new MediaCache({ storage, request: fetcher, sync: { onStartup: false } });
     await first.get(url);
     await first.destroy();
     // Bytes gone, row left behind - plus a file that no row claims.
     await storage.delete(NS + url);
     await storage.write(rogueKey, new TextEncoder().encode("rogue").buffer as ArrayBuffer);
 
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
     const orphaned: CacheEvent[] = [];
     cache.on("cacheSyncOrphaned", (e) => orphaned.push(e));
     await new Promise((r) => setTimeout(r, 30));
@@ -336,7 +336,7 @@ describe("cache sync events", () => {
     // moment it has neither bytes nor a chunk table. An automatic pass that
     // judged it then would delete a video mid-write - so even with deletion
     // asked for, a live key is off limits.
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       sync: { removeOrphanedFiles: true },
@@ -368,7 +368,7 @@ describe("cache sync events", () => {
   });
 
   it("takes removeOrphans from the call, then the config, then neither", async () => {
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       sync: { onStartup: false, removeOrphanedFiles: true },

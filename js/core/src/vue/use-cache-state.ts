@@ -7,8 +7,8 @@ import {
   type SubscribeKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
-import type { MediaCache } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 /**
  * Vue 3 composable that subscribes to the cache's reactive store

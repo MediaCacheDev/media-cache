@@ -53,7 +53,7 @@ test.describe("resolveSignedUrl - per-request", () => {
     await resetLog(page);
 
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-pr-${Date.now()}`,
       });
       const r = await cache.get("my-asset-key", {
@@ -82,7 +82,7 @@ test.describe("resolveSignedUrl - per-request", () => {
     await resetLog(page);
 
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-hit-${Date.now()}`,
       });
 
@@ -128,7 +128,7 @@ test.describe("resolveSignedUrl - per-request", () => {
     const stem = `pr403-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     const result = await page.evaluate(async (stem) => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-403-${stem}`,
       });
 
@@ -189,7 +189,7 @@ test.describe("resolveSignedUrl - config-level", () => {
 
     const result = await page.evaluate(async () => {
       let callCount = 0;
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-cfg-${Date.now()}`,
         resolveSignedUrl: async (key: string) => {
           callCount++;
@@ -225,7 +225,7 @@ test.describe("resolveSignedUrl - config-level", () => {
       let configCalls = 0;
       let perRequestCalls = 0;
 
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-override-${Date.now()}`,
         resolveSignedUrl: async (key: string) => {
           configCalls++;
@@ -272,7 +272,7 @@ test.describe("resolveSignedUrl - config-level", () => {
 
     const result = await page.evaluate(async (stem) => {
       let callCount = 0;
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-cfg-403-${stem}`,
         resolveSignedUrl: async (key: string) => {
           callCount++;
@@ -313,7 +313,7 @@ test.describe("resolveSignedUrl - config-level", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const cache = (window as any).createMediaCache({
+      const cache = new (window as any).MediaCache({
         name: `signed-text-${Date.now()}`,
         resolveSignedUrl: async (key: string) => ({
           url: `${location.origin}/cdn/signed/${key}?token=read-test`,

@@ -16,9 +16,11 @@ vi.mock("media-cache", async (importOriginal) => {
   const actual = await importOriginal<typeof import("media-cache")>();
   return {
     ...actual,
-    createMediaCache: (config: any) => {
-      seenConfigs.push(config);
-      return actual.createMediaCache(config);
+    MediaCache: class extends actual.MediaCache {
+      constructor(config: any) {
+        seenConfigs.push(config);
+        super(config);
+      }
     },
   };
 });

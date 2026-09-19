@@ -1,10 +1,10 @@
-import type { MediaCache } from "../types.js";
 import type { Plugin, VueApi } from "./types.js";
 import {
   type CacheName,
   type CacheProviderValue,
   resolveCache,
 } from "../cache-registry.js";
+import type { MediaCache } from "../media-cache.js";
 
 export const CACHE_INJECT_KEY = Symbol("media-cache");
 

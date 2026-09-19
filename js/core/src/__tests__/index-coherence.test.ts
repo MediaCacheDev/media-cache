@@ -14,7 +14,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { MetadataStore } from "../metadata-store.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { IndexAdapter, IndexCapabilities } from "../index-storage.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import type { CacheEntry, ChunkMeta } from "../types.js";
 
 /** Tier-1 granular adapter shared between two stores = two "realms". */
@@ -290,12 +290,12 @@ describe("indexPersistence.flushOnHidden", () => {
 
 // ─── MediaCache wiring ───────────────────────────────────────
 
-describe("createMediaCache coherence wiring", () => {
+describe("MediaCache coherence wiring", () => {
   it("has() reflects a cross-realm create via read-through", async () => {
     const adapter = new Tier1IndexAdapter();
     const sharedData = new MemoryStorageAdapter();
-    const realmA = createMediaCache({ storage: sharedData, indexStorage: adapter });
-    const realmB = createMediaCache({
+    const realmA = new MediaCache({ storage: sharedData, indexStorage: adapter });
+    const realmB = new MediaCache({
       storage: sharedData,
       indexStorage: adapter,
       name: "b", // distinct namespace registration on the shared adapter
@@ -315,12 +315,12 @@ describe("createMediaCache coherence wiring", () => {
   });
 
   it("shared:true turns local periodic sweeps off by default", async () => {
-    const off = createMediaCache({
+    const off = new MediaCache({
       storage: new MemoryStorageAdapter(),
       indexStorage: new Tier1IndexAdapter(),
       indexCoherence: { shared: true },
     });
-    const on = createMediaCache({
+    const on = new MediaCache({
       storage: new MemoryStorageAdapter(),
       indexStorage: new Tier1IndexAdapter(),
       name: "plain",

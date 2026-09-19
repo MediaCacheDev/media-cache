@@ -1,7 +1,8 @@
 import { logOf } from "../../logging/index.js";
-import type { MediaCache, CacheRequestOptions, ByteRange } from "../../types.js";
+import type { CacheRequestOptions, ByteRange } from "../../types.js";
 import { ConfigError } from "../../errors.js";
 import type { PlayerAdapter, PlayerAdapterConfig } from "../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 type EventListener = (event: unknown) => void;
 
@@ -132,7 +133,7 @@ export function createPlayerAdapter(
         type: "error",
         error: new ConfigError(
           "Streaming mode requires cache internals (_emitter, _storage, _fetcher). " +
-          "Ensure you are using a MediaCache created by createMediaCache()."
+          "Ensure you are using a MediaCache created by new MediaCache()."
         ),
         recoverable: false,
       });

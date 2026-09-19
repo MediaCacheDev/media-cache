@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { MediaCache } from "../types.js";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Phase 4 - canonical video-prefetch verbs on the JS core:
@@ -121,7 +120,7 @@ describe("cache.warmVideoSection() - canonical adaptive warm", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = manifestFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("whole-video warm (no window) fetches init + all segments of the highest rendition", async () => {
@@ -165,7 +164,7 @@ describe("cache.warmVideoSection() - canonical adaptive warm", () => {
 
   it("is tolerant - one unreachable segment is tallied, not thrown", async () => {
     const failing = manifestFetcher(["seg1.m4s"]);
-    const c = createMediaCache({ storage: new MemoryStorageAdapter(), request: failing });
+    const c = new MediaCache({ storage: new MemoryStorageAdapter(), request: failing });
 
     const res = await c.warmVideoSection(MASTER);
     expect(res.membersFailed).toBe(1); // seg1
@@ -205,7 +204,7 @@ describe("cache.prefetchStream() - canonical progressive head-warm", () => {
   it("warms the head and registers a first-class entry (does not pull the whole file)", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));
-    const cache = createMediaCache({ storage, request: fn as never });
+    const cache = new MediaCache({ storage, request: fn as never });
 
     await cache.prefetchStream(MP4_URL, { prefetchBytes: 64 * 1024 });
 
@@ -220,7 +219,7 @@ describe("cache.prefetchStream() - canonical progressive head-warm", () => {
   it("resolves (never rejects) even when the resource is unreachable", async () => {
     const storage = new MemoryStorageAdapter();
     const fn = vi.fn(async () => new Response("no", { status: 500 }));
-    const cache = createMediaCache({ storage, request: fn as never });
+    const cache = new MediaCache({ storage, request: fn as never });
 
     await expect(
       cache.prefetchStream("https://cdn.example.com/missing.mp4", {
@@ -233,7 +232,7 @@ describe("cache.prefetchStream() - canonical progressive head-warm", () => {
   it("warms the head of the bitrate-selected rendition for an adaptive URL", async () => {
     const storage = new MemoryStorageAdapter();
     const fetcher = manifestFetcher();
-    const cache = createMediaCache({ storage, request: fetcher });
+    const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.prefetchStream(MASTER, { prefetchSeconds: 4, bitrate: "lowest" });
 

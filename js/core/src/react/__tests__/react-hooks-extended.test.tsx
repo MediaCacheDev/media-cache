@@ -2,8 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, render, screen } from "@testing-library/react";
 import React from "react";
-import { createMediaCache, MemoryStorageAdapter } from "../../index.js";
-import type { MediaCache } from "../../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../../index.js";
 import { CacheProvider } from "../context.js";
 import { useCachedMedia, useCachedSrc } from "../use-cached-media.js";
 import { useCachedVideo } from "../use-cached-video.js";
@@ -37,7 +36,7 @@ describe("useCachedSrc", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     const fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("returns null initially, then resolves to a URI string", async () => {
@@ -78,7 +77,7 @@ describe("useCachedMedia - extended", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("handles undefined URL - stays idle", () => {
@@ -132,14 +131,14 @@ describe("useCachedVideo - extended", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     fetcher = createMockFetcher("video-data");
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("reports error on fetch failure", async () => {
     const failFetcher = vi.fn(async () => {
       throw new Error("Video fetch failed");
     });
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: failFetcher,
     });
@@ -176,7 +175,7 @@ describe("CachedImage", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     const fetcher = createMockFetcher("image-data");
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("renders fallback while loading", () => {
@@ -225,7 +224,7 @@ describe("CachedVideo", () => {
   beforeEach(() => {
     const storage = new MemoryStorageAdapter();
     const fetcher = createMockFetcher("video-bytes");
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   it("renders fallback while loading", () => {

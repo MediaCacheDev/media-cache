@@ -1,5 +1,4 @@
 import { createContext, useContext, useMemo } from "react";
-import type { MediaCache } from "../types.js";
 import type { CacheStore } from "../state-store.js";
 import {
   type CacheBindingOptions,
@@ -8,6 +7,7 @@ import {
   getOrCreateDefaultStore,
   resolveCache,
 } from "../cache-registry.js";
+import type { MediaCache } from "../media-cache.js";
 
 const MediaCacheContext = createContext<CacheProviderValue | null>(null);
 

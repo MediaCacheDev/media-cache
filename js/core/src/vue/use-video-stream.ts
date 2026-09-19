@@ -1,6 +1,5 @@
 import type { VideoSession, VideoSessionPhase } from "../video/mse-session.js";
 import type {
-  MediaCache,
   Fetcher,
   RetryConfig,
   StreamHandle,
@@ -8,6 +7,7 @@ import type {
   StreamCacheProgressEvent,
 } from "../types.js";
 import type { Ref, VueApi } from "./types.js";
+import type { MediaCache } from "../media-cache.js";
 
 export interface VideoStreamOptions {
   mimeType: string;

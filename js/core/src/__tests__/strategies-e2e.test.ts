@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { createRecordingLogger } from "../logging/index.js";
-import type { MediaCache, CacheEvent, CacheEventType } from "../types.js";
+import type { CacheEvent, CacheEventType } from "../types.js";
 
 // ─── Test Helpers ────────────────────────────────────────────
 
@@ -73,7 +73,7 @@ describe("Strategy E2E - cache-first", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -134,7 +134,7 @@ describe("Strategy E2E - cache-first", () => {
 
   it("TTL expiry triggers re-fetch", async () => {
     cache.destroy(); // re-open: one live cache per name+storage
-    const c = createMediaCache({
+    const c = new MediaCache({
       storage,
       request: fetcher,
       defaultTTL: 0,
@@ -172,7 +172,7 @@ describe("Strategy E2E - network-first", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = etagFetcher('"v1"');
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -207,7 +207,7 @@ describe("Strategy E2E - network-first", () => {
   it("returns revalidated when server sends 304", async () => {
     const condFetcher = conditionalFetcher('"v1"');
     cache.destroy(); // re-open: one live cache per name+storage
-    const c = createMediaCache({ storage, request: condFetcher });
+    const c = new MediaCache({ storage, request: condFetcher });
 
     await c.get(URL_A, { strategy: "network-first" });
     const result = await c.get(URL_A, { strategy: "network-first" });
@@ -222,7 +222,7 @@ describe("Strategy E2E - network-first", () => {
     await cache.get(URL_A, { strategy: "network-first" });
 
     cache.destroy(); // re-open: one live cache per name+storage
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage,
       request: failingFetcher(),
     });
@@ -236,7 +236,7 @@ describe("Strategy E2E - network-first", () => {
   });
 
   it("throws when network fails and nothing is cached", async () => {
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: failingFetcher(),
     });
@@ -257,7 +257,7 @@ describe("Strategy E2E - network-only", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = etagFetcher('"v1"');
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -295,7 +295,7 @@ describe("Strategy E2E - network-only", () => {
   it("NEVER sends If-Modified-Since even when Last-Modified is stored", async () => {
     const lmFetcher = spyFetcher(BODY, { "Last-Modified": "Tue, 01 Jan 2025 00:00:00 GMT" });
     cache.destroy(); // re-open: one live cache per name+storage
-    const c = createMediaCache({ storage, request: lmFetcher });
+    const c = new MediaCache({ storage, request: lmFetcher });
 
     await c.get(URL_A, { strategy: "network-only" });
     lmFetcher.mockClear();
@@ -345,7 +345,7 @@ describe("Strategy E2E - network-only", () => {
     await cache.get(URL_A, { strategy: "network-only" });
 
     cache.destroy(); // re-open: one live cache per name+storage
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage,
       request: failingFetcher(),
     });
@@ -366,7 +366,7 @@ describe("Strategy E2E - cache-only", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -429,7 +429,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -445,7 +445,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
   it("second request (warm, stale): returns stale immediately, revalidates in background", async () => {
     const staleFetcher = spyFetcher(BODY, { "Cache-Control": "max-age=0" });
     cache.destroy(); // re-open: one live cache per name+storage
-    const staleCache = createMediaCache({ storage, request: staleFetcher });
+    const staleCache = new MediaCache({ storage, request: staleFetcher });
 
     await staleCache.get(URL_A, { strategy: "stale-while-revalidate" });
     staleFetcher.mockClear();
@@ -481,7 +481,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
     });
 
     cache.destroy(); // re-open: one live cache per name+storage
-    const c = createMediaCache({ storage, request: versionedFetcher });
+    const c = new MediaCache({ storage, request: versionedFetcher });
 
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
     await c.get(URL_A, { strategy: "stale-while-revalidate" });
@@ -507,7 +507,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
     await cache.get(URL_A, { strategy: "stale-while-revalidate" });
 
     cache.destroy(); // re-open: one live cache per name+storage
-    const bgFailCache = createMediaCache({
+    const bgFailCache = new MediaCache({
       storage,
       request: failingFetcher(),
     });
@@ -529,7 +529,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
     // Seed with an entry that is stale but inside its SWR window, since that is
     // the one state that actually triggers a background revalidation.
     cache.destroy();
-    const seedCache = createMediaCache({
+    const seedCache = new MediaCache({
       storage,
       request: spyFetcher(BODY, { "Cache-Control": "max-age=0, stale-while-revalidate=3600" }),
     });
@@ -537,7 +537,7 @@ describe("Strategy E2E - stale-while-revalidate", () => {
     seedCache.destroy();
 
     const logger = createRecordingLogger();
-    const bgFailCache = createMediaCache({
+    const bgFailCache = new MediaCache({
       storage,
       request: failingFetcher(),
       logLevel: "warn",
@@ -565,7 +565,7 @@ describe("Strategy E2E - cross-strategy interactions", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = etagFetcher('"etag-1"');
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -591,7 +591,7 @@ describe("Strategy E2E - cross-strategy interactions", () => {
   it("network-first with 304 does NOT affect network-only", async () => {
     const condFetcher = conditionalFetcher('"etag-1"');
     cache.destroy(); // re-open: one live cache per name+storage
-    const c = createMediaCache({ storage, request: condFetcher });
+    const c = new MediaCache({ storage, request: condFetcher });
 
     // Warm cache via network-first
     await c.get(URL_A, { strategy: "network-first" });
@@ -632,7 +632,7 @@ describe("Strategy E2E - event integrity", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -679,7 +679,7 @@ describe("Strategy E2E - event integrity", () => {
   });
 
   it("failed download emits downloadFailed event", async () => {
-    const failCache = createMediaCache({
+    const failCache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: failingFetcher(),
     });
@@ -722,7 +722,7 @@ describe("Strategy E2E - concurrency and deduplication", () => {
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    cache = createMediaCache({ storage, request: fetcher });
+    cache = new MediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => cache.destroy());
@@ -770,7 +770,7 @@ describe("Strategy E2E - cancellation", () => {
       });
     });
 
-    cache = createMediaCache({ storage, request: slowFetcher });
+    cache = new MediaCache({ storage, request: slowFetcher });
 
     const handle = cache.get(URL_A);
     // Let the queue start processing before cancelling
@@ -791,7 +791,7 @@ describe("Strategy E2E - cancellation", () => {
       });
     });
 
-    cache = createMediaCache({ storage, request: slowFetcher });
+    cache = new MediaCache({ storage, request: slowFetcher });
 
     const cancelled: string[] = [];
     cache.on("downloadCancelled", (e) => cancelled.push(e.key));

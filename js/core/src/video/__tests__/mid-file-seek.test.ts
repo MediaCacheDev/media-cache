@@ -6,7 +6,7 @@ import { createStreamingSession } from "../streaming-cache.js";
 import type { StreamingSession } from "../streaming-cache.js";
 import { createVideoSession } from "../mse-session.js";
 import type { SeekStartEvent, SeekCompleteEvent } from "../mse-session.js";
-import type { MediaCache } from "../../types.js";
+import type { MediaCache } from "../../media-cache.js";
 
 const FILE_SIZE = 1024 * 1024;
 const TEST_URL = "https://cdn.example.com/seek-test.mp4";

@@ -17,7 +17,6 @@
  */
 
 import type {
-  MediaCache,
   ByteRange,
   CacheStrategy,
   CompositeEntry,
@@ -30,6 +29,7 @@ import { asError } from "../errors.js";
 import { logOf, type Log } from "../logging/index.js";
 import { fetchRange, RangeHttpError } from "../range-fetch.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "../signed-url.js";
+import type { MediaCache } from "../media-cache.js";
 
 /** What a cached request is - drives per-class TTL. */
 export type MemberKind = "manifest" | "segment" | "key";

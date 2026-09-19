@@ -8,7 +8,7 @@
  * folds its sidebar away and this gets the full page.
  *
  * Nothing here reimplements the library. The cache is a plain
- * `createMediaCache`, the stages are `media-cache/react` components, and the
+ * `MediaCache`, the stages are `media-cache/react` components, and the
  * numbers come from `useCacheState()`. That is deliberate: a reader can open
  * this file and it is the same code they would write.
  */
@@ -21,8 +21,8 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createMediaCache, MemoryStorageAdapter } from "media-cache";
-import type { CacheEvent, MediaCache, StorageAdapter } from "media-cache";
+import { MediaCache, MemoryStorageAdapter } from "media-cache";
+import type { CacheEvent, StorageAdapter } from "media-cache";
 import {
   CacheApiStorageAdapter,
   IndexedDBStorageAdapter,
@@ -81,7 +81,7 @@ function createStorage(id: StorageId): StorageAdapter {
 }
 
 function createCache(config: BuildConfig, origin: PlaygroundOrigin): MediaCache {
-  return createMediaCache({
+  return new MediaCache({
     name: "playground",
     request: origin.fetcher,
     storage: createStorage(config.storage),
@@ -274,7 +274,7 @@ export default function Workbench() {
         <header className={styles.intro}>
           <h1 className={styles.title}>Playground</h1>
           <p className={styles.lede}>
-            A real <code>createMediaCache</code> against a simulated origin, both
+            A real <code>MediaCache</code> against a simulated origin, both
             running in this tab. Nothing is downloaded from a server -{" "}
             <strong>the point is the requests that don't happen</strong>, so
             watch the request log while you press things.

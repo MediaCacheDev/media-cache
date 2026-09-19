@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
-import type { CacheDownloadProgressEvent, MediaCache } from "../types.js";
+import type { CacheDownloadProgressEvent } from "../types.js";
 
 /**
  * Subscription-driven producer cadence - end-to-end through the real facade.
@@ -72,7 +72,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
   it("a fine handle.on({ everyMs }) retunes the producer finer - a raw sibling observer sees the extra ticks", async () => {
     // Wide cache-wide default: on its own the producer collapses to
     // leading + terminal for the whole ~225 ms download.
-    const cache: MediaCache = createMediaCache({
+    const cache: MediaCache = new MediaCache({
       storage,
       request: fetcher,
       downloadProgressIntervalMs: 10_000,
@@ -109,7 +109,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
   });
 
   it("without any fine subscriber the raw observer only sees the coarse default (leading + terminal)", async () => {
-    const cache: MediaCache = createMediaCache({
+    const cache: MediaCache = new MediaCache({
       storage,
       request: fetcher,
       downloadProgressIntervalMs: 10_000,
@@ -132,7 +132,7 @@ describe("downloadProgress subscription-driven producer cadence (e2e)", () => {
   });
 
   it("the producer relaxes back to the default once the fine subscriber unsubscribes", async () => {
-    const cache: MediaCache = createMediaCache({
+    const cache: MediaCache = new MediaCache({
       storage,
       request: fetcher,
       downloadProgressIntervalMs: 10_000,

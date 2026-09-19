@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache, MemoryStorageAdapter } from "../index.js";
-import type { MediaCache, CacheEntry, Fetcher } from "../types.js";
+import { MediaCache, MemoryStorageAdapter } from "../index.js";
+import type { CacheEntry, Fetcher } from "../types.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -44,7 +44,7 @@ describe("Generic data caching", () => {
     it("stores and returns JSON data with correct Content-Type", async () => {
       const payload = { users: [{ id: 1, name: "Alice" }] };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const handle = cache.get("https://api.example.com/users");
       const result = await handle;
@@ -61,7 +61,7 @@ describe("Generic data caching", () => {
     it("serves JSON from cache on second request", async () => {
       const payload = { count: 42 };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/count");
       const result2 = await cache.get("https://api.example.com/count");
@@ -74,7 +74,7 @@ describe("Generic data caching", () => {
 
     it("preserves Content-Type header in metadata.headers", async () => {
       const fetcher = jsonFetcher({ ok: true });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/health");
       expect(result.metadata.headers?.["Content-Type"]).toBe(
@@ -86,7 +86,7 @@ describe("Generic data caching", () => {
   describe("text round-trip via get()", () => {
     it("stores text/plain with correct Content-Type", async () => {
       const fetcher = textFetcher("Hello, world!");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/greeting.txt");
       expect(result.metadata.contentType).toBe("text/plain; charset=utf-8");
@@ -98,7 +98,7 @@ describe("Generic data caching", () => {
     it("handles text/html", async () => {
       const html = "<h1>Hello</h1>";
       const fetcher = textFetcher(html, "text/html; charset=utf-8");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/page.html");
       expect(result.metadata.contentType).toBe("text/html; charset=utf-8");
@@ -108,7 +108,7 @@ describe("Generic data caching", () => {
   describe("put() for arbitrary data", () => {
     it("stores and retrieves raw ArrayBuffer", async () => {
       const fetcher = vi.fn(async () => new Response(null, { status: 404 }));
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const data = encoder.encode('{"manual":true}');
       const key = await cache.put("manual://data", data.buffer as ArrayBuffer);
@@ -121,7 +121,7 @@ describe("Generic data caching", () => {
 
     it("put() entry appears in list()", async () => {
       const fetcher = vi.fn();
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.put("manual://item", encoder.encode("test").buffer as ArrayBuffer);
       const entries = await cache.list();
@@ -131,7 +131,7 @@ describe("Generic data caching", () => {
 
     it("put() stores correct size", async () => {
       const fetcher = vi.fn();
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const body = encoder.encode("some-data-here");
       await cache.put("manual://sized", body.buffer as ArrayBuffer);
@@ -141,7 +141,7 @@ describe("Generic data caching", () => {
 
     it("put() contentType defaults to null (not set via put API)", async () => {
       const fetcher = vi.fn();
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.put("manual://no-ct", encoder.encode("x").buffer as ArrayBuffer);
       const entries = await cache.list();
@@ -152,7 +152,7 @@ describe("Generic data caching", () => {
   describe("strategy per-request overrides", () => {
     it("network-only does not cache the response", async () => {
       const fetcher = jsonFetcher({ fresh: true });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/live", {
         strategy: "network-only",
@@ -165,7 +165,7 @@ describe("Generic data caching", () => {
 
     it("cache-first falls back to network when not cached", async () => {
       const fetcher = jsonFetcher({ data: 1 });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/data", {
         strategy: "cache-first",
@@ -176,7 +176,7 @@ describe("Generic data caching", () => {
 
     it("cache-only rejects when not cached", async () => {
       const fetcher = jsonFetcher({ x: 1 });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await expect(
         cache.get("https://api.example.com/missing", { strategy: "cache-only" })
@@ -185,7 +185,7 @@ describe("Generic data caching", () => {
 
     it("per-request strategy overrides default", async () => {
       const fetcher = jsonFetcher({ ok: true });
-      const cache = createMediaCache({
+      const cache = new MediaCache({
         storage,
         request: fetcher,
         defaultStrategy: "cache-first",
@@ -202,7 +202,7 @@ describe("Generic data caching", () => {
   describe("per-request headers forwarding", () => {
     it("passes custom headers to the fetcher", async () => {
       const fetcher = jsonFetcher({ authed: true });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/me", {
         headers: { Authorization: "Bearer tok123" },
@@ -218,7 +218,7 @@ describe("Generic data caching", () => {
   describe("tags and TTL on generic data", () => {
     it("supports tags for get()", async () => {
       const fetcher = jsonFetcher({ tagged: true });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/tagged", { tags: ["api", "v1"] });
       const entries = await cache.list();
@@ -227,7 +227,7 @@ describe("Generic data caching", () => {
 
     it("supports TTL for put()", async () => {
       const fetcher = vi.fn();
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.put("manual://ttl", encoder.encode("x").buffer as ArrayBuffer, {
         ttl: 60,
@@ -240,7 +240,7 @@ describe("Generic data caching", () => {
   describe("list() returns top-level entries only", () => {
     it("lists fetched generic data entries", async () => {
       const fetcher = jsonFetcher({ x: 1 });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/a");
       await cache.get("https://api.example.com/b");
@@ -259,7 +259,7 @@ describe("Generic data caching", () => {
     it(".json() parses JSON response", async () => {
       const payload = { users: [{ id: 1 }], total: 1 };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/users");
       const parsed = await result.json<{ users: { id: number }[]; total: number }>();
@@ -269,7 +269,7 @@ describe("Generic data caching", () => {
 
     it(".text() returns UTF-8 string", async () => {
       const fetcher = textFetcher("Hello, world!");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/greeting.txt");
       const text = await result.text();
@@ -279,7 +279,7 @@ describe("Generic data caching", () => {
 
     it(".data() returns raw ArrayBuffer", async () => {
       const fetcher = textFetcher("binary-ish");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/raw.bin");
       const buf = await result.data();
@@ -291,7 +291,7 @@ describe("Generic data caching", () => {
     it(".json() works on cache hit", async () => {
       const payload = { cached: true };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/data");
       const cached = await cache.get("https://api.example.com/data");
@@ -302,7 +302,7 @@ describe("Generic data caching", () => {
 
     it("fresh download .json() uses pre-seeded data - no extra storage.read()", async () => {
       const fetcher = jsonFetcher({ lazy: true });
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
       const readSpy = vi.spyOn(storage, "read");
 
       const result = await cache.get("https://api.example.com/lazy");
@@ -314,7 +314,7 @@ describe("Generic data caching", () => {
 
     it("repeated .text() reuses cached promise (single storage read)", async () => {
       const fetcher = textFetcher("once");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
       const readSpy = vi.spyOn(storage, "read");
 
       const result = await cache.get("https://cdn.example.com/once.txt");
@@ -329,7 +329,7 @@ describe("Generic data caching", () => {
     it("network-only .json() reads from response, not storage", async () => {
       const payload = { net: "only" };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/live", {
         strategy: "network-only",
@@ -345,7 +345,7 @@ describe("Generic data caching", () => {
         meta: { page: 1, total: 100 },
       };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://api.example.com/complex");
       expect(await result.json()).toEqual(payload);
@@ -354,7 +354,7 @@ describe("Generic data caching", () => {
     it(".text() with HTML content", async () => {
       const html = "<html><body><h1>Test</h1></body></html>";
       const fetcher = textFetcher(html, "text/html; charset=utf-8");
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       const result = await cache.get("https://cdn.example.com/page.html");
       expect(await result.text()).toBe(html);
@@ -363,7 +363,7 @@ describe("Generic data caching", () => {
     it("cache-hit .data() also uses pre-seeded data - no extra storage.read()", async () => {
       const payload = { cached: true };
       const fetcher = jsonFetcher(payload);
-      const cache = createMediaCache({ storage, request: fetcher });
+      const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/preseeded");
       const readSpy = vi.spyOn(storage, "read");

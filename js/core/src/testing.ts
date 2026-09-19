@@ -1,16 +1,15 @@
 import { MemoryStorageAdapter } from "./storage/memory-storage.js";
-import { createMediaCache } from "./media-cache.js";
-import type { MediaCacheConfig, MediaCache } from "./types.js";
+import { MediaCache } from "./media-cache.js";
+import type { MediaCacheConfig } from "./types.js";
 
 export { MemoryStorageAdapter } from "./storage/memory-storage.js";
-export { createMediaCache } from "./media-cache.js";
+export { MediaCache } from "./media-cache.js";
 
 export type {
   StorageAdapter,
   MediaCacheConfig,
   CacheRequestOptions,
   CachedMedia,
-  MediaCache,
 } from "./types.js";
 
 // ─── Test Cache ─────────────────────────────────────────
@@ -43,7 +42,7 @@ export function createTestCache(
   let hitCount = 0;
 
   const effectiveStorage = overrides.storage ?? storage;
-  const cache = createMediaCache({
+  const cache = new MediaCache({
     ...overrides,
     storage: effectiveStorage,
     request: overrides.request ?? network.fetch,
@@ -92,7 +91,7 @@ interface MockRouteBuilder {
 }
 
 export interface MockNetwork {
-  /** The mock fetch function to pass to createMediaCache. */
+  /** The mock fetch function to pass to MediaCache. */
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   /** Register a GET handler for a URL. */
   onGet(url: string): MockRouteBuilder;
@@ -104,7 +103,7 @@ export interface MockNetwork {
 
 /**
  * Creates a mock network for testing cache behaviour without real HTTP.
- * Register routes with onGet(), then pass mock.fetch to createMediaCache.
+ * Register routes with onGet(), then pass mock.fetch to MediaCache.
  */
 export function createMockNetwork(): MockNetwork {
   const routes = new Map<string, MockRoute>();

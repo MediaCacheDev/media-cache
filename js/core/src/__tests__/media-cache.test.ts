@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import { StorageBackedIndexAdapter } from "../index-storage.js";
 import { deriveVersion, stampSrc } from "../derive-version.js";
 import { createRecordingLogger } from "../logging/index.js";
-import type { MediaCache, CacheEvent, CachedMedia } from "../types.js";
+import type { CacheEvent, CachedMedia } from "../types.js";
 
 function createMockFetcher(
   responseBody: string = "file-content",
@@ -29,7 +29,7 @@ function create304Fetcher() {
   return vi.fn(async () => new Response(null, { status: 304 }));
 }
 
-describe("createMediaCache", () => {
+describe("MediaCache", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createMockFetcher>;
   let cache: MediaCache;
@@ -39,7 +39,7 @@ describe("createMediaCache", () => {
     fetcher = createMockFetcher();
     // Distinct name so per-test secondary caches (which default to `default`)
     // never collide with this fixture on the shared storage backend.
-    cache = createMediaCache({
+    cache = new MediaCache({
       storage,
       request: fetcher,
       name: "__fixture__",
@@ -124,7 +124,7 @@ describe("createMediaCache", () => {
 
     it("a server ETag takes precedence over the manual version stamp", async () => {
       const etagFetcher = createMockFetcher("bytes", { ETag: 'W/"srv-1"' });
-      const etagCache = createMediaCache({
+      const etagCache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: etagFetcher,
         name: "__version_etag__",
@@ -175,7 +175,7 @@ describe("createMediaCache", () => {
       const failingFetcher = vi.fn(async () => {
         throw new Error("Network error");
       });
-      const failCache = createMediaCache({
+      const failCache = new MediaCache({
         storage,
         request: failingFetcher,
         name: "__fixture__",
@@ -374,13 +374,13 @@ describe("createMediaCache", () => {
   describe("revalidation (304)", () => {
     it("revalidates with stored ETag", async () => {
       const etagFetcher = createMockFetcher("content", { ETag: '"abc123"' });
-      const c = createMediaCache({ storage, request: etagFetcher });
+      const c = new MediaCache({ storage, request: etagFetcher });
 
       await c.get("https://cdn.example.com/a.jpg");
       c.destroy(); // re-open: one live `default` cache per storage
 
       const fetcher304 = create304Fetcher();
-      const c2 = createMediaCache({ storage, request: fetcher304 });
+      const c2 = new MediaCache({ storage, request: fetcher304 });
 
       const result = await c2.get("https://cdn.example.com/a.jpg", {
         strategy: "network-first",
@@ -395,7 +395,7 @@ describe("createMediaCache", () => {
 
   describe("TTL expiry", () => {
     it("re-fetches expired entries", async () => {
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         defaultTTL: 0, // expires immediately
@@ -421,7 +421,7 @@ describe("createMediaCache", () => {
         cacheKeyWillResolve: vi.fn((_ctx, key: string) => `prefix:${key}`),
       };
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         plugins: [plugin],
@@ -441,7 +441,7 @@ describe("createMediaCache", () => {
         }),
       };
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         plugins: [plugin],
@@ -458,7 +458,7 @@ describe("createMediaCache", () => {
         requestWillStart: vi.fn(async () => {}),
       };
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         plugins: [plugin],
@@ -486,7 +486,7 @@ describe("createMediaCache", () => {
         }),
       };
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         plugins: [plugin],
@@ -552,7 +552,7 @@ describe("createMediaCache", () => {
         handlerDidError: vi.fn(async () => fallbackResult),
       };
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: errFetcher,
         plugins: [plugin],
@@ -599,7 +599,7 @@ describe("createMediaCache", () => {
         expiresAt: far,
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -645,7 +645,7 @@ describe("createMediaCache", () => {
         expiresAt: far,
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -685,7 +685,7 @@ describe("createMediaCache", () => {
         url: "https://cdn.example.com/fresh.mp4?token=fresh",
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -717,7 +717,7 @@ describe("createMediaCache", () => {
         }`,
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -747,7 +747,7 @@ describe("createMediaCache", () => {
         url: `https://cdn.example.com/denied.mp4?token=${++resolveN}`,
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -776,7 +776,7 @@ describe("createMediaCache", () => {
         expiresAt: far,
       }));
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -797,7 +797,7 @@ describe("createMediaCache", () => {
 
     it("honors perStatusCode[403].retry on get() without a resolver (scenario B)", async () => {
       const fetcher = vi.fn(async () => new Response("Forbidden", { status: 403 }));
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         retry: {
@@ -842,7 +842,7 @@ describe("createMediaCache", () => {
         });
       });
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         retry: {
@@ -893,7 +893,7 @@ describe("createMediaCache", () => {
         url: `https://cdn.example.com/signed/${key}?token=1`,
         expiresAt: Date.now() + 600_000,
       }));
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -921,7 +921,7 @@ describe("createMediaCache", () => {
         url: `https://cdn.example.com/signed/${key}`,
         expiresAt: Date.now() + 600_000,
       }));
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
         resolveSignedUrl: resolver,
@@ -949,7 +949,7 @@ describe("createMediaCache", () => {
     it("does NOT warn for a real URL + stable cacheKey when no resolver is present", async () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       const fetcher = vi.fn(async (_url: string) => okBody());
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -1010,7 +1010,7 @@ describe("createMediaCache", () => {
     it("getEntry is the same lookup, and initializes on its own", async () => {
       // No preceding async call to warm initialization: that requirement is
       // the whole reason the async name exists alongside the sync one.
-      const fresh = createMediaCache({
+      const fresh = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: createMockFetcher(),
         name: "__getentry__",
@@ -1055,7 +1055,7 @@ describe("createMediaCache", () => {
     });
 
     it("removes orphaned files when configured", async () => {
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         sync: { removeOrphanedFiles: true },
@@ -1147,7 +1147,7 @@ describe("createMediaCache", () => {
     });
 
     it("is tracked by eviction", async () => {
-      const smallCache = createMediaCache({
+      const smallCache = new MediaCache({
         storage,
         request: fetcher,
         maxSizeBytes: 100,
@@ -1171,7 +1171,7 @@ describe("createMediaCache", () => {
       // bytes (under the hard limit, so no inline eviction), then a manual
       // proactive sweep must trim down to targetPercent (50% → 500). A separate
       // indexStorage keeps the data adapter's getTotalSize() to just the blobs.
-      const swCache = createMediaCache({
+      const swCache = new MediaCache({
         storage: new MemoryStorageAdapter(),
         indexStorage: new StorageBackedIndexAdapter(new MemoryStorageAdapter()),
         request: fetcher,
@@ -1238,7 +1238,7 @@ describe("createMediaCache", () => {
         fetchCount++;
         return new Response("never-fetched");
       });
-      const localCache = createMediaCache({ storage, request: localFetcher });
+      const localCache = new MediaCache({ storage, request: localFetcher });
 
       const data = new Uint8Array([99]).buffer as ArrayBuffer;
       const key = await localCache.put(null, data, {
@@ -1315,7 +1315,7 @@ describe("createMediaCache", () => {
           },
         });
       });
-      const localCache = createMediaCache({ storage, request: localFetcher });
+      const localCache = new MediaCache({ storage, request: localFetcher });
 
       const initialData = new Uint8Array([1]).buffer as ArrayBuffer;
       await localCache.put(url, initialData, {
@@ -1390,7 +1390,7 @@ describe("createMediaCache", () => {
         });
       });
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: mixedFetcher,
       });
@@ -1428,7 +1428,7 @@ describe("createMediaCache", () => {
         });
       });
 
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: trackingFetcher,
       });
@@ -1620,7 +1620,7 @@ describe("createMediaCache", () => {
     });
 
     it("returns configured strategy", () => {
-      const custom = createMediaCache({
+      const custom = new MediaCache({
         storage,
         request: fetcher,
         defaultStrategy: "network-only",
@@ -1717,7 +1717,7 @@ describe("createMediaCache", () => {
     it("can be called before any async init (lazy-safe)", () => {
       // Eviction policy is constructed up-front, so markActive() must not
       // require metadata.load() to have run.
-      const fresh = createMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
+      const fresh = new MediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
       expect(() => fresh.markActive()).not.toThrow();
       fresh.destroy();
     });
@@ -1742,66 +1742,66 @@ describe("createMediaCache", () => {
 
   describe("config validation", () => {
     it("creates with minimal valid config", () => {
-      const c = createMediaCache({ storage, request: fetcher });
+      const c = new MediaCache({ storage, request: fetcher });
       expect(c).toBeDefined();
       expect(c.defaultStrategy).toBe("cache-first");
       c.destroy();
     });
 
     it("exposes _storage and _fetcher from config", () => {
-      const c = createMediaCache({ storage, request: fetcher });
+      const c = new MediaCache({ storage, request: fetcher });
       expect(c._storage).toBe(storage);
       expect(typeof c._fetcher).toBe("function");
       c.destroy();
     });
 
     it("respects custom name in config", () => {
-      const c = createMediaCache({ storage, request: fetcher, name: "my-cache" });
+      const c = new MediaCache({ storage, request: fetcher, name: "my-cache" });
       expect(c._config.name).toBe("my-cache");
       c.destroy();
     });
 
     it("respects maxSizeBytes config", () => {
-      const c = createMediaCache({ storage, request: fetcher, maxSizeBytes: 5000 });
+      const c = new MediaCache({ storage, request: fetcher, maxSizeBytes: 5000 });
       expect(c._config.maxSizeBytes).toBe(5000);
       c.destroy();
     });
 
     it("creates with all strategy types", () => {
       for (const strategy of ["cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only"] as const) {
-        const c = createMediaCache({ storage, request: fetcher, defaultStrategy: strategy });
+        const c = new MediaCache({ storage, request: fetcher, defaultStrategy: strategy });
         expect(c.defaultStrategy).toBe(strategy);
         c.destroy();
       }
     });
 
     it("double-destroy is safe", () => {
-      const c = createMediaCache({ storage, request: fetcher });
+      const c = new MediaCache({ storage, request: fetcher });
       c.destroy();
       expect(() => c.destroy()).not.toThrow();
     });
 
     it("uses default fetcher when request is not provided", () => {
-      const c = createMediaCache({ storage });
+      const c = new MediaCache({ storage });
       expect(typeof c._fetcher).toBe("function");
       c.destroy();
     });
 
     it("honors defaultTTL in config", () => {
-      const c = createMediaCache({ storage, request: fetcher, defaultTTL: 60 });
+      const c = new MediaCache({ storage, request: fetcher, defaultTTL: 60 });
       expect(c._config.defaultTTL).toBe(60);
       c.destroy();
     });
 
     it("honors logLevel in config", () => {
-      const c = createMediaCache({ storage, request: fetcher, logLevel: "debug" });
+      const c = new MediaCache({ storage, request: fetcher, logLevel: "debug" });
       expect(c._config.logLevel).toBe("debug");
       c.destroy();
     });
 
     it("routes cache lifecycle records to a supplied logger", async () => {
       const logger = createRecordingLogger();
-      const c = createMediaCache({ storage, request: fetcher, logLevel: "debug", logger, name: "logged" });
+      const c = new MediaCache({ storage, request: fetcher, logLevel: "debug", logger, name: "logged" });
 
       await c.get("https://cdn.example.com/logged.jpg");
       await c.get("https://cdn.example.com/logged.jpg");
@@ -1815,7 +1815,7 @@ describe("createMediaCache", () => {
 
     it("stays silent at the default level", async () => {
       const logger = createRecordingLogger();
-      const c = createMediaCache({ storage, request: fetcher, logger, name: "quiet" });
+      const c = new MediaCache({ storage, request: fetcher, logger, name: "quiet" });
 
       await c.get("https://cdn.example.com/quiet.jpg");
 
@@ -1827,27 +1827,27 @@ describe("createMediaCache", () => {
     });
 
     it("honors ignoreServerHeaders flag", () => {
-      const c = createMediaCache({ storage, request: fetcher, ignoreServerHeaders: true });
+      const c = new MediaCache({ storage, request: fetcher, ignoreServerHeaders: true });
       expect(c._config.ignoreServerHeaders).toBe(true);
       c.destroy();
     });
 
     it("honors credentials config", () => {
-      const c = createMediaCache({ storage, request: fetcher, credentials: "include" });
+      const c = new MediaCache({ storage, request: fetcher, credentials: "include" });
       expect(c._config.credentials).toBe("include");
       c.destroy();
     });
 
     it("accepts eviction policy string shorthand", () => {
       for (const policy of ["lru", "lfu", "decay"] as const) {
-        const c = createMediaCache({ storage, request: fetcher, evictionPolicy: policy });
+        const c = new MediaCache({ storage, request: fetcher, evictionPolicy: policy });
         expect(c).toBeDefined();
         c.destroy();
       }
     });
 
     it("accepts maxConcurrentDownloads config", () => {
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage,
         request: fetcher,
         maxConcurrentDownloads: 2,
@@ -1857,17 +1857,17 @@ describe("createMediaCache", () => {
     });
 
     it("isServiceWorkerControlled defaults to false in test env", () => {
-      const c = createMediaCache({ storage, request: fetcher });
+      const c = new MediaCache({ storage, request: fetcher });
       expect(c.isServiceWorkerControlled).toBe(false);
       c.destroy();
     });
 
     it("accepts includeQueryString config (default true)", () => {
-      const c1 = createMediaCache({ storage, request: fetcher });
+      const c1 = new MediaCache({ storage, request: fetcher });
       expect(c1._config.includeQueryString).toBeUndefined();
       c1.destroy();
 
-      const c2 = createMediaCache({ storage, request: fetcher, includeQueryString: false });
+      const c2 = new MediaCache({ storage, request: fetcher, includeQueryString: false });
       expect(c2._config.includeQueryString).toBe(false);
       c2.destroy();
     });
@@ -1876,7 +1876,7 @@ describe("createMediaCache", () => {
       const spy = vi.fn(async (_url: string, init?: RequestInit) => {
         return new Response("ok", { status: 200, headers: { "Content-Length": "2" } });
       });
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: spy,
         headers: { "X-Custom": "test" },
@@ -1892,7 +1892,7 @@ describe("createMediaCache", () => {
       const spy = vi.fn(async (_url: string, init?: RequestInit) => {
         return new Response("ok", { status: 200, headers: { "Content-Length": "2" } });
       });
-      const c = createMediaCache({
+      const c = new MediaCache({
         storage: new MemoryStorageAdapter(),
         request: spy,
         headers: { "X-Base": "base" },

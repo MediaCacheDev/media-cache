@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { createAdaptiveStream } from "../adaptive-player.js";
-import type { MediaCache } from "../../types.js";
 
 /**
  * Minimal hls.js stand-in: records `autoLevelCapping`, exposes a fixed level
@@ -49,7 +48,7 @@ describe("adaptive bitrate cap (hls.js autoLevelCapping)", () => {
   let video: HTMLVideoElement;
 
   beforeEach(() => {
-    cache = createMediaCache();
+    cache = new MediaCache();
     video = document.createElement("video");
   });
 
@@ -122,7 +121,7 @@ describe("cache.stream() façade routes adaptive URLs", () => {
   let video: HTMLVideoElement;
 
   beforeEach(() => {
-    cache = createMediaCache();
+    cache = new MediaCache();
     video = document.createElement("video");
   });
 
@@ -201,7 +200,7 @@ describe("adaptive bitrate cap (dash.js settings)", () => {
   let video: HTMLVideoElement;
 
   beforeEach(() => {
-    cache = createMediaCache();
+    cache = new MediaCache();
     video = document.createElement("video");
   });
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { resolveCacheKey, normalizeUrl, resolveFilename } from "../cache-key.js";
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import type { MediaCacheConfig } from "../types.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 
@@ -148,7 +148,7 @@ describe("includeQueryString integration (full cache roundtrip)", () => {
 
   it("different query strings produce separate cache entries by default", async () => {
     const fetcher = pageFetcher();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
     });
@@ -168,7 +168,7 @@ describe("includeQueryString integration (full cache roundtrip)", () => {
 
   it("same query string serves from cache", async () => {
     const fetcher = pageFetcher();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
     });
@@ -183,7 +183,7 @@ describe("includeQueryString integration (full cache roundtrip)", () => {
 
   it("with includeQueryString: false, different query strings share entry", async () => {
     const fetcher = pageFetcher();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       includeQueryString: false,
@@ -199,7 +199,7 @@ describe("includeQueryString integration (full cache roundtrip)", () => {
 
   it("per-request override isolates entries despite global false", async () => {
     const fetcher = pageFetcher();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: new MemoryStorageAdapter(),
       request: fetcher,
       includeQueryString: false,

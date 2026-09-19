@@ -55,7 +55,7 @@ not:
 // module scope - survives hot reloads, re-renders, and re-mounts
 let cachePromise: Promise<MediaCache> | null = null;
 export const getCache = () =>
-  (cachePromise ??= createMediaCache({ name: "media", storage /* … */ }));
+  (cachePromise ??= MediaCache.create({ name: "media", storage /* … */ }));
 ```
 
 The pattern is identical with every factory - swap in
@@ -79,17 +79,17 @@ if (import.meta.hot) {
 
 ```typescript
 // Web / JS - `name` isolates index + data, even on a shared adapter
-import { createMediaCache } from "media-cache"
+import { MediaCache } from "media-cache"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
-const thumbs = await createMediaCache({
+const thumbs = MediaCache.create({
   name: "thumbs",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 50 * 1024 * 1024,
   evictionPolicy: "lru",
 })
 
-const videos = await createMediaCache({
+const videos = MediaCache.create({
   name: "videos",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -370,8 +370,8 @@ import them where needed:
 
 ```typescript
 // caches.ts - a plain module is Svelte's "provider"
-export const thumbs = await createMediaCache({ name: "thumbs", storage, maxSizeBytes: 50 * 1024 * 1024 })
-export const videos = await createMediaCache({ name: "videos", storage, maxSizeBytes: 2 * 1024 * 1024 * 1024 })
+export const thumbs = MediaCache.create({ name: "thumbs", storage, maxSizeBytes: 50 * 1024 * 1024 })
+export const videos = MediaCache.create({ name: "videos", storage, maxSizeBytes: 2 * 1024 * 1024 * 1024 })
 ```
 
 ```svelte

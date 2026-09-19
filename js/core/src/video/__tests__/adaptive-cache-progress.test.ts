@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { ByteRange, MediaCache } from "../../types.js";
+import type { ByteRange } from "../../types.js";
 
 /**
  * The producer lives behind the hls.js loader, so the loader module is mocked
@@ -21,7 +21,7 @@ vi.mock("../../hls/hls-cache-loader.js", () => ({
   },
 }));
 
-import { createMediaCache } from "../../media-cache.js";
+import { MediaCache } from "../../media-cache.js";
 import { createAdaptiveStream } from "../adaptive-player.js";
 
 class FakeHls {
@@ -58,7 +58,7 @@ describe("adaptive cacheProgress producer", () => {
 
   beforeEach(() => {
     captured.onMemberWritten = null;
-    cache = createMediaCache();
+    cache = new MediaCache();
   });
 
   afterEach(() => {

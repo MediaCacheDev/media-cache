@@ -202,15 +202,15 @@ describe("createMemoryReadCacheAdapter", () => {
 
 // ── Integration: cache.get() with the memory read cache ─────────
 
-import { createMediaCache } from "../media-cache.js";
+import { MediaCache } from "../media-cache.js";
 import { vi } from "vitest";
 
-describe("createMediaCache with memoryReadCache", () => {
+describe("MediaCache with memoryReadCache", () => {
   it("put writes are served from memory on immediate re-read", async () => {
     const inner = new MemoryStorageAdapter();
     const readSpy = vi.spyOn(inner, "read");
 
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: inner,
       request: vi.fn(),
       memoryReadCache: { maxBytes: 10 * 1024 * 1024 },
@@ -238,7 +238,7 @@ describe("createMediaCache with memoryReadCache", () => {
 
   it("memoryReadCache: true uses defaults", () => {
     const inner = new MemoryStorageAdapter();
-    const cache = createMediaCache({
+    const cache = new MediaCache({
       storage: inner,
       request: vi.fn(),
       memoryReadCache: true,

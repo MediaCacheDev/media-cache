@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { render } from "solid-js/web";
 import { createSignal, Show, createEffect } from "solid-js";
-import { createMediaCache } from "media-cache/core";
+import { MediaCache } from "media-cache/core";
 import { CacheApiStorageAdapter } from "media-cache/web";
 import { createCacheStore } from "media-cache/state-store";
 import {
@@ -19,12 +19,12 @@ declare global {
     SOLID_READY: boolean;
     setTestUrl: (url: string | null) => void;
     getTestUrl: () => string | null;
-    testCache: ReturnType<typeof createMediaCache>;
+    testCache: MediaCache;
     testStore: ReturnType<typeof createCacheStore>;
   }
 }
 
-const cache = createMediaCache({
+const cache = new MediaCache({
   storage: new CacheApiStorageAdapter({ cacheName: `solid-e2e-${Date.now()}` }),
 });
 const store = createCacheStore(cache);
