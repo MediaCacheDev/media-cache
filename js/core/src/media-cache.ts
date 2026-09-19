@@ -529,12 +529,38 @@ export function createMediaCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   let initialized = false;
+  /**
+   * The first init, while it is still running.
+   *
+   * `initialized` alone cannot gate this: it only becomes true after both
+   * awaits, so every caller arriving inside that window saw `false` and
+   * started its own `metadata.load()`. That window is wide open at startup -
+   * the un-awaited reconciliation pass below opens it during construction -
+   * so a default cold start read the whole index twice, and
+   * `Promise.all([get(a), get(b), get(c)])` read it three times.
+   *
+   * The waste was the smaller half. `load()` re-`set`s every key from disk, so
+   * a load finishing late overwrites entries an earlier one already handed to
+   * a caller, discarding whatever that caller had since recorded on them
+   * (`accessCount`, `lastAccessed`) if the coalesced write-back had not yet
+   * persisted it. Silently, and only under concurrency.
+   */
+  let initPromise: Promise<void> | null = null;
 
-  async function ensureInitialized(): Promise<void> {
-    if (initialized) return;
-    await metadata.load();
-    await eviction.start();
-    initialized = true;
+  function ensureInitialized(): Promise<void> {
+    if (initialized) return Promise.resolve();
+    initPromise ??= (async () => {
+      await metadata.load();
+      await eviction.start();
+      initialized = true;
+    })().catch((err: unknown) => {
+      // A failed init must not be remembered as the answer for every later
+      // call - drop it so the next one can try again, which is what the
+      // un-memoized version did by leaving `initialized` false.
+      initPromise = null;
+      throw err;
+    });
+    return initPromise;
   }
 
   function touchActivity(): void {
