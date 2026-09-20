@@ -504,133 +504,131 @@ shared ← web).
 import { MediaCache } from 'media-cache-capacitor'
 // import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    // ── Identity & location ───────────────────────────────────────────
-    name: 'mediacache',                                  // cache directory name, under the resolved location
-    location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
-    basePath: undefined,                                 // absolute path override (native only - ignored on web)
+const cache = await MediaCache.create({
+  // ── Identity & location ───────────────────────────────────────────
+  name: 'mediacache',                                  // cache directory name, under the resolved location
+  location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
+  basePath: undefined,                                 // absolute path override (native only - ignored on web)
 
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
-    layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-    defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
+  layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
+  defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
 
-    // ── Limits & strategy ─────────────────────────────────────────────
-    maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-    defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
-    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
-    ignoreServerHeaders: false,
-    cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
-    includeQueryString: true,
-    staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
-    maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs: 60 * 60 * 1000,
+  // ── Limits & strategy ─────────────────────────────────────────────
+  maxSizeBytes: 500 * 1024 * 1024,                     // bytes
+  defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
+  ignoreServerHeaders: false,
+  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  includeQueryString: true,
+  staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
+  maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+  cleanupIntervalMs: 60 * 60 * 1000,
 
-    // ── Logging ───────────────────────────────────────────────────────
-    logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
-    logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
-    forwardTrace: false,                                 // let trace records from the native core reach `logger` too
-    redactUrls: true,                                    // strip query strings and credentials from logged URLs
+  // ── Logging ───────────────────────────────────────────────────────
+  logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
-    // ── Event throttling (source-side coalescing - see §"Throttling events") ──
-    downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
+  // ── Event throttling (source-side coalescing - see §"Throttling events") ──
+  downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
+  cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two independent lanes: transport + HTTP) ────────
-    retry: {
-      transport: {                                       // ON by default
-        enabled: true,
-        maxRetries: 3,                                   // -1 = unbounded, 0 = off
-        waitForReconnect: true,                          // wait for online before retrying transport failures
-        reconnectWaitMs: -1,                             // -1 = unbounded
-        backoff: 'exponential',
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-      },
-      http: {                                            // OFF by default - explicit opt-in
-        enabled: false,
-        maxRetries: 3,
-        backoff: 'exponential',                          // 'fixed' | 'exponential' | 'linear'
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-        // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
-      },
+  // ── Retry policy (two independent lanes: transport + HTTP) ────────
+  retry: {
+    transport: {                                       // ON by default
+      enabled: true,
+      maxRetries: 3,                                   // -1 = unbounded, 0 = off
+      waitForReconnect: true,                          // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                             // -1 = unbounded
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
     },
-
-    // ── Negative caching (see §"Negative Caching") ────────────────────
-    negativeCache: {
-      enabled: false,                                    // master switch - nothing remembered or suppressed until true
-      consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
-      remember: true,                                    // write records
-      backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
-      honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
-      transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
-      maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
-      retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
-      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
-      // perStatusCode: { 404: { remember: false } },    // 4-field override: remember / after / ttlSeconds / maxTtlSeconds
+    http: {                                            // OFF by default - explicit opt-in
+      enabled: false,
+      maxRetries: 3,
+      backoff: 'exponential',                          // 'fixed' | 'exponential' | 'linear'
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
+      // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
     },
+  },
 
-    // ── Eviction ──────────────────────────────────────────────────────
-    evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
-    decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
-    sizeWeight: 0,
-    ageWeight: 0,
+  // ── Negative caching (see §"Negative Caching") ────────────────────
+  negativeCache: {
+    enabled: false,                                    // master switch - nothing remembered or suppressed until true
+    consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                    // write records
+    backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
+    honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
+    transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    // perStatusCode: { 404: { remember: false } },    // 4-field override: remember / after / ttlSeconds / maxTtlSeconds
+  },
 
-    // ── Sweeps ────────────────────────────────────────────────────────
-    proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
-    idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+  // ── Eviction ──────────────────────────────────────────────────────
+  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
+  decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
+  sizeWeight: 0,
+  ageWeight: 0,
 
-    // ── Index sync (see §"sync()") ────────────────────────────────────
-    sync: {
-      onStartup: true,                                   // reconcile shortly after init, off the calling thread
-      periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
-      intervalMs: 60 * 60 * 1000,
-      removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
-    },
+  // ── Sweeps ────────────────────────────────────────────────────────
+  proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
+  idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
 
-    // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
-    storagePressure: {                                   // omit entirely to leave disabled
-      enabled: false,                                    // default false - device-low-storage eviction
-      thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
-      targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
-      minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
-      aggressiveness: 'moderate',                        // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive'
-      cooldownMs: 60_000,                                // at most one eviction round per minute
-    },
+  // ── Index sync (see §"sync()") ────────────────────────────────────
+  sync: {
+    onStartup: true,                                   // reconcile shortly after init, off the calling thread
+    periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 60 * 60 * 1000,
+    removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
+  },
 
-    // ── Video ─────────────────────────────────────────────────────────
-    videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset - how a video's bytes are laid out
-    videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset - what unit eviction reclaims; 'chunk' promotes storage to match
-    chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
+  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
+  storagePressure: {                                   // omit entirely to leave disabled
+    enabled: false,                                    // default false - device-low-storage eviction
+    thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
+    targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
+    minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
+    aggressiveness: 'moderate',                        // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive'
+    cooldownMs: 60_000,                                // at most one eviction round per minute
+  },
 
-    // ── Signed URLs & plugins ─────────────────────────────────────────
-    resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
-    plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+  // ── Video ─────────────────────────────────────────────────────────
+  videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset - how a video's bytes are laid out
+  videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset - what unit eviction reclaims; 'chunk' promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
-    // ── Per-platform overrides (each shape mirrors the keys above) ────
-    web: {
-      // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
-      // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
-      // cacheName: 'media-cache',
-      // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
-      // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
-    },
-    native: {
-      // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
-      // location: 'files',                              // keep media when the OS reclaims caches
-    },
-    ios: {
-      // basePath: '/custom/ios/path',                   // wins over `native`
-      // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
-    },
-    android: {
-      // maxConcurrentDownloads: 4,                      // wins over `native`
-    },
+  // ── Signed URLs & plugins ─────────────────────────────────────────
+  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
+  plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+
+  // ── Per-platform overrides (each shape mirrors the keys above) ────
+  web: {
+    // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
+    // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
+    // cacheName: 'media-cache',
+    // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
+    // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
+  },
+  native: {
+    // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
+    // location: 'files',                              // keep media when the OS reclaims caches
+  },
+  ios: {
+    // basePath: '/custom/ios/path',                   // wins over `native`
+    // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
+  },
+  android: {
+    // maxConcurrentDownloads: 4,                      // wins over `native`
   },
 })
 ```
@@ -949,37 +947,35 @@ Resolution order:
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    // ── Shared defaults (all platforms) ──────────────────────
-    name: 'media',
-    location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-    evictionPolicy: 'decay',
-    decayHalfLifeMs: 604_800_000,  // 7 days
-    maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
+const cache = await MediaCache.create({
+  // ── Shared defaults (all platforms) ──────────────────────
+  name: 'media',
+  location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: 'cache-first',
+  evictionPolicy: 'decay',
+  decayHalfLifeMs: 604_800_000,  // 7 days
+  maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
 
-    // ── Web overrides ────────────────────────────────────────
-    web: {
-      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
-    },
+  // ── Web overrides ────────────────────────────────────────
+  web: {
+    maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
+  },
 
-    // ── Shared native overrides (iOS + Android) ──────────────
-    native: {
-      maxSizeBytes: 200 * 1024 * 1024,
-      location: 'files',              // keep media when the OS reclaims caches
-    },
+  // ── Shared native overrides (iOS + Android) ──────────────
+  native: {
+    maxSizeBytes: 200 * 1024 * 1024,
+    location: 'files',              // keep media when the OS reclaims caches
+  },
 
-    // ── iOS-only overrides (wins over `native`) ──────────────
-    ios: {
-      basePath: '/custom/ios/path',   // absolute path; ignores name + location
-    },
+  // ── iOS-only overrides (wins over `native`) ──────────────
+  ios: {
+    basePath: '/custom/ios/path',   // absolute path; ignores name + location
+  },
 
-    // ── Android-only overrides (wins over `native`) ──────────
-    android: {
-      maxConcurrentDownloads: 4,
-    },
+  // ── Android-only overrides (wins over `native`) ──────────
+  android: {
+    maxConcurrentDownloads: 4,
   },
 });
 ```

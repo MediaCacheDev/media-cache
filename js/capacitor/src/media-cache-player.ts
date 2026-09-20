@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import type { CacheInstance } from './cache-instance';
 import { getPluginRef } from './plugin-ref';
 import type { MediaCachePlugin, StreamingSessionOptions, VideoShape, VideoPlaybackEvent, VideoCacheProgressEvent } from './definitions';
 
@@ -27,22 +28,29 @@ const PLAYER_TAG = 'media-cache-player';
  *   who specifically want a plain WebView `<video>` can call `MediaCache.get()`
  *   and wire up their own `<video src>`.
  *
- * Usage:
+ * The cache is handed over as a property rather than an attribute - an
+ * attribute can only carry a string, and the cache a player reads from is the
+ * instance `MediaCache.create(...)` gave you:
+ *
  * ```html
  * <!-- streaming (default) -->
  * <media-cache-player
  *   url="https://cdn.example.com/video.mp4"
- *   cache-id="my-cache"
  *   style="width: 100%; aspect-ratio: 16/9;"
  * ></media-cache-player>
  *
  * <!-- download-then-play -->
  * <media-cache-player
  *   url="https://cdn.example.com/video.mp4"
- *   cache-id="my-cache"
  *   playback-mode="download"
  *   style="width: 100%; aspect-ratio: 16/9;"
  * ></media-cache-player>
+ * ```
+ * ```ts
+ * const cache = await MediaCache.create();
+ * for (const el of document.querySelectorAll('media-cache-player')) {
+ *   (el as MediaCachePlayerElement).cache = cache;
+ * }
  * ```
  */
 export class MediaCachePlayerElement extends HTMLElement {
@@ -61,6 +69,13 @@ export class MediaCachePlayerElement extends HTMLElement {
   private _isNative = Capacitor.isNativePlatform();
   private _destroyed = false;
   private _boundsSendPending = false;
+
+  /**
+   * The cache this player reads from - set it before `create()` (or before
+   * the first `play()`, which creates on demand). Required: there is no
+   * ambient cache to fall back to.
+   */
+  cache: CacheInstance | null = null;
 
   // Public state
   currentTime = 0;
@@ -153,10 +168,10 @@ export class MediaCachePlayerElement extends HTMLElement {
   async create(): Promise<void> {
     if (this._playerId) return;
 
-    const cacheId = this.getAttribute('cache-id');
+    const cache = this.cache;
     const url = this.getAttribute('url');
-    if (!cacheId || !url) {
-      console.error(`<${PLAYER_TAG}>: cache-id and url attributes are required`);
+    if (!cache || !url) {
+      console.error(`<${PLAYER_TAG}>: the 'cache' property and the 'url' attribute are required`);
       return;
     }
 
@@ -200,11 +215,7 @@ export class MediaCachePlayerElement extends HTMLElement {
     if (isDownload) {
       let media: { src?: string; key?: string } | null = null;
       try {
-        media = await plugin.get({
-          cacheId,
-          url,
-          options: cacheStrategy ? { strategy: cacheStrategy } : undefined,
-        });
+        media = await cache.get(url, cacheStrategy ? { strategy: cacheStrategy } : {});
       } catch (e) {
         this.error = (e as Error)?.message ?? 'Download failed';
         this.dispatchEvent(new CustomEvent('player-error', { detail: { error: this.error } }));
@@ -232,8 +243,7 @@ export class MediaCachePlayerElement extends HTMLElement {
       ...(videoEvictionMode ? { videoEvictionMode } : {}),
     };
 
-    const result = await plugin.createPlayer({
-      cacheId,
+    const result = await cache.createPlayer({
       url,
       mimeType,
       playerPosition,

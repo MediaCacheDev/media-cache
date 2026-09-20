@@ -366,7 +366,7 @@ shape, so you can drive your own bar:
 | **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
 | **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
 | **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `getBufferedRanges({ cacheId, key })` | `addListener('videoCacheProgress', (e) => …)` (web + native) |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)` (web + native) |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each

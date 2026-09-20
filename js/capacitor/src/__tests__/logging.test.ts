@@ -123,8 +123,8 @@ describe('native record forwarding', () => {
       return Promise.resolve({ remove });
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await MediaCache.create({ config: { name: cacheId, ...config } as any });
-    return { listener, remove };
+    const cache = await MediaCache.create({ name: cacheId, ...config } as any);
+    return { listener, remove, cache };
   }
 
   it('tells native to forward only when a sink is installed', async () => {
@@ -189,9 +189,9 @@ describe('native record forwarding', () => {
 
   it('detaches the native subscription on destroy', async () => {
     const { sink } = recordingSink();
-    const { remove } = await createWith({ logger: sink }, 'cache-teardown');
+    const { remove, cache } = await createWith({ logger: sink }, 'cache-teardown');
 
-    await MediaCache.destroy({ cacheId: 'cache-teardown' });
+    await cache.destroy();
 
     expect(remove).toHaveBeenCalledTimes(1);
   });

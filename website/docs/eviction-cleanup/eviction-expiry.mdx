@@ -474,10 +474,8 @@ export class PriorityEvictionPolicy implements EvictionPolicyConfig {
 
 ```typescript
 // Usage - identical to the built-in decay policy
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
-  },
+const cache = await MediaCache.create({
+  evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
 });
 ```
 

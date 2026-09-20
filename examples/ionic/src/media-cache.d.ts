@@ -22,7 +22,10 @@ declare module 'media-cache' {
     getEvictionCandidates(entries: any[]): any[];
   }
 
-  export function new MediaCache(config: any): any;
+  export class MediaCache {
+    constructor(config?: any);
+    static create(config?: any): MediaCache;
+  }
 }
 
 declare module 'media-cache/web' {

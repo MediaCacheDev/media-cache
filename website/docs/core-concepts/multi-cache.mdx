@@ -140,20 +140,16 @@ final videos = await MediaCache.create(CacheConfig(
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - each create() returns an independent cacheId handle
+// Ionic / Capacitor - each create() returns an independent instance
 import { MediaCache } from "media-cache-capacitor"
 
-const { cacheId: thumbs } = await MediaCache.create({
-  config: { name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 },
-})
+const thumbs = await MediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
 
-const { cacheId: videos } = await MediaCache.create({
-  config: {
-    name: "videos",
-    location: "files",            // survives OS cache-dir purges
-    maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
-  },
+const videos = await MediaCache.create({
+  name: "videos",
+  location: "files",            // survives OS cache-dir purges
+  maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 

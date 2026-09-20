@@ -320,10 +320,10 @@ val cache = MediaCache(CacheConfig(
 
 ```typescript
 // React Native / Capacitor (TypeScript)
-const cache = await MediaCache.create({ config: {
+const cache = await MediaCache.create({
   indexAdapterType: "sqlite",       // recommended: SQLite index, filesystem bytes
   // storageAdapterType: "sqlite",  // demonstration only - see note below
-} });
+});
 ```
 
 ```dart
@@ -416,7 +416,6 @@ static void registerMyStore() {
             return std::make_shared<EncryptedFsStorage>(
                 mediacache::configString(cfg, "keyId", "default"));
         });
-}
 ```
 
 An `IIndexAdapter` is the same shape - implement `getEntry` / `putEntry` /

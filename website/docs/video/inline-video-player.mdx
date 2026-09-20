@@ -115,10 +115,10 @@ through the WebView.
 ## Usage
 
 ```html
-<!-- Size with CSS - native player matches automatically -->
+<!-- Size with CSS - native player matches automatically. Which cache it reads
+     from is the `cache` property, set in JS: el.cache = cache; -->
 <media-cache-player
   url="https://cdn.example.com/video.mp4"
-  cache-id="my-cache"
   prefetch-strategy="progressive"
   player-position="overlay"
   style="width: 100%; aspect-ratio: 16/9;"
@@ -129,11 +129,10 @@ through the WebView.
 
 ```typescript
 // Create the player (native AVPlayer / ExoPlayer is instantiated)
-const { playerId, cacheKey } = await MediaCache.createPlayer({
-  cacheId,
+const { playerId, cacheKey } = await cache.createPlayer({
   url: 'https://cdn.example.com/video.mp4',
   downloadMode: 'progressive',   // or 'full' for offline caching
-  playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
+  playerPosition: 'overlay',     // or 'behind' for stacked layout (see trade-offs above)
 });
 
 // Set player-id on the web component to activate scroll tracking
@@ -141,17 +140,17 @@ playerElement.setAttribute('player-position', 'overlay'); // set before player-i
 playerElement.setAttribute('player-id', playerId);
 
 // Control playback
-await MediaCache.playerPlay({ playerId });
-await MediaCache.playerPause({ playerId });
-await MediaCache.playerSeek({ playerId, positionMs: 30000 });
-await MediaCache.playerSetFullscreen({ playerId, fullscreen: true });
-await MediaCache.destroyPlayer({ playerId });
+await cache.playerPlay({ playerId });
+await cache.playerPause({ playerId });
+await cache.playerSeek({ playerId, positionMs: 30000 });
+await cache.playerSetFullscreen({ playerId, fullscreen: true });
+await cache.destroyPlayer({ playerId });
 ```
 
 ## Playback events
 
 ```typescript
-MediaCache.addListener('videoPlaybackEvent', (event) => {
+cache.addListener('videoPlaybackEvent', (event) => {
   if (event.playerId === playerId) {
     console.log(`${event.currentTime}s / ${event.duration}s`);
     if (event.error) console.error(event.error);
@@ -166,8 +165,8 @@ The native player uses the **video URL** as the cache key. When polling
 by `createPlayer`) - not a custom key:
 
 ```typescript
-const { size } = await MediaCache.getTotalSize({ cacheId, key: cacheKey });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: cacheKey });
+const size = await cache.getTotalSize(cacheKey);
+const ranges = await cache.getBufferedRanges(cacheKey);
 ```
 
 ## Fullscreen
@@ -181,8 +180,7 @@ For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
 streaming sessions directly:
 
 ```typescript
-const { sessionId } = await MediaCache.createStreamingSession({
-  cacheId,
+const { sessionId } = await cache.createStreamingSession({
   key: 'hero-video',
   url: 'https://cdn.example.com/video.mp4',
   // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
@@ -193,9 +191,9 @@ const { sessionId } = await MediaCache.createStreamingSession({
   },
 });
 
-await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
-await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+await cache.requestRange({ sessionId, fromBytes: 0, toBytes: 5_000_000 });
+const ranges = await cache.getBufferedRanges('hero-video');
+await cache.destroyStreamingSession({ sessionId });
 ```
 
 For social-feed warming - register the entry + warm just the head, then forget
@@ -205,8 +203,7 @@ warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
 `createPlayer` for the same key resumes from the cached head:
 
 ```typescript
-await MediaCache.prefetchStream({
-  cacheId,
+await cache.prefetchStream({
   url: 'https://cdn.example.com/video.mp4',
   // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
   options: {

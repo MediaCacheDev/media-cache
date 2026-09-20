@@ -1101,6 +1101,18 @@ export interface PutOptions extends GetOptions {
 }
 
 /**
+ * What `cache.put(url, data)` accepts:
+ *
+ * - `ArrayBuffer` / `Uint8Array` - binary, base64-encoded for the bridge.
+ * - `string` - an already-base64 payload.
+ * - `{ path, move? }` - file-install, native-only. Bytes never cross the
+ *   bridge; the native plugin renames (`move = true`; `rename(2)`, atomic on
+ *   the same filesystem, copy + unlink across filesystems) or copies the file.
+ *   On web this throws - there is no real-FS equivalent.
+ */
+export type PutData = ArrayBuffer | Uint8Array | string | { path: string; move?: boolean };
+
+/**
  * Persistable subset of [GetOptions] / [PutOptions] surfaced on every
  * [CacheEntry]. Last-write-wins by every successful `put()` and `get()`.
  * Replayed on later refetches via the 3-tier resolver (call > entry >

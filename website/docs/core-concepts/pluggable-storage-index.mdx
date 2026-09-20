@@ -73,15 +73,13 @@ On native platforms (Android/iOS), storage is handled by the C++ core's filesyst
 import { MediaCache } from 'media-cache-capacitor';
 import { CacheAPIStorageAdapter } from 'media-cache/web';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
+const cache = await MediaCache.create({
+  name: 'media',
+  maxSizeBytes: 500 * 1024 * 1024,
 
-    web: {
-      // Use the Cache API instead of IndexedDB
-      storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
-    },
+  web: {
+    // Use the Cache API instead of IndexedDB
+    storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
   },
 });
 ```

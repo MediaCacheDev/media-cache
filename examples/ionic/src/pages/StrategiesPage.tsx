@@ -10,7 +10,7 @@ import {
 } from '@ionic/react';
 import { MediaCache } from 'media-cache-capacitor';
 import type { CacheStrategy, CachedMediaWire } from 'media-cache-capacitor';
-import { useCacheId } from '../App';
+import { useCache } from '../App';
 import { DemoConfig } from '../config';
 
 const STRATEGIES: CacheStrategy[] = [
@@ -37,7 +37,7 @@ function formatBytes(b: number): string {
 }
 
 const StrategiesPage: React.FC = () => {
-  const cacheId = useCacheId();
+  const cache = useCache();
   const [selected, setSelected] = useState<CacheStrategy>('cache-first');
   const [urlIndex, setUrlIndex] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -53,11 +53,7 @@ const StrategiesPage: React.FC = () => {
     setCounter((c) => c + 1);
 
     try {
-      const result = await MediaCache.get({
-        cacheId,
-        url: currentUrl,
-        options: { strategy: selected },
-      });
+      const result = await cache.get(currentUrl, { strategy: selected });
       const elapsedMs = Date.now() - start;
       // `null` is a SOFT miss only (e.g. an unresolvable seconds-range
       // window) - hard failures, including cache-only misses, reject with
@@ -76,7 +72,7 @@ const StrategiesPage: React.FC = () => {
       ]);
     }
     setLoading(false);
-  }, [cacheId, currentUrl, selected, counter]);
+  }, [cache, currentUrl, selected, counter]);
 
   const cycleUrl = useCallback(() => {
     setUrlIndex((i) => (i + 1) % DemoConfig.IMAGE_URLS.length);

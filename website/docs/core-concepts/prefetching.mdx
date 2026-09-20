@@ -109,12 +109,11 @@ cache.prefetch(listOf(
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - through the plugin proxy (cacheId targets the instance).
-await MediaCache.prefetch({
-  cacheId,
-  input: [{ url: "/v1.bin", options: { cacheKey: "v1" } }, { url: "/v2.bin" }],
-  sharedOptions: { tags: ["boot"] },
-});
+// Ionic / Capacitor - through the cache instance.
+await cache.prefetch(
+  [{ url: "/v1.bin", options: { cacheKey: "v1" } }, { url: "/v2.bin" }],
+  { tags: ["boot"] },
+);
 ```
 
 </TabItem>

@@ -153,8 +153,8 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (cacheKey lives in options; cacheId targets the instance).
-await MediaCache.prefetchStream({ cacheId, url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
+// Ionic / Capacitor - url-first wire form (cacheKey lives in options).
+await cache.prefetchStream({ url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
 ```
 
 </TabItem>
@@ -245,7 +245,7 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 
 ```typescript
 // Ionic / Capacitor - url-first wire form (storeId optional).
-await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
+await cache.warmVideoSection({ url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 </TabItem>

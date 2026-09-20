@@ -65,9 +65,9 @@ await cache.clear();
 
 ```typescript
 // Ionic / Capacitor
-await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
-await MediaCache.invalidateByTag({ cacheId, tag: 'user-avatars' });
-await MediaCache.clear({ cacheId });
+await cache.invalidate('image.jpg');
+await cache.invalidateByTag('user-avatars');
+await cache.clear();
 ```
 
 </TabItem>

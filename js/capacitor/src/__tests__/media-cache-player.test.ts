@@ -15,8 +15,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { VideoCacheProgressEvent } from '../definitions';
 
-// Mutable holder so each test installs a fresh mock plugin behind getPluginRef.
-const h = vi.hoisted(() => ({ plugin: null as any }));
+// Mutable holders so each test installs a fresh mock plugin behind
+// getPluginRef, plus the cache instance the element reads from.
+const h = vi.hoisted(() => ({ plugin: null as any, cache: null as any }));
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
@@ -61,12 +62,21 @@ function makePlugin(playerId = 'p1', cacheKey = 'k1'): MockPlugin {
   };
 }
 
+/**
+ * The cache the element plays from. Only the two cache-scoped calls go through
+ * it (`createPlayer` here, plus `get` on the download tier); the player verbs
+ * and the event channels still come off the plugin ref.
+ */
+function makeCache(plugin: MockPlugin) {
+  return { createPlayer: plugin.createPlayer, get: vi.fn(async () => null) };
+}
+
 // Build a created, unconnected element (avoids connectedCallback →
 // ResizeObserver, which jsdom lacks). dispatch/addEventListener work fine on an
 // unconnected element.
 async function makePlayer(): Promise<HTMLElement> {
   const el = document.createElement('media-cache-player');
-  el.setAttribute('cache-id', 'c1');
+  (el as any).cache = h.cache;
   el.setAttribute('url', 'https://cdn.test/v.mp4');
   await (el as any).create();
   return el;
@@ -85,6 +95,7 @@ const progress = (over: Partial<VideoCacheProgressEvent> = {}): VideoCacheProgre
 describe('<media-cache-player> cache-progress forwarding', () => {
   beforeEach(() => {
     h.plugin = makePlugin();
+    h.cache = makeCache(h.plugin);
   });
 
   it('subscribes to videoCacheProgress on create', async () => {

@@ -107,7 +107,7 @@ top-level array; `jsonList()` is the array equivalent. Both throw
 mirror the web / RN / Flutter API for non-media payloads.
 
 ```typescript
-const result = await MediaCache.get({ cacheId, url: "https://api.example.com/config.json" });
+const result = await cache.get("https://api.example.com/config.json");
 
 const buf:    ArrayBuffer = await result.data();
 const body:   string      = await result.text();

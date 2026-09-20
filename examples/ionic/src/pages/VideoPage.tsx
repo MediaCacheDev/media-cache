@@ -19,7 +19,7 @@ import type {
   StreamingSessionOptions,
 } from 'media-cache-capacitor';
 import { mapBytesToTimeline } from 'media-cache/video';
-import { useCacheId } from '../App';
+import { useCache } from '../App';
 import {
   VIDEO_ASSETS,
   SHOWCASE_ASSET_IDS,
@@ -35,7 +35,6 @@ declare global {
       'media-cache-player': React.DetailedHTMLProps<
         React.HTMLAttributes<HTMLElement> & {
           url?: string;
-          'cache-id'?: string;
           'prefetch-strategy'?: string;
           'playback-mode'?: 'stream' | 'download';
           'player-id'?: string;
@@ -84,7 +83,7 @@ function formatTime(s: number): string {
  * the selection changes, so cold→warm replay is observable in the stats.
  */
 const VideoPage: React.FC = () => {
-  const cacheId = useCacheId();
+  const cache = useCache();
 
   // ── Source picker state ──
   const [assetId, setAssetId] = useState<VideoAssetId>('faststart');
@@ -124,7 +123,7 @@ const VideoPage: React.FC = () => {
   const resetPlayer = useCallback(async () => {
     const pid = playerIdRef.current;
     if (pid) {
-      await MediaCache.destroyPlayer({ playerId: pid }).catch(() => {});
+      await cache.destroyPlayer({ playerId: pid }).catch(() => {});
     }
     playerIdRef.current = null;
     setPlayerId(null);
@@ -137,6 +136,13 @@ const VideoPage: React.FC = () => {
     setError(null);
     playerRef.current?.removeAttribute('player-id');
   }, []);
+
+  // The element has no ambient cache: hand it this page's instance so its own
+  // play() path can create a player without going through this page.
+  useEffect(() => {
+    const el = playerRef.current as (HTMLElement & { cache?: unknown }) | null;
+    if (el) el.cache = cache;
+  }, [cache]);
 
   // Reset the player whenever the selection changes so warm-replay is
   // demonstrable: pick → play → stop → play again = cache hit.
@@ -157,7 +163,7 @@ const VideoPage: React.FC = () => {
     };
 
     track(
-      MediaCache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
+      cache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
         if (playerIdRef.current && event.playerId && event.playerId !== playerIdRef.current) {
           return;
         }
@@ -175,7 +181,7 @@ const VideoPage: React.FC = () => {
     // Push-driven cache progress (cached bytes / percent / byte ranges) for the
     // buffer bar - no per-video polling.
     track(
-      MediaCache.addListener('videoCacheProgress', (event: VideoCacheProgressEvent) => {
+      cache.addListener('videoCacheProgress', (event: VideoCacheProgressEvent) => {
         if (playerIdRef.current && event.playerId && event.playerId !== playerIdRef.current) {
           return;
         }
@@ -199,17 +205,17 @@ const VideoPage: React.FC = () => {
   useEffect(() => {
     const refresh = async () => {
       try {
-        setStats(await MediaCache.getStats({ cacheId }));
+        setStats(await cache.getStats());
       } catch {}
     };
     refresh();
     const interval = setInterval(refresh, 500);
     return () => clearInterval(interval);
-  }, [cacheId]);
+  }, [cache]);
 
   const handlePlay = useCallback(async () => {
     if (playerIdRef.current) {
-      await MediaCache.playerPlay({ playerId: playerIdRef.current });
+      await cache.playerPlay({ playerId: playerIdRef.current });
       setPlaying(true);
       return;
     }
@@ -240,7 +246,7 @@ const VideoPage: React.FC = () => {
       // local path to the player (no cache data source in the playback path).
       let localSrc: string | undefined;
       if (effectiveTier === 'download') {
-        const media = await MediaCache.get({ cacheId, url, options: { cacheKey } });
+        const media = await cache.get(url, { cacheKey });
         if (!media?.src) {
           setError('Download produced no local file');
           return;
@@ -248,18 +254,9 @@ const VideoPage: React.FC = () => {
         localSrc = media.src;
       }
 
-      const result = await MediaCache.createPlayer({
-        cacheId,
-        url,
-        mimeType: asset.mimeType,
-        playbackMode: effectiveTier,
-        playerPosition: 'overlay',
-        localSrc,
-        // Muted by default - this demo asserts caching/streaming behaviour, not
+      const result = await cache.createPlayer({ url, mimeType: asset.mimeType, playbackMode: effectiveTier, playerPosition: 'overlay', localSrc, // Muted by default - this demo asserts caching/streaming behaviour, not
         // audio, and keeps parity with the muted TestRunner e2e harness.
-        muted: true,
-        options,
-      });
+        muted: true, options });
 
       playerIdRef.current = result.playerId;
       setPlayerId(result.playerId);
@@ -269,18 +266,18 @@ const VideoPage: React.FC = () => {
         playerRef.current.setAttribute('player-id', result.playerId);
       }
 
-      await MediaCache.playerPlay({ playerId: result.playerId });
+      await cache.playerPlay({ playerId: result.playerId });
       setPlaying(true);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to start';
       console.error('Failed to start video:', e);
       setError(msg);
     }
-  }, [cacheId, url, asset, adaptive, bitrate, downloadMode, prefetch, effectiveTier, cacheKey]);
+  }, [cache, url, asset, adaptive, bitrate, downloadMode, prefetch, effectiveTier, cacheKey]);
 
   const handlePause = useCallback(async () => {
     if (playerIdRef.current) {
-      await MediaCache.playerPause({ playerId: playerIdRef.current });
+      await cache.playerPause({ playerId: playerIdRef.current });
     }
     setPlaying(false);
   }, []);
@@ -289,15 +286,15 @@ const VideoPage: React.FC = () => {
     async (fraction: number) => {
       if (duration <= 0 || !playerIdRef.current) return;
       const posMs = Math.round(duration * fraction * 1000);
-      await MediaCache.playerSeek({ playerId: playerIdRef.current, positionMs: posMs });
+      await cache.playerSeek({ playerId: playerIdRef.current, positionMs: posMs });
     },
     [duration],
   );
 
   const handleClear = useCallback(async () => {
     await resetPlayer();
-    await MediaCache.clear({ cacheId });
-  }, [cacheId, resetPlayer]);
+    await cache.clear();
+  }, [cache, resetPlayer]);
 
   const timeline = useMemo(
     () =>
@@ -446,7 +443,6 @@ const VideoPage: React.FC = () => {
         <media-cache-player
           ref={playerRef}
           url={url}
-          cache-id={cacheId}
           playback-mode={effectiveTier}
           player-position="overlay"
           style={{

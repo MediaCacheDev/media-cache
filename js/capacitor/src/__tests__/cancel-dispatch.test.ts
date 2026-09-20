@@ -43,11 +43,14 @@ vi.mock('../media-cache-player', () => ({
 }));
 
 import { MediaCache } from '../index';
+import type { CacheInstance } from '../cache-instance';
 
 const { native: mockNative } = hoisted;
 const URL = 'https://cdn.test/hero.jpg';
 
 describe('handle.cancel() - request-scoped cancellation dispatch', () => {
+  let cache: CacheInstance;
+
   beforeEach(async () => {
     for (const fn of Object.values(mockNative)) fn.mockReset();
     mockNative.create.mockResolvedValue({ cacheId: 'cancel-dispatch' });
@@ -55,7 +58,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
     mockNative.cancelDownload.mockResolvedValue(undefined);
     mockNative.on.mockResolvedValue({ listenerId: 1 });
     mockNative.addListener.mockResolvedValue({ remove: async () => {} });
-    await MediaCache.create({ config: { name: 'cancel-dispatch' } });
+    cache = await MediaCache.create({ name: 'cancel-dispatch' });
   });
 
   function sentRequestId(callIndex = 0): unknown {
@@ -63,21 +66,18 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   }
 
   it('sends a requestId with every getLive so the fetch has an identity to cancel', async () => {
-    const handle = MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL });
+    const handle = cache.getLive(URL);
     await handle;
     expect(sentRequestId()).toEqual(expect.any(Number));
   });
 
   it('gives two handles for the same url different identities', async () => {
-    await Promise.all([
-      MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL }),
-      MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL }),
-    ]);
+    await Promise.all([cache.getLive(URL), cache.getLive(URL)]);
     expect(sentRequestId(0)).not.toBe(sentRequestId(1));
   });
 
   it('cancels by identity, so the shared download survives while others wait', async () => {
-    const handle = MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL });
+    const handle = cache.getLive(URL);
     const id = sentRequestId();
 
     handle.cancel();
@@ -92,7 +92,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   });
 
   it('omits the identity when the caller stops the download outright', async () => {
-    await MediaCache.cancelDownload({ cacheId: 'cancel-dispatch', key: URL });
+    await cache.cancelDownload({ key: URL });
     expect(mockNative.cancelDownload).toHaveBeenCalledWith({
       cacheId: 'cancel-dispatch',
       key: URL,
@@ -100,7 +100,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   });
 
   it('is idempotent - a second cancel does not withdraw twice', async () => {
-    const handle = MediaCache.getLive({ cacheId: 'cancel-dispatch', url: URL });
+    const handle = cache.getLive(URL);
     handle.cancel();
     handle.cancel();
     expect(mockNative.cancelDownload).toHaveBeenCalledTimes(1);

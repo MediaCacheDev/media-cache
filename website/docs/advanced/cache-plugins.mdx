@@ -331,11 +331,9 @@ For the web build of the same app, pass the JS plugin objects under `web.plugins
 
 ```ts
 await MediaCache.create({
-  config: {
-    name: "my-cache",
-    plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
-    web: { plugins: [myJsPlugin] },                 // JS instance, web only
-  },
+  name: "my-cache",
+  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
+  web: { plugins: [myJsPlugin] },                 // JS instance, web only
 });
 ```
 

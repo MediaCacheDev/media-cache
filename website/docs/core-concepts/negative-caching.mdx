@@ -211,31 +211,25 @@ await cache.get(url, { negativeCache: { consult: false } });
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    negativeCache: {
-      enabled: false,            // master switch - nothing happens until true
-      consult: true,             // read records, i.e. actually suppress
-      remember: true,            // write records
-      backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
-      honorServerHeaders: true,  // Retry-After / Cache-Control on the error wins
-      transport: false,          // don't remember offline/DNS - that's your network
-      maxEntries: 2048,
-      retainAfterExpirySeconds: 3600,
-      // perStatusCode: {
-      //   403: { remember: true, ttlSeconds: 60 },
-      //   503: { after: 5, ttlSeconds: 10 },
-      // },
-    },
+const cache = await MediaCache.create({
+  negativeCache: {
+    enabled: false,            // master switch - nothing happens until true
+    consult: true,             // read records, i.e. actually suppress
+    remember: true,            // write records
+    backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
+    honorServerHeaders: true,  // Retry-After / Cache-Control on the error wins
+    transport: false,          // don't remember offline/DNS - that's your network
+    maxEntries: 2048,
+    retainAfterExpirySeconds: 3600,
+    // perStatusCode: {
+    //   403: { remember: true, ttlSeconds: 60 },
+    //   503: { after: 5, ttlSeconds: 10 },
+    // },
   },
 });
 
 // Per-request escape hatch - forces one request through an active window.
-await MediaCache.get({
-  cacheId,
-  url,
-  options: { negativeCache: { consult: false } },
-});
+await cache.get(url, { negativeCache: { consult: false } });
 ```
 
 </TabItem>

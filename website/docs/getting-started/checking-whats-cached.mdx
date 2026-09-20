@@ -72,10 +72,7 @@ final cached = await cache.has('https://cdn.example.com/video.mp4');
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-const { value } = await MediaCache.has({
-  cacheId,
-  key: 'https://cdn.example.com/video.mp4',
-});
+const value = await cache.has('https://cdn.example.com/video.mp4');
 ```
 
 The `{ value }` wrapper is Capacitor's plugin convention, not a different API -

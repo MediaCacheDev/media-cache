@@ -19,74 +19,62 @@ npx cap sync
 
 ## Usage
 
+`MediaCache.create()` is the only thing the module exports as a value: it
+resolves to a `CacheInstance`, and every operation is a method on that
+instance. There is no `cacheId` to carry around.
+
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
 // Create a cache instance
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'my-app-cache',
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-    debug: false,
-  },
+const cache = await MediaCache.create({
+  name: 'my-app-cache',
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: 'cache-first',
+  debug: false,
 });
 
 // Fetch a resource (cache-first strategy)
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://example.com/video.mp4',
-  options: {
-    strategy: 'cache-first',
-    ttl: 3600,
-    tags: ['video', 'hero'],
-  },
+const result = await cache.get('https://example.com/video.mp4', {
+  strategy: 'cache-first',
+  ttl: 3600,
+  tags: ['video', 'hero'],
 });
 console.log(result.src, result.fromCache, result.sizeBytes);
 
 // Check cache status
-const { value: isCached } = await MediaCache.has({
-  cacheId,
-  key: result.key,
-});
+const isCached = await cache.has(result.key);
 
 // Get stats and metrics
-const stats = await MediaCache.getStats({ cacheId });
-const metrics = await MediaCache.getMetrics({ cacheId });
+const stats = await cache.getStats();
+const metrics = await cache.getMetrics();
+
+// Tear it down when the surface owning it goes away
+await cache.destroy();
 ```
 
 ### Video Streaming
 
 ```typescript
 // Create a streaming session (progressive = download near playback position)
-const { sessionId } = await MediaCache.createStreamingSession({
-  cacheId,
+const { sessionId } = await cache.createStreamingSession({
   key: 'hero-video',
   url: 'https://cdn.example.com/hero.mp4',
   options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
 });
 
 // Request a byte range
-await MediaCache.requestRange({
-  cacheId,
-  sessionId,
-  start: 0,
-  end: 1024 * 1024,
-});
+await cache.requestRange({ sessionId, fromBytes: 0, toBytes: 1024 * 1024 });
 
 // Check what's buffered
-const { ranges } = await MediaCache.getBufferedRanges({
-  cacheId,
-  key: 'hero-video',
-});
+const ranges = await cache.getBufferedRanges('hero-video');
 
 // Clean up
-await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+await cache.destroyStreamingSession({ sessionId });
 
 // Feed warming - register the entry + warm just the head, then forget the
 // session. A later session/player for the same key resumes from the cached head.
-await MediaCache.prefetchStream({
-  cacheId,
+await cache.prefetchStream({
   key: 'feed-item-1',
   url: 'https://cdn.example.com/feed-1.mp4',
   options: {
@@ -113,16 +101,18 @@ native player:
 | `"stream"` (default) | stream-while-cache | Native overlay player fed by the cache `MediaCacheDataSource` / resource loader - plays progressively while downloading. On web (no native layer), `cache.stream()` drives an embedded `<video>` (MSE or Service-Worker serve-and-fill). |
 | `"download"` | download-then-play | Runs `cache.get()` to fully download the file first, then hands the finished local file to the **same native overlay player** with no cache data source / resource loader in the playback path. Decoupled → instant/exact seek. On web (no native layer), the embedded `<video>` plays the local blob directly. |
 
-> Prefer a plain WebView `<video>` instead? Call `MediaCache.get(...)` yourself
+> Prefer a plain WebView `<video>` instead? Call `cache.get(...)` yourself
 > and bind your own `<video src>` to `media.src` (blob URL on web;
 > `Capacitor.convertFileSrc(file://…)` on native). The packaged
 > `<media-cache-player>` is always native.
+
+Which cache the element reads from is the `cache` **property**, not an
+attribute - an instance can't be spelled in HTML. Set it before `play()`:
 
 ```html
 <!-- streaming (default) -->
 <media-cache-player
   url="https://cdn.example.com/hero.mp4"
-  cache-id="my-cache"
   prefetch-strategy="progressive"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
@@ -130,7 +120,6 @@ native player:
 <!-- download-then-play (simple tier) -->
 <media-cache-player
   url="https://cdn.example.com/hero.mp4"
-  cache-id="my-cache"
   playback-mode="download"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
@@ -140,17 +129,21 @@ native player:
      stream-options is a JSON string; resolve signed URLs in JS. -->
 <media-cache-player
   url="https://cdn.example.com/hero.mp4"
-  cache-id="my-cache"
   stream-options='{"ttl":3600,"tags":["feed"],"headers":{"Authorization":"Bearer …"}}'
   video-eviction-mode="chunk"
   style="width: 100%; aspect-ratio: 16/9;"
 ></media-cache-player>
 ```
 
+```typescript
+document.querySelector('media-cache-player').cache = cache;
+```
+
 Both tiers expose the same imperative surface and events:
 
 ```typescript
 const el = document.querySelector('media-cache-player');
+el.cache = cache;              // required before the first play()
 await el.play();
 await el.pause();
 await el.seek(5000);           // ms
@@ -165,72 +158,89 @@ For direct control (the component wraps these for both tiers):
 
 ```typescript
 // Streaming tier - cache feeds the native player.
-const { playerId } = await MediaCache.createPlayer({
-  cacheId,
+const { playerId } = await cache.createPlayer({
   url: 'https://cdn.example.com/hero.mp4',
   options: { downloadMode: 'progressive', fetchAheadSeconds: 10 },
 });
 
 // Download tier - fully fetch first, then play the local file natively.
-const media = await MediaCache.get({ cacheId, url: 'https://cdn.example.com/hero.mp4' });
-const { playerId: dlPlayerId } = await MediaCache.createPlayer({
-  cacheId,
+const media = await cache.get('https://cdn.example.com/hero.mp4');
+const { playerId: dlPlayerId } = await cache.createPlayer({
   url: 'https://cdn.example.com/hero.mp4', // stays the cache key
   playbackMode: 'download',
   localSrc: media.src,                     // resolved local file path
 });
 
-await MediaCache.playerSeek({ playerId, positionMs: 5000 });
-await MediaCache.playerPause({ playerId });
-await MediaCache.playerPlay({ playerId });
-await MediaCache.destroyPlayer({ playerId });
+// The player verbs are scoped to a playerId, not to a cache - they ride on the
+// instance so there's nothing extra to import.
+await cache.playerSeek({ playerId, positionMs: 5000 });
+await cache.playerPause({ playerId });
+await cache.playerPlay({ playerId });
+await cache.destroyPlayer({ playerId });
 ```
 
 ## API Reference
 
+`MediaCache.create(config)` → `Promise<CacheInstance>` is the whole
+module-level surface. Everything below is a method on the instance.
+
+The hot operations take positional arguments and return the value itself; the
+long tail keeps the wire's single options object (minus `cacheId`, which the
+instance supplies) and the wire's wrapper object.
+
 ### Lifecycle
-- `create(config)` → `{ cacheId }`
-- `destroy(cacheId)`
+- `MediaCache.create(config?)` → `CacheInstance`
+- `cache.destroy()`
 
 ### Cache Operations
-- `get(cacheId, url, options?)` → `CachedMedia`
-- `has(cacheId, key)` → `{ value: boolean }`
-- `release(cacheId, key)` - free the resources backing a resolved `src`.
+- `cache.get(url, options?)` → `CachedMedia | null`
+- `cache.getLive(url, options?)` → `Handle` - awaitable, plus progress events and `cancel()`
+- `cache.put(url | null, data, options?)` → `string` (the key)
+- `cache.prefetch(urls | specs, sharedOptions?)`
+- `cache.has(urlOrKey)` → `boolean`
+- `cache.release(key)` - free the resources backing a resolved `src`.
   **Web-only effect**: in a PWA without a Service Worker, `get()` returns a
   `blob:` URL that pins the payload in memory until revoked; `release()`
   revokes every blob URL minted for the key. On iOS/Android (`file://` src)
   and in SW mode it's a no-op, so call it unconditionally when the consuming
   element is done (the `watchMedia` watcher calls it from `destroy()`).
-  Caveat: the scope is per `(cacheId, key)` - releasing revokes blob URLs for
-  *all* live consumers of that key (already-decoded `<img>`s keep displaying;
-  new loads need a fresh `get()`). `destroy(cacheId)` sweeps all of them.
-- `invalidate(cacheId, key)`
-- `invalidateByTag(cacheId, tag)` → `{ count }`
-- `clear(cacheId)`
+  Caveat: the scope is per key within this cache - releasing revokes blob URLs
+  for *all* live consumers of that key (already-decoded `<img>`s keep
+  displaying; new loads need a fresh `get()`). `cache.destroy()` sweeps all of
+  them.
+- `cache.invalidate(key)`
+- `cache.invalidateByTag(tag)` → `number`
+- `cache.clear()`
 
 ### Stats & Metrics
-- `getStats(cacheId)` → `CacheStats`
-- `getMetrics(cacheId)` → `CacheMetrics`
-- `resetMetrics(cacheId)`
+- `cache.getStats()` → `CacheStats`
+- `cache.getMetrics()` → `CacheMetrics`
+- `cache.resetMetrics()`
+
+### Events
+- `cache.on(eventType, listener, options?)` → `CacheSubscription` - already
+  scoped to this cache and this event type; `subscription.remove()` (or
+  `cache.off(subscription)`) detaches it. `options` carries the progress
+  cadence (`everyMs` / `deltaPercent` / `deltaBytes` / `leading` / `trailing`).
 
 ### Downloads
-- `enqueueDownload(cacheId, key, url, options?)`
-- `cancelDownload(cacheId, key)`
+- `cache.enqueueDownload({ key, url, options? })`
+- `cache.cancelDownload({ key })`
 
 ### Streaming
-- `createStreamingSession(cacheId, key, url, options?: StreamingSessionOptions)` → `{ sessionId }` - `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `videoEvictionMode`, `chunkSizeBytes`. Signed-URL resolution runs in JS (pass the resolved url).
-- `destroyStreamingSession(cacheId, sessionId)`
-- `requestRange(cacheId, sessionId, start, end)`
-- `sessionPlayerIdle(cacheId, sessionId)`
-- `getBufferedRanges(cacheId, key)` → `{ ranges: ByteRange[] }`
-- `prefetchStream(cacheId, key, url, options?: StreamingSessionOptions)` - registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
-- `setVideoEvictionMode(cacheId, key, mode)` → `{ value: boolean }` - switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
+- `cache.createStreamingSession({ key, url, options?: StreamingSessionOptions })` → `{ sessionId }` - `options` is a single `StreamingSessionOptions` bundle that extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → first-class streamed entry) and adds the streaming-only knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `videoStorageMode`, `videoEvictionMode`, `chunkSizeBytes`. Signed-URL resolution runs in JS (pass the resolved url).
+- `cache.destroyStreamingSession({ sessionId })`
+- `cache.requestRange({ sessionId, fromBytes, toBytes })`
+- `cache.sessionPlayerIdle({ sessionId })`
+- `cache.getBufferedRanges(key)` → `ByteRange[]`
+- `cache.prefetchStream({ key, url, options?: StreamingSessionOptions })` - registers a first-class cache entry and warms just the head, then releases the session (web maps to `cache.stream()` without `attach()`). Head size comes from `options.prefetchBytes` (preferred) / `options.prefetchSeconds`.
+- `cache.setVideoEvictionMode(key, mode)` → `boolean` - switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
 
 ### Video shape
 
 `videoStorageMode` ("how are the bytes laid out?"), `videoEvictionMode` ("what
 unit does eviction reclaim?") and `chunkSizeBytes` (default 4 MiB) are available
-both on `create({ config })` and per item on `StreamingSessionOptions`, with the
+both on `MediaCache.create(config)` and per item on `StreamingSessionOptions`, with the
 item winning. Both modes take `'whole'` or `'chunk'`.
 
 Leaving them out is not the same as passing `'whole'`. Asking for `'chunk'`
@@ -241,12 +251,12 @@ HLS/DASH parents are always chunk-stored - `videoStorageMode` does not apply to
 them - but their eviction mode is still a choice.
 
 ### Video player
-- `<media-cache-player>` web component - `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `video-eviction-mode` (`"whole"` | `"chunk"`) attributes.
-- Low-level: `createPlayer(cacheId, url, { playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` - `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
-- `playerPlay(playerId)` / `playerPause(playerId)`
-- `playerSeek(playerId, positionMs)`
-- `playerSetFullscreen(playerId, fullscreen)`
-- `destroyPlayer(playerId)`
+- `<media-cache-player>` web component - the `cache` property names the instance; `playback-mode="stream"` (default) | `"download"`; both tiers play through the native overlay player; methods `play()`, `pause()`, `seek(ms)`, `setFullscreen(bool)`; events `player-update`, `player-error`. Streaming tier also accepts `stream-options` (JSON option bundle) + `video-eviction-mode` (`"whole"` | `"chunk"`) attributes.
+- Low-level: `cache.createPlayer({ url, playbackMode?, localSrc?, mimeType?, playerPosition?, options? })` → `{ playerId, cacheKey }` - `playbackMode: 'stream' | 'download'`, `localSrc` (the `get()`-resolved local file, required for `'download'`), and (streaming tier) a single `options: StreamingSessionOptions` bundle.
+- `cache.playerPlay({ playerId })` / `cache.playerPause({ playerId })`
+- `cache.playerSeek({ playerId, positionMs })`
+- `cache.playerSetFullscreen({ playerId, fullscreen })`
+- `cache.destroyPlayer({ playerId })`
 
 ## Architecture
 

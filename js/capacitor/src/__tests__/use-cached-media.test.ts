@@ -27,6 +27,8 @@ import {
   deriveVersion,
   type CachedMediaState,
 } from '../use-cached-media';
+import { CacheInstance } from '../cache-instance';
+import { silentLog } from '../logging';
 import type {
   CachedMedia,
   CacheEntry,
@@ -64,6 +66,8 @@ function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
 
 interface Harness {
   plugin: MediaCachePlugin;
+  /** A real instance over the fake plugin - the watcher takes one of these. */
+  cache: CacheInstance;
   emitNativeEvent: (evt: MediaCacheEventPayload) => void;
   pluginListenerRemove: ReturnType<typeof vi.fn>;
   removeCacheListener: ReturnType<typeof vi.fn>;
@@ -96,12 +100,21 @@ function makeHarness(opts: {
     removeCacheListener,
     addListener: vi.fn(async (_name: string, fn: (e: MediaCacheEventPayload) => void) => {
       eventListeners.push(fn);
-      return { remove: pluginListenerRemove };
+      return {
+        remove: async () => {
+          // Actually detach, so a handler the instance took back off cannot
+          // keep receiving events here and hide a leak.
+          const at = eventListeners.indexOf(fn);
+          if (at >= 0) eventListeners.splice(at, 1);
+          return pluginListenerRemove();
+        },
+      };
     }),
   } as unknown as MediaCachePlugin;
 
   return {
     plugin,
+    cache: new CacheInstance({ plugin, cacheId: CACHE_ID, log: silentLog }),
     pluginListenerRemove,
     removeCacheListener,
     emitNativeEvent: (evt) => {
@@ -156,8 +169,8 @@ describe('watchMedia', () => {
   });
 
   it('initial state is loading=true when url is provided', () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     const s = w.getSnapshot();
     expect(s.loading).toBe(true);
     expect(s.status).toBe('downloading');
@@ -165,8 +178,8 @@ describe('watchMedia', () => {
   });
 
   it('initial state is loading=false when url is null/undefined', () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, null);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, null);
     const s = w.getSnapshot();
     expect(s.loading).toBe(false);
     expect(s.status).toBe('idle');
@@ -174,11 +187,11 @@ describe('watchMedia', () => {
   });
 
   it('emits resolved snapshot with stamped src + version after initial fetch', async () => {
-    const { plugin } = makeHarness({
+    const { plugin, cache } = makeHarness({
       result: makeResult({ sizeBytes: 2048 }),
       entry: makeEntry({ cachedBytes: 2048, lastAccessedAt: 5000 }),
     });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     const unsub = w.subscribe(listener);
     await flush();
     await flush();
@@ -201,7 +214,7 @@ describe('watchMedia', () => {
 
   it('walks status through downloading → cached → revalidating → revalidated on a 200 byte swap', async () => {
     let entryCall = 0;
-    const { plugin, emitNativeEvent } = makeHarness({
+    const { plugin, cache, emitNativeEvent } = makeHarness({
       result: makeResult({ sizeBytes: 100 }),
       entry: () => {
         entryCall += 1;
@@ -212,7 +225,7 @@ describe('watchMedia', () => {
     });
 
     const seen: string[] = [];
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     expect(w.getSnapshot().status).toBe('downloading');
     w.subscribe(() => {
       seen.push(w.getSnapshot().status);
@@ -240,12 +253,12 @@ describe('watchMedia', () => {
   });
 
   it('reverts to cached (not revalidated) when revalidation produces no version change (304 TTL refresh)', async () => {
-    const { plugin, emitNativeEvent } = makeHarness({
+    const { plugin, cache, emitNativeEvent } = makeHarness({
       result: makeResult({ sizeBytes: 100 }),
       entry: makeEntry({ cachedBytes: 100, lastAccessedAt: 1000 }),
     });
 
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     expect(w.getSnapshot().status).toBe('cached');
@@ -266,8 +279,8 @@ describe('watchMedia', () => {
   });
 
   it('surfaces status="error" when plugin.get throws', async () => {
-    const { plugin } = makeHarness({ getThrows: new Error('network down') });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({ getThrows: new Error('network down') });
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     expect(w.getSnapshot().status).toBe('error');
@@ -277,8 +290,8 @@ describe('watchMedia', () => {
   });
 
   it('surfaces status="idle" when plugin.get returns null', async () => {
-    const { plugin } = makeHarness({ result: null });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({ result: null });
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     expect(w.getSnapshot().status).toBe('idle');
@@ -286,8 +299,8 @@ describe('watchMedia', () => {
   });
 
   it('forwards user options on the initial fetch', async () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A, {
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A, {
       strategy: 'stale-while-revalidate',
       cacheKey: 'custom',
     });
@@ -306,7 +319,7 @@ describe('watchMedia', () => {
 
   it('re-emits with flipped version after entryRevalidated for matching key', async () => {
     let entryCall = 0;
-    const { plugin, emitNativeEvent } = makeHarness({
+    const { plugin, cache, emitNativeEvent } = makeHarness({
       result: () =>
         entryCall === 0
           ? makeResult({ sizeBytes: 100 })
@@ -319,7 +332,7 @@ describe('watchMedia', () => {
       },
     });
 
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     w.subscribe(listener);
     await flush();
     await flush();
@@ -357,8 +370,8 @@ describe('watchMedia', () => {
     // resolve. This avoids the TTL gotcha *and* prevents infinite
     // ping-pong with `stale-while-revalidate` strategies that would fire
     // their own background revalidations on every cache read.
-    const { plugin, emitNativeEvent } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A, {
+    const { plugin, cache, emitNativeEvent } = makeHarness({});
+    const w = watchMedia(cache, URL_A, {
       strategy: 'network-first',
     });
     await flush();
@@ -394,8 +407,8 @@ describe('watchMedia', () => {
   });
 
   it('ignores events for other cacheIds', async () => {
-    const { plugin, emitNativeEvent } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache, emitNativeEvent } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     const beforeCalls = (plugin.get as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -414,8 +427,8 @@ describe('watchMedia', () => {
   });
 
   it('ignores events for other keys', async () => {
-    const { plugin, emitNativeEvent } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache, emitNativeEvent } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     const beforeCalls = (plugin.get as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -434,8 +447,8 @@ describe('watchMedia', () => {
   });
 
   it('ignores non-revalidation event types', async () => {
-    const { plugin, emitNativeEvent } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache, emitNativeEvent } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     const beforeCalls = (plugin.get as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -461,8 +474,8 @@ describe('watchMedia', () => {
   });
 
   it('emits empty resolved state when plugin.get returns null', async () => {
-    const { plugin } = makeHarness({ result: null });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({ result: null });
+    const w = watchMedia(cache, URL_A);
     w.subscribe(listener);
     await flush();
     await flush();
@@ -476,8 +489,8 @@ describe('watchMedia', () => {
 
   it('surfaces errors thrown by plugin.get', async () => {
     const err = new Error('network down');
-    const { plugin } = makeHarness({ getThrows: err });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({ getThrows: err });
+    const w = watchMedia(cache, URL_A);
     w.subscribe(listener);
     await flush();
     await flush();
@@ -489,11 +502,11 @@ describe('watchMedia', () => {
   });
 
   it('falls back to size-only version when getEntry returns null', async () => {
-    const { plugin } = makeHarness({
+    const { plugin, cache } = makeHarness({
       result: makeResult({ sizeBytes: 333 }),
       entry: null,
     });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     expect(w.getSnapshot().version).toBe('333:0');
@@ -501,13 +514,13 @@ describe('watchMedia', () => {
   });
 
   it('tolerates getEntry throwing - still emits with fallback version', async () => {
-    const { plugin } = makeHarness({
+    const { plugin, cache } = makeHarness({
       result: makeResult({ sizeBytes: 444 }),
     });
     (plugin.getEntry as ReturnType<typeof vi.fn>).mockImplementation(async () => {
       throw new Error('entry read failed');
     });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     const s = w.getSnapshot();
@@ -517,8 +530,8 @@ describe('watchMedia', () => {
   });
 
   it('subscribe returns a working unsubscribe', async () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     const unsub = w.subscribe(listener);
     await flush();
     await flush();
@@ -535,8 +548,8 @@ describe('watchMedia', () => {
     // refresh() shares the revalidation re-emit path: it never re-issues
     // `plugin.get` (which would loop forever on a `network-first` /
     // `stale-while-revalidate` strategy), only re-reads metadata.
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     const beforeGetCalls = (plugin.get as ReturnType<typeof vi.fn>).mock.calls
@@ -556,8 +569,8 @@ describe('watchMedia', () => {
   });
 
   it('destroy() detaches plugin listener + removes native filter', async () => {
-    const { plugin, pluginListenerRemove, removeCacheListener } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache, pluginListenerRemove, removeCacheListener } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
@@ -571,8 +584,8 @@ describe('watchMedia', () => {
   });
 
   it('destroy() is idempotent', async () => {
-    const { plugin, pluginListenerRemove } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache, pluginListenerRemove } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
@@ -583,11 +596,11 @@ describe('watchMedia', () => {
   });
 
   it('destroy() releases the observed key (blob URL revocation on web)', async () => {
-    const { plugin } = makeHarness({});
+    const { plugin, cache } = makeHarness({});
     const release = vi.fn().mockResolvedValue(undefined);
     (plugin as unknown as { release: typeof release }).release = release;
 
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
@@ -596,8 +609,8 @@ describe('watchMedia', () => {
   });
 
   it('destroy() skips release when the plugin build lacks it (older native)', async () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
@@ -606,39 +619,40 @@ describe('watchMedia', () => {
   });
 
   it('destroy() before resolution has no observed key - release not called', async () => {
-    const { plugin } = makeHarness({});
+    const { plugin, cache } = makeHarness({});
     const release = vi.fn().mockResolvedValue(undefined);
     (plugin as unknown as { release: typeof release }).release = release;
 
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await w.destroy(); // no flush - get() has not resolved yet
 
     expect(release).not.toHaveBeenCalled();
   });
 
-  it('continues to work even if plugin.on() is not supported (best-effort)', async () => {
-    const { plugin, emitNativeEvent } = makeHarness({
-      registerListenerThrows: true,
-    });
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+  it('stays usable when the native filter cannot be registered (best-effort)', async () => {
+    const { plugin, cache } = makeHarness({ registerListenerThrows: true });
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
-    // JS broadcast handler is still attached → plugin-emitted events still
-    // flow. After the C14 fix the watcher does *not* re-issue `plugin.get`
-    // on revalidation; it refreshes metadata via `plugin.getEntry`. Assert
-    // that path is exercised here.
+
+    // The initial resolution still happened, so the consumer has bytes to bind.
+    expect(w.getSnapshot().status).toBe('cached');
+    expect(w.getSnapshot().src).toBeTruthy();
+
+    // What it loses is the event-driven path - `cache.on` takes the broadcast
+    // handler back off when the filter it depends on fails, rather than
+    // leaving a handler on the channel that nothing will feed. `refresh()`
+    // still re-reads metadata on demand. (After the C14 fix that read is
+    // `getEntry`, never a second `get`.)
+    const beforeGetCalls = (plugin.get as ReturnType<typeof vi.fn>).mock.calls.length;
     const beforeEntryCalls = (
       plugin.getEntry as ReturnType<typeof vi.fn>
     ).mock.calls.length;
-    emitNativeEvent({
-      cacheId: CACHE_ID,
-      type: 'entryRevalidated',
-      key: KEY,
-      sizeBytes: 0,
-      percent: 0,
-    });
+    await w.refresh();
     await flush();
-    await flush();
+    expect((plugin.get as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+      beforeGetCalls,
+    );
     expect(
       (plugin.getEntry as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBeGreaterThan(beforeEntryCalls);
@@ -648,7 +662,7 @@ describe('watchMedia', () => {
   it('coalesces overlapping refresh() calls', async () => {
     let inflight = 0;
     let peakInflight = 0;
-    const { plugin } = makeHarness({});
+    const { plugin, cache } = makeHarness({});
     (plugin.get as ReturnType<typeof vi.fn>).mockImplementation(async () => {
       inflight += 1;
       peakInflight = Math.max(peakInflight, inflight);
@@ -657,7 +671,7 @@ describe('watchMedia', () => {
       return makeResult();
     });
 
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
     await new Promise((r) => setTimeout(r, 10));
@@ -669,8 +683,8 @@ describe('watchMedia', () => {
   });
 
   it('snapshots returned by getSnapshot are stable until next emit', async () => {
-    const { plugin } = makeHarness({});
-    const w = watchMedia(plugin, CACHE_ID, URL_A);
+    const { plugin, cache } = makeHarness({});
+    const w = watchMedia(cache, URL_A);
     const a = w.getSnapshot();
     const b = w.getSnapshot();
     expect(a).toBe(b); // identity stability for useSyncExternalStore

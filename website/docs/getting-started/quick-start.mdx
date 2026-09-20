@@ -881,51 +881,44 @@ The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API a
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-// Create a cache once at app startup. Everything else is addressed by the
-// `cacheId` it hands back, so several independent caches can coexist.
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-  },
+// Create a cache once at app startup. Every operation is a method on the
+// instance it resolves to, so several independent caches can coexist.
+const cache = await MediaCache.create({
+  name: 'media',
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: 'cache-first',
 });
 
 // Fetch a resource
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://cdn.example.com/image.jpg',
-  options: { strategy: 'cache-first', tags: ['hero'] },
+const result = await cache.get('https://cdn.example.com/image.jpg', {
+  strategy: 'cache-first',
+  tags: ['hero'],
 });
 console.log(result.src, result.fromCache);   // src goes straight into <img src>
 
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
-const api = await MediaCache.get({
-  cacheId,
-  url: 'https://api.example.com/config.json',
-  options: { strategy: 'stale-while-revalidate' },
-});
+const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
 const config = await api.json<{ version: number }>();
 
 // Check existence
-const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
+const value = await cache.has('image.jpg');
 
 // Invalidation
-await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
-await MediaCache.invalidateByTag({ cacheId, tag: 'hero' });
-await MediaCache.clear({ cacheId });
+await cache.invalidate('image.jpg');
+await cache.invalidateByTag('hero');
+await cache.clear();
 
 // Pin / Unpin
-await MediaCache.pin({ cacheId, key: 'critical-asset.json' });
-await MediaCache.unpin({ cacheId, key: 'critical-asset.json' });
+await cache.pin('critical-asset.json');
+await cache.unpin('critical-asset.json');
 
 // Stats & Metrics
-const stats = await MediaCache.getStats({ cacheId });
-const metrics = await MediaCache.getMetrics({ cacheId });
+const stats = await cache.getStats();
+const metrics = await cache.getMetrics();
 
 // Release the instance when done
-await MediaCache.destroy({ cacheId });
+await cache.destroy();
 ```
 
 Video plays through the `<media-cache-player>` element that ships with the
@@ -933,12 +926,13 @@ plugin - a real AVPlayer / ExoPlayer on native, a `<video>` element on the
 web, both reading through the cache:
 
 ```tsx
-// `cache-id` is the id create() handed back. Stream-while-cache is the
-// default: playback starts immediately and the cache fills behind the
+// The element reads from whichever instance you hand it - a property, not an
+// attribute, because an instance can't be spelled in HTML. Stream-while-cache
+// is the default: playback starts immediately and the cache fills behind the
 // playhead. prefetch-strategy="full" caches the whole file for offline
 // instead. Size it with CSS - the native view follows the element's rect.
 <media-cache-player
-  cache-id={cacheId}
+  ref={(el) => { if (el) el.cache = cache; }}
   url="https://cdn.example.com/movie.mp4"
   prefetch-strategy="progressive"
   style={{ width: "100%", aspectRatio: "16/9" }}

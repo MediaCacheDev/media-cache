@@ -131,18 +131,16 @@ val media = cache.get("user-avatars/alice").await()
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - the resolver stays in JS, bound to the cacheId it was created with
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: "media",
-    resolveSignedUrl: async (key) => {
-      const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
-      return res.json();                      // { url, expiresAt? }
-    },
+// Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
+const cache = await MediaCache.create({
+  name: "media",
+  resolveSignedUrl: async (key) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+    return res.json();                      // { url, expiresAt? }
   },
 });
 
-await MediaCache.get({ cacheId, url: "user-avatars/alice" });
+await cache.get("user-avatars/alice");
 ```
 
 </TabItem>

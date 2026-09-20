@@ -16,9 +16,15 @@ import {
   IonButton,
   IonText,
 } from '@ionic/react';
-import { MediaCache, watchMedia, type CachedMediaState } from 'media-cache-capacitor';
+import {
+  MediaCache,
+  watchMedia,
+  type CacheInstance,
+  type CachedMediaState,
+  type CacheSubscription,
+} from 'media-cache-capacitor';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { useCacheId } from '../App';
+import { useCache } from '../App';
 import { testRegistry } from '../testRegistry';
 import { DemoPluginCounters } from '../demoPluginCounters';
 import { demoWebPlugins } from '../demoPluginsWeb';
@@ -223,12 +229,12 @@ async function ctlCountContains(needle: string): Promise<number> {
  * no - a rejection or a null - so a negative-cache op can assert on the
  * origin's request counter without pinning which one the platform used. */
 async function failingGet(
-  cacheId: string,
+  cache: CacheInstance,
   url: string,
   options?: Record<string, unknown>,
 ): Promise<void> {
   try {
-    await MediaCache.get({ cacheId, url, ...(options ? { options } : {}) } as never);
+    await cache.get(url, options as never);
   } catch {
     /* expected - the assertion is the origin hit count, not the error */
   }
@@ -236,44 +242,19 @@ async function failingGet(
 
 /** The composite (per-video) member ids cached under `parentKey` - the JS
  * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
- * segments land as members of ONE entry. The `.d.ts` may lag, so cast loosely. */
-async function compositeMemberIds(cacheId: string, parentKey: string): Promise<string[]> {
+ * segments land as members of ONE entry. */
+async function compositeMemberIds(cache: CacheInstance, parentKey: string): Promise<string[]> {
   try {
-    const mc = MediaCache as unknown as {
-      compositeListMembers(o: { cacheId: string; parentKey: string }): Promise<{
-        members: Array<{ id: string; present: boolean }>;
-      }>;
-    };
-    const { members } = await mc.compositeListMembers({ cacheId, parentKey });
+    const { members } = await cache.compositeListMembers({ parentKey });
     return (members ?? []).filter((m) => m.present).map((m) => m.id);
   } catch {
     return [];
   }
 }
 
-/** The imperative streaming slice of the plugin the V5 ops drive. The published
- * `.d.ts` may lag the canonical definitions (Verdaccio), so it's cast loosely -
- * same rationale as [callGetLive]/[callCreatePlayer]. */
-type CapPrefetch = {
-  prefetchStream(o: {
-    cacheId: string;
-    url: string;
-    options?: Record<string, unknown>;
-  }): Promise<void>;
-  getBufferedRanges(o: {
-    cacheId: string;
-    key: string;
-  }): Promise<{ ranges: IonByteRange[] }>;
-  getEntry(o: {
-    cacheId: string;
-    key: string;
-  }): Promise<{ cachedBytes?: number } | null>;
-};
-const capMc = (): CapPrefetch => MediaCache as unknown as CapPrefetch;
-
 /** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
 async function waitCachedBytes(
-  cacheId: string,
+  cache: CacheInstance,
   key: string,
   min: number,
   timeoutMs = 30000,
@@ -281,7 +262,7 @@ async function waitCachedBytes(
   const start = Date.now();
   let cached = 0;
   while (Date.now() - start < timeoutMs) {
-    const e = await capMc().getEntry({ cacheId, key });
+    const e = await cache.getEntry(key);
     cached = e?.cachedBytes ?? 0;
     if (cached >= min) return cached;
     await sleep(100);
@@ -304,14 +285,14 @@ type QueueShape = { activeDownloads: number; queuedDownloads: number };
  * was actually doing instead of just that it timed out.
  */
 async function waitForQueue(
-  cacheId: string,
+  cache: CacheInstance,
   pred: (s: QueueShape) => boolean,
   timeoutMs = 5000,
 ): Promise<QueueShape & { ok: boolean }> {
   const start = Date.now();
   let last: QueueShape = { activeDownloads: 0, queuedDownloads: 0 };
   for (;;) {
-    const s = await MediaCache.getStats({ cacheId });
+    const s = await cache.getStats();
     last = {
       activeDownloads: s.activeDownloads,
       queuedDownloads: s.queuedDownloads,
@@ -335,20 +316,6 @@ async function ctlBlackhole(on: boolean): Promise<void> {
 }
 
 type IonByteRange = { fromBytes: number; toBytes: number };
-type IonCacheProgress = {
-  playerId: string;
-  cachedBytes: number;
-  totalSize: number;
-  percent: number;
-  ranges: IonByteRange[];
-};
-type IonPlayback = {
-  playerId: string;
-  currentTime?: number;
-  duration?: number;
-  isPlaying?: boolean;
-  error?: string;
-};
 
 /** Accumulated video-op observations (mirrors RN `VideoEvents`). */
 type VideoEvents = {
@@ -370,8 +337,7 @@ type VideoEvents = {
  * the canonical source, but the installed `.d.ts` may lag. Casting keeps the op
  * table compiling against whatever version the test app is pinned to.
  */
-function callCreatePlayer(args: {
-  cacheId: string;
+function callCreatePlayer(cache: CacheInstance, args: {
   url: string;
   mimeType?: string;
   playbackMode?: 'stream' | 'download';
@@ -380,7 +346,7 @@ function callCreatePlayer(args: {
   muted?: boolean;
   options?: { downloadMode?: 'progressive' | 'full'; format?: 'hls' | 'dash'; bitrate?: string; cacheKey?: string };
 }): Promise<{ playerId: string; cacheKey: string }> {
-  return (MediaCache as unknown as {
+  return (cache as unknown as {
     createPlayer: (a: typeof args) => Promise<{ playerId: string; cacheKey: string }>;
   }).createPlayer(args);
 }
@@ -425,19 +391,18 @@ type HandleLike = PromiseLike<{
 };
 
 /**
- * Resolve the JS-side `MediaCache.getLive(...)` helper. Cast through
- * `unknown` for the same Verdaccio-lag reason as [HandleLike] - the
- * runtime function exists on the installed plugin proxy regardless
- * of whether its `.d.ts` advertises it.
+ * Resolve the instance's `getLive(...)`. Cast through `unknown` for the same
+ * Verdaccio-lag reason as [HandleLike] - the runtime method exists on the
+ * installed instance regardless of whether its `.d.ts` advertises it.
  */
-function callGetLive(args: { cacheId: string; url: string; options?: unknown }): HandleLike {
-  return ((MediaCache as unknown as {
-    getLive: (a: typeof args) => HandleLike;
-  }).getLive)(args);
+function callGetLive(cache: CacheInstance, url: string, options?: unknown): HandleLike {
+  return (cache as unknown as {
+    getLive: (u: string, o?: unknown) => HandleLike;
+  }).getLive(url, options);
 }
 
 const TestRunnerPage: React.FC = () => {
-  const cacheId = useCacheId();
+  const cache = useCache();
   const [result, setResult] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const contentRef = useRef<HTMLIonContentElement>(null);
@@ -462,8 +427,7 @@ const TestRunnerPage: React.FC = () => {
       }
       contentRef.current?.scrollToTop(300);
     },
-    [addLog],
-  );
+    [addLog],);
 
   // ── Video harness ──────────────────────────────────────────────────────────
   // Drives a REAL native player (ExoPlayer / AVPlayer) via createPlayer + the
@@ -505,13 +469,7 @@ const TestRunnerPage: React.FC = () => {
       // `playerId` is filled once createPlayer resolves; listeners are attached
       // first (so no early push is missed) and filter on it once known.
       let playerId = '';
-      const mc = MediaCache as unknown as {
-        addListener: (
-          name: string,
-          cb: (e: any) => void,
-        ) => Promise<{ remove: () => Promise<void> }>;
-      };
-      const playbackH = await mc.addListener('videoPlaybackEvent', (e: IonPlayback) => {
+      const playbackH = await cache.addListener('videoPlaybackEvent', (e) => {
         if (!playerId || e.playerId !== playerId) return;
         if (e.error) {
           events.error = e.error;
@@ -523,7 +481,7 @@ const TestRunnerPage: React.FC = () => {
         }
         if (e.currentTime != null) events.maxTime = Math.max(events.maxTime, e.currentTime);
       });
-      const progressH = await mc.addListener('videoCacheProgress', (e: IonCacheProgress) => {
+      const progressH = await cache.addListener('videoCacheProgress', (e) => {
         if (!playerId || e.playerId !== playerId) return;
         events.progressCount += 1;
         // Compare against the previously stored value *before* overwriting.
@@ -542,8 +500,7 @@ const TestRunnerPage: React.FC = () => {
         return pred();
       };
       try {
-        const created = await callCreatePlayer({
-          cacheId,
+        const created = await callCreatePlayer(cache, {
           url: spec.url,
           mimeType: spec.mimeType,
           playbackMode: spec.playbackMode ?? 'stream',
@@ -561,22 +518,21 @@ const TestRunnerPage: React.FC = () => {
               : undefined,
         });
         playerId = created.playerId;
-        await MediaCache.playerPlay({ playerId });
+        await cache.playerPlay({ playerId });
         return await driver({
           events,
           seekTo: async (s) => {
-            await MediaCache.playerSeek({ playerId, positionMs: Math.round(s * 1000) });
+            await cache.playerSeek({ playerId, positionMs: Math.round(s * 1000) });
           },
           waitFor,
         });
       } finally {
-        if (playerId) await MediaCache.destroyPlayer({ playerId }).catch(() => {});
+        if (playerId) await cache.destroyPlayer({ playerId }).catch(() => {});
         await playbackH.remove();
         await progressH.remove();
       }
     },
-    [cacheId],
-  );
+    [cache],);
 
   // Fully cache an asset by streaming it in `full` mode until the whole file has
   // landed (or the stream errors). Used to prime warm/offline replay ops.
@@ -589,13 +545,11 @@ const TestRunnerPage: React.FC = () => {
             () =>
               (events.totalSize > 0 && events.cachedBytes >= events.totalSize) ||
               events.error != null,
-            45000,
-          );
+            45000,);
           return events;
         },
       ),
-    [withVideoPlayer],
-  );
+    [withVideoPlayer],);
 
   // Cold-play `url` with a `bitrate` cap that must pin the LOW rendition, then
   // assert (a) the low rendition's segments were fetched + cached and (b) the
@@ -613,7 +567,7 @@ const TestRunnerPage: React.FC = () => {
       highNeedle: string;
       segExt: string;
     }): Promise<Result> => {
-      await MediaCache.clear({ cacheId });
+      await cache.clear();
       await ctlReset();
       return withVideoPlayer(
         { url: spec.url, format: spec.format, downloadMode: 'progressive', bitrate: spec.bitrate },
@@ -622,13 +576,13 @@ const TestRunnerPage: React.FC = () => {
           let lowSegs = 0;
           const start = Date.now();
           while (Date.now() - start < 30000) {
-            const ids = await compositeMemberIds(cacheId, spec.url);
+            const ids = await compositeMemberIds(cache, spec.url);
             lowSegs = ids.filter((i) => i.includes(spec.lowNeedle) && i.includes(spec.segExt)).length;
             if (lowSegs >= 3) break;
             await sleep(500);
           }
           await sleep(1000);
-          const ids = await compositeMemberIds(cacheId, spec.url);
+          const ids = await compositeMemberIds(cache, spec.url);
           lowSegs = ids.filter((i) => i.includes(spec.lowNeedle) && i.includes(spec.segExt)).length;
           const highSegs = ids.filter((i) => i.includes(spec.highNeedle) && i.includes(spec.segExt)).length;
           const highFetches = await ctlCountContains(spec.highNeedle);
@@ -652,19 +606,17 @@ const TestRunnerPage: React.FC = () => {
               members: ids.slice(0, 12),
             },
           };
-        },
-      );
+        },);
     },
-    [cacheId, withVideoPlayer],
-  );
+    [cache, withVideoPlayer],);
 
   const ops = [
     {
       id: 'get-miss',
       label: 'get (miss)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await cache.clear();
+        const r = await cache.get(TEST_URL_A);
         return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache } };
       },
     },
@@ -672,8 +624,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'get-hit',
       label: 'get (hit)',
       fn: async (): Promise<Result> => {
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await cache.get(TEST_URL_A);
+        const r = await cache.get(TEST_URL_A);
         return { ok: r !== null && r.fromCache, data: { fromCache: r?.fromCache } };
       },
     },
@@ -681,8 +633,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'has-true',
       label: 'has (true)',
       fn: async (): Promise<Result> => {
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        await cache.get(TEST_URL_A);
+        const value = await cache.has(TEST_URL_A);
         return { ok: value, data: { has: value } };
       },
     },
@@ -690,8 +642,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'has-false',
       label: 'has (false)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const { value } = await MediaCache.has({ cacheId, key: 'nonexistent' });
+        await cache.clear();
+        const value = await cache.has('nonexistent');
         return { ok: !value, data: { has: value } };
       },
     },
@@ -699,9 +651,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'invalidate',
       label: 'invalidate',
       fn: async (): Promise<Result> => {
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.invalidate({ cacheId, key: TEST_URL_A });
-        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        await cache.get(TEST_URL_A);
+        await cache.invalidate(TEST_URL_A);
+        const value = await cache.has(TEST_URL_A);
         return { ok: !value, data: { hasAfter: value } };
       },
     },
@@ -709,10 +661,10 @@ const TestRunnerPage: React.FC = () => {
       id: 'clear',
       label: 'clear',
       fn: async (): Promise<Result> => {
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.get({ cacheId, url: TEST_URL_B });
-        await MediaCache.clear({ cacheId });
-        const { entries } = await MediaCache.listAll({ cacheId });
+        await cache.get(TEST_URL_A);
+        await cache.get(TEST_URL_B);
+        await cache.clear();
+        const entries = await cache.listAll();
         return { ok: entries.length === 0, data: { count: entries.length } };
       },
     },
@@ -722,18 +674,13 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         // Warm three URLs fire-and-forget, then confirm every one is a hit and
         // resolves from cache without a re-fetch. Shared tags apply to all.
-        await MediaCache.clear({ cacheId });
-        await MediaCache.prefetch({
-          cacheId,
-          input: [TEST_URL_A, TEST_URL_B, TEST_URL_C],
-          sharedOptions: { tags: ['feed'] },
-        });
+        await cache.clear();
+        await cache.prefetch([TEST_URL_A, TEST_URL_B, TEST_URL_C], { tags: ['feed'] });
         const has = await Promise.all(
           [TEST_URL_A, TEST_URL_B, TEST_URL_C].map((url) =>
-            MediaCache.has({ cacheId, key: url }).then((r) => r.value),
-          ),
-        );
-        const a = await MediaCache.get({ cacheId, url: TEST_URL_A });
+            cache.has(url).then((r) => r),
+          ),);
+        const a = await cache.get(TEST_URL_A);
         return {
           ok: has.every(Boolean) && a?.fromCache === true,
           data: { has, fromCache: a?.fromCache },
@@ -746,10 +693,10 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         // Warm once, then warming again over the fresh entry is a no-op; the
         // entry stays a cache hit throughout.
-        await MediaCache.clear({ cacheId });
-        await MediaCache.prefetch({ cacheId, input: TEST_URL_A });
-        await MediaCache.prefetch({ cacheId, input: [TEST_URL_A] });
-        const r = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await cache.clear();
+        await cache.prefetch(TEST_URL_A);
+        await cache.prefetch([TEST_URL_A]);
+        const r = await cache.get(TEST_URL_A);
         return { ok: r?.fromCache === true, data: { fromCache: r?.fromCache } };
       },
     },
@@ -759,14 +706,10 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         // A per-item cacheKey stores the URL under a custom key: present under
         // the key, absent under the URL-derived key.
-        await MediaCache.clear({ cacheId });
-        await MediaCache.prefetch({
-          cacheId,
-          input: [{ url: TEST_URL_A, options: { cacheKey: 'pf-custom-key' } }],
-        });
-        const underKey = (await MediaCache.has({ cacheId, key: 'pf-custom-key' }))
-          .value;
-        const underUrl = (await MediaCache.has({ cacheId, key: TEST_URL_A })).value;
+        await cache.clear();
+        await cache.prefetch([{ url: TEST_URL_A, options: { cacheKey: 'pf-custom-key' } }]);
+        const underKey = (await cache.has('pf-custom-key'));
+        const underUrl = (await cache.has(TEST_URL_A));
         return {
           ok: underKey && !underUrl,
           data: { underKey, underUrl },
@@ -777,9 +720,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'stats',
       label: 'stats',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const s = await MediaCache.getStats({ cacheId });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        const s = await cache.getStats();
         return { ok: s.entryCount >= 1, data: s };
       },
     },
@@ -787,11 +730,11 @@ const TestRunnerPage: React.FC = () => {
       id: 'metrics',
       label: 'metrics',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.resetMetrics({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const m = await MediaCache.getMetrics({ cacheId });
+        await cache.clear();
+        await cache.resetMetrics();
+        await cache.get(TEST_URL_A);
+        await cache.get(TEST_URL_A);
+        const m = await cache.getMetrics();
         // Exact, not `>=`. On web `resetMetrics` was a no-op for a long time -
         // it was guarded on an engine method that did not exist - and `>=`
         // after a reset is satisfied by counters that carried over from every
@@ -821,10 +764,10 @@ const TestRunnerPage: React.FC = () => {
       id: 'list',
       label: 'list',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.get({ cacheId, url: TEST_URL_B });
-        const { entries } = await MediaCache.listAll({ cacheId });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        await cache.get(TEST_URL_B);
+        const entries = await cache.listAll();
         return {
           ok: entries.length === 2,
           data: { count: entries.length },
@@ -835,10 +778,10 @@ const TestRunnerPage: React.FC = () => {
       id: 'get-entry',
       label: 'getEntry returns metadata for cached key',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const entry = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
-        const missing = await MediaCache.getEntry({ cacheId, key: 'https://example.com/no-such-thing.bin' });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        const entry = await cache.getEntry(TEST_URL_A);
+        const missing = await cache.getEntry('https://example.com/no-such-thing.bin');
         return {
           ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && missing == null,
           data: { key: entry?.key, size: entry?.totalSize, missing },
@@ -849,23 +792,22 @@ const TestRunnerPage: React.FC = () => {
       id: 'events',
       label: 'events',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const { listenerId } = await MediaCache.on({ cacheId, eventType: 'downloadCompleted' });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.removeCacheListener({ cacheId, listenerId });
-        return { ok: true, data: { listenerId } };
+        await cache.clear();
+        let delivered = 0;
+        const sub = await cache.on('downloadCompleted', () => {
+          delivered += 1;
+        });
+        await cache.get(TEST_URL_A);
+        await sub.remove();
+        return { ok: delivered >= 1, data: { delivered } };
       },
     },
     {
       id: 'network-only',
       label: 'strategy: network-only',
       fn: async (): Promise<Result> => {
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const r = await MediaCache.get({
-          cacheId,
-          url: TEST_URL_A,
-          options: { strategy: 'network-only' },
-        });
+        await cache.get(TEST_URL_A);
+        const r = await cache.get(TEST_URL_A, { strategy: 'network-only' });
         return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache } };
       },
     },
@@ -873,13 +815,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'streaming',
       label: 'streaming session',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const { sessionId } = await MediaCache.createStreamingSession({
-          cacheId,
-          key: TEST_URL_A,
-          url: TEST_URL_A,
-        });
-        await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+        await cache.clear();
+        const { sessionId } = await cache.createStreamingSession({ key: TEST_URL_A, url: TEST_URL_A });
+        await cache.destroyStreamingSession({ sessionId });
         return { ok: true, data: { sessionId } };
       },
     },
@@ -887,21 +825,19 @@ const TestRunnerPage: React.FC = () => {
       id: 'eviction',
       label: 'eviction',
       fn: async (): Promise<Result> => {
-        const { cacheId: smallId } = await MediaCache.create({
-          config: { name: 'eviction_test', maxSizeBytes: 50 * 1024 },
-        });
+        const smallCache = await MediaCache.create({ name: 'eviction_test', maxSizeBytes: 50 * 1024 });
         try {
-          await MediaCache.get({ cacheId: smallId, url: TEST_URL_A });
-          await MediaCache.get({ cacheId: smallId, url: TEST_URL_B });
-          await MediaCache.get({ cacheId: smallId, url: TEST_URL_C });
-          const s = await MediaCache.getStats({ cacheId: smallId });
+          await smallCache.get(TEST_URL_A);
+          await smallCache.get(TEST_URL_B);
+          await smallCache.get(TEST_URL_C);
+          const s = await smallCache.getStats();
           const maxSize = 50 * 1024;
           return {
             ok: s.totalSizeBytes <= maxSize,
             data: { totalSize: s.totalSizeBytes, maxSize },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: smallId });
+          await smallCache.destroy();
         }
       },
     },
@@ -909,9 +845,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'ttl-expire',
       label: 'TTL: ttl=0 expires',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A, options: { ttl: 0 } });
-        const r2 = await MediaCache.get({ cacheId, url: TEST_URL_A });
+        await cache.clear();
+        await cache.get(TEST_URL_A, { ttl: 0 });
+        const r2 = await cache.get(TEST_URL_A);
         return { ok: r2 !== null && !r2.fromCache, data: { fromCache: r2?.fromCache } };
       },
     },
@@ -919,14 +855,10 @@ const TestRunnerPage: React.FC = () => {
       id: 'network-first',
       label: 'strategy: network-first',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const r = await MediaCache.get({
-          cacheId,
-          url: TEST_URL_A,
-          options: { strategy: 'network-first' },
-        });
-        const { value } = await MediaCache.has({ cacheId, key: TEST_URL_A });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        const r = await cache.get(TEST_URL_A, { strategy: 'network-first' });
+        const value = await cache.has(TEST_URL_A);
         return { ok: value, data: { fromCache: r?.fromCache, hasEntry: value } };
       },
     },
@@ -934,13 +866,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'cache-only',
       label: 'strategy: cache-only',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const r = await MediaCache.get({
-          cacheId,
-          url: TEST_URL_A,
-          options: { strategy: 'cache-only' },
-        });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        const r = await cache.get(TEST_URL_A, { strategy: 'cache-only' });
         return { ok: r !== null && r.fromCache, data: { fromCache: r?.fromCache } };
       },
     },
@@ -949,9 +877,9 @@ const TestRunnerPage: React.FC = () => {
       label: 'SWR: stale-in-window returns cached',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/stale-in-window`;
-        await MediaCache.invalidate({ cacheId, key: url });
-        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        await cache.invalidate(url);
+        const r1 = await cache.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         return { ok: r2?.fromCache === true, data: { firstFromCache: r1?.fromCache, secondFromCache: r2?.fromCache } };
       },
     },
@@ -960,9 +888,9 @@ const TestRunnerPage: React.FC = () => {
       label: 'SWR: fresh entry - no bg revalidation',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/fresh`;
-        await MediaCache.invalidate({ cacheId, key: url });
-        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        await cache.invalidate(url);
+        const r1 = await cache.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         return { ok: !r1?.fromCache && r2?.fromCache === true, data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache } };
       },
     },
@@ -971,12 +899,12 @@ const TestRunnerPage: React.FC = () => {
       label: 'SWR: stale-in-window, 304 refreshes TTL',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/stale-in-window`;
-        await MediaCache.invalidate({ cacheId, key: url });
-        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        await cache.invalidate(url);
+        const r1 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         const initialSize = r1?.sizeBytes;
-        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        const r2 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         await new Promise(res => setTimeout(res, 2000));
-        const r3 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        const r3 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         return {
           ok: r2?.fromCache === true && r3?.fromCache === true && r3?.sizeBytes === initialSize,
           data: { r2Cache: r2?.fromCache, r3Cache: r3?.fromCache, initialSize, r3Size: r3?.sizeBytes },
@@ -988,12 +916,12 @@ const TestRunnerPage: React.FC = () => {
       label: 'SWR: stale-in-window, 200 updates data',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/changed`;
-        await MediaCache.invalidate({ cacheId, key: url });
-        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        await cache.invalidate(url);
+        const r1 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         const v1Size = r1?.sizeBytes;
-        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        const r2 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         await new Promise(res => setTimeout(res, 2000));
-        const r3 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        const r3 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         return {
           ok: r2?.fromCache === true && r3?.fromCache === true && r3?.sizeBytes !== v1Size,
           data: { r2Cache: r2?.fromCache, r3Cache: r3?.fromCache, v1Size, v2Size: r3?.sizeBytes },
@@ -1005,9 +933,9 @@ const TestRunnerPage: React.FC = () => {
       label: 'SWR: too-stale triggers blocking fetch',
       fn: async (): Promise<Result> => {
         const url = `${TEST_SERVER}/swr/too-stale`;
-        await MediaCache.invalidate({ cacheId, key: url });
-        const r1 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
-        const r2 = await MediaCache.get({ cacheId, url, options: { strategy: 'stale-while-revalidate' } });
+        await cache.invalidate(url);
+        const r1 = await cache.get(url, { strategy: 'stale-while-revalidate' });
+        const r2 = await cache.get(url, { strategy: 'stale-while-revalidate' });
         return {
           ok: !r1?.fromCache && !r2?.fromCache,
           data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache },
@@ -1018,12 +946,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'invalidate-by-tag',
       label: 'invalidateByTag',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A, options: { tags: ['group-a'] } });
-        await MediaCache.get({ cacheId, url: TEST_URL_B, options: { tags: ['group-a'] } });
-        await MediaCache.get({ cacheId, url: TEST_URL_C, options: { tags: ['group-b'] } });
-        const { count } = await MediaCache.invalidateByTag({ cacheId, tag: 'group-a' });
-        const { entries } = await MediaCache.listAll({ cacheId });
+        await cache.clear();
+        await cache.get(TEST_URL_A, { tags: ['group-a'] });
+        await cache.get(TEST_URL_B, { tags: ['group-a'] });
+        await cache.get(TEST_URL_C, { tags: ['group-b'] });
+        const count = await cache.invalidateByTag('group-a');
+        const entries = await cache.listAll();
         return { ok: entries.length === 1, data: { removedCount: count, remaining: entries.length } };
       },
     },
@@ -1031,9 +959,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'sync',
       label: 'sync',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        const syncResult = await MediaCache.sync({ cacheId });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        const syncResult = await cache.sync();
         return { ok: true, data: syncResult };
       },
     },
@@ -1041,12 +969,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'pin-unpin',
       label: 'pin/unpin',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: TEST_URL_A });
-        await MediaCache.pin({ cacheId, key: TEST_URL_A });
-        const entryPinned = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
-        await MediaCache.unpin({ cacheId, key: TEST_URL_A });
-        const entryUnpinned = await MediaCache.getEntry({ cacheId, key: TEST_URL_A });
+        await cache.clear();
+        await cache.get(TEST_URL_A);
+        await cache.pin(TEST_URL_A);
+        const entryPinned = await cache.getEntry(TEST_URL_A);
+        await cache.unpin(TEST_URL_A);
+        const entryUnpinned = await cache.getEntry(TEST_URL_A);
         return {
           ok: entryPinned?.pinned === true && entryUnpinned?.pinned === false,
           data: { pinned: entryPinned?.pinned, unpinned: entryUnpinned?.pinned },
@@ -1058,9 +986,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'ttl-max-age',
       label: 'TTL: max-age caches',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r1 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/max-age` });
-        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/max-age` });
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/ttl/max-age`);
+        const r2 = await cache.get(`${TEST_SERVER}/ttl/max-age`);
         return {
           ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache,
           data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache },
@@ -1073,9 +1001,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'ttl-no-store',
       label: 'TTL: no-store is ignored (cached)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/no-store` });
-        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/no-store` });
+        await cache.clear();
+        await cache.get(`${TEST_SERVER}/ttl/no-store`);
+        const r2 = await cache.get(`${TEST_SERVER}/ttl/no-store`);
         return { ok: r2 !== null && r2.fromCache, data: { fromCache: r2?.fromCache } };
       },
     },
@@ -1083,9 +1011,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'ttl-immutable',
       label: 'TTL: immutable caches forever',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r1 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/immutable` });
-        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/immutable` });
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/ttl/immutable`);
+        const r2 = await cache.get(`${TEST_SERVER}/ttl/immutable`);
         return {
           ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache,
           data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache },
@@ -1096,9 +1024,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'ttl-override',
       label: 'TTL: ttl=0 overrides max-age',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/max-age`, options: { ttl: 0 } });
-        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/ttl/max-age` });
+        await cache.clear();
+        await cache.get(`${TEST_SERVER}/ttl/max-age`, { ttl: 0 });
+        const r2 = await cache.get(`${TEST_SERVER}/ttl/max-age`);
         return { ok: r2 !== null && !r2.fromCache, data: { fromCache: r2?.fromCache } };
       },
     },
@@ -1107,18 +1035,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'signed-url-resolve',
       label: 'Signed URL: resolve + fetch',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r = await MediaCache.get({
-          cacheId,
-          url: `${TEST_SERVER}/signed/asset.bin?token=valid`,
-          options: {
+        await cache.clear();
+        const r = await cache.get(`${TEST_SERVER}/signed/asset.bin?token=valid`, {
             cacheKey: 'signed-ionic-1',
             resolveSignedUrl: async () => ({
               url: `${TEST_SERVER}/signed/asset.bin?token=valid`,
               expiresAt: Date.now() + 600_000,
             }),
-          },
-        });
+          });
         return { ok: r !== null && !r.fromCache, data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes } };
       },
     },
@@ -1126,14 +1050,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'signed-url-cache-hit',
       label: 'Signed URL: cache hit by key',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         let callCount = 0;
         const resolver = async () => {
           callCount++;
           return { url: `${TEST_SERVER}/signed/asset.bin?token=tok-${callCount}`, expiresAt: Date.now() + 600_000 };
         };
-        await MediaCache.get({ cacheId, url: `${TEST_SERVER}/signed/asset.bin?token=tok-1`, options: { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver } });
-        const r2 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/signed/asset.bin?token=tok-2`, options: { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver } });
+        await cache.get(`${TEST_SERVER}/signed/asset.bin?token=tok-1`, { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver });
+        const r2 = await cache.get(`${TEST_SERVER}/signed/asset.bin?token=tok-2`, { cacheKey: 'signed-hit-ionic', resolveSignedUrl: resolver });
         return { ok: r2 !== null && r2.fromCache, data: { fromCache: r2?.fromCache, resolverCalls: callCount } };
       },
     },
@@ -1141,14 +1065,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'signed-url-403-retry',
       label: 'Signed URL: 403 → re-resolve',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         let callCount = 0;
         const resolver = async () => {
           callCount++;
           const token = callCount === 1 ? 'expired' : 'fresh';
           return { url: `${TEST_SERVER}/signed/retry.bin?token=${token}`, expiresAt: Date.now() + 600_000 };
         };
-        const r = await MediaCache.get({ cacheId, url: 'signed-retry-ionic', options: { cacheKey: 'signed-retry-ionic', resolveSignedUrl: resolver } });
+        const r = await cache.get('signed-retry-ionic', { cacheKey: 'signed-retry-ionic', resolveSignedUrl: resolver });
         return { ok: r !== null && callCount === 2, data: { resolverCalls: callCount, sizeBytes: r?.sizeBytes } };
       },
     },
@@ -1157,8 +1081,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'signedUrl: config resolver on bare gets',
       fn: async (): Promise<Result> => {
         let configCalls = 0;
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: 'signed_config_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1167,20 +1090,15 @@ const TestRunnerPage: React.FC = () => {
                 expiresAt: Date.now() + 600_000,
               };
             },
-          },
-        });
-        try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: 'signed-config-ionic',
-            options: { cacheKey: 'signed-config-ionic' },
           });
+        try {
+          const r = await scopedCache.get('signed-config-ionic', { cacheKey: 'signed-config-ionic' });
           return {
             ok: r !== null && !r.fromCache && configCalls === 1,
             data: { configCalls, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -1190,8 +1108,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         let configCalls = 0;
         let perReqCalls = 0;
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: 'signed_override_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1200,13 +1117,9 @@ const TestRunnerPage: React.FC = () => {
                 expiresAt: Date.now() + 600_000,
               };
             },
-          },
-        });
+          });
         try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: 'signed-override-ionic',
-            options: {
+          const r = await scopedCache.get('signed-override-ionic', {
               cacheKey: 'signed-override-ionic',
               resolveSignedUrl: async () => {
                 perReqCalls++;
@@ -1215,14 +1128,13 @@ const TestRunnerPage: React.FC = () => {
                   expiresAt: Date.now() + 600_000,
                 };
               },
-            },
-          });
+            });
           return {
             ok: r !== null && !r.fromCache && perReqCalls === 1 && configCalls === 0,
             data: { configCalls, perReqCalls, fromCache: r?.fromCache },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -1231,8 +1143,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'signedUrl: config resolver retries after 403',
       fn: async (): Promise<Result> => {
         let configCalls = 0;
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: 'signed_config_403_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1242,20 +1153,15 @@ const TestRunnerPage: React.FC = () => {
                 expiresAt: Date.now() + 600_000,
               };
             },
-          },
-        });
-        try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: 'signed-config-retry-ionic',
-            options: { cacheKey: 'signed-config-retry-ionic' },
           });
+        try {
+          const r = await scopedCache.get('signed-config-retry-ionic', { cacheKey: 'signed-config-retry-ionic' });
           return {
             ok: r !== null && configCalls === 2,
             data: { configCalls, sizeBytes: r?.sizeBytes },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -1283,14 +1189,9 @@ const TestRunnerPage: React.FC = () => {
         // is the only way to say it - the flag is what the shim turns into a
         // credentialed request, and without it the browser sends no cookie to
         // another origin no matter what the jar holds.
-        const { cacheId: onId } = await MediaCache.create({
-          config: { name: `cookies_on_ionic_${Date.now()}`, cookies: true },
-        });
+        const cookiesOnCache = await MediaCache.create({ name: `cookies_on_ionic_${Date.now()}`, cookies: true });
         try {
-          const r = await MediaCache.get({
-            cacheId: onId,
-            url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
-          });
+          const r = await cookiesOnCache.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
           return {
             ok: r !== null && !r.fromCache && r.sizeBytes === 8192,
             data: {
@@ -1301,7 +1202,7 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: onId });
+          await cookiesOnCache.destroy();
         }
       },
     },
@@ -1315,17 +1216,12 @@ const TestRunnerPage: React.FC = () => {
         if ((await waitForSession(session)) !== session) {
           return { ok: false, error: 'the app never established a session to opt out of' };
         }
-        const { cacheId: offId } = await MediaCache.create({
-          config: { name: `cookies_off_ionic_${Date.now()}`, cookies: false },
-        });
+        const cookiesOffCache = await MediaCache.create({ name: `cookies_off_ionic_${Date.now()}`, cookies: false });
         try {
           let failed = false;
           let error: string | undefined;
           try {
-            const r = await MediaCache.get({
-              cacheId: offId,
-              url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
-            });
+            const r = await cookiesOffCache.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
             failed = r === null;
           } catch (e: any) {
             failed = true;
@@ -1333,7 +1229,7 @@ const TestRunnerPage: React.FC = () => {
           }
           return { ok: failed, data: { failed, error } };
         } finally {
-          await MediaCache.destroy({ cacheId: offId });
+          await cookiesOffCache.destroy();
         }
       },
     },
@@ -1346,18 +1242,12 @@ const TestRunnerPage: React.FC = () => {
       // beside the other two, which do run there now.
       fn: async (): Promise<Result> => {
         const session = await loginSession();
-        const { cacheId: offId } = await MediaCache.create({
-          config: { name: `cookies_explicit_ionic_${Date.now()}`, cookies: false },
-        });
+        const cookiesOffCache = await MediaCache.create({ name: `cookies_explicit_ionic_${Date.now()}`, cookies: false });
         try {
-          const r = await MediaCache.get({
-            cacheId: offId,
-            url: `${TEST_SERVER}/auth/protected?t=${Date.now()}`,
-            options: { headers: { Cookie: `mcsession=${session}` } },
-          });
+          const r = await cookiesOffCache.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`, { headers: { Cookie: `mcsession=${session}` } });
           return { ok: r !== null && r.sizeBytes === 8192, data: { sizeBytes: r?.sizeBytes, session } };
         } finally {
-          await MediaCache.destroy({ cacheId: offId });
+          await cookiesOffCache.destroy();
         }
       },
     },
@@ -1366,9 +1256,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'etag-stored',
       label: 'ETag: stored from response',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/etag/fresh` });
-        const { value: hasEntry } = await MediaCache.has({ cacheId, key: `${TEST_SERVER}/etag/fresh` });
+        await cache.clear();
+        const r = await cache.get(`${TEST_SERVER}/etag/fresh`);
+        const hasEntry = await cache.has(`${TEST_SERVER}/etag/fresh`);
         return { ok: r !== null && !r.fromCache && hasEntry, data: { fromCache: r?.fromCache, hasEntry } };
       },
     },
@@ -1376,16 +1266,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'etag-304',
       label: 'ETag: SWR 304 refreshes TTL',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r1 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/etag/revalidate` });
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/etag/revalidate`);
         const initialSize = r1?.sizeBytes ?? 0;
-        const r2 = await MediaCache.get({
-          cacheId,
-          url: `${TEST_SERVER}/etag/revalidate`,
-          options: { strategy: 'stale-while-revalidate' },
-        });
+        const r2 = await cache.get(`${TEST_SERVER}/etag/revalidate`, { strategy: 'stale-while-revalidate' });
         await new Promise(res => setTimeout(res, 2000));
-        const r3 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/etag/revalidate` });
+        const r3 = await cache.get(`${TEST_SERVER}/etag/revalidate`);
         return {
           ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache &&
               r3 !== null && r3.fromCache && r3.sizeBytes === initialSize,
@@ -1397,16 +1283,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'etag-update',
       label: 'ETag: SWR 200 updates data',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const r1 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/etag/update` });
+        await cache.clear();
+        const r1 = await cache.get(`${TEST_SERVER}/etag/update`);
         const initialSize = r1?.sizeBytes ?? 0;
-        const r2 = await MediaCache.get({
-          cacheId,
-          url: `${TEST_SERVER}/etag/update`,
-          options: { strategy: 'stale-while-revalidate' },
-        });
+        const r2 = await cache.get(`${TEST_SERVER}/etag/update`, { strategy: 'stale-while-revalidate' });
         await new Promise(res => setTimeout(res, 2000));
-        const r3 = await MediaCache.get({ cacheId, url: `${TEST_SERVER}/etag/update` });
+        const r3 = await cache.get(`${TEST_SERVER}/etag/update`);
         const sizeChanged = (r3?.sizeBytes ?? 0) !== initialSize && (r3?.sizeBytes ?? 0) > 0;
         return {
           ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache &&
@@ -1424,7 +1306,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'watchmedia-revalidation',
       label: 'watchMedia: SWR 200 flips src#v=… reactively',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         // /swr/changed responds with `max-age=0, stale-while-revalidate=3600`
         // on every hit - keeps the entry permanently stale-in-window so each
         // SWR call triggers a real background revalidation. /etag/update is
@@ -1433,13 +1315,13 @@ const TestRunnerPage: React.FC = () => {
         const url = `${TEST_SERVER}/swr/changed`;
         // Prime the cache so the watcher resolves to a stable initial entry
         // (avoids racing the initial fetch against the SWR trigger below).
-        const primed = await MediaCache.get({ cacheId, url });
+        const primed = await cache.get(url);
         if (!primed || primed.fromCache) {
           return { ok: false, error: 'priming get unexpectedly served from cache' };
         }
 
         const snapshots: CachedMediaState[] = [];
-        const watcher = watchMedia(MediaCache, cacheId, url);
+        const watcher = watchMedia(cache, url);
         const unsub = watcher.subscribe(() => snapshots.push(watcher.getSnapshot()));
 
         try {
@@ -1463,11 +1345,7 @@ const TestRunnerPage: React.FC = () => {
           // "swr-v2" → "swr-v1" because /swr/changed only matches the
           // initial "swr-v1" ETag - so bytes change again, version flips,
           // entryRevalidated fires.
-          const swr = await MediaCache.get({
-            cacheId,
-            url,
-            options: { strategy: 'stale-while-revalidate' },
-          });
+          const swr = await cache.get(url, { strategy: 'stale-while-revalidate' });
           if (!swr || !swr.fromCache) {
             return { ok: false, error: 'SWR get did not return cached bytes synchronously' };
           }
@@ -1503,13 +1381,13 @@ const TestRunnerPage: React.FC = () => {
       id: 'cache-key',
       label: 'cacheKey: custom key groups URLs',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         const key = 'custom-logical-key-ionic';
-        const r1 = await MediaCache.get({ cacheId, url: TEST_URL_A, options: { cacheKey: key } });
-        const r2 = await MediaCache.get({ cacheId, url: TEST_URL_B, options: { cacheKey: key } });
-        const { value: hasByKey } = await MediaCache.has({ cacheId, key });
-        const { value: hasByUrlA } = await MediaCache.has({ cacheId, key: TEST_URL_A });
-        const { entries } = await MediaCache.listAll({ cacheId });
+        const r1 = await cache.get(TEST_URL_A, { cacheKey: key });
+        const r2 = await cache.get(TEST_URL_B, { cacheKey: key });
+        const hasByKey = await cache.has(key);
+        const hasByUrlA = await cache.has(TEST_URL_A);
+        const entries = await cache.listAll();
         return {
           ok: r1 !== null && !r1.fromCache && r2 !== null && r2.fromCache &&
               hasByKey && !hasByUrlA && entries.length === 1,
@@ -1527,14 +1405,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'default-strategy',
       label: 'defaultStrategy config at create',
       fn: async (): Promise<Result> => {
-        const { cacheId: nfId } = await MediaCache.create({
-          config: { name: 'default_strategy_test', defaultStrategy: 'network-first' },
-        });
+        const networkFirstCache = await MediaCache.create({ name: 'default_strategy_test', defaultStrategy: 'network-first' });
         try {
-          await MediaCache.clear({ cacheId: nfId });
-          const r1 = await MediaCache.get({ cacheId: nfId, url: TEST_URL_A });
-          const r2 = await MediaCache.get({ cacheId: nfId, url: TEST_URL_A });
-          const { value: hasEntry } = await MediaCache.has({ cacheId: nfId, key: TEST_URL_A });
+          await networkFirstCache.clear();
+          const r1 = await networkFirstCache.get(TEST_URL_A);
+          const r2 = await networkFirstCache.get(TEST_URL_A);
+          const hasEntry = await networkFirstCache.has(TEST_URL_A);
           return {
             ok: r1 !== null && !r1.fromCache && r2 !== null && !r2.fromCache && hasEntry,
             data: {
@@ -1544,7 +1420,7 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: nfId });
+          await networkFirstCache.destroy();
         }
       },
     },
@@ -1552,27 +1428,21 @@ const TestRunnerPage: React.FC = () => {
       id: 'event-types',
       label: 'emitter: multi types covered',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         const seen = new Set<string>();
-        // Capacitor plugins expose a generic addListener via their base class.
-        // notifyListeners(name, data) delivers `data` directly to the JS handler,
-        // so the payload is flat - `{ cacheId, type, key, sizeBytes, percent }`,
-        // NOT `{ event: { type, ... } }`.
-        const handle = await (MediaCache as any).addListener(
-          'MediaCacheEvent',
-          (evt: any) => {
-            if (evt?.type) seen.add(evt.type);
-          },
-        );
         const required = ['cacheMiss', 'downloadStarted', 'downloadCompleted', 'cacheHit', 'cacheCleared'];
-        const listeners: { listenerId: string }[] = [];
+        const subs: CacheSubscription[] = [];
         try {
           for (const t of required) {
-            listeners.push(await MediaCache.on({ cacheId, eventType: t as any }));
+            subs.push(
+              await cache.on(t as any, (evt) => {
+                if (evt?.type) seen.add(evt.type);
+              }),
+            );
           }
-          await MediaCache.get({ cacheId, url: TEST_URL_A });
-          await MediaCache.get({ cacheId, url: TEST_URL_A });
-          await MediaCache.clear({ cacheId });
+          await cache.get(TEST_URL_A);
+          await cache.get(TEST_URL_A);
+          await cache.clear();
           await new Promise((r) => setTimeout(r, 500));
           const missing = required.filter((t) => !seen.has(t));
           return {
@@ -1580,10 +1450,9 @@ const TestRunnerPage: React.FC = () => {
             data: { seen: Array.from(seen), missing },
           };
         } finally {
-          for (const { listenerId } of listeners) {
-            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          for (const sub of subs) {
+            await sub.remove();
           }
-          await handle.remove();
         }
       },
     },
@@ -1591,29 +1460,21 @@ const TestRunnerPage: React.FC = () => {
       id: 'sync-events',
       label: 'reconcile: cacheSyncCompleted fires',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         let syncCount = 0;
-        const handle = await (MediaCache as any).addListener(
-          'MediaCacheEvent',
-          (evt: any) => {
-            if (evt?.type === 'cacheSyncCompleted') syncCount++;
-          },
-        );
-        const { listenerId } = await MediaCache.on({
-          cacheId,
-          eventType: 'cacheSyncCompleted' as any,
+        const sub = await cache.on('cacheSyncCompleted' as any, () => {
+          syncCount++;
         });
         try {
-          await MediaCache.get({ cacheId, url: TEST_URL_A });
-          await MediaCache.sync({ cacheId });
+          await cache.get(TEST_URL_A);
+          await cache.sync();
           await new Promise((r) => setTimeout(r, 500));
           return {
             ok: syncCount >= 1,
             data: { syncCount },
           };
         } finally {
-          await MediaCache.removeCacheListener({ cacheId, listenerId });
-          await handle.remove();
+          await sub.remove();
         }
       },
     },
@@ -1629,7 +1490,7 @@ const TestRunnerPage: React.FC = () => {
         // - regardless of how many subscribers are installed. Without the
         // refcounted-shared-sub fix, each on() registers an independent
         // callback and event counts multiply by the subscriber count.
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         const N = 20; // distinct keys
         const K = 3; // gets per key (1 download + K-1 cache hits)
         // M on() subscriptions for each event type - if the native bridge
@@ -1637,42 +1498,35 @@ const TestRunnerPage: React.FC = () => {
         const M = 3;
 
         const events: Array<{ type: string; key: string }> = [];
-        const handle = await (MediaCache as any).addListener(
-          'MediaCacheEvent',
-          (evt: any) => {
-            if (evt?.type === 'downloadStarted' ||
-                evt?.type === 'downloadCompleted' ||
-                evt?.type === 'cacheHit') {
-              events.push({ type: evt.type, key: evt.key });
-            }
-          },
-        );
 
-        const listenerIds: string[] = [];
+        const subscriptions: CacheSubscription[] = [];
         try {
           for (let i = 0; i < M; i++) {
             for (const t of ['downloadStarted', 'downloadCompleted', 'cacheHit']) {
-              const { listenerId } = await MediaCache.on({
-                cacheId,
-                eventType: t as any,
-              });
-              listenerIds.push(listenerId);
+              // Only the first subscription per type records. The other M-1
+              // exist to prove extra subscribers neither duplicate nor drop
+              // native emission - the counts below are per-event, not
+              // per-subscriber.
+              const records = i === 0;
+              subscriptions.push(
+                await cache.on(t as any, (evt) => {
+                  if (records) events.push({ type: evt.type, key: evt.key });
+                }),
+              );
             }
           }
 
           const urls = Array.from(
             { length: N },
-            (_, i) => `${TEST_SERVER}/image/a?stress=${i}`,
-          );
+            (_, i) => `${TEST_SERVER}/image/a?stress=${i}`,);
 
           const phase1 = await Promise.all(
-            urls.map((u) => MediaCache.get({ cacheId, url: u })),
-          );
+            urls.map((u) => cache.get(u)),);
           const phase1Hits = phase1.filter((r) => r?.fromCache).length;
 
           const hitCalls: Promise<any>[] = [];
           for (let k = 0; k < K - 1; k++) {
-            for (const u of urls) hitCalls.push(MediaCache.get({ cacheId, url: u }));
+            for (const u of urls) hitCalls.push(cache.get(u));
           }
           const phase2 = await Promise.all(hitCalls);
           const phase2Misses = phase2.filter((r) => !r?.fromCache).length;
@@ -1697,23 +1551,19 @@ const TestRunnerPage: React.FC = () => {
           ).length;
 
           const startedKeys = new Set(
-            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),
-          );
+            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),);
           const completedKeys = new Set(
-            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),
-          );
+            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),);
           const hitKeys = new Set(
-            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),
-          );
+            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),);
           const missingStarted = urls.filter((u) => !startedKeys.has(u));
           const missingCompleted = urls.filter((u) => !completedKeys.has(u));
           const missingHit = urls.filter((u) => !hitKeys.has(u));
 
-          const nativeList = await MediaCache.listAll({ cacheId });
-          const nativeEntryCount = nativeList.entries.length;
+          const nativeList = await cache.listAll();
+          const nativeEntryCount = nativeList.length;
           const allKeysInNative = urls.every((u) =>
-            nativeList.entries.some((e: any) => e.key === u),
-          );
+            nativeList.some((e) => e.key === u),);
 
           return {
             ok:
@@ -1746,10 +1596,9 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          for (const listenerId of listenerIds) {
-            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          for (const sub of subscriptions) {
+            await sub.remove();
           }
-          await handle.remove();
         }
       },
     },
@@ -1765,7 +1614,7 @@ const TestRunnerPage: React.FC = () => {
         // test pins the same contract across the plugin bridge using the
         // test-server's request counter + __delay_ms to hold the leader's
         // HTTP fetch while all K followers subscribe.
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         const K = 5;
         const token = `cold-fanin-${Date.now()}`;
         const url = `${TEST_SERVER}/image/a?${token}=1&__delay_ms=200`;
@@ -1791,16 +1640,7 @@ const TestRunnerPage: React.FC = () => {
           cacheHit: 0,
           cacheStored: 0,
         };
-        const handle = await (MediaCache as any).addListener(
-          'MediaCacheEvent',
-          (evt: any) => {
-            if (evt && typeof evt.type === 'string' && evt.type in counters) {
-              counters[evt.type as keyof typeof counters]++;
-            }
-          },
-        );
-
-        const listenerIds: string[] = [];
+        const subscriptions: CacheSubscription[] = [];
         try {
           for (const t of [
             'mediaRequested',
@@ -1810,24 +1650,24 @@ const TestRunnerPage: React.FC = () => {
             'cacheHit',
             'cacheStored',
           ]) {
-            const { listenerId } = await MediaCache.on({
-              cacheId,
-              eventType: t as any,
-            });
-            listenerIds.push(listenerId);
+            subscriptions.push(
+              await cache.on(t as any, (evt) => {
+                if (evt && typeof evt.type === 'string' && evt.type in counters) {
+                  counters[evt.type as keyof typeof counters]++;
+                }
+              }),
+            );
           }
 
           const results = await Promise.all(
-            Array.from({ length: K }, () => MediaCache.get({ cacheId, url })),
-          );
+            Array.from({ length: K }, () => cache.get(url)),);
           await new Promise((r) => setTimeout(r, 500));
 
           const sizes = results.map((r) => r?.sizeBytes ?? 0);
           const allSameSize = sizes.every((s) => s === sizes[0] && s > 0);
 
           const encodedUrl = encodeURIComponent(
-            url.replace(TEST_SERVER, ''),
-          );
+            url.replace(TEST_SERVER, ''),);
           const httpResp = await CapacitorHttp.request({
             url: `${TEST_SERVER}/_counts?url=${encodedUrl}`,
             method: 'GET',
@@ -1847,8 +1687,7 @@ const TestRunnerPage: React.FC = () => {
             failures.push(`downloadStarted=${counters.downloadStarted} (want 1)`);
           if (counters.downloadCompleted !== 1)
             failures.push(
-              `downloadCompleted=${counters.downloadCompleted} (want 1)`,
-            );
+              `downloadCompleted=${counters.downloadCompleted} (want 1)`,);
           if (counters.cacheStored !== 1)
             failures.push(`cacheStored=${counters.cacheStored} (want 1)`);
           if (httpRequests !== 1)
@@ -1868,10 +1707,9 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          for (const listenerId of listenerIds) {
-            await MediaCache.removeCacheListener({ cacheId, listenerId });
+          for (const sub of subscriptions) {
+            await sub.remove();
           }
-          await handle.remove();
         }
       },
     },
@@ -1899,8 +1737,7 @@ const TestRunnerPage: React.FC = () => {
         // Structural proof that all four factories are registered: a
         // cache that references each of them will fail to construct if
         // any is missing from the C++ registry.
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `plugins_loaded_${Date.now()}`,
             plugins: [
               { type: 'xor-encrypt', key: 0x42 },
@@ -1920,12 +1757,11 @@ const TestRunnerPage: React.FC = () => {
                 demoWebPlugins.evictVeto('pinned/'),
               ],
             },
-          },
-        });
+          });
         try {
           return { ok: loaded, data: { loaded, createdWithAllFactories: true } };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -1934,8 +1770,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: xor-encrypt round-trip',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `plugins_xor_${Date.now()}`,
             plugins: [
               { type: 'xor-encrypt', key: 0x42 },
@@ -1947,22 +1782,13 @@ const TestRunnerPage: React.FC = () => {
                 demoWebPlugins.hookCounter(),
               ],
             },
-          },
-        });
-        try {
-          const first = await MediaCache.get({
-            cacheId: sId,
-            url: TEST_URL_A,
-            options: { cacheKey: 'plugins/xor' },
           });
+        try {
+          const first = await scopedCache.get(TEST_URL_A, { cacheKey: 'plugins/xor' });
           const writeCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillWrite' })).value;
           const readOnMiss = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
 
-          const second = await MediaCache.get({
-            cacheId: sId,
-            url: TEST_URL_A,
-            options: { cacheKey: 'plugins/xor' },
-          });
+          const second = await scopedCache.get(TEST_URL_A, { cacheKey: 'plugins/xor' });
           const readCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
           const startCount = (await DemoPluginCounters.getCounter({ hook: 'requestWillStart' })).value;
 
@@ -1978,7 +1804,7 @@ const TestRunnerPage: React.FC = () => {
             data: { writeCount, readOnMiss, readCount, startCount },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -1987,8 +1813,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: key-prefix rewrites key',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `plugins_prefix_${Date.now()}`,
             plugins: [
               { type: 'key-prefix', prefix: 'demo/' },
@@ -2000,21 +1825,18 @@ const TestRunnerPage: React.FC = () => {
                 demoWebPlugins.hookCounter(),
               ],
             },
-          },
-        });
+          });
         try {
-          const r = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          const r = await scopedCache.get(TEST_URL_B);
           const resolveCount = (await DemoPluginCounters.getCounter({ hook: 'cacheKeyWillResolve' })).value;
           const keyStartsCorrectly = typeof r?.key === 'string' && r!.key.startsWith('demo/');
-          const { value: hasPrefixedKey } = r?.key
-            ? await MediaCache.has({ cacheId: sId, key: r.key })
-            : { value: false };
+          const hasPrefixedKey = r?.key ? await scopedCache.has(r.key) : false;
           return {
             ok: keyStartsCorrectly && hasPrefixedKey && resolveCount >= 1,
             data: { key: r?.key, resolveCount, hasPrefixedKey },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2023,8 +1845,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: evict-veto protects keys',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `plugins_veto_${Date.now()}`,
             // Budget sized below (pinned/a 20KB + pinned/b 25KB + one free/* 30KB)
             // so a 4th get forces eviction. With pinned/* vetoed, free/* is
@@ -2040,41 +1861,36 @@ const TestRunnerPage: React.FC = () => {
                 demoWebPlugins.hookCounter(),
               ],
             },
-          },
-        });
+          });
         try {
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'pinned/a' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'pinned/b' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'free/c' } });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'pinned/a' });
+          await scopedCache.get(TEST_URL_B, { cacheKey: 'pinned/b' });
+          await scopedCache.get(TEST_URL_C, { cacheKey: 'free/c' });
           // Fourth entry forces eviction under the tight budget.
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'free/d' } });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'free/d' });
 
           const [pa, pb, fc, fd] = await Promise.all([
-            MediaCache.has({ cacheId: sId, key: 'pinned/a' }),
-            MediaCache.has({ cacheId: sId, key: 'pinned/b' }),
-            MediaCache.has({ cacheId: sId, key: 'free/c' }),
-            MediaCache.has({ cacheId: sId, key: 'free/d' }),
+            scopedCache.has('pinned/a'),
+            scopedCache.has('pinned/b'),
+            scopedCache.has('free/c'),
+            scopedCache.has('free/d'),
           ]);
           const evictCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillEvict' })).value;
 
           const ok =
-            pa.value === true &&
-            pb.value === true &&
-            !(fc.value && fd.value) &&
+            pa === true &&
+            pb === true &&
+            !(fc && fd) &&
             evictCount >= 1;
           return {
             ok,
             data: {
-              pinnedA: pa.value, pinnedB: pb.value,
-              freeC: fc.value, freeD: fd.value, evictCount,
+              pinnedA: pa, pinnedB: pb,
+              freeC: fc, freeD: fd, evictCount,
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2093,24 +1909,23 @@ const TestRunnerPage: React.FC = () => {
 
         // Structural proof: a cache referencing each factory must
         // succeed or the C++ registry is missing the factory.
-        const ids: string[] = [];
+        const scoped: CacheInstance[] = [];
         try {
           for (const type of ['fifo', 'priority-prefix', 'evict-none']) {
-            const { cacheId } = await MediaCache.create({
-              config: {
+            scoped.push(
+              await MediaCache.create({
                 name: `policy_loaded_${type}_${Date.now()}`,
                 evictionPolicy: { type },
-              },
-            });
-            ids.push(cacheId);
+              }),
+            );
           }
           return {
-            ok: loaded && ids.length === 3,
-            data: { loaded, createdWithAllFactories: ids.length === 3 },
+            ok: loaded && scoped.length === 3,
+            data: { loaded, createdWithAllFactories: scoped.length === 3 },
           };
         } finally {
-          for (const id of ids) {
-            await MediaCache.destroy({ cacheId: id });
+          for (const instance of scoped) {
+            await instance.destroy();
           }
         }
       },
@@ -2120,51 +1935,45 @@ const TestRunnerPage: React.FC = () => {
       label: 'policy: priority-prefix protects pinned/ on forced eviction',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetPolicyCounters();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `policy_priority_${Date.now()}`,
             maxSizeBytes: 50 * 1024,
             evictionPolicy: {
               type: 'priority-prefix',
               protectedPrefix: 'pinned/',
             },
-          },
-        });
+          });
         try {
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'pinned/a' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'pinned/b' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'free/c' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'free/d' } });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'pinned/a' });
+          await scopedCache.get(TEST_URL_B, { cacheKey: 'pinned/b' });
+          await scopedCache.get(TEST_URL_C, { cacheKey: 'free/c' });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'free/d' });
 
           const [pa, pb, fc, fd] = await Promise.all([
-            MediaCache.has({ cacheId: sId, key: 'pinned/a' }),
-            MediaCache.has({ cacheId: sId, key: 'pinned/b' }),
-            MediaCache.has({ cacheId: sId, key: 'free/c' }),
-            MediaCache.has({ cacheId: sId, key: 'free/d' }),
+            scopedCache.has('pinned/a'),
+            scopedCache.has('pinned/b'),
+            scopedCache.has('free/c'),
+            scopedCache.has('free/d'),
           ]);
           const created = (await DemoPluginCounters.policyCreatedCount({ type: 'priority-prefix' })).value;
           const candidates = (await DemoPluginCounters.policyCandidatesCount({ type: 'priority-prefix' })).value;
 
           const ok =
-            pa.value === true &&
-            pb.value === true &&
-            !(fc.value && fd.value) &&
+            pa === true &&
+            pb === true &&
+            !(fc && fd) &&
             created >= 1 &&
             candidates >= 1;
           return {
             ok,
             data: {
-              pinnedA: pa.value, pinnedB: pb.value,
-              freeC: fc.value, freeD: fd.value,
+              pinnedA: pa, pinnedB: pb,
+              freeC: fc, freeD: fd,
               created, candidates,
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2194,30 +2003,26 @@ const TestRunnerPage: React.FC = () => {
         // `as any`: indexAdapterType/storageAdapterType land in CacheConfig
         // after the next `make install-test-app-ionic` repack of
         // media-cache-capacitor (whose source already declares them).
-        const { cacheId: id1 } = await MediaCache.create({
-          config: { name, indexAdapterType: 'sqlite' } as any,
-        });
+        const cache1 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
         let firstMiss = false;
         try {
-          const r1 = await MediaCache.get({ cacheId: id1, url });
+          const r1 = await cache1.get(url);
           firstMiss = !!r1 && !r1.fromCache;
         } finally {
-          await MediaCache.destroy({ cacheId: id1 });
+          await cache1.destroy();
         }
         // Cold reopen on the same name (same basePath) + same backend: the
         // entry must rehydrate from index.sqlite without re-downloading.
-        const { cacheId: id2 } = await MediaCache.create({
-          config: { name, indexAdapterType: 'sqlite' } as any,
-        });
+        const cache2 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
         try {
-          const { value: persisted } = await MediaCache.has({ cacheId: id2, key: url });
+          const persisted = await cache2.has(url);
           const indexCreated = (await DemoPluginCounters.sqliteIndexCreatedCount()).value;
           return {
             ok: firstMiss && persisted === true && indexCreated >= 1,
             data: { firstMiss, persisted, indexCreated },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: id2 });
+          await cache2.destroy();
         }
       },
     },
@@ -2226,20 +2031,18 @@ const TestRunnerPage: React.FC = () => {
       label: 'sqlite: bytes round-trip through the C++ storage adapter',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetSqliteCounters();
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `sqlite_storage_${Date.now()}`, storageAdapterType: 'sqlite' } as any,
-        });
+        const scopedCache = await MediaCache.create({ name: `sqlite_storage_${Date.now()}`, storageAdapterType: 'sqlite' } as any);
         try {
           const url = `${TEST_URL_A}?sqlite-storage=${Date.now()}`;
-          const r1 = await MediaCache.get({ cacheId: sId, url });
-          const r2 = await MediaCache.get({ cacheId: sId, url });
+          const r1 = await scopedCache.get(url);
+          const r2 = await scopedCache.get(url);
           const storageCreated = (await DemoPluginCounters.sqliteStorageCreatedCount()).value;
           return {
             ok: !!r1 && !r1.fromCache && !!r2 && r2.fromCache && storageCreated >= 1,
             data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, storageCreated },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2248,17 +2051,15 @@ const TestRunnerPage: React.FC = () => {
       label: 'sqlite: both surfaces (index + storage) via C++ adapters',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetSqliteCounters();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `sqlite_both_${Date.now()}`,
             indexAdapterType: 'sqlite',
             storageAdapterType: 'sqlite',
-          } as any,
-        });
+          } as any);
         try {
           const url = `${TEST_URL_A}?sqlite-both=${Date.now()}`;
-          const r1 = await MediaCache.get({ cacheId: sId, url });
-          const r2 = await MediaCache.get({ cacheId: sId, url });
+          const r1 = await scopedCache.get(url);
+          const r2 = await scopedCache.get(url);
           const indexCreated = (await DemoPluginCounters.sqliteIndexCreatedCount()).value;
           const storageCreated = (await DemoPluginCounters.sqliteStorageCreatedCount()).value;
           return {
@@ -2268,7 +2069,7 @@ const TestRunnerPage: React.FC = () => {
             data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, indexCreated, storageCreated },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2288,27 +2089,23 @@ const TestRunnerPage: React.FC = () => {
         // the backing store immediately - no debounce window to lose.
         // `as any`: indexPersistence/flushIndex land in the packed plugin
         // types after the next `make install-test-app-ionic`.
-        const { cacheId: idA } = await MediaCache.create({
-          config: { name, indexPersistence: { mode: 'through' } } as any,
-        });
+        const cacheA = await MediaCache.create({ name, indexPersistence: { mode: 'through' } } as any);
         try {
-          const r1 = await MediaCache.get({ cacheId: idA, url });
+          const r1 = await cacheA.get(url);
           const miss = !!r1 && !r1.fromCache;
-          await (MediaCache as any).flushIndex({ cacheId: idA });
+          await cache.flushIndex({ cacheId: cacheA });
           // Second instance on the same name - WITHOUT destroying A first.
           // Seeing the entry from a fresh load proves the records are already
           // in the shared store rather than only durable via destroy().
-          const { cacheId: idB } = await MediaCache.create({
-            config: { name } as any,
-          });
+          const cacheB = await MediaCache.create({ name } as any);
           try {
-            const { value: visible } = await MediaCache.has({ cacheId: idB, key: url });
+            const visible = await cacheB.has(url);
             return { ok: miss && visible === true, data: { miss, visible } };
           } finally {
-            await MediaCache.destroy({ cacheId: idB });
+            await cacheB.destroy();
           }
         } finally {
-          await MediaCache.destroy({ cacheId: idA });
+          await cacheA.destroy();
         }
       },
     },
@@ -2319,30 +2116,26 @@ const TestRunnerPage: React.FC = () => {
         const name = `idx_coh_${Date.now()}`;
         const url = `${TEST_URL_A}?idx-coh=${Date.now()}`;
         // Realm A: writer (default coalesced persistence).
-        const { cacheId: idA } = await MediaCache.create({
-          config: { name } as any,
-        });
+        const cacheA = await MediaCache.create({ name } as any);
         // Realm B: reader with read-through - loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
-        const { cacheId: idB } = await MediaCache.create({
-          config: { name, indexCoherence: { readThrough: true } } as any,
-        });
+        const cacheB = await MediaCache.create({ name, indexCoherence: { readThrough: true } } as any);
         try {
-          const { value: before } = await MediaCache.has({ cacheId: idB, key: url });
-          const r1 = await MediaCache.get({ cacheId: idA, url });
+          const before = await cacheB.has(url);
+          const r1 = await cacheA.get(url);
           const miss = !!r1 && !r1.fromCache;
-          await (MediaCache as any).flushIndex({ cacheId: idA }); // push A's records
-          const { value: afterCreate } = await MediaCache.has({ cacheId: idB, key: url });
-          await MediaCache.invalidate({ cacheId: idA, key: url });
-          await (MediaCache as any).flushIndex({ cacheId: idA }); // push the removal
-          const { value: afterDelete } = await MediaCache.has({ cacheId: idB, key: url });
+          await cache.flushIndex({ cacheId: cacheA }); // push A's records
+          const afterCreate = await cacheB.has(url);
+          await cacheA.invalidate(url);
+          await cache.flushIndex({ cacheId: cacheA }); // push the removal
+          const afterDelete = await cacheB.has(url);
           return {
             ok: !before && miss && afterCreate === true && afterDelete === false,
             data: { before, miss, afterCreate, afterDelete },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: idB });
-          await MediaCache.destroy({ cacheId: idA });
+          await cacheB.destroy();
+          await cacheA.destroy();
         }
       },
     },
@@ -2363,8 +2156,7 @@ const TestRunnerPage: React.FC = () => {
           url: `${TEST_SERVER}/retry/reset?id=${id}`,
           method: 'POST',
         });
-        const { cacheId: smallId } = await MediaCache.create({
-          config: {
+        const smallCache = await MediaCache.create({
             name: `retry_recovers_${Date.now()}`,
             maxSizeBytes: 10 * 1024 * 1024,
             retry: {
@@ -2375,18 +2167,17 @@ const TestRunnerPage: React.FC = () => {
                 backoffDelayMs: 20,
               },
             },
-          },
-        });
+          });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=2&id=${id}&t=${Date.now()}`;
-          const r = await MediaCache.get({ cacheId: smallId, url });
+          const r = await smallCache.get(url);
           // The only op that can show `totalRetries` being counted at all: two
           // 503s were retried away on a cache nothing else has touched, so the
           // counter has to have moved. Asserted as "> 0" rather than "=== 2"
           // because the exact attempt accounting is pinned in the core's own
           // unit test, on the one core where it can be checked deterministically
           // - the number itself is reported below, so a divergence is visible.
-          const m = await MediaCache.getMetrics({ cacheId: smallId });
+          const m = await smallCache.getMetrics();
           return {
             ok:
               !!r &&
@@ -2400,7 +2191,7 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: smallId });
+          await smallCache.destroy();
         }
       },
     },
@@ -2415,14 +2206,12 @@ const TestRunnerPage: React.FC = () => {
         });
         // No retry config → engine default (HTTP lane disabled). A single 503
         // must surface as a fetch failure (no successful cache write).
-        const { cacheId: smallId } = await MediaCache.create({
-          config: { name: `retry_default_${Date.now()}` },
-        });
+        const smallCache = await MediaCache.create({ name: `retry_default_${Date.now()}` });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
-          let r: Awaited<ReturnType<typeof MediaCache.get>> | null = null;
+          let r: Awaited<ReturnType<CacheInstance['get']>> | null = null;
           try {
-            r = await MediaCache.get({ cacheId: smallId, url });
+            r = await smallCache.get(url);
           } catch {
             // Expected: a single 503 surfaces as a fetch failure.
           }
@@ -2432,7 +2221,7 @@ const TestRunnerPage: React.FC = () => {
             data: { recovered, sizeBytes: r?.sizeBytes ?? null },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: smallId });
+          await smallCache.destroy();
         }
       },
     },
@@ -2445,8 +2234,7 @@ const TestRunnerPage: React.FC = () => {
           url: `${TEST_SERVER}/retry/reset?id=${id}`,
           method: 'POST',
         });
-        const { cacheId: smallId } = await MediaCache.create({
-          config: {
+        const smallCache = await MediaCache.create({
             name: `retry_override_${Date.now()}`,
             retry: {
               http: {
@@ -2456,14 +2244,10 @@ const TestRunnerPage: React.FC = () => {
                 backoffDelayMs: 5,
               },
             },
-          },
-        });
+          });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
-          const r = await MediaCache.get({
-            cacheId: smallId,
-            url,
-            options: {
+          const r = await smallCache.get(url, {
               retry: {
                 http: {
                   maxRetries: 2,
@@ -2471,14 +2255,13 @@ const TestRunnerPage: React.FC = () => {
                   backoffDelayMs: 5,
                 },
               },
-            },
-          });
+            });
           return {
             ok: !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0,
             data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: smallId });
+          await smallCache.destroy();
         }
       },
     },
@@ -2486,8 +2269,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'retry-exhausted',
       label: 'Retry: maxRetries=1 exhausted on /retry/always-fail',
       fn: async (): Promise<Result> => {
-        const { cacheId: smallId } = await MediaCache.create({
-          config: {
+        const smallCache = await MediaCache.create({
             name: `retry_exhausted_${Date.now()}`,
             retry: {
               http: {
@@ -2497,13 +2279,12 @@ const TestRunnerPage: React.FC = () => {
                 backoffDelayMs: 5,
               },
             },
-          },
-        });
+          });
         try {
           const url = `${TEST_SERVER}/retry/always-fail?t=${Date.now()}`;
-          let r: Awaited<ReturnType<typeof MediaCache.get>> | null = null;
+          let r: Awaited<ReturnType<CacheInstance['get']>> | null = null;
           try {
-            r = await MediaCache.get({ cacheId: smallId, url });
+            r = await smallCache.get(url);
           } catch {
             // Expected: always-503 exhausts retries → fetch failure.
           }
@@ -2513,7 +2294,7 @@ const TestRunnerPage: React.FC = () => {
             data: { recovered, sizeBytes: r?.sizeBytes ?? null },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: smallId });
+          await smallCache.destroy();
         }
       },
     },
@@ -2522,45 +2303,39 @@ const TestRunnerPage: React.FC = () => {
       label: 'policy: evict-none preserves every entry past budget',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetPolicyCounters();
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `policy_none_${Date.now()}`,
             maxSizeBytes: 30 * 1024,
             evictionPolicy: { type: 'evict-none' },
-          },
-        });
+          });
         try {
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'a' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_B, options: { cacheKey: 'b' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_C, options: { cacheKey: 'c' } });
-          await MediaCache.get({
-            cacheId: sId, url: TEST_URL_A, options: { cacheKey: 'd' } });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'a' });
+          await scopedCache.get(TEST_URL_B, { cacheKey: 'b' });
+          await scopedCache.get(TEST_URL_C, { cacheKey: 'c' });
+          await scopedCache.get(TEST_URL_A, { cacheKey: 'd' });
 
           const [ha, hb, hc, hd] = await Promise.all([
-            MediaCache.has({ cacheId: sId, key: 'a' }),
-            MediaCache.has({ cacheId: sId, key: 'b' }),
-            MediaCache.has({ cacheId: sId, key: 'c' }),
-            MediaCache.has({ cacheId: sId, key: 'd' }),
+            scopedCache.has('a'),
+            scopedCache.has('b'),
+            scopedCache.has('c'),
+            scopedCache.has('d'),
           ]);
           const created = (await DemoPluginCounters.policyCreatedCount({ type: 'evict-none' })).value;
           const candidates = (await DemoPluginCounters.policyCandidatesCount({ type: 'evict-none' })).value;
 
           const ok =
-            ha.value && hb.value && hc.value && hd.value &&
+            ha && hb && hc && hd &&
             created >= 1 &&
             candidates === 0;
           return {
             ok,
             data: {
-              hasA: ha.value, hasB: hb.value, hasC: hc.value, hasD: hd.value,
+              hasA: ha, hasB: hb, hasC: hc, hasD: hd,
               created, candidates,
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2580,58 +2355,40 @@ const TestRunnerPage: React.FC = () => {
         // Budget sized so /image/a (20 KB, pinned) + one /image/c
         // (30 KB) fits but a 4th get forces eviction. With pinned/a
         // protected, only free/* should be evicted.
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `getopts_pinned_${Date.now()}`,
             maxSizeBytes: 60 * 1024,
-          },
-        });
+          });
         try {
           const tag = `${Date.now()}`;
-          await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_URL_A}?pinned=a-${tag}`,
-            options: { pinned: true, cacheKey: 'pinned/a' },
-          });
-          await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_URL_C}?pinned=b-${tag}`,
-            options: { cacheKey: 'free/b' },
-          });
-          await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_URL_C}?pinned=c-${tag}`,
-            options: { cacheKey: 'free/c' },
-          });
-          await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_URL_C}?pinned=d-${tag}`,
-            options: { cacheKey: 'free/d' },
-          });
+          await scopedCache.get(`${TEST_URL_A}?pinned=a-${tag}`, { pinned: true, cacheKey: 'pinned/a' });
+          await scopedCache.get(`${TEST_URL_C}?pinned=b-${tag}`, { cacheKey: 'free/b' });
+          await scopedCache.get(`${TEST_URL_C}?pinned=c-${tag}`, { cacheKey: 'free/c' });
+          await scopedCache.get(`${TEST_URL_C}?pinned=d-${tag}`, { cacheKey: 'free/d' });
 
           const [pa, fb, fc, fd] = await Promise.all([
-            MediaCache.has({ cacheId: sId, key: 'pinned/a' }),
-            MediaCache.has({ cacheId: sId, key: 'free/b' }),
-            MediaCache.has({ cacheId: sId, key: 'free/c' }),
-            MediaCache.has({ cacheId: sId, key: 'free/d' }),
+            scopedCache.has('pinned/a'),
+            scopedCache.has('free/b'),
+            scopedCache.has('free/c'),
+            scopedCache.has('free/d'),
           ]);
-          const entryA = await MediaCache.getEntry({ cacheId: sId, key: 'pinned/a' });
+          const entryA = await scopedCache.getEntry('pinned/a');
           const pinnedFlag = entryA?.pinned === true;
-          const someFreeEvicted = !(fb.value && fc.value && fd.value);
+          const someFreeEvicted = !(fb && fc && fd);
 
           return {
-            ok: pa.value === true && pinnedFlag && someFreeEvicted,
+            ok: pa === true && pinnedFlag && someFreeEvicted,
             data: {
-              hasPinnedA: pa.value,
+              hasPinnedA: pa,
               pinnedFlag,
-              hasFreeB: fb.value,
-              hasFreeC: fc.value,
-              hasFreeD: fd.value,
+              hasFreeB: fb,
+              hasFreeC: fc,
+              hasFreeD: fd,
               someFreeEvicted,
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2644,12 +2401,10 @@ const TestRunnerPage: React.FC = () => {
         // order. We park the slot on a slow blocker first, then enqueue
         // three siblings at low/normal/high so the queue must re-order
         // them before the blocker finishes.
-        const { cacheId: sId } = await MediaCache.create({
-          config: {
+        const scopedCache = await MediaCache.create({
             name: `getopts_prio_${Date.now()}`,
             maxConcurrentDownloads: 1,
-          },
-        });
+          });
         try {
           const tag = `${Date.now()}`;
           // 6 s of blocker, not 1.5: the window has to cover three bridge
@@ -2664,33 +2419,25 @@ const TestRunnerPage: React.FC = () => {
 
           const order: string[] = [];
           const notes: string[] = [];
-          const blocker = MediaCache.get({
-            cacheId: sId, url: blockerUrl, options: { priority: 'normal' },
-          });
+          const blocker = scopedCache.get(blockerUrl, { priority: 'normal' });
           // Wait for the blocker to actually hold the only slot. This used to
           // be `sleep(50)`, and the whole assertion rests on it: with the slot
           // still free, the first sibling to arrive runs immediately and
           // priority never gets a say. That is exactly what a loaded CI
           // emulator produced - `low` first, order ["low","high","normal"],
           // reported as a priority bug.
-          const parked = await waitForQueue(sId, (s) => s.activeDownloads >= 1);
+          const parked = await waitForQueue(scopedCache, (s) => s.activeDownloads >= 1);
           if (!parked.ok) notes.push('blocker never took the slot');
           // Enqueue in inverse priority order so the assertion proves
           // priority - not enqueue-order - drives completion.
-          const lowP = MediaCache.get({
-            cacheId: sId, url: lowUrl, options: { priority: 'low' },
-          }).then(() => { order.push('low'); });
-          const normalP = MediaCache.get({
-            cacheId: sId, url: normalUrl, options: { priority: 'normal' },
-          }).then(() => { order.push('normal'); });
-          const highP = MediaCache.get({
-            cacheId: sId, url: highUrl, options: { priority: 'high' },
-          }).then(() => { order.push('high'); });
+          const lowP = scopedCache.get(lowUrl, { priority: 'low' }).then(() => { order.push('low'); });
+          const normalP = scopedCache.get(normalUrl, { priority: 'normal' }).then(() => { order.push('normal'); });
+          const highP = scopedCache.get(highUrl, { priority: 'high' }).then(() => { order.push('high'); });
           // All three have to be waiting *together* before the slot frees, or
           // the queue never has to choose between them. Checked rather than
           // assumed, so that a device too slow to get them there says so
           // instead of failing as a wrong order.
-          const queued = await waitForQueue(sId, (s) => s.queuedDownloads >= 3);
+          const queued = await waitForQueue(scopedCache, (s) => s.queuedDownloads >= 3);
           if (!queued.ok) {
             notes.push(`only ${queued.queuedDownloads}/3 siblings queued behind the blocker`);
           }
@@ -2706,7 +2453,7 @@ const TestRunnerPage: React.FC = () => {
             data: { order, notes },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2722,17 +2469,11 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-with-url',
       label: 'put: stores entry against url and key is round-trippable',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_url_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `put_url_${Date.now()}` });
         try {
           const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url: `${TEST_URL_A}?put=${Date.now()}`,
-            data,
-          });
-          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          const key = await scopedCache.put(`${TEST_URL_A}?put=${Date.now()}`, data);
+          const entry = await scopedCache.getEntry(key);
           return {
             ok:
               entry != null &&
@@ -2747,7 +2488,7 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2755,18 +2496,11 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-without-url',
       label: 'put: cacheKey-only entry (no refetch URL)',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_keyless_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `put_keyless_${Date.now()}` });
         try {
           const data = new Uint8Array([10, 20, 30, 40]);
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url: null,
-            data,
-            options: { cacheKey: 'put-keyless' },
-          });
-          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          const key = await scopedCache.put(null, data, { cacheKey: 'put-keyless' });
+          const entry = await scopedCache.getEntry(key);
           return {
             // Empty URL is the cross-SDK signal that the strategy
             // engine must NOT attempt a network refetch when this
@@ -2784,7 +2518,7 @@ const TestRunnerPage: React.FC = () => {
             },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2792,23 +2526,16 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-persists-defaults',
       label: 'put: PutOptions persist as entry.requestDefaults',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_defaults_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `put_defaults_${Date.now()}` });
         try {
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url: `${TEST_URL_A}?put-defaults=${Date.now()}`,
-            data: new Uint8Array([1, 2, 3]),
-            options: {
+          const key = await scopedCache.put(`${TEST_URL_A}?put-defaults=${Date.now()}`, new Uint8Array([1, 2, 3]), {
               strategy: 'stale-while-revalidate',
               priority: 'high',
               ignoreServerHeaders: true,
               headers: { 'X-Test': 'put' },
               credentials: 'include',
-            },
-          });
-          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+            });
+          const entry = await scopedCache.getEntry(key);
           const rd = entry?.requestDefaults;
           return {
             ok:
@@ -2821,7 +2548,7 @@ const TestRunnerPage: React.FC = () => {
             data: rd,
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2831,26 +2558,19 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-missing-cache-key-rejects',
       label: 'put: rejects when url is null and no cacheKey is given',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_nokey_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `put_nokey_${Date.now()}` });
         try {
           // Nothing would identify the entry, so this has to fail rather
           // than invent a key.
           let threw = false;
           try {
-            await MediaCache.put({
-              cacheId: sId,
-              url: null,
-              data: new Uint8Array([0]),
-              options: {},
-            });
+            await scopedCache.put(null, new Uint8Array([0]), {});
           } catch {
             threw = true;
           }
           return { ok: threw, data: { threw } };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2858,25 +2578,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-then-get-cache-only',
       label: 'put + get(cache-only): returns stored bytes without a fetch',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_then_get_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `put_then_get_${Date.now()}` });
         try {
           const data = new Uint8Array([99, 98, 97, 96, 95]);
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url: null,
-            data,
-            options: { cacheKey: 'put-then-get' },
-          });
+          const key = await scopedCache.put(null, data, { cacheKey: 'put-then-get' });
           // `cache-only` never touches the network, so a hit here proves the
           // put is readable through the normal get path and not just through
           // getEntry metadata.
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: 'put-then-get',
-            options: { strategy: 'cache-only', cacheKey: 'put-then-get' },
-          });
+          const r = await scopedCache.get('put-then-get', { strategy: 'cache-only', cacheKey: 'put-then-get' });
           return {
             ok:
               r != null &&
@@ -2886,7 +2595,7 @@ const TestRunnerPage: React.FC = () => {
             data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, key: r?.key },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -2905,20 +2614,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'range-get-window',
       label: 'get({ range }): returns exactly the window',
       fn: async (): Promise<Result> => {
-        const { cacheId: rId } = await MediaCache.create({
-          config: { name: `range_get_${Date.now()}` },
-        });
+        const rangeCache = await MediaCache.create({ name: `range_get_${Date.now()}` });
         try {
           // A `/media/` fixture, because those are the Range-aware routes: the
           // `/image/` ones answer 200 with the whole body, which sends the
           // engine down its "server ignored Range" fallback and caches
           // everything - a real window never gets tested.
           const url = mediaUrl(MEDIA.long.file);
-          const r = await MediaCache.get({
-            cacheId: rId,
-            url,
-            options: { range: { fromBytes: 0, toBytes: 64 * 1024 } },
-          });
+          const r = await rangeCache.get(url, { range: { fromBytes: 0, toBytes: 64 * 1024 } });
           if (!r) return { ok: false, error: 'get returned null' };
           const byteLength = (await r.data()).byteLength;
           // `sizeBytes` is asserted alongside the window because it read the
@@ -2932,7 +2635,7 @@ const TestRunnerPage: React.FC = () => {
             data: { byteLength, sizeBytes: r.sizeBytes, fileBytes: MEDIA.long.bytes },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: rId });
+          await rangeCache.destroy();
         }
       },
     },
@@ -2940,23 +2643,17 @@ const TestRunnerPage: React.FC = () => {
       id: 'range-get-offset-window',
       label: 'get({ range }): honours a non-zero start',
       fn: async (): Promise<Result> => {
-        const { cacheId: rId } = await MediaCache.create({
-          config: { name: `range_off_${Date.now()}` },
-        });
+        const rangeCache = await MediaCache.create({ name: `range_off_${Date.now()}` });
         try {
           const url = mediaUrl(MEDIA.long.file);
           const START = 1024 * 1024;
-          const r = await MediaCache.get({
-            cacheId: rId,
-            url,
-            options: { range: { fromBytes: START, toBytes: START + 32 * 1024 } },
-          });
+          const r = await rangeCache.get(url, { range: { fromBytes: START, toBytes: START + 32 * 1024 } });
           if (!r) return { ok: false, error: 'get returned null' };
           const byteLength = (await r.data()).byteLength;
           // Only the window is cached, so the entry holds the window rather
           // than everything up to it - which is what distinguishes a real
           // ranged fetch from a whole-file download that got sliced.
-          const { ranges } = await capMc().getBufferedRanges({ cacheId: rId, key: url });
+          const ranges = await rangeCache.getBufferedRanges(url);
           return {
             ok:
               byteLength === 32 * 1024 &&
@@ -2966,7 +2663,7 @@ const TestRunnerPage: React.FC = () => {
             data: { byteLength, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: rId });
+          await rangeCache.destroy();
         }
       },
     },
@@ -2979,27 +2676,25 @@ const TestRunnerPage: React.FC = () => {
       id: 'config-include-query-string-off',
       label: 'config: includeQueryString false is honoured',
       fn: async (): Promise<Result> => {
-        const { cacheId: qId } = await MediaCache.create({
-          config: { name: `inc_qs_${Date.now()}`, includeQueryString: false },
-        });
+        const noQueryCache = await MediaCache.create({ name: `inc_qs_${Date.now()}`, includeQueryString: false });
         try {
           const signed = `${TEST_URL_A}?token=abc&v=1`;
           const resigned = `${TEST_URL_A}?token=zzz&v=9`;
-          const first = await MediaCache.get({ cacheId: qId, url: signed });
-          const { key } = await MediaCache.resolveCacheKey({ cacheId: qId, url: signed });
-          const stored = await MediaCache.has({ cacheId: qId, key });
+          const first = await noQueryCache.get(signed);
+          const { key } = await noQueryCache.resolveCacheKey({ url: signed });
+          const stored = await noQueryCache.has(key);
           // A re-signed URL for the same asset is what this setting exists for.
-          const second = await MediaCache.get({ cacheId: qId, url: resigned });
+          const second = await noQueryCache.get(resigned);
           return {
             ok:
               !!first &&
               !key.includes('token=abc') &&
-              stored.value === true &&
+              stored === true &&
               second?.fromCache === true,
-            data: { key, stored: stored.value, secondFromCache: second?.fromCache },
+            data: { key, stored: stored, secondFromCache: second?.fromCache },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: qId });
+          await noQueryCache.destroy();
         }
       },
     },
@@ -3007,11 +2702,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-data',
       label: 'CachedMedia.data(): returns binary bytes',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `body_data_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `body_data_${Date.now()}` });
         try {
-          const r = await MediaCache.get({ cacheId: sId, url: TEST_URL_A });
+          const r = await scopedCache.get(TEST_URL_A);
           if (!r) return { ok: false, error: 'get returned null' };
           const buf = await r.data();
           // /image/a is 20 KB of 0xAA bytes (deterministic test fixture).
@@ -3022,7 +2715,7 @@ const TestRunnerPage: React.FC = () => {
             data: { byteLength: view.length, firstByte: view[0], allAA, src: r.src },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3030,14 +2723,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-text',
       label: 'CachedMedia.text(): decodes UTF-8 incl. multibyte',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `body_text_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `body_text_${Date.now()}` });
         try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_SERVER}/text/sample`,
-          });
+          const r = await scopedCache.get(`${TEST_SERVER}/text/sample`);
           if (!r) return { ok: false, error: 'get returned null' };
           const txt = await r.text();
           // Exempt from the em-dash sweep: must match the server fixture byte
@@ -3048,7 +2736,7 @@ const TestRunnerPage: React.FC = () => {
             data: { length: txt.length, expectedLength: expected.length, sample: txt.slice(0, 32) },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3057,14 +2745,9 @@ const TestRunnerPage: React.FC = () => {
       label: 'CachedMedia.json<T>(): parses JSON payload',
       fn: async (): Promise<Result> => {
         type Sample = { ok: boolean; n: number; msg: string; items: string[] };
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `body_json_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `body_json_${Date.now()}` });
         try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_SERVER}/json/sample`,
-          });
+          const r = await scopedCache.get(`${TEST_SERVER}/json/sample`);
           if (!r) return { ok: false, error: 'get returned null' };
           const parsed = await r.json<Sample>();
           return {
@@ -3078,7 +2761,7 @@ const TestRunnerPage: React.FC = () => {
             data: parsed,
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3086,15 +2769,13 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-cache-hit-bytes-match',
       label: 'CachedMedia: same bytes across miss + hit',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `body_consistency_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `body_consistency_${Date.now()}` });
         try {
-          const r1 = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          const r1 = await scopedCache.get(TEST_URL_B);
           if (!r1) return { ok: false, error: 'first get returned null' };
           const b1 = new Uint8Array(await r1.data());
 
-          const r2 = await MediaCache.get({ cacheId: sId, url: TEST_URL_B });
+          const r2 = await scopedCache.get(TEST_URL_B);
           if (!r2) return { ok: false, error: 'second get returned null' };
           const b2 = new Uint8Array(await r2.data());
 
@@ -3111,7 +2792,7 @@ const TestRunnerPage: React.FC = () => {
             data: { len1: b1.length, len2: b2.length, secondFromCache: r2.fromCache },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3124,14 +2805,9 @@ const TestRunnerPage: React.FC = () => {
       id: 'image-src-loads',
       label: 'image: src loads through <img>',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `image_src_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `image_src_${Date.now()}` });
         try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_SERVER}/image/png`,
-          });
+          const r = await scopedCache.get(`${TEST_SERVER}/image/png`);
           if (!r) return { ok: false, error: 'get returned null' };
           const { width, height } = await imageSize(r.src);
           return {
@@ -3139,7 +2815,7 @@ const TestRunnerPage: React.FC = () => {
             data: { src: r.src, width, height },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3152,20 +2828,15 @@ const TestRunnerPage: React.FC = () => {
       id: 'image-src-loads-with-version-fragment',
       label: 'image: src#v= loads through <img>',
       fn: async (): Promise<Result> => {
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `image_stamp_${Date.now()}` },
-        });
+        const scopedCache = await MediaCache.create({ name: `image_stamp_${Date.now()}` });
         try {
-          const r = await MediaCache.get({
-            cacheId: sId,
-            url: `${TEST_SERVER}/image/png`,
-          });
+          const r = await scopedCache.get(`${TEST_SERVER}/image/png`);
           if (!r) return { ok: false, error: 'get returned null' };
           const stamped = `${r.src}#v=${encodeURIComponent(`${Date.now()}:1`)}`;
           const { width, height } = await imageSize(stamped);
           return { ok: width === 8 && height === 8, data: { stamped, width, height } };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3180,11 +2851,8 @@ const TestRunnerPage: React.FC = () => {
       label: 'put({ path }): copy mode leaves source on disk',
       fn: async (): Promise<Result> => {
         const { Filesystem, Directory, Encoding } = await import(
-          '@capacitor/filesystem'
-        );
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_file_copy_${Date.now()}` },
-        });
+          '@capacitor/filesystem');
+        const scopedCache = await MediaCache.create({ name: `put_file_copy_${Date.now()}` });
         try {
           const filename = `mc_put_src_${Date.now()}_c.bin`;
           // base64 for "hello-file-copy" (15 bytes).
@@ -3201,11 +2869,7 @@ const TestRunnerPage: React.FC = () => {
           const srcPath = uri.replace(/^file:\/\//, '');
 
           const url = `${TEST_URL_A}?put-file-copy=${Date.now()}`;
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url,
-            data: { path: srcPath, move: false },
-          });
+          const key = await scopedCache.put(url, { path: srcPath, move: false });
 
           let srcStillThere = false;
           try {
@@ -3214,7 +2878,7 @@ const TestRunnerPage: React.FC = () => {
           } catch {
             srcStillThere = false;
           }
-          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          const entry = await scopedCache.getEntry(key);
           // Best-effort cleanup.
           try {
             await Filesystem.deleteFile({
@@ -3235,7 +2899,7 @@ const TestRunnerPage: React.FC = () => {
             data: { key, srcStillThere, totalSize: entry?.totalSize },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3244,11 +2908,8 @@ const TestRunnerPage: React.FC = () => {
       label: 'put({ path, move }): unlinks source after install',
       fn: async (): Promise<Result> => {
         const { Filesystem, Directory } = await import(
-          '@capacitor/filesystem'
-        );
-        const { cacheId: sId } = await MediaCache.create({
-          config: { name: `put_file_move_${Date.now()}` },
-        });
+          '@capacitor/filesystem');
+        const scopedCache = await MediaCache.create({ name: `put_file_move_${Date.now()}` });
         try {
           const filename = `mc_put_src_${Date.now()}_m.bin`;
           // base64 for "move-me" (7 bytes).
@@ -3265,11 +2926,7 @@ const TestRunnerPage: React.FC = () => {
           const srcPath = uri.replace(/^file:\/\//, '');
 
           const url = `${TEST_URL_A}?put-file-move=${Date.now()}`;
-          const { key } = await MediaCache.put({
-            cacheId: sId,
-            url,
-            data: { path: srcPath, move: true },
-          });
+          const key = await scopedCache.put(url, { path: srcPath, move: true });
 
           let srcStillThere = false;
           try {
@@ -3278,7 +2935,7 @@ const TestRunnerPage: React.FC = () => {
           } catch {
             srcStillThere = false;
           }
-          const entry = await MediaCache.getEntry({ cacheId: sId, key });
+          const entry = await scopedCache.getEntry(key);
           return {
             ok:
               key === url &&
@@ -3287,7 +2944,7 @@ const TestRunnerPage: React.FC = () => {
             data: { key, srcStillThere, totalSize: entry?.totalSize },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: sId });
+          await scopedCache.destroy();
         }
       },
     },
@@ -3307,8 +2964,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-await',
       label: 'Handle (getLive): await resolves to CachedMedia',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const handle = callGetLive({ cacheId, url: TEST_URL_A });
+        await cache.clear();
+        const handle = callGetLive(cache, TEST_URL_A);
         // `key` is sync from creation - the Capacitor Handle resolves
         // it on the JS side before kicking off the native fetch so
         // listener attachment is race-free.
@@ -3330,12 +2987,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-on-progress',
       label: 'Handle.on(downloadProgress) per-key',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         // Force a fresh download: clear + delayed endpoint so progress
         // events get a window to fire even on fast loopback. /image/c
         // is 30 KB.
         const url = `${TEST_URL_C}?__delay_ms=200`;
-        const handle = callGetLive({ cacheId, url });
+        const handle = callGetLive(cache, url);
         const events: Array<{
           type: string;
           percent: number;
@@ -3376,11 +3033,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-once-completed',
       label: 'Handle.once(downloadCompleted) resolves',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const handle = callGetLive({
-          cacheId,
-          url: `${TEST_URL_A}?__delay_ms=50`,
-        });
+        await cache.clear();
+        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=50`);
         const oncePromise = handle.once('downloadCompleted', { timeoutMs: 10000 });
         const [entry, completedEvent] = await Promise.all([
           handle,
@@ -3400,14 +3054,11 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-cancel-flips-state',
       label: 'Handle.cancel() flips status to cancelled',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         // 2-second artificial delay so cancel actually races. The
         // Capacitor JS-side Handle flips `status` synchronously even
         // before the native cancellation lands.
-        const handle = callGetLive({
-          cacheId,
-          url: `${TEST_URL_C}?__delay_ms=2000`,
-        });
+        const handle = callGetLive(cache, `${TEST_URL_C}?__delay_ms=2000`);
         const initialStatus = handle.status;
         handle.cancel();
         const afterStatus = handle.status;
@@ -3438,7 +3089,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'lane-over-ceiling-concurrency',
       label: 'Lane: more concurrent gets than the ceiling all still resolve',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         // Comfortably over the widest ceiling any device gets (32), each URL
         // distinct so none of them dedupe onto one download, and each slow
         // enough that the early ones are still parked when the late ones are
@@ -3447,9 +3098,8 @@ const TestRunnerPage: React.FC = () => {
         const token = `lane-width-${Date.now()}`;
         const results = await Promise.all(
           Array.from({ length: N }, (_unused, i) =>
-            MediaCache.get({ cacheId, url: `${TEST_URL_A}?${token}=${i}&__delay_ms=150` }),
-          ),
-        );
+            cache.get(`${TEST_URL_A}?${token}=${i}&__delay_ms=150`),
+          ),);
         const sizes = results.map((r) => r?.sizeBytes ?? 0);
         const keys = new Set(results.map((r) => r?.key ?? ''));
         // Work waiting its turn must not mean work lost: a call that never
@@ -3470,7 +3120,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'lane-cancel-leaves-survivor',
       label: 'Lane: cancelling callers does not take the download from the last one',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         // K under the narrowest ceiling (8) so every caller is admitted at once
         // and registers with the core. Were some still queued, the admitted ones
@@ -3481,7 +3131,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `lane-cancel-${Date.now()}`;
         const url = `${TEST_URL_B}?${token}=1&__delay_ms=1500`;
         const startedAt = Date.now();
-        const handles = Array.from({ length: K }, () => callGetLive({ cacheId, url }));
+        const handles = Array.from({ length: K }, () => callGetLive(cache, url));
         // Give them a moment to reach the core, then all but the last leaves.
         await sleep(250);
         const leaving = handles.slice(0, K - 1);
@@ -3506,8 +3156,7 @@ const TestRunnerPage: React.FC = () => {
               /* expected for a cancelled caller */
             }
             return h.status;
-          }),
-        );
+          }),);
 
         // Before subscriber-aware cancel, the first of the five cancels aborted
         // the shared transfer and this caller lost its bytes. `elapsedMs` keeps
@@ -3529,7 +3178,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'lane-split-keeps-cheap-calls-live',
       label: 'Lane: a cheap call answers while the lane is full of parked gets',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         // Enough parked fetches to fill the narrowest ceiling, held long enough
         // that a `getStats()` sharing their lane could not possibly answer
         // first. Ordering rather than a stopwatch, so a slow emulator cannot
@@ -3537,13 +3186,12 @@ const TestRunnerPage: React.FC = () => {
         const token = `lane-split-${Date.now()}`;
         const order: string[] = [];
         const parked = Array.from({ length: 10 }, (_unused, i) =>
-          MediaCache.get({ cacheId, url: `${TEST_URL_C}?${token}=${i}&__delay_ms=3000` }).then(
+          cache.get(`${TEST_URL_C}?${token}=${i}&__delay_ms=3000`).then(
             () => order.push('get'),
             () => order.push('get'),
-          ),
-        );
+          ),);
 
-        const stats = await MediaCache.getStats({ cacheId });
+        const stats = await cache.getStats();
         order.push('stats');
         const statsAnsweredFirst = order[0] === 'stats';
 
@@ -3560,11 +3208,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-set-priority',
       label: 'Handle.setPriority does not throw',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const handle = callGetLive({
-          cacheId,
-          url: `${TEST_URL_A}?__delay_ms=300`,
-        });
+        await cache.clear();
+        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=300`);
         // No-throw across all four priorities. On web, this routes
         // through the JS core's `Handle.setPriority` (in-flight
         // index lookup, see `media-cache-capacitor/src/web.ts`); on
@@ -3583,17 +3228,13 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-throttle-every',
       label: 'Handle.on every:200 caps progress rate',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const handle = callGetLive({
-          cacheId,
-          url: `${TEST_URL_C}?__delay_ms=400`,
-        });
+        await cache.clear();
+        const handle = callGetLive(cache, `${TEST_URL_C}?__delay_ms=400`);
         const stamps: number[] = [];
         const off = handle.on(
           'downloadProgress',
           () => { stamps.push(Date.now()); },
-          { everyMs: 200, leading: true, trailing: true },
-        );
+          { everyMs: 200, leading: true, trailing: true },);
         await handle;
         await new Promise((r) => setTimeout(r, 50));
         off();
@@ -3635,13 +3276,11 @@ const TestRunnerPage: React.FC = () => {
         // default collapses the un-retuned baseline to leading + terminal, so
         // fine (≈ 70) ≫ baseline (≈ 2). Distinct `__cad` tokens → distinct keys
         // → each phase re-downloads cold.
-        const { cacheId: cadenceCacheId } = await MediaCache.create({
-          config: {
+        const cadenceCache = await MediaCache.create({
             name: `cadence_ionic_${Date.now()}`,
             maxSizeBytes: 64 * 1024 * 1024,
             downloadProgressIntervalMs: 5000,
-          },
-        });
+          });
         const settle = () => new Promise((r) => setTimeout(r, 150));
         const paced = (tok: string) =>
           `${mediaUrl('testvideo-faststart.mp4', 4000)}&__cad=${tok}`;
@@ -3651,49 +3290,23 @@ const TestRunnerPage: React.FC = () => {
           withFine: boolean,
         ): Promise<number> => {
           let raw = 0;
-          // Cache-level raw observer (no cadence) - a pure window into the
-          // producer emit rate, catching every key's downloadProgress.
-          const evtHandle = await (
-            MediaCache as unknown as {
-              addListener: (
-                name: string,
-                cb: (evt: { type?: string; cacheId?: string }) => void,
-              ) => Promise<{ remove: () => Promise<void> }>;
-            }
-          ).addListener('MediaCacheEvent', (evt) => {
-            if (evt?.cacheId && evt.cacheId !== cadenceCacheId) return;
-            if (evt?.type === 'downloadProgress') raw += 1;
+          // Cache-level raw observer (no cadence options) - a pure window into
+          // the producer emit rate, catching every key's downloadProgress.
+          const rawSub = await cadenceCache.on('downloadProgress', () => {
+            raw += 1;
           });
-          const { listenerId: rawId } = await MediaCache.on({
-            cacheId: cadenceCacheId,
-            eventType: 'downloadProgress',
-          });
-          // Fine keyless cadence floor - retunes the producer to ≈ 1 ms.
-          let fineId: string | null = null;
+          // Fine keyless cadence floor - retunes the producer to ≈ 1 ms. Its
+          // own deliveries are irrelevant; the floor is what we're measuring.
+          let fineSub: CacheSubscription | null = null;
           if (withFine) {
-            fineId = (
-              await MediaCache.on({
-                cacheId: cadenceCacheId,
-                eventType: 'downloadProgress',
-                everyMs: 1,
-              })
-            ).listenerId;
+            fineSub = await cadenceCache.on('downloadProgress', () => {}, { everyMs: 1 });
           }
           // Land the native on() + setProgressCadence before the download starts.
           await settle();
-          await MediaCache.get({ cacheId: cadenceCacheId, url });
+          await cadenceCache.get(url);
           await settle(); // drain trailing producer ticks
-          await MediaCache.removeCacheListener({
-            cacheId: cadenceCacheId,
-            listenerId: rawId,
-          });
-          if (fineId) {
-            await MediaCache.removeCacheListener({
-              cacheId: cadenceCacheId,
-              listenerId: fineId,
-            });
-          }
-          await evtHandle.remove();
+          await rawSub.remove();
+          await fineSub?.remove();
           return raw;
         };
 
@@ -3707,7 +3320,7 @@ const TestRunnerPage: React.FC = () => {
           const ok = retuned > baseline && relaxed < retuned;
           return { ok, data: { baseline, retuned, relaxed } };
         } finally {
-          await MediaCache.destroy({ cacheId: cadenceCacheId }).catch(() => {});
+          await cadenceCache.destroy().catch(() => {});
         }
       },
     },
@@ -3715,11 +3328,8 @@ const TestRunnerPage: React.FC = () => {
       id: 'handle-onchange-fires',
       label: 'Handle.onChange fires for status transitions',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
-        const handle = callGetLive({
-          cacheId,
-          url: `${TEST_URL_A}?__delay_ms=50`,
-        });
+        await cache.clear();
+        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=50`);
         const transitions: string[] = [];
         const off = handle.onChange((s) => transitions.push(s.status));
         const entry = await handle;
@@ -3757,7 +3367,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-stream-cold',
       label: 'video: cold stream MP4',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         return withVideoPlayer(
           {
@@ -3768,8 +3378,7 @@ const TestRunnerPage: React.FC = () => {
           async ({ events, waitFor }) => {
             const live = await waitFor(
               () => events.maxTime >= 2 && events.ranges.length > 0,
-              30000,
-            );
+              30000,);
             return {
               ok: live && events.loaded && events.ranges.length > 0,
               data: {
@@ -3780,8 +3389,7 @@ const TestRunnerPage: React.FC = () => {
                 totalSize: events.totalSize,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -3794,7 +3402,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-cache-progress-parity',
       label: 'video: cacheProgress parity (V7.7)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         return withVideoPlayer(
           {
@@ -3808,8 +3416,7 @@ const TestRunnerPage: React.FC = () => {
                 events.maxTime >= 2 &&
                 events.progressCount > 0 &&
                 events.ranges.length > 0,
-              30000,
-            );
+              30000,);
             const firstStart = events.ranges[0]?.fromBytes ?? -1;
             const ok =
               live &&
@@ -3831,8 +3438,7 @@ const TestRunnerPage: React.FC = () => {
                 maxTime: events.maxTime,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -3840,7 +3446,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-stream-warm',
       label: 'video: warm replay (0 reqs)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await primeFullyCached(MEDIA.faststart.file, MEDIA.faststart.mimeType);
         await ctlReset();
         return withVideoPlayer(
@@ -3856,8 +3462,7 @@ const TestRunnerPage: React.FC = () => {
               ok: live && reqs === 0,
               data: { maxTime: events.maxTime, mediaRequests: reqs },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -3865,7 +3470,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-stream-offline',
       label: 'video: offline replay',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await primeFullyCached(MEDIA.faststart.file, MEDIA.faststart.mimeType);
         await ctlReset();
         await ctlBlackhole(true);
@@ -3879,8 +3484,7 @@ const TestRunnerPage: React.FC = () => {
             async ({ events, waitFor }) => {
               const live = await waitFor(() => events.maxTime >= 2, 30000);
               return { ok: live && events.maxTime >= 2, data: { maxTime: events.maxTime } };
-            },
-          );
+            },);
         } finally {
           await ctlBlackhole(false);
         }
@@ -3891,7 +3495,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-stream-slowstart',
       label: 'video: moov-last MP4',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         return withVideoPlayer(
           { url: mediaUrl(MEDIA.slowstart.file), mimeType: MEDIA.slowstart.mimeType },
           async ({ events, waitFor }) => {
@@ -3900,8 +3504,7 @@ const TestRunnerPage: React.FC = () => {
               ok: live && events.maxTime >= 2,
               data: { duration: events.duration, maxTime: events.maxTime },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -3919,7 +3522,7 @@ const TestRunnerPage: React.FC = () => {
             data: { _skipped: 'ios (AVPlayer has no native VP9 decoder - Android/web only)' },
           };
         }
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         return withVideoPlayer(
           { url: mediaUrl(MEDIA.webm.file), mimeType: MEDIA.webm.mimeType },
           async ({ events, waitFor }) => {
@@ -3929,8 +3532,7 @@ const TestRunnerPage: React.FC = () => {
               ok: decoded,
               data: { decoded, platform: Capacitor.getPlatform(), maxTime: events.maxTime },
             };
-          },
-        );
+          },);
       },
     },
     // NOTE: V1.7 (mid-file cold seek) is deferred for Capacitor - confirmed a
@@ -3954,10 +3556,10 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-download-then-play',
       label: 'video: download-then-play',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         const url = mediaUrl(MEDIA.faststart.file);
-        const media = await MediaCache.get({ cacheId, url });
-        const { value: has } = await MediaCache.has({ cacheId, key: url });
+        const media = await cache.get(url);
+        const has = await cache.has(url);
         await ctlReset();
         return withVideoPlayer(
           {
@@ -3980,8 +3582,7 @@ const TestRunnerPage: React.FC = () => {
                 reqsDuringPlay,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -3992,16 +3593,16 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-prefetch-bytes',
       label: 'video: prefetch bytes (V5.1)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
         // Key by URL: createPlayer keys by URL, so a shared head requires it.
         const key = url;
         const fileBytes = MEDIA.long.bytes;
         const TARGET = 256 * 1024;
-        await capMc().prefetchStream({ cacheId, url, options: { prefetchBytes: TARGET } });
-        const cached = await waitCachedBytes(cacheId, key, TARGET);
-        const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
+        await cache.prefetchStream({ url, options: { prefetchBytes: TARGET } });
+        const cached = await waitCachedBytes(cache, key, TARGET);
+        const ranges = await cache.getBufferedRanges(key);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
         const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
@@ -4023,7 +3624,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-prefetch-seconds',
       label: 'video: prefetch seconds (V5.2)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
         const key = url;
@@ -4032,9 +3633,9 @@ const TestRunnerPage: React.FC = () => {
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await capMc().prefetchStream({ cacheId, url, options: { prefetchSeconds: SECONDS } });
-        const cached = await waitCachedBytes(cacheId, key, minExpected);
-        const { ranges } = await capMc().getBufferedRanges({ cacheId, key });
+        await cache.prefetchStream({ url, options: { prefetchSeconds: SECONDS } });
+        const cached = await waitCachedBytes(cache, key, minExpected);
+        const ranges = await cache.getBufferedRanges(key);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
         const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
@@ -4055,22 +3656,20 @@ const TestRunnerPage: React.FC = () => {
       label: 'video: prefetch cfg default (V5.3)',
       fn: async (): Promise<Result> => {
         const TARGET = 256 * 1024;
-        const { cacheId: cfgId } = await MediaCache.create({
-          config: {
+        const cfgCache = await MediaCache.create({
             name: `v5_3_${Date.now()}`,
             maxSizeBytes: 100 * 1024 * 1024,
             videoPrefetch: { prefetchBytes: TARGET },
-          },
-        });
+          });
         try {
           await ctlReset();
           const url = mediaUrl(MEDIA.long.file);
           const key = url;
           const fileBytes = MEDIA.long.bytes;
           // No per-call opts → inherit the cache-level default.
-          await capMc().prefetchStream({ cacheId: cfgId, url });
-          const cached = await waitCachedBytes(cfgId, key, TARGET);
-          const { ranges } = await capMc().getBufferedRanges({ cacheId: cfgId, key });
+          await cfgCache.prefetchStream({ url });
+          const cached = await waitCachedBytes(cfgCache, key, TARGET);
+          const ranges = await cfgCache.getBufferedRanges(key);
           const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
           const firstStart = ranges[0]?.fromBytes ?? -1;
           const ok =
@@ -4081,7 +3680,7 @@ const TestRunnerPage: React.FC = () => {
             settled;
           return { ok, data: { cached, target: TARGET, firstStart, fileBytes, settled } };
         } finally {
-          await MediaCache.destroy({ cacheId: cfgId });
+          await cfgCache.destroy();
         }
       },
     },
@@ -4094,13 +3693,13 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-prefetch-then-play',
       label: 'video: prefetch-then-play (V5.6)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
         const key = url;
         const HEAD = 512 * 1024;
-        await capMc().prefetchStream({ cacheId, url, options: { prefetchBytes: HEAD } });
-        const warmed = await waitCachedBytes(cacheId, key, HEAD);
+        await cache.prefetchStream({ url, options: { prefetchBytes: HEAD } });
+        const warmed = await waitCachedBytes(cache, key, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play
         return withVideoPlayer(
@@ -4121,8 +3720,7 @@ const TestRunnerPage: React.FC = () => {
                 minStart: starts.length ? Math.min(...starts) : -1,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4133,14 +3731,14 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-hls-cold-members',
       label: 'video: HLS cold members (V3.1)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
         return withVideoPlayer(
           { url, format: 'hls', downloadMode: 'progressive' },
           async ({ events, waitFor }) => {
             const live = await waitFor(() => events.maxTime >= 1, 45000);
-            const ids = await compositeMemberIds(cacheId, url);
+            const ids = await compositeMemberIds(cache, url);
             const hasPlaylist = ids.some((i) => i.includes('.m3u8') || i === 'manifest');
             const hasSegment = ids.some((i) => i.includes('.ts'));
             return {
@@ -4153,8 +3751,7 @@ const TestRunnerPage: React.FC = () => {
                 members: ids.slice(0, 12),
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4173,7 +3770,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-hls-cache-progress',
       label: 'video: HLS cacheProgress from composite coverage',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
         return withVideoPlayer(
@@ -4184,8 +3781,7 @@ const TestRunnerPage: React.FC = () => {
             // the second is what says coverage grows as segments land.
             const pushed = await waitFor(
               () => events.progressCount >= 2 && events.cachedBytes > 0,
-              45000,
-            );
+              45000,);
             return {
               ok:
                 pushed &&
@@ -4203,8 +3799,7 @@ const TestRunnerPage: React.FC = () => {
                 firstStart: events.ranges[0]?.fromBytes ?? -1,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4215,7 +3810,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-hls-warm-replay',
       label: 'video: HLS warm replay 0 seg (V3.2)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
         let cachedSegs = 0;
@@ -4225,13 +3820,12 @@ const TestRunnerPage: React.FC = () => {
           async () => {
             const start = Date.now();
             while (Date.now() - start < 45000) {
-              const ids = await compositeMemberIds(cacheId, url);
+              const ids = await compositeMemberIds(cache, url);
               cachedSegs = ids.filter((i) => i.includes('.ts')).length;
               if (cachedSegs >= 5) break;
               await sleep(500);
             }
-          },
-        );
+          },);
         await sleep(300);
         await ctlReset(); // count only warm-phase requests
         // Warm: replay; the cached variant must serve every TS segment.
@@ -4245,8 +3839,7 @@ const TestRunnerPage: React.FC = () => {
               ok: live && cachedSegs >= 5 && tsFetches === 0,
               data: { cachedSegs, tsFetchesDuringWarm: tsFetches, maxTime: events.maxTime },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4257,7 +3850,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-hls-custom-cachekey',
       label: 'video: HLS custom cacheKey members (V3.11)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
         const key = `logical-hls-${Date.now()}`;
@@ -4265,8 +3858,8 @@ const TestRunnerPage: React.FC = () => {
           { url, format: 'hls', downloadMode: 'progressive', cacheKey: key },
           async ({ events, waitFor }) => {
             const live = await waitFor(() => events.maxTime >= 1, 45000);
-            const underKey = await compositeMemberIds(cacheId, key);
-            const underUrl = await compositeMemberIds(cacheId, url);
+            const underKey = await compositeMemberIds(cache, key);
+            const underUrl = await compositeMemberIds(cache, url);
             const hasPlaylist = underKey.some((i) => i.includes('.m3u8') || i === 'manifest');
             const hasSegment = underKey.some((i) => i.includes('.ts'));
             return {
@@ -4280,8 +3873,7 @@ const TestRunnerPage: React.FC = () => {
                 members: underKey.slice(0, 12),
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4292,7 +3884,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'video-hls-custom-cachekey-shared',
       label: 'video: HLS custom cacheKey shares URLs, warm 0 seg (V3.12)',
       fn: async (): Promise<Result> => {
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
         const key = `shared-hls-${Date.now()}`;
@@ -4303,13 +3895,12 @@ const TestRunnerPage: React.FC = () => {
           async () => {
             const start = Date.now();
             while (Date.now() - start < 45000) {
-              const ids = await compositeMemberIds(cacheId, key);
+              const ids = await compositeMemberIds(cache, key);
               cachedSegs = ids.filter((i) => i.includes('.ts')).length;
               if (cachedSegs >= 5) break;
               await sleep(500);
             }
-          },
-        );
+          },);
         await sleep(300);
         await ctlReset(); // count only warm-phase requests
         // Warm: play manifest B (different URL, same key) - segments must serve
@@ -4324,8 +3915,7 @@ const TestRunnerPage: React.FC = () => {
               ok: live && cachedSegs >= 5 && tsFetches === 0,
               data: { cachedSegs, tsFetchesDuringWarm: tsFetches, maxTime: events.maxTime },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4351,7 +3941,7 @@ const TestRunnerPage: React.FC = () => {
             data: { _skipped: 'ios (AVPlayer has no DASH demuxer - Android/web only)' },
           };
         }
-        await MediaCache.clear({ cacheId });
+        await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.dash.file);
         let cachedSegs = 0;
@@ -4363,14 +3953,13 @@ const TestRunnerPage: React.FC = () => {
             await waitFor(() => events.maxTime >= 1, 45000);
             const start = Date.now();
             while (Date.now() - start < 45000) {
-              coldMembers = await compositeMemberIds(cacheId, url);
+              coldMembers = await compositeMemberIds(cache, url);
               hasM4s = coldMembers.some((i) => i.includes('.m4s'));
               cachedSegs = coldMembers.filter((i) => i.includes('.m4s')).length;
               if (cachedSegs >= 5) break;
               await sleep(500);
             }
-          },
-        );
+          },);
         await sleep(300);
         await ctlReset();
         return withVideoPlayer(
@@ -4389,8 +3978,7 @@ const TestRunnerPage: React.FC = () => {
                 warmMaxTime: events.maxTime,
               },
             };
-          },
-        );
+          },);
       },
     },
     {
@@ -4485,16 +4073,14 @@ const TestRunnerPage: React.FC = () => {
         const token = `negoff-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: { name: `neg_off_ionic_${Date.now()}` },
-        });
+        const negCache = await MediaCache.create({ name: `neg_off_ionic_${Date.now()}` });
         try {
-          await failingGet(nId, url);
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
+          await failingGet(negCache, url);
           const hits = await ctlCountContains(token);
           return { ok: hits === 2, data: { hits } };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4505,23 +4091,21 @@ const TestRunnerPage: React.FC = () => {
         const token = `negsup-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: {
+        const negCache = await MediaCache.create({
             name: `neg_sup_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
-          },
-        });
+          });
         try {
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
           const afterFirst = await ctlCountContains(token);
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
           const afterSecond = await ctlCountContains(token);
           return {
             ok: afterFirst === 1 && afterSecond === 1,
             data: { afterFirst, afterSecond },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4535,35 +4119,19 @@ const TestRunnerPage: React.FC = () => {
         const token = `negevt-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: {
+        const negCache = await MediaCache.create({
             name: `neg_evt_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
-          },
-        });
+          });
         const seen: Record<string, any>[] = [];
-        const evtHandle = await (
-          MediaCache as unknown as {
-            addListener: (
-              name: string,
-              cb: (evt: Record<string, any>) => void,
-            ) => Promise<{ remove: () => Promise<void> }>;
-          }
-        ).addListener('MediaCacheEvent', (evt) => {
-          if (evt?.cacheId && evt.cacheId !== nId) return;
-          if (evt?.type === 'failureRemembered' || evt?.type === 'fetchSuppressed') {
-            seen.push(evt);
-          }
-        });
-        const remId = (
-          await MediaCache.on({ cacheId: nId, eventType: 'failureRemembered' })
-        ).listenerId;
-        const supId = (
-          await MediaCache.on({ cacheId: nId, eventType: 'fetchSuppressed' })
-        ).listenerId;
+        const record = (evt: Record<string, any>) => {
+          seen.push(evt);
+        };
+        const remSub = await negCache.on('failureRemembered', record);
+        const supSub = await negCache.on('fetchSuppressed', record);
         try {
-          await failingGet(nId, url);
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
+          await failingGet(negCache, url);
           await new Promise((r) => setTimeout(r, 150)); // let the bridge drain
           const remembered = seen.find((e) => e.type === 'failureRemembered');
           const suppressed = seen.find((e) => e.type === 'fetchSuppressed');
@@ -4579,10 +4147,9 @@ const TestRunnerPage: React.FC = () => {
             suppressed.suppressUntil > now;
           return { ok, data: { remembered, suppressed } };
         } finally {
-          await MediaCache.removeCacheListener({ cacheId: nId, listenerId: remId });
-          await MediaCache.removeCacheListener({ cacheId: nId, listenerId: supId });
-          await evtHandle.remove();
-          await MediaCache.destroy({ cacheId: nId });
+          await remSub.remove();
+          await supSub.remove();
+          await negCache.destroy();
         }
       },
     },
@@ -4593,19 +4160,17 @@ const TestRunnerPage: React.FC = () => {
         const token = `negcon-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: {
+        const negCache = await MediaCache.create({
             name: `neg_con_ionic_${Date.now()}`,
             negativeCache: { enabled: true, consult: false },
-          },
-        });
+          });
         try {
-          await failingGet(nId, url);
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
+          await failingGet(negCache, url);
           const hits = await ctlCountContains(token);
           return { ok: hits === 2, data: { hits } };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4616,28 +4181,23 @@ const TestRunnerPage: React.FC = () => {
         const token = `negclr-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: {
+        const negCache = await MediaCache.create({
             name: `neg_clr_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
-          },
-        });
-        try {
-          await failingGet(nId, url);
-          await failingGet(nId, url);
-          const suppressed = await ctlCountContains(token);
-          const { cleared } = await MediaCache.clearFailure({
-            cacheId: nId,
-            urlOrKey: url,
           });
-          await failingGet(nId, url);
+        try {
+          await failingGet(negCache, url);
+          await failingGet(negCache, url);
+          const suppressed = await ctlCountContains(token);
+          const cleared = await negCache.clearFailure(url);
+          await failingGet(negCache, url);
           const afterClear = await ctlCountContains(token);
           return {
             ok: suppressed === 1 && cleared === true && afterClear === 2,
             data: { suppressed, cleared, afterClear },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4651,20 +4211,18 @@ const TestRunnerPage: React.FC = () => {
         await ctlReset();
         await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
         const url = `${TEST_SERVER}/auth/protected?t=${token}`;
-        const { cacheId: nId } = await MediaCache.create({
-          config: {
+        const negCache = await MediaCache.create({
             name: `neg_auth_ionic_${Date.now()}`,
             cookies: false,
             negativeCache: { enabled: true },
-          },
-        });
+          });
         try {
-          await failingGet(nId, url);
-          await failingGet(nId, url);
+          await failingGet(negCache, url);
+          await failingGet(negCache, url);
           const hits = await ctlCountContains(token);
           return { ok: hits === 2, data: { hits } };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4678,21 +4236,19 @@ const TestRunnerPage: React.FC = () => {
         const token = `negreq-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const { cacheId: nId } = await MediaCache.create({
-          config: { name: `neg_req_ionic_${Date.now()}` },
-        });
+        const negCache = await MediaCache.create({ name: `neg_req_ionic_${Date.now()}` });
         try {
           const options = { negativeCache: { enabled: true } };
-          await failingGet(nId, url, options);
+          await failingGet(negCache, url, options);
           const afterFirst = await ctlCountContains(token);
-          await failingGet(nId, url, options);
+          await failingGet(negCache, url, options);
           const afterSecond = await ctlCountContains(token);
           return {
             ok: afterFirst === 1 && afterSecond === 1,
             data: { afterFirst, afterSecond },
           };
         } finally {
-          await MediaCache.destroy({ cacheId: nId });
+          await negCache.destroy();
         }
       },
     },
@@ -4764,8 +4320,7 @@ const TestRunnerPage: React.FC = () => {
           ))}
         </div>
       </IonContent>
-    </IonPage>
-  );
+    </IonPage>);
 };
 
 export default TestRunnerPage;

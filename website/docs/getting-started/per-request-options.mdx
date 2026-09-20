@@ -119,10 +119,7 @@ Every field optional. Item-level `retry` sparse-merges per lane onto
 cache-level `retry`.
 
 ```typescript
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://cdn.example.com/hero.jpg',
-  options: {
+const result = await cache.get('https://cdn.example.com/hero.jpg', {
     strategy: 'cache-first',                             // overrides defaultStrategy
     ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key

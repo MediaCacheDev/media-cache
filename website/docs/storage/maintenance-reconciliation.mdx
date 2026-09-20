@@ -78,8 +78,8 @@ await cache.sync({ removeOrphans: true })
 
 ```typescript
 // Ionic / Capacitor
-const r = await MediaCache.sync({ cacheId })      // inherits sync.removeOrphanedFiles
-await MediaCache.sync({ cacheId, removeOrphans: true })
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })
 ```
 
 </TabItem>

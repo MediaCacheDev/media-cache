@@ -22,7 +22,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp, type URLOpenListenerEvent } from '@capacitor/app';
 import { MediaCache, setAdaptiveLibs } from 'media-cache-capacitor';
-import type { CacheConfig } from 'media-cache-capacitor';
+import type { CacheConfig, CacheInstance } from 'media-cache-capacitor';
 import { DecayEvictionPolicy } from 'media-cache';
 
 import BasicCachePage from './pages/BasicCachePage';
@@ -34,15 +34,15 @@ import TestRunnerPage from './pages/TestRunnerPage';
 import { parseMcTestUrl, testRegistry } from './testRegistry';
 
 interface CacheContextValue {
-  cacheId: string;
+  cache: CacheInstance;
 }
 
 const CacheContext = createContext<CacheContextValue | null>(null);
 
-export function useCacheId(): string {
+export function useCache(): CacheInstance {
   const ctx = useContext(CacheContext);
   if (!ctx) throw new Error('CacheContext not initialized');
-  return ctx.cacheId;
+  return ctx.cache;
 }
 
 /**
@@ -88,12 +88,12 @@ function buildCacheConfig(): CacheConfig {
 }
 
 export default function App() {
-  const [cacheId, setCacheId] = useState<string | null>(null);
+  const [cache, setCache] = useState<CacheInstance | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const cacheConfig = useMemo(() => buildCacheConfig(), []);
 
   useEffect(() => {
-    let id: string | null = null;
+    let created: CacheInstance | null = null;
     // hls.js / dash.js are not bundled by the plugin and cannot be loaded on
     // its behalf, so the app supplies them. Web only: on Capacitor iOS /
     // Android `createPlayer` routes to AVPlayer / ExoPlayer, which parse these
@@ -104,10 +104,10 @@ export default function App() {
         ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
       );
     }
-    MediaCache.create({ config: cacheConfig })
-      .then((result) => {
-        id = result.cacheId;
-        setCacheId(id);
+    MediaCache.create(cacheConfig)
+      .then((instance) => {
+        created = instance;
+        setCache(instance);
       })
       // Render the failure instead of swallowing it. Without this a rejected
       // create() leaves the spinner below on screen forever, and every Maestro
@@ -117,7 +117,7 @@ export default function App() {
         setInitError(err instanceof Error ? err.message : String(err));
       });
     return () => {
-      if (id) MediaCache.destroy({ cacheId: id }).catch(() => {});
+      if (created) created.destroy().catch(() => {});
     };
   }, [cacheConfig]);
 
@@ -159,7 +159,7 @@ export default function App() {
     );
   }
 
-  if (!cacheId) {
+  if (!cache) {
     return (
       <IonApp>
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
@@ -170,7 +170,7 @@ export default function App() {
   }
 
   return (
-    <CacheContext.Provider value={{ cacheId }}>
+    <CacheContext.Provider value={{ cache }}>
       <IonApp>
         <IonReactRouter>
           <IonTabs>

@@ -7,9 +7,8 @@ import {
   IonContent,
   IonButton,
 } from '@ionic/react';
-import { MediaCache } from 'media-cache-capacitor';
-import type { EventType } from 'media-cache-capacitor';
-import { useCacheId } from '../App';
+import type { CacheSubscription, EventType } from 'media-cache-capacitor';
+import { useCache } from '../App';
 import { DemoConfig } from '../config';
 
 const EVENT_TYPES: EventType[] = [
@@ -74,50 +73,39 @@ function formatBytes(b: number): string {
 }
 
 const EventsPage: React.FC = () => {
-  const cacheId = useCacheId();
+  const cache = useCache();
   const [events, setEvents] = useState<EventEntry[]>([]);
   const [listening, setListening] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef(0);
-  const listenerIdsRef = useRef<string[]>([]);
-  const pluginHandleRef = useRef<any>(null);
+  const subscriptionsRef = useRef<CacheSubscription[]>([]);
 
   const subscribe = useCallback(async () => {
-    const ids: string[] = [];
     for (const eventType of EVENT_TYPES) {
-      const { listenerId } = await MediaCache.on({ cacheId, eventType });
-      ids.push(listenerId);
+      const sub = await cache.on(eventType, (event) => {
+        const id = counterRef.current++;
+        setEvents((prev) => [
+          ...prev.slice(-200),
+          {
+            id,
+            type: event.type,
+            key: event.key ?? '',
+            sizeBytes: event.sizeBytes ?? 0,
+            percent: event.percent ?? 0,
+            timestamp: new Date(),
+          },
+        ]);
+      });
+      subscriptionsRef.current.push(sub);
     }
-    listenerIdsRef.current = ids;
-
-    const handle = await (MediaCache as any).addListener('MediaCacheEvent', (data: any) => {
-      if (data.cacheId !== cacheId) return;
-      const id = counterRef.current++;
-      setEvents((prev) => [
-        ...prev.slice(-200),
-        {
-          id,
-          type: data.type,
-          key: data.key ?? '',
-          sizeBytes: data.sizeBytes ?? 0,
-          percent: data.percent ?? 0,
-          timestamp: new Date(),
-        },
-      ]);
-    });
-    pluginHandleRef.current = handle;
-  }, [cacheId]);
+  }, [cache]);
 
   const unsubscribe = useCallback(async () => {
-    for (const listenerId of listenerIdsRef.current) {
-      await MediaCache.removeCacheListener({ cacheId, listenerId }).catch(() => {});
+    for (const sub of subscriptionsRef.current) {
+      await sub.remove().catch(() => {});
     }
-    listenerIdsRef.current = [];
-    if (pluginHandleRef.current?.remove) {
-      await pluginHandleRef.current.remove();
-      pluginHandleRef.current = null;
-    }
-  }, [cacheId]);
+    subscriptionsRef.current = [];
+  }, []);
 
   useEffect(() => {
     if (listening) {
@@ -142,9 +130,9 @@ const EventsPage: React.FC = () => {
   const triggerSomeEvents = useCallback(async () => {
     const url = DemoConfig.IMAGE_URLS[Math.floor(Math.random() * DemoConfig.IMAGE_URLS.length)];
     try {
-      await MediaCache.get({ cacheId, url });
+      await cache.get(url);
     } catch {}
-  }, [cacheId]);
+  }, [cache]);
 
   return (
     <IonPage>

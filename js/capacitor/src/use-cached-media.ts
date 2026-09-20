@@ -18,7 +18,8 @@
  * ```ts
  * import { MediaCache, watchMedia } from 'media-cache-capacitor';
  *
- * const watcher = watchMedia(MediaCache, cacheId, 'https://cdn/photo.jpg');
+ * const cache = await MediaCache.create();
+ * const watcher = watchMedia(cache, 'https://cdn/photo.jpg');
  * const unsub = watcher.subscribe(() => {
  *   const { src, version, loading, error } = watcher.getSnapshot();
  *   imgEl.src = src ?? '';
@@ -31,21 +32,20 @@
  * React adapter (5 lines):
  * ```ts
  * import { useSyncExternalStore, useEffect, useMemo } from 'react';
- * function useCachedMedia(cacheId, url, opts) {
- *   const w = useMemo(() => watchMedia(MediaCache, cacheId, url, opts), [cacheId, url]);
+ * function useCachedMedia(cache, url, opts) {
+ *   const w = useMemo(() => watchMedia(cache, url, opts), [cache, url]);
  *   useEffect(() => () => { w.destroy(); }, [w]);
  *   return useSyncExternalStore(w.subscribe, w.getSnapshot);
  * }
  * ```
  */
 
+import type { CacheInstance, CacheSubscription } from './cache-instance';
 import type {
   CachedMedia,
   CachedMediaWire,
   CacheEntry,
   GetOptions,
-  MediaCacheEventPayload,
-  MediaCachePlugin,
 } from './definitions';
 import { attachBodyMethods } from './attach-body-methods';
 
@@ -169,15 +169,13 @@ export function deriveVersion(
 }
 
 /**
- * Build a reactive watcher for a single URL. Uses `MediaCache.on()` to
- * install a native filter for `entryRevalidated`, then receives broadcasts
- * via `MediaCache.addListener('MediaCacheEvent', …)`. Filters every
- * broadcast on `cacheId` + observed key so a single watcher only reacts to
- * its own entry.
+ * Build a reactive watcher for a single URL. Subscribes to the cache's
+ * `entryRevalidated` events - already scoped to this cache by `cache.on()` -
+ * and filters them down to the observed key, so a single watcher only reacts
+ * to its own entry.
  */
 export function watchMedia(
-  plugin: MediaCachePlugin,
-  cacheId: string,
+  cache: CacheInstance,
   url: string | null | undefined,
   options?: GetOptions,
 ): MediaWatcher {
@@ -187,8 +185,7 @@ export function watchMedia(
   let observedKey: string | null = null;
   let observedUri: string | null = null;
   let lastVersion: string | null = null;
-  let listenerId: string | null = null;
-  let pluginListener: { remove: () => Promise<void> } | null = null;
+  let subscription: CacheSubscription | null = null;
   let destroyed = false;
   let emitting = false;
 
@@ -211,13 +208,9 @@ export function watchMedia(
     if (emitting) return;
     emitting = true;
     try {
-      let result: CachedMediaWire | null = null;
+      let result: CachedMedia | null = null;
       try {
-        result = await plugin.get({
-          cacheId,
-          url,
-          options: options ?? {},
-        });
+        result = await cache.get(url, options ?? {});
       } catch (e) {
         if (destroyed) return;
         emit({
@@ -237,15 +230,14 @@ export function watchMedia(
       }
 
       observedKey = result.key;
-      // Every src the hook emits comes off the wrapped entry, so the value the
-      // caller binds is the value the body readers fetch. Reading `result.src`
-      // straight off the wire skipped the native-path conversion.
-      const media = attachBodyMethods(result);
+      // Every src the hook emits comes off the entry the cache resolved, so
+      // the value the caller binds is the value the body readers fetch.
+      const media = result;
       observedUri = media.src;
 
       let entry: CacheEntry | null = null;
       try {
-        entry = await plugin.getEntry({ cacheId, key: result.key });
+        entry = await cache.getEntry(result.key);
       } catch {
         entry = null;
       }
@@ -301,7 +293,7 @@ export function watchMedia(
 
       let entry: CacheEntry | null = null;
       try {
-        entry = await plugin.getEntry({ cacheId, key: observedKey });
+        entry = await cache.getEntry(observedKey);
       } catch {
         entry = null;
       }
@@ -348,39 +340,28 @@ export function watchMedia(
   }
 
   async function attachNativeListener(): Promise<void> {
-    if (destroyed || pluginListener) return;
-    // 1. JS-side broadcast handler - fires for every event the plugin
-    //    publishes, so we filter on (cacheId, type, key) here.
-    pluginListener = await plugin.addListener(
-      'MediaCacheEvent',
-      (evt: MediaCacheEventPayload) => {
+    if (destroyed || subscription) return;
+    try {
+      // `cache.on` installs both halves - the native-side filter (without
+      // which the C++ core never surfaces `entryRevalidated`) and the
+      // broadcast handler, pre-scoped to this cache. Only the key filter is
+      // left to do here.
+      const sub = await cache.on('entryRevalidated', (evt) => {
         if (destroyed) return;
-        if (evt.cacheId !== cacheId) return;
-        if (evt.type !== 'entryRevalidated') return;
         if (!observedKey || evt.key !== observedKey) return;
         // Fire-and-forget - emit() handles its own errors.
         void emitRevalidated();
-      },
-    );
-    if (destroyed) {
-      // Race: destroy() called before we finished registering.
-      void pluginListener.remove();
-      pluginListener = null;
-      return;
-    }
-    // 2. Native-side filter. Without this, the C++ core won't actually
-    //    surface `entryRevalidated` to the bridge.
-    try {
-      const reg = await plugin.on({ cacheId, eventType: 'entryRevalidated' });
+      });
       if (destroyed) {
-        void plugin.removeCacheListener({ cacheId, listenerId: reg.listenerId });
+        // Race: destroy() called before we finished registering.
+        void sub.remove();
         return;
       }
-      listenerId = reg.listenerId;
+      subscription = sub;
     } catch {
-      // Native filter registration failed - leave the JS handler attached
-      // anyway so platforms that emit unconditionally still work, but
-      // surface no error: the watcher is best-effort reactive.
+      // Registration failed - the watcher stays usable for its initial
+      // resolution and `refresh()`, just not event-driven. Best-effort by
+      // design, so no error is surfaced.
     }
   }
 
@@ -415,30 +396,22 @@ export function watchMedia(
       if (destroyed) return;
       destroyed = true;
       listeners.clear();
-      if (pluginListener) {
+      if (subscription) {
         try {
-          await pluginListener.remove();
+          await subscription.remove();
         } catch {
           /* swallow - teardown is best-effort */
         }
-        pluginListener = null;
-      }
-      if (listenerId) {
-        try {
-          await plugin.removeCacheListener({ cacheId, listenerId });
-        } catch {
-          /* swallow */
-        }
-        listenerId = null;
+        subscription = null;
       }
       // Release the resolved src's backing resources. Web-only effect: in a
       // PWA without a Service Worker the plugin minted a blob URL for this
       // key; revoking it frees the pinned bytes. No-op on iOS/Android
       // (file:// path) and in SW mode. Guarded so older plugin builds
       // without release() degrade gracefully.
-      if (observedKey && typeof plugin.release === 'function') {
+      if (observedKey) {
         try {
-          await plugin.release({ cacheId, key: observedKey });
+          await cache.release(observedKey);
         } catch {
           /* swallow - teardown is best-effort */
         }

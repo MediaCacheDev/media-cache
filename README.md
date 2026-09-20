@@ -1646,51 +1646,44 @@ The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API a
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-// Create a cache once at app startup. Everything else is addressed by the
-// `cacheId` it hands back, so several independent caches can coexist.
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-  },
+// Create a cache once at app startup. Every operation is a method on the
+// instance it resolves to, so several independent caches can coexist.
+const cache = await MediaCache.create({
+  name: 'media',
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: 'cache-first',
 });
 
 // Fetch a resource
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://cdn.example.com/image.jpg',
-  options: { strategy: 'cache-first', tags: ['hero'] },
+const result = await cache.get('https://cdn.example.com/image.jpg', {
+  strategy: 'cache-first',
+  tags: ['hero'],
 });
 console.log(result.src, result.fromCache);   // src goes straight into <img src>
 
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
-const api = await MediaCache.get({
-  cacheId,
-  url: 'https://api.example.com/config.json',
-  options: { strategy: 'stale-while-revalidate' },
-});
+const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
 const config = await api.json<{ version: number }>();
 
 // Check existence
-const { value } = await MediaCache.has({ cacheId, key: 'image.jpg' });
+const value = await cache.has('image.jpg');
 
 // Invalidation
-await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
-await MediaCache.invalidateByTag({ cacheId, tag: 'hero' });
-await MediaCache.clear({ cacheId });
+await cache.invalidate('image.jpg');
+await cache.invalidateByTag('hero');
+await cache.clear();
 
 // Pin / Unpin
-await MediaCache.pin({ cacheId, key: 'critical-asset.json' });
-await MediaCache.unpin({ cacheId, key: 'critical-asset.json' });
+await cache.pin('critical-asset.json');
+await cache.unpin('critical-asset.json');
 
 // Stats & Metrics
-const stats = await MediaCache.getStats({ cacheId });
-const metrics = await MediaCache.getMetrics({ cacheId });
+const stats = await cache.getStats();
+const metrics = await cache.getMetrics();
 
 // Release the instance when done
-await MediaCache.destroy({ cacheId });
+await cache.destroy();
 ```
 
 Video plays through the `<media-cache-player>` element that ships with the
@@ -1698,12 +1691,13 @@ plugin - a real AVPlayer / ExoPlayer on native, a `<video>` element on the
 web, both reading through the cache:
 
 ```tsx
-// `cache-id` is the id create() handed back. Stream-while-cache is the
-// default: playback starts immediately and the cache fills behind the
+// The element reads from whichever instance you hand it - a property, not an
+// attribute, because an instance can't be spelled in HTML. Stream-while-cache
+// is the default: playback starts immediately and the cache fills behind the
 // playhead. prefetch-strategy="full" caches the whole file for offline
 // instead. Size it with CSS - the native view follows the element's rect.
 <media-cache-player
-  cache-id={cacheId}
+  ref={(el) => { if (el) el.cache = cache; }}
   url="https://cdn.example.com/movie.mp4"
   prefetch-strategy="progressive"
   style={{ width: "100%", aspectRatio: "16/9" }}
@@ -2448,133 +2442,131 @@ shared ← web).
 import { MediaCache } from 'media-cache-capacitor'
 // import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    // ── Identity & location ───────────────────────────────────────────
-    name: 'mediacache',                                  // cache directory name, under the resolved location
-    location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
-    basePath: undefined,                                 // absolute path override (native only - ignored on web)
+const cache = await MediaCache.create({
+  // ── Identity & location ───────────────────────────────────────────
+  name: 'mediacache',                                  // cache directory name, under the resolved location
+  location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
+  basePath: undefined,                                 // absolute path override (native only - ignored on web)
 
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
-    layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-    defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
+  layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
+  defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
 
-    // ── Limits & strategy ─────────────────────────────────────────────
-    maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-    defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
-    defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
-    ignoreServerHeaders: false,
-    cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
-    includeQueryString: true,
-    staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
-    maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs: 60 * 60 * 1000,
+  // ── Limits & strategy ─────────────────────────────────────────────
+  maxSizeBytes: 500 * 1024 * 1024,                     // bytes
+  defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
+  ignoreServerHeaders: false,
+  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  includeQueryString: true,
+  staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
+  maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+  cleanupIntervalMs: 60 * 60 * 1000,
 
-    // ── Logging ───────────────────────────────────────────────────────
-    logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
-    logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
-    forwardTrace: false,                                 // let trace records from the native core reach `logger` too
-    redactUrls: true,                                    // strip query strings and credentials from logged URLs
+  // ── Logging ───────────────────────────────────────────────────────
+  logLevel: 'warn',                                    // 'trace' | 'debug' | 'info' | 'warn' (default) | 'error' | 'silent'
+  logger: undefined,                                   // undefined = console sink; or your own { log(level, event, context) }
+  forwardTrace: false,                                 // let trace records from the native core reach `logger` too
+  redactUrls: true,                                    // strip query strings and credentials from logged URLs
 
-    // ── Event throttling (source-side coalescing - see §"Throttling events") ──
-    downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
+  // ── Event throttling (source-side coalescing - see §"Throttling events") ──
+  downloadProgressIntervalMs: 100,                     // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                         // min byte advance between downloadProgress emits (0 = disabled)
+  cacheProgressIntervalMs: 100,                        // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                            // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two independent lanes: transport + HTTP) ────────
-    retry: {
-      transport: {                                       // ON by default
-        enabled: true,
-        maxRetries: 3,                                   // -1 = unbounded, 0 = off
-        waitForReconnect: true,                          // wait for online before retrying transport failures
-        reconnectWaitMs: -1,                             // -1 = unbounded
-        backoff: 'exponential',
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-      },
-      http: {                                            // OFF by default - explicit opt-in
-        enabled: false,
-        maxRetries: 3,
-        backoff: 'exponential',                          // 'fixed' | 'exponential' | 'linear'
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-        // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
-      },
+  // ── Retry policy (two independent lanes: transport + HTTP) ────────
+  retry: {
+    transport: {                                       // ON by default
+      enabled: true,
+      maxRetries: 3,                                   // -1 = unbounded, 0 = off
+      waitForReconnect: true,                          // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                             // -1 = unbounded
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
     },
-
-    // ── Negative caching (see §"Negative Caching") ────────────────────
-    negativeCache: {
-      enabled: false,                                    // master switch - nothing remembered or suppressed until true
-      consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
-      remember: true,                                    // write records
-      backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
-      honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
-      transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
-      maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
-      retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
-      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
-      // perStatusCode: { 404: { remember: false } },    // 4-field override: remember / after / ttlSeconds / maxTtlSeconds
+    http: {                                            // OFF by default - explicit opt-in
+      enabled: false,
+      maxRetries: 3,
+      backoff: 'exponential',                          // 'fixed' | 'exponential' | 'linear'
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
+      // perStatusCode: { 429: { retry: true, backoffMs: 5000, maxRetries: 10 } },
     },
+  },
 
-    // ── Eviction ──────────────────────────────────────────────────────
-    evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
-    decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
-    sizeWeight: 0,
-    ageWeight: 0,
+  // ── Negative caching (see §"Negative Caching") ────────────────────
+  negativeCache: {
+    enabled: false,                                    // master switch - nothing remembered or suppressed until true
+    consult: true,                                     // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                    // write records
+    backoff: 'exponential',                            // 'fixed' | 'exponential' | 'linear'
+    honorServerHeaders: true,                          // Retry-After / Cache-Control on the error response wins
+    transport: false,                                  // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                                  // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                    // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    // perStatusCode: { 404: { remember: false } },    // 4-field override: remember / after / ttlSeconds / maxTtlSeconds
+  },
 
-    // ── Sweeps ────────────────────────────────────────────────────────
-    proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
-    idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
+  // ── Eviction ──────────────────────────────────────────────────────
+  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
+  decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
+  sizeWeight: 0,
+  ageWeight: 0,
 
-    // ── Index sync (see §"sync()") ────────────────────────────────────
-    sync: {
-      onStartup: true,                                   // reconcile shortly after init, off the calling thread
-      periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
-      intervalMs: 60 * 60 * 1000,
-      removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
-    },
+  // ── Sweeps ────────────────────────────────────────────────────────
+  proactiveSweep: { enabled: false, targetPercent: 50, intervalHours: 24 },
+  idleCacheDecay: { enabled: false, halfLifeDays: 7, minBudgetBytes: 0, sweepIntervalHours: 12 },
 
-    // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
-    storagePressure: {                                   // omit entirely to leave disabled
-      enabled: false,                                    // default false - device-low-storage eviction
-      thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
-      targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
-      minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
-      aggressiveness: 'moderate',                        // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive'
-      cooldownMs: 60_000,                                // at most one eviction round per minute
-    },
+  // ── Index sync (see §"sync()") ────────────────────────────────────
+  sync: {
+    onStartup: true,                                   // reconcile shortly after init, off the calling thread
+    periodic: false,                                   // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 60 * 60 * 1000,
+    removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
+  },
 
-    // ── Video ─────────────────────────────────────────────────────────
-    videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset - how a video's bytes are laid out
-    videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset - what unit eviction reclaims; 'chunk' promotes storage to match
-    chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
+  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
+  storagePressure: {                                   // omit entirely to leave disabled
+    enabled: false,                                    // default false - device-low-storage eviction
+    thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
+    targetFreeBytes: 2 * 1024 * 1024 * 1024,           // evict until device free ≥ 2 GiB
+    minBudgetBytes: 10 * 1024 * 1024,                  // never shrink the cache below this
+    aggressiveness: 'moderate',                        // 'gentle' ≤25% | 'moderate' ≤50% | 'aggressive'
+    cooldownMs: 60_000,                                // at most one eviction round per minute
+  },
 
-    // ── Signed URLs & plugins ─────────────────────────────────────────
-    resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
-    plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+  // ── Video ─────────────────────────────────────────────────────────
+  videoStorageMode: undefined,                         // 'whole' | 'chunk'; omitted = unset - how a video's bytes are laid out
+  videoEvictionMode: undefined,                        // 'whole' | 'chunk'; omitted = unset - what unit eviction reclaims; 'chunk' promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
-    // ── Per-platform overrides (each shape mirrors the keys above) ────
-    web: {
-      // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
-      // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
-      // cacheName: 'media-cache',
-      // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
-      // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
-    },
-    native: {
-      // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
-      // location: 'files',                              // keep media when the OS reclaims caches
-    },
-    ios: {
-      // basePath: '/custom/ios/path',                   // wins over `native`
-      // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
-    },
-    android: {
-      // maxConcurrentDownloads: 4,                      // wins over `native`
-    },
+  // ── Signed URLs & plugins ─────────────────────────────────────────
+  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
+  plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+
+  // ── Per-platform overrides (each shape mirrors the keys above) ────
+  web: {
+    // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
+    // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
+    // cacheName: 'media-cache',
+    // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
+    // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
+  },
+  native: {
+    // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
+    // location: 'files',                              // keep media when the OS reclaims caches
+  },
+  ios: {
+    // basePath: '/custom/ios/path',                   // wins over `native`
+    // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
+  },
+  android: {
+    // maxConcurrentDownloads: 4,                      // wins over `native`
   },
 })
 ```
@@ -2887,37 +2879,35 @@ Resolution order:
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    // ── Shared defaults (all platforms) ──────────────────────
-    name: 'media',
-    location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
-    maxSizeBytes: 500 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
-    evictionPolicy: 'decay',
-    decayHalfLifeMs: 604_800_000,  // 7 days
-    maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
+const cache = await MediaCache.create({
+  // ── Shared defaults (all platforms) ──────────────────────
+  name: 'media',
+  location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
+  maxSizeBytes: 500 * 1024 * 1024,
+  defaultStrategy: 'cache-first',
+  evictionPolicy: 'decay',
+  decayHalfLifeMs: 604_800_000,  // 7 days
+  maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
 
-    // ── Web overrides ────────────────────────────────────────
-    web: {
-      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
-    },
+  // ── Web overrides ────────────────────────────────────────
+  web: {
+    maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
+  },
 
-    // ── Shared native overrides (iOS + Android) ──────────────
-    native: {
-      maxSizeBytes: 200 * 1024 * 1024,
-      location: 'files',              // keep media when the OS reclaims caches
-    },
+  // ── Shared native overrides (iOS + Android) ──────────────
+  native: {
+    maxSizeBytes: 200 * 1024 * 1024,
+    location: 'files',              // keep media when the OS reclaims caches
+  },
 
-    // ── iOS-only overrides (wins over `native`) ──────────────
-    ios: {
-      basePath: '/custom/ios/path',   // absolute path; ignores name + location
-    },
+  // ── iOS-only overrides (wins over `native`) ──────────────
+  ios: {
+    basePath: '/custom/ios/path',   // absolute path; ignores name + location
+  },
 
-    // ── Android-only overrides (wins over `native`) ──────────
-    android: {
-      maxConcurrentDownloads: 4,
-    },
+  // ── Android-only overrides (wins over `native`) ──────────
+  android: {
+    maxConcurrentDownloads: 4,
   },
 });
 ```
@@ -3052,10 +3042,7 @@ Every field optional. Item-level `retry` sparse-merges per lane onto
 cache-level `retry`.
 
 ```typescript
-const result = await MediaCache.get({
-  cacheId,
-  url: 'https://cdn.example.com/hero.jpg',
-  options: {
+const result = await cache.get('https://cdn.example.com/hero.jpg', {
     strategy: 'cache-first',                             // overrides defaultStrategy
     ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key
@@ -3277,7 +3264,7 @@ top-level array; `jsonList()` is the array equivalent. Both throw
 mirror the web / RN / Flutter API for non-media payloads.
 
 ```typescript
-const result = await MediaCache.get({ cacheId, url: "https://api.example.com/config.json" });
+const result = await cache.get("https://api.example.com/config.json");
 
 const buf:    ArrayBuffer = await result.data();
 const body:   string      = await result.text();
@@ -3424,10 +3411,7 @@ final cached = await cache.has('https://cdn.example.com/video.mp4');
 ### Checking what's cached (Ionic / Capacitor)
 
 ```typescript
-const { value } = await MediaCache.has({
-  cacheId,
-  key: 'https://cdn.example.com/video.mp4',
-});
+const value = await cache.has('https://cdn.example.com/video.mp4');
 ```
 
 The `{ value }` wrapper is Capacitor's plugin convention, not a different API -
@@ -3837,12 +3821,11 @@ cache.prefetch(listOf(
 ```
 
 ```typescript
-// Ionic / Capacitor - through the plugin proxy (cacheId targets the instance).
-await MediaCache.prefetch({
-  cacheId,
-  input: [{ url: "/v1.bin", options: { cacheKey: "v1" } }, { url: "/v2.bin" }],
-  sharedOptions: { tags: ["boot"] },
-});
+// Ionic / Capacitor - through the cache instance.
+await cache.prefetch(
+  [{ url: "/v1.bin", options: { cacheKey: "v1" } }, { url: "/v2.bin" }],
+  { tags: ["boot"] },
+);
 ```
 
 <!-- docs:/tabs -->
@@ -3932,15 +3915,13 @@ On native platforms (Android/iOS), storage is handled by the C++ core's filesyst
 import { MediaCache } from 'media-cache-capacitor';
 import { CacheAPIStorageAdapter } from 'media-cache/web';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: 'media',
-    maxSizeBytes: 500 * 1024 * 1024,
+const cache = await MediaCache.create({
+  name: 'media',
+  maxSizeBytes: 500 * 1024 * 1024,
 
-    web: {
-      // Use the Cache API instead of IndexedDB
-      storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
-    },
+  web: {
+    // Use the Cache API instead of IndexedDB
+    storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
   },
 });
 ```
@@ -4179,7 +4160,7 @@ val media = handles.map { it.await() }
 ```typescript
 // Ionic / Capacitor - one plugin call per URL, all in flight at once
 const media = await Promise.all(
-  urls.map((url) => MediaCache.get({ cacheId, url })),
+  urls.map((url) => cache.get(url)),
 )
 ```
 
@@ -4420,18 +4401,16 @@ val media = cache.get("user-avatars/alice").await()
 ```
 
 ```typescript
-// Ionic / Capacitor - the resolver stays in JS, bound to the cacheId it was created with
-const { cacheId } = await MediaCache.create({
-  config: {
-    name: "media",
-    resolveSignedUrl: async (key) => {
-      const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
-      return res.json();                      // { url, expiresAt? }
-    },
+// Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
+const cache = await MediaCache.create({
+  name: "media",
+  resolveSignedUrl: async (key) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+    return res.json();                      // { url, expiresAt? }
   },
 });
 
-await MediaCache.get({ cacheId, url: "user-avatars/alice" });
+await cache.get("user-avatars/alice");
 ```
 
 <!-- docs:/tabs -->
@@ -5035,20 +5014,16 @@ final videos = await MediaCache.create(CacheConfig(
 ```
 
 ```typescript
-// Ionic / Capacitor - each create() returns an independent cacheId handle
+// Ionic / Capacitor - each create() returns an independent instance
 import { MediaCache } from "media-cache-capacitor"
 
-const { cacheId: thumbs } = await MediaCache.create({
-  config: { name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 },
-})
+const thumbs = await MediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
 
-const { cacheId: videos } = await MediaCache.create({
-  config: {
-    name: "videos",
-    location: "files",            // survives OS cache-dir purges
-    maxSizeBytes: 2 * 1024 * 1024 * 1024,
-    videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
-  },
+const videos = await MediaCache.create({
+  name: "videos",
+  location: "files",            // survives OS cache-dir purges
+  maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  videoEvictionMode: "chunk",   // storage is promoted to "chunk" to match
 })
 ```
 
@@ -5580,20 +5555,14 @@ Behaviour:
 ### Capacitor events
 
 ```typescript
-const { listenerId } = await MediaCache.on({
-  cacheId,
-  eventType: 'downloadProgress',
-});
-
-// Listen via Capacitor's event system
-MediaCache.addListener('MediaCacheEvent', (event) => {
-  if (event.cacheId === cacheId) {
-    console.log(`${event.key}: ${event.percent}%`);
-  }
+// The subscription is already scoped to this cache and this event type - there
+// is no broadcast to filter and no listener id to keep.
+const subscription = await cache.on('downloadProgress', (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
 });
 
 // Cleanup
-await MediaCache.removeListener({ cacheId, listenerId });
+await subscription.remove();
 ```
 
 <!-- docs:/platforms -->
@@ -5931,43 +5900,37 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    retry: {
-      transport: {                 // connectivity lane - ON by default
-        enabled: true,
-        maxRetries: 3,             // -1 = unbounded, 0 = off
-        waitForReconnect: true,    // park on the `online` event before retrying
-        reconnectWaitMs: -1,       // ms; -1 = wait forever for reconnect
-        backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
-        backoffDelayMs: 1000,      // base delay
-        maxBackoffDelayMs: 60_000, // ceiling per retry
-        backoffJitter: 0.2,        // 0..1 - ±fraction added on top of backoff
-      },
-      http: {                      // HTTP-error lane - OFF by default (opt in)
-        enabled: false,
-        maxRetries: 3,             // budget once enabled
-        backoff: 'exponential',
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-        // perStatusCode: {        // per-code overrides win over the lane defaults
-        //   429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // rate-limited - be patient
-        //   403: { retry: true },                                   // often a stale signed URL - worth one retry
-        //   500: { retry: false },                                  // don't hammer a broken origin
-        // },
-      },
+const cache = await MediaCache.create({
+  retry: {
+    transport: {                 // connectivity lane - ON by default
+      enabled: true,
+      maxRetries: 3,             // -1 = unbounded, 0 = off
+      waitForReconnect: true,    // park on the `online` event before retrying
+      reconnectWaitMs: -1,       // ms; -1 = wait forever for reconnect
+      backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
+      backoffDelayMs: 1000,      // base delay
+      maxBackoffDelayMs: 60_000, // ceiling per retry
+      backoffJitter: 0.2,        // 0..1 - ±fraction added on top of backoff
+    },
+    http: {                      // HTTP-error lane - OFF by default (opt in)
+      enabled: false,
+      maxRetries: 3,             // budget once enabled
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
+      // perStatusCode: {        // per-code overrides win over the lane defaults
+      //   429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // rate-limited - be patient
+      //   403: { retry: true },                                   // often a stale signed URL - worth one retry
+      //   500: { retry: false },                                  // don't hammer a broken origin
+      // },
     },
   },
 });
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
-await MediaCache.get({
-  cacheId,
-  url,
-  options: { retry: { http: { enabled: true, maxRetries: 2 } } },
-});
+await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 ```
 
 #### Flutter
@@ -6312,31 +6275,25 @@ await cache.get(url, { negativeCache: { consult: false } });
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    negativeCache: {
-      enabled: false,            // master switch - nothing happens until true
-      consult: true,             // read records, i.e. actually suppress
-      remember: true,            // write records
-      backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
-      honorServerHeaders: true,  // Retry-After / Cache-Control on the error wins
-      transport: false,          // don't remember offline/DNS - that's your network
-      maxEntries: 2048,
-      retainAfterExpirySeconds: 3600,
-      // perStatusCode: {
-      //   403: { remember: true, ttlSeconds: 60 },
-      //   503: { after: 5, ttlSeconds: 10 },
-      // },
-    },
+const cache = await MediaCache.create({
+  negativeCache: {
+    enabled: false,            // master switch - nothing happens until true
+    consult: true,             // read records, i.e. actually suppress
+    remember: true,            // write records
+    backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
+    honorServerHeaders: true,  // Retry-After / Cache-Control on the error wins
+    transport: false,          // don't remember offline/DNS - that's your network
+    maxEntries: 2048,
+    retainAfterExpirySeconds: 3600,
+    // perStatusCode: {
+    //   403: { remember: true, ttlSeconds: 60 },
+    //   503: { after: 5, ttlSeconds: 10 },
+    // },
   },
 });
 
 // Per-request escape hatch - forces one request through an active window.
-await MediaCache.get({
-  cacheId,
-  url,
-  options: { negativeCache: { consult: false } },
-});
+await cache.get(url, { negativeCache: { consult: false } });
 ```
 
 #### Flutter
@@ -6980,9 +6937,9 @@ await cache.clear();
 
 ```typescript
 // Ionic / Capacitor
-await MediaCache.invalidate({ cacheId, key: 'image.jpg' });
-await MediaCache.invalidateByTag({ cacheId, tag: 'user-avatars' });
-await MediaCache.clear({ cacheId });
+await cache.invalidate('image.jpg');
+await cache.invalidateByTag('user-avatars');
+await cache.clear();
 ```
 
 <!-- docs:/tabs -->
@@ -7130,11 +7087,9 @@ const cache = await createReactNativeCache({
 
 ```typescript
 // Ionic / Capacitor
-const { cacheId } = await MediaCache.create({
-  config: {
-    logLevel: "debug",
-    logger: { log: (level, event, context) => myLogger[level](event, context) },
-  },
+const cache = await MediaCache.create({
+  logLevel: "debug",
+  logger: { log: (level, event, context) => myLogger[level](event, context) },
 });
 ```
 
@@ -7275,7 +7230,7 @@ const m = await cache.metrics();
 
 ```typescript
 // Ionic / Capacitor
-const m = await MediaCache.getMetrics({ cacheId });
+const m = await cache.getMetrics();
 ```
 
 ```c
@@ -7764,10 +7719,8 @@ export class PriorityEvictionPolicy implements EvictionPolicyConfig {
 
 ```typescript
 // Usage - identical to the built-in decay policy
-const { cacheId } = await MediaCache.create({
-  config: {
-    evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
-  },
+const cache = await MediaCache.create({
+  evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
 });
 ```
 
@@ -8735,10 +8688,10 @@ val cache = MediaCache(CacheConfig(
 
 ```typescript
 // React Native / Capacitor (TypeScript)
-const cache = await MediaCache.create({ config: {
+const cache = await MediaCache.create({
   indexAdapterType: "sqlite",       // recommended: SQLite index, filesystem bytes
   // storageAdapterType: "sqlite",  // demonstration only - see note below
-} });
+});
 ```
 
 ```dart
@@ -8831,7 +8784,6 @@ static void registerMyStore() {
             return std::make_shared<EncryptedFsStorage>(
                 mediacache::configString(cfg, "keyId", "default"));
         });
-}
 ```
 
 An `IIndexAdapter` is the same shape - implement `getEntry` / `putEntry` /
@@ -8955,7 +8907,7 @@ So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth hea
 | TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only - throws on web / SW) |
 | React Native  | identical - bytes go straight to native via JSI on both arches (synchronous host fn `__mc_writeBytes`, zero-copy `ArrayBuffer`); base64-over-bridge fallback covers the install-not-yet-landed window | `backend.put(url, { path, move? }, options?)` - JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
 | Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
-| Capacitor     | `MediaCache.put({ cacheId, url, data: Uint8Array \| ArrayBuffer \| string, options })`                     | `MediaCache.put({ cacheId, url, data: { path, move? }, options })` - proxy strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
+| Capacitor     | `cache.put(url, data: Uint8Array \| ArrayBuffer \| string, options?)`                     | `cache.put(url, { path, move? }, options?)` - the instance strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
 | Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
 | Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
 
@@ -9211,8 +9163,8 @@ await cache.sync({ removeOrphans: true })
 
 ```typescript
 // Ionic / Capacitor
-const r = await MediaCache.sync({ cacheId })      // inherits sync.removeOrphanedFiles
-await MediaCache.sync({ cacheId, removeOrphans: true })
+const r = await cache.sync()                      // inherits sync.removeOrphanedFiles
+await cache.sync({ removeOrphans: true })
 ```
 
 ```dart
@@ -10353,7 +10305,7 @@ shape, so you can drive your own bar:
 | **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
 | **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
 | **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `getBufferedRanges({ cacheId, key })` | `addListener('videoCacheProgress', (e) => …)` (web + native) |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)` (web + native) |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each
@@ -11724,8 +11676,8 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 ```
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (cacheKey lives in options; cacheId targets the instance).
-await MediaCache.prefetchStream({ cacheId, url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
+// Ionic / Capacitor - url-first wire form (cacheKey lives in options).
+await cache.prefetchStream({ url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
 ```
 
 <!-- docs:/tabs -->
@@ -11799,7 +11751,7 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 
 ```typescript
 // Ionic / Capacitor - url-first wire form (storeId optional).
-await MediaCache.warmVideoSection({ cacheId, url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
+await cache.warmVideoSection({ url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 <!-- docs:/tabs -->
@@ -12014,10 +11966,10 @@ through the WebView.
 ### Usage
 
 ```html
-<!-- Size with CSS - native player matches automatically -->
+<!-- Size with CSS - native player matches automatically. Which cache it reads
+     from is the `cache` property, set in JS: el.cache = cache; -->
 <media-cache-player
   url="https://cdn.example.com/video.mp4"
-  cache-id="my-cache"
   prefetch-strategy="progressive"
   player-position="overlay"
   style="width: 100%; aspect-ratio: 16/9;"
@@ -12028,11 +11980,10 @@ through the WebView.
 
 ```typescript
 // Create the player (native AVPlayer / ExoPlayer is instantiated)
-const { playerId, cacheKey } = await MediaCache.createPlayer({
-  cacheId,
+const { playerId, cacheKey } = await cache.createPlayer({
   url: 'https://cdn.example.com/video.mp4',
   downloadMode: 'progressive',   // or 'full' for offline caching
-  playerPosition: 'overlay',         // or 'behind' for stacked layout (see trade-offs above)
+  playerPosition: 'overlay',     // or 'behind' for stacked layout (see trade-offs above)
 });
 
 // Set player-id on the web component to activate scroll tracking
@@ -12040,17 +11991,17 @@ playerElement.setAttribute('player-position', 'overlay'); // set before player-i
 playerElement.setAttribute('player-id', playerId);
 
 // Control playback
-await MediaCache.playerPlay({ playerId });
-await MediaCache.playerPause({ playerId });
-await MediaCache.playerSeek({ playerId, positionMs: 30000 });
-await MediaCache.playerSetFullscreen({ playerId, fullscreen: true });
-await MediaCache.destroyPlayer({ playerId });
+await cache.playerPlay({ playerId });
+await cache.playerPause({ playerId });
+await cache.playerSeek({ playerId, positionMs: 30000 });
+await cache.playerSetFullscreen({ playerId, fullscreen: true });
+await cache.destroyPlayer({ playerId });
 ```
 
 ### Playback events
 
 ```typescript
-MediaCache.addListener('videoPlaybackEvent', (event) => {
+cache.addListener('videoPlaybackEvent', (event) => {
   if (event.playerId === playerId) {
     console.log(`${event.currentTime}s / ${event.duration}s`);
     if (event.error) console.error(event.error);
@@ -12065,8 +12016,8 @@ The native player uses the **video URL** as the cache key. When polling
 by `createPlayer`) - not a custom key:
 
 ```typescript
-const { size } = await MediaCache.getTotalSize({ cacheId, key: cacheKey });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: cacheKey });
+const size = await cache.getTotalSize(cacheKey);
+const ranges = await cache.getBufferedRanges(cacheKey);
 ```
 
 ### Fullscreen
@@ -12080,8 +12031,7 @@ For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
 streaming sessions directly:
 
 ```typescript
-const { sessionId } = await MediaCache.createStreamingSession({
-  cacheId,
+const { sessionId } = await cache.createStreamingSession({
   key: 'hero-video',
   url: 'https://cdn.example.com/video.mp4',
   // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
@@ -12092,9 +12042,9 @@ const { sessionId } = await MediaCache.createStreamingSession({
   },
 });
 
-await MediaCache.requestRange({ cacheId, sessionId, start: 0, end: 5_000_000 });
-const { ranges } = await MediaCache.getBufferedRanges({ cacheId, key: 'hero-video' });
-await MediaCache.destroyStreamingSession({ cacheId, sessionId });
+await cache.requestRange({ sessionId, fromBytes: 0, toBytes: 5_000_000 });
+const ranges = await cache.getBufferedRanges('hero-video');
+await cache.destroyStreamingSession({ sessionId });
 ```
 
 For social-feed warming - register the entry + warm just the head, then forget
@@ -12104,8 +12054,7 @@ warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
 `createPlayer` for the same key resumes from the cached head:
 
 ```typescript
-await MediaCache.prefetchStream({
-  cacheId,
+await cache.prefetchStream({
   url: 'https://cdn.example.com/video.mp4',
   // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
   options: {
@@ -13417,11 +13366,9 @@ For the web build of the same app, pass the JS plugin objects under `web.plugins
 
 ```ts
 await MediaCache.create({
-  config: {
-    name: "my-cache",
-    plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
-    web: { plugins: [myJsPlugin] },                 // JS instance, web only
-  },
+  name: "my-cache",
+  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
+  web: { plugins: [myJsPlugin] },                 // JS instance, web only
 });
 ```
 

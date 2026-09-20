@@ -7,9 +7,14 @@ import {
   IonContent,
   IonButton,
 } from '@ionic/react';
-import { MediaCache } from 'media-cache-capacitor';
-import type { CacheStats, CacheMetrics, CacheEntry, EventType } from 'media-cache-capacitor';
-import { useCacheId } from '../App';
+import type {
+  CacheEntry,
+  CacheMetrics,
+  CacheStats,
+  CacheSubscription,
+  EventType,
+} from 'media-cache-capacitor';
+import { useCache } from '../App';
 import { DemoConfig } from '../config';
 
 // Event types we arm native emission for. `downloadProgress` (the firehose) is
@@ -35,12 +40,11 @@ function formatBytes(b: number): string {
 }
 
 const DownloadsPage: React.FC = () => {
-  const cacheId = useCacheId();
+  const cache = useCache();
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [metrics, setMetrics] = useState<CacheMetrics | null>(null);
   const [entries, setEntries] = useState<CacheEntry[]>([]);
-  const listenerIdsRef = useRef<string[]>([]);
-  const pluginHandleRef = useRef<any>(null);
+  const subscriptionsRef = useRef<CacheSubscription[]>([]);
 
   // Payload-driven, not snapshot-per-event:
   //  • `downloadProgress` patches the matching row in place from the payload
@@ -54,14 +58,14 @@ const DownloadsPage: React.FC = () => {
       scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
-          MediaCache.getStats({ cacheId }),
-          MediaCache.getMetrics({ cacheId }),
-          MediaCache.listAll({ cacheId }),
+          cache.getStats(),
+          cache.getMetrics(),
+          cache.listAll(),
         ]);
         if (cancelled) return;
         setStats(s);
         setMetrics(m);
-        setEntries(e.entries);
+        setEntries(e);
       } catch {}
     };
     const scheduleReconcile = () => {
@@ -97,20 +101,15 @@ const DownloadsPage: React.FC = () => {
     };
 
     const subscribe = async () => {
-      const ids: string[] = [];
+      // Each subscription is already scoped to this cache and this event type,
+      // so the handler only decides between the hot path and a reconcile.
       for (const eventType of ARMED_EVENTS) {
-        const { listenerId } = await MediaCache.on({ cacheId, eventType });
-        ids.push(listenerId);
-      }
-      listenerIdsRef.current = ids;
-      pluginHandleRef.current = await (MediaCache as any).addListener(
-        'MediaCacheEvent',
-        (data: any) => {
-          if (data.cacheId !== cacheId) return;
-          if (data.type === 'downloadProgress') patchProgress(data);
+        const sub = await cache.on(eventType, (event) => {
+          if (event.type === 'downloadProgress') patchProgress(event);
           else scheduleReconcile();
-        },
-      );
+        });
+        subscriptionsRef.current.push(sub);
+      }
     };
 
     reconcile(); // initial snapshot on mount
@@ -118,24 +117,22 @@ const DownloadsPage: React.FC = () => {
 
     return () => {
       cancelled = true;
-      for (const listenerId of listenerIdsRef.current) {
-        MediaCache.removeCacheListener({ cacheId, listenerId }).catch(() => {});
+      for (const sub of subscriptionsRef.current) {
+        sub.remove().catch(() => {});
       }
-      listenerIdsRef.current = [];
-      pluginHandleRef.current?.remove?.();
-      pluginHandleRef.current = null;
+      subscriptionsRef.current = [];
     };
-  }, [cacheId]);
+  }, [cache]);
 
   const enqueueImages = useCallback(() => {
     DemoConfig.IMAGE_URLS.forEach((url) => {
-      MediaCache.get({ cacheId, url }).catch(() => {});
+      cache.get(url).catch(() => {});
     });
-  }, [cacheId]);
+  }, [cache]);
 
   const enqueueVideo = useCallback(() => {
-    MediaCache.get({ cacheId, url: DemoConfig.VIDEO_URL }).catch(() => {});
-  }, [cacheId]);
+    cache.get(DemoConfig.VIDEO_URL).catch(() => {});
+  }, [cache]);
 
   const enqueueAll = useCallback(() => {
     enqueueImages();
@@ -143,14 +140,14 @@ const DownloadsPage: React.FC = () => {
   }, [enqueueImages, enqueueVideo]);
 
   const cancelAll = useCallback(async () => {
-    await MediaCache.cancelAllDownloads({ cacheId });
-  }, [cacheId]);
+    await cache.cancelAllDownloads();
+  }, [cache]);
 
   const clearAll = useCallback(async () => {
-    await MediaCache.cancelAllDownloads({ cacheId });
-    await MediaCache.clear({ cacheId });
-    await MediaCache.resetMetrics({ cacheId });
-  }, [cacheId]);
+    await cache.cancelAllDownloads();
+    await cache.clear();
+    await cache.resetMetrics();
+  }, [cache]);
 
   return (
     <IonPage>
@@ -259,14 +256,14 @@ const DownloadsPage: React.FC = () => {
                 {!entry.complete ? (
                   <span
                     style={{ background: 'rgba(233,69,96,0.2)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: '#e94560', fontWeight: 600, cursor: 'pointer' }}
-                    onClick={() => MediaCache.cancelDownload({ cacheId, key: entry.key })}
+                    onClick={() => cache.cancelDownload({ key: entry.key })}
                   >
                     Cancel
                   </span>
                 ) : (
                   <span
                     style={{ background: 'rgba(136,136,136,0.2)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: '#888', fontWeight: 600, cursor: 'pointer' }}
-                    onClick={() => MediaCache.invalidate({ cacheId, key: entry.key })}
+                    onClick={() => cache.invalidate(entry.key)}
                   >
                     Remove
                   </span>

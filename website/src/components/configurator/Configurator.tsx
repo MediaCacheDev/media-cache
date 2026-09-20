@@ -4708,27 +4708,21 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
-  // Ionic / Capacitor: the binding follows the plugin convention
-  // (every method returns a Promise) and routes calls by `cacheId`.
-  // `MediaCache.get(...)` keeps the simple Promise shape - perfect for
-  // one-shot reads. `MediaCache.getLive(...)` returns a Handle for
+  // Ionic / Capacitor: every operation is a method on the instance
+  // `MediaCache.create(...)` resolved, and every one returns a Promise.
+  // `cache.get(...)` keeps the simple Promise shape - perfect for
+  // one-shot reads. `cache.getLive(...)` returns a Handle for
   // live progress, cancel, setPriority, and per-item events. On
   // iOS / Android this delegates to the native SDKs; on the web it
   // delegates to the `media-cache` JS core.
   if (p === "ionic") {
-    // Indent two extra spaces so the `options:` block is correctly
-    // nested inside the `MediaCache.get({...})` call.
-    const optsIndented = opts.map((l) => "  " + l).join("\n");
-    const ionicUrlLine = urlSrc === "resolver"
-      ? `  url: ${JSON.stringify(keyArg)}, // stable cache key - the resolver mints the URL`
-      : `  url: "https://cdn.example.com/photo.jpg",`;
+    const optsIndented = opts.join("\n");
+    const ionicUrlArg = urlSrc === "resolver"
+      ? `${JSON.stringify(keyArg)}`       // stable cache key - the resolver mints the URL
+      : `"https://cdn.example.com/photo.jpg"`;
     return `// One-shot: same Promise shape as every other Capacitor method.
-const result = await MediaCache.get({
-  cacheId,
-${ionicUrlLine}
-  options: {
+const result = await cache.get(${ionicUrlArg}, {
 ${optsIndented}
-  },
 });
 console.log(result?.fromCache);
 
@@ -4736,12 +4730,8 @@ console.log(result?.fromCache);
 // cancel, setPriority, and live state - same shape used on Swift /
 // Kotlin / RN / JS. Per-key event filtering is handled inside the
 // Handle, so no key comparison runs in your code:
-const handle = MediaCache.getLive({
-  cacheId,
-${ionicUrlLine}
-  options: {
+const handle = cache.getLive(${ionicUrlArg}, {
 ${optsIndented}
-  },
 });
 
 const off = handle.on("downloadProgress", (event) => {
@@ -4755,12 +4745,8 @@ off();${wantPrefetch ? `
 // ── Warm ahead of first use (opt-in) ─────────────────────────────
 // Fire-and-forget, low priority by default, idempotent (a no-op if the
 // entry is already fresh). Same options object as the get() above.
-await MediaCache.prefetch({
-  cacheId,
-  input: ${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`},
-  sharedOptions: {
+await cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.example.com/photo.jpg"`}, {
 ${optsIndented}
-  },
 });` : ""}`;
   }
 
@@ -6358,7 +6344,7 @@ await controller.initialize();
     // original URL with no blob URL memory overhead. Native ignores it.
     const ionicSw = ctx.targetPlatforms.includes("web") && ctx.toggles.serviceWorker;
     const ionicSwEntry = ionicSw
-      ? `\n      // Recommended: the SW serves cached bytes at the original URL -\n      // no blob URLs pinning payloads in memory (everything works without it too).\n      serviceWorker: { scriptUrl: '/media-cache-sw.js', waitForControl: true },`
+      ? `\n    // Recommended: the SW serves cached bytes at the original URL -\n    // no blob URLs pinning payloads in memory (everything works without it too).\n    serviceWorker: { scriptUrl: '/media-cache-sw.js', waitForControl: true },`
       : "";
     const ionicSwFile = ionicSw
       ? `import { createMediaCacheSWHandler } from "media-cache/sw";
@@ -6380,41 +6366,33 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       install: `npm install media-cache media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}
 npx cap sync`,
       // The Capacitor binding follows the plugin convention: every
-      // method returns a Promise. Cache instances are created via
-      // `MediaCache.create({ config })` and routed by `cacheId`. On
-      // iOS / Android this delegates to the native SDKs
+      // method returns a Promise. `MediaCache.create(config)` resolves to
+      // the instance every operation hangs off - there is no `cacheId` in
+      // app code. On iOS / Android this delegates to the native SDKs
       // (MediaCacheKit / media-cache-android); on the web (PWA, Android
       // WebView, browser preview) it delegates to the `media-cache`
       // JS core via the bundled `MediaCacheWeb` adapter.
       init: `import { MediaCache } from 'media-cache-capacitor';${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
-const { cacheId } = await MediaCache.create({
-  config: {
+const cache = await MediaCache.create({
 ${ionicLines.join("\n")}
-    // Web-only platform overrides - ignored on iOS / Android, which
-    // route through the native SDKs and pick storage from the
-    // CacheConfig basePath instead.
-    web: {
-      storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "indexeddb"}',
-      cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},${ionicSwEntry}
-    },
+  // Web-only platform overrides - ignored on iOS / Android, which
+  // route through the native SDKs and pick storage from the
+  // CacheConfig basePath instead.
+  web: {
+    storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "indexeddb"}',
+    cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},${ionicSwEntry}
   },
 });`,
       // Two flavours: plain `get()` (Promise - idiomatic Capacitor) for
       // one-shot reads, and `getLive()` (returns a Handle) for live
       // progress, cancel, setPriority, and per-item events.
       usage: `// Image / file, one-shot: same Promise shape every other Capacitor plugin uses.
-const result = await MediaCache.get({
-  cacheId,
-  url: ${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}', // stable cache key - resolveSignedUrl mints the URL` : `'https://cdn.example.com/image.jpg',`}
-});
+const result = await cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});${cacheResolverOn(ctx) ? " // stable cache key - resolveSignedUrl mints the URL" : ""}
 console.log(result?.fromCache);
 
 // Live + observable: same Handle shape exposed on Swift / Kotlin / RN / JS.
-const handle = MediaCache.getLive({
-  cacheId,
-  url: ${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}',` : `'https://cdn.example.com/image.jpg',`}
-});
+const handle = cache.getLive(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});
 const off = handle.on('downloadProgress', (e) => {
   console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
 }, { everyMs: 100 });
@@ -6423,21 +6401,21 @@ off();
 
 // Video, stream-while-cache \u2014 native AVPlayer / ExoPlayer plays behind the
 // WebView while the cache fills (on web this falls back to the JS core):
-const { playerId } = await MediaCache.createPlayer({
-  cacheId,
+const { playerId } = await cache.createPlayer({
   url: 'https://cdn.example.com/movie.mp4',${opts.verbose ? `
   playbackMode: 'stream',        // default - 'download' plays a finished local file
   playerPosition: 'overlay',     // default - or 'behind' (hole-punch layout)
   options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ionVnum.anyChanged ? `
   options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ""}
 });
-await MediaCache.playerPlay({ playerId });
-// ...or drop in the web component and let it manage the player:
-// <media-cache-player url="https://cdn.example.com/movie.mp4" cache-id="my-cache" />
+await cache.playerPlay({ playerId });
+// ...or drop in the web component and let it manage the player - hand it the
+// instance, since a cache can't be named in an attribute:
+// <media-cache-player url="https://cdn.example.com/movie.mp4" ref={(el) => { if (el) el.cache = cache; }} />
 
 // Feed warm without keeping a session open (native cache.stream() analogue):
-await MediaCache.prefetchStream({
-  cacheId, url: 'https://cdn.example.com/movie.mp4',
+await cache.prefetchStream({
+  url: 'https://cdn.example.com/movie.mp4',
   options: { cacheKey: 'movie', prefetchSeconds: ${ionVnum.prefetch} },
 });`,
       perItem: generatePerItemCode(ctx, opts),

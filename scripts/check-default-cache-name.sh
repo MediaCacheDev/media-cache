@@ -19,12 +19,16 @@ cd "$(dirname "$0")/.."
 
 fail=0
 
-# The five declarations, each the single source for its language.
+# The declarations, each the single source for its bundle. TypeScript has two:
+# the Capacitor plugin's native entry point cannot import the JS core without
+# pulling the web engine into a native app's bundle, so it carries its own copy
+# and this script is what keeps the two in step.
 declare -a DECLARATIONS=(
   "apple/MediaCacheKit/Sources/CMediaCache/MCPaths.mm|NSString * const MCDefaultCacheName = @\"mediacache\";"
   "android/media-cache/src/main/java/dev/mediacache/MediaCache.kt|const val DEFAULT_NAME = \"mediacache\""
   "dart/media_cache/lib/src/types.dart|const String defaultCacheName = 'mediacache';"
   "js/core/src/namespaced-storage.ts|export const DEFAULT_CACHE_NAME = \"mediacache\";"
+  "js/capacitor/src/default-cache-name.ts|export const DEFAULT_CACHE_NAME = 'mediacache';"
 )
 
 for entry in "${DECLARATIONS[@]}"; do
@@ -58,7 +62,7 @@ hits="$(grep -rnE "[\"']mediacache[\"']" \
   --include="*.kt" --include="*.swift" --include="*.mm" \
   --include="*.dart" --include="*.ts" 2>/dev/null \
   | grep -vE '/(__tests__|Tests)/' \
-  | grep -vE '/(MCPaths\.mm|namespaced-storage\.ts):' \
+  | grep -vE '/(MCPaths\.mm|namespaced-storage\.ts|default-cache-name\.ts):' \
   | grep -vE '^android/media-cache/src/main/java/dev/mediacache/MediaCache\.kt:[0-9]+: *const val DEFAULT_NAME' \
   | grep -vE '^dart/media_cache/lib/src/types\.dart:[0-9]+: *const String defaultCacheName' \
   | grep -vE 'scheme = ' \

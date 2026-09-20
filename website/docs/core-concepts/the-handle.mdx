@@ -99,7 +99,7 @@ val media = handles.map { it.await() }
 ```typescript
 // Ionic / Capacitor - one plugin call per URL, all in flight at once
 const media = await Promise.all(
-  urls.map((url) => MediaCache.get({ cacheId, url })),
+  urls.map((url) => cache.get(url)),
 )
 ```
 

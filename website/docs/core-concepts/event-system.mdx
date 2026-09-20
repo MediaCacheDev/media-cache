@@ -320,20 +320,14 @@ Behaviour:
 ## Capacitor events
 
 ```typescript
-const { listenerId } = await MediaCache.on({
-  cacheId,
-  eventType: 'downloadProgress',
-});
-
-// Listen via Capacitor's event system
-MediaCache.addListener('MediaCacheEvent', (event) => {
-  if (event.cacheId === cacheId) {
-    console.log(`${event.key}: ${event.percent}%`);
-  }
+// The subscription is already scoped to this cache and this event type - there
+// is no broadcast to filter and no listener id to keep.
+const subscription = await cache.on('downloadProgress', (event) => {
+  console.log(`${event.key}: ${event.percent}%`);
 });
 
 // Cleanup
-await MediaCache.removeListener({ cacheId, listenerId });
+await subscription.remove();
 ```
 
 

@@ -192,43 +192,37 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
 
-const { cacheId } = await MediaCache.create({
-  config: {
-    retry: {
-      transport: {                 // connectivity lane - ON by default
-        enabled: true,
-        maxRetries: 3,             // -1 = unbounded, 0 = off
-        waitForReconnect: true,    // park on the `online` event before retrying
-        reconnectWaitMs: -1,       // ms; -1 = wait forever for reconnect
-        backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
-        backoffDelayMs: 1000,      // base delay
-        maxBackoffDelayMs: 60_000, // ceiling per retry
-        backoffJitter: 0.2,        // 0..1 - ±fraction added on top of backoff
-      },
-      http: {                      // HTTP-error lane - OFF by default (opt in)
-        enabled: false,
-        maxRetries: 3,             // budget once enabled
-        backoff: 'exponential',
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60_000,
-        backoffJitter: 0.2,
-        // perStatusCode: {        // per-code overrides win over the lane defaults
-        //   429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // rate-limited - be patient
-        //   403: { retry: true },                                   // often a stale signed URL - worth one retry
-        //   500: { retry: false },                                  // don't hammer a broken origin
-        // },
-      },
+const cache = await MediaCache.create({
+  retry: {
+    transport: {                 // connectivity lane - ON by default
+      enabled: true,
+      maxRetries: 3,             // -1 = unbounded, 0 = off
+      waitForReconnect: true,    // park on the `online` event before retrying
+      reconnectWaitMs: -1,       // ms; -1 = wait forever for reconnect
+      backoff: 'exponential',    // 'fixed' | 'exponential' | 'linear'
+      backoffDelayMs: 1000,      // base delay
+      maxBackoffDelayMs: 60_000, // ceiling per retry
+      backoffJitter: 0.2,        // 0..1 - ±fraction added on top of backoff
+    },
+    http: {                      // HTTP-error lane - OFF by default (opt in)
+      enabled: false,
+      maxRetries: 3,             // budget once enabled
+      backoff: 'exponential',
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60_000,
+      backoffJitter: 0.2,
+      // perStatusCode: {        // per-code overrides win over the lane defaults
+      //   429: { retry: true, backoffMs: 5000, maxRetries: 10 },  // rate-limited - be patient
+      //   403: { retry: true },                                   // often a stale signed URL - worth one retry
+      //   500: { retry: false },                                  // don't hammer a broken origin
+      // },
     },
   },
 });
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
-await MediaCache.get({
-  cacheId,
-  url,
-  options: { retry: { http: { enabled: true, maxRetries: 2 } } },
-});
+await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 ```
 
 </TabItem>
