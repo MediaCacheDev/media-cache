@@ -775,7 +775,24 @@ enum class CacheLocation(val wireValue: String) {
 }
 
 data class CacheConfig(
-    val basePath: String,
+    /**
+     * Absolute directory this cache keeps its bytes in.
+     *
+     * `null`, the default, means "resolve [location] and [name] against the
+     * app's own directories". That needs a `Context`, which a long-lived
+     * config is the wrong place to hold, so the resolution happens at
+     * construction instead - see [MediaCache.create] and [resolveBasePath].
+     * An explicit path wins over both and is the escape hatch for somewhere
+     * [CacheLocation] does not cover.
+     *
+     * Nullable where the Apple SDK's is not, for that `Context`: iOS can name
+     * its caches directory from anywhere, Android cannot.
+     */
+    val basePath: String? = null,
+    /** Which app directory [name] is created in. Ignored when [basePath] is set. */
+    val location: CacheLocation = CacheLocation.CACHE,
+    /** Directory name inside [location]. Ignored when [basePath] is set. */
+    val name: String = CacheLocation.DEFAULT_NAME,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
     val defaultStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     /**
@@ -983,7 +1000,23 @@ data class CacheConfig(
     val indexPersistence: IndexPersistenceConfig? = null,
     /** Cross-realm index coherence (index-persistence design §5). Null = off. */
     val indexCoherence: IndexCoherenceConfig? = null,
-)
+) {
+    /**
+     * The directory this config actually points at: [basePath] when it is set,
+     * otherwise [location] and [name] resolved against [context] (creating it,
+     * as [CacheLocation.resolveBasePath] does).
+     *
+     * Useful on its own - an app that let the SDK choose can still find out
+     * where its bytes went - and it is what [MediaCache.create] and the sweep
+     * scheduler call so that both spellings of a config name one directory.
+     */
+    fun resolveBasePath(context: Context): String =
+        basePath ?: CacheLocation.resolveBasePath(context, location, name)
+
+    /** This config with [basePath] filled in, so it no longer needs a `Context`. */
+    internal fun withResolvedBasePath(context: Context): CacheConfig =
+        if (basePath != null) this else copy(basePath = resolveBasePath(context))
+}
 
 /**
  * Result of [MediaCache.get] - a resolved cached media entry.
@@ -1473,6 +1506,11 @@ class MediaCache private constructor(nativePtr: Long) {
     // is per-cache because that is the scope the engine's registry keys on.
     private val requestIdCounter = AtomicLong(0L)
 
+    /**
+     * Build from a config whose [CacheConfig.basePath] is already an absolute
+     * path. A config that left it null has nothing to resolve against here -
+     * use [create], which takes the `Context` that resolution needs.
+     */
     constructor(config: CacheConfig) : this(
         initNative(config)
     )
@@ -3014,6 +3052,32 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     companion object {
+        /**
+         * Build a cache from [config], resolving
+         * [CacheConfig.location]/[CacheConfig.name] against [context] when
+         * [CacheConfig.basePath] was left null.
+         *
+         * This is the spelling that reads the same as the other SDKs, and the
+         * only one that lets a caller pick a [CacheLocation] *and* set the rest
+         * of the config - the `MediaCache(context, …)` constructor takes a
+         * location but only `maxSizeBytes` alongside it.
+         *
+         * ```kotlin
+         * val cache = MediaCache.create(context)                       // cacheDir/mediacache
+         * val big = MediaCache.create(context, CacheConfig(
+         *     location = CacheLocation.FILES,
+         *     maxSizeBytes = 2L * 1024 * 1024 * 1024,
+         * ))
+         * ```
+         *
+         * [context] is used for the duration of the call and not retained, so
+         * an `Activity` passed here is not held past it.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun create(context: Context, config: CacheConfig = CacheConfig()): MediaCache =
+            MediaCache(config.withResolvedBasePath(context))
+
         // Pure JSON → data, so they live here rather than on the instance:
         // the unit tests kept a hand-copied mirror of both because they could
         // not reach the originals, and the mirror had already drifted (it
@@ -3132,6 +3196,13 @@ class MediaCache private constructor(nativePtr: Long) {
         }
 
         private fun initNative(config: CacheConfig): Long {
+            // Structural, so it fails here rather than reaching the core as a
+            // missing key and becoming a relative path next to the process cwd.
+            val basePath = requireNotNull(config.basePath) {
+                "CacheConfig.basePath is null, and a constructor has no Context to " +
+                    "resolve location=${config.location.wireValue} name='${config.name}' " +
+                    "against. Use MediaCache.create(context, config), or set basePath."
+            }
             val log = logFor(config)
             // The native transport lane defaults to enabled with
             // `waitForReconnect = true` even when `config.retry` is null, so we
@@ -3161,7 +3232,7 @@ class MediaCache private constructor(nativePtr: Long) {
             // out-of-band and injected native-side. When a custom native policy
             // is supplied we OMIT the eviction keys so the native override wins.
             val cfgJson = JSONObject().apply {
-                put("basePath", config.basePath)
+                put("basePath", basePath)
                 put("maxSizeBytes", config.maxSizeBytes)
                 put("defaultStrategy", config.defaultStrategy.value)
                 put("defaultTTL", config.defaultTTL ?: -1L)

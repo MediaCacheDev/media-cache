@@ -113,8 +113,13 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
          * Schedule periodic background sweeps. Uses the shorter of the two
          * sweep intervals as the repeat period (minimum 15 minutes per WorkManager).
          */
-        private fun workName(basePath: String): String =
-            WORK_NAME_PREFIX + basePath.hashCode().toUInt().toString(16)
+        /**
+         * Keyed on the resolved directory, not on `config.basePath`, so the
+         * same cache gets the same unique work whether the app named its path
+         * or let [CacheLocation] choose it.
+         */
+        private fun workName(context: Context, config: CacheConfig): String =
+            WORK_NAME_PREFIX + config.resolveBasePath(context).hashCode().toUInt().toString(16)
 
         fun schedule(context: Context, config: CacheConfig) {
             if (!config.proactiveSweep.enabled && !config.idleCacheDecay.enabled &&
@@ -133,7 +138,7 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
             val builtIn = config.evictionPolicy as? BuiltInEvictionPolicy
 
             val data = workDataOf(
-                KEY_BASE_PATH to config.basePath,
+                KEY_BASE_PATH to config.resolveBasePath(context),
                 KEY_MAX_SIZE to config.maxSizeBytes,
                 KEY_EVICTION_POLICY to (builtIn?.nativeType ?: 2),
                 KEY_DECAY_HALF_LIFE to (builtIn?.decayHalfLifeMs ?: 604_800_000L),
@@ -170,14 +175,14 @@ class CacheSweepWorker(context: Context, params: WorkerParameters) : Worker(cont
                 .build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                workName(config.basePath),
+                workName(context, config),
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }
 
         fun cancel(context: Context, config: CacheConfig) {
-            WorkManager.getInstance(context).cancelUniqueWork(workName(config.basePath))
+            WorkManager.getInstance(context).cancelUniqueWork(workName(context, config))
         }
     }
 }

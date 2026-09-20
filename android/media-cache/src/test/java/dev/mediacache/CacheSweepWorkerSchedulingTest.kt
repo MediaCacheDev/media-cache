@@ -78,7 +78,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg)
 
         val work = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
         assertTrue(
             "expected zero work entries when both sweeps disabled, got ${work.size}",
@@ -102,7 +102,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg)
 
         val work = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
         assertEquals(1, work.size)
         val info = work[0]
@@ -130,7 +130,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg)
 
         val work = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
         assertEquals(1, work.size)
     }
@@ -147,7 +147,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg)
 
         val info = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
             .single()
         // We can't read the periodic interval directly from WorkInfo on this
@@ -173,7 +173,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg) // must not throw
 
         val work = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
         assertEquals(1, work.size)
     }
@@ -188,13 +188,13 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfg)
         assertEquals(
             1,
-            workManager.getWorkInfosForUniqueWork(uniqueName(cfg.basePath)).get().size
+            workManager.getWorkInfosForUniqueWork(uniqueName(cfg)).get().size
         )
 
         CacheSweepWorker.cancel(context, cfg)
 
         val after = workManager
-            .getWorkInfosForUniqueWork(uniqueName(cfg.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(cfg))
             .get()
         // After cancellation the WorkInfo list is either empty or marked
         // CANCELLED - both are acceptable end states.
@@ -218,8 +218,8 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, cfgA)
         CacheSweepWorker.schedule(context, cfgB)
 
-        val nameA = uniqueName(cfgA.basePath)
-        val nameB = uniqueName(cfgB.basePath)
+        val nameA = uniqueName(cfgA)
+        val nameB = uniqueName(cfgB)
         assertNotEquals("unique-work names must differ for distinct basePaths", nameA, nameB)
 
         assertEquals(1, workManager.getWorkInfosForUniqueWork(nameA).get().size)
@@ -246,7 +246,7 @@ class CacheSweepWorkerSchedulingTest {
         CacheSweepWorker.schedule(context, updated)
 
         val work = workManager
-            .getWorkInfosForUniqueWork(uniqueName(initial.basePath))
+            .getWorkInfosForUniqueWork(uniqueName(initial))
             .get()
         assertEquals(
             "ExistingPeriodicWorkPolicy.UPDATE must keep a single entry, not stack",
@@ -256,6 +256,9 @@ class CacheSweepWorkerSchedulingTest {
         assertEquals(WorkInfo.State.ENQUEUED, work[0].state)
     }
 
-    private fun uniqueName(basePath: String): String =
-        "mediacache_sweep_" + basePath.hashCode().toUInt().toString(16)
+    // Takes the config rather than a path so it stays a mirror of
+    // CacheSweepWorker.workName, which resolves location/name for configs
+    // that left basePath null.
+    private fun uniqueName(config: CacheConfig): String =
+        "mediacache_sweep_" + config.resolveBasePath(context).hashCode().toUInt().toString(16)
 }

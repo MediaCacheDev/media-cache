@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +89,67 @@ class CacheLocationTest {
         // half should fall back to the safe location, not refuse to start.
         assertEquals(null, CacheLocation.fromWire("Documents"))
         assertEquals(null, CacheLocation.fromWire(null))
+    }
+
+    // ─── CacheConfig, which defers the same mapping until it has a Context ───
+
+    @Test
+    fun `a config that names nothing lands in the cache directory under the shared name`() {
+        assertEquals(
+            File(context.cacheDir, CacheLocation.DEFAULT_NAME).absolutePath,
+            CacheConfig().resolveBasePath(context)
+        )
+    }
+
+    @Test
+    fun `location and name choose the directory when basePath is null`() {
+        val config = CacheConfig(location = CacheLocation.FILES, name = "videos")
+        assertEquals(
+            File(context.noBackupFilesDir, "videos").absolutePath,
+            config.resolveBasePath(context)
+        )
+    }
+
+    @Test
+    fun `an explicit basePath wins over location and name`() {
+        val config = CacheConfig(
+            basePath = "/tmp/somewhere-else",
+            location = CacheLocation.DOCUMENTS,
+            name = "ignored",
+        )
+        assertEquals("/tmp/somewhere-else", config.resolveBasePath(context))
+    }
+
+    @Test
+    fun `withResolvedBasePath fills in the path and changes nothing else`() {
+        val config = CacheConfig(name = "thumbs", maxSizeBytes = 123L)
+        // Against a copy of the same instance, because CacheConfig carries
+        // members with identity equality (the default DecayEvictionPolicy),
+        // so two separately built configs never compare equal anyway.
+        assertEquals(
+            config.copy(basePath = File(context.cacheDir, "thumbs").absolutePath),
+            config.withResolvedBasePath(context)
+        )
+    }
+
+    @Test
+    fun `a config that already has a path is returned as-is`() {
+        val config = CacheConfig(basePath = "/tmp/already-chosen")
+        assertSame(config, config.withResolvedBasePath(context))
+    }
+
+    @Test
+    fun `constructing without a path fails loudly and says which call to use`() {
+        // Structural, not a tuning problem: degrading to a default would give
+        // the engine a relative path and a cache that fails every write while
+        // reporting itself configured.
+        val thrown = assertThrows(IllegalArgumentException::class.java) {
+            MediaCache(CacheConfig())
+        }
+        assertTrue(
+            "message should point at the call that can resolve it: ${thrown.message}",
+            thrown.message!!.contains("MediaCache.create(context, config)")
+        )
     }
 
     @Test
