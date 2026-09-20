@@ -1570,6 +1570,8 @@ public final class MediaCache: @unchecked Sendable {
     private let lock = NSLock()
     private var activeCancellables: [Int: MCCancellable] = [:]
     private var nextCancelId = 0
+    /// Guards ``destroy()`` so the second call is a no-op. Under `lock`.
+    private var destroyed = false
     public let defaultStrategy: CacheStrategy
     /// `didBecomeActive` observer driving foreground storage-pressure checks;
     /// non-nil only when `storagePressure.enabled`. Removed in `deinit`.
@@ -1809,6 +1811,16 @@ public final class MediaCache: @unchecked Sendable {
         #endif
     }
 
+    /// Creates a cache instance, spelled the way the other bindings spell it.
+    ///
+    /// Identical to ``init(config:)`` in every respect - Swift's construction is
+    /// synchronous and stays that way. The argument label is dropped so the call
+    /// reads `MediaCache.create(config)`, matching JS, Kotlin and Capacitor;
+    /// `MediaCache(config:)` keeps its label and remains equally supported.
+    public static func create(_ config: CacheConfig = CacheConfig()) -> MediaCache {
+        MediaCache(config: config)
+    }
+
     /// Wrap an existing `MCNativeCache` (which has adopted a C++ handle built by
     /// a framework bridge). The bridge keeps its rich ObjC++ config logic and
     /// transfers ownership of the native cache to MediaCacheKit, so all consumers
@@ -1834,16 +1846,46 @@ public final class MediaCache: @unchecked Sendable {
         self.progressCadence = MediaCache.makeProgressCadence(native: native)
     }
 
-    deinit {
-        if let observer = storagePressureObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
+    /// Tear this instance down now rather than whenever ARC gets to it: cancel
+    /// in-flight requests, drop the foreground observer, and flush coalesced
+    /// index changes to the backing store. Calling it more than once does
+    /// nothing after the first, and `deinit` calls it too, so a cache that is
+    /// simply released still tears down the same way.
+    ///
+    /// The flush is the reason this exists. Left to `deinit`, the last index
+    /// writes land whenever the final reference happens to go away, which is
+    /// not a moment an app being backgrounded can schedule around -
+    /// `applicationDidEnterBackground` is.
+    ///
+    /// The C++ core is freed when the last reference to this object goes away,
+    /// so it is that release, not this call, that emits `lifecycle.destroyed`.
+    public func destroy() {
         lock.lock()
-        for (_, cancel) in activeCancellables {
-            cancel()
+        if destroyed {
+            lock.unlock()
+            return
         }
+        destroyed = true
+        let pending = activeCancellables
         activeCancellables.removeAll()
         lock.unlock()
+
+        // Outside the lock: a cancellation callback can re-enter the cache.
+        for (_, cancel) in pending {
+            cancel()
+        }
+
+        if let observer = storagePressureObserver {
+            NotificationCenter.default.removeObserver(observer)
+            storagePressureObserver = nil
+        }
+
+        // Last, so the flush captures the state the cancellations left behind.
+        native.flushIndex()
+    }
+
+    deinit {
+        destroy()
     }
 
     // MARK: Get / Has

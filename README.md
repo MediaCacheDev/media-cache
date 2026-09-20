@@ -712,9 +712,12 @@ There is also a plain **C ABI** (`mediacache_capi.cpp`: `mc_get`, `mc_on_event`,
   `MCNativeCache` → `DownloadManager::cancel` →
   `URLSessionPlatformHttp::cancel` (cancels retained tasks - including the
   per-call streaming sessions the shared session can't see).
-- **destroy** - `deinit`: cancel `activeCancellables` → `MCNativeCache.dealloc`
-  → `delete _cache` → C++ teardown barriers. No Kotlin-style pre-drain; the
-  native barriers are the drain.
+- **destroy** - `destroy()`, which `deinit` also calls: cancel
+  `activeCancellables`, drop the foreground storage-pressure observer, flush
+  the index → `MCNativeCache.dealloc` → `delete _cache` → C++ teardown
+  barriers. Calling it twice is a no-op, so an app can persist at
+  `applicationDidEnterBackground` and still be released normally. No
+  Kotlin-style pre-drain; the native barriers are the drain.
 - **events** - `_cache->on(...)` lambdas → ObjC/Swift blocks on the emitting
   thread.
 

@@ -764,6 +764,71 @@ final class MediaCacheLifecycleTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: basePath + "_arc")
     }
 
+    // ─── create() ────────────────────────────────────────────────
+
+    func testCreateBuildsTheSameCacheAsTheInitializer() async throws {
+        let path = basePath + "_create"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        let created = MediaCache.create(CacheConfig(basePath: path, defaultStrategy: .cacheFirst))
+        server.enqueue("made-by-create")
+        let result = try await created.get(server.url("/create.txt")).value
+        XCTAssertNotNil(result)
+        XCTAssertTrue(created.has(server.url("/create.txt")))
+    }
+
+    // ─── Explicit destroy() ──────────────────────────────────────
+
+    /// With the index coalesced behind a ten-minute debounce nothing reaches
+    /// `index.json` on its own, so a file appearing there can only have come
+    /// from the explicit flush - which is the reason `destroy()` exists.
+    func testDestroyFlushesTheIndexWithoutWaitingForRelease() async throws {
+        let path = basePath + "_destroy_flush"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        let cache = MediaCache.create(CacheConfig(
+            basePath: path,
+            indexPersistence: IndexPersistenceConfig(
+                mode: "coalesced", debounceMs: 600_000, maxDelayMs: 600_000, maxBatch: 100_000
+            )
+        ))
+        server.enqueue("persist-me")
+        _ = try await cache.get(server.url("/persist.txt")).value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path + "/index.json"),
+                       "a ten-minute debounce should not have written the index yet")
+
+        cache.destroy()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path + "/index.json"),
+                      "destroy() is the known point at which the index becomes durable")
+    }
+
+    func testDestroyIsIdempotent() {
+        let path = basePath + "_destroy_twice"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        var cache: MediaCache? = MediaCache.create(CacheConfig(basePath: path))
+        cache!.destroy()
+        cache!.destroy()
+        cache!.destroy()
+        cache = nil // deinit calls it once more, after three explicit calls
+        XCTAssertNil(cache)
+    }
+
+    func testEntriesSurviveDestroyAndReopen() async throws {
+        let path = basePath + "_destroy_reopen"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let url = server.url("/survives.txt")
+
+        var first: MediaCache? = MediaCache.create(CacheConfig(basePath: path))
+        server.enqueue("outlives-me")
+        _ = try await first!.get(url).value
+        first!.destroy()
+        first = nil
+
+        let second = MediaCache.create(CacheConfig(basePath: path))
+        XCTAssertTrue(second.has(url), "the flush at destroy() should have recorded the entry")
+    }
+
     // ─── Sweep on Empty Cache ────────────────────────────────────
 
     func testSweepOnEmptyCacheReturnsZero() {
