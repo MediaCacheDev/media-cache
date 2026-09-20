@@ -71,7 +71,7 @@ void main() {
 
   Future<MediaCache> newCache({NegativeCacheConfig? negativeCache}) async {
     final c = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 20 * 1024 * 1024,
         logLevel: LogLevel.debug,

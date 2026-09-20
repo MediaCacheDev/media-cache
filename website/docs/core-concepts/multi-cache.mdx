@@ -123,12 +123,12 @@ const videos = await createNativeBackend({
 
 ```dart
 // Flutter - a distinct name per cache, resolved under the chosen location
-final thumbs = await MediaCache.create(config: CacheConfig(
+final thumbs = await MediaCache.create(CacheConfig(
   name: 'thumbs',
   maxSizeBytes: 50 * 1024 * 1024,
 ));
 
-final videos = await MediaCache.create(config: CacheConfig(
+final videos = await MediaCache.create(CacheConfig(
   name: 'videos',
   location: CacheLocation.files,          // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,

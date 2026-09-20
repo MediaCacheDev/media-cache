@@ -18,16 +18,9 @@ const String _kUnsupported =
 class MediaCache {
   MediaCache._();
 
-  static Future<MediaCache> create({required CacheConfig config}) async {
-    throw UnsupportedError(_kUnsupported);
-  }
-
-  factory MediaCache({required CacheConfig config}) {
-    throw UnsupportedError(_kUnsupported);
-  }
-
-  factory MediaCache.simple(
-      {required String basePath, int maxSizeBytes = 500000000}) {
+  static Future<MediaCache> create([
+    CacheConfig config = const CacheConfig(),
+  ]) async {
     throw UnsupportedError(_kUnsupported);
   }
 

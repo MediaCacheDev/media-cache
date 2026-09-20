@@ -84,8 +84,25 @@ class MediaCache {
 
   MediaCache._();
 
-  /// Async factory - works on all platforms.
-  static Future<MediaCache> create({required CacheConfig config}) async {
+  /// The one way to build a cache, on every platform.
+  ///
+  /// The config is positional and optional, so the common case is
+  /// `await MediaCache.create()` and the label no longer has to be typed:
+  ///
+  /// ```dart
+  /// final cache = await MediaCache.create();                    // defaults
+  /// final videos = await MediaCache.create(CacheConfig(
+  ///   location: CacheLocation.files,
+  ///   maxSizeBytes: 2 * 1024 * 1024 * 1024,
+  /// ));
+  /// ```
+  ///
+  /// Asynchronous even on desktop, where the work underneath is synchronous.
+  /// A second synchronous entry point would compile on Android and iOS and
+  /// fail there at runtime, which is the trap this SDK used to ship.
+  static Future<MediaCache> create([
+    CacheConfig config = const CacheConfig(),
+  ]) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
     mc._cookiesEnabled = config.cookies;
@@ -120,23 +137,6 @@ class MediaCache {
         logger: config.logger,
         redactUrls: config.redactUrls,
       );
-
-  /// Sync constructor - only works on desktop platforms (macOS, Linux, Windows).
-  factory MediaCache({required CacheConfig config}) {
-    if (_useChannel) {
-      throw StateError('On Android/iOS, use MediaCache.create() instead');
-    }
-    final mc = MediaCache._();
-    mc._configResolver = config.resolveSignedUrl;
-    mc._cookiesEnabled = config.cookies;
-    mc._log = _logFor(config);
-    mc._initNative(config);
-    return mc;
-  }
-
-  factory MediaCache.simple({required String basePath, int maxSizeBytes = 500 * 1024 * 1024}) {
-    return MediaCache(config: CacheConfig(basePath: basePath, maxSizeBytes: maxSizeBytes));
-  }
 
   void _initNative(CacheConfig config) {
     _bindings ??= MediaCacheBindings();

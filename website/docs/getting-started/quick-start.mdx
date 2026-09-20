@@ -806,10 +806,10 @@ flutter pub add media_cache media_cache_video_player path_provider
 import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_video_player/media_cache_video_player.dart';
 
-// Create a cache. On Android and iOS use the async factory - the sync
-// `MediaCache(config:)` constructor is desktop-only (FFI) and throws there.
+// Create a cache. One entry point on every platform, and the config is
+// optional - `await MediaCache.create()` gets you the defaults.
 final cache = await MediaCache.create(
-  config: CacheConfig(
+  CacheConfig(
     location: CacheLocation.cache,   // or .files, to survive an OS reclaim
     maxSizeBytes: 500 * 1024 * 1024,
   ),

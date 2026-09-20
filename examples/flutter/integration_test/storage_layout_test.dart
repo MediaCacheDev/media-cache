@@ -52,7 +52,7 @@ void main() {
     final root =
         '$basePath/${DateTime.now().microsecondsSinceEpoch}-${layout}-${defaultNaming}';
     final cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: root,
         maxSizeBytes: 10 * 1024 * 1024,
         defaultTTL: -1,

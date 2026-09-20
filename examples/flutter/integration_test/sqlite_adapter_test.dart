@@ -53,7 +53,7 @@ void main() {
   }) async {
     Directory(runDir).createSync(recursive: true);
     return MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
         defaultTTL: -1,

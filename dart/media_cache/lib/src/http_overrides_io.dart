@@ -12,7 +12,7 @@ import 'cookies.dart';
 ///
 /// ```dart
 /// final cache = await MediaCache.create(
-///   config: CacheConfig(basePath: dir, shareDartCookies: false),
+///   CacheConfig(basePath: dir, shareDartCookies: false),
 /// );
 /// MediaCacheHttpOverrides.install(
 ///   cache.cookies,

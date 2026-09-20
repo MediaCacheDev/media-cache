@@ -62,7 +62,7 @@ void main() {
 
   setUp(() async {
     cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 50 * 1024 * 1024,
         maxConcurrentDownloads: 4,
@@ -418,7 +418,7 @@ void main() {
         (tester) async {
       // Create a cache with a very small size to trigger eviction
       final smallCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/eviction_test',
           maxSizeBytes: 50 * 1024, // 50 KB
           logLevel: LogLevel.debug,
@@ -581,7 +581,7 @@ void main() {
         (tester) async {
       // Create a second cache instance with a non-default strategy.
       final nfCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/default_strategy',
           maxSizeBytes: 50 * 1024 * 1024,
           defaultStrategy: CacheStrategy.networkFirst,
@@ -1039,7 +1039,7 @@ void main() {
     testWidgets('config-level resolver applies to bare gets', (tester) async {
       var configCalls = 0;
       final configCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/signed_config',
           maxSizeBytes: 10 * 1024 * 1024,
           resolveSignedUrl: (key) async {
@@ -1069,7 +1069,7 @@ void main() {
       var configCalls = 0;
       var perReqCalls = 0;
       final configCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/signed_override',
           maxSizeBytes: 10 * 1024 * 1024,
           resolveSignedUrl: (key) async {
@@ -1108,7 +1108,7 @@ void main() {
     testWidgets('config-level 403 triggers re-resolution', (tester) async {
       var configCalls = 0;
       final configCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/signed_config_403',
           maxSizeBytes: 10 * 1024 * 1024,
           resolveSignedUrl: (key) async {
@@ -1166,7 +1166,7 @@ void main() {
       const id = 'flutter-recovers';
       await resetFlakyCounter(id);
       final mc = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/retry_recovers',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
@@ -1206,7 +1206,7 @@ void main() {
       const id = 'flutter-default';
       await resetFlakyCounter(id);
       final mc = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/retry_default',
           maxSizeBytes: 10 * 1024 * 1024,
         ),
@@ -1233,7 +1233,7 @@ void main() {
       const id = 'flutter-override';
       await resetFlakyCounter(id);
       final mc = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/retry_override',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
@@ -1273,7 +1273,7 @@ void main() {
     testWidgets('maxRetries=1 exhausted on /retry/always-fail',
         (tester) async {
       final mc = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/retry_exhausted',
           maxSizeBytes: 10 * 1024 * 1024,
           retry: const RetryConfig(
@@ -1320,7 +1320,7 @@ void main() {
       // Writer with through-mode persistence: every index mutation lands in
       // the backing store immediately - no debounce window to lose.
       final mcA = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: dir,
           maxSizeBytes: 10 * 1024 * 1024,
           indexPersistence: const IndexPersistenceConfig(mode: 'through'),
@@ -1334,7 +1334,7 @@ void main() {
         // Seeing the entry from a fresh index load proves the records were
         // already on disk rather than only durable via dispose().
         final mcB = await MediaCache.create(
-          config: CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
+          CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
         );
         try {
           expect(await mcB.has(url), isTrue,
@@ -1355,12 +1355,12 @@ void main() {
           '$_testServerBase/image/a?idx-coh=${DateTime.now().millisecondsSinceEpoch}';
       // Realm A: writer (default coalesced persistence).
       final mcA = await MediaCache.create(
-        config: CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
+        CacheConfig(basePath: dir, maxSizeBytes: 10 * 1024 * 1024),
       );
       // Realm B: reader with read-through - loaded BEFORE A's write, so it
       // can only see the entry by consulting the shared backend per read.
       final mcB = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: dir,
           maxSizeBytes: 10 * 1024 * 1024,
           indexCoherence: const IndexCoherenceConfig(readThrough: true),

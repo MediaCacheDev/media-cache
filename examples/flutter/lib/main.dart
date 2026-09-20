@@ -49,7 +49,7 @@ class _DemoHomeState extends State<DemoHome> {
     final dir = await getApplicationCacheDirectory();
     final basePath = '${dir.path}/mediacache_demo';
     final cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
         logLevel: LogLevel.debug,

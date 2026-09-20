@@ -84,7 +84,7 @@ await cache.get("user-avatars/alice");
 ```dart
 // Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String key)
 final cache = await MediaCache.create(
-  config: CacheConfig(
+  CacheConfig(
     basePath: dir.path,
     resolveSignedUrl: (key) async {
       final res = await http.get(signingUri(key));

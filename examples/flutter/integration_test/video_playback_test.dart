@@ -386,7 +386,7 @@ void main() {
 
   setUp(() async {
     cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
         maxConcurrentDownloads: 4,
@@ -608,7 +608,7 @@ void main() {
       await _ctlReset();
       const target = 256 * 1024;
       final cfgCache = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/v5_3',
           maxSizeBytes: 100 * 1024 * 1024,
           videoPrefetch: const VideoPrefetchConfig(prefetchBytes: target),

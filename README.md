@@ -1572,10 +1572,10 @@ flutter pub add media_cache media_cache_video_player path_provider
 import 'package:media_cache/media_cache.dart';
 import 'package:media_cache_video_player/media_cache_video_player.dart';
 
-// Create a cache. On Android and iOS use the async factory - the sync
-// `MediaCache(config:)` constructor is desktop-only (FFI) and throws there.
+// Create a cache. One entry point on every platform, and the config is
+// optional - `await MediaCache.create()` gets you the defaults.
 final cache = await MediaCache.create(
-  config: CacheConfig(
+  CacheConfig(
     location: CacheLocation.cache,   // or .files, to survive an OS reclaim
     maxSizeBytes: 500 * 1024 * 1024,
   ),
@@ -4382,7 +4382,7 @@ await cache.get("user-avatars/alice");
 ```dart
 // Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String key)
 final cache = await MediaCache.create(
-  config: CacheConfig(
+  CacheConfig(
     basePath: dir.path,
     resolveSignedUrl: (key) async {
       final res = await http.get(signingUri(key));
@@ -5021,12 +5021,12 @@ const videos = await createNativeBackend({
 
 ```dart
 // Flutter - a distinct name per cache, resolved under the chosen location
-final thumbs = await MediaCache.create(config: CacheConfig(
+final thumbs = await MediaCache.create(CacheConfig(
   name: 'thumbs',
   maxSizeBytes: 50 * 1024 * 1024,
 ));
 
-final videos = await MediaCache.create(config: CacheConfig(
+final videos = await MediaCache.create(CacheConfig(
   name: 'videos',
   location: CacheLocation.files,          // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -5976,7 +5976,7 @@ await MediaCache.get({
 binding (`retry`, `backoffMs`, `maxRetries`).
 
 ```dart
-final cache = await MediaCache.create(config: CacheConfig(
+final cache = await MediaCache.create(CacheConfig(
   basePath: path,
   retry: RetryConfig(
     transport: TransportRetryConfig(    // connectivity lane - ON by default
@@ -6342,7 +6342,7 @@ await MediaCache.get({
 #### Flutter
 
 ```dart
-final cache = await MediaCache.create(config: CacheConfig(
+final cache = await MediaCache.create(CacheConfig(
   basePath: path,
   negativeCache: NegativeCacheConfig(
     enabled: false,                     // master switch - nothing until true
@@ -6830,7 +6830,7 @@ Future<void> main() async {
 
   final dir = await getTemporaryDirectory();
   final cache = await MediaCache.create(
-    config: CacheConfig(basePath: '${dir.path}/media-cache'),
+    CacheConfig(basePath: '${dir.path}/media-cache'),
   );
 
   runApp(MyApp(cache: cache));
@@ -6866,7 +6866,7 @@ everything else:
 
 ```dart
 final cache = await MediaCache.create(
-  config: CacheConfig(basePath: path, shareDartCookies: false),
+  CacheConfig(basePath: path, shareDartCookies: false),
 );
 
 // scoped: identical behaviour, one origin

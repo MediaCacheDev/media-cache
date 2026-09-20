@@ -10,7 +10,7 @@
 ///
 /// ```dart
 /// final cache = await MediaCache.create(
-///   config: CacheConfig(
+///   CacheConfig(
 ///     location: CacheLocation.cache,   // or .files, to survive an OS reclaim
 ///     maxSizeBytes: 500 * 1024 * 1024,
 ///   ),

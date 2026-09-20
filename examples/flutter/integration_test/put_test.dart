@@ -40,7 +40,7 @@ void main() {
     final runDir =
         '$basePath/${DateTime.now().microsecondsSinceEpoch}-put';
     return MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: runDir,
         maxSizeBytes: 50 * 1024 * 1024,
         defaultTTL: -1,

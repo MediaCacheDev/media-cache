@@ -70,7 +70,7 @@ void main() {
     final runDir =
         '$basePath/${DateTime.now().microsecondsSinceEpoch}-${maxConcurrentDownloads}c';
     return MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
         maxConcurrentDownloads: maxConcurrentDownloads,

@@ -53,7 +53,7 @@ void main() {
 
   setUp(() async {
     cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 50 * 1024 * 1024,
         maxConcurrentDownloads: 4,
@@ -340,7 +340,7 @@ void main() {
     testWidgets('fine everyMs retunes the native producer for a raw sibling',
         (tester) async {
       final coarse = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '$basePath/cadence',
           maxSizeBytes: 50 * 1024 * 1024,
           maxConcurrentDownloads: 4,

@@ -52,7 +52,7 @@ void main() {
     final runDir =
         '$basePath/${DateTime.now().microsecondsSinceEpoch}-${plugins.map((p) => p.type).join("_")}';
     return MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
         defaultTTL: -1,

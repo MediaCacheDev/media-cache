@@ -78,7 +78,7 @@ void main() {
   setUp(() async {
     await resetSessions();
     cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 20 * 1024 * 1024,
         logLevel: LogLevel.debug,
@@ -149,7 +149,7 @@ void main() {
       // Nothing below touches cache.cookies or HttpOverrides.
       final before = HttpOverrides.current;
       final auto = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '${basePath}_auto',
           maxSizeBytes: 5 * 1024 * 1024,
         ),
@@ -184,7 +184,7 @@ void main() {
     testWidgets('a cache that opted out refuses the bridge rather than '
         'silently ignoring it', (tester) async {
       final opted = await MediaCache.create(
-        config: CacheConfig(
+        CacheConfig(
           basePath: '${basePath}_off',
           maxSizeBytes: 5 * 1024 * 1024,
           cookies: false,

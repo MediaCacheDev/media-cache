@@ -71,7 +71,7 @@ void main() {
 
   setUp(() async {
     cache = await MediaCache.create(
-      config: CacheConfig(
+      CacheConfig(
         basePath: basePath,
         maxSizeBytes: 50 * 1024 * 1024,
         logLevel: LogLevel.debug,

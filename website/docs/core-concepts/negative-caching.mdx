@@ -242,7 +242,7 @@ await MediaCache.get({
 <TabItem value="flutter" label="Flutter">
 
 ```dart
-final cache = await MediaCache.create(config: CacheConfig(
+final cache = await MediaCache.create(CacheConfig(
   basePath: path,
   negativeCache: NegativeCacheConfig(
     enabled: false,                     // master switch - nothing until true

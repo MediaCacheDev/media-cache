@@ -276,7 +276,7 @@ Future<void> main() async {
 
   final dir = await getTemporaryDirectory();
   final cache = await MediaCache.create(
-    config: CacheConfig(basePath: '${dir.path}/media-cache'),
+    CacheConfig(basePath: '${dir.path}/media-cache'),
   );
 
   runApp(MyApp(cache: cache));
@@ -312,7 +312,7 @@ everything else:
 
 ```dart
 final cache = await MediaCache.create(
-  config: CacheConfig(basePath: path, shareDartCookies: false),
+  CacheConfig(basePath: path, shareDartCookies: false),
 );
 
 // scoped: identical behaviour, one origin
