@@ -59,13 +59,19 @@ const hoisted = vi.hoisted(() => {
     setProgressCadence: vi.fn(),
     clearProgressCadence: vi.fn(),
   };
-  return { native };
+  // Mutable so a test can put the facade on the web platform, where the
+  // `web` config section is the one thing that must NOT be stripped.
+  const platform = { value: 'ios' };
+  return { native, platform };
 });
 
 vi.mock('@capacitor/core', () => ({
   registerPlugin: vi.fn(() => hoisted.native),
   // The player module (transitively imported by ./index) references `Capacitor`.
-  Capacitor: { isNativePlatform: vi.fn(() => false) },
+  Capacitor: {
+    isNativePlatform: vi.fn(() => false),
+    getPlatform: vi.fn(() => hoisted.platform.value),
+  },
   WebPlugin: class {
     notifyListeners(_name: string, _data: unknown) {}
   },
@@ -84,7 +90,7 @@ import type { CacheInstance } from '../cache-instance';
 import { getPluginRef } from '../plugin-ref';
 import type { CacheConfig, SignedUrlResolver } from '../definitions';
 
-const { native: mockNative } = hoisted;
+const { native: mockNative, platform } = hoisted;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -113,6 +119,7 @@ function createCache(
 describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   beforeEach(() => {
     resetNative();
+    platform.value = 'ios';
   });
 
   // ── Module init ────────────────────────────────────────────────────────────
@@ -223,6 +230,41 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       await MediaCache.create({ name: 'cache-create', retry });
       const forwarded = mockNative.create.mock.calls[0][0].config;
       expect(forwarded.retry).toEqual(retry);
+    });
+
+    it('sends native a config that can survive the iOS bridge', async () => {
+      stubCreate('cache-create');
+      // `web.plugins` holds live objects. On iOS the payload is structured-
+      // cloned by `postMessage`, which throws on a function - and Capacitor
+      // swallows that throw, so the call never lands and `create` never
+      // settles. Native drops the whole `web` section on arrival anyway.
+      await MediaCache.create({
+        name: 'cache-create',
+        plugins: [{ type: 'xor-encrypt', key: 0x42 }],
+        web: {
+          plugins: [{ cacheWillWrite: async (ctx) => ctx }],
+          storage: { get: async () => null } as never,
+        },
+      } as CacheConfig);
+
+      const forwarded = mockNative.create.mock.calls[0][0].config;
+      expect(forwarded.web).toBeUndefined();
+      // The native half of the same pair still crosses.
+      expect(forwarded.plugins).toEqual([{ type: 'xor-encrypt', key: 0x42 }]);
+      expect(() => structuredClone(forwarded)).not.toThrow();
+    });
+
+    it('keeps the web section on web, where the shim is the one reading it', async () => {
+      platform.value = 'web';
+      stubCreate('cache-create');
+      const storage = { get: async () => null };
+
+      await MediaCache.create({
+        name: 'cache-create',
+        web: { storage } as never,
+      } as CacheConfig);
+
+      expect(mockNative.create.mock.calls[0][0].config.web.storage).toBe(storage);
     });
   });
 

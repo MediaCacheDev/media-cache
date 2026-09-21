@@ -859,11 +859,9 @@ export interface WebPlatformConfig
    *
    * ```ts
    * await MediaCache.create({
-   *   config: {
-   *     name: 'media',
-   *     plugins: [{ type: 'xor-encrypt', key: 0x42 }],  // C++ factory name
-   *     web: { plugins: [xorEncryptJs(0x42)] },          // JS instance
-   *   },
+   *   name: 'media',
+   *   plugins: [{ type: 'xor-encrypt', key: 0x42 }],  // C++ factory name
+   *   web: { plugins: [xorEncryptJs(0x42)] },          // JS instance
    * });
    * ```
    */
@@ -885,7 +883,7 @@ export type NativePlatformConfig = Partial<CacheConfigBase>;
  * individual fields for that platform:
  *
  * ```ts
- * MediaCache.create({ config: {
+ * MediaCache.create({
  *   name: 'media',
  *   maxSizeBytes: 500 * 1024 * 1024,
  *   defaultStrategy: 'cache-first',
@@ -900,7 +898,7 @@ export type NativePlatformConfig = Partial<CacheConfigBase>;
  *   ios: {
  *     basePath: '/custom/ios/path',
  *   },
- * }});
+ * });
  * ```
  *
  * Resolution order per platform:
@@ -909,7 +907,11 @@ export type NativePlatformConfig = Partial<CacheConfigBase>;
  *   - Android: shared ← native ← android
  */
 export interface CacheConfig extends CacheConfigBase {
-  /** Web-specific overrides (browser / PWA). */
+  /**
+   * Web-specific overrides (browser / PWA). Holds live objects - adapters,
+   * policies, plugin instances - so the binding drops it before the native
+   * bridge rather than asking a serializer to carry a function.
+   */
   web?: WebPlatformConfig;
   /** Shared native overrides (applied to both iOS and Android). */
   native?: NativePlatformConfig;

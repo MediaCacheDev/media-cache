@@ -2093,7 +2093,7 @@ const TestRunnerPage: React.FC = () => {
         try {
           const r1 = await cacheA.get(url);
           const miss = !!r1 && !r1.fromCache;
-          await cache.flushIndex({ cacheId: cacheA });
+          await cacheA.flushIndex();
           // Second instance on the same name - WITHOUT destroying A first.
           // Seeing the entry from a fresh load proves the records are already
           // in the shared store rather than only durable via destroy().
@@ -2124,10 +2124,10 @@ const TestRunnerPage: React.FC = () => {
           const before = await cacheB.has(url);
           const r1 = await cacheA.get(url);
           const miss = !!r1 && !r1.fromCache;
-          await cache.flushIndex({ cacheId: cacheA }); // push A's records
+          await cacheA.flushIndex(); // push A's records
           const afterCreate = await cacheB.has(url);
           await cacheA.invalidate(url);
-          await cache.flushIndex({ cacheId: cacheA }); // push the removal
+          await cacheA.flushIndex(); // push the removal
           const afterDelete = await cacheB.has(url);
           return {
             ok: !before && miss && afterCreate === true && afterDelete === false,

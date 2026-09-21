@@ -21,7 +21,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('@capacitor/core', () => ({
   registerPlugin: vi.fn(() => hoisted.native),
-  Capacitor: { isNativePlatform: vi.fn(() => false) },
+  Capacitor: { isNativePlatform: vi.fn(() => false), getPlatform: vi.fn(() => 'ios') },
   WebPlugin: class {
     notifyListeners(_name: string, _data: unknown) {}
   },

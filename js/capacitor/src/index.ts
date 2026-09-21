@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 import { CacheInstance } from './cache-instance';
 import { DEFAULT_CACHE_NAME } from './default-cache-name';
@@ -17,6 +17,38 @@ const rawPlugin = registerPlugin<MediaCachePlugin>('MediaCache', {
 // of the public API: apps go through the `CacheInstance` that `create`
 // resolves with.
 setPluginRef(rawPlugin);
+
+/**
+ * The config native can actually be given: no `web` section, and no function
+ * anywhere in what is left.
+ *
+ * `web` holds live objects - storage adapters, eviction policies, plugin
+ * instances - and both native plugins drop it the moment it arrives. Sending
+ * it is worse than pointless on iOS: that bridge hands the payload to
+ * `postMessage`, whose structured clone throws on a function, and Capacitor
+ * catches that throw and logs it. The call never reaches native and the
+ * promise it returned is never settled, so a cache configured with
+ * `web: { plugins: [...] }` hangs on `create` instead of failing. Android
+ * stringifies instead, which drops functions quietly, which is why this only
+ * ever showed up on one platform.
+ */
+function forNativeBridge(config: CacheConfig): CacheConfig {
+  const strip = (value: unknown): unknown => {
+    if (typeof value === 'function') return undefined;
+    if (Array.isArray(value)) return value.map(strip);
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) {
+        const kept = strip(v);
+        if (kept !== undefined) out[k] = kept;
+      }
+      return out;
+    }
+    return value;
+  };
+  const { web: _web, ...rest } = config;
+  return strip(rest) as CacheConfig;
+}
 
 /**
  * Entry point for the Capacitor binding.
@@ -53,12 +85,14 @@ export const MediaCache = {
     // what stops it paying for a crossing nobody will receive.
     const forwardLogs = logger !== undefined && rest.logLevel !== 'silent';
 
+    // Only sent when true: `false` is the native default, and a flag on every
+    // create would show up in every config dump for no benefit.
+    const wire = (forwardLogs ? { ...rest, forwardLogs } : rest) as CacheConfig;
+
     // `{ config }` is the wire shape the native plugins read; the nesting ends
     // at this line, and the facade above it takes the config flat.
     const { cacheId } = await rawPlugin.create({
-      // Only sent when true: `false` is the native default, and a flag on every
-      // create would show up in every config dump for no benefit.
-      config: (forwardLogs ? { ...rest, forwardLogs } : rest) as CacheConfig,
+      config: Capacitor.getPlatform() === 'web' ? wire : forNativeBridge(wire),
     });
 
     const log = createLog({
