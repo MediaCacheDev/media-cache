@@ -1163,7 +1163,7 @@ class MediaCachePlugin : Plugin() {
     // ── Stats / Metrics ───────────────────────────────────────────────
 
     @PluginMethod
-    fun getStats(call: PluginCall) {
+    fun stats(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val s = cache.stats()
@@ -1178,7 +1178,7 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
-    fun getMetrics(call: PluginCall) {
+    fun metrics(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
         val m = cache.metrics()

@@ -46,8 +46,8 @@ console.log(result.src, result.fromCache, result.sizeBytes);
 const isCached = await cache.has(result.key);
 
 // Get stats and metrics
-const stats = await cache.getStats();
-const metrics = await cache.getMetrics();
+const stats = await cache.stats();
+const metrics = await cache.metrics();
 
 // Tear it down when the surface owning it goes away
 await cache.destroy();
@@ -214,8 +214,8 @@ instance supplies) and the wire's wrapper object.
 - `cache.clear()`
 
 ### Stats & Metrics
-- `cache.getStats()` → `CacheStats`
-- `cache.getMetrics()` → `CacheMetrics`
+- `cache.stats()` → `CacheStats`
+- `cache.metrics()` → `CacheMetrics`
 - `cache.resetMetrics()`
 
 ### Events

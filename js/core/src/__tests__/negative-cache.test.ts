@@ -94,7 +94,7 @@ describe("negative caching is off unless asked for", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(cache.getFailure(URL_A)).toBeNull();
-    expect(cache.getMetrics().suppressedRequests).toBe(0);
+    expect((await cache.metrics()).suppressedRequests).toBe(0);
   });
 
   it("records nothing at all while disabled", async () => {
@@ -105,7 +105,7 @@ describe("negative caching is off unless asked for", () => {
     await expectRejection(cache.get(URL_A));
 
     expect(events).toEqual([]);
-    expect(cache.getMetrics().activeFailures).toBe(0);
+    expect((await cache.metrics()).activeFailures).toBe(0);
   });
 });
 
@@ -126,7 +126,7 @@ describe("a remembered failure suppresses the next request", () => {
 
     // One request, twenty-one renders - the whole point of the feature.
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(cache.getMetrics().suppressedRequests).toBe(20);
+    expect((await cache.metrics()).suppressedRequests).toBe(20);
   });
 
   it("names its event payload the way every other facade does", async () => {
@@ -300,9 +300,9 @@ describe("recovery", () => {
     for (const n of [1, 2, 3]) {
       await expectRejection(cache.get(`${URL_A}?n=${n}`));
     }
-    expect(cache.getMetrics().activeFailures).toBe(3);
+    expect((await cache.metrics()).activeFailures).toBe(3);
     expect(await cache.clearFailures()).toBe(3);
-    expect(cache.getMetrics().activeFailures).toBe(0);
+    expect((await cache.metrics()).activeFailures).toBe(0);
   });
 
   it("clears the record on a soft invalidation", async () => {
@@ -431,7 +431,7 @@ describe("composition", () => {
     const suppressed = await cache.get(URL_A);
     expect((await suppressed.data()).byteLength).toBe(BODY.byteLength);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(cache.getMetrics().suppressedRequests).toBe(1);
+    expect((await cache.metrics()).suppressedRequests).toBe(1);
   });
 
   it("suppresses network-only too", async () => {
@@ -494,7 +494,7 @@ describe("bounding", () => {
       await expectRejection(cache.get(`${URL_A}?n=${n}`));
     }
 
-    expect(cache.getMetrics().activeFailures).toBe(3);
+    expect((await cache.metrics()).activeFailures).toBe(3);
     expect(cache.getFailure(`${URL_A}?n=1`)).toBeNull();
     expect(cache.getFailure(`${URL_A}?n=5`)).not.toBeNull();
   });
@@ -511,7 +511,7 @@ describe("bounding", () => {
     });
 
     await expectRejection(cache.get(`${URL_A}?a`));
-    expect(cache.getMetrics().activeFailures).toBe(1);
+    expect((await cache.metrics()).activeFailures).toBe(1);
 
     // The sweep runs on write rather than on a timer, so a later failure is
     // what collects the earlier one.
@@ -644,8 +644,8 @@ describe("observability", () => {
     // the request did not fail - but a subscriber counting attempts sees both.
     expect(failed).toHaveLength(2);
     expect(failed.every((e) => !("terminal" in e) || !e.terminal)).toBe(true);
-    expect(cache.getMetrics().failedDownloads).toBe(0);
-    expect(cache.getMetrics().totalErrors).toBe(0);
+    expect((await cache.metrics()).failedDownloads).toBe(0);
+    expect((await cache.metrics()).totalErrors).toBe(0);
   });
 
   it("marks the one emission that means the request gave up", async () => {
@@ -665,7 +665,7 @@ describe("observability", () => {
       (e) => (e as { terminal?: boolean }).terminal === true,
     );
     expect(terminal).toHaveLength(1);
-    expect(cache.getMetrics().failedDownloads).toBe(1);
+    expect((await cache.metrics()).failedDownloads).toBe(1);
   });
 
   it("does not count a suppressed request as an error", async () => {
@@ -676,7 +676,7 @@ describe("observability", () => {
     await expectRejection(cache.get(URL_A));
     await expectRejection(cache.get(URL_A));
 
-    const metrics = cache.getMetrics();
+    const metrics = await cache.metrics();
     expect(metrics.suppressedRequests).toBe(1);
     expect(metrics.failedDownloads).toBe(1);
     expect(metrics.totalErrors).toBe(1);

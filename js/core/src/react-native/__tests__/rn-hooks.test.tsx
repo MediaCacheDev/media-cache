@@ -56,7 +56,7 @@ function createMockBackend(
       activeDownloads: 0, queuedDownloads: 0, completedDownloads: 0,
       suppressedRequests: 0, activeFailures: 0,
     })),
-    list: vi.fn(async () => []),
+    listAll: vi.fn(async () => []),
     getEntry: vi.fn(async () => null),
     getFailure: vi.fn(async () => null),
     clearFailure: vi.fn(async () => false),

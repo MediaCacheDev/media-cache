@@ -89,7 +89,7 @@ describe("Metadata operations", () => {
   let cache: MediaCache;
 
   bench("list() with 100 entries", async () => {
-    await cache.list();
+    await cache.listAll();
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
@@ -100,8 +100,8 @@ describe("Metadata operations", () => {
     },
   });
 
-  bench("getMetrics() snapshot", async () => {
-    cache.getMetrics();
+  bench("metrics() snapshot", async () => {
+    (await cache.metrics());
   }, {
     async setup() {
       const storage = new MemoryStorageAdapter();
@@ -123,7 +123,7 @@ describe("Multi-instance isolation", () => {
     await c1.put("shared-key", new ArrayBuffer(128));
     await c2.put("shared-key", new ArrayBuffer(256));
 
-    const l1 = await c1.list();
-    const l2 = await c2.list();
+    const l1 = await c1.listAll();
+    const l2 = await c2.listAll();
   });
 });

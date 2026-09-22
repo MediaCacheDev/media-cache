@@ -79,7 +79,7 @@ function createMockBackend(overrides?: Partial<{
     clear: vi.fn(async () => {}),
     stats: vi.fn(async () => ({ ...mockStats })),
     metrics: vi.fn(async () => ({ ...mockMetrics })),
-    list: vi.fn(async () => [...mockEntries]),
+    listAll: vi.fn(async () => [...mockEntries]),
     getEntry: vi.fn(async (key: string) => {
       return mockEntries.find(e => e.key === key) ?? null;
     }),
@@ -391,9 +391,9 @@ describe("createBackendCacheStore", () => {
 
   // ─── Incremental entry updates via getEntry() ─────────
 
-  it("uses getEntry() for downloadCompleted instead of list()", async () => {
+  it("uses getEntry() for downloadCompleted instead of listAll()", async () => {
     backend._setEntries([makeEntry("vid.mp4", 2048)]);
-    vi.mocked(backend.list).mockClear();
+    vi.mocked(backend.listAll).mockClear();
 
     backend._emit({ type: "downloadCompleted", key: "vid.mp4" });
     await flush();
@@ -1033,7 +1033,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     return backend;
   }
 
-  it("hydrates entries from the index without calling backend.list()", async () => {
+  it("hydrates entries from the index without calling backend.listAll()", async () => {
     const id = 7;
     const indexEntries = [makeEntry("a.jpg"), makeEntry("b.jpg")];
     restore = installMockIndex(new Map([[id, indexEntries]]));
@@ -1047,7 +1047,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     expect(snap.entries["a.jpg"]).toBeTruthy();
     expect(snap.entries["b.jpg"]).toBeTruthy();
     // The whole point: no bridge rehydration round-trip.
-    expect(backend.list).not.toHaveBeenCalled();
+    expect(backend.listAll).not.toHaveBeenCalled();
 
     store.destroy();
   });
@@ -1075,20 +1075,20 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     store.destroy();
   });
 
-  it("falls back to backend.list() when no index is installed", async () => {
+  it("falls back to backend.listAll() when no index is installed", async () => {
     // No installMockIndex() call → globalThis.__mc_index is absent.
     const backend = mockBackendWithInstance(11);
     backend._setEntries([makeEntry("c.jpg")]);
     const store = createBackendCacheStore(backend);
     await flush();
 
-    expect(backend.list).toHaveBeenCalled();
+    expect(backend.listAll).toHaveBeenCalled();
     expect(entryCount(store.getSnapshot())).toBe(1);
 
     store.destroy();
   });
 
-  it("falls back to backend.list() when the backend has no cacheInstanceId", async () => {
+  it("falls back to backend.listAll() when the backend has no cacheInstanceId", async () => {
     restore = installMockIndex(new Map([[0, [makeEntry("ignored.jpg")]]]));
     // Plain backend - cacheInstanceId is undefined, so no index binding.
     const backend = createMockBackend();
@@ -1096,7 +1096,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     const store = createBackendCacheStore(backend);
     await flush();
 
-    expect(backend.list).toHaveBeenCalled();
+    expect(backend.listAll).toHaveBeenCalled();
     expect(store.getSnapshot().entries["d.jpg"]).toBeTruthy();
 
     store.destroy();

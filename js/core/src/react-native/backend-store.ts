@@ -300,7 +300,7 @@ const EMPTY_METRICS: CacheMetrics = {
  *    counters are read **synchronously** from the canonical C++ core - zero
  *    bridge round-trips, including on the per-event metrics refresh. This is
  *    the Tier 3 zero-copy sharing path (`rn-jsi-index-sharing-plan.md`).
- *  - **Bridge fallback** (default): an initial async `list()` hydrates the
+ *  - **Bridge fallback** (default): an initial async `listAll()` hydrates the
  *    store, then `getEntry(key)` patches individual entries as events
  *    arrive.
  *
@@ -322,7 +322,7 @@ export function createBackendCacheStore(
   // `globalThis.__mc_index`, entry metadata is read **synchronously** from
   // the canonical C++ index (zero bridge round-trips) for both the initial
   // hydration and per-event refreshes. Falls back to the async bridge
-  // (`list()` / `getEntry()`) transparently when the host object is absent
+  // (`listAll()` / `getEntry()`) transparently when the host object is absent
   // (web, paper arch without JSI, mocked native module in tests).
   // See `rn-jsi-index-sharing-plan.md`.
   //
@@ -600,7 +600,7 @@ export function createBackendCacheStore(
   }
 
   // Initial full load. JSI fast path reads the whole index plus the
-  // aggregated stats/metrics synchronously from native (no `list()` /
+  // aggregated stats/metrics synchronously from native (no `listAll()` /
   // `metrics()` / `stats()` round-trips); otherwise each falls back to the
   // bridge.
   if (!initialLoadScheduled) {
@@ -613,7 +613,7 @@ export function createBackendCacheStore(
         const [allEntries, freshMetrics, freshStats] = await Promise.all([
           initialIdx
             ? Promise.resolve(initialIdx.entries().map(([, e]) => e))
-            : backend.list(),
+            : backend.listAll(),
           jsiMetrics ?? backend.metrics(),
           jsiStats ?? backend.stats(),
         ]);
@@ -642,7 +642,7 @@ export function createBackendCacheStore(
         // Hydration is the only bulk read: without it every cached entry reads
         // as a miss until an event happens to touch it.
         log.warn("bridge.call_failed", {
-          method: "list",
+          method: "listAll",
           reason: "store-hydration",
           error: asError(err),
           message: "the store starts empty, so cached entries read as misses until touched",

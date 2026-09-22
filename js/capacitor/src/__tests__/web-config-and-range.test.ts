@@ -187,11 +187,11 @@ describe("web shim - config the engine takes but the shim dropped", () => {
       const { cacheId } = await plugin.create({ config: baseConfig(storage) });
       await plugin.get({ cacheId, url: URL_PLAIN });
       await plugin.get({ cacheId, url: URL_PLAIN });
-      const before = await plugin.getMetrics({ cacheId });
+      const before = await plugin.metrics({ cacheId });
       expect(before.totalRequests).toBe(2);
 
       await plugin.resetMetrics({ cacheId });
-      const cleared = await plugin.getMetrics({ cacheId });
+      const cleared = await plugin.metrics({ cacheId });
       // Exact, not `>=`: the op that exercises this in the e2e suites asserts
       // `>= 2`, which a reset that does nothing at all satisfies just as well.
       expect(cleared.totalRequests).toBe(0);
@@ -201,7 +201,7 @@ describe("web shim - config the engine takes but the shim dropped", () => {
       expect(cleared.avgCacheLatencyMs).toBe(0);
 
       await plugin.get({ cacheId, url: URL_PLAIN });
-      const after = await plugin.getMetrics({ cacheId });
+      const after = await plugin.metrics({ cacheId });
       expect(after.totalRequests).toBe(1);
       expect(after.cacheHits).toBe(1);
       await plugin.destroy({ cacheId });
@@ -211,7 +211,7 @@ describe("web shim - config the engine takes but the shim dropped", () => {
       const { cacheId } = await plugin.create({ config: baseConfig(storage) });
       await plugin.get({ cacheId, url: URL_PLAIN });
       await plugin.resetMetrics({ cacheId });
-      const m = await plugin.getMetrics({ cacheId });
+      const m = await plugin.metrics({ cacheId });
       // Read from the queue rather than counted, so a reset has nothing to
       // clear - and must not claim an in-flight download is absent.
       expect(m.activeDownloads).toBe(0);

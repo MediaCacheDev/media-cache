@@ -50,7 +50,7 @@ export interface PrecacheOptions {
  * all. Entries written here live in the browser Cache API under
  * `cacheName` (default `"app-shell"`) and are *not* tracked by
  * media-cache: no metadata index, no eviction, no strategies, no
- * `getStats()` count. They're served directly by your SW's fetch
+ * `stats()` count. They're served directly by your SW's fetch
  * handler (or fall through to media-cache's handler if you've
  * registered both).
  *

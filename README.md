@@ -1679,8 +1679,8 @@ await cache.pin('critical-asset.json');
 await cache.unpin('critical-asset.json');
 
 // Stats & Metrics
-const stats = await cache.getStats();
-const metrics = await cache.getMetrics();
+const stats = await cache.stats();
+const metrics = await cache.metrics();
 
 // Release the instance when done
 await cache.destroy();
@@ -4252,7 +4252,7 @@ built on top of it. Here is how the pieces relate:
                                             │
               ┌─────────────────────────────┼─────────────────────────────┐
               │                             │                             │
-     cache.get(url, opts)            cache.list() / on(...)         cache.getEntrySync(key)
+     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(key)
               │                             │                             │
               ▼                             ▼                             ▼
        ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
@@ -4267,7 +4267,7 @@ built on top of it. Here is how the pieces relate:
 ```
 
 - **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
-- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.list()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
+- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.listAll()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
 - **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
 
 ### Where each piece of state lives
@@ -4593,7 +4593,7 @@ A few notes:
 - **Render-ready vs raw entry**: `useCachedMedia` returns a UI-friendly
   `{ src, version, status, ... }` derived from the underlying handle/store
   state. `useCachedEntry` returns the *durable* `StoreEntry` row exactly as
-  the cache index holds it - same fields you'd see from `cache.list()`.
+  the cache index holds it - same fields you'd see from `cache.listAll()`.
   `useCachedMedia` is built on top of the same reactive store, so they
   stay in sync.
 - **Live download vs render-ready**: `useCacheDownload` is download-state
@@ -6466,7 +6466,7 @@ because retrying it immediately will just be suppressed again.
 
 ### Metrics and events
 
-Two counters land on `getMetrics()` on every platform:
+Two counters land on `metrics()` on every platform:
 
 | Metric               | Meaning                                                  |
 |----------------------|----------------------------------------------------------|
@@ -7192,8 +7192,8 @@ read identically on all of them.
 <!-- docs:tabs fences -->
 
 ```typescript
-// Web / JS - synchronous snapshot
-const m = cache.getMetrics();
+// Web / JS
+const m = await cache.metrics();
 console.log(`hit rate ${(m.hitRate * 100).toFixed(1)}%`,
             `saved ${m.bandwidthSaved} bytes (${(m.bandwidthSavedPercent * 100).toFixed(1)}%)`);
 ```
@@ -7226,7 +7226,7 @@ const m = await cache.metrics();
 
 ```typescript
 // Ionic / Capacitor
-const m = await cache.getMetrics();
+const m = await cache.metrics();
 ```
 
 ```c
@@ -8930,11 +8930,11 @@ The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `u
    | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
    | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
    | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
-   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `getMetrics()` |
+   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `metrics()` |
 
    With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
 
-2. **Bridge fallback (`backend.list()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
+2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
 
 **Layering - what actually holds the data:**
 
@@ -12256,7 +12256,7 @@ listAll()  ->  3 videos, 2 images (chunks hidden)
 
 ```typescript
 // JS - list top-level entries
-const entries = await cache.list();         // videos + images, no chunks
+const entries = await cache.listAll();      // videos + images, no chunks
 
 // Drill into a video's chunks
 const chunks = await cache.listChunks('podcast-ep42.mp4');

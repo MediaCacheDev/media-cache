@@ -118,11 +118,11 @@ The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `u
    | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
    | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
    | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
-   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `getMetrics()` |
+   | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `metrics()` |
 
    With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
 
-2. **Bridge fallback (`backend.list()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
+2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
 
 **Layering - what actually holds the data:**
 

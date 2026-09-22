@@ -773,15 +773,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   // Stats / Metrics
 
-  async getStats(options: { cacheId: string }): Promise<CacheStats> {
+  async stats(options: { cacheId: string }): Promise<CacheStats> {
     const cache = this.getCache(options.cacheId);
     const s = await cache.stats();
     // Native reports one struct; the JS core splits it. `stats()` is the
-    // on-disk totals only - the in-flight queue counts live on `getMetrics()`,
+    // on-disk totals only - the in-flight queue counts live on `metrics()`,
     // and `usagePercent` is not computed at all. Reading them off `stats()`
     // (as this did) silently pinned all three to the `?? 0` tail, so a web
     // caller polling for a busy queue waited forever on zeros.
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     const { totalSizeBytes } = s;
     // The engine reports "no ceiling" as null; this facade reports it as 0,
     // which is also what the native plugins send for an unbounded cache.
@@ -799,11 +799,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     };
   }
 
-  async getMetrics(options: { cacheId: string }): Promise<CacheMetrics> {
+  async metrics(options: { cacheId: string }): Promise<CacheMetrics> {
     const cache = this.getCache(options.cacheId);
     // Every field below is required on the engine's `CacheMetrics`, so the
     // `?? 0` tails these reads used to carry could only ever hide a rename.
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     return {
       totalRequests: m.totalRequests,
       cacheHits: m.cacheHits,
@@ -837,7 +837,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
 
   async listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }> {
     const cache = this.getCache(options.cacheId);
-    const list = await cache.list();
+    const list = await cache.listAll();
     const entries: CacheEntry[] = (list ?? []).map((e: any) => toFacadeEntry(e));
     return { entries };
   }

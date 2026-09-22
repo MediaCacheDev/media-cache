@@ -64,7 +64,7 @@ const ENTRY_FIELDS = [
 ];
 
 /**
- * What `getMetrics()` reports, from `mc_metrics_t` / C++ `CacheMetrics`
+ * What `metrics()` reports, from `mc_metrics_t` / C++ `CacheMetrics`
  * (native/libmediacache/include/mediacache/metrics_collector.h). Counters
  * accumulate and reset; `activeDownloads`, `queuedDownloads` and
  * `activeFailures` are gauges re-derived on every read.

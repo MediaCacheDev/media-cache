@@ -388,17 +388,17 @@ describe("MediaCacheWeb - real integration", () => {
   // ── Stats / Metrics ────────────────────────────────────────
 
   describe("stats and metrics", () => {
-    it("getStats reflects cached data", async () => {
+    it("stats reflects cached data", async () => {
       await plugin.get({ cacheId, url: URL_A });
-      const stats = await plugin.getStats({ cacheId });
+      const stats = await plugin.stats({ cacheId });
       expect(stats.totalSizeBytes).toBeGreaterThan(0);
       expect(stats.entryCount).toBe(1);
     });
 
-    it("getMetrics tracks requests", async () => {
+    it("metrics tracks requests", async () => {
       await plugin.get({ cacheId, url: URL_A });
       await plugin.get({ cacheId, url: URL_A });
-      const m = await plugin.getMetrics({ cacheId });
+      const m = await plugin.metrics({ cacheId });
       expect(m.totalRequests).toBe(2);
       expect(m.cacheHits).toBe(1);
       expect(m.cacheMisses).toBe(1);
@@ -406,10 +406,10 @@ describe("MediaCacheWeb - real integration", () => {
 
     it("resetMetrics resets counters", async () => {
       await plugin.get({ cacheId, url: URL_A });
-      const before = await plugin.getMetrics({ cacheId });
+      const before = await plugin.metrics({ cacheId });
       expect(before.totalRequests).toBeGreaterThan(0);
       await plugin.resetMetrics({ cacheId });
-      const after = await plugin.getMetrics({ cacheId });
+      const after = await plugin.metrics({ cacheId });
       expect(after.totalRequests).toBeLessThanOrEqual(before.totalRequests);
     });
   });
@@ -504,7 +504,7 @@ describe("MediaCacheWeb - real integration", () => {
       await p.get({ cacheId: id, url: "https://cdn.test/big2.bin" });
       await p.get({ cacheId: id, url: "https://cdn.test/big3.bin" });
 
-      const stats = await p.getStats({ cacheId: id });
+      const stats = await p.stats({ cacheId: id });
       expect(stats.totalSizeBytes).toBeLessThanOrEqual(50_000);
       await p.destroy({ cacheId: id });
     });

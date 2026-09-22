@@ -257,11 +257,11 @@ describe("Strategy lifecycle - storage side-effects", () => {
 
     it("does not write to cache", async () => {
       await cache.get(TEST_URL); // populate
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(1);
 
       await cache.get(TEST_URL, { strategy }); // read-only
-      const entriesAfter = await cache.list();
+      const entriesAfter = await cache.listAll();
       expect(entriesAfter.length).toBe(1);
     });
   });
@@ -292,7 +292,7 @@ describe("Strategy lifecycle - storage side-effects", () => {
     it("does not create metadata entry", async () => {
       await cache.get(TEST_URL, { strategy });
 
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(0);
     });
 

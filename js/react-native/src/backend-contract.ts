@@ -485,7 +485,7 @@ export interface MediaCacheBackend {
   metrics(): Promise<BackendCacheMetrics>;
 
   /** List all cache entries. */
-  list(): Promise<BackendCacheEntry[]>;
+  listAll(): Promise<BackendCacheEntry[]>;
 
   /** Get a single cache entry by key. Returns null if not found. */
   getEntry(key: string): Promise<BackendCacheEntry | null>;

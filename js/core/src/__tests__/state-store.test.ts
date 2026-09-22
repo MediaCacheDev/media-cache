@@ -369,7 +369,7 @@ describe("createCacheStore", () => {
   it("resolve() still fetches an entry hydrated from list() but never resolved", async () => {
     // The counterpart to the test above, and the reason the guard tests
     // `src !== null` rather than truthiness. Startup hydration projects
-    // everything `cache.list()` reports, and it cannot know a `src` for any of
+    // everything `cache.listAll()` reports, and it cannot know a `src` for any of
     // them - so a reloaded page's entries arrive complete with `src: null`.
     // Reading that as "already resolved" would leave them without a URL
     // forever, which is the opposite failure to the memory-storage `""` case.

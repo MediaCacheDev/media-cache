@@ -205,7 +205,7 @@ const VideoPage: React.FC = () => {
   useEffect(() => {
     const refresh = async () => {
       try {
-        setStats(await cache.getStats());
+        setStats(await cache.stats());
       } catch {}
     };
     refresh();

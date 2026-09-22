@@ -1000,7 +1000,7 @@ export function TestRunnerScreen() {
         await backend.get(TEST_URL_A);
         await backend.get(TEST_URL_B);
         await backend.clear();
-        const list = await backend.list();
+        const list = await backend.listAll();
         return { ok: list.length === 0, data: { count: list.length } };
       },
     },
@@ -1539,7 +1539,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         await backend.get(TEST_URL_A);
         await backend.get(TEST_URL_B);
-        const list = await backend.list();
+        const list = await backend.listAll();
         return {
           ok: list.length === 2,
           data: { count: list.length, keys: list.map((e) => e.key) },
@@ -1637,7 +1637,7 @@ export function TestRunnerScreen() {
           // `invalidateByTag` has no facade equivalent so it stays on `mc`,
           // but the read-back doesn't need one - the raw caches name this
           // `listAll` natively and `list` on the JS core.
-          const list = await backend.list();
+          const list = await backend.listAll();
           return { ok: list.length === 1, data: { removed, remaining: list.length } };
         }
         return { ok: false, error: 'invalidateByTag not available' };
@@ -1770,7 +1770,7 @@ export function TestRunnerScreen() {
         const r2 = await backend.get(TEST_URL_B, { cacheKey: key });
         const hasByKey = await backend.has(key);
         const hasByUrlA = await backend.has(TEST_URL_A);
-        const list = await backend.list();
+        const list = await backend.listAll();
         return {
           ok: !r1.fromCache && r2.fromCache && hasByKey && !hasByUrlA && list.length === 1,
           data: {
@@ -1923,7 +1923,7 @@ export function TestRunnerScreen() {
             }
           }
 
-          const list = await backend.list();
+          const list = await backend.listAll();
           return {
             ok:
               completedCount === N &&
@@ -1990,11 +1990,11 @@ export function TestRunnerScreen() {
 
           const deadline = Date.now() + 5000;
           let lastSnap = store.getSnapshot();
-          let nativeList = await backend.list();
+          let nativeList = await backend.listAll();
           let nativeMetrics = await backend.metrics();
           while (Date.now() < deadline) {
             lastSnap = store.getSnapshot();
-            nativeList = await backend.list();
+            nativeList = await backend.listAll();
             nativeMetrics = await backend.metrics();
             const jsEntryCount = Object.keys(lastSnap.entries).length;
             const completed = events.filter(
@@ -2209,7 +2209,7 @@ export function TestRunnerScreen() {
           const httpRequests = httpJson.count;
 
           const resolvedKey = results[0]?.key;
-          const list = await backend.list();
+          const list = await backend.listAll();
           const entry = resolvedKey
             ? list.find((e) => e.key === resolvedKey)
             : undefined;
@@ -3482,8 +3482,8 @@ export function TestRunnerScreen() {
           await new Promise((r) => setTimeout(r, 250)); // let events drain
           const aHasA = await backendA.has(URL_FOR_A);
           const bHasA = await backendB.has(URL_FOR_A);
-          const aListAfterA = await backendA.list();
-          const bListAfterA = await backendB.list();
+          const aListAfterA = await backendA.listAll();
+          const bListAfterA = await backendB.listAll();
           if (!aHasA || bHasA) {
             return {
               ok: false,
@@ -3523,7 +3523,7 @@ export function TestRunnerScreen() {
           await backendA.destroy();
           let bStillUsable = false;
           try {
-            const bList = await backendB.list();
+            const bList = await backendB.listAll();
             bStillUsable = bList.length === 1; // still has URL_FOR_B from step 3
           } catch (_err) {
             bStillUsable = false;

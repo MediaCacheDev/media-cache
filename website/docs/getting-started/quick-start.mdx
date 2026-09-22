@@ -914,8 +914,8 @@ await cache.pin('critical-asset.json');
 await cache.unpin('critical-asset.json');
 
 // Stats & Metrics
-const stats = await cache.getStats();
-const metrics = await cache.getMetrics();
+const stats = await cache.stats();
+const metrics = await cache.metrics();
 
 // Release the instance when done
 await cache.destroy();

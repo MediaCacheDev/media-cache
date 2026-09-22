@@ -199,7 +199,7 @@ built on top of it. Here is how the pieces relate:
                                             │
               ┌─────────────────────────────┼─────────────────────────────┐
               │                             │                             │
-     cache.get(url, opts)            cache.list() / on(...)         cache.getEntrySync(key)
+     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(key)
               │                             │                             │
               ▼                             ▼                             ▼
        ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
@@ -214,7 +214,7 @@ built on top of it. Here is how the pieces relate:
 ```
 
 - **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
-- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.list()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
+- **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.listAll()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
 - **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
 
 ## Where each piece of state lives

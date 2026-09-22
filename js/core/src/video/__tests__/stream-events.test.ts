@@ -1,6 +1,6 @@
 /**
  * A streamed video must be visible to the same instruments as everything else:
- * `cache.on(...)` and `getMetrics()`.
+ * `cache.on(...)` and `metrics()`.
  *
  * It was not. `cache.stream()` handed the session a `new CacheEventEmitter()`
  * that nobody subscribed to, so a whole video played, cached and replayed
@@ -127,7 +127,7 @@ describe("streamed video is visible to cache events", () => {
     expect(started.length).toBeGreaterThan(1);
     expect(completed).toHaveLength(started.length);
     // …and yet still exactly one request against the hit rate.
-    expect(cache.getMetrics().totalRequests).toBe(1);
+    expect((await cache.metrics()).totalRequests).toBe(1);
 
     events.stop();
     await cache.destroy();
@@ -148,7 +148,7 @@ describe("streamed video is visible to cache events", () => {
       (sum, r) => sum + (r.toBytes - r.fromBytes),
       0,
     );
-    const metrics = cache.getMetrics();
+    const metrics = await cache.metrics();
     // Every byte on disk came over the wire in this session, so the counter
     // should agree exactly. It read 0 before the fix, whatever was downloaded.
     expect(buffered).toBeGreaterThan(FILE_SIZE / 2);
@@ -179,7 +179,7 @@ describe("streamed video is visible to cache events", () => {
     expect(events.of("cacheHit")[0]).toMatchObject({ size: FILE_SIZE });
     // The point of the whole library: the replay reached the network not at all.
     expect(fetcher.mock.calls.length).toBe(callsAfterWarm);
-    expect(cache.getMetrics().totalBytesServedFromCache).toBe(FILE_SIZE);
+    expect((await cache.metrics()).totalBytesServedFromCache).toBe(FILE_SIZE);
 
     events.stop();
     await cache.destroy();
@@ -227,7 +227,7 @@ describe("streamed video is visible to cache events", () => {
     await handle.ready;
     await handle.session.requestRange(0, FILE_SIZE);
 
-    const listed = (await cache.list()).find((e) => e.key === handle.key);
+    const listed = (await cache.listAll()).find((e) => e.key === handle.key);
     // Bytes live in the packed chunk table, not on the row - reporting the row
     // raw listed a fully cached video as 0 B.
     expect(listed).toBeDefined();

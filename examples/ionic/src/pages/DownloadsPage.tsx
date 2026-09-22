@@ -58,8 +58,8 @@ const DownloadsPage: React.FC = () => {
       scheduled = false;
       try {
         const [s, m, e] = await Promise.all([
-          cache.getStats(),
-          cache.getMetrics(),
+          cache.stats(),
+          cache.metrics(),
           cache.listAll(),
         ]);
         if (cancelled) return;

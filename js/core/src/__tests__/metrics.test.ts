@@ -18,7 +18,7 @@ function createFetcher(body: string, headers?: Record<string, string>) {
   );
 }
 
-describe("getMetrics()", () => {
+describe("metrics()", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof createFetcher>;
   let cache: MediaCache;
@@ -29,8 +29,8 @@ describe("getMetrics()", () => {
     cache = new MediaCache({ storage, request: fetcher });
   });
 
-  it("starts with all counters at zero", () => {
-    const m = cache.getMetrics();
+  it("starts with all counters at zero", async () => {
+    const m = await cache.metrics();
     expect(m.totalRequests).toBe(0);
     expect(m.cacheHits).toBe(0);
     expect(m.cacheMisses).toBe(0);
@@ -50,7 +50,7 @@ describe("getMetrics()", () => {
     const handle = cache.get("https://cdn.example.com/file.bin");
     await handle;
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.totalRequests).toBe(1);
     expect(m.cacheMisses).toBe(1);
     expect(m.completedDownloads).toBe(1);
@@ -64,7 +64,7 @@ describe("getMetrics()", () => {
     // Second request - should be a cache hit
     await cache.get("https://cdn.example.com/file.bin");
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.totalRequests).toBe(2);
     expect(m.cacheHits).toBe(1);
     expect(m.cacheMisses).toBe(1);
@@ -76,7 +76,7 @@ describe("getMetrics()", () => {
     await cache.get("https://cdn.example.com/a.bin");
     await cache.get("https://cdn.example.com/a.bin"); // hit
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.hitRate).toBe(0.5);
   });
 
@@ -85,7 +85,7 @@ describe("getMetrics()", () => {
     await cache.get("https://cdn.example.com/a.bin");
     await cache.get("https://cdn.example.com/a.bin"); // hit
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     const expectedPercent = bodySize / (bodySize + bodySize);
     expect(m.bandwidthSavedPercent).toBeCloseTo(expectedPercent, 2);
     expect(m.bandwidthSaved).toBe(bodySize);
@@ -99,7 +99,7 @@ describe("getMetrics()", () => {
     await cache2.get("https://cdn.example.com/b.bin");
     await cache2.get("https://cdn.example.com/c.bin");
 
-    const m = cache2.getMetrics();
+    const m = await cache2.metrics();
     expect(m.completedDownloads).toBe(3);
     expect(m.cacheMisses).toBe(3);
     expect(m.totalBytesDownloaded).toBe(
@@ -114,7 +114,7 @@ describe("getMetrics()", () => {
     await cache.get("https://cdn.example.com/a.bin");
     await cache.get("https://cdn.example.com/a.bin");
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.cacheHits).toBe(3);
     expect(m.avgCacheLatencyMs).toBeGreaterThanOrEqual(0);
   });
@@ -134,7 +134,7 @@ describe("getMetrics()", () => {
       // expected
     }
 
-    const m = failCache.getMetrics();
+    const m = await failCache.metrics();
     expect(m.failedDownloads).toBeGreaterThanOrEqual(1);
     expect(m.totalErrors).toBeGreaterThanOrEqual(1);
     expect(m.totalBytesDownloaded).toBe(0);
@@ -144,20 +144,20 @@ describe("getMetrics()", () => {
   it("network-only still tracks download size + latency", async () => {
     await cache.get("https://cdn.example.com/a.bin", { strategy: "network-only" });
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.totalBytesDownloaded).toBeGreaterThan(0);
     expect(m.avgNetworkLatencyMs).toBeGreaterThanOrEqual(0);
     expect(m.completedDownloads).toBe(1);
   });
 
-  it("activeDownloads and queuedDownloads reflect live queue", () => {
-    const m = cache.getMetrics();
+  it("activeDownloads and queuedDownloads reflect live queue", async () => {
+    const m = await cache.metrics();
     expect(m.activeDownloads).toBe(0);
     expect(m.queuedDownloads).toBe(0);
   });
 
-  it("bandwidthSavedPercent is 0 when no bytes transferred", () => {
-    const m = cache.getMetrics();
+  it("bandwidthSavedPercent is 0 when no bytes transferred", async () => {
+    const m = await cache.metrics();
     expect(m.bandwidthSavedPercent).toBe(0);
   });
 
@@ -167,7 +167,7 @@ describe("getMetrics()", () => {
       strategy: "stale-while-revalidate",
     });
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.cacheHits).toBe(1);
     expect(m.totalBytesServedFromCache).toBeGreaterThan(0);
   });
@@ -190,11 +190,11 @@ describe("resetMetrics()", () => {
   it("zeroes the accumulated counters", async () => {
     await cache.get("https://cdn.example.com/r.bin");
     await cache.get("https://cdn.example.com/r.bin");
-    expect(cache.getMetrics().totalRequests).toBe(2);
+    expect((await cache.metrics()).totalRequests).toBe(2);
 
     cache.resetMetrics();
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.totalRequests).toBe(0);
     expect(m.cacheHits).toBe(0);
     expect(m.cacheMisses).toBe(0);
@@ -211,8 +211,8 @@ describe("resetMetrics()", () => {
 
     // Both are sum/count ratios, so a reset that cleared only the counters
     // would divide the old sum by zero or keep reporting the old mean.
-    expect(cache.getMetrics().avgCacheLatencyMs).toBe(0);
-    expect(cache.getMetrics().avgNetworkLatencyMs).toBe(0);
+    expect((await cache.metrics()).avgCacheLatencyMs).toBe(0);
+    expect((await cache.metrics()).avgNetworkLatencyMs).toBe(0);
   });
 
   it("counts only what happened after the reset", async () => {
@@ -220,7 +220,7 @@ describe("resetMetrics()", () => {
     cache.resetMetrics();
     await cache.get("https://cdn.example.com/r.bin");
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.totalRequests).toBe(1);
     expect(m.cacheHits).toBe(1);
     expect(m.cacheMisses).toBe(0);
@@ -229,11 +229,11 @@ describe("resetMetrics()", () => {
   it("derived values recompute from the cleared counters", async () => {
     await cache.get("https://cdn.example.com/r.bin");
     await cache.get("https://cdn.example.com/r.bin");
-    expect(cache.getMetrics().hitRate).toBeGreaterThan(0);
+    expect((await cache.metrics()).hitRate).toBeGreaterThan(0);
 
     cache.resetMetrics();
 
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.hitRate).toBe(0);
     expect(m.bandwidthSaved).toBe(0);
     expect(m.bandwidthSavedPercent).toBe(0);
@@ -243,17 +243,17 @@ describe("resetMetrics()", () => {
     await cache.get("https://cdn.example.com/r.bin");
     cache.resetMetrics();
 
-    // These three are read at `getMetrics()` time rather than counted, so a
+    // These three are read at `metrics()` time rather than counted, so a
     // reset has nothing to clear - and must not report an in-flight download
     // or a live failure record as absent.
-    const m = cache.getMetrics();
+    const m = await cache.metrics();
     expect(m.activeDownloads).toBe(0);
     expect(m.queuedDownloads).toBe(0);
     expect(m.activeFailures).toBe(0);
   });
 
-  it("is safe to call before anything has happened", () => {
+  it("is safe to call before anything has happened", async () => {
     expect(() => cache.resetMetrics()).not.toThrow();
-    expect(cache.getMetrics().totalRequests).toBe(0);
+    expect((await cache.metrics()).totalRequests).toBe(0);
   });
 });

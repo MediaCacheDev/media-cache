@@ -25,8 +25,8 @@ read identically on all of them.
 <TabItem value="vanilla" label="Web / JS">
 
 ```typescript
-// Web / JS - synchronous snapshot
-const m = cache.getMetrics();
+// Web / JS
+const m = await cache.metrics();
 console.log(`hit rate ${(m.hitRate * 100).toFixed(1)}%`,
             `saved ${m.bandwidthSaved} bytes (${(m.bandwidthSavedPercent * 100).toFixed(1)}%)`);
 ```
@@ -74,7 +74,7 @@ const m = await cache.metrics();
 
 ```typescript
 // Ionic / Capacitor
-const m = await cache.getMetrics();
+const m = await cache.metrics();
 ```
 
 </TabItem>

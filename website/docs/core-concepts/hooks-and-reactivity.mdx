@@ -56,7 +56,7 @@ A few notes:
 - **Render-ready vs raw entry**: `useCachedMedia` returns a UI-friendly
   `{ src, version, status, ... }` derived from the underlying handle/store
   state. `useCachedEntry` returns the *durable* `StoreEntry` row exactly as
-  the cache index holds it - same fields you'd see from `cache.list()`.
+  the cache index holds it - same fields you'd see from `cache.listAll()`.
   `useCachedMedia` is built on top of the same reactive store, so they
   stay in sync.
 - **Live download vs render-ready**: `useCacheDownload` is download-state

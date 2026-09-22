@@ -51,7 +51,7 @@ const hoisted = vi.hoisted(() => {
     has: vi.fn(),
     invalidate: vi.fn(),
     clear: vi.fn(),
-    getStats: vi.fn(),
+    stats: vi.fn(),
     addListener: vi.fn(),
     removeAllListeners: vi.fn(),
     on: vi.fn(),

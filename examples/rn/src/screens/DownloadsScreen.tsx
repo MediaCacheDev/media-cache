@@ -83,7 +83,7 @@ export function DownloadsScreen() {
         const [s, m, e] = await Promise.all([
           cache.stats(),
           cache.metrics(),
-          cache.list(),
+          cache.listAll(),
         ]);
         if (cancelled) return;
         setStats(s);

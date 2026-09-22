@@ -227,7 +227,7 @@ listAll()  ->  3 videos, 2 images (chunks hidden)
 
 ```typescript
 // JS - list top-level entries
-const entries = await cache.list();         // videos + images, no chunks
+const entries = await cache.listAll();      // videos + images, no chunks
 
 // Drill into a video's chunks
 const chunks = await cache.listChunks('podcast-ep42.mp4');

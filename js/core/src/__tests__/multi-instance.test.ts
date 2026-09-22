@@ -64,8 +64,8 @@ describe("multi-instance MediaCache", () => {
     await a.get("https://cdn.example.com/2.jpg");
     await b.get("https://cdn.example.com/3.jpg");
 
-    const aEntries = await a.list();
-    const bEntries = await b.list();
+    const aEntries = await a.listAll();
+    const bEntries = await b.listAll();
 
     expect(aEntries).toHaveLength(2);
     expect(bEntries).toHaveLength(1);

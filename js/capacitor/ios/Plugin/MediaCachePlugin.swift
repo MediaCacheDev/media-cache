@@ -20,8 +20,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "unpin", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getStats", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getMetrics", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stats", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "metrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resetMetrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listChunks", returnType: CAPPluginReturnPromise),
@@ -775,7 +775,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     // MARK: - Stats / Metrics
 
-    @objc func getStats(_ call: CAPPluginCall) {
+    @objc func stats(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId] else {
             call.reject("cacheId required")
@@ -792,7 +792,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         ])
     }
 
-    @objc func getMetrics(_ call: CAPPluginCall) {
+    @objc func metrics(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId] else {
             call.reject("cacheId required")

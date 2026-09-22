@@ -24,8 +24,8 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(clear, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(pin, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(unpin, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(getStats, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(getMetrics, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(stats, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(metrics, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(resetMetrics, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(listAll, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(listChunks, CAPPluginReturnPromise);

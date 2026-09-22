@@ -336,7 +336,7 @@ export class NativeBackend implements MediaCacheBackend {
     };
   }
 
-  async list(): Promise<BackendCacheEntry[]> {
+  async listAll(): Promise<BackendCacheEntry[]> {
     const entries = await this._cache.listAll();
     return entries.map((e) => ({ ...e, pinned: e.pinned ?? false }));
   }

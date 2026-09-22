@@ -425,12 +425,12 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // it properly. Counted here rather than off the bus - see
     // `StrategyContext.onRetryScheduled` for why the event won't do.
     onRetryScheduled: () => {
-      metrics.totalRetries++;
+      counters.totalRetries++;
     },
   };
 
   // Metrics counters
-  const metrics = createMetricsCounter();
+  const counters = createMetricsCounter();
 
   // Track events for metrics + debug logging
   let _cacheLatencySum = 0;
@@ -439,11 +439,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   let _networkLatencyCount = 0;
 
   emitter.on("cacheHit", (event) => {
-    metrics.cacheHits++;
-    metrics.totalRequests++;
+    counters.cacheHits++;
+    counters.totalRequests++;
     const e = event as import("./types.js").CacheHitEvent;
     if (e.size > 0) {
-      metrics.totalBytesServedFromCache += e.size;
+      counters.totalBytesServedFromCache += e.size;
     }
     if (e.latencyMs > 0) {
       _cacheLatencySum += e.latencyMs;
@@ -451,21 +451,21 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
   });
   emitter.on("cacheMiss", (event) => {
-    metrics.cacheMisses++;
-    metrics.totalRequests++;
+    counters.cacheMisses++;
+    counters.totalRequests++;
     // A streaming session that opens on a partly-cached video is a miss - it
     // still needs the network - but the bytes already on disk are served
     // locally and would otherwise vanish from `bandwidthSaved`.
     const e = event as import("./types.js").CacheMissEvent;
     if (e.bytesFromCache && e.bytesFromCache > 0) {
-      metrics.totalBytesServedFromCache += e.bytesFromCache;
+      counters.totalBytesServedFromCache += e.bytesFromCache;
     }
   });
   emitter.on("downloadCompleted", (event) => {
-    metrics.completedDownloads++;
+    counters.completedDownloads++;
     const e = event as import("./types.js").CacheDownloadCompletedEvent;
     if (e.size > 0) {
-      metrics.totalBytesDownloaded += e.size;
+      counters.totalBytesDownloaded += e.size;
     }
     if (e.latencyMs > 0) {
       _networkLatencySum += e.latencyMs;
@@ -478,14 +478,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // terminal emission is a request that actually gave up.
     const e = event as import("./types.js").CacheDownloadFailedEvent;
     if (!e.terminal) return;
-    metrics.failedDownloads++;
-    metrics.totalErrors++;
+    counters.failedDownloads++;
+    counters.totalErrors++;
   });
   emitter.on("fetchSuppressed", () => {
     // Not a `totalError`: nothing went wrong here, a known failure was replayed.
     // Counted separately because it is the number that says what the feature is
     // worth - origin requests that did not happen.
-    metrics.suppressedRequests++;
+    counters.suppressedRequests++;
   });
 
   // Lifecycle records come off the bus rather than from each producer, so they
@@ -997,7 +997,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       const bytes = data;
       // Aggregated, not the raw row: a ranged read's bytes live in the packed
-      // chunk table, so the row itself reports 0. `list()` and `getEntry()`
+      // chunk table, so the row itself reports 0. `listAll()` and `getEntry()`
       // already aggregate for exactly this reason and say they must not
       // disagree about the same entry - this path was the one that did, which
       // is why a window that did arrive was reported as zero bytes by every
@@ -1622,7 +1622,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     });
   }
 
-  async function list() {
+  async function listAll() {
     await ensureInitialized();
     return metadata.getAllTopLevel();
   }
@@ -1641,14 +1641,19 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     };
   }
 
-  function getMetrics(): CacheMetrics {
-    const totalRequests = metrics.totalRequests || 1;
-    const totalBytes = metrics.totalBytesDownloaded + metrics.totalBytesServedFromCache;
+  async function metrics(): Promise<CacheMetrics> {
+    await ensureInitialized();
+    return metricsSync();
+  }
+
+  function metricsSync(): CacheMetrics {
+    const totalRequests = counters.totalRequests || 1;
+    const totalBytes = counters.totalBytesDownloaded + counters.totalBytesServedFromCache;
     return {
-      ...metrics,
-      hitRate: metrics.cacheHits / totalRequests,
-      bandwidthSaved: metrics.totalBytesServedFromCache,
-      bandwidthSavedPercent: totalBytes > 0 ? metrics.totalBytesServedFromCache / totalBytes : 0,
+      ...counters,
+      hitRate: counters.cacheHits / totalRequests,
+      bandwidthSaved: counters.totalBytesServedFromCache,
+      bandwidthSavedPercent: totalBytes > 0 ? counters.totalBytesServedFromCache / totalBytes : 0,
       avgCacheLatencyMs: _cacheLatencyCount > 0 ? _cacheLatencySum / _cacheLatencyCount : 0,
       avgNetworkLatencyMs: _networkLatencyCount > 0 ? _networkLatencySum / _networkLatencyCount : 0,
       activeDownloads: queue.activeCount,
@@ -1661,11 +1666,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   function resetMetrics(): void {
-    // Only the accumulated counters are cleared. The three gauges `getMetrics`
+    // Only the accumulated counters are cleared. The three gauges `metrics()`
     // derives from live sources - `activeDownloads`, `queuedDownloads` and
     // `activeFailures` - are overwritten on every read, so a reset cannot and
     // must not claim a busy queue is empty.
-    Object.assign(metrics, createMetricsCounter());
+    Object.assign(counters, createMetricsCounter());
     _cacheLatencySum = 0;
     _cacheLatencyCount = 0;
     _networkLatencySum = 0;
@@ -1823,7 +1828,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     const entry = metadata.get(key);
     // A streamed parent keeps its bytes in the packed chunk table rather than
     // on the row, so the raw row reports a fully cached video as 0 B. Matches
-    // what `list()` reports - the two must not disagree about the same entry.
+    // what `listAll()` reports - the two must not disagree about the same entry.
     if (entry?.chunks) return metadata.aggregateParent(key) ?? entry;
     return entry;
   }
@@ -2151,10 +2156,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     delete: del,
     deleteMany,
     clear,
-    list,
+    listAll,
     listChunks,
     stats,
-    getMetrics,
+    metrics,
+    _metricsSync: metricsSync,
     resetMetrics,
     getQueueState,
     has,
@@ -2604,13 +2610,13 @@ export interface MediaCache {
    */
   flushIndex(): Promise<void>;
   clear(): Promise<void>;
-  list(): Promise<CacheEntry[]>;
+  listAll(): Promise<CacheEntry[]>;
   /** Returns chunk detail entries for a specific video. */
   listChunks(key: string): Promise<CacheEntry[]>;
   stats(): Promise<CacheStats>;
-  getMetrics(): CacheMetrics;
+  metrics(): Promise<CacheMetrics>;
   /**
-   * Zero the accumulated counters, so a subsequent {@link getMetrics} describes
+   * Zero the accumulated counters, so a subsequent {@link metrics} describes
    * only what happened after this call.
    *
    * The live gauges (`activeDownloads`, `queuedDownloads`, `activeFailures`)
@@ -2790,6 +2796,17 @@ export interface MediaCache {
   readonly _log: import("./logging/index.js").Log;
   /** True when a Service Worker is controlling fetches and can serve cached resources. */
   readonly isServiceWorkerControlled: boolean;
+
+  /**
+   * The same read as {@link metrics}, without the initialization await.
+   *
+   * `metrics()` is async because every other binding reads it across a bridge.
+   * `createCacheStore` cannot await: React's `getSnapshot` has to be
+   * synchronous and stable, so the store builds its snapshot from this.
+   * JS-only, and not part of the React Native surface.
+   * @internal
+   */
+  _metricsSync(): CacheMetrics;
 
   /**
    * Register a video chunk in the metadata store for eviction tracking.

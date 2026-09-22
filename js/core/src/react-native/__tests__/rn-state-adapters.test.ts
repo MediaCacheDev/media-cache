@@ -93,7 +93,7 @@ function createMockBackend() {
     clear: vi.fn(async () => {}),
     stats: vi.fn(async () => ({ ...stats })),
     metrics: vi.fn(async () => ({ ...metrics })),
-    list: vi.fn(async () => Array.from(entries.values())),
+    listAll: vi.fn(async () => Array.from(entries.values())),
     getEntry: vi.fn(async (key: string) => entries.get(key) ?? null),
     getFailure: vi.fn(async () => null),
     clearFailure: vi.fn(async () => false),
@@ -484,7 +484,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
     expect(action.payload.entries["banner.jpg"]?.size).toBe(8192);
     // The whole point of the fast path: entries are sourced from the shared
     // native index, never mirrored over the bridge.
-    expect(backend.list).not.toHaveBeenCalled();
+    expect(backend.listAll).not.toHaveBeenCalled();
     expect(backend.getEntry).not.toHaveBeenCalled();
 
     store.destroy();
@@ -532,7 +532,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
     await flush();
 
     // Old arch: the store MUST use the bridge to source entries.
-    expect(backend.list).toHaveBeenCalled();
+    expect(backend.listAll).toHaveBeenCalled();
     const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
     expect(action.payload.entries["legacy.jpg"]?.size).toBe(512);
 

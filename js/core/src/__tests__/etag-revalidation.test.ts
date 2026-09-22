@@ -125,7 +125,7 @@ describe("ETag Revalidation - Storage", () => {
     const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
 
     expect(entry?.etag).toBe('"abc123"');
@@ -138,7 +138,7 @@ describe("ETag Revalidation - Storage", () => {
     const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
 
     expect(entry?.lastModified).toBe(lm);
@@ -150,7 +150,7 @@ describe("ETag Revalidation - Storage", () => {
     const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
 
     expect(entry?.etag).toBe('"both"');
@@ -163,7 +163,7 @@ describe("ETag Revalidation - Storage", () => {
     const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A, { strategy: "cache-first" });
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
 
     expect(entry?.etag).toBeNull();
@@ -333,7 +333,7 @@ describe("ETag Revalidation - 304 Handling", () => {
 
     await cache.get(URL_A, { strategy: "cache-first", ttl: 3600 });
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.expiresAt).toBeGreaterThan(Date.now() + 3500_000);
     cache.destroy();
@@ -349,7 +349,7 @@ describe("ETag Revalidation - 304 Handling", () => {
     const result = await cache.get(URL_A, { strategy: "cache-first" });
     expect(result.status).toBe("revalidated");
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.stale).toBe(false);
     cache.destroy();
@@ -379,7 +379,7 @@ describe("ETag Revalidation - 304 Handling", () => {
     const result = await cache.get(URL_A, { strategy: "cache-first" });
     expect(result.status).toBe("downloaded");
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.etag).toBe('"new-etag"');
     expect(entry?.size).toBe(BODY_V2.byteLength);
@@ -490,7 +490,7 @@ describe("ETag Revalidation - stale-while-revalidate", () => {
     });
     await new Promise((r) => setTimeout(r, 50));
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.stale).toBe(false);
     expect(entry?.lastAccessedAt).toBeGreaterThanOrEqual(beforeRevalidate);
@@ -545,7 +545,7 @@ describe("ETag Revalidation - SWR outcome verification", () => {
     const fresh = await cache.get(URL_A, { strategy: "cache-first" });
     expect(fresh.fromCache).toBe(true);
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.etag).toBe('"v2"');
     expect(entry?.size).toBe(BODY_V2.byteLength);
@@ -587,7 +587,7 @@ describe("ETag Revalidation - SWR outcome verification", () => {
     });
     await new Promise((r) => setTimeout(r, 50));
 
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.stale).toBe(false);
     expect(entry?.etag).toBe('"swr-304"');
@@ -728,7 +728,7 @@ describe("ETag Revalidation - Metadata Persistence", () => {
       request: vi.fn(),
       name: "persist-test",
     });
-    const entries = await cache2.list();
+    const entries = await cache2.listAll();
     const entry = entries.find((e) => e.key === URL_A);
     expect(entry?.etag).toBe('"persist-etag"');
     expect(entry?.lastModified).toBe("Sat, 01 Nov 2025 06:00:00 GMT");

@@ -392,7 +392,7 @@ describe("MediaCache", () => {
       await cache.get("https://cdn.example.com/a.jpg");
       await cache.get("https://cdn.example.com/b.jpg");
 
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries).toHaveLength(2);
     });
 
@@ -860,7 +860,7 @@ describe("MediaCache", () => {
       expect(fetcher).toHaveBeenCalledTimes(3);
       // Same two retries, seen through the counter that used to read 0 here
       // no matter what happened.
-      expect(c.getMetrics().totalRetries).toBe(2);
+      expect((await c.metrics()).totalRetries).toBe(2);
 
       c.destroy();
     });
@@ -899,14 +899,14 @@ describe("MediaCache", () => {
       });
 
       await c.get("https://cdn.example.com/flaky.bin");
-      expect(c.getMetrics().totalRetries).toBe(2);
+      expect((await c.metrics()).totalRetries).toBe(2);
 
       // A request that needs no retry must not move it, and the reset must
       // clear it - unlike the gauges, which are re-derived on every read.
       await c.get("https://cdn.example.com/flaky.bin", { strategy: "network-only" });
-      expect(c.getMetrics().totalRetries).toBe(2);
+      expect((await c.metrics()).totalRetries).toBe(2);
       c.resetMetrics();
-      expect(c.getMetrics().totalRetries).toBe(0);
+      expect((await c.metrics()).totalRetries).toBe(0);
 
       c.destroy();
     });

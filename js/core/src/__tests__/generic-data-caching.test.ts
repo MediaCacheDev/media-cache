@@ -124,7 +124,7 @@ describe("Generic data caching", () => {
       const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.put("manual://item", encoder.encode("test").buffer as ArrayBuffer);
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(1);
       expect(entries[0].url).toBe("manual://item");
     });
@@ -135,7 +135,7 @@ describe("Generic data caching", () => {
 
       const body = encoder.encode("some-data-here");
       await cache.put("manual://sized", body.buffer as ArrayBuffer);
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries[0].size).toBe(body.byteLength);
     });
 
@@ -144,7 +144,7 @@ describe("Generic data caching", () => {
       const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.put("manual://no-ct", encoder.encode("x").buffer as ArrayBuffer);
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries[0].contentType).toBeNull();
     });
   });
@@ -159,7 +159,7 @@ describe("Generic data caching", () => {
       });
       expect(result.status).toBe("downloaded");
 
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(0);
     });
 
@@ -221,7 +221,7 @@ describe("Generic data caching", () => {
       const cache = new MediaCache({ storage, request: fetcher });
 
       await cache.get("https://api.example.com/tagged", { tags: ["api", "v1"] });
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries[0].tags).toEqual(["api", "v1"]);
     });
 
@@ -232,7 +232,7 @@ describe("Generic data caching", () => {
       await cache.put("manual://ttl", encoder.encode("x").buffer as ArrayBuffer, {
         ttl: 60,
       });
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries[0].expiresAt).toBeGreaterThan(Date.now());
     });
   });
@@ -245,7 +245,7 @@ describe("Generic data caching", () => {
       await cache.get("https://api.example.com/a");
       await cache.get("https://api.example.com/b");
 
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(2);
       const urls = entries.map((e: CacheEntry) => e.url);
       expect(urls).toContain("https://api.example.com/a");

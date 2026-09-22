@@ -72,7 +72,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const srcStat = await stat(src);
       expect(srcStat.isFile()).toBe(true);
 
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       expect(entries.length).toBe(1);
       expect(entries[0].size).toBe(18);
     });
@@ -96,7 +96,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const key = await cache.put("https://cdn.example.com/named.bin", { path: src }, {
         filename: "override.bin",
       });
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       const entry = entries.find((e) => e.key === key)!;
       expect(entry.filename).toBe("override.bin");
     });
@@ -105,7 +105,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const src = await makeSourceFile(scratch, "xyz", "auto-name.bin");
 
       const key = await cache.put("https://cdn.example.com/auto.bin", { path: src });
-      const entries = await cache.list();
+      const entries = await cache.listAll();
       const entry = entries.find((e) => e.key === key)!;
       expect(entry.filename).toBe("auto-name.bin");
     });
@@ -129,7 +129,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const key = await cache.put(null, { path: src }, { cacheKey: "local:asset/1" });
       expect(key).toBe("local:asset/1");
 
-      const entry = (await cache.list()).find((e) => e.key === key)!;
+      const entry = (await cache.listAll()).find((e) => e.key === key)!;
       expect(entry).toBeTruthy();
       expect(entry.size).toBe(16);
     });
@@ -173,7 +173,7 @@ describe("MediaCache.put({ path }) - file-path input", () => {
 
       try {
         const key = await cache.put("https://cdn.example.com/uri.bin", { path: uri });
-        const entries = await cache.list();
+        const entries = await cache.listAll();
         const entry = entries.find((e) => e.key === key)!;
         expect(entry.size).toBe(11);
         // Filename derives from basename of the *clean* path, not the URI.

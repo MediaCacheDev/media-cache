@@ -273,7 +273,7 @@ async function waitCachedBytes(
 type QueueShape = { activeDownloads: number; queuedDownloads: number };
 
 /**
- * Poll `getStats()` until the download queue has the shape `pred` wants.
+ * Poll `stats()` until the download queue has the shape `pred` wants.
  *
  * For tests whose subject is queue behaviour, the queue's own counters are the
  * only honest way to know a request has reached the engine - `get()` resolves
@@ -292,7 +292,7 @@ async function waitForQueue(
   const start = Date.now();
   let last: QueueShape = { activeDownloads: 0, queuedDownloads: 0 };
   for (;;) {
-    const s = await cache.getStats();
+    const s = await cache.stats();
     last = {
       activeDownloads: s.activeDownloads,
       queuedDownloads: s.queuedDownloads,
@@ -722,7 +722,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await cache.clear();
         await cache.get(TEST_URL_A);
-        const s = await cache.getStats();
+        const s = await cache.stats();
         return { ok: s.entryCount >= 1, data: s };
       },
     },
@@ -734,7 +734,7 @@ const TestRunnerPage: React.FC = () => {
         await cache.resetMetrics();
         await cache.get(TEST_URL_A);
         await cache.get(TEST_URL_A);
-        const m = await cache.getMetrics();
+        const m = await cache.metrics();
         // Exact, not `>=`. On web `resetMetrics` was a no-op for a long time -
         // it was guarded on an engine method that did not exist - and `>=`
         // after a reset is satisfied by counters that carried over from every
@@ -830,7 +830,7 @@ const TestRunnerPage: React.FC = () => {
           await smallCache.get(TEST_URL_A);
           await smallCache.get(TEST_URL_B);
           await smallCache.get(TEST_URL_C);
-          const s = await smallCache.getStats();
+          const s = await smallCache.stats();
           const maxSize = 50 * 1024;
           return {
             ok: s.totalSizeBytes <= maxSize,
@@ -2177,7 +2177,7 @@ const TestRunnerPage: React.FC = () => {
           // because the exact attempt accounting is pinned in the core's own
           // unit test, on the one core where it can be checked deterministically
           // - the number itself is reported below, so a divergence is visible.
-          const m = await smallCache.getMetrics();
+          const m = await smallCache.metrics();
           return {
             ok:
               !!r &&
@@ -3180,7 +3180,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await cache.clear();
         // Enough parked fetches to fill the narrowest ceiling, held long enough
-        // that a `getStats()` sharing their lane could not possibly answer
+        // that a `stats()` sharing their lane could not possibly answer
         // first. Ordering rather than a stopwatch, so a slow emulator cannot
         // make this flaky.
         const token = `lane-split-${Date.now()}`;
@@ -3191,12 +3191,12 @@ const TestRunnerPage: React.FC = () => {
             () => order.push('get'),
           ),);
 
-        const stats = await cache.getStats();
+        const stats = await cache.stats();
         order.push('stats');
         const statsAnsweredFirst = order[0] === 'stats';
 
         await Promise.all(parked);
-        // `getStats` is deliberately not on the fetch lane. If someone routes it
+        // `stats` is deliberately not on the fetch lane. If someone routes it
         // there, it queues behind ten three-second downloads and this inverts.
         return {
           ok: statsAnsweredFirst && typeof stats.entryCount === 'number',

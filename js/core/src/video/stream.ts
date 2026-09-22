@@ -245,7 +245,7 @@ export function createStream(
   // The session's events belong to the cache that owns the video. This used to
   // be `new CacheEventEmitter()` - a throwaway nobody subscribed to, created
   // only to satisfy the parameter - which is why `cache.on(...)` never fired
-  // for a video and `getMetrics()` counted a streamed byte as nothing at all.
+  // for a video and `metrics()` counted a streamed byte as nothing at all.
   const emitter =
     (cache as { _emitter?: CacheEventEmitter })._emitter ?? new CacheEventEmitter();
   let chunkCounter = 0;

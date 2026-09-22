@@ -362,7 +362,7 @@ function entryToStoreEntry(
  *
  * The store subscribes to all cache events and maintains an immutable
  * snapshot. Per-mutation updates are incremental (single `getEntrySync(key)`
- * lookup) - there's no full `cache.list()` rebuild on the hot path.
+ * lookup) - there's no full `cache.listAll()` rebuild on the hot path.
  *
  * Compatible with React's `useSyncExternalStore`, Redux, Zustand, and MobX.
  * Zero overhead when not created - the cache works in silence without it.
@@ -518,11 +518,11 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     else detachLazyListeners();
   }
 
-  // Initial entries hydration - single `cache.list()` at startup, then
+  // Initial entries hydration - single `cache.listAll()` at startup, then
   // incremental from events.
   void (async () => {
     try {
-      const fresh = await cache.list();
+      const fresh = await cache.listAll();
       if (fresh.length === 0) return; // nothing to project
       const map: Record<string, StoreEntry> = {};
       for (const m of fresh) map[m.key] = entryToStoreEntry(m);
@@ -667,7 +667,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     if (inflight) return null;
     // `src !== null`, not `src` - the two falsy values mean opposite things.
     // `null` is "never resolved", which is how startup hydration seeds every
-    // entry `cache.list()` reports, and those still need a resolve to get a
+    // entry `cache.listAll()` reports, and those still need a resolve to get a
     // URL. `""` is a *completed* resolve that had no URL to offer, which is the
     // honest answer for memory storage off the web; treating it as unresolved
     // re-fetches something already cached on every call.
@@ -784,7 +784,7 @@ function buildSnapshot(
   lastEvent: CacheEvent | null,
   prev: CacheSnapshot | null
 ): CacheSnapshot {
-  const metrics = cache.getMetrics();
+  const metrics = cache._metricsSync();
   const queue = cache.getQueueState();
 
   const reusedMetrics =

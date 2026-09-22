@@ -393,7 +393,7 @@ export class JsBackend implements MediaCacheBackend {
   }
 
   async metrics(): Promise<BackendCacheMetrics> {
-    const m = this._cache.getMetrics();
+    const m = await this._cache.metrics();
     return {
       totalRequests: m.totalRequests,
       cacheHits: m.cacheHits,
@@ -416,8 +416,8 @@ export class JsBackend implements MediaCacheBackend {
     };
   }
 
-  async list(): Promise<BackendCacheEntry[]> {
-    const entries = await this._cache.list();
+  async listAll(): Promise<BackendCacheEntry[]> {
+    const entries = await this._cache.listAll();
     return entries.map(metadataToEntry);
   }
 

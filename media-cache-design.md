@@ -1980,7 +1980,7 @@ Developers need visibility.
 ## Inspection API
 
 ```javascript
-cache.list()
+cache.listAll()
 ```
 
 Returns:
@@ -2097,7 +2097,7 @@ A cache is only valuable if you can measure it. MediaCache provides built-in met
 ## Built-in Metrics
 
 ```javascript
-const metrics = cache.getMetrics()
+const metrics = cache.metrics()
 ```
 
 Returns:
@@ -2143,16 +2143,16 @@ Returns:
 Track metrics over time windows:
 
 ```javascript
-const hourly = cache.getMetrics({ window: "1h" })
-const daily = cache.getMetrics({ window: "24h" })
-const sinceStart = cache.getMetrics()   // lifetime
+const hourly = cache.metrics({ window: "1h" })
+const daily = cache.metrics({ window: "24h" })
+const sinceStart = cache.metrics()   // lifetime
 ```
 
 ## Per-Media-Type Breakdown
 
 ```javascript
-const videoMetrics = cache.getMetrics({ mediaType: "video" })
-const imageMetrics = cache.getMetrics({ mediaType: "image" })
+const videoMetrics = cache.metrics({ mediaType: "video" })
+const imageMetrics = cache.metrics({ mediaType: "image" })
 ```
 
 ## Reporter Integration

@@ -350,7 +350,7 @@ describe("TTL Resolution - Cache-Control directives", () => {
 
     expect(result.fromCache).toBe(false);
     expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     expect(entries.some((e) => e.key === URL_A)).toBe(true);
   });
 
@@ -445,7 +445,7 @@ describe("TTL Resolution - no-store is ignored", () => {
     const cache = new MediaCache({ storage, request: fetcher });
 
     await cache.get(URL_A);
-    const list = await cache.list();
+    const list = await cache.listAll();
     const stats = await cache.stats();
 
     expect(list).toHaveLength(1);

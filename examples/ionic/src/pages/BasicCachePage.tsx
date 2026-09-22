@@ -51,7 +51,7 @@ const BasicCachePage: React.FC = () => {
   const subscriptionsRef = useRef<CacheSubscription[]>([]);
 
   const refreshStats = useCallback(async () => {
-    const s = await cache.getStats();
+    const s = await cache.stats();
     setStats(s);
   }, [cache]);
 

@@ -313,7 +313,7 @@ describe("Strategy E2E - network-only", () => {
     await cache.get(URL_A, { strategy: "network-only" });
 
     expect(await cache.has(URL_A)).toBe(false);
-    const entries = await cache.list();
+    const entries = await cache.listAll();
     expect(entries.some((e) => e.key === URL_A)).toBe(false);
   });
 
@@ -704,7 +704,7 @@ describe("Strategy E2E - event integrity", () => {
     await cache.get(URL_B);
     await cache.get(URL_A); // hit
 
-    const metrics = cache.getMetrics();
+    const metrics = await cache.metrics();
     expect(metrics.totalRequests).toBe(4);
     expect(metrics.cacheHits).toBe(2);
     expect(metrics.cacheMisses).toBe(2);

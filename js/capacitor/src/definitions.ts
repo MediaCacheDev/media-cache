@@ -1554,8 +1554,8 @@ export interface MediaCachePlugin {
   unpin(options: { cacheId: string; key: string }): Promise<void>;
 
   // Stats / Metrics
-  getStats(options: { cacheId: string }): Promise<CacheStats>;
-  getMetrics(options: { cacheId: string }): Promise<CacheMetrics>;
+  stats(options: { cacheId: string }): Promise<CacheStats>;
+  metrics(options: { cacheId: string }): Promise<CacheMetrics>;
   resetMetrics(options: { cacheId: string }): Promise<void>;
 
   // List / Sync / Chunks

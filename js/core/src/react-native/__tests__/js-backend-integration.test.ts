@@ -98,10 +98,10 @@ describe("JsBackend - real integration", () => {
     it("clear removes all entries", async () => {
       await backend.get(URL_A);
       await backend.get(URL_B);
-      const before = await backend.list();
+      const before = await backend.listAll();
       expect(before.length).toBe(2);
       await backend.clear();
-      const after = await backend.list();
+      const after = await backend.listAll();
       expect(after.length).toBe(0);
     });
   });
@@ -228,7 +228,7 @@ describe("JsBackend - real integration", () => {
       const b = new JsBackend({ storage: new MemoryStorageAdapter(), request: fetcherMulti });
       await b.get(URL_A);
       await b.get(URL_B);
-      const entries = await b.list();
+      const entries = await b.listAll();
       expect(entries.length).toBe(2);
       const keys = entries.map((e) => e.key);
       expect(keys).toContain(URL_A);
@@ -289,7 +289,7 @@ describe("JsBackend - real integration", () => {
       await b.get("https://cdn.test/big1.bin");
       await b.get("https://cdn.test/big2.bin");
 
-      const entries = await b.list();
+      const entries = await b.listAll();
       const totalSize = entries.reduce((sum, e) => sum + e.totalSize, 0);
       expect(totalSize).toBeLessThanOrEqual(1000);
       b.destroy();
