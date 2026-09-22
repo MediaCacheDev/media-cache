@@ -95,7 +95,7 @@ struct SentryLogger: MediaCacheLogger {
     }
 }
 
-let cache = try MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     logLevel: .debug,
     logger: SentryLogger()
 ))
@@ -107,7 +107,7 @@ let cache = try MediaCache(config: CacheConfig(
 ```kotlin
 // Android - a fun interface, so a Timber adapter is a lambda.
 // Omit `logger` and records go to logcat under the "MediaCache" tag.
-val cache = MediaCache(context, CacheConfig(
+val cache = MediaCache.create(context, CacheConfig(
     logLevel = LogLevel.DEBUG,
     logger = MediaCacheLogger { level, event, context ->
         Timber.log(level.toAndroidPriority(), "%s %s", event, context)
@@ -120,13 +120,11 @@ val cache = MediaCache(context, CacheConfig(
 
 ```dart
 // Flutter - a function typedef. Omit `logger` for dart:developer's log().
-final cache = MediaCache(
-  config: CacheConfig(
-    logLevel: LogLevel.debug,
-    logger: (level, event, context) =>
-        myLogger.log(level.name, event, context),
-  ),
-);
+final cache = await MediaCache.create(CacheConfig(
+  logLevel: LogLevel.debug,
+  logger: (level, event, context) =>
+      myLogger.log(level.name, event, context),
+));
 ```
 
 </TabItem>

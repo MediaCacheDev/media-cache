@@ -55,7 +55,7 @@ import CMediaCache
 /// let config = CacheConfig(
 ///     plugins: [NativeCustomCachePlugin(type: "xor-encryption", config: ["key": 0x5A])]
 /// )
-/// let cache = MediaCache(config: config)
+/// let cache = MediaCache.create(config)
 /// ```
 ///
 /// Each time a `MediaCache` is constructed, a fresh C++ instance is created

@@ -62,7 +62,7 @@ const cache = MediaCache.create({
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 500_000_000,
     idleCacheDecay: IdleCacheDecayConfig(
         enabled: true,
@@ -85,8 +85,7 @@ MediaCache.registerBackgroundSweep(config: cacheConfig, identifier: "com.myapp.c
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     maxSizeBytes = 500_000_000,
     idleCacheDecay = IdleCacheDecayConfig(
         enabled = true,

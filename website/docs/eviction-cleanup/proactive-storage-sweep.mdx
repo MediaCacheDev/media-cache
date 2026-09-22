@@ -45,7 +45,7 @@ const cache = MediaCache.create({
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 1_000_000_000,
     proactiveSweep: ProactiveSweepConfig(
         enabled: true,
@@ -64,8 +64,7 @@ let cache = MediaCache(config: CacheConfig(
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     maxSizeBytes = 1_000_000_000,
     proactiveSweep = ProactiveSweepConfig(
         enabled = true,

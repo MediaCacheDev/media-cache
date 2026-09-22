@@ -42,7 +42,7 @@ await cache.unpin("https://cdn.example.com/critical-asset.json");
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 cache.pin("https://cdn.example.com/critical-asset.json")
 cache.unpin("https://cdn.example.com/critical-asset.json")
 ```
@@ -56,7 +56,7 @@ cache.unpin("https://cdn.example.com/critical-asset.json")
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 cache.pin("https://cdn.example.com/critical-asset.json")
 cache.unpin("https://cdn.example.com/critical-asset.json")
 ```

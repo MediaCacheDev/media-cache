@@ -9,7 +9,7 @@ sidebar_position: 1
 |---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
 | **Cache Config** | | | | | | | |
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
-| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheLocation.resolveBasePath`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
+| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
 | `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
 | `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

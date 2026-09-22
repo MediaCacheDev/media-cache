@@ -299,7 +299,7 @@ let config = CacheConfig(
         )
     )
 )
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
@@ -313,7 +313,6 @@ try cache.get(url, options: GetOptions(
 
 ```kotlin
 val config = CacheConfig(
-    basePath = basePath,
     retry = RetryConfig(
         transport = TransportRetryConfig(   // connectivity lane - ON by default
             enabled = true,
@@ -340,7 +339,7 @@ val config = CacheConfig(
         ),
     ),
 )
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.

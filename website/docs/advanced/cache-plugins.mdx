@@ -124,8 +124,7 @@ Drop the `.cpp` file into your app's native target (CMake on Android, SPM/Xcode 
 ```swift
 import MediaCacheKit
 
-let cache = MediaCache(config: CacheConfig(
-    basePath: "/path/to/cache",
+let cache = MediaCache.create(CacheConfig(
     plugins: [
         NativeCustomCachePlugin(type: "xor-encrypt", config: ["key": 0x42])
     ]
@@ -137,8 +136,7 @@ let cache = MediaCache(config: CacheConfig(
 ```kotlin
 import dev.mediacache.*
 
-val cache = MediaCache(CacheConfig(
-    basePath = "/path/to/cache",
+val cache = MediaCache.create(context, CacheConfig(
     plugins = listOf(
         NativeCustomCachePlugin("xor-encrypt", mapOf("key" to 0x42L))
     )

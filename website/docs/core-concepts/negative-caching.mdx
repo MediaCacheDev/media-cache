@@ -280,7 +280,7 @@ let config = CacheConfig(
         // ]
     )
 )
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 
 // Per-request escape hatch - forces one request through an active window.
 try cache.get(url, options: GetOptions(
@@ -293,7 +293,6 @@ try cache.get(url, options: GetOptions(
 
 ```kotlin
 val config = CacheConfig(
-    basePath = basePath,
     negativeCache = NegativeCacheConfig(
         enabled = false,            // master switch - nothing until true
         consult = true,             // read records, i.e. actually suppress
@@ -309,7 +308,7 @@ val config = CacheConfig(
         // ),
     ),
 )
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 
 // Per-request escape hatch - forces one request through an active window.
 cache.get(url, GetOptions(negativeCache = NegativeCacheConfig(consult = false)))

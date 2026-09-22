@@ -303,7 +303,7 @@ select it by name:
 
 ```swift
 // iOS (MediaCacheKit) - SQLite for the index, filesystem for bytes
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     indexAdapterType: "sqlite"                       // one row per entry; in-place updates
     // storageAdapterType: "sqlite"                  // also available (blob-per-segment)
 ))
@@ -311,10 +311,10 @@ let cache = MediaCache(config: CacheConfig(
 
 ```kotlin
 // Android - media-cache-android
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     indexAdapterType = "sqlite",
-    indexAdapterConfig = mapOf("path" to "$path/index.sqlite")  // optional override
+    // optional - omit it and the core injects this cache's own basePath
+    indexAdapterConfig = mapOf("path" to "${context.cacheDir}/mediacache/index.sqlite")
 ))
 ```
 

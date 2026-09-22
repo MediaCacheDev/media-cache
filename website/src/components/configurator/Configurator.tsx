@@ -5037,11 +5037,16 @@ pod 'MediaCacheKit', '~> 1.0'
 # Swift Package Manager - Package.swift, or Xcode > Add Package Dependencies
 # .package(url: "https://github.com/MediaCacheDev/media-cache", from: "1.0.0")`,
       init: `import MediaCacheKit
-${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}${
+        swiftLines.length === 0
+          ? `
+let cache = MediaCache.create()`
+          : `
 let config = CacheConfig(
 ${swiftLines.join("\n")}
 )
-let cache = MediaCache(config: config)`,
+let cache = MediaCache.create(config)`
+      }`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 let handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 let result = try await handle.value
@@ -5064,23 +5069,34 @@ player.play()`,
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
     const ktLines: string[] = [];
-    // `CacheConfig` takes an absolute path, and `resolveBasePath` is the same
-    // mapping the React Native, Capacitor and Flutter bindings resolve through
-    // - including `noBackupFilesDir` for "files", which keeps re-downloadable
-    // media out of the user's Android Auto Backup.
+    let ktNeedsLocationImport = false;
+    // `location` + `name`, not a hand-assembled path: `MediaCache.create`
+    // resolves the directory from the `Context` it is given - including
+    // `noBackupFilesDir` for "files", which keeps re-downloadable media out of
+    // the user's Android Auto Backup.
     const ktLocation: Record<string, string> = {
       cache: "CacheLocation.CACHE",
       files: "CacheLocation.FILES",
       documents: "CacheLocation.DOCUMENTS",
     };
     const ktLocationExpr = ktLocation[mobileLocation] ?? "CacheLocation.CACHE";
-    // `CacheConfig.basePath` is a required absolute path either way. Given one
-    // outright we pass it through; otherwise `resolveBasePath` builds it from
-    // the location and the cache name.
+    // An absolute `basePath` replaces the pair rather than joining it, so the
+    // two branches are exclusive - the same split Swift makes above.
     if (userBasePath) {
-      ktLines.push(`    basePath = ${JSON.stringify(userBasePath)}, // absolute - resolveBasePath not needed`);
+      ktLines.push(`    basePath = ${JSON.stringify(userBasePath)}, // absolute - overrides location + name`);
     } else {
-      ktLines.push(`    basePath = CacheLocation.resolveBasePath(context, ${ktLocationExpr}, ${JSON.stringify(cacheName ?? "mediacache")}),${mobileLocationAtDefault && opts.verbose ? " // default location - context.cacheDir" : ""}`);
+      if (!mobileLocationAtDefault) {
+        ktLines.push(`    location = ${ktLocationExpr},`);
+        ktNeedsLocationImport = true;
+      } else if (opts.verbose) {
+        ktLines.push(`    location = CacheLocation.CACHE, // default - context.cacheDir, reclaimable by the OS`);
+        ktNeedsLocationImport = true;
+      }
+      if (cacheName) {
+        ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
+      } else if (opts.verbose) {
+        ktLines.push(`    name = "mediacache", // default - directory name under the location`);
+      }
     }
     if (customNativeStorage) {
       ktLines.push(`    storageAdapterType = "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
@@ -5234,16 +5250,21 @@ player.play()`,
         : "downloadMode = VideoDownloadMode.PROGRESSIVE";
     return {
       install: '// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:1.0.0")',
-      init: `import dev.mediacache.MediaCache
+      init: `import dev.mediacache.MediaCache${ktLines.length === 0 ? "" : `
 import dev.mediacache.CacheConfig
 import dev.mediacache.CacheStrategy
 import dev.mediacache.StorageLayout
-import dev.mediacache.NamingStrategy${customLoggerOn(ctx) ? "\nimport dev.mediacache.MediaCacheLogger\nimport dev.mediacache.toAndroidPriority" : ""}
-${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.kotlin.join("\n")}\n` : ""}
+import dev.mediacache.NamingStrategy`}${ktNeedsLocationImport ? "\nimport dev.mediacache.CacheLocation" : ""}${customLoggerOn(ctx) ? "\nimport dev.mediacache.MediaCacheLogger\nimport dev.mediacache.toAndroidPriority" : ""}
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.kotlin.join("\n")}\n` : ""}${
+        ktLines.length === 0
+          ? `
+val cache = MediaCache.create(context)`
+          : `
 val config = CacheConfig(
 ${ktLines.join("\n")}
 )
-val cache = MediaCache(config)`,
+val cache = MediaCache.create(context, config)`
+      }`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 val handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 val result = handle.await()
@@ -6153,11 +6174,13 @@ ${flutterDeps.join("\n")}`,
       init: `${flutterImports.join("\n")}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.dart.join("\n")}\n` : ""}
 // Flutter cache plugin targets iOS + Android only.
-final cache = await MediaCache.create(
-  config: CacheConfig(
+${
+        flutterLines.length === 0
+          ? `final cache = await MediaCache.create();`
+          : `final cache = await MediaCache.create(CacheConfig(
 ${flutterLines.join("\n")}
-  ),
-);`,
+));`
+      }`,
       usage: `// Image / file
 final result = await cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'); // stable cache key - resolveSignedUrl mints the URL` : `'https://cdn.example.com/image.jpg');`}
 print(result?.fromCache);

@@ -1741,7 +1741,7 @@ import AVFoundation
 import MediaCacheKit
 
 // Create a cache (defaults to ~/Library/Caches/mediacache, 500MB)
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
+let cache = MediaCache.create(CacheConfig(maxSizeBytes: 100_000_000))
 
 // Fetch through the cache. `get` returns a Handle synchronously - await its
 // `value` for the entry, or observe `handle.state` for progress.
@@ -1786,10 +1786,8 @@ dependencies {
 import dev.mediacache.*
 import kotlinx.coroutines.*
 
-// Create a cache
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
+// Create a cache (defaults to cacheDir/mediacache, 500MB)
+val cache = MediaCache.create(context)
 
 // Fetch through the cache. `get` returns a Handle immediately and runs the
 // fetch on Dispatchers.IO, so awaiting it never blocks the caller. (There's
@@ -2307,127 +2305,125 @@ const backend = createJSBackend({
 
 The complete `CacheConfig` from `media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
-your own `MediaCache()` config; everything you omit falls back to these
-defaults.
+your own `MediaCache.create()` config; everything you omit falls back to
+these defaults.
 
 ```dart
-final cache = MediaCache(
-  config: CacheConfig(
-    // ── Identity & location ─────────────────────────────────────────
-    location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
-    name: 'mediacache',                               // directory name under the resolved location
-    basePath: null,                                   // absolute path; wins over location + name. Required on desktop
+final cache = await MediaCache.create(CacheConfig(
+  // ── Identity & location ─────────────────────────────────────────
+  location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
+  name: 'mediacache',                               // directory name under the resolved location
+  basePath: null,                                   // absolute path; wins over location + name. Required on desktop
 
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
-    layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-    defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
+  layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
+  defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
 
-    // ── Limits & strategy ───────────────────────────────────────────
-    maxSizeBytes: 500 * 1024 * 1024,                  // bytes
-    defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
-    defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
-    ignoreServerHeaders: false,
-    cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
-    shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
-    includeQueryString: true,
-    staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-    maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs: 3600000,                       // 1 hour
+  // ── Limits & strategy ───────────────────────────────────────────
+  maxSizeBytes: 500 * 1024 * 1024,                  // bytes
+  defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+  defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
+  ignoreServerHeaders: false,
+  cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
+  includeQueryString: true,
+  staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+  maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+  cleanupIntervalMs: 3600000,                       // 1 hour
 
-    // ── Logging ─────────────────────────────────────────────────────
-    logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
-    logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
-    forwardTrace: false,                              // let trace records from the native core reach `logger` too
-    redactUrls: true,                                 // strip query strings and credentials from logged URLs
+  // ── Logging ─────────────────────────────────────────────────────
+  logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
+  logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
+  forwardTrace: false,                              // let trace records from the native core reach `logger` too
+  redactUrls: true,                                 // strip query strings and credentials from logged URLs
 
-    // ── Event throttling (source-side coalescing - see §"Throttling events") ─
-    downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes: 0,                      // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
+  // ── Event throttling (source-side coalescing - see §"Throttling events") ─
+  downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                      // min byte advance between downloadProgress emits (0 = disabled)
+  cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two independent lanes: transport + HTTP) ──────
-    retry: const RetryConfig(
-      transport: TransportRetryConfig(                // ON by default
-        enabled: true,
-        maxRetries: 3,                                // -1 = unbounded, 0 = off
-        waitForReconnect: true,                       // wait for online before retrying transport failures
-        reconnectWaitMs: -1,                          // -1 = unbounded
-        backoff: RetryBackoff.exponential,
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60000,
-        backoffJitter: 0.2,
-      ),
-      http: HttpRetryConfig(                          // OFF by default - explicit opt-in
-        enabled: false,
-        maxRetries: 3,
-        backoff: RetryBackoff.exponential,            // fixed | exponential | linear
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60000,
-        backoffJitter: 0.2,
-        // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
-      ),
+  // ── Retry policy (two independent lanes: transport + HTTP) ──────
+  retry: const RetryConfig(
+    transport: TransportRetryConfig(                // ON by default
+      enabled: true,
+      maxRetries: 3,                                // -1 = unbounded, 0 = off
+      waitForReconnect: true,                       // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                          // -1 = unbounded
+      backoff: RetryBackoff.exponential,
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60000,
+      backoffJitter: 0.2,
     ),
-
-    // ── Negative caching (see §"Negative Caching") ──────────────────
-    negativeCache: const NegativeCacheConfig(
-      enabled: false,                                 // master switch - nothing remembered or suppressed until true
-      consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
-      remember: true,                                 // write records
-      backoff: RetryBackoff.exponential,              // fixed | exponential | linear
-      honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
-      transport: false,                               // don't remember offline/DNS - that's your network, not the asset
-      maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
-      retainAfterExpirySeconds: 3600,                 // keep the record, and its escalation count, past the window
-      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
-      // perStatusCode: { 404: StatusNegativeCacheConfig(remember: false) },
+    http: HttpRetryConfig(                          // OFF by default - explicit opt-in
+      enabled: false,
+      maxRetries: 3,
+      backoff: RetryBackoff.exponential,            // fixed | exponential | linear
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60000,
+      backoffJitter: 0.2,
+      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
     ),
-
-    // ── Eviction ────────────────────────────────────────────────────
-    evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
-    decayHalfLifeMs: 604800000,                       // 7 days
-    sizeWeight: 0.0,
-    ageWeight: 0.0,
-
-    // ── Sweeps ──────────────────────────────────────────────────────
-    proactiveSweep: const ProactiveSweepConfig(
-      // enabled: false,
-      // targetPercent: 50,
-      // intervalHours: 24,
-    ),
-    idleCacheDecay: const IdleCacheDecayConfig(
-      // enabled: false,
-      // halfLifeDays: 7,
-      // minBudgetBytes: 0,
-      // sweepIntervalHours: 12,
-    ),
-
-    // ── Index sync (see §"sync()") ──────────────────────────────────
-    sync: const SyncConfig(
-      onStartup: true,                                // reconcile shortly after init, off the calling thread
-      periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
-      intervalMs: 3600000,                            // 1 hour
-      removeOrphanedFiles: false,                     // let automatic passes delete; off = they only repair
-    ),
-
-    // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ─
-    storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
-
-    // ── Video ───────────────────────────────────────────────────────
-    videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk - how a video's bytes are laid out
-    videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk - what unit eviction reclaims; chunk promotes storage to match
-    chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
-
-    // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
-    plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
-
-    // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
-    webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
-    webCacheName: 'media-cache',
-    webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
   ),
-);
+
+  // ── Negative caching (see §"Negative Caching") ──────────────────
+  negativeCache: const NegativeCacheConfig(
+    enabled: false,                                 // master switch - nothing remembered or suppressed until true
+    consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                 // write records
+    backoff: RetryBackoff.exponential,              // fixed | exponential | linear
+    honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
+    transport: false,                               // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                 // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    // perStatusCode: { 404: StatusNegativeCacheConfig(remember: false) },
+  ),
+
+  // ── Eviction ────────────────────────────────────────────────────
+  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
+  decayHalfLifeMs: 604800000,                       // 7 days
+  sizeWeight: 0.0,
+  ageWeight: 0.0,
+
+  // ── Sweeps ──────────────────────────────────────────────────────
+  proactiveSweep: const ProactiveSweepConfig(
+    // enabled: false,
+    // targetPercent: 50,
+    // intervalHours: 24,
+  ),
+  idleCacheDecay: const IdleCacheDecayConfig(
+    // enabled: false,
+    // halfLifeDays: 7,
+    // minBudgetBytes: 0,
+    // sweepIntervalHours: 12,
+  ),
+
+  // ── Index sync (see §"sync()") ──────────────────────────────────
+  sync: const SyncConfig(
+    onStartup: true,                                // reconcile shortly after init, off the calling thread
+    periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 3600000,                            // 1 hour
+    removeOrphanedFiles: false,                     // let automatic passes delete; off = they only repair
+  ),
+
+  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ─
+  storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
+
+  // ── Video ───────────────────────────────────────────────────────
+  videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk - how a video's bytes are laid out
+  videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk - what unit eviction reclaims; chunk promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
+
+  // ── Signed URLs & plugins ───────────────────────────────────────
+  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
+  plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
+
+  // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
+  webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
+  webCacheName: 'media-cache',
+  webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
+));
 ```
 
 ### Full configuration surface (Ionic / Capacitor)
@@ -2609,7 +2605,7 @@ written - drop the lines you don't need, keep the rest in sequence.
 ```swift
 import MediaCacheKit
 
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
     basePath: nil,                                      // absolute path; nil = resolve from location + name below
     location: .cache,                                   // .cache (Library/Caches) | .files (Application Support) | .documents
@@ -2723,12 +2719,11 @@ every field at its default and annotated.
 ```kotlin
 import dev.mediacache.*
 
-val cache = MediaCache(CacheConfig(
+val cache = MediaCache.create(context, CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
-    // Required. `CacheLocation.resolveBasePath` is the same mapping the React
-    // Native, Capacitor and Flutter bindings use; pass any absolute path to
-    // put the cache somewhere its three names do not cover.
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "mediacache"),
+    location = CacheLocation.CACHE,                     // CACHE (default - cacheDir) | FILES (noBackupFilesDir) | DOCUMENTS
+    name = "mediacache",                                // directory created inside that location
+    basePath = null,                                    // absolute path; wins over location + name, for somewhere those two do not cover
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout = "mirror",                                  // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
@@ -4377,7 +4372,7 @@ await cache.get('user-avatars/alice');
 
 ```swift
 // iOS / Swift - a @Sendable async closure, so awaiting your backend is fine
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     resolveSignedUrl: { key in
         let (data, _) = try await URLSession.shared.data(from: signingURL(key))
         let signed = try JSONDecoder().decode(Signed.self, from: data)
@@ -4390,8 +4385,8 @@ let media = try await cache.get("user-avatars/alice").value
 
 ```kotlin
 // Android / Kotlin - SignedUrlResolver is a SAM interface, and resolves *synchronously*
-val cache = MediaCache(CacheConfig(
-    basePath = File(context.cacheDir, "media").path,
+val cache = MediaCache.create(context, CacheConfig(
+    name = "media",
     resolveSignedUrl = SignedUrlResolver { key ->
         SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
     },
@@ -5029,12 +5024,12 @@ const videos = await MediaCache.create({
 
 ```swift
 // iOS - a distinct name per cache (default is Library/Caches/mediacache)
-let thumbs = MediaCache(config: CacheConfig(
+let thumbs = MediaCache.create(CacheConfig(
     name: "thumbs",
     maxSizeBytes: 50 * 1024 * 1024
 ))
 
-let videos = MediaCache(config: CacheConfig(
+let videos = MediaCache.create(CacheConfig(
     location: .files,           // Application Support - survives cache purges
     name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -5043,15 +5038,16 @@ let videos = MediaCache(config: CacheConfig(
 ```
 
 ```kotlin
-// Android - distinct basePath per cache
-val thumbs = MediaCache(CacheConfig(
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "thumbs"),
+// Android - a distinct name per cache (default is cacheDir/mediacache)
+val thumbs = MediaCache.create(context, CacheConfig(
+    name = "thumbs",
     maxSizeBytes = 50L * 1024 * 1024,
 ))
 
-val videos = MediaCache(CacheConfig(
+val videos = MediaCache.create(context, CacheConfig(
     // noBackupFilesDir - survives cache-dir purges, stays out of Auto Backup
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "videos"),
+    location = CacheLocation.FILES,
+    name = "videos",
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
     videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))
@@ -6005,7 +6001,7 @@ let config = CacheConfig(
         )
     )
 )
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
@@ -6018,7 +6014,6 @@ try cache.get(url, options: GetOptions(
 
 ```kotlin
 val config = CacheConfig(
-    basePath = basePath,
     retry = RetryConfig(
         transport = TransportRetryConfig(   // connectivity lane - ON by default
             enabled = true,
@@ -6045,7 +6040,7 @@ val config = CacheConfig(
         ),
     ),
 )
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
@@ -6342,7 +6337,7 @@ let config = CacheConfig(
         // ]
     )
 )
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 
 // Per-request escape hatch - forces one request through an active window.
 try cache.get(url, options: GetOptions(
@@ -6354,7 +6349,6 @@ try cache.get(url, options: GetOptions(
 
 ```kotlin
 val config = CacheConfig(
-    basePath = basePath,
     negativeCache = NegativeCacheConfig(
         enabled = false,            // master switch - nothing until true
         consult = true,             // read records, i.e. actually suppress
@@ -6370,7 +6364,7 @@ val config = CacheConfig(
         // ),
     ),
 )
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 
 // Per-request escape hatch - forces one request through an active window.
 cache.get(url, GetOptions(negativeCache = NegativeCacheConfig(consult = false)))
@@ -7049,7 +7043,7 @@ struct SentryLogger: MediaCacheLogger {
     }
 }
 
-let cache = try MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     logLevel: .debug,
     logger: SentryLogger()
 ))
@@ -7058,7 +7052,7 @@ let cache = try MediaCache(config: CacheConfig(
 ```kotlin
 // Android - a fun interface, so a Timber adapter is a lambda.
 // Omit `logger` and records go to logcat under the "MediaCache" tag.
-val cache = MediaCache(context, CacheConfig(
+val cache = MediaCache.create(context, CacheConfig(
     logLevel = LogLevel.DEBUG,
     logger = MediaCacheLogger { level, event, context ->
         Timber.log(level.toAndroidPriority(), "%s %s", event, context)
@@ -7068,13 +7062,11 @@ val cache = MediaCache(context, CacheConfig(
 
 ```dart
 // Flutter - a function typedef. Omit `logger` for dart:developer's log().
-final cache = MediaCache(
-  config: CacheConfig(
-    logLevel: LogLevel.debug,
-    logger: (level, event, context) =>
-        myLogger.log(level.name, event, context),
-  ),
-);
+final cache = await MediaCache.create(CacheConfig(
+  logLevel: LogLevel.debug,
+  logger: (level, event, context) =>
+      myLogger.log(level.name, event, context),
+));
 ```
 
 ```typescript
@@ -7339,7 +7331,7 @@ const shorthandCache = MediaCache.create({
 
 ```swift
 // Decay with custom half-life and size penalty
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 500_000_000,
     evictionPolicy: DecayEvictionPolicy(
         decayHalfLifeMs: 86_400_000,   // 1 day
@@ -7349,7 +7341,7 @@ let cache = MediaCache(config: CacheConfig(
 ))
 
 // Simple LRU
-let lruCache = MediaCache(config: CacheConfig(
+let lruCache = MediaCache.create(CacheConfig(
     evictionPolicy: LRUEvictionPolicy()
 ))
 ```
@@ -7362,8 +7354,7 @@ let lruCache = MediaCache(config: CacheConfig(
 
 ```kotlin
 // Decay with custom tuning
-val cache = MediaCache(CacheConfig(
-    basePath = context.cacheDir.resolve("mediacache").absolutePath,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = DecayEvictionPolicy(
         decayHalfLifeMs = 86_400_000L,   // 1 day
         sizeWeight = -0.01,              // penalize large files
@@ -7372,8 +7363,7 @@ val cache = MediaCache(CacheConfig(
 ))
 
 // Simple LFU
-val lfuCache = MediaCache(CacheConfig(
-    basePath = path,
+val lfuCache = MediaCache.create(context, CacheConfig(
     evictionPolicy = LFUEvictionPolicy()
 ))
 ```
@@ -7511,8 +7501,7 @@ class FIFOEvictionPolicy : EvictionPolicy {
     }
 }
 
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = FIFOEvictionPolicy()
 ))
 ```
@@ -7537,7 +7526,7 @@ final class FIFOEvictionPolicy: EvictionPolicyProtocol {
     }
 }
 
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: FIFOEvictionPolicy()
 ))
 ```
@@ -7615,12 +7604,12 @@ The `__attribute__((constructor))` ensures the factory is registered as soon as 
 import MediaCacheKit
 
 // Without config
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: NativeCustomEvictionPolicy(type: "priority")
 ))
 
 // With config parameters (Int, Double, String, and Bool values)
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: NativeCustomEvictionPolicy(
         type: "priority",
         config: ["threshold": 0.5, "maxAge": 86_400_000, "mode": "strict", "verbose": true]
@@ -7634,14 +7623,12 @@ let cache = MediaCache(config: CacheConfig(
 import dev.mediacache.*
 
 // Without config
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = NativeCustomEvictionPolicy("priority")
 ))
 
 // With config parameters (Long, Double, String, and Boolean values)
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = NativeCustomEvictionPolicy(
         "priority",
         mapOf("threshold" to 0.5, "maxAge" to 86_400_000L, "mode" to "strict", "verbose" to true)
@@ -7847,7 +7834,7 @@ const cache = MediaCache.create({
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 1_000_000_000,
     proactiveSweep: ProactiveSweepConfig(
         enabled: true,
@@ -7864,8 +7851,7 @@ let cache = MediaCache(config: CacheConfig(
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     maxSizeBytes = 1_000_000_000,
     proactiveSweep = ProactiveSweepConfig(
         enabled = true,
@@ -7967,7 +7953,7 @@ const cache = MediaCache.create({
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 500_000_000,
     idleCacheDecay: IdleCacheDecayConfig(
         enabled: true,
@@ -7988,8 +7974,7 @@ MediaCache.registerBackgroundSweep(config: cacheConfig, identifier: "com.myapp.c
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     maxSizeBytes = 500_000_000,
     idleCacheDecay = IdleCacheDecayConfig(
         enabled = true,
@@ -8186,7 +8171,7 @@ await cache.unpin("https://cdn.example.com/critical-asset.json");
 **Swift (iOS)**
 
 ```swift
-let cache = MediaCache(config: config)
+let cache = MediaCache.create(config)
 cache.pin("https://cdn.example.com/critical-asset.json")
 cache.unpin("https://cdn.example.com/critical-asset.json")
 ```
@@ -8198,7 +8183,7 @@ cache.unpin("https://cdn.example.com/critical-asset.json")
 **Kotlin (Android)**
 
 ```kotlin
-val cache = MediaCache(config)
+val cache = MediaCache.create(context, config)
 cache.pin("https://cdn.example.com/critical-asset.json")
 cache.unpin("https://cdn.example.com/critical-asset.json")
 ```
@@ -8334,7 +8319,7 @@ const cache = MediaCache.create({
 ```
 
 ```swift
-let cache = try await MediaCache(config: .init(
+let cache = MediaCache.create(.init(
     name: "images",
     layout: "mirror",          // default
     defaultNaming: "original"  // default
@@ -8342,8 +8327,8 @@ let cache = try await MediaCache(config: .init(
 ```
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = ctx.cacheDir.resolve("images").path,
+val cache = MediaCache.create(ctx, CacheConfig(
+    name = "images",
     layout = "mirror",          // default
     defaultNaming = "original", // default
 ))
@@ -8671,7 +8656,7 @@ select it by name:
 
 ```swift
 // iOS (MediaCacheKit) - SQLite for the index, filesystem for bytes
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     indexAdapterType: "sqlite"                       // one row per entry; in-place updates
     // storageAdapterType: "sqlite"                  // also available (blob-per-segment)
 ))
@@ -8679,10 +8664,10 @@ let cache = MediaCache(config: CacheConfig(
 
 ```kotlin
 // Android - media-cache-android
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     indexAdapterType = "sqlite",
-    indexAdapterConfig = mapOf("path" to "$path/index.sqlite")  // optional override
+    // optional - omit it and the core injects this cache's own basePath
+    indexAdapterConfig = mapOf("path" to "${context.cacheDir}/mediacache/index.sqlite")
 ))
 ```
 
@@ -12127,8 +12112,7 @@ const cache = MediaCache.create({
 
 ```kotlin
 // Android - Kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = cacheDir.resolve("mediacache").absolutePath,
+val cache = MediaCache.create(context, CacheConfig(
     videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
     chunkSizeBytes = 4L * 1024 * 1024,
 ))
@@ -12136,7 +12120,7 @@ val cache = MediaCache(CacheConfig(
 
 ```swift
 // iOS - Swift
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     videoEvictionMode: .chunk,          // storage is promoted to .chunk to match
     chunkSizeBytes: 4 * 1024 * 1024
 ))
@@ -12151,7 +12135,7 @@ cfg.chunkSizeBytes = 4 * 1024 * 1024;
 
 ```dart
 // Flutter
-final cache = MediaCache(config: CacheConfig(
+final cache = await MediaCache.create(CacheConfig(
     videoEvictionMode: VideoShape.chunk,   // storage is promoted to chunk to match
     chunkSizeBytes: 4 * 1024 * 1024,
 ));
@@ -12851,7 +12835,7 @@ const result = await cache.get("https://api.example.com/categories", {
 ```swift
 import MediaCacheKit
 
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 500_000_000))
+let cache = MediaCache.create(CacheConfig(maxSizeBytes: 500_000_000))
 
 // Prefetch on app launch (background queue)
 func bootstrapOfflineContent() async throws {
@@ -12879,9 +12863,7 @@ let item = cache.playerItem(for: videoURL, downloadMode: .full)
 ```kotlin
 import dev.mediacache.*
 
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
+val cache = MediaCache.create(context)
 
 // Prefetch on app launch
 suspend fun bootstrapOfflineContent() {
@@ -13167,8 +13149,7 @@ Drop the `.cpp` file into your app's native target (CMake on Android, SPM/Xcode 
 ```swift
 import MediaCacheKit
 
-let cache = MediaCache(config: CacheConfig(
-    basePath: "/path/to/cache",
+let cache = MediaCache.create(CacheConfig(
     plugins: [
         NativeCustomCachePlugin(type: "xor-encrypt", config: ["key": 0x42])
     ]
@@ -13180,8 +13161,7 @@ let cache = MediaCache(config: CacheConfig(
 ```kotlin
 import dev.mediacache.*
 
-val cache = MediaCache(CacheConfig(
-    basePath = "/path/to/cache",
+val cache = MediaCache.create(context, CacheConfig(
     plugins = listOf(
         NativeCustomCachePlugin("xor-encrypt", mapOf("key" to 0x42L))
     )
@@ -13510,7 +13490,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 |---------|--------|----------|-------------|-------------------|--------------|---------------|-----------------|
 | **Cache Config** | | | | | | | |
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
-| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheLocation.resolveBasePath`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
+| `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
 | `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
 | `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

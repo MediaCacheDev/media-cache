@@ -368,127 +368,125 @@ const backend = createJSBackend({
 
 The complete `CacheConfig` from `media_cache/lib/src/types.dart`,
 with every field at its default and annotated. Copy the bits you need into
-your own `MediaCache()` config; everything you omit falls back to these
-defaults.
+your own `MediaCache.create()` config; everything you omit falls back to
+these defaults.
 
 ```dart
-final cache = MediaCache(
-  config: CacheConfig(
-    // ── Identity & location ─────────────────────────────────────────
-    location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
-    name: 'mediacache',                               // directory name under the resolved location
-    basePath: null,                                   // absolute path; wins over location + name. Required on desktop
+final cache = await MediaCache.create(CacheConfig(
+  // ── Identity & location ─────────────────────────────────────────
+  location: CacheLocation.cache,                    // cache (default) | files | documents - see the table below
+  name: 'mediacache',                               // directory name under the resolved location
+  basePath: null,                                   // absolute path; wins over location + name. Required on desktop
 
-    // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
-    layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-    defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
+  layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
+  defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
 
-    // ── Limits & strategy ───────────────────────────────────────────
-    maxSizeBytes: 500 * 1024 * 1024,                  // bytes
-    defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
-    defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
-    ignoreServerHeaders: false,
-    cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
-    shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
-    includeQueryString: true,
-    staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-    maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
-    cleanupIntervalMs: 3600000,                       // 1 hour
+  // ── Limits & strategy ───────────────────────────────────────────
+  maxSizeBytes: 500 * 1024 * 1024,                  // bytes
+  defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+  defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
+  ignoreServerHeaders: false,
+  cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
+  includeQueryString: true,
+  staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+  maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
+  cleanupIntervalMs: 3600000,                       // 1 hour
 
-    // ── Logging ─────────────────────────────────────────────────────
-    logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
-    logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
-    forwardTrace: false,                              // let trace records from the native core reach `logger` too
-    redactUrls: true,                                 // strip query strings and credentials from logged URLs
+  // ── Logging ─────────────────────────────────────────────────────
+  logLevel: LogLevel.warn,                          // trace | debug | info | warn (default) | error | silent
+  logger: null,                                     // null = dart:developer log(); or your own void Function(level, event, context)
+  forwardTrace: false,                              // let trace records from the native core reach `logger` too
+  redactUrls: true,                                 // strip query strings and credentials from logged URLs
 
-    // ── Event throttling (source-side coalescing - see §"Throttling events") ─
-    downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
-    downloadProgressMinBytes: 0,                      // min byte advance between downloadProgress emits (0 = disabled)
-    cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
-    cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
+  // ── Event throttling (source-side coalescing - see §"Throttling events") ─
+  downloadProgressIntervalMs: 100,                  // min ms between downloadProgress emits per key (0 = every HTTP chunk)
+  downloadProgressMinBytes: 0,                      // min byte advance between downloadProgress emits (0 = disabled)
+  cacheProgressIntervalMs: 100,                     // min ms between cacheProgress (streamed-write) emits per key
+  cacheProgressMinBytes: 0,                         // min byte advance between cacheProgress emits (0 = disabled)
 
-    // ── Retry policy (two independent lanes: transport + HTTP) ──────
-    retry: const RetryConfig(
-      transport: TransportRetryConfig(                // ON by default
-        enabled: true,
-        maxRetries: 3,                                // -1 = unbounded, 0 = off
-        waitForReconnect: true,                       // wait for online before retrying transport failures
-        reconnectWaitMs: -1,                          // -1 = unbounded
-        backoff: RetryBackoff.exponential,
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60000,
-        backoffJitter: 0.2,
-      ),
-      http: HttpRetryConfig(                          // OFF by default - explicit opt-in
-        enabled: false,
-        maxRetries: 3,
-        backoff: RetryBackoff.exponential,            // fixed | exponential | linear
-        backoffDelayMs: 1000,
-        maxBackoffDelayMs: 60000,
-        backoffJitter: 0.2,
-        // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
-      ),
+  // ── Retry policy (two independent lanes: transport + HTTP) ──────
+  retry: const RetryConfig(
+    transport: TransportRetryConfig(                // ON by default
+      enabled: true,
+      maxRetries: 3,                                // -1 = unbounded, 0 = off
+      waitForReconnect: true,                       // wait for online before retrying transport failures
+      reconnectWaitMs: -1,                          // -1 = unbounded
+      backoff: RetryBackoff.exponential,
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60000,
+      backoffJitter: 0.2,
     ),
-
-    // ── Negative caching (see §"Negative Caching") ──────────────────
-    negativeCache: const NegativeCacheConfig(
-      enabled: false,                                 // master switch - nothing remembered or suppressed until true
-      consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
-      remember: true,                                 // write records
-      backoff: RetryBackoff.exponential,              // fixed | exponential | linear
-      honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
-      transport: false,                               // don't remember offline/DNS - that's your network, not the asset
-      maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
-      retainAfterExpirySeconds: 3600,                 // keep the record, and its escalation count, past the window
-      // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
-      // perStatusCode: { 404: StatusNegativeCacheConfig(remember: false) },
+    http: HttpRetryConfig(                          // OFF by default - explicit opt-in
+      enabled: false,
+      maxRetries: 3,
+      backoff: RetryBackoff.exponential,            // fixed | exponential | linear
+      backoffDelayMs: 1000,
+      maxBackoffDelayMs: 60000,
+      backoffJitter: 0.2,
+      // perStatusCode: { 429: StatusCodeRetryConfig(retry: true, backoffMs: 5000, maxRetries: 10) },
     ),
-
-    // ── Eviction ────────────────────────────────────────────────────
-    evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
-    decayHalfLifeMs: 604800000,                       // 7 days
-    sizeWeight: 0.0,
-    ageWeight: 0.0,
-
-    // ── Sweeps ──────────────────────────────────────────────────────
-    proactiveSweep: const ProactiveSweepConfig(
-      // enabled: false,
-      // targetPercent: 50,
-      // intervalHours: 24,
-    ),
-    idleCacheDecay: const IdleCacheDecayConfig(
-      // enabled: false,
-      // halfLifeDays: 7,
-      // minBudgetBytes: 0,
-      // sweepIntervalHours: 12,
-    ),
-
-    // ── Index sync (see §"sync()") ──────────────────────────────────
-    sync: const SyncConfig(
-      onStartup: true,                                // reconcile shortly after init, off the calling thread
-      periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
-      intervalMs: 3600000,                            // 1 hour
-      removeOrphanedFiles: false,                     // let automatic passes delete; off = they only repair
-    ),
-
-    // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ─
-    storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
-
-    // ── Video ───────────────────────────────────────────────────────
-    videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk - how a video's bytes are laid out
-    videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk - what unit eviction reclaims; chunk promotes storage to match
-    chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
-
-    // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
-    plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
-
-    // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
-    webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
-    webCacheName: 'media-cache',
-    webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
   ),
-);
+
+  // ── Negative caching (see §"Negative Caching") ──────────────────
+  negativeCache: const NegativeCacheConfig(
+    enabled: false,                                 // master switch - nothing remembered or suppressed until true
+    consult: true,                                  // read records, i.e. actually suppress; false = record-only rollout
+    remember: true,                                 // write records
+    backoff: RetryBackoff.exponential,              // fixed | exponential | linear
+    honorServerHeaders: true,                       // Retry-After / Cache-Control on the error response wins
+    transport: false,                               // don't remember offline/DNS - that's your network, not the asset
+    maxEntries: 2048,                               // ceiling on records, least-recently-used evicted first
+    retainAfterExpirySeconds: 3600,                 // keep the record, and its escalation count, past the window
+    // after / ttlSeconds / maxTtlSeconds default per status code - set them here to override every status at once
+    // perStatusCode: { 404: StatusNegativeCacheConfig(remember: false) },
+  ),
+
+  // ── Eviction ────────────────────────────────────────────────────
+  evictionPolicy: 'decay',                          // 'lru' | 'lfu' | 'decay' - or EvictionPolicyWithConfig('priority', { ... })
+  decayHalfLifeMs: 604800000,                       // 7 days
+  sizeWeight: 0.0,
+  ageWeight: 0.0,
+
+  // ── Sweeps ──────────────────────────────────────────────────────
+  proactiveSweep: const ProactiveSweepConfig(
+    // enabled: false,
+    // targetPercent: 50,
+    // intervalHours: 24,
+  ),
+  idleCacheDecay: const IdleCacheDecayConfig(
+    // enabled: false,
+    // halfLifeDays: 7,
+    // minBudgetBytes: 0,
+    // sweepIntervalHours: 12,
+  ),
+
+  // ── Index sync (see §"sync()") ──────────────────────────────────
+  sync: const SyncConfig(
+    onStartup: true,                                // reconcile shortly after init, off the calling thread
+    periodic: false,                                // reconcile on a timer as well (implied by intervalMs)
+    intervalMs: 3600000,                            // 1 hour
+    removeOrphanedFiles: false,                     // let automatic passes delete; off = they only repair
+  ),
+
+  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ─
+  storagePressure: null,                            // StoragePressureConfig(enabled: true, thresholdBytes: 1<<30, targetFreeBytes: 2<<30, minBudgetBytes: 10<<20, aggressiveness: 'moderate', cooldownMs: 60000)
+
+  // ── Video ───────────────────────────────────────────────────────
+  videoStorageMode: null,                           // null (unset) | VideoShape.whole | VideoShape.chunk - how a video's bytes are laid out
+  videoEvictionMode: null,                          // null (unset) | VideoShape.whole | VideoShape.chunk - what unit eviction reclaims; chunk promotes storage to match
+  chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
+
+  // ── Signed URLs & plugins ───────────────────────────────────────
+  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
+  plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
+
+  // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
+  webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
+  webCacheName: 'media-cache',
+  webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
+));
 ```
 
 </TabItem>
@@ -672,7 +670,7 @@ written - drop the lines you don't need, keep the rest in sequence.
 ```swift
 import MediaCacheKit
 
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
     basePath: nil,                                      // absolute path; nil = resolve from location + name below
     location: .cache,                                   // .cache (Library/Caches) | .files (Application Support) | .documents
@@ -787,12 +785,11 @@ every field at its default and annotated.
 ```kotlin
 import dev.mediacache.*
 
-val cache = MediaCache(CacheConfig(
+val cache = MediaCache.create(context, CacheConfig(
     // ── Identity & location ─────────────────────────────────────────
-    // Required. `CacheLocation.resolveBasePath` is the same mapping the React
-    // Native, Capacitor and Flutter bindings use; pass any absolute path to
-    // put the cache somewhere its three names do not cover.
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "mediacache"),
+    location = CacheLocation.CACHE,                     // CACHE (default - cacheDir) | FILES (noBackupFilesDir) | DOCUMENTS
+    name = "mediacache",                                // directory created inside that location
+    basePath = null,                                    // absolute path; wins over location + name, for somewhere those two do not cover
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout = "mirror",                                  // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"

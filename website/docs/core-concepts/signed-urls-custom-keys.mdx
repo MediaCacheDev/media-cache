@@ -101,7 +101,7 @@ await cache.get('user-avatars/alice');
 
 ```swift
 // iOS / Swift - a @Sendable async closure, so awaiting your backend is fine
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     resolveSignedUrl: { key in
         let (data, _) = try await URLSession.shared.data(from: signingURL(key))
         let signed = try JSONDecoder().decode(Signed.self, from: data)
@@ -117,8 +117,8 @@ let media = try await cache.get("user-avatars/alice").value
 
 ```kotlin
 // Android / Kotlin - SignedUrlResolver is a SAM interface, and resolves *synchronously*
-val cache = MediaCache(CacheConfig(
-    basePath = File(context.cacheDir, "media").path,
+val cache = MediaCache.create(context, CacheConfig(
+    name = "media",
     resolveSignedUrl = SignedUrlResolver { key ->
         SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
     },

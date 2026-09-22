@@ -81,7 +81,7 @@ const cache = MediaCache.create({
 ```
 
 ```swift
-let cache = try await MediaCache(config: .init(
+let cache = MediaCache.create(.init(
     name: "images",
     layout: "mirror",          // default
     defaultNaming: "original"  // default
@@ -89,8 +89,8 @@ let cache = try await MediaCache(config: .init(
 ```
 
 ```kotlin
-val cache = MediaCache(CacheConfig(
-    basePath = ctx.cacheDir.resolve("images").path,
+val cache = MediaCache.create(ctx, CacheConfig(
+    name = "images",
     layout = "mirror",          // default
     defaultNaming = "original", // default
 ))

@@ -86,7 +86,7 @@ const shorthandCache = MediaCache.create({
 
 ```swift
 // Decay with custom half-life and size penalty
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     maxSizeBytes: 500_000_000,
     evictionPolicy: DecayEvictionPolicy(
         decayHalfLifeMs: 86_400_000,   // 1 day
@@ -96,7 +96,7 @@ let cache = MediaCache(config: CacheConfig(
 ))
 
 // Simple LRU
-let lruCache = MediaCache(config: CacheConfig(
+let lruCache = MediaCache.create(CacheConfig(
     evictionPolicy: LRUEvictionPolicy()
 ))
 ```
@@ -111,8 +111,7 @@ let lruCache = MediaCache(config: CacheConfig(
 
 ```kotlin
 // Decay with custom tuning
-val cache = MediaCache(CacheConfig(
-    basePath = context.cacheDir.resolve("mediacache").absolutePath,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = DecayEvictionPolicy(
         decayHalfLifeMs = 86_400_000L,   // 1 day
         sizeWeight = -0.01,              // penalize large files
@@ -121,8 +120,7 @@ val cache = MediaCache(CacheConfig(
 ))
 
 // Simple LFU
-val lfuCache = MediaCache(CacheConfig(
-    basePath = path,
+val lfuCache = MediaCache.create(context, CacheConfig(
     evictionPolicy = LFUEvictionPolicy()
 ))
 ```
@@ -264,8 +262,7 @@ class FIFOEvictionPolicy : EvictionPolicy {
     }
 }
 
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = FIFOEvictionPolicy()
 ))
 ```
@@ -290,7 +287,7 @@ final class FIFOEvictionPolicy: EvictionPolicyProtocol {
     }
 }
 
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: FIFOEvictionPolicy()
 ))
 ```
@@ -370,12 +367,12 @@ The `__attribute__((constructor))` ensures the factory is registered as soon as 
 import MediaCacheKit
 
 // Without config
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: NativeCustomEvictionPolicy(type: "priority")
 ))
 
 // With config parameters (Int, Double, String, and Bool values)
-let cache = MediaCache(config: CacheConfig(
+let cache = MediaCache.create(CacheConfig(
     evictionPolicy: NativeCustomEvictionPolicy(
         type: "priority",
         config: ["threshold": 0.5, "maxAge": 86_400_000, "mode": "strict", "verbose": true]
@@ -389,14 +386,12 @@ let cache = MediaCache(config: CacheConfig(
 import dev.mediacache.*
 
 // Without config
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = NativeCustomEvictionPolicy("priority")
 ))
 
 // With config parameters (Long, Double, String, and Boolean values)
-val cache = MediaCache(CacheConfig(
-    basePath = path,
+val cache = MediaCache.create(context, CacheConfig(
     evictionPolicy = NativeCustomEvictionPolicy(
         "priority",
         mapOf("threshold" to 0.5, "maxAge" to 86_400_000L, "mode" to "strict", "verbose" to true)

@@ -977,7 +977,7 @@ import AVFoundation
 import MediaCacheKit
 
 // Create a cache (defaults to ~/Library/Caches/mediacache, 500MB)
-let cache = MediaCache(config: CacheConfig(maxSizeBytes: 100_000_000))
+let cache = MediaCache.create(CacheConfig(maxSizeBytes: 100_000_000))
 
 // Fetch through the cache. `get` returns a Handle synchronously - await its
 // `value` for the entry, or observe `handle.state` for progress.
@@ -1023,10 +1023,8 @@ dependencies {
 import dev.mediacache.*
 import kotlinx.coroutines.*
 
-// Create a cache
-val cache = MediaCache(
-    CacheConfig(basePath = context.cacheDir.resolve("mediacache").absolutePath)
-)
+// Create a cache (defaults to cacheDir/mediacache, 500MB)
+val cache = MediaCache.create(context)
 
 // Fetch through the cache. `get` returns a Handle immediately and runs the
 // fetch on Dispatchers.IO, so awaiting it never blocks the caller. (There's

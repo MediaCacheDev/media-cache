@@ -158,12 +158,12 @@ const videos = await MediaCache.create({
 
 ```swift
 // iOS - a distinct name per cache (default is Library/Caches/mediacache)
-let thumbs = MediaCache(config: CacheConfig(
+let thumbs = MediaCache.create(CacheConfig(
     name: "thumbs",
     maxSizeBytes: 50 * 1024 * 1024
 ))
 
-let videos = MediaCache(config: CacheConfig(
+let videos = MediaCache.create(CacheConfig(
     location: .files,           // Application Support - survives cache purges
     name: "videos",
     maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -175,15 +175,16 @@ let videos = MediaCache(config: CacheConfig(
 <TabItem value="android" label="Android">
 
 ```kotlin
-// Android - distinct basePath per cache
-val thumbs = MediaCache(CacheConfig(
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.CACHE, "thumbs"),
+// Android - a distinct name per cache (default is cacheDir/mediacache)
+val thumbs = MediaCache.create(context, CacheConfig(
+    name = "thumbs",
     maxSizeBytes = 50L * 1024 * 1024,
 ))
 
-val videos = MediaCache(CacheConfig(
+val videos = MediaCache.create(context, CacheConfig(
     // noBackupFilesDir - survives cache-dir purges, stays out of Auto Backup
-    basePath = CacheLocation.resolveBasePath(context, CacheLocation.FILES, "videos"),
+    location = CacheLocation.FILES,
+    name = "videos",
     maxSizeBytes = 2L * 1024 * 1024 * 1024,
     videoEvictionMode = VideoShape.CHUNK,   // storage is promoted to CHUNK to match
 ))
