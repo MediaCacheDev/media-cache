@@ -274,7 +274,7 @@ html.docs-doc-id-configurator .footer {
      scroll to. Clamped rather than left a plain percentage - it has to hold
      its composition on a short laptop window without growing absurd on a
      tall monitor. */
-  height: clamp(340px, 52%, 470px);
+  height: clamp(314px, 48%, 444px);
   /* Nothing to scroll inside the masthead: on a viewport too short for all of
      it, the hint at the bottom is what gives way - the scroll it describes is
      still there, and the sections below are now their own invitation. */
@@ -331,7 +331,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-hero-logo {
   /* Never past its natural 256px: the source was downscaled from a 500px
      original that is no longer in the repo, so any more is blur. */
-  width: min(256px, 52%);
+  width: min(224px, 52%);
   height: auto;
   /* Shrinks before the taglines do when the pane is short. */
   min-height: 0;
@@ -347,11 +347,12 @@ html.docs-doc-id-configurator .footer {
      below - the box reserves two, and a third would be cut off. */
   width: min(560px, 94%);
   height: calc(2 * 1.45em);
-  /* The logo is a 256px square with 48px of transparent canvas under the
-     illustration, so `gap` alone leaves the tagline sitting far lower than it
-     looks like it should. This claws most of that back; the figure is tied to
-     the asset, and the narrow tier below scales it with the smaller logo. */
-  margin-top: -42px;
+  /* The logo carries transparent canvas under the illustration - 48px of its
+     natural 256, so 42px at the 224 it is drawn at - and `gap` alone leaves the
+     tagline sitting far lower than it looks like it should. This claws most of
+     that back; the figure is tied to the asset and to the logo's width above,
+     and the narrow tier below scales it with the smaller logo. */
+  margin-top: -36px;
   /* A slot the lines pass through, not a box they pass over: without this the
      arriving line spends its whole travel drawn across whatever is below the
      reel, which at this size and duration is most of what you see. */
