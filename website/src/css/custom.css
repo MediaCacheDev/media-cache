@@ -199,6 +199,53 @@
   opacity: 0.75;
 }
 
+/* ── Narrow navbar ────────────────────────────────────────────────────────
+   Below Infima's breakpoint the theme empties the right-hand side into the
+   sidebar and, in the space that frees up, takes the search field out of flow
+   and pins it to the right edge. We keep the GitHub mark up there - it is an
+   icon, it costs one slot, and burying a project's source link in a hamburger
+   is a poor trade - so the field was being drawn straight over it.
+
+   Putting the field back in the row is what fixes that, and it lets the two
+   icons - the mark and the theme switch - sit beside it as they do on a wide
+   window. Only the text dropdowns (platform, version) collapse into the
+   sidebar, which is the right thing to collapse: they are the wide ones, and
+   they are the ones the sidebar renders well. */
+@media (max-width: 996px) {
+  /* The class is a CSS module, hence the substring match: the hash changes
+     between Docusaurus builds, the stem does not. */
+  .navbar__items--right > [class*="navbarSearchContainer"] {
+    position: static;
+  }
+
+  .navbar__items--right > [class*="colorModeToggle"] {
+    display: flex;
+  }
+
+  /* The pinned field had no neighbours, so the theme leaves it flush against
+     the edge. In the row the icons need the gap every other item has. */
+  .navbar__items--right > .navbar-github-link {
+    margin-right: 0.25rem;
+  }
+}
+
+/* A phone in portrait cannot hold the wordmark, two icons and a field at once.
+   The theme switch is the one to drop: unlike the source link it has a second
+   home, in the sidebar's header. */
+@media (max-width: 480px) {
+  .navbar__items--right > [class*="colorModeToggle"] {
+    display: none;
+  }
+}
+
+/* That sidebar copy, where the mark is alone on a row of words: the navbar
+   config omits `label` so the icon can stand by itself up in the bar, which
+   leaves this one with nothing to read. */
+.navbar-sidebar .navbar-github-link::after {
+  content: "GitHub";
+  margin-left: 0.5rem;
+}
+
 /* ── Conditional-content system (platform / version gating) ─────────────── */
 
 /* Visible platform/version blocks get a left rail + badge so readers can tell

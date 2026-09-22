@@ -26,6 +26,8 @@ const Module = require("node:module");
 
 const STUBS = {
   "@docusaurus/theme-common": path.join(__dirname, "theme-common.cjs"),
+  // Virtual for the same reason, and reached through `Hero.tsx`.
+  "@docusaurus/useBaseUrl": path.join(__dirname, "use-base-url.cjs"),
 };
 
 const originalResolve = Module._resolveFilename;

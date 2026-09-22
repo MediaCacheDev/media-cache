@@ -258,6 +258,217 @@ html.docs-doc-id-configurator .footer {
   border-radius: var(--otoe-radius);
 }
 
+/* ── Masthead, and the sheet that covers it ───────────────────────
+   The logo and taglines are the first thing in the left column and exactly
+   one column-height tall, so they fill the pane on load. Sticky, so they stay
+   put while everything below scrolls up over them.
+
+   The covering is done by one opaque sheet carrying all the selections rather
+   than by the cards themselves: the cards are 16px apart, and a stack of them
+   passing over the logo would show it through every gap. */
+.cfg-hero {
+  position: sticky;
+  top: 0;
+  /* Deliberately less than the column: the top of the first section stays
+     visible underneath, so the page says up front that there is something to
+     scroll to. Clamped rather than left a plain percentage - it has to hold
+     its composition on a short laptop window without growing absurd on a
+     tall monitor. */
+  height: clamp(340px, 58%, 520px);
+  /* Nothing to scroll inside the masthead: on a viewport too short for all of
+     it, the hint at the bottom is what gives way - the scroll it describes is
+     still there, and the sections below are now their own invitation. */
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Top, not centre: the logo reads as a masthead over the selections rather
+     than a splash screen floating in the middle of them. */
+  justify-content: flex-start;
+  gap: 18px;
+  padding-top: 10px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.cfg-pickers-body {
+  position: relative;
+  /* Above the masthead, and opaque: this is the surface that hides it. */
+  z-index: 1;
+  background: var(--bg);
+  /* Cancels the column's gap, so the sheet's top edge meets the bottom of the
+     masthead instead of leaving a 16px window onto it. */
+  margin-top: -16px;
+  /* The rhythm the column used to give these children directly. */
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* So the masthead can always be scrolled fully out of sight, however few
+     sections the current stack happens to show. */
+  min-height: 100%;
+}
+
+.cfg-pickers-body > * {
+  flex-shrink: 0;
+}
+
+.cfg-hero-title {
+  /* The document's heading, for search engines and screen readers: the
+     front matter's <h1> is hidden on this route, and the logo is a picture of
+     a cache, not a word. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cfg-hero-logo {
+  /* Never past its natural 256px: the source was downscaled from a 500px
+     original that is no longer in the repo, so any more is blur. */
+  width: min(256px, 52%);
+  height: auto;
+  /* Shrinks before the taglines do when the pane is short. */
+  min-height: 0;
+  object-fit: contain;
+}
+
+/* Fixed height, so a two-line tagline arriving after a one-line one does not
+   move the logo. Two lines' worth, which is what the longest of them wraps to
+   at this column's width. */
+.cfg-hero-reel {
+  position: relative;
+  width: min(460px, 92%);
+  height: calc(2 * 1.45em);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.cfg-hero-tagline {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  /* Top of the box, not its middle: the box is three lines tall for the
+     longest taglines, and centring in it would leave a one-liner floating a
+     line and a half below the logo while a three-liner sat tight under it. */
+  align-items: flex-start;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-style: italic;
+  /* Hidden by default: both slots are mid-animation the whole time they are
+     mounted, and this is what the animations start and end from. */
+  opacity: 0;
+}
+
+/* Up and in, then up and out - one reel scrolling vertically forever. */
+@keyframes cfg-hero-tagline-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cfg-hero-tagline-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+/* Unhurried: the reel is something to read, not a notification, and the travel
+   is what makes it read as one continuous strip rather than a swap. Still well
+   inside the dwell between changes (`DWELL_MS` in Hero.tsx). */
+.cfg-hero-tagline.entering {
+  animation: cfg-hero-tagline-in 1240ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+.cfg-hero-tagline.leaving {
+  animation: cfg-hero-tagline-out 1240ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+/* The reel is the point, so it keeps running - but without the travel, which
+   is the part that provokes motion sickness. */
+@media (prefers-reduced-motion: reduce) {
+  .cfg-hero-tagline.entering,
+  .cfg-hero-tagline.leaving {
+    animation-duration: 720ms;
+  }
+
+  @keyframes cfg-hero-tagline-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes cfg-hero-tagline-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+}
+
+/* Pinned to the bottom of the masthead rather than sitting under the reel:
+   the reel's reserved second line would otherwise push it around, and an
+   affordance for scrolling belongs at the edge being scrolled past. */
+.cfg-hero-hint {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.cfg-hero-chevron {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cfg-hero-chevron {
+    animation: cfg-hero-nudge 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes cfg-hero-nudge {
+  0%,
+  60%,
+  100% {
+    transform: translateY(-2px) rotate(45deg);
+  }
+  30% {
+    transform: translateY(2px) rotate(45deg);
+  }
+}
+
 .cfg-code-panel {
   min-width: 0;
   overflow-y: auto;

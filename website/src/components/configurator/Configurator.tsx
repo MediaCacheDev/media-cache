@@ -17,6 +17,7 @@ import {
   SiCplusplus,
 } from "react-icons/si";
 
+import { ConfiguratorHero } from "./Hero";
 import { useSplitPane } from "./useSplitPane";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -8675,464 +8676,525 @@ export function ConfiguratorPage() {
       >
         {/* Left: Pickers */}
         <div className="cfg-pickers">
+          <ConfiguratorHero />
 
-          {/* Templates - preconfigured starting points */}
-          <StickyHeader
-            title="Templates"
-            subtitle="Preconfigured starting points"
-            variant="templates"
-          />
+          {/* Everything below the masthead, on one opaque sheet: the sheet is
+              what slides up over the logo, so a gap between two cards cannot
+              leave a strip of it showing through. */}
+          <div className="cfg-pickers-body">
 
-          <div className="cfg-section cfg-templates">
-            <p className="cfg-section-desc cfg-templates-intro">
-              One click applies the template's stack and settings to every picker below - and with it
-              the copy-pasteable code on the right. Everything stays editable afterwards.
-            </p>
-            <div className="cfg-template-split">
-              <div
-                className="cfg-template-list"
-                onMouseLeave={() => setPreviewTemplate(null)}
-              >
-                {TEMPLATES.map((t) => (
-                  <button
-                    key={t.id}
-                    className={`cfg-template-row${activeTemplate === t.id ? " active" : ""}${shownTemplate.id === t.id ? " previewed" : ""}`}
-                    onMouseEnter={() => setPreviewTemplate(t.id)}
-                    onFocus={() => setPreviewTemplate(t.id)}
-                    onClick={() => applyTemplate(t)}
-                  >
-                    <span className="cfg-template-icon">{t.icon}</span>
-                    <span className="cfg-template-label">{t.label}</span>
-                    {activeTemplate === t.id && (
-                      <span className="cfg-template-badge">applied</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              <div className="cfg-template-detail">
-                <div className="cfg-template-head">
-                  <span className="cfg-template-icon">{shownTemplate.icon}</span>
-                  <span className="cfg-template-label">{shownTemplate.label}</span>
-                  {activeTemplate === shownTemplate.id && (
-                    <span className="cfg-template-badge">applied</span>
-                  )}
-                </div>
-                <p className="cfg-template-tagline">{shownTemplate.tagline}</p>
-                <div className="cfg-template-chips">
-                  {shownTemplate.chips.map((c) => (
-                    <span key={c} className="cfg-template-chip">{c}</span>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <p className="cfg-template-footnote">
-              Applying a template first resets every option to its default, then applies the
-              template's settings - so templates are repeatable, never additive.
-            </p>
-          </div>
+            {/* Templates - preconfigured starting points */}
+            <StickyHeader
+              title="Templates"
+              subtitle="Preconfigured starting points"
+              variant="templates"
+            />
 
-          <StickyHeader
-            title="Platform & Framework"
-            subtitle="Choose where your app runs"
-            variant="platform"
-          />
-
-          {/* Platform */}
-          <div className="cfg-section cfg-platform-section">
-            {PLATFORM_GROUPS.map((group) => (
-              <div key={group} className="cfg-platform-group">
-                <div className="cfg-platform-group-label">{group}</div>
-                <div className="cfg-pills">
-                  {PLATFORMS.filter((p) => p.group === group).map((p) => (
+            <div className="cfg-section cfg-templates">
+              <p className="cfg-section-desc cfg-templates-intro">
+                One click applies the template's stack and settings to every picker below - and with it
+                the copy-pasteable code on the right. Everything stays editable afterwards.
+              </p>
+              <div className="cfg-template-split">
+                <div
+                  className="cfg-template-list"
+                  onMouseLeave={() => setPreviewTemplate(null)}
+                >
+                  {TEMPLATES.map((t) => (
                     <button
-                      key={p.id}
-                      className={`cfg-pill cfg-pill-platform${platform === p.id ? " selected" : ""}`}
-                      onClick={() => handlePlatformSwitch(p.id)}
-                      title={p.description}
+                      key={t.id}
+                      className={`cfg-template-row${activeTemplate === t.id ? " active" : ""}${shownTemplate.id === t.id ? " previewed" : ""}`}
+                      onMouseEnter={() => setPreviewTemplate(t.id)}
+                      onFocus={() => setPreviewTemplate(t.id)}
+                      onClick={() => applyTemplate(t)}
                     >
-                      <span className="cfg-pill-icon cfg-pill-logo">
-                        <PlatformLogo id={p.id} />
-                      </span>
-                      <span>{p.label}</span>
+                      <span className="cfg-template-icon">{t.icon}</span>
+                      <span className="cfg-template-label">{t.label}</span>
+                      {activeTemplate === t.id && (
+                        <span className="cfg-template-badge">applied</span>
+                      )}
                     </button>
                   ))}
                 </div>
+                <div className="cfg-template-detail">
+                  <div className="cfg-template-head">
+                    <span className="cfg-template-icon">{shownTemplate.icon}</span>
+                    <span className="cfg-template-label">{shownTemplate.label}</span>
+                    {activeTemplate === shownTemplate.id && (
+                      <span className="cfg-template-badge">applied</span>
+                    )}
+                  </div>
+                  <p className="cfg-template-tagline">{shownTemplate.tagline}</p>
+                  <div className="cfg-template-chips">
+                    {shownTemplate.chips.map((c) => (
+                      <span key={c} className="cfg-template-chip">{c}</span>
+                    ))}
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
+              <p className="cfg-template-footnote">
+                Applying a template first resets every option to its default, then applies the
+                template's settings - so templates are repeatable, never additive.
+              </p>
+            </div>
 
-          {/* Hybrid target platforms */}
-          {hybridActive && (
+            <StickyHeader
+              title="Platform & Framework"
+              subtitle="Choose where your app runs"
+              variant="platform"
+            />
+
+            {/* Platform */}
+            <div className="cfg-section cfg-platform-section">
+              {PLATFORM_GROUPS.map((group) => (
+                <div key={group} className="cfg-platform-group">
+                  <div className="cfg-platform-group-label">{group}</div>
+                  <div className="cfg-pills">
+                    {PLATFORMS.filter((p) => p.group === group).map((p) => (
+                      <button
+                        key={p.id}
+                        className={`cfg-pill cfg-pill-platform${platform === p.id ? " selected" : ""}`}
+                        onClick={() => handlePlatformSwitch(p.id)}
+                        title={p.description}
+                      >
+                        <span className="cfg-pill-icon cfg-pill-logo">
+                          <PlatformLogo id={p.id} />
+                        </span>
+                        <span>{p.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Hybrid target platforms */}
+            {hybridActive && (
+              <div className="cfg-section">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\uD83C\uDFAF"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Target Platforms</h3>
+                    <p className="cfg-section-desc">Which platforms will your {platform === "react-native" ? "React Native" : platform === "flutter" ? "Flutter" : "Ionic"} app run on?</p>
+                  </div>
+                  <span className="cfg-section-mode">pick many</span>
+                </div>
+                <div className="cfg-pills">
+                  {allowedHybridTargets(platform).map((t) => (
+                    <button
+                      key={t.id}
+                      className={`cfg-pill${targetPlatforms.includes(t.id) ? " selected" : ""}`}
+                      onClick={() => handleTargetToggle(t.id)}
+                    >
+                      <span className="cfg-pill-icon cfg-pill-logo">
+                        {t.id === "ios" || t.id === "android" ? <PlatformLogo id={t.id} /> : t.icon}
+                      </span>
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+                {platform === "react-native" && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
+                  <div className="cfg-backend-pickers">
+                    {targetPlatforms.includes("ios") && (
+                      <div className="cfg-backend-row">
+                        <span className="cfg-backend-label">
+                          <PlatformLogo id="ios" size={14} />
+                          iOS backend:
+                        </span>
+                        <div className="cfg-pills cfg-pills-compact">
+                          <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
+                            Native (C++)
+                          </button>
+                          <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
+                            JS Engine
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {targetPlatforms.includes("android") && (
+                      <div className="cfg-backend-row">
+                        <span className="cfg-backend-label">
+                          <PlatformLogo id="android" size={14} />
+                          Android backend:
+                        </span>
+                        <div className="cfg-pills cfg-pills-compact">
+                          <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
+                            Native (C++)
+                          </button>
+                          <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
+                            JS Engine
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Core engine indicator */}
+            <div className="cfg-engines">
+              <div className={`cfg-engine${jsActive ? " active" : ""}`}>
+                <span className="cfg-engine-dot" />
+                <span>JS Core</span>
+                <span className="cfg-engine-detail">media-cache (npm)</span>
+              </div>
+              <div className={`cfg-engine${nativeActive ? " active" : ""}`}>
+                <span className="cfg-engine-dot" />
+                <span>C++ Core</span>
+                <span className="cfg-engine-detail">libmediacache</span>
+              </div>
+            </div>
+
+            <StickyHeader
+              title="Cache Init Options"
+              subtitle="set once, applies to every entry"
+              variant="cache"
+            />
+
+            {/* Service Worker - first because it changes how every cached byte
+                is served on the web. Shown for any stack whose web build runs
+                the JS core (web frameworks, RN + web target, Ionic + web). */}
+            {usesWebJsCore(ctx) && (
+              <div className="cfg-section">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\u26A1"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Service Worker</h3>
+                    <p className="cfg-section-desc">
+                      <strong>Strongly recommended</strong> for web builds - serves cached bytes at the
+                      original URL with no blob URL memory overhead
+                    </p>
+                  </div>
+                </div>
+                <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
+                  <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <span>Service Worker enabled (recommended)</span>
+                </div>
+                <div className="cfg-sw-details">
+                  {toggles.serviceWorker ? (
+                    <ul className="cfg-sw-explainer-list">
+                      <li>
+                        The SW intercepts the browser&apos;s fetch and streams cached bytes straight into
+                        the image / audio / video decoder - <strong>no blob URLs, no extra in-memory
+                        copies, nothing to clean up</strong>. <code>handle.src</code> is simply the
+                        original URL.
+                      </li>
+                      <li>
+                        <code>cache.get()</code> works identically either way - you can disable this and
+                        everything keeps working, just via blob URLs instead.
+                      </li>
+                    </ul>
+                  ) : (
+                    <ul className="cfg-sw-explainer-list">
+                      <li>
+                        Everything still works without the SW - but <code>handle.src</code> becomes a{" "}
+                        <code>blob:</code> URL, which <strong>pins the full payload in memory until it is
+                        released</strong> (a couple of extra in-memory copies per displayed asset).
+                      </li>
+                      <li>
+                        Framework hooks call <code>handle.release()</code> automatically on unmount; in
+                        vanilla JS the cleanup is your call to make.
+                      </li>
+                      <li>
+                        Fine to skip for few / small assets, or where a SW isn&apos;t available (embedded
+                        WebViews, iframes, non-HTTPS dev servers).
+                      </li>
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Hooks - framework-specific reactive primitives. On by default for
+                frameworks that ship them; multi-select (min 1), every selected
+                hook renders its example in the Usage snippet. */}
+            {jsActive && hooksFor(ctx.platform).length > 0 && (() => {
+              const list = hooksFor(ctx.platform);
+              const on = toggles.hooksEnabled === true;
+              const chosen = selectedHookIds(ctx);
+              const toggleHook = (id: string) => {
+                const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
+                if (next.length === 0) return; // at least one hook stays selected
+                setMultiSelections((prev) => ({ ...prev, hooks: next }));
+                setActiveTemplate(null);
+                markChange("usage");
+              };
+              return (
+                <div className="cfg-section cfg-optin-section">
+                  <div className="cfg-section-header">
+                    <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
+                    <div>
+                      <h3 className="cfg-section-title">Hooks</h3>
+                      <p className="cfg-section-desc">
+                        Reactive primitives for {ctx.platform} - these power the Usage
+                        snippet on the right. Lazy emission + per-key fan-out under the hood
+                        keep them efficient even with hundreds of consumers.
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    className="cfg-toggle-inline"
+                    onClick={() => handleToggle("hooksEnabled")}
+                  >
+                    <div className={`cfg-switch small${on ? " on" : ""}`}>
+                      <div className="cfg-switch-thumb" />
+                    </div>
+                    <div>
+                      <span>Use framework hooks (recommended)</span>
+                      <p className="cfg-toggle-desc">
+                        On by default - the Usage snippet shows the idiomatic reactive
+                        primitives. Flip off for the imperative <code>cache.get(url)</code>{" "}
+                        Handle API, which works in any environment.
+                      </p>
+                    </div>
+                  </div>
+                  {on && (
+                    <>
+                      {/* Two rows where the framework ships HOCs (React /
+                          Preact / RN), one everywhere else - the HOC row would
+                          otherwise double the pill count with no divider. */}
+                      {[
+                        { kind: undefined, label: "Hooks" },
+                        { kind: "hoc" as const, label: "Class components (HOC)" },
+                      ]
+                        .map((row) => ({ ...row, items: list.filter((h) => h.kind === row.kind) }))
+                        .filter((row) => row.items.length > 0)
+                        .map((row) => (
+                          <div key={row.label} className="cfg-pill-group">
+                            {list.some((h) => h.kind === "hoc") && (
+                              <div className="cfg-pill-group-label">{row.label}</div>
+                            )}
+                            <div className="cfg-pills">
+                              {row.items.map((h) => (
+                                <button
+                                  key={h.id}
+                                  className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
+                                  onClick={() => toggleHook(h.id)}
+                                  title={h.description}
+                                >
+                                  <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
+                                  <span>{h.label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      <p className="cfg-section-desc" style={{ marginTop: 8 }}>
+                        Select any combination - at least one stays selected. Each selected
+                        hook renders its own example in the Usage snippet.
+                      </p>
+                      <ul className="cfg-sw-explainer-list" style={{ marginTop: 4 }}>
+                        {list.filter((h) => chosen.includes(h.id)).map((h) => (
+                          <li key={h.id}>
+                            <code>{h.label}</code> - {h.description}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Identity & path (name, basePath, location) */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83C\uDFAF"}</span>
+                <span className="cfg-section-icon">{"\uD83C\uDFF7\uFE0F"}</span>
                 <div>
-                  <h3 className="cfg-section-title">Target Platforms</h3>
-                  <p className="cfg-section-desc">Which platforms will your {platform === "react-native" ? "React Native" : platform === "flutter" ? "Flutter" : "Ionic"} app run on?</p>
+                  <h3 className="cfg-section-title">Identity &amp; Path</h3>
+                  <p className="cfg-section-desc">Cache name (used as a namespace) and where files live on disk.</p>
                 </div>
-                <span className="cfg-section-mode">pick many</span>
               </div>
-              <div className="cfg-pills">
-                {allowedHybridTargets(platform).map((t) => (
-                  <button
-                    key={t.id}
-                    className={`cfg-pill${targetPlatforms.includes(t.id) ? " selected" : ""}`}
-                    onClick={() => handleTargetToggle(t.id)}
-                  >
-                    <span className="cfg-pill-icon cfg-pill-logo">
-                      {t.id === "ios" || t.id === "android" ? <PlatformLogo id={t.id} /> : t.icon}
-                    </span>
-                    <span>{t.label}</span>
-                  </button>
+              <div className="cfg-text-grid">
+                {CACHE_TEXT_OPTIONS.filter((opt) => !opt.showWhen || opt.showWhen(ctx)).map((opt) => (
+                  <TextInput
+                    key={opt.id}
+                    opt={opt}
+                    value={texts[opt.id] ?? ""}
+                    onChange={(v) => handleTextChange(opt.id, v)}
+                  />
                 ))}
               </div>
-              {platform === "react-native" && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
-                <div className="cfg-backend-pickers">
-                  {targetPlatforms.includes("ios") && (
-                    <div className="cfg-backend-row">
-                      <span className="cfg-backend-label">
-                        <PlatformLogo id="ios" size={14} />
-                        iOS backend:
-                      </span>
-                      <div className="cfg-pills cfg-pills-compact">
-                        <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
-                          Native (C++)
-                        </button>
-                        <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
-                          JS Engine
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {targetPlatforms.includes("android") && (
-                    <div className="cfg-backend-row">
-                      <span className="cfg-backend-label">
-                        <PlatformLogo id="android" size={14} />
-                        Android backend:
-                      </span>
-                      <div className="cfg-pills cfg-pills-compact">
-                        <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
-                          Native (C++)
-                        </button>
-                        <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
-                          JS Engine
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              {["ios", "android", "react-native", "flutter"].includes(ctx.platform) && (
+                <div style={{ marginTop: 12 }}>
+                  <PillPicker
+                    section={MOBILE_LOCATION}
+                    selected={singleSelections.mobileLocation ?? "cache"}
+                    onSelect={(id) => handleSingleSelect("mobileLocation", id)}
+                  />
                 </div>
               )}
             </div>
-          )}
 
-          {/* Core engine indicator */}
-          <div className="cfg-engines">
-            <div className={`cfg-engine${jsActive ? " active" : ""}`}>
-              <span className="cfg-engine-dot" />
-              <span>JS Core</span>
-              <span className="cfg-engine-detail">media-cache (npm)</span>
-            </div>
-            <div className={`cfg-engine${nativeActive ? " active" : ""}`}>
-              <span className="cfg-engine-dot" />
-              <span>C++ Core</span>
-              <span className="cfg-engine-detail">libmediacache</span>
-            </div>
-          </div>
+            {/* URL source: direct URLs vs signed-URL resolver */}
+            <PillPicker
+              section={URL_SOURCE}
+              selected={singleSelections.urlSource ?? "direct"}
+              onSelect={(id) => handleSingleSelect("urlSource", id)}
+            />
 
-          <StickyHeader
-            title="Cache Init Options"
-            subtitle="set once, applies to every entry"
-            variant="cache"
-          />
+            {/* Storage Layout & Default Naming */}
+            <PillPicker
+              section={STORAGE_LAYOUT}
+              selected={singleSelections.layout ?? "mirror"}
+              onSelect={(id) => handleSingleSelect("layout", id)}
+            />
+            <PillPicker
+              section={DEFAULT_NAMING}
+              selected={singleSelections.defaultNaming ?? "original"}
+              onSelect={(id) => handleSingleSelect("defaultNaming", id)}
+            />
 
-          {/* Service Worker - first because it changes how every cached byte
-              is served on the web. Shown for any stack whose web build runs
-              the JS core (web frameworks, RN + web target, Ionic + web). */}
-          {usesWebJsCore(ctx) && (
+            {/* Global number options */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\u26A1"}</span>
+                <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
                 <div>
-                  <h3 className="cfg-section-title">Service Worker</h3>
-                  <p className="cfg-section-desc">
-                    <strong>Strongly recommended</strong> for web builds - serves cached bytes at the
-                    original URL with no blob URL memory overhead
+                  <h3 className="cfg-section-title">General</h3>
+                  <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
+                </div>
+              </div>
+              <div className="cfg-numbers-grid">
+                {NUMBER_OPTIONS.map((opt) => (
+                  <NumberStepper
+                    key={opt.id}
+                    opt={opt}
+                    value={numbers[opt.id] ?? opt.value}
+                    onChange={(v) => handleNumberChange(opt.id, v)}
+                    disabled={opt.id === "defaultTTL" && toggles.defaultTtlUnset !== false}
+                  />
+                ))}
+              </div>
+
+              <div className="cfg-toggle-inline" data-cfg-control="defaultTtlUnset" onClick={() => handleToggle("defaultTtlUnset")}>
+                <div className={`cfg-switch small${toggles.defaultTtlUnset !== false ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Default TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">
+                    Emits <code>null</code> - the cache has no lifetime of its own, so <code>Cache-Control</code> / <code>Expires</code> decide, and entries with no headers live until eviction. Turn this off to name a lifetime with the picker above; a picker left at <strong>0 days</strong> then emits a literal <code>0</code>, which means <em>expire immediately</em> - still cached, but every read revalidates.
                   </p>
                 </div>
               </div>
-              <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
-                <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
+              {toggles.defaultTtlUnset === false && (numbers.defaultTTL ?? 0) === 0 && (
+                <div className="cfg-ttl-zero-hint">
+                  <code>defaultTTL: 0</code> - written, then immediately stale. Not a way to skip caching: use the <code>network-only</code> strategy for that.
                 </div>
-                <span>Service Worker enabled (recommended)</span>
-              </div>
-              <div className="cfg-sw-details">
-                {toggles.serviceWorker ? (
-                  <ul className="cfg-sw-explainer-list">
-                    <li>
-                      The SW intercepts the browser&apos;s fetch and streams cached bytes straight into
-                      the image / audio / video decoder - <strong>no blob URLs, no extra in-memory
-                      copies, nothing to clean up</strong>. <code>handle.src</code> is simply the
-                      original URL.
-                    </li>
-                    <li>
-                      <code>cache.get()</code> works identically either way - you can disable this and
-                      everything keeps working, just via blob URLs instead.
-                    </li>
-                  </ul>
-                ) : (
-                  <ul className="cfg-sw-explainer-list">
-                    <li>
-                      Everything still works without the SW - but <code>handle.src</code> becomes a{" "}
-                      <code>blob:</code> URL, which <strong>pins the full payload in memory until it is
-                      released</strong> (a couple of extra in-memory copies per displayed asset).
-                    </li>
-                    <li>
-                      Framework hooks call <code>handle.release()</code> automatically on unmount; in
-                      vanilla JS the cleanup is your call to make.
-                    </li>
-                    <li>
-                      Fine to skip for few / small assets, or where a SW isn&apos;t available (embedded
-                      WebViews, iframes, non-HTTPS dev servers).
-                    </li>
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* Hooks - framework-specific reactive primitives. On by default for
-              frameworks that ship them; multi-select (min 1), every selected
-              hook renders its example in the Usage snippet. */}
-          {jsActive && hooksFor(ctx.platform).length > 0 && (() => {
-            const list = hooksFor(ctx.platform);
-            const on = toggles.hooksEnabled === true;
-            const chosen = selectedHookIds(ctx);
-            const toggleHook = (id: string) => {
-              const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
-              if (next.length === 0) return; // at least one hook stays selected
-              setMultiSelections((prev) => ({ ...prev, hooks: next }));
-              setActiveTemplate(null);
-              markChange("usage");
-            };
-            return (
-              <div className="cfg-section cfg-optin-section">
-                <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
-                  <div>
-                    <h3 className="cfg-section-title">Hooks</h3>
-                    <p className="cfg-section-desc">
-                      Reactive primitives for {ctx.platform} - these power the Usage
-                      snippet on the right. Lazy emission + per-key fan-out under the hood
-                      keep them efficient even with hundreds of consumers.
-                    </p>
-                  </div>
-                </div>
-                <div
-                  className="cfg-toggle-inline"
-                  onClick={() => handleToggle("hooksEnabled")}
-                >
-                  <div className={`cfg-switch small${on ? " on" : ""}`}>
-                    <div className="cfg-switch-thumb" />
-                  </div>
-                  <div>
-                    <span>Use framework hooks (recommended)</span>
-                    <p className="cfg-toggle-desc">
-                      On by default - the Usage snippet shows the idiomatic reactive
-                      primitives. Flip off for the imperative <code>cache.get(url)</code>{" "}
-                      Handle API, which works in any environment.
-                    </p>
-                  </div>
-                </div>
-                {on && (
-                  <>
-                    {/* Two rows where the framework ships HOCs (React /
-                        Preact / RN), one everywhere else - the HOC row would
-                        otherwise double the pill count with no divider. */}
-                    {[
-                      { kind: undefined, label: "Hooks" },
-                      { kind: "hoc" as const, label: "Class components (HOC)" },
-                    ]
-                      .map((row) => ({ ...row, items: list.filter((h) => h.kind === row.kind) }))
-                      .filter((row) => row.items.length > 0)
-                      .map((row) => (
-                        <div key={row.label} className="cfg-pill-group">
-                          {list.some((h) => h.kind === "hoc") && (
-                            <div className="cfg-pill-group-label">{row.label}</div>
-                          )}
-                          <div className="cfg-pills">
-                            {row.items.map((h) => (
-                              <button
-                                key={h.id}
-                                className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
-                                onClick={() => toggleHook(h.id)}
-                                title={h.description}
-                              >
-                                <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
-                                <span>{h.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    <p className="cfg-section-desc" style={{ marginTop: 8 }}>
-                      Select any combination - at least one stays selected. Each selected
-                      hook renders its own example in the Usage snippet.
-                    </p>
-                    <ul className="cfg-sw-explainer-list" style={{ marginTop: 4 }}>
-                      {list.filter((h) => chosen.includes(h.id)).map((h) => (
-                        <li key={h.id}>
-                          <code>{h.label}</code> - {h.description}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Identity & path (name, basePath, location) */}
-          <div className="cfg-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\uD83C\uDFF7\uFE0F"}</span>
-              <div>
-                <h3 className="cfg-section-title">Identity &amp; Path</h3>
-                <p className="cfg-section-desc">Cache name (used as a namespace) and where files live on disk.</p>
-              </div>
-            </div>
-            <div className="cfg-text-grid">
-              {CACHE_TEXT_OPTIONS.filter((opt) => !opt.showWhen || opt.showWhen(ctx)).map((opt) => (
-                <TextInput
-                  key={opt.id}
-                  opt={opt}
-                  value={texts[opt.id] ?? ""}
-                  onChange={(v) => handleTextChange(opt.id, v)}
-                />
-              ))}
-            </div>
-            {["ios", "android", "react-native", "flutter"].includes(ctx.platform) && (
-              <div style={{ marginTop: 12 }}>
-                <PillPicker
-                  section={MOBILE_LOCATION}
-                  selected={singleSelections.mobileLocation ?? "cache"}
-                  onSelect={(id) => handleSingleSelect("mobileLocation", id)}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* URL source: direct URLs vs signed-URL resolver */}
-          <PillPicker
-            section={URL_SOURCE}
-            selected={singleSelections.urlSource ?? "direct"}
-            onSelect={(id) => handleSingleSelect("urlSource", id)}
-          />
-
-          {/* Storage Layout & Default Naming */}
-          <PillPicker
-            section={STORAGE_LAYOUT}
-            selected={singleSelections.layout ?? "mirror"}
-            onSelect={(id) => handleSingleSelect("layout", id)}
-          />
-          <PillPicker
-            section={DEFAULT_NAMING}
-            selected={singleSelections.defaultNaming ?? "original"}
-            onSelect={(id) => handleSingleSelect("defaultNaming", id)}
-          />
-
-          {/* Global number options */}
-          <div className="cfg-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
-              <div>
-                <h3 className="cfg-section-title">General</h3>
-                <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
-              </div>
-            </div>
-            <div className="cfg-numbers-grid">
-              {NUMBER_OPTIONS.map((opt) => (
-                <NumberStepper
-                  key={opt.id}
-                  opt={opt}
-                  value={numbers[opt.id] ?? opt.value}
-                  onChange={(v) => handleNumberChange(opt.id, v)}
-                  disabled={opt.id === "defaultTTL" && toggles.defaultTtlUnset !== false}
-                />
-              ))}
-            </div>
-
-            <div className="cfg-toggle-inline" data-cfg-control="defaultTtlUnset" onClick={() => handleToggle("defaultTtlUnset")}>
-              <div className={`cfg-switch small${toggles.defaultTtlUnset !== false ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Default TTL not specified <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">
-                  Emits <code>null</code> - the cache has no lifetime of its own, so <code>Cache-Control</code> / <code>Expires</code> decide, and entries with no headers live until eviction. Turn this off to name a lifetime with the picker above; a picker left at <strong>0 days</strong> then emits a literal <code>0</code>, which means <em>expire immediately</em> - still cached, but every read revalidates.
-                </p>
-              </div>
-            </div>
-            {toggles.defaultTtlUnset === false && (numbers.defaultTTL ?? 0) === 0 && (
-              <div className="cfg-ttl-zero-hint">
-                <code>defaultTTL: 0</code> - written, then immediately stale. Not a way to skip caching: use the <code>network-only</code> strategy for that.
-              </div>
-            )}
-
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("ignoreServerHeaders")}>
-              <div className={`cfg-switch small${toggles.ignoreServerHeaders ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Ignore Server Cache Headers</span>
-                <p className="cfg-toggle-desc">Bypass Cache-Control / Expires headers globally. Content is cached indefinitely unless you set an explicit TTL.</p>
-              </div>
-            </div>
-
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("includeQueryString")}>
-              <div className={`cfg-switch small${toggles.includeQueryString ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
-              </div>
-            </div>
-
-            {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
-              <div className="cfg-toggle-inline" data-cfg-control="cookies" onClick={() => handleToggle("cookies")}>
-                <div className={`cfg-switch small${toggles.cookies !== false ? " on" : ""}`}>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("ignoreServerHeaders")}>
+                <div className={`cfg-switch small${toggles.ignoreServerHeaders ? " on" : ""}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
-                  <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
+                  <span>Ignore Server Cache Headers</span>
+                  <p className="cfg-toggle-desc">Bypass Cache-Control / Expires headers globally. Content is cached indefinitely unless you set an explicit TTL.</p>
                 </div>
               </div>
-            )}
 
-            {WEB_FRAMEWORKS.includes(platform) && (
-              <div className="cfg-section" data-cfg-control="cacheCredentials">
-                <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\uD83C\uDF6A"}</span>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("includeQueryString")}>
+                <div className={`cfg-switch small${toggles.includeQueryString ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
+                </div>
+              </div>
+
+              {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
+                <div className="cfg-toggle-inline" data-cfg-control="cookies" onClick={() => handleToggle("cookies")}>
+                  <div className={`cfg-switch small${toggles.cookies !== false ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
                   <div>
-                    <h3 className="cfg-section-title">Credentials Mode <span className="cfg-explainer-default">default unset</span></h3>
+                    <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
+                    <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
+                  </div>
+                </div>
+              )}
+
+              {WEB_FRAMEWORKS.includes(platform) && (
+                <div className="cfg-section" data-cfg-control="cacheCredentials">
+                  <div className="cfg-section-header">
+                    <span className="cfg-section-icon">{"\uD83C\uDF6A"}</span>
+                    <div>
+                      <h3 className="cfg-section-title">Credentials Mode <span className="cfg-explainer-default">default unset</span></h3>
+                      <p className="cfg-section-desc">
+                        Whether cache requests carry the user's cookies. The
+                        browser owns the jar - there is no store to opt into the
+                        way there is on iOS and Android - so this is
+                        fetch's <code>credentials</code> mode, set once for every
+                        request the cache makes. Still overridable per{" "}
+                        <code>get()</code>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="cfg-pills" style={{ marginTop: 12 }}>
+                    {CACHE_CREDENTIALS_CHOICES.map((c) => (
+                      <button
+                        key={c.id}
+                        className={`cfg-pill${(singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS) === c.id ? " selected" : ""}`}
+                        onClick={() => handleSingleSelect("cacheCredentials", c.id)}
+                        title={c.description}
+                      >
+                        <span className="cfg-pill-icon">{c.icon}</span>
+                        <span>{c.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="cfg-text-helper">
+                    {CACHE_CREDENTIALS_CHOICES.find((c) => c.id === (singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS))?.description}
+                  </p>
+                </div>
+              )}
+
+              {platform === "flutter" && toggles.cookies !== false && (
+                <div className="cfg-toggle-inline" data-cfg-control="shareDartCookies" onClick={() => handleToggle("shareDartCookies")}>
+                  <div className={`cfg-switch small${toggles.shareDartCookies !== false ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <div>
+                    <span>Share cookies with Dart's HTTP client <span className="cfg-explainer-default">default on</span></span>
+                    <p className="cfg-toggle-desc">Flutter is the one SDK where the app's HTTP client is not the cache's: <code>dart:io</code> - and so <code>package:http</code> and dio - keeps its cookies in the VM, where <code>URLSession</code> and OkHttp cannot see them, so a login would leave cache requests unauthenticated. Creating the cache installs a global <code>HttpOverrides</code> that carries cookies both ways, and <code>dispose()</code> takes it back out. Turn off if a process-wide override is too much reach - every <code>dart:io</code> request passes through it - and either scope it yourself with <code>MediaCacheHttpOverrides.install(cache.cookies, shouldSync: ...)</code> or hand each login over through <code>cache.cookies</code>.</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("staleIfError")}>
+                <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Stale-if-error fallback <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">Serve <em>expired</em> cached bytes as a last resort when the refetch fails (RFC 5861) - great for flaky networks and offline. When off, a failed fetch with only expired bytes throws instead. Accepts a window in seconds via <code>staleIfError</code>; overridable per request.</p>
+                </div>
+              </div>
+
+              <div className="cfg-section" data-cfg-control="logLevel">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\uD83E\uDEB5"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">Log Level <span className="cfg-explainer-default">default warn</span></h3>
                     <p className="cfg-section-desc">
-                      Whether cache requests carry the user's cookies. The
-                      browser owns the jar - there is no store to opt into the
-                      way there is on iOS and Android - so this is
-                      fetch's <code>credentials</code> mode, set once for every
-                      request the cache makes. Still overridable per{" "}
-                      <code>get()</code>.
+                      Minimum severity the cache emits. Records are structured -
+                      a stable event name plus typed fields - and go to the
+                      platform log until you pass a <code>logger</code>. The level
+                      lives on the cache, so anything below it costs a comparison
+                      rather than a formatted string.
                     </p>
                   </div>
                 </div>
                 <div className="cfg-pills" style={{ marginTop: 12 }}>
-                  {CACHE_CREDENTIALS_CHOICES.map((c) => (
+                  {LOG_LEVEL_CHOICES.map((c) => (
                     <button
                       key={c.id}
-                      className={`cfg-pill${(singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS) === c.id ? " selected" : ""}`}
-                      onClick={() => handleSingleSelect("cacheCredentials", c.id)}
+                      className={`cfg-pill${(singleSelections.logLevel ?? DEFAULT_LOG_LEVEL) === c.id ? " selected" : ""}`}
+                      onClick={() => handleSingleSelect("logLevel", c.id)}
                       title={c.description}
                     >
                       <span className="cfg-pill-icon">{c.icon}</span>
@@ -9141,797 +9203,743 @@ export function ConfiguratorPage() {
                   ))}
                 </div>
                 <p className="cfg-text-helper">
-                  {CACHE_CREDENTIALS_CHOICES.find((c) => c.id === (singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS))?.description}
+                  {LOG_LEVEL_CHOICES.find((c) => c.id === (singleSelections.logLevel ?? DEFAULT_LOG_LEVEL))?.description}
                 </p>
-              </div>
-            )}
 
-            {platform === "flutter" && toggles.cookies !== false && (
-              <div className="cfg-toggle-inline" data-cfg-control="shareDartCookies" onClick={() => handleToggle("shareDartCookies")}>
-                <div className={`cfg-switch small${toggles.shareDartCookies !== false ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
-                </div>
-                <div>
-                  <span>Share cookies with Dart's HTTP client <span className="cfg-explainer-default">default on</span></span>
-                  <p className="cfg-toggle-desc">Flutter is the one SDK where the app's HTTP client is not the cache's: <code>dart:io</code> - and so <code>package:http</code> and dio - keeps its cookies in the VM, where <code>URLSession</code> and OkHttp cannot see them, so a login would leave cache requests unauthenticated. Creating the cache installs a global <code>HttpOverrides</code> that carries cookies both ways, and <code>dispose()</code> takes it back out. Turn off if a process-wide override is too much reach - every <code>dart:io</code> request passes through it - and either scope it yourself with <code>MediaCacheHttpOverrides.install(cache.cookies, shouldSync: ...)</code> or hand each login over through <code>cache.cookies</code>.</p>
-                </div>
-              </div>
-            )}
-
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("staleIfError")}>
-              <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Stale-if-error fallback <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">Serve <em>expired</em> cached bytes as a last resort when the refetch fails (RFC 5861) - great for flaky networks and offline. When off, a failed fetch with only expired bytes throws instead. Accepts a window in seconds via <code>staleIfError</code>; overridable per request.</p>
-              </div>
-            </div>
-
-            <div className="cfg-section" data-cfg-control="logLevel">
-              <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83E\uDEB5"}</span>
-                <div>
-                  <h3 className="cfg-section-title">Log Level <span className="cfg-explainer-default">default warn</span></h3>
-                  <p className="cfg-section-desc">
-                    Minimum severity the cache emits. Records are structured -
-                    a stable event name plus typed fields - and go to the
-                    platform log until you pass a <code>logger</code>. The level
-                    lives on the cache, so anything below it costs a comparison
-                    rather than a formatted string.
-                  </p>
-                </div>
-              </div>
-              <div className="cfg-pills" style={{ marginTop: 12 }}>
-                {LOG_LEVEL_CHOICES.map((c) => (
-                  <button
-                    key={c.id}
-                    className={`cfg-pill${(singleSelections.logLevel ?? DEFAULT_LOG_LEVEL) === c.id ? " selected" : ""}`}
-                    onClick={() => handleSingleSelect("logLevel", c.id)}
-                    title={c.description}
-                  >
-                    <span className="cfg-pill-icon">{c.icon}</span>
-                    <span>{c.label}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="cfg-text-helper">
-                {LOG_LEVEL_CHOICES.find((c) => c.id === (singleSelections.logLevel ?? DEFAULT_LOG_LEVEL))?.description}
-              </p>
-
-              <div className="cfg-toggle-inline" data-cfg-control="customLogger" onClick={() => handleToggle("customLogger")}>
-                <div className={`cfg-switch small${toggles.customLogger ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
-                </div>
-                <div>
-                  <span>Custom logger <span className="cfg-explainer-default">default off</span></span>
-                  <p className="cfg-toggle-desc">Install your own sink - one method, called with a level, a stable event name and typed fields. Off, records go to the platform log (<code>console</code>, <code>os_log</code>, logcat, <code>dart:developer</code>). Filtering already happened, so the sink never re-checks the level.</p>
-                </div>
-              </div>
-
-              {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
-                <div className="cfg-toggle-inline" data-cfg-control="forwardTrace" onClick={() => handleToggle("forwardTrace")}>
-                  <div className={`cfg-switch small${toggles.forwardTrace ? " on" : ""}`}>
+                <div className="cfg-toggle-inline" data-cfg-control="customLogger" onClick={() => handleToggle("customLogger")}>
+                  <div className={`cfg-switch small${toggles.customLogger ? " on" : ""}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
-                    <span>Forward trace from native <span className="cfg-explainer-default">default off</span></span>
-                    <p className="cfg-toggle-desc">Let <code>trace</code> records from the C++ core reach your logger too. They arrive at chunk frequency, so the bridge holds them back unless you ask - turn this on while debugging a single playback session, not in production.</p>
+                    <span>Custom logger <span className="cfg-explainer-default">default off</span></span>
+                    <p className="cfg-toggle-desc">Install your own sink - one method, called with a level, a stable event name and typed fields. Off, records go to the platform log (<code>console</code>, <code>os_log</code>, logcat, <code>dart:developer</code>). Filtering already happened, so the sink never re-checks the level.</p>
                   </div>
                 </div>
-              )}
 
-              <div className="cfg-toggle-inline" data-cfg-control="redactUrls" onClick={() => handleToggle("redactUrls")}>
-                <div className={`cfg-switch small${toggles.redactUrls !== false ? " on" : ""}`}>
-                  <div className="cfg-switch-thumb" />
+                {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
+                  <div className="cfg-toggle-inline" data-cfg-control="forwardTrace" onClick={() => handleToggle("forwardTrace")}>
+                    <div className={`cfg-switch small${toggles.forwardTrace ? " on" : ""}`}>
+                      <div className="cfg-switch-thumb" />
+                    </div>
+                    <div>
+                      <span>Forward trace from native <span className="cfg-explainer-default">default off</span></span>
+                      <p className="cfg-toggle-desc">Let <code>trace</code> records from the C++ core reach your logger too. They arrive at chunk frequency, so the bridge holds them back unless you ask - turn this on while debugging a single playback session, not in production.</p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="cfg-toggle-inline" data-cfg-control="redactUrls" onClick={() => handleToggle("redactUrls")}>
+                  <div className={`cfg-switch small${toggles.redactUrls !== false ? " on" : ""}`}>
+                    <div className="cfg-switch-thumb" />
+                  </div>
+                  <div>
+                    <span>Redact URLs <span className="cfg-explainer-default">default on</span></span>
+                    <p className="cfg-toggle-desc">Strip the query string and any credentials before a URL is logged - a signed S3 or CloudFront URL carries its authorisation there, and log aggregators keep what you send them. Turn off only against a local origin.</p>
+                  </div>
                 </div>
-                <div>
-                  <span>Redact URLs <span className="cfg-explainer-default">default on</span></span>
-                  <p className="cfg-toggle-desc">Strip the query string and any credentials before a URL is logged - a signed S3 or CloudFront URL carries its authorisation there, and log aggregators keep what you send them. Turn off only against a local origin.</p>
+              </div>
+
+              <div className="cfg-ttl-explainer">
+                <div className="cfg-section-header">
+                  <span className="cfg-section-icon">{"\u23F0"}</span>
+                  <div>
+                    <h3 className="cfg-section-title">TTL Resolution</h3>
+                    <p className="cfg-section-desc">How freshness is determined - click a mode to configure</p>
+                  </div>
+                </div>
+                <div className="cfg-explainer-grid">
+                  <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
+                    <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
+                  </div>
+                  <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
+                    <strong>Explicit</strong> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
+                  </div>
+                  <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
+                    <strong>Cache-Everything</strong> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
+                  </div>
+                </div>
+                <div className="cfg-ttl-cascade">
+                  <strong>Three values, three meanings</strong> - the same on every SDK:
+                  <ol>
+                    <li><strong>Not specified</strong> (<code>undefined</code> / <code>null</code> / <code>nil</code> / <code>MC_TTL_UNSET</code>) - fall through to the next tier.</li>
+                    <li><strong><code>0</code></strong> - expire immediately. The body is still written and can still be served stale; it just starts out stale, so every read revalidates. Not a way to skip caching - that is the <code>network-only</code> strategy.</li>
+                    <li><strong>A positive number</strong> - an explicit lifetime in seconds. Server headers are ignored.</li>
+                  </ol>
+                  <strong>Resolution cascade</strong> (first match wins):
+                  <ol>
+                    <li>Per-request <code>ttl</code>, if specified</li>
+                    <li>Config <code>defaultTTL</code>, if specified</li>
+                    <li><code>ignoreServerHeaders: true</code> - no expiry</li>
+                    <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
+                    <li>Nothing specified anywhere - no expiry</li>
+                  </ol>
+                  <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot. Expiring is not deleting: a stale entry stays on disk and still backs <code>stale-while-revalidate</code> and stale-if-error.</p>
                 </div>
               </div>
             </div>
 
-            <div className="cfg-ttl-explainer">
+            {/* Video streaming session defaults - same knobs on every binding */}
+            <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\u23F0"}</span>
+                <span className="cfg-section-icon">{"\uD83C\uDFAC"}</span>
                 <div>
-                  <h3 className="cfg-section-title">TTL Resolution</h3>
-                  <p className="cfg-section-desc">How freshness is determined - click a mode to configure</p>
+                  <h3 className="cfg-section-title">Video Streaming Defaults</h3>
+                  <p className="cfg-section-desc">
+                    Per-session streaming knobs shown in the Usage snippet - the one-shot head warm
+                    before playback and the sliding fetch-ahead window kept buffered ahead of the
+                    playhead. Same names on every binding (<code>StreamOptions</code> /{" "}
+                    <code>StreamingSessionOptions</code>).
+                  </p>
                 </div>
               </div>
-              <div className="cfg-explainer-grid">
-                <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
-                  <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
-                </div>
-                <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
-                  <strong>Explicit</strong> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
-                </div>
-                <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
-                  <strong>Cache-Everything</strong> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
-                </div>
-              </div>
-              <div className="cfg-ttl-cascade">
-                <strong>Three values, three meanings</strong> - the same on every SDK:
-                <ol>
-                  <li><strong>Not specified</strong> (<code>undefined</code> / <code>null</code> / <code>nil</code> / <code>MC_TTL_UNSET</code>) - fall through to the next tier.</li>
-                  <li><strong><code>0</code></strong> - expire immediately. The body is still written and can still be served stale; it just starts out stale, so every read revalidates. Not a way to skip caching - that is the <code>network-only</code> strategy.</li>
-                  <li><strong>A positive number</strong> - an explicit lifetime in seconds. Server headers are ignored.</li>
-                </ol>
-                <strong>Resolution cascade</strong> (first match wins):
-                <ol>
-                  <li>Per-request <code>ttl</code>, if specified</li>
-                  <li>Config <code>defaultTTL</code>, if specified</li>
-                  <li><code>ignoreServerHeaders: true</code> - no expiry</li>
-                  <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
-                  <li>Nothing specified anywhere - no expiry</li>
-                </ol>
-                <p className="cfg-ttl-cascade-note">Your explicit settings always win. Server headers are a fallback, never a co-pilot. Expiring is not deleting: a stale entry stays on disk and still backs <code>stale-while-revalidate</code> and stale-if-error.</p>
+              <div className="cfg-numbers-grid">
+                {VIDEO_NUMBER_OPTIONS.map((opt) => (
+                  <NumberStepper
+                    key={opt.id}
+                    opt={opt}
+                    value={numbers[opt.id] ?? opt.value}
+                    onChange={(v) => handleNumberChange(opt.id, v)}
+                  />
+                ))}
               </div>
             </div>
-          </div>
 
-          {/* Video streaming session defaults - same knobs on every binding */}
-          <div className="cfg-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\uD83C\uDFAC"}</span>
-              <div>
-                <h3 className="cfg-section-title">Video Streaming Defaults</h3>
-                <p className="cfg-section-desc">
-                  Per-session streaming knobs shown in the Usage snippet - the one-shot head warm
-                  before playback and the sliding fetch-ahead window kept buffered ahead of the
-                  playhead. Same names on every binding (<code>StreamOptions</code> /{" "}
-                  <code>StreamingSessionOptions</code>).
-                </p>
-              </div>
-            </div>
-            <div className="cfg-numbers-grid">
-              {VIDEO_NUMBER_OPTIONS.map((opt) => (
-                <NumberStepper
-                  key={opt.id}
-                  opt={opt}
-                  value={numbers[opt.id] ?? opt.value}
-                  onChange={(v) => handleNumberChange(opt.id, v)}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* JS Core features */}
-          {(jsActive || platform === "react-native") &&
-            JS_FEATURES.map((section) => {
-              // On an all-native RN stack only the State Management section
-              // applies (createBackendCacheStore bridges the C++ backend into
-              // the same CacheStore the adapters consume) - skip the rest.
-              if (!jsActive && section.id !== "state") return null;
-              // The State Management section is special: gated behind an
-              // opt-in switch (toggles.stateEnabled). The switch always
-              // renders; the picker only when on. We render the switch
-              // header here and short-circuit if `showWhen` would have
-              // hidden the picker, so the user still sees + can flip the
-              // toggle even when no binding has been chosen.
-              if (section.id === "state") {
-                // Capacitor has no CacheStore / state-adapter surface - the
-                // plugin exposes per-URL watchers only. Hide the section.
-                if (platform === "ionic") return null;
-                const on = toggles.stateEnabled === true;
-                return (
-                  <div key={section.id} className="cfg-section cfg-optin-section">
-                    <div className="cfg-section-header">
-                      <span className="cfg-section-icon">{section.icon}</span>
-                      <div>
-                        <h3 className="cfg-section-title">{section.label}</h3>
-                        <p className="cfg-section-desc">{section.description}</p>
-                      </div>
-                    </div>
-                    <div
-                      className="cfg-toggle-inline"
-                      onClick={() => handleToggle("stateEnabled")}
-                    >
-                      <div className={`cfg-switch small${on ? " on" : ""}`}>
-                        <div className="cfg-switch-thumb" />
-                      </div>
-                      <div>
-                        <span>Bind cache to a state manager</span>
-                        <p className="cfg-toggle-desc">
-                          Off by default - the cache works without one. Pick a
-                          binding here only if your app already lives in Redux,
-                          Zustand, MobX (framework-agnostic), Vuex / Pinia (Vue),
-                          or you want the built-in observable
-                          <code> CacheStore</code>. On React Native the same
-                          bindings work over the native C++ backend.
-                        </p>
-                      </div>
-                    </div>
-                    {on && (
-                      <PillPicker
-                        section={{ ...section, label: "Pick a binding" }}
-                        selected={singleSelections[section.id] ?? "cache-store"}
-                        onSelect={(id) => handleSingleSelect(section.id, id)}
-                        ctx={ctx}
-                      />
-                    )}
-                  </div>
-                );
-              }
-
-              // Hybrid stacks choose storage per selected target platform:
-              // each target runs its own backend with its own adapter
-              // universe (web adapters vs RN native-FS adapters).
-              if (section.id === "storage" && hybridActive) {
-                const webTarget = targetPlatforms.includes("web");
-                const iosJs = platform === "react-native" && targetPlatforms.includes("ios") && singleSelections.iosBackend === "js";
-                const androidJs = platform === "react-native" && targetPlatforms.includes("android") && singleSelections.androidBackend === "js";
-                const nativeTargets = HYBRID_TARGETS.filter(
-                  (t) =>
-                    t.id !== "web" &&
-                    targetPlatforms.includes(t.id) &&
-                    !(platform === "react-native" && singleSelections[`${t.id}Backend`] === "js"),
-                );
-                const webIds = platform === "ionic" ? IONIC_WEB_STORAGE_IDS : WEB_STORAGE_IDS;
-                if (!webTarget && !iosJs && !androidJs && nativeTargets.length === 0) return null;
-                return (
-                  // Match the parent .cfg-pickers rhythm (flex column, 16px gap)
-                  // so per-target pickers + cards don't collapse together.
-                  <div key={section.id} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                    {webTarget && (
-                      <PillPicker
-                        section={storageSubsection(
-                          "Storage \u2014 Web",
-                          platform === "ionic"
-                            ? "Adapter for the browser build - maps to the plugin's web.storageType"
-                            : "Adapter for the browser build (JS core)",
-                          webIds,
-                        )}
-                        selected={singleSelections.storageWeb ?? "cache-api"}
-                        onSelect={(id) => handleSingleSelect("storageWeb", id)}
-                        ctx={ctx}
-                      />
-                    )}
-                    {iosJs && (
-                      <PillPicker
-                        section={storageSubsection(
-                          "Storage \u2014 iOS (JS engine)",
-                          "Native-FS adapter for the JS core on iOS",
-                          RN_MOBILE_STORAGE_IDS,
-                        )}
-                        selected={singleSelections.storageIos ?? "rnfs"}
-                        onSelect={(id) => handleSingleSelect("storageIos", id)}
-                        ctx={ctx}
-                      />
-                    )}
-                    {androidJs && (
-                      <PillPicker
-                        section={storageSubsection(
-                          "Storage \u2014 Android (JS engine)",
-                          "Native-FS adapter for the JS core on Android",
-                          RN_MOBILE_STORAGE_IDS,
-                        )}
-                        selected={singleSelections.storageAndroid ?? "rnfs"}
-                        onSelect={(id) => handleSingleSelect("storageAndroid", id)}
-                        ctx={ctx}
-                      />
-                    )}
-                    {/* RN with the JS engine on a mobile target: the native-FS
-                        adapters implement downloadToStorage(), a native
-                        fetch-to-disk fast path that keeps downloaded bytes off
-                        the JS bridge entirely. */}
-                    {(iosJs || androidJs) && (
-                      <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c" }}>
-                        <p className="cfg-section-desc" style={{ margin: 0 }}>
-                          {"\u26A1"} <strong>JS engine on iOS/Android - use a native-FS adapter:</strong>{" "}
-                          <strong>RNFS</strong>, <strong>Expo FS</strong>, and{" "}
-                          <strong>Blob Util</strong> implement a native <em>download-to-storage</em>{" "}
-                          fast path: the download streams straight to the device filesystem in
-                          native code (<code>RNFS.downloadFile</code> /{" "}
-                          <code>FileSystem.downloadAsync</code> / blob-util's{" "}
-                          <code>.config({"{ path }"}).fetch</code>), so the bytes never enter the
-                          JS heap or cross the bridge - and reads stay native too, since{" "}
-                          <code>src</code> is a plain <code>file://</code> path. With any other
-                          adapter every downloaded byte is ferried across the bridge into JS and
-                          back out to storage.
-                        </p>
-                        <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
-                          {"\u26A0\uFE0F"} The fast path is only taken with the default{" "}
-                          <strong>fetch</strong> HTTP adapter. Configuring a custom fetcher
-                          (Axios, ky, custom <code>request:</code>) - or a{" "}
-                          <code>cacheWillWrite</code> plugin that transforms bytes in JS - forces
-                          the standard fetch path and reintroduces the bridge crossing.
-                        </p>
-                      </div>
-                    )}
-                    {nativeTargets.length > 0 && (
-                      <div className="cfg-section cfg-optin-section">
-                        <p className="cfg-section-desc" style={{ margin: 0 }}>
-                          {"\u2139\uFE0F"} <strong>{nativeTargets.map((t) => t.label).join(" & ")}:</strong>{" "}
-                          the C++ core defaults to its built-in filesystem store
-                          (tuned via <code>basePath</code> / <code>location</code>) -
-                          or bring your own adapter (SQLite, Redis, encrypted FS, ...).
-                          Pick in <strong>Storage (C++ core)</strong> further down, in the
-                          C++ core options.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              if (section.showWhen && !section.showWhen(ctx)) return null;
-              const node = section.mode === "many" ? (
-                <PillPicker
-                  key={section.id}
-                  section={section}
-                  selected={multiSelections[section.id] ?? []}
-                  onSelect={(id) => handleMultiSelect(section.id, id)}
-                  multi
-                  ctx={ctx}
-                />
-              ) : (
-                <PillPicker
-                  key={section.id}
-                  section={section}
-                  selected={singleSelections[section.id] ?? ""}
-                  onSelect={(id) => handleSingleSelect(section.id, id)}
-                  ctx={ctx}
-                />
-              );
-
-              return (
-                <div key={section.id}>
-                  {node}
-                  {/* RN JS engine + non-default fetcher: the native download
-                      fast path is disabled (engine only routes through
-                      downloadToStorage with the default transport). */}
-                  {section.id === "http" && rnJsOnMobile(ctx) &&
-                    (singleSelections.http ?? "fetch") !== "fetch" && (
-                    <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c", marginTop: 8 }}>
-                      <p className="cfg-section-desc" style={{ margin: 0 }}>
-                        {"\u26A0\uFE0F"} <strong>Custom fetcher disables native downloads:</strong>{" "}
-                        with the JS engine on iOS/Android, a custom <code>request:</code> fetcher
-                        bypasses the storage adapter's native <em>download-to-storage</em> fast
-                        path - the engine can't hand the URL to native code because your fetcher
-                        owns the transport. Every downloaded byte then crosses the JS bridge.
-                        Keep the default <strong>fetch</strong> adapter (put auth headers in{" "}
-                        <code>options.headers</code> instead) unless you truly need a custom
-                        transport.
-                      </p>
-                    </div>
-                  )}
-                  {section.id === "eviction" && (
-                    <div className="cfg-eviction-explainer">
-                      <div className="cfg-explainer-grid">
-                        <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "decay")}>
-                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns - an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
-                        </div>
-                        <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lru")}>
-                          <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
-                        </div>
-                        <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lfu")}>
-                          <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  {/* Decay config inputs shown inline after eviction picker */}
-                  {section.id === "eviction" && isDecaySelected && (
-                    <div className="cfg-section cfg-decay-config">
+            {/* JS Core features */}
+            {(jsActive || platform === "react-native") &&
+              JS_FEATURES.map((section) => {
+                // On an all-native RN stack only the State Management section
+                // applies (createBackendCacheStore bridges the C++ backend into
+                // the same CacheStore the adapters consume) - skip the rest.
+                if (!jsActive && section.id !== "state") return null;
+                // The State Management section is special: gated behind an
+                // opt-in switch (toggles.stateEnabled). The switch always
+                // renders; the picker only when on. We render the switch
+                // header here and short-circuit if `showWhen` would have
+                // hidden the picker, so the user still sees + can flip the
+                // toggle even when no binding has been chosen.
+                if (section.id === "state") {
+                  // Capacitor has no CacheStore / state-adapter surface - the
+                  // plugin exposes per-URL watchers only. Hide the section.
+                  if (platform === "ionic") return null;
+                  const on = toggles.stateEnabled === true;
+                  return (
+                    <div key={section.id} className="cfg-section cfg-optin-section">
                       <div className="cfg-section-header">
-                        <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                        <span className="cfg-section-icon">{section.icon}</span>
                         <div>
-                          <h3 className="cfg-section-title">Decay Settings</h3>
-                          <p className="cfg-section-desc">
-                            The decay algorithm computes <code>score × exp(weight × value)</code> per entry.
-                            Lowest score = evicted first. Weights multiply the score: positive protects, negative penalizes.
+                          <h3 className="cfg-section-title">{section.label}</h3>
+                          <p className="cfg-section-desc">{section.description}</p>
+                        </div>
+                      </div>
+                      <div
+                        className="cfg-toggle-inline"
+                        onClick={() => handleToggle("stateEnabled")}
+                      >
+                        <div className={`cfg-switch small${on ? " on" : ""}`}>
+                          <div className="cfg-switch-thumb" />
+                        </div>
+                        <div>
+                          <span>Bind cache to a state manager</span>
+                          <p className="cfg-toggle-desc">
+                            Off by default - the cache works without one. Pick a
+                            binding here only if your app already lives in Redux,
+                            Zustand, MobX (framework-agnostic), Vuex / Pinia (Vue),
+                            or you want the built-in observable
+                            <code> CacheStore</code>. On React Native the same
+                            bindings work over the native C++ backend.
                           </p>
                         </div>
                       </div>
-                      <div className="cfg-numbers-grid">
-                        <NumberStepper
-                          opt={DECAY_HALFLIFE_OPTION}
-                          value={numbers.decayHalfLife ?? 7}
-                          onChange={(v) => handleNumberChange("decayHalfLife", v)}
+                      {on && (
+                        <PillPicker
+                          section={{ ...section, label: "Pick a binding" }}
+                          selected={singleSelections[section.id] ?? "cache-store"}
+                          onSelect={(id) => handleSingleSelect(section.id, id)}
+                          ctx={ctx}
                         />
-                        <div className="cfg-decay-hint">
-                          How quickly unused entries lose their score. After {numbers.decayHalfLife ?? 7} day{(numbers.decayHalfLife ?? 7) !== 1 ? "s" : ""} without access, an entry's base score drops to 50%.
-                        </div>
-                      </div>
-                      <div className="cfg-numbers-grid">
-                        {DECAY_WEIGHT_OPTIONS.map((opt) => (
-                          <div key={opt.id} className="cfg-decay-weight-row">
-                            <NumberStepper
-                              opt={opt}
-                              value={numbers[opt.id] ?? opt.value}
-                              onChange={(v) => handleNumberChange(opt.id, v)}
-                            />
-                            <div className="cfg-decay-hint">
-                              {describeDecayWeight(opt.id, numbers[opt.id] ?? 0)}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      )}
                     </div>
-                  )}
-                  {section.id === "eviction" && (
-                    <EvictionSimulation
-                      policy={ctx.singleSelections.eviction ?? "decay"}
-                      halfLifeDays={numbers.decayHalfLife ?? 7}
-                      sizeWeight={numbers.decaySizeWeight ?? 0}
-                      ageWeight={numbers.decayAgeWeight ?? 0}
-                      maxSizeMB={numbers.maxSize ?? 500}
-                    />
-                  )}
-                </div>
-              );
-            })}
+                  );
+                }
 
-          {/* Native features */}
-          {nativeActive &&
-            NATIVE_FEATURES.map((section) => {
-              const isNativeEviction = section.id === "native-eviction";
-              const nativePolicy = singleSelections["native-eviction"] ?? "decay";
-              const isNativeDecay = isNativeEviction && nativePolicy === "decay";
-              return (
-                <div key={section.id}>
+                // Hybrid stacks choose storage per selected target platform:
+                // each target runs its own backend with its own adapter
+                // universe (web adapters vs RN native-FS adapters).
+                if (section.id === "storage" && hybridActive) {
+                  const webTarget = targetPlatforms.includes("web");
+                  const iosJs = platform === "react-native" && targetPlatforms.includes("ios") && singleSelections.iosBackend === "js";
+                  const androidJs = platform === "react-native" && targetPlatforms.includes("android") && singleSelections.androidBackend === "js";
+                  const nativeTargets = HYBRID_TARGETS.filter(
+                    (t) =>
+                      t.id !== "web" &&
+                      targetPlatforms.includes(t.id) &&
+                      !(platform === "react-native" && singleSelections[`${t.id}Backend`] === "js"),
+                  );
+                  const webIds = platform === "ionic" ? IONIC_WEB_STORAGE_IDS : WEB_STORAGE_IDS;
+                  if (!webTarget && !iosJs && !androidJs && nativeTargets.length === 0) return null;
+                  return (
+                    // Match the parent .cfg-pickers rhythm (flex column, 16px gap)
+                    // so per-target pickers + cards don't collapse together.
+                    <div key={section.id} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                      {webTarget && (
+                        <PillPicker
+                          section={storageSubsection(
+                            "Storage \u2014 Web",
+                            platform === "ionic"
+                              ? "Adapter for the browser build - maps to the plugin's web.storageType"
+                              : "Adapter for the browser build (JS core)",
+                            webIds,
+                          )}
+                          selected={singleSelections.storageWeb ?? "cache-api"}
+                          onSelect={(id) => handleSingleSelect("storageWeb", id)}
+                          ctx={ctx}
+                        />
+                      )}
+                      {iosJs && (
+                        <PillPicker
+                          section={storageSubsection(
+                            "Storage \u2014 iOS (JS engine)",
+                            "Native-FS adapter for the JS core on iOS",
+                            RN_MOBILE_STORAGE_IDS,
+                          )}
+                          selected={singleSelections.storageIos ?? "rnfs"}
+                          onSelect={(id) => handleSingleSelect("storageIos", id)}
+                          ctx={ctx}
+                        />
+                      )}
+                      {androidJs && (
+                        <PillPicker
+                          section={storageSubsection(
+                            "Storage \u2014 Android (JS engine)",
+                            "Native-FS adapter for the JS core on Android",
+                            RN_MOBILE_STORAGE_IDS,
+                          )}
+                          selected={singleSelections.storageAndroid ?? "rnfs"}
+                          onSelect={(id) => handleSingleSelect("storageAndroid", id)}
+                          ctx={ctx}
+                        />
+                      )}
+                      {/* RN with the JS engine on a mobile target: the native-FS
+                          adapters implement downloadToStorage(), a native
+                          fetch-to-disk fast path that keeps downloaded bytes off
+                          the JS bridge entirely. */}
+                      {(iosJs || androidJs) && (
+                        <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c" }}>
+                          <p className="cfg-section-desc" style={{ margin: 0 }}>
+                            {"\u26A1"} <strong>JS engine on iOS/Android - use a native-FS adapter:</strong>{" "}
+                            <strong>RNFS</strong>, <strong>Expo FS</strong>, and{" "}
+                            <strong>Blob Util</strong> implement a native <em>download-to-storage</em>{" "}
+                            fast path: the download streams straight to the device filesystem in
+                            native code (<code>RNFS.downloadFile</code> /{" "}
+                            <code>FileSystem.downloadAsync</code> / blob-util's{" "}
+                            <code>.config({"{ path }"}).fetch</code>), so the bytes never enter the
+                            JS heap or cross the bridge - and reads stay native too, since{" "}
+                            <code>src</code> is a plain <code>file://</code> path. With any other
+                            adapter every downloaded byte is ferried across the bridge into JS and
+                            back out to storage.
+                          </p>
+                          <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
+                            {"\u26A0\uFE0F"} The fast path is only taken with the default{" "}
+                            <strong>fetch</strong> HTTP adapter. Configuring a custom fetcher
+                            (Axios, ky, custom <code>request:</code>) - or a{" "}
+                            <code>cacheWillWrite</code> plugin that transforms bytes in JS - forces
+                            the standard fetch path and reintroduces the bridge crossing.
+                          </p>
+                        </div>
+                      )}
+                      {nativeTargets.length > 0 && (
+                        <div className="cfg-section cfg-optin-section">
+                          <p className="cfg-section-desc" style={{ margin: 0 }}>
+                            {"\u2139\uFE0F"} <strong>{nativeTargets.map((t) => t.label).join(" & ")}:</strong>{" "}
+                            the C++ core defaults to its built-in filesystem store
+                            (tuned via <code>basePath</code> / <code>location</code>) -
+                            or bring your own adapter (SQLite, Redis, encrypted FS, ...).
+                            Pick in <strong>Storage (C++ core)</strong> further down, in the
+                            C++ core options.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                if (section.showWhen && !section.showWhen(ctx)) return null;
+                const node = section.mode === "many" ? (
                   <PillPicker
+                    key={section.id}
+                    section={section}
+                    selected={multiSelections[section.id] ?? []}
+                    onSelect={(id) => handleMultiSelect(section.id, id)}
+                    multi
+                    ctx={ctx}
+                  />
+                ) : (
+                  <PillPicker
+                    key={section.id}
                     section={section}
                     selected={singleSelections[section.id] ?? ""}
                     onSelect={(id) => handleSingleSelect(section.id, id)}
+                    ctx={ctx}
                   />
-                  {isNativeEviction && (
-                    <div className="cfg-eviction-explainer">
-                      <div className="cfg-explainer-grid">
-                        <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
-                          <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
-                        </div>
-                        <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
-                          <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
-                        </div>
-                        <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
-                          <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
-                        </div>
-                        <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
-                          <strong>Custom</strong> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
-                        </div>
+                );
+
+                return (
+                  <div key={section.id}>
+                    {node}
+                    {/* RN JS engine + non-default fetcher: the native download
+                        fast path is disabled (engine only routes through
+                        downloadToStorage with the default transport). */}
+                    {section.id === "http" && rnJsOnMobile(ctx) &&
+                      (singleSelections.http ?? "fetch") !== "fetch" && (
+                      <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c", marginTop: 8 }}>
+                        <p className="cfg-section-desc" style={{ margin: 0 }}>
+                          {"\u26A0\uFE0F"} <strong>Custom fetcher disables native downloads:</strong>{" "}
+                          with the JS engine on iOS/Android, a custom <code>request:</code> fetcher
+                          bypasses the storage adapter's native <em>download-to-storage</em> fast
+                          path - the engine can't hand the URL to native code because your fetcher
+                          owns the transport. Every downloaded byte then crosses the JS bridge.
+                          Keep the default <strong>fetch</strong> adapter (put auth headers in{" "}
+                          <code>options.headers</code> instead) unless you truly need a custom
+                          transport.
+                        </p>
                       </div>
-                    </div>
-                  )}
-                  {isNativeDecay && (
-                    <div className="cfg-section cfg-decay-config">
-                      <div className="cfg-section-header">
-                        <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
-                        <div>
-                          <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
-                          <p className="cfg-section-desc">
-                            Same algorithm as the JS core - <code>score × exp(weight × value)</code>.
-                            Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
-                          </p>
-                        </div>
-                      </div>
-                      <div className="cfg-numbers-grid">
-                        <NumberStepper
-                          opt={DECAY_HALFLIFE_OPTION}
-                          value={numbers.decayHalfLife ?? 7}
-                          onChange={(v) => handleNumberChange("decayHalfLife", v)}
-                        />
-                        <div className="cfg-decay-hint">
-                          After {numbers.decayHalfLife ?? 7} day{(numbers.decayHalfLife ?? 7) !== 1 ? "s" : ""} without access, an entry's base score drops to 50%.
-                        </div>
-                      </div>
-                      <div className="cfg-numbers-grid">
-                        {DECAY_WEIGHT_OPTIONS.map((opt) => (
-                          <div key={opt.id} className="cfg-decay-weight-row">
-                            <NumberStepper
-                              opt={opt}
-                              value={numbers[opt.id] ?? opt.value}
-                              onChange={(v) => handleNumberChange(opt.id, v)}
-                            />
-                            <div className="cfg-decay-hint">
-                              {describeDecayWeight(opt.id, numbers[opt.id] ?? 0)}
-                            </div>
+                    )}
+                    {section.id === "eviction" && (
+                      <div className="cfg-eviction-explainer">
+                        <div className="cfg-explainer-grid">
+                          <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "decay")}>
+                            <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns - an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
                           </div>
-                        ))}
+                          <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lru")}>
+                            <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
+                          </div>
+                          <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lfu")}>
+                            <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {isNativeEviction && (
-                    <EvictionSimulation
-                      policy={nativePolicy === "custom" ? "decay" : nativePolicy}
-                      halfLifeDays={numbers.decayHalfLife ?? 7}
-                      sizeWeight={numbers.decaySizeWeight ?? 0}
-                      ageWeight={numbers.decayAgeWeight ?? 0}
-                      maxSizeMB={numbers.maxSize ?? 500}
+                    )}
+                    {/* Decay config inputs shown inline after eviction picker */}
+                    {section.id === "eviction" && isDecaySelected && (
+                      <div className="cfg-section cfg-decay-config">
+                        <div className="cfg-section-header">
+                          <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                          <div>
+                            <h3 className="cfg-section-title">Decay Settings</h3>
+                            <p className="cfg-section-desc">
+                              The decay algorithm computes <code>score × exp(weight × value)</code> per entry.
+                              Lowest score = evicted first. Weights multiply the score: positive protects, negative penalizes.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="cfg-numbers-grid">
+                          <NumberStepper
+                            opt={DECAY_HALFLIFE_OPTION}
+                            value={numbers.decayHalfLife ?? 7}
+                            onChange={(v) => handleNumberChange("decayHalfLife", v)}
+                          />
+                          <div className="cfg-decay-hint">
+                            How quickly unused entries lose their score. After {numbers.decayHalfLife ?? 7} day{(numbers.decayHalfLife ?? 7) !== 1 ? "s" : ""} without access, an entry's base score drops to 50%.
+                          </div>
+                        </div>
+                        <div className="cfg-numbers-grid">
+                          {DECAY_WEIGHT_OPTIONS.map((opt) => (
+                            <div key={opt.id} className="cfg-decay-weight-row">
+                              <NumberStepper
+                                opt={opt}
+                                value={numbers[opt.id] ?? opt.value}
+                                onChange={(v) => handleNumberChange(opt.id, v)}
+                              />
+                              <div className="cfg-decay-hint">
+                                {describeDecayWeight(opt.id, numbers[opt.id] ?? 0)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {section.id === "eviction" && (
+                      <EvictionSimulation
+                        policy={ctx.singleSelections.eviction ?? "decay"}
+                        halfLifeDays={numbers.decayHalfLife ?? 7}
+                        sizeWeight={numbers.decaySizeWeight ?? 0}
+                        ageWeight={numbers.decayAgeWeight ?? 0}
+                        maxSizeMB={numbers.maxSize ?? 500}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+
+            {/* Native features */}
+            {nativeActive &&
+              NATIVE_FEATURES.map((section) => {
+                const isNativeEviction = section.id === "native-eviction";
+                const nativePolicy = singleSelections["native-eviction"] ?? "decay";
+                const isNativeDecay = isNativeEviction && nativePolicy === "decay";
+                return (
+                  <div key={section.id}>
+                    <PillPicker
+                      section={section}
+                      selected={singleSelections[section.id] ?? ""}
+                      onSelect={(id) => handleSingleSelect(section.id, id)}
                     />
-                  )}
-                </div>
+                    {isNativeEviction && (
+                      <div className="cfg-eviction-explainer">
+                        <div className="cfg-explainer-grid">
+                          <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
+                            <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
+                          </div>
+                          <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
+                            <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
+                          </div>
+                          <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
+                            <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
+                          </div>
+                          <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
+                            <strong>Custom</strong> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {isNativeDecay && (
+                      <div className="cfg-section cfg-decay-config">
+                        <div className="cfg-section-header">
+                          <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                          <div>
+                            <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
+                            <p className="cfg-section-desc">
+                              Same algorithm as the JS core - <code>score × exp(weight × value)</code>.
+                              Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
+                            </p>
+                          </div>
+                        </div>
+                        <div className="cfg-numbers-grid">
+                          <NumberStepper
+                            opt={DECAY_HALFLIFE_OPTION}
+                            value={numbers.decayHalfLife ?? 7}
+                            onChange={(v) => handleNumberChange("decayHalfLife", v)}
+                          />
+                          <div className="cfg-decay-hint">
+                            After {numbers.decayHalfLife ?? 7} day{(numbers.decayHalfLife ?? 7) !== 1 ? "s" : ""} without access, an entry's base score drops to 50%.
+                          </div>
+                        </div>
+                        <div className="cfg-numbers-grid">
+                          {DECAY_WEIGHT_OPTIONS.map((opt) => (
+                            <div key={opt.id} className="cfg-decay-weight-row">
+                              <NumberStepper
+                                opt={opt}
+                                value={numbers[opt.id] ?? opt.value}
+                                onChange={(v) => handleNumberChange(opt.id, v)}
+                              />
+                              <div className="cfg-decay-hint">
+                                {describeDecayWeight(opt.id, numbers[opt.id] ?? 0)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {isNativeEviction && (
+                      <EvictionSimulation
+                        policy={nativePolicy === "custom" ? "decay" : nativePolicy}
+                        halfLifeDays={numbers.decayHalfLife ?? 7}
+                        sizeWeight={numbers.decaySizeWeight ?? 0}
+                        ageWeight={numbers.decayAgeWeight ?? 0}
+                        maxSizeMB={numbers.maxSize ?? 500}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+
+            {/* Toggle features */}
+            {TOGGLE_FEATURES.map((opt) => {
+              const isDisabled = opt.disabledWhen?.(ctx) ?? false;
+              const toggle = (
+                <ToggleSwitch
+                  key={opt.id}
+                  option={opt}
+                  enabled={toggles[opt.id] ?? false}
+                  onToggle={() => handleToggle(opt.id)}
+                  numbers={numbers}
+                  onNumberChange={handleNumberChange}
+                  disabled={isDisabled}
+                  disabledMessage={isDisabled ? opt.disabledMessage : undefined}
+                />
               );
+              // Video Shape carries two extra pickers (storage + eviction) that
+              // only make sense while the toggle is on, plus a line spelling out
+              // what the pair resolves to - two of the combinations do not
+              // resolve to what they literally say.
+              if (opt.id === "videoShape" && toggles.videoShape) {
+                const vc = resolveVideoShape(ctx);
+                return (
+                  <div key={opt.id}>
+                    {toggle}
+                    <PillPicker
+                      section={VIDEO_STORAGE_MODE}
+                      selected={singleSelections.videoStorageMode ?? "auto"}
+                      onSelect={(id) => handleSingleSelect("videoStorageMode", id)}
+                      ctx={ctx}
+                    />
+                    <PillPicker
+                      section={VIDEO_EVICTION_MODE}
+                      selected={singleSelections.videoEvictionMode ?? "chunk"}
+                      onSelect={(id) => handleSingleSelect("videoEvictionMode", id)}
+                      ctx={ctx}
+                    />
+                    <p className={vc.contradictory ? "cfg-video-shape-warn" : "cfg-video-shape-note"}>
+                      {vc.contradictory
+                        ? "A whole file has nothing to reclaim piecewise, so the core refuses this pairing: eviction is downgraded to whole and a warning is logged. Leave the storage mode unset to get chunk eviction."
+                        : `Resolves to: ${videoShapeNote(vc)}.`}
+                    </p>
+                  </div>
+                );
+              }
+              return toggle;
             })}
 
-          {/* Toggle features */}
-          {TOGGLE_FEATURES.map((opt) => {
-            const isDisabled = opt.disabledWhen?.(ctx) ?? false;
-            const toggle = (
-              <ToggleSwitch
-                key={opt.id}
-                option={opt}
-                enabled={toggles[opt.id] ?? false}
-                onToggle={() => handleToggle(opt.id)}
-                numbers={numbers}
-                onNumberChange={handleNumberChange}
-                disabled={isDisabled}
-                disabledMessage={isDisabled ? opt.disabledMessage : undefined}
-              />
-            );
-            // Video Shape carries two extra pickers (storage + eviction) that
-            // only make sense while the toggle is on, plus a line spelling out
-            // what the pair resolves to - two of the combinations do not
-            // resolve to what they literally say.
-            if (opt.id === "videoShape" && toggles.videoShape) {
-              const vc = resolveVideoShape(ctx);
-              return (
-                <div key={opt.id}>
-                  {toggle}
-                  <PillPicker
-                    section={VIDEO_STORAGE_MODE}
-                    selected={singleSelections.videoStorageMode ?? "auto"}
-                    onSelect={(id) => handleSingleSelect("videoStorageMode", id)}
-                    ctx={ctx}
-                  />
-                  <PillPicker
-                    section={VIDEO_EVICTION_MODE}
-                    selected={singleSelections.videoEvictionMode ?? "chunk"}
-                    onSelect={(id) => handleSingleSelect("videoEvictionMode", id)}
-                    ctx={ctx}
-                  />
-                  <p className={vc.contradictory ? "cfg-video-shape-warn" : "cfg-video-shape-note"}>
-                    {vc.contradictory
-                      ? "A whole file has nothing to reclaim piecewise, so the core refuses this pairing: eviction is downgraded to whole and a warning is logged. Leave the storage mode unset to get chunk eviction."
-                      : `Resolves to: ${videoShapeNote(vc)}.`}
-                  </p>
-                </div>
-              );
-            }
-            return toggle;
-          })}
-
-          {/* Retry & Reconnect - two-lane configuration */}
-          <RetrySection
-            toggles={toggles}
-            numbers={numbers}
-            singleSelections={singleSelections}
-            onToggle={handleToggle}
-            onNumberChange={handleNumberChange}
-            onSelect={handleSingleSelect}
-          />
-
-          {/* Negative cache - the other half of the failure story */}
-          <NegativeCacheSection
-            toggles={toggles}
-            numbers={numbers}
-            singleSelections={singleSelections}
-            onToggle={handleToggle}
-            onNumberChange={handleNumberChange}
-            onSelect={handleSingleSelect}
-          />
-
-          {/* Index persistence & coherence - same knobs on both cores */}
-          <IndexTuningSection
-            ctx={ctx}
-            toggles={toggles}
-            numbers={numbers}
-            singleSelections={singleSelections}
-            onToggle={handleToggle}
-            onNumberChange={handleNumberChange}
-            onSelect={handleSingleSelect}
-          />
-
-          <StickyHeader
-            title="Per-Item Options"
-            subtitle="override per get() / put() call"
-            variant="item"
-          />
-
-          <PillPicker
-            section={PER_ITEM_STRATEGIES}
-            selected={singleSelections.perItemStrategy ?? "inherit"}
-            onSelect={(id) => handleSingleSelect("perItemStrategy", id)}
-          />
-
-          {itemCaps.identity && (
-            <PillPicker
-              section={PER_ITEM_NAMING}
-              selected={singleSelections.perItemNaming ?? "inherit"}
-              onSelect={(id) => handleSingleSelect("perItemNaming", id)}
+            {/* Retry & Reconnect - two-lane configuration */}
+            <RetrySection
+              toggles={toggles}
+              numbers={numbers}
+              singleSelections={singleSelections}
+              onToggle={handleToggle}
+              onNumberChange={handleNumberChange}
+              onSelect={handleSingleSelect}
             />
-          )}
 
-          <PillPicker
-            section={PER_ITEM_PRIORITY}
-            selected={singleSelections.perItemPriority ?? "default"}
-            onSelect={(id) => handleSingleSelect("perItemPriority", id)}
-          />
-
-          {itemCaps.identity && (
-            <PillPicker
-              section={PER_ITEM_CREDENTIALS}
-              selected={singleSelections.perItemCredentials ?? "default"}
-              onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
+            {/* Negative cache - the other half of the failure story */}
+            <NegativeCacheSection
+              toggles={toggles}
+              numbers={numbers}
+              singleSelections={singleSelections}
+              onToggle={handleToggle}
+              onNumberChange={handleNumberChange}
+              onSelect={handleSingleSelect}
             />
-          )}
 
-          {/* Per-item URL source (direct vs per-request signed-URL resolver) */}
-          <PillPicker
-            section={PER_ITEM_URL_SOURCE}
-            selected={singleSelections.perItemUrlSource ?? "inherit"}
-            onSelect={(id) => handleSingleSelect("perItemUrlSource", id)}
-            ctx={ctx}
-          />
+            {/* Index persistence & coherence - same knobs on both cores */}
+            <IndexTuningSection
+              ctx={ctx}
+              toggles={toggles}
+              numbers={numbers}
+              singleSelections={singleSelections}
+              onToggle={handleToggle}
+              onNumberChange={handleNumberChange}
+              onSelect={handleSingleSelect}
+            />
 
-          {/* HTTP method + body - JS core only (fetch-time, not persisted) */}
-          {itemCaps.methodBody && (
-            <>
+            <StickyHeader
+              title="Per-Item Options"
+              subtitle="override per get() / put() call"
+              variant="item"
+            />
+
+            <PillPicker
+              section={PER_ITEM_STRATEGIES}
+              selected={singleSelections.perItemStrategy ?? "inherit"}
+              onSelect={(id) => handleSingleSelect("perItemStrategy", id)}
+            />
+
+            {itemCaps.identity && (
               <PillPicker
-                section={PER_ITEM_METHOD}
-                selected={singleSelections.perItemMethod ?? "default"}
-                onSelect={(id) => handleSingleSelect("perItemMethod", id)}
+                section={PER_ITEM_NAMING}
+                selected={singleSelections.perItemNaming ?? "inherit"}
+                onSelect={(id) => handleSingleSelect("perItemNaming", id)}
               />
-              {["post", "put", "patch"].includes(singleSelections.perItemMethod ?? "default") && (
-                <div className="cfg-section">
-                  <div className="cfg-text-grid">
-                    <TextInput
-                      opt={PER_ITEM_BODY_OPTION}
-                      value={texts.perItemBody ?? ""}
-                      onChange={(v) => handleTextChange("perItemBody", v)}
-                    />
+            )}
+
+            <PillPicker
+              section={PER_ITEM_PRIORITY}
+              selected={singleSelections.perItemPriority ?? "default"}
+              onSelect={(id) => handleSingleSelect("perItemPriority", id)}
+            />
+
+            {itemCaps.identity && (
+              <PillPicker
+                section={PER_ITEM_CREDENTIALS}
+                selected={singleSelections.perItemCredentials ?? "default"}
+                onSelect={(id) => handleSingleSelect("perItemCredentials", id)}
+              />
+            )}
+
+            {/* Per-item URL source (direct vs per-request signed-URL resolver) */}
+            <PillPicker
+              section={PER_ITEM_URL_SOURCE}
+              selected={singleSelections.perItemUrlSource ?? "inherit"}
+              onSelect={(id) => handleSingleSelect("perItemUrlSource", id)}
+              ctx={ctx}
+            />
+
+            {/* HTTP method + body - JS core only (fetch-time, not persisted) */}
+            {itemCaps.methodBody && (
+              <>
+                <PillPicker
+                  section={PER_ITEM_METHOD}
+                  selected={singleSelections.perItemMethod ?? "default"}
+                  onSelect={(id) => handleSingleSelect("perItemMethod", id)}
+                />
+                {["post", "put", "patch"].includes(singleSelections.perItemMethod ?? "default") && (
+                  <div className="cfg-section">
+                    <div className="cfg-text-grid">
+                      <TextInput
+                        opt={PER_ITEM_BODY_OPTION}
+                        value={texts.perItemBody ?? ""}
+                        onChange={(v) => handleTextChange("perItemBody", v)}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
-            </>
-          )}
+                )}
+              </>
+            )}
 
-          {/* Range (partial fetch) - every binding */}
-          <PillPicker
-            section={PER_ITEM_RANGE}
-            selected={singleSelections.perItemRange ?? "none"}
-            onSelect={(id) => handleSingleSelect("perItemRange", id)}
-          />
-          {(singleSelections.perItemRange ?? "none") === "bytes" && (
-            <div className="cfg-section">
-              <div className="cfg-numbers-grid">
-                <NumberStepper
-                  opt={{ id: "perItemRangeFromByte", label: "fromBytes (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
-                  value={numbers.perItemRangeFromByte ?? 0}
-                  onChange={(v) => handleNumberChange("perItemRangeFromByte", v)}
-                />
-                <NumberStepper
-                  opt={{ id: "perItemRangeToByte", label: "toBytes (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
-                  value={numbers.perItemRangeToByte ?? 1_048_576}
-                  onChange={(v) => handleNumberChange("perItemRangeToByte", v)}
-                />
-              </div>
-            </div>
-          )}
-          {(singleSelections.perItemRange ?? "none") === "seconds" && (
-            <div className="cfg-section">
-              <div className="cfg-numbers-grid">
-                <NumberStepper
-                  opt={{ id: "perItemRangeFromSec", label: "fromSeconds (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
-                  value={numbers.perItemRangeFromSec ?? 0}
-                  onChange={(v) => handleNumberChange("perItemRangeFromSec", v)}
-                />
-                <NumberStepper
-                  opt={{ id: "perItemRangeToSec", label: "toSeconds (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
-                  value={numbers.perItemRangeToSec ?? 30}
-                  onChange={(v) => handleNumberChange("perItemRangeToSec", v)}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Per-item retry override - two independent lanes, inherit/override */}
-          <PerItemRetrySection
-            toggles={toggles}
-            numbers={numbers}
-            singleSelections={singleSelections}
-            onToggle={handleToggle}
-            onNumberChange={handleNumberChange}
-            onSelect={handleSingleSelect}
-          />
-
-          {/* Per-item identity & overrides */}
-          <div className="cfg-section">
-            <div className="cfg-section-header">
-              <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
-              <div>
-                <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
-                <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
-              </div>
-            </div>
-            <div className="cfg-text-grid">
-              {PER_ITEM_TEXT_OPTIONS
-                .filter((opt) => itemCaps.identity || opt.id !== "perItemFilename")
-                .map((opt) => (
-                  <TextInput
-                    key={opt.id}
-                    opt={opt}
-                    value={texts[opt.id] ?? ""}
-                    onChange={(v) => handleTextChange(opt.id, v)}
+            {/* Range (partial fetch) - every binding */}
+            <PillPicker
+              section={PER_ITEM_RANGE}
+              selected={singleSelections.perItemRange ?? "none"}
+              onSelect={(id) => handleSingleSelect("perItemRange", id)}
+            />
+            {(singleSelections.perItemRange ?? "none") === "bytes" && (
+              <div className="cfg-section">
+                <div className="cfg-numbers-grid">
+                  <NumberStepper
+                    opt={{ id: "perItemRangeFromByte", label: "fromBytes (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                    value={numbers.perItemRangeFromByte ?? 0}
+                    onChange={(v) => handleNumberChange("perItemRangeFromByte", v)}
                   />
-                ))}
-            </div>
-          </div>
-
-          {/* Per-item numeric / toggle settings */}
-          <div className="cfg-section">
-            <div className="cfg-numbers-grid">
-              <NumberStepper
-                opt={{ id: "perItemTtl", label: "TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
-                value={numbers.perItemTtl ?? 0}
-                onChange={(v) => handleNumberChange("perItemTtl", v)}
-                disabled={toggles.perItemTtlUnset !== false}
-              />
-            </div>
-            <div className="cfg-toggle-inline" data-cfg-control="perItemTtlUnset" onClick={() => handleToggle("perItemTtlUnset")}>
-              <div className={`cfg-switch small${toggles.perItemTtlUnset !== false ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>TTL not specified <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">
-                  Emits <code>null</code> - this request inherits the cache's <code>defaultTTL</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
-                </p>
-              </div>
-            </div>
-            {toggles.perItemTtlUnset === false && (numbers.perItemTtl ?? 0) === 0 && (
-              <div className="cfg-ttl-zero-hint">
-                <code>ttl: 0</code> overrides an inherited <code>defaultTTL</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
+                  <NumberStepper
+                    opt={{ id: "perItemRangeToByte", label: "toBytes (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                    value={numbers.perItemRangeToByte ?? 1_048_576}
+                    onChange={(v) => handleNumberChange("perItemRangeToByte", v)}
+                  />
+                </div>
               </div>
             )}
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemNegativeCacheBypass")}>
-              <div className={`cfg-switch small${toggles.perItemNegativeCacheBypass ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
+            {(singleSelections.perItemRange ?? "none") === "seconds" && (
+              <div className="cfg-section">
+                <div className="cfg-numbers-grid">
+                  <NumberStepper
+                    opt={{ id: "perItemRangeFromSec", label: "fromSeconds (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
+                    value={numbers.perItemRangeFromSec ?? 0}
+                    onChange={(v) => handleNumberChange("perItemRangeFromSec", v)}
+                  />
+                  <NumberStepper
+                    opt={{ id: "perItemRangeToSec", label: "toSeconds (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
+                    value={numbers.perItemRangeToSec ?? 30}
+                    onChange={(v) => handleNumberChange("perItemRangeToSec", v)}
+                  />
+                </div>
               </div>
-              <div>
-                <span>Force through an active suppression window</span>
-                <p className="cfg-toggle-desc">
-                  Emits <code>{"negativeCache: { consult: false }"}</code> - the escape hatch a &ldquo;try again&rdquo;
-                  button sends. Only meaningful with the Negative Cache section switched on above.
-                </p>
+            )}
+
+            {/* Per-item retry override - two independent lanes, inherit/override */}
+            <PerItemRetrySection
+              toggles={toggles}
+              numbers={numbers}
+              singleSelections={singleSelections}
+              onToggle={handleToggle}
+              onNumberChange={handleNumberChange}
+              onSelect={handleSingleSelect}
+            />
+
+            {/* Per-item identity & overrides */}
+            <div className="cfg-section">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
+                <div>
+                  <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
+                  <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
+                </div>
+              </div>
+              <div className="cfg-text-grid">
+                {PER_ITEM_TEXT_OPTIONS
+                  .filter((opt) => itemCaps.identity || opt.id !== "perItemFilename")
+                  .map((opt) => (
+                    <TextInput
+                      key={opt.id}
+                      opt={opt}
+                      value={texts[opt.id] ?? ""}
+                      onChange={(v) => handleTextChange(opt.id, v)}
+                    />
+                  ))}
               </div>
             </div>
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPinned")}>
-              <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
+
+            {/* Per-item numeric / toggle settings */}
+            <div className="cfg-section">
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={{ id: "perItemTtl", label: "TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
+                  value={numbers.perItemTtl ?? 0}
+                  onChange={(v) => handleNumberChange("perItemTtl", v)}
+                  disabled={toggles.perItemTtlUnset !== false}
+                />
               </div>
-              <div>
-                <span>Pin entry (exclude from eviction &amp; sweeps)</span>
-                <p className="cfg-toggle-desc">Pinned entries are kept regardless of size pressure.</p>
+              <div className="cfg-toggle-inline" data-cfg-control="perItemTtlUnset" onClick={() => handleToggle("perItemTtlUnset")}>
+                <div className={`cfg-switch small${toggles.perItemTtlUnset !== false ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">
+                    Emits <code>null</code> - this request inherits the cache's <code>defaultTTL</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPrefetch")}>
-              <div className={`cfg-switch small${toggles.perItemPrefetch ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
+              {toggles.perItemTtlUnset === false && (numbers.perItemTtl ?? 0) === 0 && (
+                <div className="cfg-ttl-zero-hint">
+                  <code>ttl: 0</code> overrides an inherited <code>defaultTTL</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
+                </div>
+              )}
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemNegativeCacheBypass")}>
+                <div className={`cfg-switch small${toggles.perItemNegativeCacheBypass ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Force through an active suppression window</span>
+                  <p className="cfg-toggle-desc">
+                    Emits <code>{"negativeCache: { consult: false }"}</code> - the escape hatch a &ldquo;try again&rdquo;
+                    button sends. Only meaningful with the Negative Cache section switched on above.
+                  </p>
+                </div>
               </div>
-              <div>
-                <span>Prefetch this URL (warm ahead of first use)</span>
-                <p className="cfg-toggle-desc">Fetches the entry into the cache before it's first needed, fire-and-forget at low priority so it stays behind foreground requests. Idempotent - a no-op if it's already cached.</p>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPinned")}>
+                <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Pin entry (exclude from eviction &amp; sweeps)</span>
+                  <p className="cfg-toggle-desc">Pinned entries are kept regardless of size pressure.</p>
+                </div>
               </div>
-            </div>
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIgnoreHeaders")}>
-              <div className={`cfg-switch small${toggles.perItemIgnoreHeaders ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPrefetch")}>
+                <div className={`cfg-switch small${toggles.perItemPrefetch ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Prefetch this URL (warm ahead of first use)</span>
+                  <p className="cfg-toggle-desc">Fetches the entry into the cache before it's first needed, fire-and-forget at low priority so it stays behind foreground requests. Idempotent - a no-op if it's already cached.</p>
+                </div>
               </div>
-              <div>
-                <span>Ignore server cache headers (this entry only)</span>
-                <p className="cfg-toggle-desc">Overrides the cache-level <code>ignoreServerHeaders</code> for this single call.</p>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIgnoreHeaders")}>
+                <div className={`cfg-switch small${toggles.perItemIgnoreHeaders ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Ignore server cache headers (this entry only)</span>
+                  <p className="cfg-toggle-desc">Overrides the cache-level <code>ignoreServerHeaders</code> for this single call.</p>
+                </div>
               </div>
-            </div>
-            <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIncludeQueryString")}>
-              <div className={`cfg-switch small${toggles.perItemIncludeQueryString ? " on" : ""}`}>
-                <div className="cfg-switch-thumb" />
-              </div>
-              <div>
-                <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
-                <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing. Per-item override of the cache-level setting.</p>
+              <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIncludeQueryString")}>
+                <div className={`cfg-switch small${toggles.perItemIncludeQueryString ? " on" : ""}`}>
+                  <div className="cfg-switch-thumb" />
+                </div>
+                <div>
+                  <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                  <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing. Per-item override of the cache-level setting.</p>
+                </div>
               </div>
             </div>
           </div>
