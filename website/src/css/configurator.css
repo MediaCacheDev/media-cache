@@ -274,7 +274,7 @@ html.docs-doc-id-configurator .footer {
      scroll to. Clamped rather than left a plain percentage - it has to hold
      its composition on a short laptop window without growing absurd on a
      tall monitor. */
-  height: clamp(340px, 58%, 520px);
+  height: clamp(350px, 56%, 500px);
   /* Nothing to scroll inside the masthead: on a viewport too short for all of
      it, the hint at the bottom is what gives way - the scroll it describes is
      still there, and the sections below are now their own invitation. */
@@ -285,8 +285,10 @@ html.docs-doc-id-configurator .footer {
   /* Top, not centre: the logo reads as a masthead over the selections rather
      than a splash screen floating in the middle of them. */
   justify-content: flex-start;
-  gap: 18px;
-  padding-top: 10px;
+  /* Tight enough that two lines of tagline still clear the hint pinned at the
+     masthead's bottom edge. */
+  gap: 14px;
+  padding-top: 6px;
   overflow: hidden;
   text-align: center;
 }
@@ -345,19 +347,26 @@ html.docs-doc-id-configurator .footer {
      below - the box reserves two, and a third would be cut off. */
   width: min(560px, 94%);
   height: calc(2 * 1.45em);
+  /* The logo is a 256px square with 48px of transparent canvas under the
+     illustration, so `gap` alone leaves the tagline sitting far lower than it
+     looks like it should. This claws most of that back; the figure is tied to
+     the asset, and the narrow tier below scales it with the smaller logo. */
+  margin-top: -42px;
   /* A slot the lines pass through, not a box they pass over: without this the
      arriving line spends its whole travel drawn across whatever is below the
      reel, which at this size and duration is most of what you see. */
   overflow: hidden;
-  font-size: 20px;
+  font-size: 23px;
   line-height: 1.45;
 }
 
 /* One column instead of two, so the reel has roughly a phone's width to wrap
-   in and the long taglines would run to three lines. */
+   in. Every tagline still comes in under the two lines the box reserves - the
+   italic serif is narrow - but only just, hence the step down. */
 @media (max-width: 700px) {
   .cfg-hero-reel {
-    font-size: 17px;
+    font-size: 19px;
+    margin-top: -32px;
   }
 }
 
