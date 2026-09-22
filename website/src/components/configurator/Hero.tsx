@@ -11,8 +11,14 @@ import useBaseUrl from "@docusaurus/useBaseUrl";
  * (see configurator.css), not by anything here.
  */
 
-/** How long a tagline holds still before the next one scrolls in. */
-const DWELL_MS = 4200;
+/**
+ * How long there is between one tagline arriving and the next one leaving.
+ *
+ * Not how long a line stands still: the scroll itself takes 2.48s (see
+ * `.cfg-hero-tagline` in configurator.css), so the rest of this is the pause,
+ * and shortening one without the other leaves the reel permanently in motion.
+ */
+const DWELL_MS = 6000;
 
 const TAGLINES = [
   "The Cache remembereth what the network forgetteth.",

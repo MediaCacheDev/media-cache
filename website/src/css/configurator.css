@@ -388,14 +388,15 @@ html.docs-doc-id-configurator .footer {
 }
 
 /* Unhurried: the reel is something to read, not a notification, and the travel
-   is what makes it read as one continuous strip rather than a swap. Still well
-   inside the dwell between changes (`DWELL_MS` in Hero.tsx). */
+   is what makes it read as one continuous strip rather than a swap.    The pause
+   between changes is whatever `DWELL_MS` in Hero.tsx has left over after
+   this, currently about three and a half seconds, so the two move together. */
 .cfg-hero-tagline.entering {
-  animation: cfg-hero-tagline-in 1240ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: cfg-hero-tagline-in 2480ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 
 .cfg-hero-tagline.leaving {
-  animation: cfg-hero-tagline-out 1240ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: cfg-hero-tagline-out 2480ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 
 /* The reel is the point, so it keeps running - but without the travel, which
@@ -403,7 +404,7 @@ html.docs-doc-id-configurator .footer {
 @media (prefers-reduced-motion: reduce) {
   .cfg-hero-tagline.entering,
   .cfg-hero-tagline.leaving {
-    animation-duration: 720ms;
+    animation-duration: 1440ms;
   }
 
   @keyframes cfg-hero-tagline-in {
