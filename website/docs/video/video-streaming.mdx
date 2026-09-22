@@ -68,6 +68,13 @@ storage substrate - a `RangeStore` over any `StorageAdapter` (OPFS, IndexedDB,
 Cache API; MSE also supports in-memory) - and one set of transport controls and
 events, so the calling code is identical regardless of which path runs.
 
+The handle comes back synchronously - `video.src = cache.stream(url).src` binds
+in the same tick - and is *also* a promise for itself, settling with
+`handle.ready`. So `const handle = await cache.stream(url)` is equally valid,
+and means "once the head probe has landed". Same shape `cache.get()` returns,
+and it is what lets React Native name one `stream()` across an engine that
+opens its session over a bridge and one that does not.
+
 ```ts
 const handle = cache.stream("/api/media/manta.mp4", {
   downloadMode: "progressive",   // or "full"

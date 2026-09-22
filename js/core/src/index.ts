@@ -225,6 +225,7 @@ export type {
   Handle,
   StreamOptions,
   StreamHandle,
+  AwaitableStreamHandle,
   WarmVideoSectionOptions,
   WarmVideoSectionResult,
   StreamEventMap,

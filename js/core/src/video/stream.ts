@@ -17,6 +17,7 @@
 import type {
   ByteRange,
   StreamEventMap,
+  AwaitableStreamHandle,
   StreamHandle,
   StreamOptions,
   VideoStorageMode,
@@ -66,14 +67,14 @@ export function createStream(
   cache: MediaCache,
   url: string | null,
   options: StreamOptions = {},
-): StreamHandle {
+): AwaitableStreamHandle {
   // Format-aware façade: adaptive (HLS/DASH) sources route to the cached
   // adaptive player (hls.js / dash.js) wrapped as a StreamHandle. Progressive
   // MP4/WebM keep the RangeStore + MSE/SW path below. Signed (URL-less) streams
   // stay progressive - the adaptive player needs a manifest URL.
   const adaptiveFormat = options.format ?? (url ? detectAdaptiveFormat(url) : null);
   if (adaptiveFormat && url) {
-    return createAdaptiveStreamHandle(cache, url, adaptiveFormat, options);
+    return awaitable(createAdaptiveStreamHandle(cache, url, adaptiveFormat, options));
   }
 
   const key = resolveCacheKey(url ?? "", options, cache._config);
@@ -493,7 +494,7 @@ export function createStream(
     controller?.seek(timeMs);
   }
 
-  return {
+  return awaitable({
     key,
     src: handleSrc,
     serviceWorker: cache.isServiceWorkerControlled,
@@ -523,5 +524,24 @@ export function createStream(
     },
     cancel,
     abort: cancel,
-  };
+  });
+}
+
+/**
+ * Make a handle awaitable: the returned object carries every member of
+ * `handle` (getters included, so `playing` and `currentTime` stay live) and is
+ * also a promise that settles with `handle.ready`.
+ *
+ * The promise resolves with the plain handle rather than with itself, which a
+ * thenable may not do. It is pre-caught so a web caller who never awaits does
+ * not see an unhandled rejection for a failure `handle.ready` already reports;
+ * that mark does not swallow it for anyone who does await.
+ */
+function awaitable(handle: StreamHandle): AwaitableStreamHandle {
+  const settled = handle.ready.then(() => handle);
+  settled.catch(() => {});
+  return Object.defineProperties(
+    settled,
+    Object.getOwnPropertyDescriptors(handle),
+  ) as unknown as AwaitableStreamHandle;
 }

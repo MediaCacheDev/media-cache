@@ -85,6 +85,30 @@ describe("cache.stream()", () => {
     cache.destroy();
   });
 
+  it("hands back a handle that is also a promise for itself", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = new MediaCache({ storage, request: fn as any });
+
+    // Web reads it in the same tick - that is what binds `<video src>`.
+    const handle = cache.stream(TEST_URL);
+    expect(handle.src).toBe(TEST_URL);
+
+    // React Native awaits it instead, and gets the same handle once the head
+    // probe has settled.
+    const awaited = await handle;
+    expect(awaited.key).toBe(handle.key);
+    expect(awaited.session).toBe(handle.session);
+
+    // Live getters survive the wrapping - they are accessors, not values
+    // copied at the moment the promise was built.
+    expect(handle.playing).toBe(false);
+    expect(handle.totalSize).toBe(FILE_SIZE);
+
+    handle.cancel();
+    cache.destroy();
+  });
+
   it("is prefetch-only: warms the head, never the whole file", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn, ranges } = rangeFetcher(makeData(FILE_SIZE));

@@ -1919,6 +1919,18 @@ export interface StreamHandle {
 }
 
 /**
+ * What `cache.stream()` hands back: a {@link StreamHandle} that is also a
+ * promise for itself, settling with {@link StreamHandle.ready}.
+ *
+ * The same shape `get()` returns (a real promise carrying the handle's
+ * members), and for the same reason. Web binds the handle in the same tick -
+ * `video.src = cache.stream(url).src` - while React Native, whose native
+ * engine has to cross a bridge to open a session, awaits. One member, both
+ * uses, and no union for a caller to narrow.
+ */
+export type AwaitableStreamHandle = StreamHandle & Promise<StreamHandle>;
+
+/**
  * Byte range descriptor for range caching - the coverage form, as reported by
  * the RangeStore, `getBufferedRanges()` and progress events.
  *

@@ -25,6 +25,7 @@ import type {
   RangeRequest,
   TimeRange,
   StorageAdapter,
+  AwaitableStreamHandle,
   StreamHandle,
   StreamOptions,
   VideoShape,
@@ -2226,7 +2227,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     stream(
       urlOrOptions: string | StreamOptions,
       options?: StreamOptions,
-    ): StreamHandle {
+    ): AwaitableStreamHandle {
       // Overload 1 - regular video: stream(url, options?).
       if (typeof urlOrOptions === "string") {
         return createStream(cache, urlOrOptions, options);
@@ -2531,13 +2532,13 @@ export interface MediaCache {
    *   routes by cache key. `resolveSignedUrl` may instead come from
    *   `MediaCacheConfig.resolveSignedUrl`.
    */
-  stream(url: string, options?: StreamOptions): StreamHandle;
+  stream(url: string, options?: StreamOptions): AwaitableStreamHandle;
   stream(
     options: StreamOptions & {
       cacheKey: string;
       resolveSignedUrl?: SignedUrlResolver;
     },
-  ): StreamHandle;
+  ): AwaitableStreamHandle;
   /**
    * Open a composite cache entry - one parent key whose bytes are addressed by
    * **offset** (Layer 1: `writeChunk`/`readChunk`/`ranges`/`evictChunk`) and,
