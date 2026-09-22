@@ -274,7 +274,7 @@ html.docs-doc-id-configurator .footer {
      scroll to. Clamped rather than left a plain percentage - it has to hold
      its composition on a short laptop window without growing absurd on a
      tall monitor. */
-  height: clamp(350px, 56%, 500px);
+  height: clamp(340px, 52%, 470px);
   /* Nothing to scroll inside the masthead: on a viewport too short for all of
      it, the hint at the bottom is what gives way - the scroll it describes is
      still there, and the sections below are now their own invitation. */
@@ -456,7 +456,7 @@ html.docs-doc-id-configurator .footer {
    affordance for scrolling belongs at the edge being scrolled past. */
 .cfg-hero-hint {
   position: absolute;
-  bottom: 22px;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
