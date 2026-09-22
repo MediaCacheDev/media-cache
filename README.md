@@ -8,7 +8,7 @@
 
 **Universal media cache for every platform and framework.**
 
-Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) - on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache - binary data is first-class, right down to the byte: cache anything - videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** - precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, pattern, or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering-picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) - every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
+Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) - on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache - binary data is first-class, right down to the byte: cache anything - videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** - precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering-picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) - every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
 
 Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
 
@@ -5281,7 +5281,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` -
 | 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
 | 9 | `cacheEvicted` | An entry is evicted (LRU, LFU, Decay, or TTL). | `reason`, `freedBytes` |
 | 10 | `cacheExpired` | An entry's TTL has expired. | - |
-| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
+| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key or tag). | `mode`, `tags?` |
 | 12 | `cacheCleared` | The entire cache is cleared. | - |
 | 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
@@ -6884,26 +6884,24 @@ const cache = MediaCache.create({
 
 ## Cache Invalidation
 
-Four ways to remove or refresh entries, on every platform: **by key**, **by
-tag**, **everything at once**, and (JS core) **by pattern**. Invalidation is
-unconditional - unlike eviction it ignores TTL, pinning, and policy scoring;
-if you name an entry, it goes.
+Three ways to remove or refresh entries, on every platform: **by key**, **by
+tag**, and **everything at once**. Invalidation is unconditional - unlike
+eviction it ignores TTL, pinning, and policy scoring; if you name an entry, it
+goes.
 
 | Operation | What it does | Platforms |
 |---|---|---|
 | `invalidate(key)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
 | `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
-| `invalidateByPattern(pattern)` | Delete every entry whose key matches a string prefix or `RegExp`. | JS core |
 | `delete(key)` / `deleteMany(keys)` | Alias for hard-invalidating one/many known keys (no URL→key derivation). | JS core |
 | `clear()` | Delete everything - bytes, index, stats. | All |
 
 <!-- docs:tabs fences -->
 
 ```typescript
-// Web / JS - hard delete, soft (revalidate) delete, pattern, tag, all
+// Web / JS - hard delete, soft (revalidate) delete, tag, all
 await cache.invalidate("https://cdn.example.com/image.jpg");
 await cache.invalidate("https://cdn.example.com/config.json", { mode: "soft" });
-await cache.invalidateByPattern(/^https:\/\/cdn\.example\.com\/avatars\//);
 const n = await cache.invalidateByTag("user-avatars");   // → entries removed
 await cache.clear();
 ```

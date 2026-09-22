@@ -2278,7 +2278,6 @@ export interface CacheEvictedEvent extends CacheEvent {
 export interface CacheInvalidatedEvent extends CacheEvent {
   type: "cacheInvalidated";
   mode: InvalidationMode;
-  pattern?: string | RegExp;
   tags?: string[];
 }
 

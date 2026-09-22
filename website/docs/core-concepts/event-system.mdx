@@ -22,7 +22,7 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` -
 | 8 | `cacheStored` | A new entry is written to the cache index. | `sizeBytes` |
 | 9 | `cacheEvicted` | An entry is evicted (LRU, LFU, Decay, or TTL). | `reason`, `freedBytes` |
 | 10 | `cacheExpired` | An entry's TTL has expired. | - |
-| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key, pattern, or tag). | `mode`, `pattern?`, `tags?` |
+| 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key or tag). | `mode`, `tags?` |
 | 12 | `cacheCleared` | The entire cache is cleared. | - |
 | 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |

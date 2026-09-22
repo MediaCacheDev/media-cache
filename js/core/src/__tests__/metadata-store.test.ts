@@ -518,9 +518,9 @@ describe("MetadataStore - markStale & getExpired", () => {
   });
 });
 
-// ─── getByTag / getByPattern ─────────────────────────────────
+// ─── getByTag ────────────────────────────────────────────────
 
-describe("MetadataStore - getByTag & getByPattern", () => {
+describe("MetadataStore - getByTag", () => {
   let store: MetadataStore;
 
   beforeEach(() => {
@@ -540,22 +540,6 @@ describe("MetadataStore - getByTag & getByPattern", () => {
     expect(store.getByTag("audio")).toEqual([]);
   });
 
-  it("getByPattern matches keys with wildcard", () => {
-    const results = store.getByPattern("img*");
-    expect(results.map((e) => e.key).sort()).toEqual(["img1", "img2"]);
-  });
-
-  it("getByPattern matches URLs too", () => {
-    const results = store.getByPattern("*/vid1");
-    expect(results).toHaveLength(1);
-    expect(results[0].key).toBe("vid1");
-  });
-
-  it("getByPattern with RegExp", () => {
-    const results = store.getByPattern(/^vid/);
-    expect(results).toHaveLength(1);
-    expect(results[0].key).toBe("vid1");
-  });
 });
 
 // ─── updateLastAccess ────────────────────────────────────────

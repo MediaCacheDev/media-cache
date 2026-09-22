@@ -558,18 +558,6 @@ cache.invalidate("https://cdn.example.com/hero.jpg")
 
 This removes the cached file and metadata. The next `cache.get()` for that URL will re-fetch from the network.
 
-## Pattern-Based Invalidation
-
-Invalidate multiple entries matching a glob or regex:
-
-```javascript
-// invalidate all product images
-cache.invalidateByPattern("https://cdn.example.com/products/*")
-
-// regex
-cache.invalidateByPattern(/\/products\/\d+\.jpg$/)
-```
-
 ## Tag-Based Invalidation
 
 Assign tags when caching, then invalidate by tag:

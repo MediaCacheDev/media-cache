@@ -1578,14 +1578,6 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     });
   }
 
-  async function invalidateByPattern(pattern: string | RegExp): Promise<void> {
-    await ensureInitialized();
-    const entries = metadata.getByPattern(pattern);
-    for (const entry of entries) {
-      await eviction.evict(entry.key, "manual");
-    }
-  }
-
   async function invalidateByTag(tag: string): Promise<number> {
     await ensureInitialized();
     const entries = metadata.getByTag(tag);
@@ -2147,7 +2139,6 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     put,
     prefetch,
     invalidate,
-    invalidateByPattern,
     invalidateByTag,
     delete: del,
     deleteMany,
@@ -2577,7 +2568,6 @@ export interface MediaCache {
     options?: WarmVideoSectionOptions,
   ): Promise<WarmVideoSectionResult>;
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
-  invalidateByPattern(pattern: string | RegExp): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
   invalidateByTag(tag: string): Promise<number>;
   delete(key: string): Promise<void>;

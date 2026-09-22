@@ -734,14 +734,6 @@ export class MetadataStore {
     return this.getAll().filter((e) => e.tags.includes(tag));
   }
 
-  getByPattern(pattern: string | RegExp): CacheEntry[] {
-    const regex =
-      pattern instanceof RegExp
-        ? pattern
-        : new RegExp("^" + pattern.replace(/\*/g, ".*") + "$");
-    return this.getAll().filter((e) => regex.test(e.key) || regex.test(e.url));
-  }
-
   /**
    * A parent's cached chunks as ephemeral `CacheEntry`-shaped rows synthesized
    * from the packed table (§9) - the SINGLE source of truth for chunk metadata.

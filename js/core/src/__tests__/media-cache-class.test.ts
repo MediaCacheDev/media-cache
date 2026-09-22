@@ -39,7 +39,6 @@ const SURFACE = [
   "getQueueState",
   "has",
   "invalidate",
-  "invalidateByPattern",
   "invalidateByTag",
   "isServiceWorkerControlled",
   "list",
