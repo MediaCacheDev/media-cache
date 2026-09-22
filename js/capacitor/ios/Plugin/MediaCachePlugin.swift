@@ -15,6 +15,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getEntry", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "has", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "invalidateMany", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "invalidateByTag", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pin", returnType: CAPPluginReturnPromise),
@@ -715,6 +716,16 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         cache.invalidate(key)
         call.resolve()
+    }
+
+    @objc func invalidateMany(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"),
+              let cache = caches[cacheId] else {
+            call.reject("cacheId required")
+            return
+        }
+        let keys = (call.getArray("keys") as? [String]) ?? []
+        call.resolve(["count": cache.invalidateMany(keys)])
     }
 
     @objc func invalidateByTag(_ call: CAPPluginCall) {

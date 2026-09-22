@@ -251,6 +251,12 @@ public:
     void put(const CacheEntry& entry);
     std::optional<CacheEntry> get(const std::string& key) const;
     void remove(const std::string& key);
+    /**
+     * Drop several keys under a single lock acquisition. Returns how many of
+     * them were actually present, so a batch invalidation can report what it
+     * removed rather than what it was asked to remove.
+     */
+    int removeMany(const std::vector<std::string>& keys);
     bool has(const std::string& key) const;
     void touch(const std::string& key);  // update lastAccessedAt to now
     void touchWithDecay(const std::string& key, double lambda);  // update score + accessCount

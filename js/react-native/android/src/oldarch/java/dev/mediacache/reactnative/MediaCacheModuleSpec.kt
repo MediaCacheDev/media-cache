@@ -14,6 +14,7 @@ package dev.mediacache.reactnative
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 
 abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -30,6 +31,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun unpin(instanceId: Double, key: String, promise: Promise)
     abstract fun flushIndex(instanceId: Double, promise: Promise)
     abstract fun checkStoragePressure(instanceId: Double, deviceFreeBytes: Double, signalled: Boolean, promise: Promise)
+    abstract fun invalidateMany(instanceId: Double, keys: ReadableArray, promise: Promise)
     abstract fun invalidateByTag(instanceId: Double, tag: String, promise: Promise)
     abstract fun clear(instanceId: Double, promise: Promise)
     abstract fun stats(instanceId: Double, promise: Promise)

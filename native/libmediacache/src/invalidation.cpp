@@ -26,6 +26,29 @@ int InvalidationEngine::invalidateByPattern(const std::string& globOrRegex, Inva
     return count;
 }
 
+int InvalidationEngine::invalidateMany(const std::vector<std::string>& keys, InvalidationMode mode) {
+    if (keys.empty()) return 0;
+
+    // A soft invalidation is a read-modify-write per key and touches no bytes,
+    // so there is nothing to batch: it goes through the single-key path.
+    if (mode == InvalidationMode::Soft) {
+        int count = 0;
+        for (const auto& key : keys) {
+            if (doInvalidate(key, mode)) count++;
+        }
+        return count;
+    }
+
+    for (const auto& key : keys) {
+        store_.deleteAll(key);
+    }
+    const int removed = index_.removeMany(keys);
+    for (const auto& key : keys) {
+        notifyInvalidated(key, mode);
+    }
+    return removed;
+}
+
 int InvalidationEngine::invalidateByTag(const std::string& tag, InvalidationMode mode) {
     auto entries = index_.getByTag(tag);
     int count = 0;
@@ -56,12 +79,14 @@ void InvalidationEngine::clearAll() {
     events_.emit(event);
 }
 
-void InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode mode) {
+bool InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode mode) {
+    bool affected;
     if (mode == InvalidationMode::Hard) {
         store_.deleteAll(key);
-        index_.remove(key);
+        affected = index_.removeMany({key}) > 0;
     } else {
         auto entry = index_.get(key);
+        affected = entry.has_value();
         if (entry.has_value()) {
             CacheEntry updated = *entry;
             updated.expiresAt = 0;
@@ -81,6 +106,11 @@ void InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode m
         }
     }
 
+    notifyInvalidated(key, mode);
+    return affected;
+}
+
+void InvalidationEngine::notifyInvalidated(const std::string& key, InvalidationMode mode) {
     MC_DEBUG(log_, MC_LOG_EVENT_CACHE_INVALIDATED,
              log::str(MC_LOG_FIELD_MODE, mode == InvalidationMode::Hard ? "hard" : "soft"),
              log::str(MC_LOG_FIELD_CACHE_KEY, key));

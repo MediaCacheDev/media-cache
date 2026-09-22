@@ -209,6 +209,7 @@ instance supplies) and the wire's wrapper object.
   displaying; new loads need a fresh `get()`). `cache.destroy()` sweeps all of
   them.
 - `cache.invalidate(key)`
+- `cache.invalidateMany(keys)` → `number` (how many of them had an entry)
 - `cache.invalidateByTag(tag)` → `number`
 - `cache.clear()`
 

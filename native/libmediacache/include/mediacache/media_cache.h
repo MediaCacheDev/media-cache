@@ -411,6 +411,13 @@ public:
     // Invalidation
     void invalidate(const std::string& key,
                     InvalidationMode mode = InvalidationMode::Hard);
+    /**
+     * Invalidate a known set of keys in one call, returning how many of them
+     * had an entry. A hard pass deletes the bytes first and then drops every
+     * row under one index lock, so readers never observe a half-applied batch.
+     */
+    int invalidateMany(const std::vector<std::string>& keys,
+                       InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByPattern(const std::string& pattern,
                             InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByTag(const std::string& tag,

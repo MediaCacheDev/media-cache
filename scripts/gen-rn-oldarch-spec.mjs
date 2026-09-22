@@ -42,6 +42,7 @@ const PARAM_TYPES = {
   "string | null": "String?",
   boolean: "Boolean",
   Object: "ReadableMap",
+  "string[]": "ReadableArray",
 };
 
 // Return types. A promise becomes a trailing `promise: Promise` parameter and a
@@ -126,6 +127,7 @@ package dev.mediacache.reactnative
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 
 abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {

@@ -368,6 +368,11 @@ typedef McInvalidateNative = Void Function(
 typedef McInvalidateDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> key);
 
+typedef McInvalidateManyNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> keys, Int32 count);
+typedef McInvalidateManyDart = int Function(
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> keys, int count);
+
 typedef McInvalidateByTagNative = Int32 Function(
     Pointer<Void> cache, Pointer<Utf8> tag);
 typedef McInvalidateByTagDart = int Function(
@@ -1024,6 +1029,7 @@ class MediaCacheBindings {
   /// install path falls through to the [MethodChannel] fallback.
   McPutFromPathDart? putFromPath;
   late final McInvalidateDart invalidate;
+  late final McInvalidateManyDart invalidateMany;
   late final McInvalidateByTagDart invalidateByTag;
   late final McClearDart clear;
   late final McGetStatsDart getStats;
@@ -1142,6 +1148,9 @@ class MediaCacheBindings {
     }
     invalidate = _lib
         .lookupFunction<McInvalidateNative, McInvalidateDart>('mc_invalidate');
+    invalidateMany =
+        _lib.lookupFunction<McInvalidateManyNative, McInvalidateManyDart>(
+            'mc_invalidate_many');
     invalidateByTag =
         _lib.lookupFunction<McInvalidateByTagNative, McInvalidateByTagDart>(
             'mc_invalidate_by_tag');

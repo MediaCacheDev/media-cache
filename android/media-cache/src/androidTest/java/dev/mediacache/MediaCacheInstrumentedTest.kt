@@ -174,6 +174,33 @@ class MediaCacheInstrumentedTest {
     }
 
     @Test
+    fun invalidateManyRemovesEveryKeyItIsGiven() {
+        server.enqueue(MockResponse().setBody("one").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("two").setResponseCode(200))
+        server.enqueue(MockResponse().setBody("three").setResponseCode(200))
+
+        fetchAssertOk("/m1.txt")
+        fetchAssertOk("/m2.txt")
+        fetchAssertOk("/m3.txt")
+
+        val removed = cache.invalidateMany(listOf(url("/m1.txt"), url("/m2.txt")))
+
+        assertEquals(2, removed)
+        assertFalse(cache.has(url("/m1.txt")))
+        assertFalse(cache.has(url("/m2.txt")))
+        assertTrue(cache.has(url("/m3.txt")))
+    }
+
+    @Test
+    fun invalidateManyCountsOnlyTheKeysThatWereThere() {
+        server.enqueue(MockResponse().setBody("only-one").setResponseCode(200))
+        fetchAssertOk("/m4.txt")
+
+        assertEquals(1, cache.invalidateMany(listOf(url("/m4.txt"), "https://example.com/never-cached")))
+        assertEquals(0, cache.invalidateMany(emptyList()))
+    }
+
+    @Test
     fun invalidateByTagRemovesTaggedEntries() {
         server.enqueue(MockResponse().setBody("tagged1").setResponseCode(200))
         server.enqueue(MockResponse().setBody("tagged2").setResponseCode(200))

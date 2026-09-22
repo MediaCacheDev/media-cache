@@ -390,6 +390,21 @@ void main() {
       expect(log[0].arguments['key'], 'key1');
     });
 
+    test('invalidateMany sends the keys and returns the count', () async {
+      await initWithDefaults();
+      nextResult = 2;
+      final count = await cache.invalidateMany(['key1', 'key2']);
+      expect(count, 2);
+      expect(log[0].method, 'invalidateMany');
+      expect(log[0].arguments['keys'], ['key1', 'key2']);
+    });
+
+    test('invalidateMany with no keys never reaches native', () async {
+      await initWithDefaults();
+      expect(await cache.invalidateMany([]), 0);
+      expect(log, isEmpty);
+    });
+
     test('invalidateByTag returns count from native', () async {
       await initWithDefaults();
       nextResult = 5;

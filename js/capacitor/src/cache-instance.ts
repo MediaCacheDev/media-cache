@@ -84,6 +84,7 @@ type ExplicitMethod =
   | 'clearFailure'
   | 'clearFailures'
   | 'invalidate'
+  | 'invalidateMany'
   | 'invalidateByTag'
   | 'pin'
   | 'unpin'
@@ -597,6 +598,16 @@ export class CacheInstance {
 
   invalidate(key: string): Promise<void> {
     return this._plugin.invalidate({ cacheId: this._cacheId, key });
+  }
+
+  /**
+   * Invalidate known keys in one call; resolves how many of them had an entry.
+   * One bridge crossing rather than one per key.
+   */
+  async invalidateMany(keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    const res = await this._plugin.invalidateMany({ cacheId: this._cacheId, keys });
+    return res.count;
   }
 
   /** Invalidate every entry carrying `tag`; resolves how many were dropped. */

@@ -2206,6 +2206,14 @@ public final class MediaCache: @unchecked Sendable {
         native.invalidate(key)
     }
 
+    /// Invalidate a known set of keys in one call, returning how many of them
+    /// had an entry. The bytes go one file at a time, but the index rows drop
+    /// together, so a reader never sees half a batch.
+    @discardableResult
+    public func invalidateMany(_ keys: [String]) -> Int {
+        Int(native.invalidateMany(keys))
+    }
+
     @discardableResult
     public func invalidateByTag(_ tag: String) -> Int {
         Int(native.invalidate(byTag: tag))

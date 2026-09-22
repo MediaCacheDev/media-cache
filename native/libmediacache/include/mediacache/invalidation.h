@@ -4,6 +4,7 @@
 #include "event_emitter.h"
 #include <string>
 #include <regex>
+#include <vector>
 
 namespace mediacache {
 
@@ -23,6 +24,18 @@ public:
     InvalidationEngine(CacheIndex& index, RangeStore& store, EventEmitter& events);
 
     void invalidateByKey(const std::string& key, InvalidationMode mode = InvalidationMode::Hard);
+    /**
+     * Invalidate a known set of keys in one call. Returns how many of them had
+     * an entry, so a caller handing over a list built from stale state learns
+     * what was actually there.
+     *
+     * A hard invalidation deletes every key's bytes first, then drops all the
+     * rows in a single index pass, so the index is never held across file I/O
+     * and readers see one transition rather than N. The bytes themselves are
+     * still deleted one at a time - a filesystem offers nothing better.
+     */
+    int invalidateMany(const std::vector<std::string>& keys,
+                       InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByPattern(const std::string& globOrRegex, InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByTag(const std::string& tag, InvalidationMode mode = InvalidationMode::Hard);
     void clearAll();
@@ -34,7 +47,9 @@ private:
     RangeStore& store_;
     EventEmitter& events_;
 
-    void doInvalidate(const std::string& key, InvalidationMode mode);
+    /** Invalidate one key. Returns whether it had an entry to begin with. */
+    bool doInvalidate(const std::string& key, InvalidationMode mode);
+    void notifyInvalidated(const std::string& key, InvalidationMode mode);
     std::string globToRegex(const std::string& glob) const;
 };
 

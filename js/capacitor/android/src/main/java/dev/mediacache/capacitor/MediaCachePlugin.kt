@@ -1113,6 +1113,17 @@ class MediaCachePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun invalidateMany(call: PluginCall) {
+        val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
+        val cache = caches[cacheId] ?: return call.reject("Cache not found")
+        val keys = mutableListOf<String>()
+        call.getArray("keys")?.let { arr ->
+            for (i in 0 until arr.length()) keys.add(arr.getString(i))
+        }
+        call.resolve(JSObject().put("count", cache.invalidateMany(keys)))
+    }
+
+    @PluginMethod
     fun invalidateByTag(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")

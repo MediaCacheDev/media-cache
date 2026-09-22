@@ -1544,6 +1544,8 @@ export interface MediaCachePlugin {
 
   // Invalidation
   invalidate(options: { cacheId: string; key: string }): Promise<void>;
+  /** Invalidate known keys in one call. `count` is how many of them had an entry. */
+  invalidateMany(options: { cacheId: string; keys: string[] }): Promise<{ count: number }>;
   invalidateByTag(options: { cacheId: string; tag: string }): Promise<{ count: number }>;
   clear(options: { cacheId: string }): Promise<void>;
 

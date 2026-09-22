@@ -118,6 +118,12 @@ class NativeBridgeInstrumentedTest {
     }
 
     @Test
+    fun invalidateManyOnEmptyReturnsZero() {
+        assertEquals(0, NativeBridge.invalidateMany(cachePtr, arrayOf("nonexistent", "also-gone")))
+        assertEquals(0, NativeBridge.invalidateMany(cachePtr, emptyArray()))
+    }
+
+    @Test
     fun invalidateByTagOnEmptyReturnsZero() {
         val count = NativeBridge.invalidateByTag(cachePtr, "tagX")
         assertEquals(0, count)

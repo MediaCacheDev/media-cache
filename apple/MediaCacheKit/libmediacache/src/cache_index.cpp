@@ -464,6 +464,18 @@ void CacheIndex::remove(const std::string& key) {
     if (entries_.erase(key) > 0) markRemoved(key);
 }
 
+int CacheIndex::removeMany(const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int removed = 0;
+    for (const auto& key : keys) {
+        if (entries_.erase(key) > 0) {
+            markRemoved(key);
+            removed++;
+        }
+    }
+    return removed;
+}
+
 bool CacheIndex::has(const std::string& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     refreshFromBackendLocked(key);

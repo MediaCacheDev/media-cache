@@ -595,6 +595,15 @@ int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
 
 // Invalidation
 void mc_invalidate(mc_cache_t cache, const char* key);
+/*
+ * Invalidate `count` known keys in one call. Returns how many of them had an
+ * entry, or -1 on error. The bytes go one file at a time - a filesystem
+ * offers nothing better - but the index rows all drop under a single lock, so
+ * a concurrent reader sees the batch whole rather than halfway through.
+ *
+ * A NULL entry inside `keys` is skipped rather than being a hard error.
+ */
+int mc_invalidate_many(mc_cache_t cache, const char** keys, int count);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 

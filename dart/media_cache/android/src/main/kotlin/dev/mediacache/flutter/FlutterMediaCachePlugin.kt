@@ -337,6 +337,14 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "runBackgroundSweep" -> {
                     result.success(NativeBridge.runBackgroundSweep(call.long("cachePtr")))
                 }
+                "invalidateMany" -> {
+                    result.success(
+                        NativeBridge.invalidateMany(
+                            call.long("cachePtr"),
+                            call.strings("keys").toTypedArray(),
+                        )
+                    )
+                }
                 "invalidateByTag" -> {
                     result.success(NativeBridge.invalidateByTag(call.long("cachePtr"), call.string("tag")))
                 }
@@ -1209,3 +1217,6 @@ private fun MethodCall.long(key: String): Long =
 
 private fun MethodCall.string(key: String): String =
     argument<String>(key) ?: ""
+
+private fun MethodCall.strings(key: String): List<String> =
+    argument<List<String>>(key) ?: emptyList()

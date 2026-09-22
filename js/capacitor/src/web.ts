@@ -736,6 +736,15 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     await cache.invalidate(options.key);
   }
 
+  async invalidateMany(options: {
+    cacheId: string;
+    keys: string[];
+  }): Promise<{ count: number }> {
+    const cache = this.getCache(options.cacheId);
+    const count = await cache.invalidateMany(options.keys);
+    return { count };
+  }
+
   async invalidateByTag(options: {
     cacheId: string;
     tag: string;

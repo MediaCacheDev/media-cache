@@ -1541,6 +1541,17 @@ export class MediaCache {
     return this._nm.checkStoragePressure(this._instanceId, deviceFreeBytes, signalled);
   }
 
+  /**
+   * Invalidate known keys in one call, resolving how many of them had an
+   * entry. One bridge crossing rather than one per key, and the index rows
+   * drop together.
+   */
+  async invalidateMany(keys: string[]): Promise<number> {
+    this.ensureAlive();
+    if (keys.length === 0) return 0;
+    return this._nm.invalidateMany(this._instanceId, keys);
+  }
+
   async invalidateByTag(tag: string): Promise<number> {
     this.ensureAlive();
     return this._nm.invalidateByTag(this._instanceId, tag);

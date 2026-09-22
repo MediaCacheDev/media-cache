@@ -1592,11 +1592,18 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     await eviction.evict(key, "manual");
   }
 
-  async function deleteMany(keys: string[]): Promise<void> {
+  async function invalidateMany(keys: string[]): Promise<number> {
     await ensureInitialized();
+    let removed = 0;
     for (const key of keys) {
+      if (metadata.get(key) !== null) removed++;
       await eviction.evict(key, "manual");
     }
+    return removed;
+  }
+
+  async function deleteMany(keys: string[]): Promise<void> {
+    await invalidateMany(keys);
   }
 
   async function clear(): Promise<void> {
@@ -2140,6 +2147,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     prefetch,
     invalidate,
     invalidateByTag,
+    invalidateMany,
     delete: del,
     deleteMany,
     clear,
@@ -2570,7 +2578,13 @@ export interface MediaCache {
   invalidate(url: string, options?: { mode?: InvalidationMode }): Promise<void>;
   /** Invalidate all entries matching a tag. Returns the number of entries invalidated. */
   invalidateByTag(tag: string): Promise<number>;
+  /**
+   * Invalidate known keys in one call. Returns how many of them had an entry,
+   * so a caller working from stale state learns what was actually there.
+   */
+  invalidateMany(keys: string[]): Promise<number>;
   delete(key: string): Promise<void>;
+  /** Alias of {@link invalidateMany} that discards the count. */
   deleteMany(keys: string[]): Promise<void>;
   pin(key: string): Promise<void>;
   unpin(key: string): Promise<void>;

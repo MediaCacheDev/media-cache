@@ -256,6 +256,30 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(cache.has(server.url("/deleteme.txt")))
     }
 
+    func testInvalidateManyRemovesEveryKeyItIsGiven() async throws{
+        server.enqueue("one")
+        server.enqueue("two")
+        server.enqueue("three")
+        try await fetchAssertOk("/m1.txt")
+        try await fetchAssertOk("/m2.txt")
+        try await fetchAssertOk("/m3.txt")
+
+        let removed = cache.invalidateMany([server.url("/m1.txt"), server.url("/m2.txt")])
+        XCTAssertEqual(removed, 2)
+        XCTAssertFalse(cache.has(server.url("/m1.txt")))
+        XCTAssertFalse(cache.has(server.url("/m2.txt")))
+        XCTAssertTrue(cache.has(server.url("/m3.txt")))
+    }
+
+    func testInvalidateManyCountsOnlyTheKeysThatWereThere() async throws{
+        server.enqueue("only-one")
+        try await fetchAssertOk("/m4.txt")
+
+        let removed = cache.invalidateMany([server.url("/m4.txt"), "https://example.com/never-cached"])
+        XCTAssertEqual(removed, 1)
+        XCTAssertEqual(cache.invalidateMany([]), 0)
+    }
+
     func testInvalidateByTagRemovesTaggedEntries() async throws{
         server.enqueue("tagged1")
         server.enqueue("tagged2")

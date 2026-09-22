@@ -1572,6 +1572,7 @@ export interface NativeMediaCache {
     deviceFreeBytes: number,
     signalled: boolean,
   ): Promise<number>;
+  invalidateMany(instanceId: number, keys: string[]): Promise<number>;
   invalidateByTag(instanceId: number, tag: string): Promise<number>;
   clear(instanceId: number): Promise<void>;
   stats(instanceId: number): Promise<CacheStats>;

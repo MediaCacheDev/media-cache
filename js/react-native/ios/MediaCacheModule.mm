@@ -1089,6 +1089,29 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
     });
 }
 
+RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
+                  keys:(NSArray *)keys
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(MCBackgroundQueue(), ^{
+        @try {
+            auto* cache = [self cacheForInstance:(int)instanceId];
+            if (!cache) {
+                resolve(@(0));
+                return;
+            }
+            std::vector<std::string> list;
+            list.reserve(keys.count);
+            for (id key in keys) {
+                if ([key isKindOfClass:[NSString class]]) list.emplace_back([key UTF8String]);
+            }
+            resolve(@(cache->invalidateMany(list)));
+        } @catch (NSException *exception) {
+            reject(@"INVALIDATE_MANY_ERROR", exception.reason, nil);
+        }
+    });
+}
+
 RCT_EXPORT_METHOD(invalidateByTag:(double)instanceId
                   tag:(NSString *)tag
                   resolve:(RCTPromiseResolveBlock)resolve

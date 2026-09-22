@@ -276,6 +276,49 @@ describe("MediaCache", () => {
       expect(count).toBe(0);
       expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(true);
     });
+
+    it("invalidates a known set of keys at once", async () => {
+      await cache.get("https://cdn.example.com/a.jpg");
+      await cache.get("https://cdn.example.com/b.jpg");
+      await cache.get("https://cdn.example.com/c.jpg");
+
+      const count = await cache.invalidateMany([
+        "https://cdn.example.com/a.jpg",
+        "https://cdn.example.com/b.jpg",
+      ]);
+
+      expect(count).toBe(2);
+      expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(false);
+      expect(await cache.has("https://cdn.example.com/b.jpg")).toBe(false);
+      expect(await cache.has("https://cdn.example.com/c.jpg")).toBe(true);
+    });
+
+    it("invalidateMany counts only the keys that were there", async () => {
+      await cache.get("https://cdn.example.com/a.jpg");
+
+      const count = await cache.invalidateMany([
+        "https://cdn.example.com/a.jpg",
+        "https://cdn.example.com/never-cached.jpg",
+      ]);
+
+      expect(count).toBe(1);
+      expect(await cache.invalidateMany([])).toBe(0);
+    });
+
+    it("deleteMany is invalidateMany without the count", async () => {
+      await cache.get("https://cdn.example.com/a.jpg");
+      await cache.get("https://cdn.example.com/b.jpg");
+
+      await expect(
+        cache.deleteMany([
+          "https://cdn.example.com/a.jpg",
+          "https://cdn.example.com/b.jpg",
+        ]),
+      ).resolves.toBeUndefined();
+
+      expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(false);
+      expect(await cache.has("https://cdn.example.com/b.jpg")).toBe(false);
+    });
   });
 
   // ─── Events ─────────────────────────────────────────────

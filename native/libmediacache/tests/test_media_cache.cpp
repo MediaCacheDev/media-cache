@@ -647,6 +647,57 @@ TEST_F(MediaCacheTest, InvalidateByTag) {
     EXPECT_TRUE(cache->has(url3));
 }
 
+TEST_F(MediaCacheTest, InvalidateManyRemovesEveryKnownKey) {
+    std::string url1 = "https://example.com/batch1.mp4";
+    std::string url2 = "https://example.com/batch2.mp4";
+    std::string url3 = "https://example.com/kept.mp4";
+    setMockResponse(url1, {1, 2, 3});
+    setMockResponse(url2, {4, 5, 6});
+    setMockResponse(url3, {7, 8, 9});
+
+    auto r1 = cache->get(url1);
+    auto r2 = cache->get(url2);
+    cache->get(url3);
+    EXPECT_EQ(cache->listAll().size(), 3u);
+
+    int removed = cache->invalidateMany({r1.key, r2.key});
+    EXPECT_EQ(removed, 2);
+
+    EXPECT_FALSE(cache->has(url1));
+    EXPECT_FALSE(cache->has(url2));
+    EXPECT_TRUE(cache->has(url3));
+}
+
+TEST_F(MediaCacheTest, InvalidateManyCountsOnlyKeysThatWereThere) {
+    std::string url = "https://example.com/batch-partial.mp4";
+    setMockResponse(url, {1, 2, 3});
+    auto r = cache->get(url);
+
+    // A caller working from stale state hands over keys that are already gone;
+    // the count tells it what was actually removed.
+    EXPECT_EQ(cache->invalidateMany({r.key, "never-cached", "also-not-here"}), 1);
+    EXPECT_EQ(cache->invalidateMany({r.key}), 0);
+    EXPECT_EQ(cache->invalidateMany({}), 0);
+}
+
+TEST_F(MediaCacheTest, InvalidateManySoftKeepsTheBytesAndExpiresTheEntries) {
+    std::string url1 = "https://example.com/soft1.mp4";
+    std::string url2 = "https://example.com/soft2.mp4";
+    setMockResponse(url1, {1, 2, 3});
+    setMockResponse(url2, {4, 5, 6});
+    auto r1 = cache->get(url1);
+    auto r2 = cache->get(url2);
+
+    EXPECT_EQ(cache->invalidateMany({r1.key, r2.key}, InvalidationMode::Soft), 2);
+
+    // Soft leaves the rows in place, expired, so stale-while-revalidate can
+    // still serve them - the opposite of the hard pass above.
+    EXPECT_EQ(cache->listAll().size(), 2u);
+    auto e1 = cache->getMetadata(r1.key);
+    ASSERT_TRUE(e1.has_value());
+    EXPECT_EQ(e1->expiresAt, 0);
+}
+
 TEST_F(MediaCacheTest, MapFileReturnsValidMapping) {
     std::string url = "https://example.com/mappable.bin";
     std::vector<uint8_t> body(1024);

@@ -40,6 +40,7 @@ const SURFACE = [
   "has",
   "invalidate",
   "invalidateByTag",
+  "invalidateMany",
   "isServiceWorkerControlled",
   "list",
   "listChunks",

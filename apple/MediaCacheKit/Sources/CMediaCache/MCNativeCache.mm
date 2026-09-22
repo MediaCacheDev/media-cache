@@ -1139,6 +1139,15 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     _cache->invalidate(std::string(key.UTF8String));
 }
 
+- (int)invalidateMany:(NSArray<NSString *> *)keys {
+    std::vector<std::string> list;
+    list.reserve(keys.count);
+    for (NSString *key in keys) {
+        list.emplace_back(key.UTF8String);
+    }
+    return _cache->invalidateMany(list);
+}
+
 - (int)invalidateByTag:(NSString *)tag {
     return _cache->invalidateByTag(std::string(tag.UTF8String));
 }

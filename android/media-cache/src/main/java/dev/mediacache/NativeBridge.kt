@@ -340,6 +340,7 @@ object NativeBridge {
     ): String?
 
     external fun invalidate(ptr: Long, key: String)
+    external fun invalidateMany(ptr: Long, keys: Array<String>): Int
     external fun invalidateByTag(ptr: Long, tag: String): Int
     /** `removeOrphans` is three-state: negative inherits the cache's config. */
     external fun syncCache(ptr: Long, removeOrphans: Int): String

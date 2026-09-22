@@ -445,6 +445,17 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
             result(toJSON(arr));
         }
+        else if ([m isEqualToString:@"invalidateMany"]) {
+            auto* cache = toCache(llArg(args, @"cachePtr"));
+            std::vector<std::string> keys;
+            id raw = args[@"keys"];
+            if ([raw isKindOfClass:[NSArray class]]) {
+                for (NSString *key in (NSArray *)raw) {
+                    if ([key isKindOfClass:[NSString class]]) keys.emplace_back(key.UTF8String);
+                }
+            }
+            result(@(cache->invalidateMany(keys)));
+        }
         else if ([m isEqualToString:@"invalidateByTag"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             result(@(cache->invalidateByTag(std::string([strArg(args, @"tag") UTF8String]))));

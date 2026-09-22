@@ -986,6 +986,21 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       expect(mockNative.markActive).toHaveBeenCalledWith({ cacheId: 'cache-tail-2' });
     });
 
+    it('unwraps the count from a batch invalidation, and skips an empty one', async () => {
+      const cache = await createCache('cache-invalidate-many');
+      mockNative.invalidateMany = vi.fn().mockResolvedValue({ count: 2 });
+
+      expect(await cache.invalidateMany(['a', 'b', 'gone'])).toBe(2);
+      expect(mockNative.invalidateMany).toHaveBeenCalledWith({
+        cacheId: 'cache-invalidate-many',
+        keys: ['a', 'b', 'gone'],
+      });
+
+      // Nothing to ask native about, so the bridge is left alone.
+      expect(await cache.invalidateMany([])).toBe(0);
+      expect(mockNative.invalidateMany).toHaveBeenCalledTimes(1);
+    });
+
     it('does not answer `then`, so an instance is never mistaken for a promise', async () => {
       const cache = await createCache('cache-thenable');
       expect((cache as unknown as { then?: unknown }).then).toBeUndefined();

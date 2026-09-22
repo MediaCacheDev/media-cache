@@ -4,6 +4,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
@@ -1476,6 +1477,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.resolve(arr)
             } catch (e: Exception) {
                 promise.reject("ERR_LIST_CHUNKS", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    override fun invalidateMany(instanceId: Double, keys: ReadableArray, promise: Promise) {
+        val list = ArrayList<String>(keys.size())
+        for (i in 0 until keys.size()) {
+            keys.getString(i)?.let { list.add(it) }
+        }
+        executor.execute {
+            try {
+                promise.resolve(getInstance(instanceId.toInt()).invalidateMany(list))
+            } catch (e: Exception) {
+                promise.reject("INVALIDATE_MANY_ERROR", e.message, e)
             }
         }
     }
