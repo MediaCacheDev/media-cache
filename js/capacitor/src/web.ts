@@ -715,7 +715,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // Wrapped rather than returned bare so the web fallback resolves the same
     // shape the native bridges have to use - a plain null is not a valid
     // Capacitor result.
-    return { record: cache.getFailure(options.urlOrKey) };
+    return { record: await cache.getFailure(options.urlOrKey) };
   }
 
   async clearFailure(options: {
@@ -876,8 +876,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       }
     }
     const cache = this.getCache(options.cacheId);
-    const entry = await cache.getEntry(options.key);
-    return { size: entry?.totalBytes ?? entry?.size ?? 0 };
+    return { size: await cache.getTotalSize(options.key) };
   }
 
   async sync(options: {

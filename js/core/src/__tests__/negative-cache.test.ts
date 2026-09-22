@@ -93,7 +93,7 @@ describe("negative caching is off unless asked for", () => {
     for (let i = 0; i < 3; i++) await expectRejection(cache.get(URL_A));
 
     expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
     expect((await cache.metrics()).suppressedRequests).toBe(0);
   });
 
@@ -198,11 +198,22 @@ describe("a remembered failure suppresses the next request", () => {
       expect(err).not.toBeInstanceOf(SuppressedRequestError);
     }
     expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(cache.getFailure(URL_A)).toMatchObject({ status: 503, consecutive: 3 });
+    expect(await cache.getFailure(URL_A)).toMatchObject({ status: 503, consecutive: 3 });
 
     const err = await expectRejection(cache.get(URL_A));
     expect(err).toBeInstanceOf(SuppressedRequestError);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("answers the same record synchronously for a caller that cannot await", async () => {
+    const { fetcher } = healableFetcher(404);
+    const cache = makeCache({ fetcher, negativeCache: { enabled: true } });
+
+    await expectRejection(cache.get(URL_A));
+
+    // What a render pass reads, with no promise to unwrap first.
+    expect(cache.getFailureSync(URL_A)).toEqual(await cache.getFailure(URL_A));
+    expect(cache.getFailureSync("https://cdn.test/never-asked-for.jpg")).toBeNull();
   });
 
   it("goes back to the origin once the window lapses", async () => {
@@ -235,7 +246,7 @@ describe("a remembered failure suppresses the next request", () => {
     for (let i = 0; i < 4; i++) await expectRejection(cache.get(URL_A));
 
     expect(fetcher).toHaveBeenCalledTimes(4);
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
   });
 });
 
@@ -257,7 +268,7 @@ describe("recovery", () => {
 
     const media = await cache.get(URL_A);
     expect((await media.data()).byteLength).toBe(BODY.byteLength);
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
     // The event reports the traffic the record saved before recovering.
     expect(cleared).toHaveLength(1);
     expect(cleared[0]).toMatchObject({ suppressedHits: 1 });
@@ -330,7 +341,7 @@ describe("recovery", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(2);
     // Still remembered, and the retry counted - a bypass is not an amnesty.
-    expect(cache.getFailure(URL_A)).toMatchObject({ consecutive: 2 });
+    expect(await cache.getFailure(URL_A)).toMatchObject({ consecutive: 2 });
     expect(await expectRejection(cache.get(URL_A))).toBeInstanceOf(
       SuppressedRequestError,
     );
@@ -356,7 +367,7 @@ describe("failures that must not be remembered", () => {
 
     for (let i = 0; i < 3; i++) await expectRejection(cache.get(URL_A));
 
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
@@ -369,7 +380,7 @@ describe("failures that must not be remembered", () => {
     for (let i = 0; i < 3; i++) await expectRejection(cache.get(URL_A));
 
     // A withdrawn request is not a statement about the asset.
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
@@ -379,7 +390,7 @@ describe("failures that must not be remembered", () => {
 
     for (let i = 0; i < 3; i++) await expectRejection(cache.get(URL_A));
 
-    expect(cache.getFailure(URL_A)).toBeNull();
+    expect(await cache.getFailure(URL_A)).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
@@ -390,7 +401,7 @@ describe("failures that must not be remembered", () => {
     const before = Date.now();
     await expectRejection(cache.get(URL_A));
 
-    const record = cache.getFailure(URL_A)!;
+    const record = (await cache.getFailure(URL_A))!;
     // 120 s from the origin rather than the 300 s default.
     expect(record.suppressUntil - before).toBeGreaterThanOrEqual(119_000);
     expect(record.suppressUntil - before).toBeLessThan(125_000);
@@ -425,7 +436,7 @@ describe("composition", () => {
     // First refetch fails and is remembered; stale-if-error serves the copy.
     const stale = await cache.get(URL_A);
     expect((await stale.data()).byteLength).toBe(BODY.byteLength);
-    expect(cache.getFailure(URL_A)).toMatchObject({ status: 500 });
+    expect(await cache.getFailure(URL_A)).toMatchObject({ status: 500 });
 
     // Now the refetch is suppressed - and the user still sees the image.
     const suppressed = await cache.get(URL_A);
@@ -495,8 +506,8 @@ describe("bounding", () => {
     }
 
     expect((await cache.metrics()).activeFailures).toBe(3);
-    expect(cache.getFailure(`${URL_A}?n=1`)).toBeNull();
-    expect(cache.getFailure(`${URL_A}?n=5`)).not.toBeNull();
+    expect(await cache.getFailure(`${URL_A}?n=1`)).toBeNull();
+    expect(await cache.getFailure(`${URL_A}?n=5`)).not.toBeNull();
   });
 
   it("sweeps a record that has outlived its retention", async () => {
@@ -518,8 +529,8 @@ describe("bounding", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 12_000);
     await expectRejection(cache.get(`${URL_A}?b`));
 
-    expect(cache.getFailure(`${URL_A}?a`)).toBeNull();
-    expect(cache.getFailure(`${URL_A}?b`)).not.toBeNull();
+    expect(await cache.getFailure(`${URL_A}?a`)).toBeNull();
+    expect(await cache.getFailure(`${URL_A}?b`)).not.toBeNull();
   });
 
   it("keeps failure-only rows out of byte-pressure eviction", async () => {
@@ -546,7 +557,7 @@ describe("bounding", () => {
     // The real entry was the eviction victim; the failure row was never a
     // candidate, so the suppression still holds.
     expect(await cache.has("https://cdn.test/one.bin")).toBe(false);
-    expect(cache.getFailure(URL_A)).not.toBeNull();
+    expect(await cache.getFailure(URL_A)).not.toBeNull();
     expect(await expectRejection(cache.get(URL_A))).toBeInstanceOf(
       SuppressedRequestError,
     );
@@ -575,10 +586,12 @@ describe("persistence", () => {
 
     const second = new MediaCache(config);
     caches.push(second);
-    // `getFailure` is sync, so touch the cache once to force the index load.
-    await second.has(URL_A);
-
-    expect(second.getFailure(URL_A)).toMatchObject({ status: 404, consecutive: 1 });
+    // `getFailure` awaits initialization itself, so the persisted record is
+    // there on the first read - no warm-up call to force the index load.
+    expect(await second.getFailure(URL_A)).toMatchObject({
+      status: 404,
+      consecutive: 1,
+    });
     expect(await expectRejection(second.get(URL_A))).toBeInstanceOf(
       SuppressedRequestError,
     );

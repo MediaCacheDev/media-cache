@@ -6412,7 +6412,9 @@ binding:
 
 ```ts
 // What is known about this asset's failures, or null if nothing is.
-const failure = cache.getFailure(url);
+// `getFailureSync(url)` is the same read for a web render pass that cannot
+// await; every binding has the async one.
+const failure = await cache.getFailure(url);
 if (failure) {
   const retryAt = new Date(failure.suppressUntil);
   // → "Unavailable - retrying at 14:32" beats a broken image icon

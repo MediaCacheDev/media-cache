@@ -531,7 +531,7 @@ export interface MediaCacheBackend {
   /** Get the cached byte ranges for a given cache key (video streaming). */
   getBufferedRanges?(key: string): Promise<BackendByteRange[]>;
 
-  /** Get the total size in bytes for a given cache key. Returns 0 if unknown. */
+  /** Total bytes for a cache key: `-1` with no such entry, `0` when its size is not known yet. */
   getTotalSize?(key: string): Promise<number>;
 
   /**

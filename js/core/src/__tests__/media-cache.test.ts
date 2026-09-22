@@ -410,6 +410,19 @@ describe("MediaCache", () => {
       await cache.get("https://cdn.example.com/a.jpg");
       expect(await cache.has("https://cdn.example.com/a.jpg")).toBe(true);
     });
+
+    it("reports an entry's total size by key", async () => {
+      await cache.get("https://cdn.example.com/a.jpg");
+      const [entry] = await cache.listAll();
+
+      expect(await cache.getTotalSize(entry.key)).toBe(entry.size);
+    });
+
+    it("reports -1 for a key it has never heard of", async () => {
+      // Not 0: the native cores distinguish "no entry" from "an entry whose
+      // size is not known yet", and this has to answer the same way.
+      expect(await cache.getTotalSize("nothing-under-this-key")).toBe(-1);
+    });
   });
 
   // ─── Revalidation ──────────────────────────────────────

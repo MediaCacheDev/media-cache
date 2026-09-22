@@ -1666,7 +1666,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     };
   }
 
-  function resetMetrics(): void {
+  async function resetMetrics(): Promise<void> {
     // Only the accumulated counters are cleared. The three gauges `metrics()`
     // derives from live sources - `activeDownloads`, `queuedDownloads` and
     // `activeFailures` - are overwritten on every read, so a reset cannot and
@@ -1857,13 +1857,28 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   //
   // A key with no manifest reads as `[]` rather than throwing, which is the
   // honest answer - nothing of it is cached.
+  // The size the native facade has always reported by key. Reads the entry
+  // rather than the range map: a partially cached video knows its total from
+  // the first `Content-Range`, and coverage is what `getBufferedRanges` is for.
+  async function getTotalSize(key: string): Promise<number> {
+    await ensureInitialized();
+    const entry = getEntrySync(key);
+    // `-1` for "no such entry" and `0` for "an entry that does not know its
+    // size yet" are different answers, and `mc_get_total_size` has always
+    // drawn that line. `totalBytes` is the advertised length, known from the
+    // first `Content-Range` while most of the file is still missing; `size`
+    // is what is on disk, which is all of it once the entry is complete.
+    if (!entry) return -1;
+    return entry.totalBytes ?? entry.size ?? 0;
+  }
+
   async function getBufferedRanges(key: string): Promise<ByteRange[]> {
     await ensureInitialized();
     const map = await evictionRangeStore.getRangeMap(key);
     return map.getAll();
   }
 
-  function getFailure(url: string): import("./types.js").FailureRecord | null {
+  function getFailureSync(url: string): import("./types.js").FailureRecord | null {
     // Either form, like `has()`: the raw argument is tried as a key first so a
     // custom `cacheKey` works, then as a URL to normalize.
     return (
@@ -1871,6 +1886,16 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       metadata.get(resolveCacheKey(url, {}, config))?.failure ??
       null
     );
+  }
+
+  // Async is the portable name - every other binding reads this across a
+  // bridge - and the `await` buys initialization, exactly as on `getEntry`.
+  // `getFailureSync` stays for a render-time check that cannot await.
+  async function getFailure(
+    url: string,
+  ): Promise<import("./types.js").FailureRecord | null> {
+    await ensureInitialized();
+    return getFailureSync(url);
   }
 
   async function clearFailure(url: string): Promise<boolean> {
@@ -2178,7 +2203,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     getEntry,
     getEntrySync,
     getBufferedRanges,
+    getTotalSize,
     getFailure,
+    getFailureSync,
     clearFailure,
     clearFailures,
     // Wrapped rather than passed through, so the internal `automatic` flag stays
@@ -2625,7 +2652,7 @@ export interface MediaCache {
    * counted, and a reset that reported an in-flight download as absent would
    * be a lie rather than a fresh start.
    */
-  resetMetrics(): void;
+  resetMetrics(): Promise<void>;
   getQueueState(): QueueState;
   /**
    * Is there an entry for this URL or cache key? Accepts either - the argument
@@ -2673,6 +2700,13 @@ export interface MediaCache {
    * {@link MediaCache.getEntry} if you need to tell those apart.
    */
   getBufferedRanges(key: string): Promise<ByteRange[]>;
+  /**
+   * Total size in bytes of the entry under `key`: `-1` when there is no such
+   * entry, `0` when there is one that does not know its size yet. Matches
+   * `mc_get_total_size` on the native cores. How much of it is *cached* is
+   * {@link getBufferedRanges}.
+   */
+  getTotalSize(key: string): Promise<number>;
   /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level - same
@@ -2743,7 +2777,13 @@ export interface MediaCache {
    * answers - so this is how a UI explains itself. `suppressUntil` from the
    * record turns a dead icon into "unavailable, retrying in 2 min".
    */
-  getFailure(url: string): FailureRecord | null;
+  getFailure(url: string): Promise<FailureRecord | null>;
+  /**
+   * The same read as {@link getFailure}, without the initialization await -
+   * for a render-time check that cannot be asynchronous. Pairs with
+   * {@link getEntrySync} and, like it, is web-only.
+   */
+  getFailureSync(url: string): FailureRecord | null;
 
   /**
    * Forget this asset's failures, so the next request goes to the network
