@@ -341,10 +341,24 @@ html.docs-doc-id-configurator .footer {
    at this column's width. */
 .cfg-hero-reel {
   position: relative;
-  width: min(460px, 92%);
+  /* Wide enough that the longest tagline still takes two lines at the size
+     below - the box reserves two, and a third would be cut off. */
+  width: min(560px, 94%);
   height: calc(2 * 1.45em);
-  font-size: 17px;
+  /* A slot the lines pass through, not a box they pass over: without this the
+     arriving line spends its whole travel drawn across whatever is below the
+     reel, which at this size and duration is most of what you see. */
+  overflow: hidden;
+  font-size: 20px;
   line-height: 1.45;
+}
+
+/* One column instead of two, so the reel has roughly a phone's width to wrap
+   in and the long taglines would run to three lines. */
+@media (max-width: 700px) {
+  .cfg-hero-reel {
+    font-size: 17px;
+  }
 }
 
 .cfg-hero-tagline {
@@ -357,7 +371,9 @@ html.docs-doc-id-configurator .footer {
      line and a half below the logo while a three-liner sat tight under it. */
   align-items: flex-start;
   justify-content: center;
-  color: var(--text-secondary);
+  /* The theme's accent, as the section eyebrows and the emphasised code lines
+     use it - these are the page's epigraphs, not its captions. */
+  color: var(--otoe-gold);
   font-style: italic;
   /* Hidden by default: both slots are mid-animation the whole time they are
      mounted, and this is what the animations start and end from. */
