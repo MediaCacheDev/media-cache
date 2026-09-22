@@ -3,7 +3,10 @@ import { getBoundIndex, isJSIIndexInstalled } from "../jsi-index.js";
 import type { BackendCacheEntry, BackendCacheStats, BackendCacheMetrics } from "../backend.js";
 
 function makeStats(): BackendCacheStats {
-  return { totalSizeBytes: 2048, maxSizeBytes: 500 * 1024 * 1024, entryCount: 2, activeDownloads: 1, queuedDownloads: 3 };
+  return {
+    totalSizeBytes: 2048, maxSizeBytes: 500 * 1024 * 1024, entryCount: 2,
+    usagePercent: 0.0004, activeDownloads: 1, queuedDownloads: 3,
+  };
 }
 
 function makeMetrics(): BackendCacheMetrics {
@@ -30,6 +33,8 @@ function makeEntry(key: string, size = 1024): BackendCacheEntry {
     lastAccessedAt: now,
     expiresAt: 0,
     pinned: false,
+    tags: [],
+    requestDefaults: { refetchable: true },
   };
 }
 

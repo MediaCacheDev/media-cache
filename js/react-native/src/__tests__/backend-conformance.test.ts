@@ -23,10 +23,14 @@ import type * as Copy from "../backend-contract";
 // ── Compile-time: the copy and the original describe the same shapes ────────
 //
 // Mutual assignability rather than exact identity: the two files are
-// byte-identical apart from the import line, so what is actually under test is
-// that the five names the copy resolves locally (CacheStrategy,
-// DownloadPriority-as-Priority, PutData, SignedUrlResolver, VideoShape) still
-// mean the same thing in both packages.
+// byte-identical apart from the import lines, so what is actually under test
+// is that the names the copy resolves locally still mean the same thing in
+// both packages - the vocabulary ones (CacheStrategy,
+// DownloadPriority-as-Priority, PutData, SignedUrlResolver, VideoShape) and
+// the five shapes the contract no longer declares at all, which the copy
+// resolves from this package's `types.ts` and the core from its
+// `facade-types.ts` / `facade-entry.ts`. For those five this is the whole
+// check: nothing else compares the two declarations.
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;

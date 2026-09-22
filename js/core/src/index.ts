@@ -125,6 +125,10 @@ export {
 // core's own `CacheEntry`. See docs/js-facade-entry-mapping.md.
 export { toFacadeEntry, toRequestDefaults, entryCachedBytes } from "./facade-entry.js";
 export type { FacadeCacheEntry } from "./facade-entry.js";
+// The rest of that vocabulary, and the counters mapper both JS-engine
+// facades share. See facade-types.ts.
+export { toFacadeStats } from "./facade-types.js";
+export type { FacadeCacheStats, FacadeVideoSource } from "./facade-types.js";
 export type { RequestDefaults } from "./types.js";
 export { RangeMap } from "./range-map.js";
 export { RangeStore } from "./range-store.js";

@@ -144,7 +144,8 @@ function createMockBackend(): MediaCacheBackend {
     invalidate: vi.fn(async () => {}),
     clear: vi.fn(async () => {}),
     stats: vi.fn(async () => ({
-      totalSizeBytes: 0, maxSizeBytes: 0, entryCount: 0, activeDownloads: 0, queuedDownloads: 0,
+      totalSizeBytes: 0, maxSizeBytes: 0, entryCount: 0, usagePercent: 0,
+      activeDownloads: 0, queuedDownloads: 0,
     })),
     metrics: vi.fn(async () => ({
       totalRequests: 0, cacheHits: 0, cacheMisses: 0, hitRate: 0,

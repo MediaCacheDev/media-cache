@@ -1,4 +1,6 @@
 import type {
+  ByteRange as BackendByteRange,
+  CacheMetrics as BackendCacheMetrics,
   CacheStrategy,
   FailureRecord,
   NegativeCacheConfig,
@@ -9,6 +11,28 @@ import type {
   SignedUrlResolver,
   VideoShape,
 } from "../types.js";
+import type { FacadeCacheEntry as BackendCacheEntry } from "../facade-entry.js";
+import type {
+  FacadeCacheStats as BackendCacheStats,
+  FacadeVideoSource as BackendVideoSource,
+} from "../facade-types.js";
+
+/**
+ * Five shapes this file used to declare itself, kept under their contract
+ * names.
+ *
+ * Both engines produce them and both bindings declare them, so re-declaring
+ * here bought a fourth copy that had to be checked for drift instead of a type
+ * the compiler could check. The binding's generated copy resolves the same
+ * five from its own `types.ts`. See `js/core/src/facade-types.ts`.
+ */
+export type {
+  BackendByteRange,
+  BackendCacheEntry,
+  BackendCacheMetrics,
+  BackendCacheStats,
+  BackendVideoSource,
+};
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
@@ -115,75 +139,6 @@ export interface BackendCachedMedia {
   fromCache: boolean;
   key: string;
   sizeBytes: number;
-}
-
-/** Cache statistics - common shape across backends. */
-export interface BackendCacheStats {
-  totalSizeBytes: number;
-  maxSizeBytes: number;
-  entryCount: number;
-  activeDownloads: number;
-  queuedDownloads: number;
-}
-
-/** Cache metrics - full shape matching C++ CacheMetrics. */
-export interface BackendCacheMetrics {
-  totalRequests: number;
-  cacheHits: number;
-  cacheMisses: number;
-  hitRate: number;
-  totalBytesDownloaded: number;
-  totalBytesServedFromCache: number;
-  bandwidthSaved: number;
-  bandwidthSavedPercent: number;
-  avgCacheLatencyMs: number;
-  avgNetworkLatencyMs: number;
-  totalErrors: number;
-  totalRetries: number;
-  failedDownloads: number;
-  activeDownloads: number;
-  queuedDownloads: number;
-  completedDownloads: number;
-  /**
-   * Requests the negative cache answered from a remembered failure - the origin
-   * round-trips it saved. 0 while negative caching is disabled.
-   */
-  suppressedRequests: number;
-  /** Failure records currently held. A gauge, not a running total. */
-  activeFailures: number;
-}
-
-/**
- * Cache entry metadata.
- *
- * This declared 9 fields for a long time while the RN facade's public
- * `CacheEntry` declared 15 and `getEntry()` returned a backend entry straight
- * through. The native backend passed the richer object up and it worked; the
- * JS backend built the 9 by hand and the other six were quietly missing on
- * web, with no type to notice. Widened so the contract says what the facade
- * promises - a future omission is now a type error rather than an `undefined`.
- */
-export interface BackendCacheEntry {
-  key: string;
-  url: string;
-  totalSize: number;
-  cachedBytes: number;
-  complete: boolean;
-  createdAt: number;
-  lastAccessedAt: number;
-  expiresAt: number;
-  pinned: boolean;
-  /**
-   * Tags on the entry, matched by `invalidateByTag()`. Optional because an
-   * older native build may not send it.
-   */
-  tags?: string[];
-  chunkIndex?: number;
-  chunkCount?: number;
-  cachedChunkCount?: number;
-  videoEvictionMode?: VideoShape;
-  filename?: string;
-  requestDefaults?: RequestDefaults;
 }
 
 /** Event types emitted by the backend. */
@@ -301,12 +256,6 @@ export interface BackendVideoMemberStoreConfig {
   resolveSignedUrl?: SignedUrlResolver;
 }
 
-/** A half-open byte range `[fromBytes, toBytes)` (`toBytes` exclusive). */
-export interface BackendByteRange {
-  fromBytes: number;
-  toBytes: number;
-}
-
 /**
  * Backend-agnostic handle for a per-video member store ("one cache entry per
  * video"). Mirrors the web `VideoMemberStore` and the native facades. Binary
@@ -410,13 +359,6 @@ export interface BackendHandleState {
  * promise rather than replacing it.
  */
 export type BackendHandle = Promise<BackendCachedMedia> & BackendHandleControls;
-
-/** Video source descriptor for native player integration. */
-export interface BackendVideoSource {
-  uri: string;
-  type?: string;
-  headers?: Record<string, string>;
-}
 
 /**
  * The unified backend interface for React Native.

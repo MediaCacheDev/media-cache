@@ -1239,7 +1239,7 @@ export interface CacheEntry {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
-  pinned?: boolean;
+  pinned: boolean;
   chunkIndex?: number;
   chunkCount?: number;
   cachedChunkCount?: number;
@@ -1254,7 +1254,7 @@ export interface CacheEntry {
    * tags regardless of what request shape created it. Empty array when
    * untagged.
    */
-  tags?: string[];
+  tags: string[];
   /**
    * Request defaults persisted on this entry - the last `put()` or
    * `get()` call's persistable [PutOptions] / [GetOptions] subset.
@@ -1263,8 +1263,12 @@ export interface CacheEntry {
    * re-supplying it. Always present for entries written by SDKs that
    * persist defaults (current native + JS engines); older entries may
    * surface with `refetchable: false` and no other fields.
+   *
+   * Required, with `tags` and `pinned`: every producer fills them - both
+   * plugins on every entry they serialise, and the core's mapper on web. The
+   * React Native binding declares the same three the same way.
    */
-  requestDefaults?: RequestDefaults;
+  requestDefaults: RequestDefaults;
 }
 
 /**

@@ -301,50 +301,27 @@ export class NativeBackend implements MediaCacheBackend {
     await this._cache.clear();
   }
 
+  // Stats and metrics are the same shape on both sides of this boundary - the
+  // contract imports the two interfaces below from this package's `types.ts`
+  // rather than declaring twins - so there is nothing left to translate. The
+  // field-by-field copies these were could only drift.
   async stats(): Promise<BackendCacheStats> {
-    const s = await this._cache.stats();
-    return {
-      totalSizeBytes: s.totalSizeBytes,
-      maxSizeBytes: s.maxSizeBytes,
-      entryCount: s.entryCount,
-      activeDownloads: s.activeDownloads,
-      queuedDownloads: s.queuedDownloads,
-    };
+    return this._cache.stats();
   }
 
   async metrics(): Promise<BackendCacheMetrics> {
-    const m = await this._cache.metrics();
-    return {
-      totalRequests: m.totalRequests,
-      cacheHits: m.cacheHits,
-      cacheMisses: m.cacheMisses,
-      hitRate: m.hitRate,
-      totalBytesDownloaded: m.totalBytesDownloaded,
-      totalBytesServedFromCache: m.totalBytesServedFromCache,
-      bandwidthSaved: m.bandwidthSaved,
-      bandwidthSavedPercent: m.bandwidthSavedPercent,
-      avgCacheLatencyMs: m.avgCacheLatencyMs,
-      avgNetworkLatencyMs: m.avgNetworkLatencyMs,
-      totalErrors: m.totalErrors,
-      totalRetries: m.totalRetries,
-      failedDownloads: m.failedDownloads,
-      activeDownloads: m.activeDownloads,
-      queuedDownloads: m.queuedDownloads,
-      completedDownloads: m.completedDownloads,
-      suppressedRequests: m.suppressedRequests ?? 0,
-      activeFailures: m.activeFailures ?? 0,
-    };
+    return this._cache.metrics();
   }
 
+  // Entries pass straight through for the same reason: the contract's entry
+  // type *is* this package's `CacheEntry`. The `pinned: e.pinned ?? false`
+  // these carried was only there because that field used to read as optional.
   async listAll(): Promise<BackendCacheEntry[]> {
-    const entries = await this._cache.listAll();
-    return entries.map((e) => ({ ...e, pinned: e.pinned ?? false }));
+    return this._cache.listAll();
   }
 
   async getEntry(key: string): Promise<BackendCacheEntry | null> {
-    const entry = await this._cache.getEntry(key);
-    if (!entry) return null;
-    return { ...entry, pinned: entry.pinned ?? false };
+    return this._cache.getEntry(key);
   }
 
   async getFailure(urlOrKey: string): Promise<FailureRecord | null> {

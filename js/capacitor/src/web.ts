@@ -5,7 +5,7 @@ import { WebPlugin } from '@capacitor/core';
 // where the engine itself is loaded lazily below: this module is only reached
 // on web (index.ts loads the whole shim behind `web: () => import('./web')`),
 // and it carries no runtime dependencies of its own.
-import { toFacadeEntry, entryCachedBytes, DEFAULT_CACHE_NAME } from 'media-cache';
+import { toFacadeEntry, toFacadeStats, entryCachedBytes, DEFAULT_CACHE_NAME } from 'media-cache';
 // The engine's own type. The instance is created by a lazy `import('media-cache')`,
 // which is why this was left as `any` for a long time - but a type-only import
 // costs nothing at runtime, and typing the handle is what surfaces a `??` chain
@@ -782,21 +782,10 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     // (as this did) silently pinned all three to the `?? 0` tail, so a web
     // caller polling for a busy queue waited forever on zeros.
     const m = await cache.metrics();
-    const { totalSizeBytes } = s;
-    // The engine reports "no ceiling" as null; this facade reports it as 0,
-    // which is also what the native plugins send for an unbounded cache.
-    const maxSizeBytes = s.maxSizeBytes ?? 0;
-    return {
-      totalSizeBytes,
-      maxSizeBytes,
-      // The engine calls this `totalFiles`. The `s.entryCount` this used to try
-      // first has never existed on a `CacheStats`.
-      entryCount: s.totalFiles,
-      // Matches EvictionManager::usagePercent() - a 0-100 scale, not 0-1.
-      usagePercent: maxSizeBytes > 0 ? (totalSizeBytes / maxSizeBytes) * 100 : 0,
-      activeDownloads: m.activeDownloads,
-      queuedDownloads: m.queuedDownloads,
-    };
+    // The arithmetic - "no ceiling" as 0, `totalFiles` as `entryCount`,
+    // `usagePercent` on a 0-100 scale like EvictionManager::usagePercent() -
+    // is the core's, shared with the React Native JS engine.
+    return toFacadeStats(s, { active: m.activeDownloads, queued: m.queuedDownloads });
   }
 
   async metrics(options: { cacheId: string }): Promise<CacheMetrics> {

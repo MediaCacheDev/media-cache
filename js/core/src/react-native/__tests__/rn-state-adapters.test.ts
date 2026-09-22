@@ -65,6 +65,7 @@ function createMockBackend() {
     totalSizeBytes: 0,
     maxSizeBytes: 100 * 1024 * 1024,
     entryCount: 0,
+    usagePercent: 0,
     activeDownloads: 0,
     queuedDownloads: 0,
   };
@@ -133,6 +134,8 @@ function makeEntry(key: string, size = 1024): BackendCacheEntry {
     lastAccessedAt: now,
     expiresAt: now + 86_400_000,
     pinned: false,
+    tags: [],
+    requestDefaults: { refetchable: true },
   };
 }
 

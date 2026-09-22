@@ -75,7 +75,7 @@ import {
   type GetOptions,
   type CachedVideoSource,
   type StreamingVideoSource,
-  type TimeRange,
+  type TimelineRange,
 } from "media-cache-react-native";
 
 const config: MediaCacheConfig = { name: "media", maxSizeBytes: 500 * 1024 * 1024 };
@@ -97,13 +97,13 @@ export function App(props: {
   backend: NativeBackend;
   video: CachedVideoSource;
   stream: StreamingVideoSource;
-  timeline: TimeRange[];
+  timeline: TimelineRange[];
 }) {
   return (
     <CacheProvider value={props.backend}>
       <CachedVideo source={props.video} />
       <StreamingVideo source={props.stream} />
-      <CacheBufferBar timeline={props.timeline} durationMs={1000} />
+      <CacheBufferBar timeline={props.timeline} durationSeconds={10} />
     </CacheProvider>
   );
 }

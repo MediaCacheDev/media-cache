@@ -48,6 +48,7 @@ function createMockBackend(overrides?: Partial<{
     totalSizeBytes: 0,
     maxSizeBytes: 500 * 1024 * 1024,
     entryCount: 0,
+    usagePercent: 0,
     activeDownloads: 0,
     queuedDownloads: 0,
   };
@@ -124,6 +125,8 @@ function makeEntry(key: string, size = 1024): BackendCacheEntry {
     lastAccessedAt: now,
     expiresAt: now + 86_400_000,
     pinned: false,
+    tags: [],
+    requestDefaults: { refetchable: true },
   };
 }
 
@@ -707,6 +710,8 @@ describe("createBackendCacheStore", () => {
       lastAccessedAt: now - 1_000,
       expiresAt: now + 86_400_000,
       pinned: false,
+      tags: [],
+      requestDefaults: { refetchable: true },
     }]);
 
     store = createBackendCacheStore(backend);
@@ -1105,7 +1110,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
   it("reads stats/metrics from the index on initial load, not the bridge", async () => {
     const id = 21;
     const stats: BackendCacheStats = {
-      totalSizeBytes: 4096, maxSizeBytes: 500 * 1024 * 1024, entryCount: 1,
+      totalSizeBytes: 4096, maxSizeBytes: 500 * 1024 * 1024, entryCount: 1, usagePercent: 0,
       activeDownloads: 2, queuedDownloads: 5,
     };
     const metrics: BackendCacheMetrics = {
@@ -1138,7 +1143,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
   it("refreshes stats/metrics from the index on events, not the bridge", async () => {
     const id = 22;
     const stats: BackendCacheStats = {
-      totalSizeBytes: 0, maxSizeBytes: 500 * 1024 * 1024, entryCount: 0,
+      totalSizeBytes: 0, maxSizeBytes: 500 * 1024 * 1024, entryCount: 0, usagePercent: 0,
       activeDownloads: 0, queuedDownloads: 0,
     };
     const metrics: BackendCacheMetrics = {

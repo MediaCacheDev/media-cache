@@ -35,20 +35,35 @@ const SOURCES = [
       "The binding implements this contract and deliberately does not import\n" +
       "// it, so that a native-only app can install media-cache-react-native\n" +
       "// without the JS core. See docs/react-native-core-peer-dependency.md §10.",
-    // The binding defines all nine itself, one under a different name.
+    // The binding defines every one of these itself, some under another name.
+    // Keyed by the specifier they arrive on, because three of the imports
+    // land on the binding's single `types` module.
     names: {
-      CacheStrategy: "CacheStrategy",
-      FailureRecord: "FailureRecord",
-      NegativeCacheConfig: "NegativeCacheConfig",
-      Priority: "DownloadPriority as Priority",
-      PutData: "PutData",
-      RequestDefaults: "RequestDefaults",
-      RetryConfig: "RetryConfig",
-      SignedUrlResolver: "SignedUrlResolver",
-      VideoShape: "VideoShape",
+      "../types.js": {
+        "ByteRange as BackendByteRange": "ByteRange as BackendByteRange",
+        "CacheMetrics as BackendCacheMetrics": "CacheMetrics as BackendCacheMetrics",
+        CacheStrategy: "CacheStrategy",
+        FailureRecord: "FailureRecord",
+        NegativeCacheConfig: "NegativeCacheConfig",
+        Priority: "DownloadPriority as Priority",
+        PutData: "PutData",
+        RequestDefaults: "RequestDefaults",
+        RetryConfig: "RetryConfig",
+        SignedUrlResolver: "SignedUrlResolver",
+        VideoShape: "VideoShape",
+      },
+      "../facade-entry.js": {
+        "FacadeCacheEntry as BackendCacheEntry": "CacheEntry as BackendCacheEntry",
+      },
+      "../facade-types.js": {
+        "FacadeCacheStats as BackendCacheStats": "CacheStats as BackendCacheStats",
+        "FacadeVideoSource as BackendVideoSource": "VideoSource as BackendVideoSource",
+      },
     },
     specifiers: {
       "../types.js": "./types",
+      "../facade-entry.js": "./types",
+      "../facade-types.js": "./types",
       "../logging/index.js": "./logging",
     },
   },
@@ -129,20 +144,34 @@ function rewriteSpecifiers(source, entry) {
   return out;
 }
 
-/** Rename the imported identifiers of the one import that needs it. */
+/** Rename the imported identifiers, per import, where the table says to. */
 function rewriteNames(source, entry) {
   if (!entry.names) return source;
-  return source.replace(/import type \{([^}]+)\} from/, (whole, list) => {
-    const names = list.split(",").map((n) => n.trim()).filter(Boolean);
-    const unknown = names.filter((n) => !(n in entry.names));
-    if (unknown.length) {
-      fail(
-        `${entry.source}: no local equivalent known for ${unknown.join(", ")}.\n` +
-          `Add it to the entry's \`names\` in ${SCRIPT}.`,
-      );
+  const used = new Set();
+  const out = source.replace(
+    /import type \{([^}]+)\} from\s*(['"])([^'"]+)\2/g,
+    (whole, list, _q, specifier) => {
+      const map = entry.names[specifier];
+      if (!map) return whole; // an import whose names need no translation
+      used.add(specifier);
+      const names = list.split(",").map((n) => n.trim()).filter(Boolean);
+      const unknown = names.filter((n) => !(n in map));
+      if (unknown.length) {
+        fail(
+          `${entry.source}: no local equivalent known for ${unknown.join(", ")} ` +
+            `from "${specifier}".\nAdd it to the entry's \`names\` in ${SCRIPT}.`,
+        );
+      }
+      return `import type { ${names.map((n) => map[n]).join(", ")} } from ${_q}${specifier}${_q}`;
+    },
+  );
+
+  for (const declared of Object.keys(entry.names)) {
+    if (!used.has(declared)) {
+      fail(`${entry.source}: \`names\` maps "${declared}", which the file no longer imports.`);
     }
-    return `import type { ${names.map((n) => entry.names[n]).join(", ")} } from`;
-  });
+  }
+  return out;
 }
 
 function generate(entry) {

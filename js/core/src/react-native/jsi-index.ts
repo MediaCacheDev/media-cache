@@ -29,7 +29,7 @@ export interface IndexHostObject {
   keys(instanceId: number): string[];
   get(instanceId: number, key: string): BackendCacheEntry | null;
   entries(instanceId: number): Array<[string, BackendCacheEntry]>;
-  /** Aggregated cache stats (5-field `BackendCacheStats`). May be absent on older natives. */
+  /** Aggregated cache stats (`BackendCacheStats`). May be absent on older natives. */
   stats?(instanceId: number): BackendCacheStats | null;
   /** Aggregated cache metrics (16-field `BackendCacheMetrics`). May be absent on older natives. */
   metrics?(instanceId: number): BackendCacheMetrics | null;

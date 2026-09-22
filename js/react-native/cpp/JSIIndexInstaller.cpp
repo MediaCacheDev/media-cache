@@ -7,9 +7,11 @@
 #if __has_include(<CMediaCache/mediacache/media_cache.h>)
 #include <CMediaCache/mediacache/media_cache.h>
 #include <CMediaCache/mediacache/cache_index.h>
+#include <CMediaCache/mediacache/retry_policy_json.h>
 #else
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_index.h>
+#include <mediacache/retry_policy_json.h>
 #endif
 
 #include <optional>
@@ -22,9 +24,88 @@ namespace jsi = facebook::jsi;
 
 namespace {
 
-// Serialise a C++ `CacheEntry` to the same 9-field JS object the bridge
-// `getEntry` returns (`BackendCacheEntry`). int64 timestamps / sizes are
-// cast to double - within JS safe-integer range for any realistic cache.
+// The wire strings JS expects on `entry.requestDefaults`. The bridges spell
+// these out per platform - `strategyIntToString` in `MediaCacheModule.mm`,
+// `strategyToString` in the Kotlin module - and this path serves both.
+const char* strategyToWire(int s) {
+  switch (s) {
+    case 0: return "cache-first";
+    case 1: return "network-first";
+    case 2: return "stale-while-revalidate";
+    case 3: return "cache-only";
+    case 4: return "network-only";
+    default: return nullptr;
+  }
+}
+
+const char* priorityToWire(int p) {
+  switch (p) {
+    case 0: return "high";
+    case 1: return "normal";
+    case 2: return "low";
+    case 3: return "background";
+    default: return nullptr;
+  }
+}
+
+// The `requestDefaults` envelope, keyed and omitted-when-unset exactly as
+// `requestDefaultsDict` (iOS) and `entryToMap` (Android) build it.
+jsi::Object requestDefaultsObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
+  jsi::Object rd(rt);
+  if (const char* s = strategyToWire(e.strategy)) {
+    rd.setProperty(rt, "strategy", jsi::String::createFromUtf8(rt, s));
+  }
+  if (const char* p = priorityToWire(e.priority)) {
+    rd.setProperty(rt, "priority", jsi::String::createFromUtf8(rt, p));
+  }
+  if (e.ignoreServerHeaders >= 0) {
+    rd.setProperty(rt, "ignoreServerHeaders", jsi::Value(e.ignoreServerHeaders == 1));
+  }
+  if (e.includeQueryString >= 0) {
+    rd.setProperty(rt, "includeQueryString", jsi::Value(e.includeQueryString == 1));
+  }
+  if (!e.credentials.empty()) {
+    rd.setProperty(rt, "credentials", jsi::String::createFromUtf8(rt, e.credentials));
+  }
+  if (!e.naming.empty()) {
+    rd.setProperty(rt, "naming", jsi::String::createFromUtf8(rt, e.naming));
+  }
+  if (!e.version.empty()) {
+    rd.setProperty(rt, "version", jsi::String::createFromUtf8(rt, e.version));
+  }
+  if (!e.requestHeaders.empty()) {
+    jsi::Object headers(rt);
+    for (const auto& kv : e.requestHeaders) {
+      headers.setProperty(rt, jsi::String::createFromUtf8(rt, kv.first),
+                          jsi::String::createFromUtf8(rt, kv.second));
+    }
+    rd.setProperty(rt, "headers", headers);
+  }
+  // An object, not the JSON string the C ABI keeps, so JS reads back the same
+  // `RetryConfig` it passed in. Same shared serializer the bridges use; parsed
+  // through the runtime's own `JSON` because JSI has no object reader.
+  if (e.retry.has_value()) {
+    const std::string json = mediacache::retryPolicyToJsonString(*e.retry);
+    jsi::Value parsed = rt.global()
+                            .getPropertyAsObject(rt, "JSON")
+                            .getPropertyAsFunction(rt, "parse")
+                            .call(rt, jsi::String::createFromUtf8(rt, json));
+    if (parsed.isObject()) rd.setProperty(rt, "retry", parsed.getObject(rt));
+  }
+  // Derived, not stored: an entry with no URL cannot be refetched.
+  rd.setProperty(rt, "refetchable", jsi::Value(!e.url.empty()));
+  return rd;
+}
+
+// Serialise a C++ `CacheEntry` to the same JS object the bridge `getEntry`
+// returns (`BackendCacheEntry`). int64 timestamps / sizes are cast to double -
+// within JS safe-integer range for any realistic cache.
+//
+// This served 9 fields for a while, against a bridge that sends the full
+// entry. A JSI-enabled app therefore read `undefined` from `entry.tags` and
+// `entry.requestDefaults` where the same app on the bridge path read both -
+// silently, because the contract's entry type had them optional. It no longer
+// does (`js/core/src/facade-types.ts`).
 jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   jsi::Object obj(rt);
   obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, e.key));
@@ -36,17 +117,31 @@ jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   obj.setProperty(rt, "lastAccessedAt", jsi::Value(static_cast<double>(e.lastAccessedAt)));
   obj.setProperty(rt, "expiresAt", jsi::Value(static_cast<double>(e.expiresAt)));
   obj.setProperty(rt, "pinned", jsi::Value(e.pinned));
+  obj.setProperty(rt, "chunkIndex", jsi::Value(static_cast<double>(e.chunkIndex)));
+  if (!e.evictionGranularity.empty()) {
+    obj.setProperty(rt, "videoEvictionMode",
+                    jsi::String::createFromUtf8(rt, e.evictionGranularity));
+  }
+  if (!e.filename.empty()) {
+    obj.setProperty(rt, "filename", jsi::String::createFromUtf8(rt, e.filename));
+  }
+  jsi::Array tags(rt, e.tags.size());
+  for (size_t i = 0; i < e.tags.size(); i++) {
+    tags.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, e.tags[i]));
+  }
+  obj.setProperty(rt, "tags", tags);
+  obj.setProperty(rt, "requestDefaults", requestDefaultsObject(rt, e));
   return obj;
 }
 
-// Serialise `MediaCache::CacheStats` to the same 5-field JS object the
-// bridge `stats()` returns (`BackendCacheStats`). `usagePercent` is
-// intentionally dropped to match the bridge shape exactly.
+// Serialise `MediaCache::CacheStats` to the same 6-field JS object the
+// bridge `stats()` returns (`BackendCacheStats`).
 jsi::Object statsToObject(jsi::Runtime& rt, const mediacache::MediaCache::CacheStats& s) {
   jsi::Object obj(rt);
   obj.setProperty(rt, "totalSizeBytes", jsi::Value(static_cast<double>(s.totalSizeBytes)));
   obj.setProperty(rt, "maxSizeBytes", jsi::Value(static_cast<double>(s.maxSizeBytes)));
   obj.setProperty(rt, "entryCount", jsi::Value(static_cast<double>(s.entryCount)));
+  obj.setProperty(rt, "usagePercent", jsi::Value(s.usagePercent));
   obj.setProperty(rt, "activeDownloads", jsi::Value(static_cast<double>(s.activeDownloads)));
   obj.setProperty(rt, "queuedDownloads", jsi::Value(static_cast<double>(s.queuedDownloads)));
   return obj;

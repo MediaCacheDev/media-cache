@@ -14,6 +14,7 @@ import type {
 import { logOf, type Log } from "../logging/index.js";
 import { MediaCache } from "../media-cache.js";
 import { toFacadeEntry } from "../facade-entry.js";
+import { toFacadeStats } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
   MediaCacheBackend,
@@ -381,15 +382,7 @@ export class JsBackend implements MediaCacheBackend {
   }
 
   async stats(): Promise<BackendCacheStats> {
-    const s = await this._cache.stats();
-    const q = this._cache.getQueueState();
-    return {
-      totalSizeBytes: s.totalSizeBytes,
-      maxSizeBytes: s.maxSizeBytes ?? 0,
-      entryCount: s.totalFiles,
-      activeDownloads: q.active,
-      queuedDownloads: q.queued,
-    };
+    return toFacadeStats(await this._cache.stats(), this._cache.getQueueState());
   }
 
   async metrics(): Promise<BackendCacheMetrics> {

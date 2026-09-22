@@ -564,7 +564,8 @@ export interface CacheEntry {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
-  pinned?: boolean;
+  /** Required: both bridges put a boolean on every entry they serialise. */
+  pinned: boolean;
   chunkIndex?: number;
   chunkCount?: number;
   cachedChunkCount?: number;
@@ -579,9 +580,16 @@ export interface CacheEntry {
    * tags regardless of what request shape created it. Empty array when
    * untagged.
    */
-  tags?: string[];
-  /** Persisted request defaults populated by `put()`/`get()`. */
-  requestDefaults?: RequestDefaults;
+  tags: string[];
+  /**
+   * Persisted request defaults populated by `put()`/`get()`.
+   *
+   * Required, like `tags`: both bridges fill both fields on every entry they
+   * serialise, and the JS engine's mapper fills them too. They were optional
+   * while the contract declared its own entry twin, which cost every caller a
+   * `?.` for a field that is always there.
+   */
+  requestDefaults: RequestDefaults;
 }
 
 export interface CacheMetrics {

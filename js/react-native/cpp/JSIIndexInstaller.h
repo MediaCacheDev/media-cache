@@ -33,10 +33,10 @@ namespace mediacache::rn {
  *   - `__mc_index.stats(instanceId): Stats | null`
  *   - `__mc_index.metrics(instanceId): Metrics | null`
  *
- * Each `Entry` is serialised to the same 9-field shape the bridge
- * `getEntry` returns (`BackendCacheEntry`): `{ key, url, totalSize,
- * cachedBytes, complete, createdAt, lastAccessedAt, expiresAt, pinned }`.
- * `Stats` mirrors the 5-field `BackendCacheStats` and `Metrics` the
+ * Each `Entry` is serialised to the same shape the bridge `getEntry` returns
+ * (`BackendCacheEntry`) - the byte and timestamp fields, the chunk fields,
+ * `tags` and the `requestDefaults` envelope.
+ * `Stats` mirrors `BackendCacheStats` and `Metrics` the
  * 16-field `BackendCacheMetrics` returned by the bridge `stats()` /
  * `metrics()` - letting the store refresh those snapshot slices on every
  * event without a bridge round-trip.
