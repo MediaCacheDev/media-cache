@@ -152,6 +152,16 @@
   border-radius: var(--otoe-radius);
 }
 
+/* ── Sidebar: the current page ─────────────────────────────────────────────
+   A gold rail down the left edge, the same rule admonitions and the
+   Configurator's section cards carry. Keyed on `aria-current` rather than
+   `--active` alone: Infima gives the enclosing category that class too, and
+   a rail on every ancestor would say nothing about which page you are on.
+   Inset shadow, not a border, so the label does not shift when it lands. */
+.menu__link--active[aria-current="page"] {
+  box-shadow: inset var(--otoe-rule) 0 0 var(--otoe-gold);
+}
+
 /* ── Navbar brand ──────────────────────────────────────────────────────────
    Infima sizes the logo at 2rem, which suits a flat glyph. Ours is an
    illustration with detail to lose, so it gets a little more room. The navbar
