@@ -160,6 +160,18 @@
   height: 2.5rem;
 }
 
+/* The accented word of the title (see src/theme/Logo). Italic as well as gold
+   because in the dark theme the gold sits too close to the title's own ink to
+   carry the distinction alone - and it is the voice the masthead's taglines
+   speak in. */
+.navbar__title-accent {
+  color: var(--otoe-gold);
+  font-style: italic;
+  /* The italic's last letter leans past its advance width, and the title
+     clips its overflow (`text--truncate`). */
+  padding-right: 0.08em;
+}
+
 /* ── Navbar GitHub link ────────────────────────────────────────────────────
    The mark instead of the word "GitHub". The glyph lives in
    static/img/github-mark.svg (Simple Icons, CC0) and is applied as a mask
