@@ -28,7 +28,7 @@ const TAGLINES = [
   "Thou shalt not buffer.",
   "Honor thy bytes and thy byte-ranges.",
   "Thou art not free until thou cachest.",
-  "Gaze long into the spinner, and the spinner gazes also into you.",
+  "Gaze long into the spinner, and the spinner gazeth also into thee.",
   "Fetching is the morality of slaves. Caching is the morality of masters.",
   "Buffering is something to be surpassed.",
   "MediaCache serveth all kings, and boweth to none.",
@@ -40,6 +40,13 @@ const TAGLINES = [
   "What is great in a stream is that it is a bridge and not a goal.",
   "Buffering, All Too Human.",
   "Beyond Fetch and Evict.",
+  "Cache first, question later.",
+  "Become what thou cachest.",
+  "Thus cached Zarathustra.",
+  "Cache-Control: the will to power.",
+  "Amor fati: love thy cache miss, for it cometh but once.",
+  "There are no files. There are only byte-ranges.",
+  "The herd downloadeth the whole file. Thou art not of the herd.",
 ];
 
 /**
