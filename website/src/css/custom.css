@@ -162,6 +162,23 @@
   box-shadow: inset var(--otoe-rule) 0 0 var(--otoe-gold);
 }
 
+/* ── Selection and caret ───────────────────────────────────────────────────
+   Selected text is the ground colour on a gold fill - how the Configurator
+   draws a selected template - rather than the browser's blue, the one colour
+   on the page from outside the palette. A gold wash was the gentler option
+   and went muddy on the dark ground. The text colour is set as well as the
+   fill because syntax-highlighted tokens keep their own colours otherwise,
+   and some of them are gold. */
+::selection {
+  background: var(--otoe-gold);
+  color: var(--otoe-bg);
+}
+
+/* Inherited, so this reaches every field and contenteditable on the site. */
+:root {
+  caret-color: var(--otoe-gold);
+}
+
 /* ── Navbar brand ──────────────────────────────────────────────────────────
    Infima sizes the logo at 2rem, which suits a flat glyph. Ours is an
    illustration with detail to lose, so it gets a little more room. The navbar
