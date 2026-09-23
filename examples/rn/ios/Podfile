@@ -4,6 +4,14 @@ require File.join(File.dirname(`node --print "require.resolve('react-native/pack
 require 'json'
 podfile_properties = JSON.parse(File.read(File.join(__dir__, 'Podfile.properties.json'))) rescue {}
 
+# `RN_ARCH=old` and `RN_JS_ENGINE=jsc` build the tester as old arch (Paper)
+# and on JavaScriptCore, the two runtimes the binding claims and the default
+# build never exercises. They override the properties file rather than editing
+# it, so a variant run leaves the checked-in configuration as it was. Android
+# reads the same two variables, in `.detoxrc.js`.
+podfile_properties['newArchEnabled'] = (ENV['RN_ARCH'] != 'old').to_s if ENV['RN_ARCH'].to_s != ''
+podfile_properties['expo.jsEngine'] = ENV['RN_JS_ENGINE'] if ENV['RN_JS_ENGINE'].to_s != ''
+
 ENV['RCT_NEW_ARCH_ENABLED'] = podfile_properties['newArchEnabled'] == 'true' ? '1' : '0'
 ENV['EX_DEV_CLIENT_NETWORK_INSPECTOR'] = podfile_properties['EX_DEV_CLIENT_NETWORK_INSPECTOR']
 

@@ -205,7 +205,14 @@ describe("MediaCache Integration", () => {
   it("tier3 jsi index: zero-copy index is installed and matches the bridge", async () => {
     const r = await tapAndWaitForResult("tier3-jsi-index");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    // Native (Hermes) must have the JSI host object installed.
+    // The build variant is chosen by RN_ARCH / RN_JS_ENGINE (see .detoxrc.js),
+    // and this is the spec that proves the index on each, so it first checks
+    // the app is on the runtime it was asked for.
+    const expectedArch = process.env.RN_ARCH === "old" ? "old" : "new";
+    const expectedEngine = process.env.RN_JS_ENGINE === "jsc" ? "jsc" : "hermes";
+    assert.strictEqual(r.data?.runtime?.arch, expectedArch, `expected ${expectedArch} arch, got: ${JSON.stringify(r.data?.runtime)}`);
+    assert.strictEqual(r.data?.runtime?.engine, expectedEngine, `expected ${expectedEngine}, got: ${JSON.stringify(r.data?.runtime)}`);
+    // Every native runtime must have the JSI host object installed.
     assert.strictEqual(r.data?.installed, true, `__mc_index should be installed on native, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.keyPresent, true, `key should be present in idx.keys(), got: ${JSON.stringify(r)}`);
     assert.ok(r.data?.size >= 1, `idx.size() should be >= 1, got ${r.data?.size}`);

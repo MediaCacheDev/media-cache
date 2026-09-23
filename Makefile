@@ -134,6 +134,15 @@ RN_DETOX_IOS ?= ios.sim.debug
 RN_METRO_ANDROID := $(if $(findstring release,$(RN_DETOX_ANDROID)),,start-metro)
 RN_METRO_IOS := $(if $(findstring release,$(RN_DETOX_IOS)),,start-metro)
 
+# The rn suites run new arch on Hermes unless told otherwise. `RN_ARCH=old`
+# and `RN_JS_ENGINE=jsc`, alone or together, build the tester as old arch and
+# on JavaScriptCore instead - e.g. `make e2e-rn-ios RN_ARCH=old RN_JS_ENGINE=jsc`
+# - and `tier3-jsi-index` fails unless the app is on the runtime asked for.
+# Nothing here reads them: `.detoxrc.js` (Android) and the Podfile (iOS) do,
+# from the environment make passes its command line into. On iOS a variant's
+# `pod install` rewrites the tracked `Podfile.lock`; the next default run's
+# `pod install` writes it back.
+
 # ── Emulator UX knobs ─────────────────────────────────────────
 #
 # HEADLESS=1            launch the Android emulator with no window + software

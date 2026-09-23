@@ -358,6 +358,25 @@ function makeVideoSink(events: VideoEvents) {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * The runtime this build is actually on, read from what each one installs
+ * rather than from the build flags, so a variant run can check it got the
+ * variant it asked for. `arch` keys on Fabric, which only new arch installs;
+ * `bridgeless` is separate because new arch need not be.
+ */
+function jsRuntime() {
+  const g = globalThis as {
+    HermesInternal?: unknown;
+    nativeFabricUIManager?: unknown;
+    RN$Bridgeless?: boolean;
+  };
+  return {
+    engine: Platform.OS === 'web' ? 'browser' : g.HermesInternal != null ? 'hermes' : 'jsc',
+    arch: g.nativeFabricUIManager != null ? 'new' : 'old',
+    bridgeless: g.RN$Bridgeless === true,
+  };
+}
+
 /** The server request-path a fixture is fetched under (for /_ranges accounting). */
 const mediaPath = (id: VideoAssetId) => `/media/${VIDEO_ASSETS[id].file}`;
 
@@ -1121,6 +1140,7 @@ export function TestRunnerScreen() {
               data: {
                 installed: false,
                 platform: Platform.OS,
+                runtime: jsRuntime(),
                 // Granular diagnostics to disambiguate a missing host object
                 // from a missing instanceId.
                 indexType: typeof idx,
@@ -1166,6 +1186,7 @@ export function TestRunnerScreen() {
               statsMatch && metricsMatch,
             data: {
               installed: true,
+              runtime: jsRuntime(),
               key,
               size,
               keyPresent: keys.includes(key),

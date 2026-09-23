@@ -13,6 +13,20 @@
 const abi = process.env.RN_ANDROID_ABI;
 const abiArg = abi ? ` -PreactNativeArchitectures=${abi}` : "";
 
+// `RN_ARCH=old` and `RN_JS_ENGINE=jsc` build the old-arch (Paper) and
+// JavaScriptCore variants, which the binding claims to support and the
+// default build never runs. `-P` for the reason above. iOS reads the same two
+// variables in its Podfile, so they have to be set for `pod install` as well
+// as here. The `tier3-jsi-index` spec checks the runtime it lands on against
+// them, so a variant that silently built as the default fails instead of
+// passing as proof.
+const arch = process.env.RN_ARCH;
+const engine = process.env.RN_JS_ENGINE;
+const variantArgs =
+  (arch ? ` -PnewArchEnabled=${arch !== "old"}` : "") +
+  (engine ? ` -PhermesEnabled=${engine !== "jsc"}` : "");
+const gradleArgs = abiArg + variantArgs;
+
 /** @type {import('detox').DetoxConfig} */
 module.exports = {
   testRunner: {
@@ -30,14 +44,14 @@ module.exports = {
       type: "android.apk",
       binaryPath: "android/app/build/outputs/apk/debug/app-debug.apk",
       build:
-        `cd android && ./gradlew :app:assembleDebug :app:assembleAndroidTest -DtestBuildType=debug${abiArg}`,
+        `cd android && ./gradlew :app:assembleDebug :app:assembleAndroidTest -DtestBuildType=debug${gradleArgs}`,
       reversePorts: [8081],
     },
     "android.release": {
       type: "android.apk",
       binaryPath: "android/app/build/outputs/apk/release/app-release.apk",
       build:
-        `cd android && ./gradlew :app:assembleRelease :app:assembleAndroidTest -DtestBuildType=release${abiArg}`,
+        `cd android && ./gradlew :app:assembleRelease :app:assembleAndroidTest -DtestBuildType=release${gradleArgs}`,
     },
     "ios.debug": {
       type: "ios.app",

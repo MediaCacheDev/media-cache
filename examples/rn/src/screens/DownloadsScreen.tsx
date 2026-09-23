@@ -38,6 +38,7 @@ const EMPTY_STATS: BackendCacheStats = {
   entryCount: 0,
   activeDownloads: 0,
   queuedDownloads: 0,
+  usagePercent: 0,
 };
 
 const EMPTY_METRICS: BackendCacheMetrics = {
