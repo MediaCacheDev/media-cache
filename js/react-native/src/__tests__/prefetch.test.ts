@@ -1,5 +1,5 @@
 /**
- * Tests for `MediaCache.prefetch(...)` - the native (device) warm-ahead path.
+ * Tests for `NativeMediaCache.prefetch(...)` - the native (device) warm-ahead path.
  *
  * `react-native` is aliased to `__mocks__/react-native.ts` (see
  * `vitest.config.ts`), so `__mockNm.get` is the vitest spy that stands in for
@@ -18,7 +18,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> }).__mockNm;
 
-import { MediaCache, mergePrefetchOptions } from "../MediaCache";
+import { NativeMediaCache, mergePrefetchOptions } from "../native-media-cache";
 import type { PrefetchItem } from "../types";
 
 // PRIORITY_MAP.low - prefetch's default download priority.
@@ -33,8 +33,8 @@ function getCalls(): Array<{ url: string; opts: Record<string, unknown> }> {
   }));
 }
 
-describe("MediaCache.prefetch", () => {
-  let cache: MediaCache;
+describe("NativeMediaCache.prefetch", () => {
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -50,7 +50,7 @@ describe("MediaCache.prefetch", () => {
       sizeBytes: 2048,
       key: "v.mp4",
     });
-    cache = await MediaCache.create({ name: "prefetch" });
+    cache = await NativeMediaCache.create({ name: "prefetch" });
   });
 
   // ── Single-URL form: prefetch(url, options) ──────────────────────

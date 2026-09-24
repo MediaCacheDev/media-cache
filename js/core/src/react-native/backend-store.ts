@@ -1,5 +1,6 @@
 import type {
-  MediaCacheBackend,
+  MediaCache,
+  BackendLog,
   BackendCacheEvent,
   BackendCacheMetrics,
   BackendCacheEntry,
@@ -21,7 +22,7 @@ import type {
   Priority,
 } from "../types.js";
 import { asError } from "../errors.js";
-import { silentLog, type Log } from "../logging/index.js";
+import { silentLog } from "../logging/index.js";
 import { getBoundIndex, type BoundIndex } from "./jsi-index.js";
 
 // ─── Backend → CacheStore event type mapping ─────────────
@@ -287,7 +288,7 @@ const EMPTY_METRICS: CacheMetrics = {
 // ─── Public API ───────────────────────────────────────────
 
 /**
- * Creates a `CacheStore` backed by a `MediaCacheBackend` (typically a
+ * Creates a `CacheStore` backed by a `MediaCache` (typically a
  * `NativeBackend` wrapping the C++ core).
  *
  * The store subscribes to all backend events for reactivity. On mutation
@@ -314,8 +315,8 @@ const EMPTY_METRICS: CacheMetrics = {
  * - `createMobxBinding`
  */
 export function createBackendCacheStore(
-  backend: MediaCacheBackend,
-  parentLog: Log = silentLog,
+  backend: MediaCache,
+  parentLog: BackendLog = silentLog,
 ): CacheStore {
   const log = parentLog.child({ plugin: "backend-store" });
   // Tier 3 JSI fast path: when the native module installed
@@ -331,7 +332,7 @@ export function createBackendCacheStore(
   // read / put). A store created before that first trigger must still pick
   // the fast path up once it lands - so we re-probe `globalThis.__mc_index`
   // on every access. `getBoundIndex` is a cheap global lookup.
-  const resolveIndex = (): BoundIndex | null => getBoundIndex(backend.cacheInstanceId, log);
+  const resolveIndex = (): BoundIndex | null => getBoundIndex(backend._nativeInstanceId, log);
 
   const listeners = new Set<() => void>();
   // Per-key listener buckets - populated by `subscribeKey()`. Each event
@@ -651,7 +652,7 @@ export function createBackendCacheStore(
     });
   }
 
-  const inFlightResolves = new Map<string, ReturnType<MediaCacheBackend["get"]>>();
+  const inFlightResolves = new Map<string, ReturnType<MediaCache["get"]>>();
   const SIGNED_URL_BUFFER_MS = 30_000;
 
   function rebuildSnapshotForResolveSideEffects(): void {
@@ -672,7 +673,7 @@ export function createBackendCacheStore(
   function resolve(
     urlOrKey: string,
     options?: ResolveOptions,
-  ): ReturnType<MediaCacheBackend["get"]> | null {
+  ): ReturnType<MediaCache["get"]> | null {
     const key = options?.cacheKey ?? urlOrKey;
 
     const existing = entriesMap[key];

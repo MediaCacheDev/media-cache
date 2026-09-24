@@ -28,7 +28,7 @@ const __resetNativeEvents = (
 import { NativeBackend } from "../native-backend";
 import type { BackendCacheEvent } from "../backend-contract";
 
-/** `EVENT_TYPE_MAP` in `MediaCache.ts`. */
+/** `EVENT_TYPE_MAP` in `native-media-cache.ts`. */
 const FETCH_SUPPRESSED = 18;
 const DOWNLOAD_COMPLETED = 3;
 /** `MediaCache.create` resolves instance id 42 in the mock. */

@@ -22,7 +22,7 @@ import {
   type ReduxAction,
 } from "../index.js";
 import type {
-  MediaCacheBackend,
+  MediaCache,
   BackendCacheEvent,
   BackendCacheMetrics,
   BackendCacheStats,
@@ -32,6 +32,7 @@ import type {
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
 import { fakeHandle } from "./handle-test-utils.js";
+import { unmockedMediaCache } from "./mock-media-cache.js";
 
 // ─── Mock native backend ──────────────────────────────────
 
@@ -72,11 +73,12 @@ function createMockBackend() {
 
   const entries = new Map<string, BackendCacheEntry>();
 
-  const backend: MediaCacheBackend & {
+  const backend: MediaCache & {
     _emit(event: BackendCacheEvent): void;
     _setEntry(entry: BackendCacheEntry): void;
     _updateMetrics(patch: Partial<BackendCacheMetrics>): void;
   } = {
+    ...unmockedMediaCache(),
     get: vi.fn((url: string) =>
       fakeHandle(
         Promise.resolve({
@@ -104,7 +106,7 @@ function createMockBackend() {
       listeners.get(event)!.add(cb);
       return () => { listeners.get(event)?.delete(cb); };
     }),
-    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCacheBackend["once"],
+    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCache["once"],
     destroy: vi.fn(),
 
     _emit(event: BackendCacheEvent) {
@@ -458,7 +460,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
 
   function backendWithInstance(id: number) {
     const b = createMockBackend();
-    (b as { cacheInstanceId?: number }).cacheInstanceId = id;
+    (b as { _nativeInstanceId?: number })._nativeInstanceId = id;
     return b;
   }
 

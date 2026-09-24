@@ -27,6 +27,7 @@ const mockNm: Record<string, any> = {
   getEntry: vi.fn().mockResolvedValue({
     key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
   }),
+  getEntrySync: vi.fn(() => "null"),
   // Bridge fallback for `cache.put(url, bytes, opts)` - receives bytes
   // as a base64 string. Resolves with the entry key the JS layer
   // computed for the URL/cacheKey. Tests assert on the args passed.

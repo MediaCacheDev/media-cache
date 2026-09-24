@@ -44,9 +44,10 @@ describe("react-native/hooks subpath", () => {
 
   it("leaves out the JS engine's surface", () => {
     // Names, not modules: a re-export of any of these is a static edge to
-    // `MediaCache`, which is the whole thing the entry avoids.
+    // the core `MediaCache` class, which is the whole thing the entry avoids.
     for (const name of [
       "createJSBackend",
+      "JsMediaCache",
       "JsBackend",
       "usePlayerAdapter",
       "BlobUtilStorageAdapter",

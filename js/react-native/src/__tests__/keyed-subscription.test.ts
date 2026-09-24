@@ -27,13 +27,13 @@ const __resetNativeEvents = (
   RN as unknown as { __resetNativeEvents: () => void }
 ).__resetNativeEvents;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
-/** `EVENT_TYPE_MAP.downloadProgress` in `MediaCache.ts`. */
+/** `EVENT_TYPE_MAP.downloadProgress` in `native-media-cache.ts`. */
 const DOWNLOAD_PROGRESS = 2;
 
 describe("keyed native subscription", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -44,7 +44,7 @@ describe("keyed native subscription", () => {
     __resetNativeEvents();
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "keyed-subscription" });
+    cache = await NativeMediaCache.create({ name: "keyed-subscription" });
   });
 
   it("registers a handle's listener against its own key", () => {
@@ -85,7 +85,7 @@ describe("keyed native subscription", () => {
     handle.on("downloadProgress", (e) => seen.push(e.key));
 
     // One shared emitter: push this handle's key and a stranger's down it.
-    // `MediaCache.create` resolves instance id 42 in the mock.
+    // `NativeMediaCache.create` resolves instance id 42 in the mock.
     __emitNativeEvent("MediaCacheEvent", {
       instanceId: 42, type: DOWNLOAD_PROGRESS, key: handle.key, bytesReceived: 1,
     });

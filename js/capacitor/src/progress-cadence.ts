@@ -1,7 +1,7 @@
 // Subscription-driven native producer-cadence aggregator (design §10.6).
 //
 // A straight port of the React Native `NativeProgressCadence`
-// (`js/react-native/src/MediaCache.ts`) and the Swift / Kotlin
+// (`js/react-native/src/native-media-cache.ts`) and the Swift / Kotlin
 // `ProgressCadence` aggregators, so all bindings behave identically. It
 // collapses many `handle.on(…, { everyMs })` / keyless `cache.on(…, { everyMs })`
 // subscriptions into a single resolved interval per `(kind, key)` - the finest

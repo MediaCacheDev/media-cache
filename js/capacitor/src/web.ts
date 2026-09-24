@@ -5,7 +5,13 @@ import { WebPlugin } from '@capacitor/core';
 // where the engine itself is loaded lazily below: this module is only reached
 // on web (index.ts loads the whole shim behind `web: () => import('./web')`),
 // and it carries no runtime dependencies of its own.
-import { toFacadeEntry, toFacadeStats, entryCachedBytes, DEFAULT_CACHE_NAME } from 'media-cache';
+import {
+  toFacadeEntry,
+  toFacadeStats,
+  toFacadeSyncResult,
+  entryCachedBytes,
+  DEFAULT_CACHE_NAME,
+} from 'media-cache';
 // The engine's own type. The instance is created by a lazy `import('media-cache')`,
 // which is why this was left as `any` for a long time - but a type-only import
 // costs nothing at runtime, and typing the handle is what surfaces a `??` chain
@@ -581,7 +587,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // Natively this is `GetResult.sizeBytes`, which the C++ engine fills from
       // `entry->cachedBytes`. The JS core's entry spells the same quantity
       // `bytesReceived`, falling back to `size` for an entry that was stored in
-      // one piece and so never counted progress - the mapping `JsBackend` uses
+      // one piece and so never counted progress - the mapping `JsMediaCache` uses
       // for React Native.
       //
       // Both arms of the chain this replaced looked for fields nothing here
@@ -875,17 +881,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const cache = this.getCache(options.cacheId);
     // Forwarded as given: omitted means "inherit the cache's own
     // sync.removeOrphanedFiles", which is not the same as false.
-    const r = await cache.sync({ removeOrphans: options.removeOrphans });
-    // The engine reports the two orphan sets as arrays of keys and this
-    // facade reports counts, which is why the `.length`. `removedFiles` is
-    // the engine's `removedOrphanedFiles`; the second fallback was for a
-    // name it has never used.
-    return {
-      orphanedEntries: r.orphanedEntries.length,
-      orphanedFiles: r.orphanedFiles.length,
-      removedFiles: r.removedOrphanedFiles,
-      repairedEntries: r.repairedEntries,
-    };
+    return toFacadeSyncResult(await cache.sync({ removeOrphans: options.removeOrphans }));
   }
 
   // Downloads

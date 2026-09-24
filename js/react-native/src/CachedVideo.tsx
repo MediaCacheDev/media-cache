@@ -38,7 +38,7 @@ import type {
   VideoCacheProgressEvent,
   ByteRange,
 } from './types';
-import NativeMediaCache from './NativeMediaCache';
+import mediaCacheModule from './NativeMediaCache';
 import type { VideoPlaybackProps } from './video-playback';
 import { CacheBackendContext } from './backend-context';
 
@@ -73,7 +73,7 @@ export interface CachedVideoProps extends VideoPlaybackProps {
   /**
    * Native cache instance for buffered-range / total-size queries. When
    * omitted, it is resolved from the nearest `<CacheProvider>`
-   * (`backend.cacheInstanceId`).
+   * (`cache.instanceId` on a `NativeMediaCache`).
    */
   cacheInstanceId?: number;
   paused?: boolean;
@@ -172,7 +172,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
     const provider = useContext(BackendContext);
     // Explicit prop wins; otherwise resolve from the nearest <CacheProvider>.
     const cacheInstanceId =
-      cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
+      cacheInstanceIdProp ?? resolveBackend(provider)?._nativeInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     const [localSrc, setLocalSrc] = useState<string | null>(null);
     // `totalSize` is a synchronous getter; the native lookup is async - cache
@@ -181,7 +181,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
 
     const refreshTotalSize = useCallback(async () => {
       try {
-        const ts = await NativeMediaCache.getTotalSize(
+        const ts = await mediaCacheModule.getTotalSize(
           cacheInstanceId,
           source.key,
         );
@@ -204,7 +204,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         },
         async getBufferedRanges() {
           try {
-            const ranges = (await NativeMediaCache.getBufferedRanges(
+            const ranges = (await mediaCacheModule.getBufferedRanges(
               cacheInstanceId,
               source.key,
             )) as ByteRange[];

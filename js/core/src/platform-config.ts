@@ -101,7 +101,7 @@ export function resolveNativePlatformConfig(
  * release builds, and survivably wrong elsewhere (in Node the package resolves
  * to its iOS build and reports `"ios"` off a server). See `./platform-tag.ts`.
  *
- * `createReactNativeCache` needs an answer before the binding has necessarily
+ * `MediaCache.create` needs an answer before the binding has necessarily
  * loaded, and uses the async detection in `./react-native/platform-storage.ts`
  * for it.
  */

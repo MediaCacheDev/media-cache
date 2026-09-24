@@ -29,7 +29,7 @@
  * before the `catch` could run.
  */
 import { createContext } from "react";
-import type { MediaCacheBackend } from "./backend-contract";
+import type { MediaCache } from "./backend-contract";
 
 /**
  * Provider value shape for React Native - either a single backend
@@ -37,8 +37,8 @@ import type { MediaCacheBackend } from "./backend-contract";
  * apps.
  */
 export type CacheBackendProviderValue =
-  | MediaCacheBackend
-  | Record<string, MediaCacheBackend>;
+  | MediaCache
+  | Record<string, MediaCache>;
 
 /**
  * The one context object, shared across both packages through the global.
@@ -58,7 +58,7 @@ export const CacheBackendContext: React.Context<CacheBackendProviderValue | null
   (holder[CONTEXT_KEY] ??= createContext<CacheBackendProviderValue | null>(null));
 
 /**
- * Provides one or more {@link MediaCacheBackend} instances to the
+ * Provides one or more {@link MediaCache} instances to the
  * component tree.
  *
  * ```tsx
@@ -73,20 +73,20 @@ export const CacheBackendContext: React.Context<CacheBackendProviderValue | null
  * </CacheProvider>
  * ```
  *
- * `createReactNativeCache` is async - wrap in `useEffect` /
+ * `MediaCache.create` is async - wrap in `useEffect` /
  * top-level await and only render `<CacheProvider>` once the
- * backend resolves.
+ * cache resolves.
  */
 export const CacheProvider = CacheBackendContext.Provider;
 
 /** A registry is a plain object; a single backend has the backend methods. */
 export function isBackendRegistry(
   value: CacheBackendProviderValue,
-): value is Record<string, MediaCacheBackend> {
+): value is Record<string, MediaCache> {
   return (
     typeof value === "object" &&
     value !== null &&
-    typeof (value as MediaCacheBackend).get !== "function"
+    typeof (value as MediaCache).get !== "function"
   );
 }
 
@@ -98,8 +98,8 @@ export function isBackendRegistry(
  */
 export function resolveBackend(
   provider: CacheBackendProviderValue,
-  selector?: string | MediaCacheBackend,
-): MediaCacheBackend {
+  selector?: string | MediaCache,
+): MediaCache {
   if (selector && typeof selector !== "string") {
     return selector;
   }

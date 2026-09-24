@@ -217,6 +217,12 @@ export function createAdaptiveStreamHandle(
     get duration() {
       return adaptive.duration;
     },
+    async getTotalSize() {
+      return adaptive.totalSize || 0;
+    },
+    async destroy() {
+      adaptive.cancel();
+    },
     cancel() {
       adaptive.cancel();
     },

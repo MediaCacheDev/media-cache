@@ -8,7 +8,7 @@
  */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createJSBackend } from "../js-backend.js";
+import { createJSBackend } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import type { MediaCacheBackend } from "../backend.js";
 

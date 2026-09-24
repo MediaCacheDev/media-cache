@@ -133,7 +133,7 @@ describe("createReactNativeCache", () => {
       const ios = createMockBackend("ios");
       await expect(
         createReactNativeCache({ platform: "android", backends: { ios } }),
-      ).rejects.toThrow(/No backend configured for platform "android".*ios/s);
+      ).rejects.toThrow(/No cache configured for platform "android".*ios/s);
     });
 
     it("does not use native backends when platform is web", async () => {
@@ -142,7 +142,7 @@ describe("createReactNativeCache", () => {
         const android = createMockBackend("android");
         await expect(
           createReactNativeCache({ backends: { ios, android } }),
-        ).rejects.toThrow(/No backend configured/);
+        ).rejects.toThrow(/No cache configured/);
       });
     });
 

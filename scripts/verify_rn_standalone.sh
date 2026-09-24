@@ -62,6 +62,7 @@ cat > App.tsx <<'EOF'
 import React from "react";
 import {
   MediaCache,
+  NativeMediaCache,
   createNativeBackend,
   CacheProvider,
   CachedVideo,
@@ -69,22 +70,26 @@ import {
   CacheBufferBar,
   mapBytesToTimeline,
   setupWebServiceWorker,
-  type NativeBackend,
   type Handle,
-  type MediaCacheConfig,
+  type NativeMediaCacheConfig,
   type GetOptions,
   type CachedVideoSource,
   type StreamingVideoSource,
   type TimelineRange,
 } from "media-cache-react-native";
 
-const config: MediaCacheConfig = { name: "media", maxSizeBytes: 500 * 1024 * 1024 };
+const config: NativeMediaCacheConfig = { name: "media", maxSizeBytes: 500 * 1024 * 1024 };
 const opts: GetOptions = { strategy: "cache-first", priority: "high" };
 
 export async function boot(): Promise<Handle> {
-  const cache = await MediaCache.create(config);
-  const backend: NativeBackend = await createNativeBackend(config);
-  void backend;
+  const cache = await MediaCache.create({
+    ios: () => NativeMediaCache.create(config),
+    android: () => NativeMediaCache.create(config),
+  });
+  // Typed as the engine the factories build, so native-only members need no cast.
+  await cache.cancelAllDownloads();
+  const deprecated: NativeMediaCache = await createNativeBackend(config);
+  void deprecated;
   void mapBytesToTimeline;
   void setupWebServiceWorker;
   return cache.get("https://example.com/a.mp4", opts);
@@ -94,7 +99,7 @@ export async function boot(): Promise<Handle> {
 // cache without media-cache anywhere in the tree - see
 // docs/react-native-core-peer-dependency.md §15.
 export function App(props: {
-  backend: NativeBackend;
+  backend: MediaCache;
   video: CachedVideoSource;
   stream: StreamingVideoSource;
   timeline: TimelineRange[];

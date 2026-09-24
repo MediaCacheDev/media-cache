@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import type {
-  MediaCacheBackend,
+  MediaCache,
   BackendGetOptions,
   BackendCacheEvent,
   BackendCachedMedia,
@@ -13,7 +13,7 @@ export type BackendGetHandle = Promise<BackendCachedMedia> & {
 };
 
 export function useCachedVideo(
-  backend: MediaCacheBackend,
+  backend: MediaCache,
   url: string | null | undefined,
   options?: BackendGetOptions & { streaming?: boolean },
 ): UseCachedVideoResult {
@@ -144,7 +144,7 @@ export interface UseCachedVideoResult {
  * Hook that subscribes to backend events for a given event type.
  */
 export function useBackendEvents(
-  backend: MediaCacheBackend,
+  backend: MediaCache,
   eventType: BackendCacheEvent["type"],
   callback: (event: BackendCacheEvent) => void,
 ): void {

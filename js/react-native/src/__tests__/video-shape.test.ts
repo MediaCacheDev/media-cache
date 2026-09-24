@@ -13,11 +13,11 @@ const __mockNm = (RN as unknown as {
 }).__mockNm;
 
 import {
-  MediaCache,
+  NativeMediaCache,
   serializeConfig,
   serializeStreamOptions,
   serializeVideoMemberStoreConfig,
-} from "../MediaCache";
+} from "../native-media-cache";
 
 function clearMocks(): void {
   for (const fn of Object.values(__mockNm)) {
@@ -116,11 +116,11 @@ describe("serializeVideoMemberStoreConfig", () => {
 });
 
 describe("TurboModule streaming options", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     clearMocks();
-    cache = await MediaCache.create({ name: "vs" });
+    cache = await NativeMediaCache.create({ name: "vs" });
   });
 
   it("sends no shape keys when the session set none", async () => {
@@ -165,11 +165,11 @@ describe("TurboModule streaming options", () => {
 });
 
 describe("setVideoEvictionMode", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     clearMocks();
-    cache = await MediaCache.create({ name: "sem" });
+    cache = await NativeMediaCache.create({ name: "sem" });
   });
 
   it("passes the wire value through and reports acceptance", async () => {

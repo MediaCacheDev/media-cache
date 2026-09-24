@@ -1,4 +1,12 @@
-// Backend interface & factory
+// The cache: `MediaCache` is the interface both engines implement and, as a
+// value, the `create` that picks one per platform.
+export { MediaCache } from "./choose-media-cache.js";
+export type {
+  MediaCachePlatform,
+  MediaCachePlatforms,
+  MediaCacheSpec,
+  MediaCacheFrom,
+} from "./choose-media-cache.js";
 export type {
   MediaCacheBackend,
   BackendGetOptions,
@@ -18,8 +26,15 @@ export type {
   BackendByteRange,
   BackendVideoMemberStore,
   BackendVideoMemberStoreConfig,
+  BackendSyncResult,
+  BackendStreamOptions,
+  BackendStreamHandle,
+  BackendSubscribeOptions,
+  BackendWarmVideoSectionOptions,
+  BackendWarmVideoSectionResult,
 } from "./backend.js";
-export { JsBackend, createJSBackend } from "./js-backend.js";
+export { JsMediaCache, JsBackend, createJSBackend } from "./js-media-cache.js";
+export type { JsMediaCacheConfig } from "./js-media-cache.js";
 export { createReactNativeCache } from "./factory.js";
 export type { ReactNativeCacheConfig, ReactNativeCacheEntry, BackendSpec } from "./factory.js";
 

@@ -2,6 +2,7 @@ import type {
   ByteRange as BackendByteRange,
   CacheMetrics as BackendCacheMetrics,
   CacheStrategy,
+  DownloadMode,
   FailureRecord,
   NegativeCacheConfig,
   Priority,
@@ -10,28 +11,32 @@ import type {
   RetryConfig,
   SignedUrlResolver,
   VideoShape,
+  WarmVideoSectionResult as BackendWarmVideoSectionResult,
 } from "../types.js";
 import type { FacadeCacheEntry as BackendCacheEntry } from "../facade-entry.js";
 import type {
   FacadeCacheStats as BackendCacheStats,
+  FacadeSyncResult as BackendSyncResult,
   FacadeVideoSource as BackendVideoSource,
 } from "../facade-types.js";
 
 /**
- * Five shapes this file used to declare itself, kept under their contract
- * names.
+ * Shapes this file used to declare itself, or would have, kept under their
+ * contract names.
  *
  * Both engines produce them and both bindings declare them, so re-declaring
  * here bought a fourth copy that had to be checked for drift instead of a type
  * the compiler could check. The binding's generated copy resolves the same
- * five from its own `types.ts`. See `js/core/src/facade-types.ts`.
+ * shapes from its own `types.ts`. See `js/core/src/facade-types.ts`.
  */
 export type {
   BackendByteRange,
   BackendCacheEntry,
   BackendCacheMetrics,
   BackendCacheStats,
+  BackendSyncResult,
   BackendVideoSource,
+  BackendWarmVideoSectionResult,
 };
 
 /** Options for a backend get() call. */
@@ -72,7 +77,7 @@ export interface BackendGetOptions {
    * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get - serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section
-   * warming). Read it back with {@link MediaCacheBackend.readRange}. Omitted =
+   * warming). Read it back with {@link MediaCache.readRange}. Omitted =
    * whole-resource get. Maps to the JS-core `RangeRequest.{fromBytes,toBytes}`
    * (also end-exclusive) and the native `fromBytes/toBytes`.
    */
@@ -89,7 +94,7 @@ export interface BackendGetOptions {
 }
 
 /**
- * One entry in a per-item {@link MediaCacheBackend.prefetch} batch: a URL plus
+ * One entry in a per-item {@link MediaCache.prefetch} batch: a URL plus
  * its own optional {@link BackendGetOptions}. Item options win over the batch's
  * `sharedOptions` (except `tags`, which union), and a per-item `cacheKey` is
  * the ONLY place a prefetch cache key may be set - a shared `cacheKey` would
@@ -139,6 +144,31 @@ export interface BackendCachedMedia {
   fromCache: boolean;
   key: string;
   sizeBytes: number;
+  /** Read the cached body as raw bytes (like `Response.arrayBuffer()`). */
+  data(): Promise<ArrayBuffer>;
+  /** Read the cached body as a UTF-8 string (like `Response.text()`). */
+  text(): Promise<string>;
+  /** Read and JSON-parse the cached body (like `Response.json()`). */
+  json<T = unknown>(): Promise<T>;
+}
+
+/**
+ * Throttling for `on(...)`, on the cache or on a handle. Rules are OR-combined:
+ * an event is delivered when any of them advances. Terminal events bypass it.
+ * A keyless cache-level `everyMs` also retunes the download producer, so a
+ * fine subscriber gets more ticks rather than just fewer being dropped.
+ */
+export interface BackendSubscribeOptions {
+  /** Minimum milliseconds between deliveries. `0` = unthrottled. */
+  everyMs?: number;
+  /** Minimum percent advance between deliveries (`downloadProgress` only). */
+  deltaPercent?: number;
+  /** Minimum byte advance between deliveries. */
+  deltaBytes?: number;
+  /** Deliver the first event for free. Default `true`. */
+  leading?: boolean;
+  /** Always deliver the terminal event. Default `true`. */
+  trailing?: boolean;
 }
 
 /** Event types emitted by the backend. */
@@ -238,7 +268,7 @@ export interface BackendCompositeEntry {
 export type BackendMemberKind = "manifest" | "segment" | "key";
 
 /**
- * Config for a per-video member store ({@link MediaCacheBackend.createVideoMemberStore}).
+ * Config for a per-video member store ({@link MediaCache.createVideoMemberStore}).
  * Cross-backend mirror of the native `VideoMemberStoreConfig`. Any TTL left
  * `undefined` inherits the cache default; an omitted `resolveSignedUrl`
  * inherits the cache-level resolver.
@@ -307,13 +337,13 @@ export interface BackendHandleControls {
 
   /**
    * Subscribe to this request's events - scoped to this key, not the whole
-   * cache. `everyMs` throttles a high-frequency stream (`downloadProgress`)
-   * to at most one delivery per interval.
+   * cache. `options` throttles a high-frequency stream (`downloadProgress`);
+   * see {@link BackendSubscribeOptions}.
    */
   on(
     event: BackendEventType,
     cb: (e: BackendCacheEvent) => void,
-    options?: { everyMs?: number },
+    options?: BackendSubscribeOptions,
   ): () => void;
 
   /** Resolves with this request's next event of the given type. */
@@ -361,13 +391,102 @@ export interface BackendHandleState {
 export type BackendHandle = Promise<BackendCachedMedia> & BackendHandleControls;
 
 /**
- * The unified backend interface for React Native.
+ * Options for {@link MediaCache.warmVideoSection}: the window to warm, plus the
+ * request options every member fetch inherits.
  *
- * Both the JS engine (`JsBackend`) and the native C++ module (`NativeBackend`)
- * implement this contract. Hooks and components code against this interface,
- * making them backend-agnostic.
+ * Narrower than the core's own options, which also take per-class member TTLs
+ * the native warm does not accept. Omitting both bounds warms the whole video
+ * of the selected rendition.
  */
-export interface MediaCacheBackend {
+export interface BackendWarmVideoSectionOptions extends BackendGetOptions {
+  /** Window start in seconds (snaps outward to a segment boundary). Omit ⇒ 0. */
+  fromSeconds?: number;
+  /** Window end in seconds (snaps outward). Omit ⇒ end of video. */
+  toSeconds?: number;
+  /**
+   * Rendition selection for adaptive sources - `"highest"` (default) /
+   * `"lowest"` / `"2500000"` / `"2.5M"` (cap). No-op on a progressive source.
+   */
+  bitrate?: string;
+  /** Force the adaptive container; omit to sniff `.m3u8` → HLS / `.mpd` → DASH. */
+  format?: "hls" | "dash";
+}
+
+/**
+ * Options for {@link MediaCache.stream} and {@link MediaCache.prefetchStream}.
+ *
+ * The native session's eight fields, which are a strict subset of the core's
+ * `StreamOptions` under the same names. The rest of the core's set drives the
+ * web player the handle owns there, and stays on the core.
+ */
+export interface BackendStreamOptions extends BackendGetOptions {
+  /** Sequential head-first (`"progressive"`, the default) vs whole-file (`"full"`). */
+  downloadMode?: DownloadMode;
+  /** Sliding window kept buffered ahead of the playhead, in seconds. */
+  fetchAheadSeconds?: number;
+  /**
+   * One-shot head warm at stream start. `prefetchBytes` wins over
+   * `prefetchSeconds`; omitted or 0 falls back to the cache-level defaults.
+   */
+  prefetchBytes?: number;
+  prefetchSeconds?: number;
+  /** Per-stream video shape; omitted inherits. Storage is frozen at the first write. */
+  videoStorageMode?: VideoShape;
+  videoEvictionMode?: VideoShape;
+  /** Chunk unit in bytes; omitted or 0 inherits the cache-level value. */
+  chunkSizeBytes?: number;
+  /** Rendition cap for adaptive sources, as {@link BackendWarmVideoSectionOptions.bitrate}. */
+  bitrate?: string;
+}
+
+/**
+ * What {@link MediaCache.stream} resolves with: the session half of the two
+ * engines' stream handles.
+ *
+ * Playback control stays on the core's web handle (`attach`, `play`, `seek`,
+ * …) and range pull on the native one (`requestRange`, `stopDownloads`), both
+ * reachable by narrowing to the concrete class. What is here means the same
+ * thing on both. See `docs/react-native-api-design.md` §2f, §2g.
+ */
+export interface BackendStreamHandle {
+  /** The resolved cache key. */
+  readonly key: string;
+  getBufferedRanges(): Promise<BackendByteRange[]>;
+  /** Total bytes: `-1` with no such entry, `0` when the size is not known yet. */
+  getTotalSize(): Promise<number>;
+  /** Tear the stream down: abort its fetches and release the session. */
+  destroy(): Promise<void>;
+}
+
+type EngineLog = import("../logging/index.js").Log;
+
+/**
+ * What the store and the JSI index reads need of a cache's log: the levelled
+ * methods and `child`. Both engines' logs have that much and each has one
+ * member the other lacks - the core's `at()`, the native binding's `deliver()`
+ * - so naming either whole would make the other engine's cache unassignable.
+ * @internal
+ */
+export interface BackendLog
+  extends Pick<EngineLog, "enabled" | "trace" | "debug" | "info" | "warn" | "error"> {
+  child(defaults: Parameters<EngineLog["child"]>[0]): BackendLog;
+}
+
+/**
+ * A media cache on React Native, whichever engine is behind it.
+ *
+ * The native C++ core (`NativeMediaCache`) and the JS core (`JsMediaCache`)
+ * both implement it, so an app holds one type on iOS, Android and the web.
+ * It is the core's own `MediaCache` over the facade vocabulary the SDKs share,
+ * less what only a JS engine can have (the queue, the service worker, the
+ * eviction internals), and every member is honoured by both engines except
+ * {@link stream}, which only exists where the platform has a player to feed.
+ *
+ * What only the native engine has - signed URLs, storage pressure, raw
+ * streaming sessions - is on `NativeMediaCache`, reachable by narrowing.
+ * See `docs/react-native-api-design.md` §5.
+ */
+export interface MediaCache {
   /**
    * Fetch a resource - from cache or network based on strategy.
    *
@@ -391,7 +510,7 @@ export interface MediaCacheBackend {
    *  - `prefetch(items[], sharedOptions?)` - per-URL {@link BackendPrefetchItem}
    *    options; item wins over shared (tags union), shared `cacheKey` ignored.
    */
-  prefetch?(
+  prefetch(
     input: string | string[] | BackendPrefetchItem[],
     sharedOptions?: BackendGetOptions,
   ): Promise<void>;
@@ -413,11 +532,40 @@ export interface MediaCacheBackend {
   /** Existence check - accepts a URL or an already-resolved cache key. */
   has(urlOrKey: string): Promise<boolean>;
 
-  /** Invalidate a cached entry. */
+  /** Remove a cached entry and its bytes. */
   invalidate(key: string): Promise<void>;
+
+  /**
+   * Remove several entries in one pass over the index. Resolves how many of
+   * the keys had an entry, so a caller working from stale state learns what
+   * was actually there.
+   */
+  invalidateMany(keys: string[]): Promise<number>;
+
+  /** Remove every entry carrying this tag. Resolves the number removed. */
+  invalidateByTag(tag: string): Promise<number>;
+
+  /**
+   * Protect an entry from size and policy eviction. Orthogonal to TTL: a
+   * pinned entry still goes stale when its TTL runs out.
+   */
+  pin(key: string): Promise<void>;
+
+  /** Make a pinned entry evictable again. */
+  unpin(key: string): Promise<void>;
 
   /** Clear the entire cache. */
   clear(): Promise<void>;
+
+  /** Persist the index now rather than on its next scheduled write. */
+  flushIndex(): Promise<void>;
+
+  /**
+   * Reconcile the index against storage: drop entries whose bytes are gone,
+   * correct accounting that disagrees with disk, and - with `removeOrphans`,
+   * or the cache's own setting when omitted - delete files no entry owns.
+   */
+  sync(options?: { removeOrphans?: boolean }): Promise<BackendSyncResult>;
 
   /** Get cache statistics. */
   stats(): Promise<BackendCacheStats>;
@@ -425,11 +573,37 @@ export interface MediaCacheBackend {
   /** Get cache metrics (hits, misses, bandwidth, latency, etc.). */
   metrics(): Promise<BackendCacheMetrics>;
 
+  /**
+   * Zero the accumulated counters, so a later {@link metrics} describes only
+   * what happened after this call. The live gauges (active and queued
+   * downloads, active failures) are read rather than counted, and unaffected.
+   */
+  resetMetrics(): Promise<void>;
+
   /** List all cache entries. */
   listAll(): Promise<BackendCacheEntry[]>;
 
+  /** The per-chunk detail entries of a chunked video entry. */
+  listChunks(key: string): Promise<BackendCacheEntry[]>;
+
   /** Get a single cache entry by key. Returns null if not found. */
   getEntry(key: string): Promise<BackendCacheEntry | null>;
+
+  /**
+   * {@link getEntry}, answered synchronously - for a render path that cannot
+   * wait a tick, such as choosing a placeholder.
+   *
+   * Works on every engine and runtime. The native engine reads its JSI index
+   * where it is installed and otherwise makes a blocking native call, which
+   * returns the same entry more slowly and holds the JS thread while it does.
+   */
+  getEntrySync(key: string): BackendCacheEntry | null;
+
+  /**
+   * {@link getEntrySync} by URL: the URL is resolved to its key the way
+   * `get(url)` without a `cacheKey` would resolve it.
+   */
+  getMetadataSync(url: string): BackendCacheEntry | null;
 
   /**
    * What is known about this asset's failures, or `null` if nothing is.
@@ -445,8 +619,16 @@ export interface MediaCacheBackend {
   /** Forget every failure record. Resolves the number dropped. */
   clearFailures(): Promise<number>;
 
-  /** Subscribe to cache events. Returns an unsubscribe function. */
-  on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void;
+  /**
+   * Subscribe to cache events, for every key. Returns an unsubscribe function.
+   * `options` throttles as on a handle, and a keyless `everyMs` also sets a
+   * cache-wide floor on how often the download producer reports progress.
+   */
+  on(
+    event: BackendEventType,
+    cb: (e: BackendCacheEvent) => void,
+    options?: BackendSubscribeOptions,
+  ): () => void;
 
   /**
    * Promise-based companion to `on()`. Resolves with the next event of the
@@ -458,59 +640,107 @@ export interface MediaCacheBackend {
   ): Promise<BackendCacheEvent>;
 
   /**
-   * Create a video source for native player integration.
-   * Only meaningful on the native backend - JS backend returns a simple file URI.
+   * A source to hand a player, as `<Video source={{ uri }} />`. The native
+   * engine resolves it through the cache to a `file://` URI; the JS engine
+   * returns the URL as given.
    */
-  createVideoSource?(key: string, url: string): BackendVideoSource | Promise<BackendVideoSource>;
-
-  /** Cancel a download by key. */
-  cancelDownload?(key: string): Promise<void>;
-
-  /** Cancel all active downloads. */
-  cancelAllDownloads?(): Promise<void>;
+  createVideoSource(key: string, url: string): Promise<BackendVideoSource>;
 
   /** Get the cached byte ranges for a given cache key (video streaming). */
-  getBufferedRanges?(key: string): Promise<BackendByteRange[]>;
+  getBufferedRanges(key: string): Promise<BackendByteRange[]>;
 
   /** Total bytes for a cache key: `-1` with no such entry, `0` when its size is not known yet. */
-  getTotalSize?(key: string): Promise<number>;
+  getTotalSize(key: string): Promise<number>;
+
+  /**
+   * Change what eviction reclaims for an existing video entry. Resolves
+   * `false` when the entry is missing, or when `"chunk"` is asked of an entry
+   * stored whole - the storage shape is settled at the first write.
+   */
+  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean>;
 
   /**
    * Read a byte range `[fromBytes, toBytes)` (`toBytes` EXCLUSIVE) from a cached entry,
    * spanning segment boundaries in `segmented` storage. The read-back companion
    * to `get({ range })`. Returns `null` when the range isn't fully present (no
-   * implicit network fetch). Optional - present on backends that support the
-   * HLS/DASH + byte-range composite surface.
+   * implicit network fetch).
    */
-  readRange?(key: string, start: number, end: number): Promise<ArrayBuffer | null>;
+  readRange(key: string, start: number, end: number): Promise<ArrayBuffer | null>;
 
-  /**
-   * Open a composite entry handle (members under one parent key). Optional -
-   * present on backends that support the "one cache entry per video" surface.
-   */
-  composite?(parentKey: string): BackendCompositeEntry;
+  /** Open a composite entry handle (members under one parent key). */
+  composite(parentKey: string): BackendCompositeEntry;
 
   /**
    * Build a stateful per-video member store ("one cache entry per video"):
    * captures the parent key from the first request and serves/writes every
-   * other request as a member under a single composite entry. Optional -
-   * present on backends that support the HLS/DASH member surface. The native
-   * backend owns the signed-URL lifecycle and calls back into JS for fresh
-   * signatures; the JS backend resolves inline.
+   * other request as a member under a single composite entry. The native
+   * engine owns the signed-URL lifecycle and calls back into JS for fresh
+   * signatures; the JS engine resolves inline.
    */
-  createVideoMemberStore?(config?: BackendVideoMemberStoreConfig): Promise<BackendVideoMemberStore>;
-
-  /** Native cache instance ID (used to share a cache between backend and native views). */
-  readonly cacheInstanceId?: number;
+  createVideoMemberStore(config?: BackendVideoMemberStoreConfig): Promise<BackendVideoMemberStore>;
 
   /**
-   * The backend's log, so the store and the JSI index reads it drives report
+   * Open a stream: register the video as a cache entry, warm its head, and
+   * keep a session filling ranges as the player asks for them.
+   *
+   * Absent where the platform has no player for this engine to feed - the JS
+   * engine on a device, which has neither the DOM nor MSE. Every platform has
+   * exactly one streaming path, so an app checks for the member rather than
+   * choosing between two. See `docs/react-native-api-design.md` §2f.
+   */
+  stream?(url: string, options?: BackendStreamOptions): Promise<BackendStreamHandle>;
+
+  /**
+   * Warm a stream's head without opening a session: the entry is registered
+   * (so the bytes obey TTL, tags and eviction) and the first
+   * `prefetchBytes` / `prefetchSeconds` fetched. A later stream of the same
+   * key resumes from them. For warming many feed items cheaply.
+   */
+  prefetchStream(url: string, options?: BackendStreamOptions): Promise<void>;
+
+  /**
+   * Warm an explicit window of an adaptive (HLS/DASH) video, member by member,
+   * under one composite entry. Tolerant: an unreachable segment is counted in
+   * `membersFailed` rather than thrown.
+   */
+  warmVideoSection(
+    url: string,
+    options?: BackendWarmVideoSectionOptions,
+  ): Promise<BackendWarmVideoSectionResult>;
+
+  /**
+   * The cache's log, so the store and the JSI index reads it drives report
    * through the same sink and level as the cache behind them. Absent on
-   * hand-written or mocked backends, which are then silent.
+   * hand-written or mocked caches, which are then silent.
    * @internal
    */
-  readonly _log?: import("../logging/index.js").Log;
+  readonly _log?: BackendLog;
 
-  /** Tear down the backend and release resources. */
+  /**
+   * The native engine's instance id: what the JSI index is keyed by, and what
+   * the native video views are handed so they read the same cache. Absent on
+   * the JS engine.
+   * @internal
+   */
+  readonly _nativeInstanceId?: number;
+
+  /**
+   * The JS engine's core `MediaCache`, for the web `StreamingVideo`, which
+   * drives the core's full stream handle (`attach`, `play`, …) rather than the
+   * portable half on this interface. `unknown` here because the native
+   * binding has no core class to name; `JsMediaCache` narrows it. Absent on
+   * the native engine.
+   * @internal
+   */
+  readonly _core?: unknown;
+
+  /** Tear down the cache and release resources. */
   destroy(): Promise<void>;
 }
+
+/**
+ * @deprecated Renamed {@link MediaCache}, which both engines implement in full.
+ * The name is kept until the tester app and docs move off it
+ * (`docs/react-native-api-design.md` §8, steps 6 and 7).
+ */
+export type MediaCacheBackend = MediaCache;

@@ -1,11 +1,11 @@
 /**
- * Tests for serializeConfig and MediaCache TS wrapper.
+ * Tests for serializeConfig and NativeMediaCache TS wrapper.
  *
  * react-native is aliased to __mocks__/react-native.ts via vitest.config.ts
  * to avoid Flow syntax parsing issues.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { serializeConfig, attachBodyMethods } from "../MediaCache";
+import { serializeConfig, attachBodyMethods } from "../native-media-cache";
 
 describe("serializeConfig", () => {
   it("applies all defaults from config", () => {
@@ -190,7 +190,7 @@ describe("serializeConfig", () => {
   });
 });
 
-// Mock-based MediaCache tests removed - these are covered by Detox device
+// Mock-based NativeMediaCache tests removed - these are covered by Detox device
 // integration tests which exercise the real native bridge.
 // Only serializeConfig tests (above) are kept as they test pure function logic.
 

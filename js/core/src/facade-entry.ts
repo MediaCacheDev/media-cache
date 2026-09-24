@@ -4,7 +4,7 @@
  *
  * It lives in the core because it is the core's own storage layout being
  * translated. It used to live in the bindings - `metadataToEntry` in
- * `react-native/js-backend.ts` and `serializeJsEntry` in the Capacitor web
+ * `react-native/js-media-cache.ts` and `serializeJsEntry` in the Capacitor web
  * shim - which meant two hand-written mappings that were supposed to agree and
  * did not. The RN one filled 9 of the 15 fields RN's public `CacheEntry`
  * declares, so `requestDefaults`, `filename`, `chunkIndex`, `chunkCount`,

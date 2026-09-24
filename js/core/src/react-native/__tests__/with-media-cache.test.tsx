@@ -20,7 +20,8 @@ import type {
   StoreEntry,
   UseCachedMediaResult,
 } from "../index.js";
-import type { MediaCacheBackend, BackendCacheEvent } from "../backend.js";
+import type { MediaCache, BackendCacheEvent } from "../backend.js";
+import { unmockedMediaCache } from "./mock-media-cache.js";
 
 // ─── Mock store + backend ────────────────────────────────────
 
@@ -136,8 +137,9 @@ function createMockStore(): CacheStore & {
   };
 }
 
-function createMockBackend(): MediaCacheBackend {
+function createMockBackend(): MediaCache {
   return {
+    ...unmockedMediaCache(),
     get: vi.fn(),
     put: vi.fn(),
     has: vi.fn(async () => false),
@@ -162,7 +164,7 @@ function createMockBackend(): MediaCacheBackend {
     clearFailure: vi.fn(async () => false),
     clearFailures: vi.fn(async () => 0),
     on: vi.fn((_e, _cb: (e: BackendCacheEvent) => void) => () => {}),
-    once: vi.fn(async () => new Promise(() => {})) as MediaCacheBackend["once"],
+    once: vi.fn(async () => new Promise(() => {})) as MediaCache["once"],
     destroy: vi.fn(),
   };
 }
@@ -172,7 +174,7 @@ function Providers({
   store,
   children,
 }: {
-  cache: MediaCacheBackend;
+  cache: MediaCache;
   store: CacheStore;
   children: ReactNode;
 }): React.ReactElement {
@@ -187,7 +189,7 @@ function Providers({
 
 describe("React Native HOCs (class-component wrappers)", () => {
   let store: ReturnType<typeof createMockStore>;
-  let backend: MediaCacheBackend;
+  let backend: MediaCache;
 
   beforeEach(() => {
     store = createMockStore();
@@ -199,8 +201,8 @@ describe("React Native HOCs (class-component wrappers)", () => {
   // ─── withCacheBackend ────────────────────────────────────
 
   it("withCacheBackend injects `cache` from CacheProvider", () => {
-    const seen: MediaCacheBackend[] = [];
-    class Probe extends Component<{ cache: MediaCacheBackend }> {
+    const seen: MediaCache[] = [];
+    class Probe extends Component<{ cache: MediaCache }> {
       render(): ReactNode {
         seen.push(this.props.cache);
         return null;
@@ -217,7 +219,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
   });
 
   it("withCacheBackend throws without a CacheProvider", () => {
-    class Probe extends Component<{ cache: MediaCacheBackend }> {
+    class Probe extends Component<{ cache: MediaCache }> {
       render(): ReactNode {
         return null;
       }

@@ -23,10 +23,10 @@ import type {
   CacheStrategy,
   DownloadPriority,
   EventType,
-  MediaCacheConfig,
+  NativeMediaCacheConfig,
   NativeCreateConfig,
   VideoSource,
-  NativeMediaCache,
+  MediaCacheNativeModule,
   ByteRange,
   SecondsRange,
   CompositeCache,
@@ -44,6 +44,7 @@ import type {
   FailureRecord,
 } from './types';
 import { isPutFilePath } from './types';
+import type { MediaCache } from './backend-contract';
 import { Handle, createHandle, makeThrottled } from './Handle';
 import type { SubscribeOptions } from './Handle';
 import { asError, createLog, type Log, type LogContext } from './logging';
@@ -586,7 +587,7 @@ function toFileUri(src: string): string {
   return `file://${src.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
+export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateConfig {
   return {
     name: config.name,
     location: config.location ?? 'cache',
@@ -721,14 +722,61 @@ export function serializeConfig(config: MediaCacheConfig): NativeCreateConfig {
   };
 }
 
-let _cachedNm: NativeMediaCache | undefined;
+/**
+ * A native `MediaCacheEvent` payload as a {@link CacheEvent} - one builder for
+ * `on`, `onForKey` and `once`, so all three deliver the same fields.
+ *
+ * Carries what the shared `MediaCache` contract names differently from the
+ * bridge, as the JS engine reports it: `error` beside `reason`, `sizeBytes` as
+ * bytes received on `downloadProgress`, and no `totalBytes` while the total is
+ * unknown - the store keeps the last known total over an absent one, where a
+ * zero would overwrite it.
+ */
+function toCacheEvent(type: EventType, data: any): CacheEvent {
+  // `bytesReceived` only appears on bridges that emit it; zero-default for
+  // older builds keeps the event shape stable.
+  const bytesReceived: number = data.bytesReceived ?? 0;
+  return {
+    type,
+    key: data.key,
+    sizeBytes: type === 'downloadProgress' && bytesReceived > 0 ? bytesReceived : data.sizeBytes,
+    percent: data.percent,
+    bytesReceived,
+    totalBytes: data.totalBytes > 0 ? data.totalBytes : undefined,
+    // `ranges` rides `cacheProgress` events on bridges that attach them;
+    // undefined elsewhere. Payload-driven buffer bar.
+    ranges: Array.isArray(data.ranges)
+      ? data.ranges.map((r: any) => ({ fromBytes: r.fromBytes, toBytes: r.toBytes }))
+      : undefined,
+    // `reason` and the negative-cache trio ride only the event types that carry
+    // them, so these stay undefined on everything else rather than reading as a
+    // falsy 0 that means something.
+    reason: data.reason,
+    error: data.reason,
+    httpStatus: data.httpStatus,
+    consecutiveFailures: data.consecutiveFailures,
+    suppressUntil: data.suppressUntil,
+  };
+}
 
-function getNativeModule(): NativeMediaCache {
+/**
+ * The slice of `globalThis.__mc_index` (`cpp/JSIIndexInstaller.cpp`) the sync
+ * reads use. Read through a cast rather than declared globally: the core
+ * declares the same global with its own type, and an app compiling both
+ * packages would see two declarations disagree.
+ */
+interface IndexReader {
+  get(instanceId: number, key: string): CacheEntry | null;
+}
+
+let _cachedNm: MediaCacheNativeModule | undefined;
+
+function getNativeModule(): MediaCacheNativeModule {
   if (_cachedNm) return _cachedNm;
 
   // New arch: TurboModule (JSI-backed, codegen spec)
   try {
-    const turbo = TurboModuleRegistry.get('MediaCacheNative') as unknown as NativeMediaCache | null;
+    const turbo = TurboModuleRegistry.get('MediaCacheNative') as unknown as MediaCacheNativeModule | null;
     if (turbo) {
       _cachedNm = turbo;
       return turbo;
@@ -738,7 +786,7 @@ function getNativeModule(): NativeMediaCache {
   }
 
   // Old arch: legacy bridge
-  const nm = NativeModules.MediaCacheNative as NativeMediaCache | undefined;
+  const nm = NativeModules.MediaCacheNative as MediaCacheNativeModule | undefined;
   if (nm) {
     _cachedNm = nm;
     return nm;
@@ -750,14 +798,22 @@ function getNativeModule(): NativeMediaCache {
   );
 }
 
-export class MediaCache {
+/**
+ * A media cache on the native C++ core, through the bridge and JSI.
+ *
+ * Implements the shared {@link MediaCache} contract, so it is interchangeable
+ * with the JS engine's cache wherever that type is taken. Everything else
+ * here - signed URLs, storage pressure, raw streaming sessions, the member
+ * plumbing the video components use - is reachable by holding this class.
+ */
+export class NativeMediaCache implements MediaCache {
   /**
    * Mints the per-`get()` identity that makes `handle.cancel()` subscriber-aware
    * (see {@link get}). Starts at 1 because the engine reads 0 as "no identity".
    */
   private static _requestIdCounter = 0;
 
-  private _nm: NativeMediaCache;
+  private _nm: MediaCacheNativeModule;
   private _instanceId: number;
   private _destroyed = false;
   private _configResolver?: SignedUrlResolver;
@@ -791,13 +847,16 @@ export class MediaCache {
   /**
    * This instance's logger. Records the bridge emits go here, and so do the
    * ones forwarded up from the Kotlin/Swift SDKs and the C++ core - one sink
-   * for the whole stack.
+   * for the whole stack. Readable because the hooks' store reports through it.
+   * @internal
    */
-  private _log: Log;
+  readonly _log: Log;
   private _logSubscription?: { remove(): void };
+  /** Whether a JSI index read has failed yet, so only the first one warns. */
+  private _indexReadFailed = false;
 
   private constructor(
-    nm: NativeMediaCache,
+    nm: MediaCacheNativeModule,
     instanceId: number,
     includeQueryString: boolean,
     log: Log,
@@ -840,7 +899,7 @@ export class MediaCache {
     return this._cadence.register(kind, key, everyMs);
   }
 
-  static async create(config: MediaCacheConfig): Promise<MediaCache> {
+  static async create(config: NativeMediaCacheConfig): Promise<NativeMediaCache> {
     const nm = getNativeModule();
     const log = createLog({
       sink: config.logger,
@@ -849,7 +908,7 @@ export class MediaCache {
       defaults: { cacheId: config.name },
     });
     const instanceId = await nm.create(serializeConfig(config));
-    const cache = new MediaCache(
+    const cache = new NativeMediaCache(
       nm,
       instanceId,
       config.includeQueryString ?? true,
@@ -859,6 +918,11 @@ export class MediaCache {
     if (config.logger !== undefined && config.logLevel !== 'silent') {
       cache.subscribeToNativeLogs();
     }
+    // Now rather than on the first body read, `put` or composite access, so
+    // the sync reads and the hooks' index store start on the fast path.
+    // Idempotent, and a no-op where the install already ran eagerly (iOS
+    // bridgeless, from `getTurboModule:`).
+    tryInstallJSI(nm, log);
     return cache;
   }
 
@@ -897,6 +961,11 @@ export class MediaCache {
   }
 
   get instanceId(): number {
+    return this._instanceId;
+  }
+
+  /** @internal */
+  get _nativeInstanceId(): number {
     return this._instanceId;
   }
 
@@ -944,16 +1013,15 @@ export class MediaCache {
   }
 
   /**
-   * Fetch (or read from cache) and return a {@link Handle}. The handle
-   * is a `PromiseLike<CachedMedia | null>` so existing callers can
-   * `await cache.get(url)` unchanged; new callers get `.on(...)`,
-   * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state`, etc.
+   * Fetch (or read from cache) and return a {@link Handle}: a
+   * `Promise<CachedMedia>` that also carries `.on(...)`, `.onChange(...)`,
+   * `.cancel()`, `.setPriority(...)`, `.state`, etc.
    *
-   * The awaitable REJECTS when the strategy cannot produce a result - a
-   * failed download with nothing servable cached (`GET_FAILED`), or a
-   * `cache-only` miss (`CACHE_ONLY_MISS`) - matching the JS core's
-   * "response or throw" contract. It resolves `null` only for soft misses
-   * (e.g. an unresolvable seconds-range window).
+   * The awaitable REJECTS whenever there is no entry to resolve with - a
+   * failed download with nothing servable cached (`GET_FAILED`), a
+   * `cache-only` miss (`CACHE_ONLY_MISS`), a cancel (an `AbortError`), or a
+   * soft miss such as an unresolvable seconds-range window - matching the JS
+   * core's "response or throw" contract.
    */
   get(url: string, opts?: GetOptions): Handle {
     this.ensureAlive();
@@ -965,10 +1033,10 @@ export class MediaCache {
     // abort it for all of them and discard the bytes. (Unrelated to the
     // `requestId` used by the signed-URL round trip - that one names a reply,
     // this one names a caller.)
-    const requestId = ++MediaCache._requestIdCounter;
+    const requestId = ++NativeMediaCache._requestIdCounter;
     const promise = this._performGet(url, opts, requestId);
 
-    return createHandle({
+    const handle = createHandle({
       cache: {
         instanceId: this._instanceId,
         nm: this._nm,
@@ -986,6 +1054,19 @@ export class MediaCache {
       promise,
       requestId,
     });
+
+    const onProgress = opts?.onProgress;
+    if (onProgress) {
+      const off = handle.on('downloadProgress', (e) =>
+        onProgress({
+          bytesReceived: e.bytesReceived ?? 0,
+          totalBytes: e.totalBytes ?? null,
+          percent: e.percent ?? 0,
+        }),
+      );
+      handle.then(off, off);
+    }
+    return handle;
   }
 
   /**
@@ -1326,10 +1407,11 @@ export class MediaCache {
       },
       list: async (): Promise<CompositeMemberInfo[]> => {
         if (!nm.compositeListMembers) return [];
-        return (await nm.compositeListMembers(
+        const members = (await nm.compositeListMembers(
           instanceId,
           parentKey,
-        )) as CompositeMemberInfo[];
+        )) as Omit<CompositeMemberInfo, 'size'>[];
+        return members.map((m) => ({ ...m, size: m.length }));
       },
       evict: async (memberId: string): Promise<void> => {
         if (nm.compositeEvictMember) {
@@ -1588,6 +1670,40 @@ export class MediaCache {
   }
 
   /**
+   * {@link getEntry}, answered synchronously.
+   *
+   * Reads the JSI index (`globalThis.__mc_index`) where it is installed - a
+   * direct read of the C++ index. Otherwise, or if that read throws, makes a
+   * blocking native call: the same entry, serialised, with the JS thread held
+   * for the round trip. Never a silent `null` for want of JSI.
+   */
+  getEntrySync(key: string): CacheEntry | null {
+    this.ensureAlive();
+    const idx = (globalThis as { __mc_index?: IndexReader }).__mc_index;
+    if (idx && typeof idx.get === 'function') {
+      try {
+        return idx.get(this._instanceId, key);
+      } catch (error) {
+        // Only the first is a warning: a torn-down host object fails every
+        // read, and every one of them still gets its answer from the bridge.
+        const record = { method: 'index.get', reason: 'jsi-read', error: asError(error) };
+        if (this._indexReadFailed) this._log.debug(LogEvent.bridgeCallFailed, record);
+        else this._log.warn(LogEvent.bridgeCallFailed, record);
+        this._indexReadFailed = true;
+      }
+    }
+    return JSON.parse(this._nm.getEntrySync(this._instanceId, key)) as CacheEntry | null;
+  }
+
+  /**
+   * {@link getEntrySync} by URL, resolved to its key the way {@link cacheKey}
+   * resolves it without options.
+   */
+  getMetadataSync(url: string): CacheEntry | null {
+    return this.getEntrySync(this.cacheKey(url));
+  }
+
+  /**
    * What is known about this asset's failures, or `null` if nothing is.
    *
    * Suppression is invisible by construction - no request leaves, no server
@@ -1734,18 +1850,20 @@ export class MediaCache {
 
   /**
    * `stream()` - the native counterpart of web `cache.stream()`. Creates a
-   * streaming session (registering `key` as a first-class cache entry and
+   * streaming session (registering the video as a first-class cache entry and
    * auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
-   * returns a {@link StreamHandle} with the same query/control surface as the
-   * web handle. Equivalent to {@link createStreamingSession} but returns the
-   * richer handle rather than a raw `{ sessionId, key }`. For feed warming
-   * without keeping a session open, prefer {@link prefetchStream}.
+   * returns a {@link StreamHandle}. Equivalent to
+   * {@link createStreamingSession} but returns the richer handle rather than a
+   * raw `{ sessionId, key }`. For feed warming without keeping a session open,
+   * prefer {@link prefetchStream}.
+   *
+   * Url-first, with the key from `options.cacheKey` - the same shape as
+   * `get`, `prefetchStream` and the JS core's `cache.stream(url, options)`.
+   * The key falls back exactly as {@link prefetchStream}'s does, so a stream
+   * resumes from the head that call warmed.
    */
-  async stream(
-    key: string,
-    url: string,
-    options?: StreamingSessionOptions,
-  ): Promise<StreamHandle> {
+  async stream(url: string, options?: StreamingSessionOptions): Promise<StreamHandle> {
+    const key = options?.cacheKey ?? url;
     const { sessionId } = await this.createStreamingSession(key, url, options);
     return {
       sessionId,
@@ -1753,7 +1871,7 @@ export class MediaCache {
       getBufferedRanges: () => this.getBufferedRanges(key),
       getTotalSize: () => this.getTotalSize(key),
       requestRange: (start: number, end: number) => this.requestRange(sessionId, start, end),
-      cancel: () => this.sessionPlayerIdle(sessionId),
+      stopDownloads: () => this.sessionPlayerIdle(sessionId),
       destroy: () => this.destroyStreamingSession(sessionId),
     };
   }
@@ -1897,32 +2015,7 @@ export class MediaCache {
       if (data.instanceId === this._instanceId &&
           data.type === typeNum &&
           (key === null || data.key === key)) {
-        gated({
-          type: eventType,
-          key: data.key,
-          sizeBytes: data.sizeBytes,
-          percent: data.percent,
-          // `bytesReceived` / `totalBytes` only appear on bridges that
-          // emit them (iOS now, Android via `onEventKeyed`); zero-default
-          // for older builds keeps the event shape stable.
-          bytesReceived: data.bytesReceived ?? 0,
-          totalBytes: data.totalBytes ?? 0,
-          // `ranges` rides `cacheProgress` events on bridges that attach
-          // them; undefined elsewhere. Payload-driven buffer bar.
-          ranges: Array.isArray(data.ranges)
-            ? data.ranges.map((r: any) => ({
-                fromBytes: r.fromBytes,
-                toBytes: r.toBytes,
-              }))
-            : undefined,
-          // `reason` and the negative-cache trio ride only the event types
-          // that carry them, so these stay undefined on everything else
-          // rather than reading as a falsy 0 that means something.
-          reason: data.reason,
-          httpStatus: data.httpStatus,
-          consecutiveFailures: data.consecutiveFailures,
-          suppressUntil: data.suppressUntil,
-        });
+        gated(toCacheEvent(eventType, data));
       }
     });
 
@@ -1986,14 +2079,7 @@ export class MediaCache {
     });
     const sub = emitter.addListener('MediaCacheEvent', (data: any) => {
       if (data.instanceId === this._instanceId && data.type === typeNum) {
-        resolveEvent({
-          type: eventType,
-          key: data.key,
-          sizeBytes: data.sizeBytes,
-          percent: data.percent,
-          bytesReceived: data.bytesReceived ?? 0,
-          totalBytes: data.totalBytes ?? 0,
-        });
+        resolveEvent(toCacheEvent(eventType, data));
       }
     });
 
@@ -2051,14 +2137,14 @@ function rangeArgs(range?: ByteRange): [number, number] {
  * unparks native. The JS thread is never blocked, so there's no deadlock.
  */
 class VideoMemberStoreImpl implements VideoMemberStore {
-  private _nm: NativeMediaCache;
+  private _nm: MediaCacheNativeModule;
   private _instanceId: number;
   private _storeId: number;
   private _closed = false;
   private _resolverSub?: { remove: () => void };
 
   constructor(
-    nm: NativeMediaCache,
+    nm: MediaCacheNativeModule,
     instanceId: number,
     storeId: number,
     resolver?: SignedUrlResolver,

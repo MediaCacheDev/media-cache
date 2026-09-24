@@ -16,7 +16,7 @@
  * video member store - stay declared in the contract as the narrower thing
  * both can honour. See `docs/react-native-api-design.md` §8.
  */
-import type { CacheStats, QueueState } from "./types.js";
+import type { CacheStats, QueueState, SyncResult } from "./types.js";
 
 /**
  * Cache-wide counters as the facades report them.
@@ -42,6 +42,34 @@ export interface FacadeVideoSource {
   uri: string;
   type?: string;
   headers?: Record<string, string>;
+}
+
+/**
+ * What a reconcile of the index against storage found, as the facades report
+ * it.
+ *
+ * Counts, where the core's own {@link SyncResult} lists the orphaned keys:
+ * the native cores return counts across the bridge, and the key lists of a
+ * large cache are not something to serialise for a caller who wanted a
+ * number.
+ */
+export interface FacadeSyncResult {
+  orphanedEntries: number;
+  orphanedFiles: number;
+  /** The core's `removedOrphanedFiles`. */
+  removedFiles: number;
+  /** Entries whose recorded accounting was corrected to match the bytes on disk. */
+  repairedEntries: number;
+}
+
+/** Translate the core's reconcile result into the facade shape. */
+export function toFacadeSyncResult(r: SyncResult): FacadeSyncResult {
+  return {
+    orphanedEntries: r.orphanedEntries.length,
+    orphanedFiles: r.orphanedFiles.length,
+    removedFiles: r.removedOrphanedFiles,
+    repairedEntries: r.repairedEntries,
+  };
 }
 
 /**

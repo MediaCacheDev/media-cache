@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EVENT_TYPE_MAP } from "../MediaCache";
+import { EVENT_TYPE_MAP } from "../native-media-cache";
 
 /**
  * Parity test for `EVENT_TYPE_MAP` integer values.
@@ -30,7 +30,7 @@ describe("EVENT_TYPE_MAP - C++ canonical-enum parity", () => {
   // streaming/video event delivered to app code via the `<StreamingVideo>` /
   // `CachedVideo` component `onCacheProgress` prop - the native view subscribes
   // to the SDK's type-17 event directly and re-emits it as a component event.
-  // It never crosses the `MediaCache.on()` numeric bridge, so it is not part of
+  // It never crosses the `NativeMediaCache.on()` numeric bridge, so it is not part of
   // `EventType` / `EVENT_TYPE_MAP` here. The Kotlin/Swift/Dart SDK enums DO
   // include it (their `onCacheProgress` helpers subscribe by value), so their
   // mirror tests list 21 entries - this one skips 17 by design.
@@ -47,7 +47,7 @@ describe("EVENT_TYPE_MAP - C++ canonical-enum parity", () => {
   // exists for - but the reason to exclude 17 was that it already had a better
   // surface, the component prop. These have none, and suppression is invisible
   // by construction: no request, no failure, nothing in the network tab. The
-  // event is the only evidence, so it has to reach `MediaCache.on()`, which
+  // event is the only evidence, so it has to reach `NativeMediaCache.on()`, which
   // has its own `everyMs` throttle for anyone who needs one.
   const expected: Array<readonly [string, number]> = [
     ["mediaRequested", 0],

@@ -12,10 +12,10 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
 describe("invalidateMany() - batch invalidation dispatch", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -23,7 +23,7 @@ describe("invalidateMany() - batch invalidation dispatch", () => {
         (fn as { mockClear: () => void }).mockClear();
       }
     }
-    cache = await MediaCache.create({ name: "invalidate-many-dispatch" });
+    cache = await NativeMediaCache.create({ name: "invalidate-many-dispatch" });
   });
 
   it("sends every key in a single call and resolves the native count", async () => {

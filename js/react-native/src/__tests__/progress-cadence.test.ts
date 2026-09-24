@@ -11,7 +11,7 @@
  * auto-relax as observers leave.
  */
 import { describe, it, expect, vi } from "vitest";
-import { NativeProgressCadence } from "../MediaCache";
+import { NativeProgressCadence } from "../native-media-cache";
 
 const KIND_DOWNLOAD = 0;
 const KIND_CACHE = 1;

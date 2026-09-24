@@ -522,6 +522,12 @@ export function createStream(
     get duration() {
       return controller?.duration ?? 0;
     },
+    async getTotalSize() {
+      return session.totalSize ?? 0;
+    },
+    async destroy() {
+      cancel();
+    },
     cancel,
     abort: cancel,
   });

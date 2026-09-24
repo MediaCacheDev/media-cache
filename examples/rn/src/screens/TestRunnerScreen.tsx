@@ -25,7 +25,7 @@ import {
 } from '../demoPluginsWeb';
 import {
   useCacheBackend,
-  createReactNativeCache,
+  MediaCache as CoreMediaCache,
   createBackendCacheStore,
   createReduxBinding,
   createZustandSlice,
@@ -36,7 +36,7 @@ import {
   type ReduxAction,
   type CacheSnapshot,
   type StoreEntry,
-  type MediaCacheBackend,
+  type BackendCachedMedia,
 } from 'media-cache/react-native';
 // Real state libraries (not fakes) - the state-sync ops below must exercise
 // the same store implementations users wire up, so contract drift between
@@ -44,7 +44,11 @@ import {
 import { configureStore } from '@reduxjs/toolkit';
 import { createStore as createZustandStore } from 'zustand/vanilla';
 import { makeAutoObservable, runInAction as mobxRunInAction, reaction as mobxReaction } from 'mobx';
-import { createNativeBackend, MediaCache } from 'media-cache-react-native';
+import {
+  MediaCache,
+  NativeMediaCache,
+  type NativeMediaCacheConfig,
+} from 'media-cache-react-native';
 import {
   StreamingVideo,
   CachedVideo,
@@ -62,7 +66,8 @@ import {
   type VideoAssetId,
 } from '../video-source-catalog';
 import {
-  createJSBackend,
+  JsMediaCache,
+  type JsMediaCacheConfig,
   ExpoStorageAdapter,
   BlobUtilStorageAdapter,
   RNFSStorageAdapter,
@@ -82,58 +87,96 @@ import type {
 // `maxSizeBytes` to force eviction, a non-default `defaultStrategy`, …)
 // rather than the app-wide `backend` from the provider.
 //
-// This goes through `createReactNativeCache` - the same facade App.tsx
-// uses - so an op written once runs on ios / android / web unchanged.
-// That is the property the facade exists to provide, and routing the
-// test caches through it means the e2e suite exercises the resolution
-// path users actually get instead of hand-picking a backend per
-// platform. Storage differs by necessity (native keeps its own store;
+// This goes through `MediaCache.create` - the call App.tsx makes - so an
+// op written once runs on ios / android / web unchanged. That is the
+// property the picker exists to provide, and routing the test caches
+// through it means the e2e suite exercises the resolution path users
+// actually get instead of hand-picking a backend per platform. App.tsx
+// uses the core's copy and this uses the binding's generated one, so a
+// run covers both. Storage differs by necessity (native keeps its own store;
 // web gets an ephemeral in-memory adapter so ad-hoc instances can't
 // collide with the app cache's Cache API store) but nothing above the
 // storage adapter is platform-aware.
-type TestCache = MediaCacheBackend;
 
-async function createTestCache(config: {
-  name: string;
-  maxSizeBytes?: number;
-  maxConcurrentDownloads?: number;
-  defaultStrategy?: CacheStrategy;
-  includeQueryString?: boolean;
-  cookies?: boolean;
-  /**
-   * Cache plugins, said once per backend - the shape the two engines force.
-   * Native takes factory type names resolved against the C++ registry the app
-   * links in; web takes the plugin objects themselves. Nothing pairs them but
-   * intent: set both, or the platforms behave differently.
-   */
-  plugins?: Array<string | { type: string; [param: string]: number | string | boolean }>;
-  webPlugins?: JsPlugin[];
-}): Promise<TestCache> {
+/** What the native video views and the JSI index are keyed by; undefined on the JS engine. */
+function nativeInstanceId(cache: MediaCache): number | undefined {
+  return cache instanceof NativeMediaCache ? cache.instanceId : undefined;
+}
+
+/** The settings both engines take under the same name and meaning. */
+type SharedConfigKey =
+  | 'name'
+  | 'maxSizeBytes'
+  | 'defaultStrategy'
+  | 'defaultTTL'
+  | 'maxConcurrentDownloads'
+  | 'cleanupIntervalMs'
+  | 'downloadProgressIntervalMs'
+  | 'downloadProgressMinBytes'
+  | 'cacheProgressIntervalMs'
+  | 'cacheProgressMinBytes'
+  | 'logLevel'
+  | 'retry'
+  | 'negativeCache'
+  | 'includeQueryString'
+  | 'staleIfError'
+  | 'ignoreServerHeaders'
+  | 'resolveSignedUrl'
+  | 'videoPrefetch'
+  | 'indexPersistence'
+  | 'indexCoherence';
+type SharedCacheConfig = Pick<NativeMediaCacheConfig, SharedConfigKey> &
+  Pick<JsMediaCacheConfig, SharedConfigKey>;
+
+// Same-name native caches share one directory on disk; same-name web caches
+// share one of these, so ops about a second instance seeing the first's
+// writes mean the same thing on every platform.
+const webStorageByName = new Map<string, MemoryStorageAdapter>();
+function webStorageFor(name: string): MemoryStorageAdapter {
+  let storage = webStorageByName.get(name);
+  if (!storage) {
+    storage = new MemoryStorageAdapter();
+    webStorageByName.set(name, storage);
+  }
+  return storage;
+}
+
+async function createTestCache(
+  config: SharedCacheConfig & {
+    cookies?: boolean;
+    /**
+     * Cache plugins, said once per backend - the shape the two engines force.
+     * Native takes factory type names resolved against the C++ registry the app
+     * links in; web takes the plugin objects themselves. Nothing pairs them but
+     * intent: set both, or the platforms behave differently.
+     */
+    plugins?: Array<string | { type: string; [param: string]: number | string | boolean }>;
+    webPlugins?: JsPlugin[];
+  },
+): Promise<MediaCache> {
   const { cookies, plugins, webPlugins, ...common } = config;
   const native = () =>
-    createNativeBackend({ location: 'cache', ...common, cookies, plugins });
-  return createReactNativeCache({
-    backends: {
-      ios: native,
-      android: native,
-      web: () =>
-        createJSBackend({
-          ...common,
-          // The one setting whose name differs by backend, translated here
-          // because the app is what builds each one. Native says "attach the
-          // app's cookie store"; on web the browser owns the store and all a
-          // request can say is whether it may carry it. Only an explicit
-          // `true` becomes `include`: a credentialed request is rejected
-          // outright by the browser when the origin answers
-          // `Access-Control-Allow-Origin: *`, so mapping the native default
-          // would break wildcard-CORS origins. Unset leaves fetch's default,
-          // which still carries same-origin cookies.
-          credentials:
-            cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
-          plugins: webPlugins,
-          storage: new MemoryStorageAdapter(),
-        }),
-    },
+    NativeMediaCache.create({ location: 'cache', ...common, cookies, plugins });
+  return MediaCache.create({
+    ios: native,
+    android: native,
+    web: () =>
+      JsMediaCache.create({
+        ...common,
+        // The one setting whose name differs by backend, translated here
+        // because the app is what builds each one. Native says "attach the
+        // app's cookie store"; on web the browser owns the store and all a
+        // request can say is whether it may carry it. Only an explicit
+        // `true` becomes `include`: a credentialed request is rejected
+        // outright by the browser when the origin answers
+        // `Access-Control-Allow-Origin: *`, so mapping the native default
+        // would break wildcard-CORS origins. Unset leaves fetch's default,
+        // which still carries same-origin cookies.
+        credentials:
+          cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
+        plugins: webPlugins,
+        storage: webStorageFor(common.name),
+      }),
   });
 }
 
@@ -241,7 +284,7 @@ const nsKey = (name: string, key: string) => `${name}::${key}`;
 // plugins' JS twins stand in with the same method shape - which is what lets
 // the four `plugin-*` ops run unchanged in a browser. The policy and SQLite
 // methods throw there rather than answering zero; those ops stay native-only.
-const DemoPluginCounters = ((NativeModules as any).DemoPluginCounters ??
+const DemoPluginCounters = (NativeModules.DemoPluginCounters ??
   (Platform.OS === 'web' ? demoPluginCountersWeb : undefined)) as {
   pluginsLoaded(): Promise<boolean>;
   getCounter(hookName: string): Promise<number>;
@@ -516,42 +559,11 @@ async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean
   return (await ctlRangeReqCount(prefix)) === before;
 }
 
-/** The imperative slice of `MediaCache` the V5 ops drive (present on native via
- * `backend.inner`; absent on the web JS backend, where V5 is covered directly by
- * `packages/media-cache/e2e/video-prefetch.spec.ts`). */
-type PrefetchCache = {
-  prefetchStream?: (
-    url: string,
-    opts?: Record<string, unknown>,
-  ) => Promise<void>;
-  getBufferedRanges?: (
-    key: string,
-  ) => Promise<Array<{ fromBytes: number; toBytes: number }>>;
-  getEntry?: (
-    key: string,
-  ) => Promise<{ cachedBytes?: number; complete?: boolean } | null>;
-  has?: (key: string) => Promise<boolean>;
-};
-
-/** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
 /**
  * Poll an entry's `cachedBytes` until it reaches `min`.
- *
- * Takes anything exposing `getEntry(key)` so callers read through the facade,
- * which both backends implement, rather than a raw platform cache. The two
- * cores used to disagree on the name - `getEntry` natively, `getEntrySync` on
- * the JS side - and `mc.getEntry?.(…)` against the JS one returned
- * `undefined`, which reads as "0 bytes cached" rather than "not supported
- * here", so the op spent its whole timeout waiting for a number that was never
- * coming. The JS core now has `getEntry` too, but the facade is still the
- * right thing to measure through: it is the contract these ops are testing.
  */
 async function waitCachedBytes(
-  mc: {
-    getEntry?: (
-      key: string,
-    ) => Promise<{ cachedBytes?: number } | null>;
-  },
+  mc: MediaCache,
   key: string,
   min: number,
   timeoutMs = 30000,
@@ -559,7 +571,7 @@ async function waitCachedBytes(
   const start = Date.now();
   let cached = 0;
   while (Date.now() - start < timeoutMs) {
-    const e = await mc.getEntry?.(key);
+    const e = await mc.getEntry(key);
     cached = e?.cachedBytes ?? 0;
     if (cached >= min) return cached;
     await sleep(100);
@@ -604,46 +616,6 @@ async function waitForQueue(
 function json(r: Result): string {
   return JSON.stringify(r);
 }
-
-/**
- * Minimal local mirror of `media-cache-react-native`'s `Handle` so the
- * Handle E2E ops below compile against whatever version of the package
- * the test app is currently pinned to from Verdaccio. The runtime shape
- * is the canonical `Handle` (see
- * `media-cache-react-native/src/Handle.ts`); this interface is *only*
- * here to stop `tsc` from complaining when the installed `.d.ts` still
- * advertises the old `Promise<CachedMedia | null>` return for
- * `MediaCache.get(...)`. After `make install-test-app-rn` republishes
- * the package, the cast becomes redundant but harmless.
- */
-type HandleLike = PromiseLike<{
-  src: string;
-  fromCache: boolean;
-  sizeBytes: number;
-  key: string;
-} | null> & {
-  readonly key: string;
-  readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
-  on(
-    eventType: string,
-    listener: (event: {
-      type: string;
-      key: string;
-      sizeBytes: number;
-      percent: number;
-      bytesReceived?: number;
-      totalBytes?: number;
-    }) => void,
-    options?: { everyMs?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
-  ): () => void;
-  once(
-    eventType: string,
-    options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
-  onChange(listener: (state: { status: string; src: string | null; error: Error | null }) => void): () => void;
-  cancel(): void;
-  setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
-};
 
 export function TestRunnerScreen() {
   const backend = useCacheBackend();
@@ -952,19 +924,19 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // The shape a native-only app has: `MediaCache.create()` at startup,
+      // The shape a native-only app has: `NativeMediaCache.create()` at startup,
       // the instance passed around by hand, nothing from `media-cache` - no
       // provider, no hooks, no JS engine. That app can install the binding on
       // its own (docs/react-native-core-peer-dependency.md §10), which is
       // checked at build time by `make verify-rn-standalone`; this proves the
       // same surface actually works on a device.
       id: 'native-only-standalone',
-      label: 'native-only: MediaCache.create, no provider',
+      label: 'native-only: NativeMediaCache.create, no provider',
       fn: async () => {
         if (Platform.OS === 'web') {
           return { ok: false, error: 'native-only op: there is no native module on web' };
         }
-        const cache = await MediaCache.create({ name: `standalone_${Date.now()}` });
+        const cache = await NativeMediaCache.create({ name: `standalone_${Date.now()}` });
         try {
           const miss = await cache.get(TEST_URL_A);
           const hit = await cache.get(TEST_URL_A);
@@ -1097,6 +1069,211 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // `getEntrySync` / `getMetadataSync` on `NativeMediaCache`: the JSI
+      // index where it is installed, a blocking native call where it is not.
+      // Both paths must answer what the async `getEntry` does, and `null` only
+      // for a key that has no entry - never for want of JSI. The slow path is
+      // forced by hiding `__mc_index` for the duration of two reads.
+      id: 'native-sync-reads',
+      label: 'native sync reads',
+      fn: async (): Promise<Result> => {
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        const mc = await NativeMediaCache.create({ name: `sync_reads_${Date.now()}` });
+        const g = globalThis as { __mc_index?: unknown };
+        const savedIndex = g.__mc_index;
+        try {
+          const url = `${TEST_SERVER}/text/sample?sync-reads=${Date.now()}`;
+          const media = await mc.get(url);
+          const key = media.key;
+          const fromBridge = await mc.getEntry(key);
+          const missingKey = `${key}#no-such-entry`;
+
+          const indexInstalled = typeof savedIndex === 'object' && savedIndex !== null;
+          const fast = mc.getEntrySync(key);
+          const byUrl = mc.getMetadataSync(url);
+          const fastMissing = mc.getEntrySync(missingKey);
+
+          g.__mc_index = undefined;
+          let slow: typeof fast = null;
+          let slowMissing: typeof fast = null;
+          try {
+            slow = mc.getEntrySync(key);
+            slowMissing = mc.getEntrySync(missingKey);
+          } finally {
+            g.__mc_index = savedIndex;
+          }
+
+          const sameAsBridge = (e: typeof fast): boolean =>
+            !!e &&
+            !!fromBridge &&
+            e.key === fromBridge.key &&
+            e.url === fromBridge.url &&
+            e.cachedBytes === fromBridge.cachedBytes &&
+            e.totalSize === fromBridge.totalSize &&
+            e.complete === fromBridge.complete;
+          const summary = (e: typeof fast) =>
+            e ? { key: e.key, cachedBytes: e.cachedBytes, complete: e.complete } : null;
+
+          return {
+            ok:
+              sameAsBridge(fast) &&
+              sameAsBridge(byUrl) &&
+              sameAsBridge(slow) &&
+              fastMissing === null &&
+              slowMissing === null,
+            data: {
+              indexInstalled,
+              runtime: jsRuntime(),
+              bridge: summary(fromBridge),
+              fast: summary(fast),
+              byUrl: summary(byUrl),
+              slow: summary(slow),
+              fastMissing,
+              slowMissing,
+            },
+          };
+        } finally {
+          g.__mc_index = savedIndex;
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      // The members both engines now carry under `MediaCache`, called on the
+      // cache the factory built - no `.inner`, no cast. On web that is a
+      // `JsMediaCache`, on iOS / Android a `NativeMediaCache`; the assertions
+      // are the same because the contract is.
+      id: 'shared-cache-surface',
+      label: 'shared MediaCache surface',
+      fn: async (): Promise<Result> => {
+        await backend.clear();
+        const stamp = Date.now();
+        const urlA = `${TEST_SERVER}/text/sample?surface=a-${stamp}`;
+        const urlB = `${TEST_SERVER}/text/sample?surface=b-${stamp}`;
+        const urlC = `${TEST_SERVER}/text/sample?surface=c-${stamp}`;
+        const keyA = (await backend.get(urlA, { tags: ['surface-tag'] })).key;
+        const keyB = (await backend.get(urlB, { tags: ['surface-tag'] })).key;
+        const keyC = (await backend.get(urlC)).key;
+
+        const asyncEntry = await backend.getEntry(keyC);
+        const syncEntry = backend.getEntrySync(keyC);
+        const syncByUrl = backend.getMetadataSync(urlC);
+        const syncMissing = backend.getEntrySync(`${keyC}#no-such-entry`);
+        const totalSize = await backend.getTotalSize(keyC);
+        const totalSizeMissing = await backend.getTotalSize(`${keyC}#no-such-entry`);
+        const chunks = await backend.listChunks(keyC);
+
+        await backend.pin(keyC);
+        const pinned = (await backend.getEntry(keyC))?.pinned;
+        await backend.unpin(keyC);
+        const unpinned = (await backend.getEntry(keyC))?.pinned;
+
+        const removedByTag = await backend.invalidateByTag('surface-tag');
+        const tagGone = !(await backend.has(keyA)) && !(await backend.has(keyB));
+        await backend.get(urlA);
+        await backend.get(urlB);
+        const removedMany = await backend.invalidateMany([keyA, keyB, `${keyA}#no-such-entry`]);
+
+        await backend.flushIndex();
+        const synced = await backend.sync();
+        await backend.resetMetrics();
+        const afterReset = await backend.metrics();
+
+        const syncMatches =
+          !!asyncEntry &&
+          syncEntry?.key === asyncEntry.key &&
+          syncEntry.cachedBytes === asyncEntry.cachedBytes &&
+          syncByUrl?.key === asyncEntry.key;
+        const syncCounts = ['orphanedEntries', 'orphanedFiles', 'removedFiles', 'repairedEntries']
+          .every(k => typeof (synced as unknown as Record<string, unknown>)[k] === 'number');
+
+        return {
+          ok:
+            syncMatches &&
+            syncMissing === null &&
+            totalSize === asyncEntry?.totalSize &&
+            totalSizeMissing === -1 &&
+            Array.isArray(chunks) &&
+            pinned === true &&
+            unpinned === false &&
+            removedByTag === 2 &&
+            tagGone &&
+            removedMany === 2 &&
+            syncCounts &&
+            afterReset.totalRequests === 0 &&
+            typeof backend.stream === 'function',
+          data: {
+            engine: backend instanceof NativeMediaCache ? 'native' : 'js',
+            syncMatches,
+            syncMissing,
+            totalSize,
+            entryTotalSize: asyncEntry?.totalSize,
+            totalSizeMissing,
+            chunkCount: chunks.length,
+            pinned,
+            unpinned,
+            removedByTag,
+            tagGone,
+            removedMany,
+            synced,
+            totalRequestsAfterReset: afterReset.totalRequests,
+            hasStream: typeof backend.stream === 'function',
+          },
+        };
+      },
+    },
+    {
+      // `MediaCache.create` from both packages - the binding's generated copy
+      // and the core's - with a factory per platform. Each must build the
+      // engine for the platform it runs on and never call the others' factory:
+      // on a device the web factory would pull in the JS engine for nothing,
+      // on web the native one would throw.
+      id: 'media-cache-create-picks-engine',
+      label: 'MediaCache.create picks the engine per platform',
+      fn: async (): Promise<Result> => {
+        const stamp = Date.now();
+        const calls: string[] = [];
+        const platforms = () => ({
+          ios: () => {
+            calls.push('ios');
+            return NativeMediaCache.create({ name: `pick_ios_${stamp}` });
+          },
+          android: () => {
+            calls.push('android');
+            return NativeMediaCache.create({ name: `pick_android_${stamp}` });
+          },
+          web: () => {
+            calls.push('web');
+            return JsMediaCache.create({ name: `pick_web_${stamp}`, storage: new MemoryStorageAdapter() });
+          },
+        });
+        const engineOf = (c: MediaCache) =>
+          c instanceof NativeMediaCache ? 'native' : c instanceof JsMediaCache ? 'js' : 'other';
+        const expected = Platform.OS === 'web' ? 'js' : 'native';
+
+        const fromBinding = await MediaCache.create(platforms());
+        const bindingCalls = calls.splice(0);
+        const fromCore = await CoreMediaCache.create(platforms());
+        const coreCalls = calls.splice(0);
+        try {
+          const bindingEngine = engineOf(fromBinding);
+          const coreEngine = engineOf(fromCore);
+          const onlyOwn = (c: string[]) => c.length === 1 && c[0] === Platform.OS;
+          return {
+            ok:
+              bindingEngine === expected &&
+              coreEngine === expected &&
+              onlyOwn(bindingCalls) &&
+              onlyOwn(coreCalls),
+            data: { platform: Platform.OS, bindingEngine, coreEngine, bindingCalls, coreCalls },
+          };
+        } finally {
+          await fromBinding.destroy();
+          await fromCore.destroy();
+        }
+      },
+    },
+    {
       // Tier 3 - zero-copy index sharing via the `globalThis.__mc_index`
       // JSI host object. Verifies (a) the host object is installed on
       // native, and (b) an entry read synchronously through it matches
@@ -1110,7 +1287,7 @@ export function TestRunnerScreen() {
         // it here with one throwaway body read. JSI globals (including
         // `__mc_index`) are process-wide, so this also lights up the path
         // for the main `backend` queried below.
-        const warmupCache = await MediaCache.create({ name: `tier3_warmup_${Date.now()}` });
+        const warmupCache = await NativeMediaCache.create({ name: `tier3_warmup_${Date.now()}` });
         try {
           const w = await warmupCache.get(`${TEST_SERVER}/text/sample`);
           if (w) await w.text();
@@ -1127,7 +1304,7 @@ export function TestRunnerScreen() {
             stats(id: number): { entryCount: number; activeDownloads: number; queuedDownloads: number } | null;
             metrics(id: number): { totalRequests: number; cacheHits: number } | null;
           } }).__mc_index;
-          const instanceId = (backend as { cacheInstanceId?: number }).cacheInstanceId;
+          const instanceId = nativeInstanceId(backend);
           const hasGetFn = !!idx && typeof idx.get === 'function';
           const installed = hasGetFn && instanceId != null;
 
@@ -1214,7 +1391,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         const inst = makeInstrumentedStorage();
         const cacheName = `native_dl_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: inst.adapter,
         });
@@ -1264,7 +1441,7 @@ export function TestRunnerScreen() {
         const inst = makeInstrumentedStorage();
         let fetcherCalls = 0;
         const cacheName = `native_dl_fetcher_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: inst.adapter,
           request: (url, init) => {
@@ -1309,7 +1486,7 @@ export function TestRunnerScreen() {
           },
         };
         const cacheName = `native_dl_plugin_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: inst.adapter,
           plugins: [plugin],
@@ -1342,7 +1519,7 @@ export function TestRunnerScreen() {
       label: 'js native download: non-2xx cleans up and rejects',
       fn: async () => {
         const inst = makeInstrumentedStorage();
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: `native_dl_404_${Date.now()}`,
           storage: inst.adapter,
         });
@@ -1391,7 +1568,7 @@ export function TestRunnerScreen() {
           subdir: `expo_dl_${Date.now()}`,
         });
         const cacheName = `expo_dl_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: adapter,
         });
@@ -1441,7 +1618,7 @@ export function TestRunnerScreen() {
           subdir: `bu_dl_${Date.now()}`,
         });
         const cacheName = `bu_dl_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: adapter,
         });
@@ -1499,7 +1676,7 @@ export function TestRunnerScreen() {
           subdir: `rnfs_dl_${Date.now()}`,
         });
         const cacheName = `rnfs_dl_${Date.now()}`;
-        const cache = createJSBackend({
+        const cache = new JsMediaCache({
           name: cacheName,
           storage: adapter,
         });
@@ -1649,33 +1826,22 @@ export function TestRunnerScreen() {
       label: 'invalidateByTag',
       fn: async () => {
         await backend.clear();
-        const mc = (backend as any).inner ?? backend;
-        if (mc.get && mc.invalidateByTag) {
-          await mc.get(TEST_URL_A, { tags: ['group-a'] });
-          await mc.get(TEST_URL_B, { tags: ['group-a'] });
-          await mc.get(TEST_URL_C, { tags: ['group-b'] });
-          const removed = await mc.invalidateByTag('group-a');
-          // `invalidateByTag` has no facade equivalent so it stays on `mc`,
-          // but the read-back doesn't need one - the raw caches name this
-          // `listAll` natively and `list` on the JS core.
-          const list = await backend.listAll();
-          return { ok: list.length === 1, data: { removed, remaining: list.length } };
-        }
-        return { ok: false, error: 'invalidateByTag not available' };
+        await backend.get(TEST_URL_A, { tags: ['group-a'] });
+        await backend.get(TEST_URL_B, { tags: ['group-a'] });
+        await backend.get(TEST_URL_C, { tags: ['group-b'] });
+        const removed = await backend.invalidateByTag('group-a');
+        const list = await backend.listAll();
+        return { ok: list.length === 1, data: { removed, remaining: list.length } };
       },
     },
     {
       id: 'sync',
       label: 'sync',
       fn: async () => {
-        const mc = (backend as any).inner ?? backend;
-        if (mc.sync) {
-          await mc.clear();
-          await mc.get(TEST_URL_A);
-          const syncResult = await mc.sync();
-          return { ok: true, data: syncResult };
-        }
-        return { ok: false, error: 'sync not available' };
+        await backend.clear();
+        await backend.get(TEST_URL_A);
+        const syncResult = await backend.sync();
+        return { ok: true, data: syncResult };
       },
     },
     {
@@ -1752,31 +1918,25 @@ export function TestRunnerScreen() {
       id: 'pin-unpin',
       label: 'pin/unpin',
       fn: async () => {
-        const mc = (backend as any).inner ?? backend;
-        if (mc.pin && mc.unpin) {
-          await backend.clear();
-          const getResult = await backend.get(TEST_URL_A);
-          const key = getResult?.key ?? TEST_URL_A;
-          const exists = await backend.has(key);
-          if (!exists) return { ok: false, error: 'entry not found after get' };
-          await mc.pin(key);
-          // Read back through the facade, not `mc`: `getEntry(key)` is the
-          // shape the facade unifies, and it is what this op is testing.
-          const entryPinned = await backend.getEntry(key);
-          await mc.unpin(key);
-          const entryUnpinned = await backend.getEntry(key);
-          const pinOk = entryPinned?.pinned === true;
-          const unpinOk = entryUnpinned?.pinned === false;
-          return {
-            ok: pinOk && unpinOk,
-            data: {
-              pinned: entryPinned?.pinned,
-              unpinned: entryUnpinned?.pinned,
-              key,
-            },
-          };
-        }
-        return { ok: false, error: 'pin/unpin not available' };
+        await backend.clear();
+        const getResult = await backend.get(TEST_URL_A);
+        const key = getResult?.key ?? TEST_URL_A;
+        const exists = await backend.has(key);
+        if (!exists) return { ok: false, error: 'entry not found after get' };
+        await backend.pin(key);
+        const entryPinned = await backend.getEntry(key);
+        await backend.unpin(key);
+        const entryUnpinned = await backend.getEntry(key);
+        const pinOk = entryPinned?.pinned === true;
+        const unpinOk = entryUnpinned?.pinned === false;
+        return {
+          ok: pinOk && unpinOk,
+          data: {
+            pinned: entryPinned?.pinned,
+            unpinned: entryUnpinned?.pinned,
+            key,
+          },
+        };
       },
     },
     {
@@ -1869,10 +2029,7 @@ export function TestRunnerScreen() {
       id: 'sync-events',
       label: 'events: cacheSyncCompleted fires on sync()',
       fn: async () => {
-        // The BackendCache wrapper only exposes 8 event types - to test the
-        // full native event plumbing we subscribe on the underlying MediaCache
-        // instance directly.
-        const mcCache = await MediaCache.create({ name: 'sync_events_test' });
+        const mcCache = await createTestCache({ name: 'sync_events_test' });
         try {
           let syncEvents = 0;
           const unsubscribe = mcCache.on('cacheSyncCompleted', () => {
@@ -2313,10 +2470,10 @@ export function TestRunnerScreen() {
       id: 'signed-url-config',
       label: 'Signed URL: config-level resolver applies to bare gets',
       fn: async () => {
-        // A resolver supplied at MediaCache.create({ resolveSignedUrl })
-        // time must be used for get() calls that don't override it.
+        // A resolver supplied at create time (`resolveSignedUrl` in the config)
+        // must be used for get() calls that don't override it.
         let configCalls = 0;
-        const mcCache = await MediaCache.create({
+        const mcCache = await createTestCache({
           name: 'signed_config_test',
           resolveSignedUrl: async () => {
             configCalls++;
@@ -2343,7 +2500,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         let configCalls = 0;
         let perReqCalls = 0;
-        const mcCache = await MediaCache.create({
+        const mcCache = await createTestCache({
           name: 'signed_override_test',
           resolveSignedUrl: async () => {
             configCalls++;
@@ -2378,7 +2535,7 @@ export function TestRunnerScreen() {
       label: 'Signed URL: config-level 403 → re-resolve',
       fn: async () => {
         let configCalls = 0;
-        const mcCache = await MediaCache.create({
+        const mcCache = await createTestCache({
           name: 'signed_config_403_test',
           resolveSignedUrl: async () => {
             configCalls++;
@@ -2498,12 +2655,13 @@ export function TestRunnerScreen() {
       // Native only, and not for want of a fix: `Cookie` is a forbidden header
       // name, so a browser drops it from a fetch silently - the request goes
       // out without it and the fixture answers 401. Hence the web exclusion
-      // beside the other two, which do run there now.
+      // beside the other two, which do run there now. Built through the
+      // facade all the same: the op is what a cross-platform app would write.
       fn: async () => {
         await fetch(`${TEST_SERVER}/auth/reset`, { method: 'POST' });
         const login = await fetch(`${TEST_SERVER}/auth/login`, { method: 'POST' });
         const { session } = (await login.json()) as { session: string };
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `cookies_explicit_${Date.now()}`,
           cookies: false,
         });
@@ -2523,17 +2681,17 @@ export function TestRunnerScreen() {
     // ── Retry tests (require test-server /retry/* endpoints) ─
     //
     // These exercise the unified `RetryConfig` round-trip through the
-    // RN bridge: JS → JSON → JNI/Obj-C++ → C++ retry engine. Native
-    // suites (`MediaCacheKitTests`, `RetryInstrumentedTest`) cover the
-    // engine itself in depth; here we only need to prove the bridge
-    // doesn't drop or rewrite the policy.
+    // RN bridge: JS → JSON → JNI/Obj-C++ → C++ retry engine, and through
+    // the JS engine on web. Native suites (`MediaCacheKitTests`,
+    // `RetryInstrumentedTest`) cover the engine itself in depth; here we only
+    // need to prove the config crossing doesn't drop or rewrite the policy.
     {
       id: 'retry-http-recovers',
       label: 'Retry: 503×2 then 200 (cache-level maxRetries=2)',
       fn: async () => {
         const id = 'rn-recovers';
         await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `retry_recovers_${Date.now()}`,
           retry: {
             http: {
@@ -2564,10 +2722,10 @@ export function TestRunnerScreen() {
         await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
         // No retry config → engine default (HTTP lane disabled). A single 503
         // must surface as a fetch failure (no successful cache write).
-        const mc = await MediaCache.create({ name: `retry_default_${Date.now()}` });
+        const mc = await createTestCache({ name: `retry_default_${Date.now()}` });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
-          let r: any = null;
+          let r: BackendCachedMedia | null = null;
           try { r = await mc.get(url); } catch { /* expected */ }
           // Engine default must NOT retry, so the recovery hit (3rd
           // request) must never occur. We can't read the per-id counter
@@ -2588,7 +2746,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         const id = 'rn-override';
         await fetch(`${TEST_SERVER}/retry/reset?id=${id}`, { method: 'POST' });
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `retry_override_${Date.now()}`,
           retry: {
             http: {
@@ -2623,7 +2781,7 @@ export function TestRunnerScreen() {
       id: 'retry-exhausted',
       label: 'Retry: maxRetries=1 exhausted on /retry/always-fail',
       fn: async () => {
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `retry_exhausted_${Date.now()}`,
           retry: {
             http: {
@@ -2636,7 +2794,7 @@ export function TestRunnerScreen() {
         });
         try {
           const url = `${TEST_SERVER}/retry/always-fail?t=${Date.now()}`;
-          let r: any = null;
+          let r: BackendCachedMedia | null = null;
           try { r = await mc.get(url); } catch { /* expected */ }
           const has = !!r && !r.fromCache && (r.sizeBytes ?? 0) > 0;
           return {
@@ -3059,15 +3217,13 @@ export function TestRunnerScreen() {
     // This test asserts that compose-it-yourself workflow actually works
     // end-to-end through the RN bridge - i.e. the event fires for the right
     // key, and the subsequent cache-only get returns the freshly revalidated
-    // bytes. It uses the lower-level `MediaCache` wrapper directly because
-    // `NativeBackend.on()` deliberately exposes only the 8 store-driving
-    // events; `entryRevalidated` is on the full native surface (event 16).
+    // bytes.
     {
       id: 'bind-equivalence-via-events',
       label:
         'bind() parity (RN): SWR get → entryRevalidated → cache-only get returns fresh bytes',
       fn: async () => {
-        const mcCache = await MediaCache.create({ name: 'bind_parity_test' });
+        const mcCache = await createTestCache({ name: 'bind_parity_test' });
         const url = `${TEST_SERVER}/swr/changed`;
         const events: Array<{ key: string; sizeBytes?: number }> = [];
 
@@ -3435,11 +3591,12 @@ export function TestRunnerScreen() {
     {
       id: 'multi-instance-isolation',
       label:
-        'Multi-instance: 2 NativeBackends → distinct ids, isolated storage, isolated event streams',
+        'Multi-instance: 2 caches → distinct ids, isolated storage, isolated event streams',
       fn: async () => {
-        // Closes the C3 audit gap. Verifies that two fresh `createNativeBackend`
-        // calls produce fully isolated cache instances:
-        //   1. distinct cacheInstanceId (the JNI / RCT-bridge handle)
+        // Closes the C3 audit gap. Verifies that two caches with different
+        // names are fully isolated:
+        //   1. distinct cacheInstanceId (the JNI / RCT-bridge handle) - native
+        //      only, the JS engine has no bridge handle
         //   2. independent storage (an entry in A is invisible to B)
         //   3. independent event streams (events on A do NOT leak to B)
         //   4. independent destroy() (destroying A leaves B usable)
@@ -3451,15 +3608,13 @@ export function TestRunnerScreen() {
         const URL_FOR_A = `${TEST_SERVER}/image/a?${SUFFIX}-A`;
         const URL_FOR_B = `${TEST_SERVER}/image/b?${SUFFIX}-B`;
 
-        const backendA = await createNativeBackend({
+        const backendA = await createTestCache({
           name: `mi-test-a-${SUFFIX}`,
-          location: 'cache',
           maxSizeBytes: 50 * 1024 * 1024,
           logLevel: 'debug',
         });
-        const backendB = await createNativeBackend({
+        const backendB = await createTestCache({
           name: `mi-test-b-${SUFFIX}`,
-          location: 'cache',
           maxSizeBytes: 50 * 1024 * 1024,
           logLevel: 'debug',
         });
@@ -3483,15 +3638,16 @@ export function TestRunnerScreen() {
 
         try {
           // 1) Distinct instance ids - the bridge handle must differ.
-          const idA = backendA.cacheInstanceId;
-          const idB = backendB.cacheInstanceId;
-          if (idA == null || idB == null) {
+          const idA = nativeInstanceId(backendA);
+          const idB = nativeInstanceId(backendB);
+          const isNative = backendA instanceof NativeMediaCache;
+          if (isNative && (idA == null || idB == null)) {
             return {
               ok: false,
               error: `cacheInstanceId missing - A=${idA} B=${idB}`,
             };
           }
-          if (idA === idB) {
+          if (isNative && idA === idB) {
             return {
               ok: false,
               error: `instance ids must differ but both are ${idA}`,
@@ -3612,15 +3768,6 @@ export function TestRunnerScreen() {
           const writes = await DemoPluginCounters.getCounter('cacheWillWrite');
           const reads = await DemoPluginCounters.getCounter('cacheWillRead');
           const requests = await DemoPluginCounters.getCounter('requestWillStart');
-          // Native `get()` resolves null on a cancel / soft miss; both calls
-          // here are expected to produce an entry, so a null is a failure
-          // rather than something to assert `fromCache` against.
-          if (!r1 || !r2) {
-            return {
-              ok: false,
-              error: `get() resolved null (r1=${r1 === null}, r2=${r2 === null})`,
-            };
-          }
           return {
             ok: r1.fromCache === false && r2.fromCache === true && writes === 1 && reads === 1 && requests >= 2,
             data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, writes, reads, requests },
@@ -3724,7 +3871,7 @@ export function TestRunnerScreen() {
         await DemoPluginCounters.resetPolicyCounters();
         // Same cache size as plugin-evict-veto so a 4th ~12KB asset
         // forces eviction; priority-prefix must protect pinned/*.
-        const mc = await MediaCache.create({
+        const mc = await NativeMediaCache.create({
           name: `policy_priority_${Date.now()}`,
           maxSizeBytes: 40 * 1024,
           evictionPolicy: { type: 'priority-prefix', protectedPrefix: 'pinned/' },
@@ -3761,7 +3908,7 @@ export function TestRunnerScreen() {
         await DemoPluginCounters.resetPolicyCounters();
         // Intentionally tight: 4 × ~12KB > 30KB budget, but the policy
         // refuses to surrender any candidate so every entry survives.
-        const mc = await MediaCache.create({
+        const mc = await NativeMediaCache.create({
           name: `policy_none_${Date.now()}`,
           maxSizeBytes: 30 * 1024,
           evictionPolicy: { type: 'evict-none' },
@@ -3815,12 +3962,9 @@ export function TestRunnerScreen() {
         await DemoPluginCounters.resetSqliteCounters();
         const name = `sqlite_index_${Date.now()}`;
         const url = `${TEST_SERVER}/image/a?sqlite-index=${Date.now()}`;
-        // `as any`: indexAdapterType lands in MediaCacheConfig after the next
-        // `make install-test-app-rn` republish (same stale-.d.ts workaround the
-        // HandleLike cast above documents).
         // First instance caches through the SQLite index, then is destroyed so
         // the index flushes to disk.
-        const mc1 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        const mc1 = await NativeMediaCache.create({ name, indexAdapterType: 'sqlite' });
         let r1Cache: boolean;
         try {
           const r1 = await mc1.get(url);
@@ -3830,7 +3974,7 @@ export function TestRunnerScreen() {
         }
         // Cold reopen on the same name (same basePath) + same backend: the entry
         // must rehydrate from index.sqlite without re-downloading.
-        const mc2 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        const mc2 = await NativeMediaCache.create({ name, indexAdapterType: 'sqlite' });
         try {
           const persisted = await mc2.has(url);
           const indexCreated = await DemoPluginCounters.sqliteIndexCreatedCount();
@@ -3851,10 +3995,10 @@ export function TestRunnerScreen() {
           return { ok: false, error: 'DemoPluginCounters native module not found' };
         }
         await DemoPluginCounters.resetSqliteCounters();
-        const mc = await MediaCache.create({
+        const mc = await NativeMediaCache.create({
           name: `sqlite_storage_${Date.now()}`,
           storageAdapterType: 'sqlite',
-        } as any);
+        });
         try {
           const url = `${TEST_SERVER}/image/a?sqlite-storage=${Date.now()}`;
           const r1 = await mc.get(url);
@@ -3879,11 +4023,11 @@ export function TestRunnerScreen() {
           return { ok: false, error: 'DemoPluginCounters native module not found' };
         }
         await DemoPluginCounters.resetSqliteCounters();
-        const mc = await MediaCache.create({
+        const mc = await NativeMediaCache.create({
           name: `sqlite_both_${Date.now()}`,
           indexAdapterType: 'sqlite',
           storageAdapterType: 'sqlite',
-        } as any);
+        });
         try {
           const url = `${TEST_SERVER}/image/a?sqlite-both=${Date.now()}`;
           const r1 = await mc.get(url);
@@ -3907,9 +4051,11 @@ export function TestRunnerScreen() {
     },
     // ── Index persistence & coherence (index-persistence design §5) ──
     //
-    // Exercises the new config groups + flushIndex() end-to-end through the
-    // RN module → C++ core. Two instances on the SAME basePath act as two
-    // "realms" over one shared filesystem index (per-entry records, granular).
+    // Exercises the config groups + flushIndex() end-to-end: through the RN
+    // module → C++ core on a device, through the JS engine on web. Two
+    // instances with the SAME name act as two "realms" over one shared index
+    // (per-entry records, granular) - one directory on a device, one storage
+    // adapter on web (see `webStorageFor`).
     {
       id: 'index-flush-through',
       label: 'Index: through-mode + flushIndex durable before shutdown',
@@ -3918,20 +4064,19 @@ export function TestRunnerScreen() {
         const url = `${TEST_SERVER}/image/a?idx-flush=${Date.now()}`;
         // Writer with through-mode persistence: every index mutation lands in
         // the backing store immediately - no debounce window to lose.
-        const mcA = await MediaCache.create({
+        const mcA = await createTestCache({
           name,
           indexPersistence: { mode: 'through' },
-        } as any);
+        });
         try {
           const r1 = await mcA.get(url);
           const miss = !(r1?.fromCache ?? true);
-          // `as any`: flushIndex lands in the packed .d.ts after the next
-          // `make install-test-app-rn` (same workaround as indexAdapterType).
-          await (mcA as any).flushIndex(); // explicit durability point (no-op after through writes)
-          // Second instance on the same basePath - WITHOUT destroying A first.
+          await mcA.flushIndex(); // explicit durability point (no-op after through writes)
+          // Second instance on the same name - WITHOUT destroying A first.
           // Pre-flush/through the entry would only be durable after destroy();
-          // seeing it from a fresh load proves the records are already on disk.
-          const mcB = await MediaCache.create({ name } as any);
+          // seeing it from a fresh load proves the records are already in the
+          // shared store.
+          const mcB = await createTestCache({ name });
           try {
             const visible = await mcB.has(url);
             return { ok: miss && visible === true, data: { miss, visible } };
@@ -3957,24 +4102,24 @@ export function TestRunnerScreen() {
         // whole set, which compacts the index into a new generation and moves
         // the pointer under B. Mirrors makeEvictionOwner() in the C++ test
         // (native/libmediacache/tests/test_index_coherence.cpp).
-        const mcA = await MediaCache.create({
+        const mcA = await createTestCache({
           name,
           indexCoherence: { readThrough: true },
-        } as any);
+        });
         // Realm B: reader with read-through - loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
-        const mcB = await MediaCache.create({
+        const mcB = await createTestCache({
           name,
           indexCoherence: { readThrough: true },
-        } as any);
+        });
         try {
           const before = await mcB.has(url); // not written yet
           const r1 = await mcA.get(url);
           const miss = !(r1?.fromCache ?? true);
-          await (mcA as any).flushIndex(); // push A's records to the shared store
+          await mcA.flushIndex(); // push A's records to the shared store
           const afterCreate = await mcB.has(url); // cross-realm create visible
           await mcA.invalidate(url);
-          await (mcA as any).flushIndex(); // push the removal
+          await mcA.flushIndex(); // push the removal
           const afterDelete = await mcB.has(url); // cross-realm delete visible
           return {
             ok: !before && miss && afterCreate === true && afterDelete === false,
@@ -4141,12 +4286,12 @@ export function TestRunnerScreen() {
 
     // ── CachedMedia body methods (data() / text() / json()) ───────
     //
-    // Drive the post-Stage-6 body-reader API end-to-end through the real
-    // RN bridge on both Android and iOS. We use the lower-level
-    // `MediaCache` class (the public hook returns `entry.media` with the
-    // same body methods, but routing through `MediaCache.create()` keeps
-    // this ops table independent of the React adapter and matches the
-    // pattern used by every other body-of-truth op in this file).
+    // Drive the body-reader API end-to-end: through the real RN bridge on
+    // Android and iOS, through the JS engine on web. Each op builds its own
+    // cache (the public hook returns `entry.media` with the same body
+    // methods, but a cache of its own keeps these ops independent of the
+    // React adapter). The JSI and bridge-fallback ops below are about how
+    // the native engine moves the bytes, so they build a NativeMediaCache.
     //
     // Each test cleans up its instance with `destroy()` so the JNI/iOS
     // bridge state stays test-isolated.
@@ -4170,7 +4315,7 @@ export function TestRunnerScreen() {
           const r = await mc.get(url, { range: { fromBytes: 0, toBytes: WINDOW } });
           // A ranged get persists the window under the same key; `readRange`
           // is how the backend contract says to read it back.
-          const buf = await mc.readRange?.(url, 0, WINDOW);
+          const buf = await mc.readRange(url, 0, WINDOW);
           const fileBytes = await assetBytes('long');
           return {
             ok:
@@ -4180,7 +4325,7 @@ export function TestRunnerScreen() {
             data: { byteLength: buf?.byteLength ?? 0, sizeBytes: r.sizeBytes, fileBytes },
           };
         } finally {
-          await mc.destroy?.();
+          await mc.destroy();
         }
       },
     },
@@ -4197,11 +4342,11 @@ export function TestRunnerScreen() {
           const r = await mc.get(url, {
             range: { fromBytes: START, toBytes: START + WINDOW },
           });
-          const buf = await mc.readRange?.(url, START, START + WINDOW);
+          const buf = await mc.readRange(url, START, START + WINDOW);
           // Only the window is cached, so the entry holds the window rather
           // than everything up to it - which is what distinguishes a real
           // ranged fetch from a whole-file download that got sliced.
-          const ranges = (await mc.getBufferedRanges?.(url)) ?? [];
+          const ranges = await mc.getBufferedRanges(url);
           return {
             ok:
               buf?.byteLength === WINDOW &&
@@ -4211,7 +4356,7 @@ export function TestRunnerScreen() {
             data: { byteLength: buf?.byteLength ?? 0, sizeBytes: r.sizeBytes, ranges },
           };
         } finally {
-          await mc.destroy?.();
+          await mc.destroy();
         }
       },
     },
@@ -4241,7 +4386,7 @@ export function TestRunnerScreen() {
             },
           };
         } finally {
-          await mc.destroy?.();
+          await mc.destroy();
         }
       },
     },
@@ -4250,7 +4395,7 @@ export function TestRunnerScreen() {
       id: 'body-data',
       label: 'CachedMedia.data(): returns binary bytes',
       fn: async () => {
-        const mc = await MediaCache.create({ name: `body_data_${Date.now()}` });
+        const mc = await createTestCache({ name: `body_data_${Date.now()}` });
         try {
           const r = await mc.get(`${TEST_SERVER}/image/a`);
           if (!r) return { ok: false, error: 'cache.get returned null' };
@@ -4278,7 +4423,7 @@ export function TestRunnerScreen() {
       id: 'body-text',
       label: 'CachedMedia.text(): decodes UTF-8 incl. multibyte',
       fn: async () => {
-        const mc = await MediaCache.create({ name: `body_text_${Date.now()}` });
+        const mc = await createTestCache({ name: `body_text_${Date.now()}` });
         try {
           const r = await mc.get(`${TEST_SERVER}/text/sample`);
           if (!r) return { ok: false, error: 'cache.get returned null' };
@@ -4301,7 +4446,7 @@ export function TestRunnerScreen() {
       label: 'CachedMedia.json<T>(): parses JSON payload',
       fn: async () => {
         type Sample = { ok: boolean; n: number; msg: string; items: string[] };
-        const mc = await MediaCache.create({ name: `body_json_${Date.now()}` });
+        const mc = await createTestCache({ name: `body_json_${Date.now()}` });
         try {
           const r = await mc.get(`${TEST_SERVER}/json/sample`);
           if (!r) return { ok: false, error: 'cache.get returned null' };
@@ -4324,7 +4469,7 @@ export function TestRunnerScreen() {
       id: 'body-cache-hit-bytes-match',
       label: 'CachedMedia: bytes identical across miss + hit',
       fn: async () => {
-        const mc = await MediaCache.create({ name: `body_consistency_${Date.now()}` });
+        const mc = await createTestCache({ name: `body_consistency_${Date.now()}` });
         try {
           const url = `${TEST_SERVER}/image/b`;
           const r1 = await mc.get(url);
@@ -4376,7 +4521,7 @@ export function TestRunnerScreen() {
         // JSI path MUST install. A failure here is a real regression -
         // either the native install threw, the runtime pointer was null,
         // or installJSI() ran on the wrong thread.
-        const mc = await MediaCache.create({ name: `body_jsi_check_${Date.now()}` });
+        const mc = await NativeMediaCache.create({ name: `body_jsi_check_${Date.now()}` });
         try {
           const r = await mc.get(`${TEST_SERVER}/text/sample`);
           if (!r) return { ok: false, error: 'cache.get returned null' };
@@ -4434,7 +4579,7 @@ export function TestRunnerScreen() {
         };
         const g = globalThis as GlobalWithReadBytes;
 
-        const mc = await MediaCache.create({ name: `body_bridge_proof_${Date.now()}` });
+        const mc = await NativeMediaCache.create({ name: `body_bridge_proof_${Date.now()}` });
         try {
           // 1. Warm up JSI install. If the device can install, we know
           //    the bridge fallback will only fire because of step 2.
@@ -4533,7 +4678,7 @@ export function TestRunnerScreen() {
         };
         const g = globalThis as GlobalWithReadBytes;
 
-        const mc = await MediaCache.create({ name: `body_jsi_proof_${Date.now()}` });
+        const mc = await NativeMediaCache.create({ name: `body_jsi_proof_${Date.now()}` });
         try {
           // 1. Force the JSI install attempt.
           const warmup = await mc.get(`${TEST_SERVER}/text/sample`);
@@ -4651,12 +4796,12 @@ export function TestRunnerScreen() {
             entry != null &&
             entry.complete &&
             entry.totalSize === 4 &&
-            (entry as any).requestDefaults?.refetchable === false &&
+            entry.requestDefaults.refetchable === false &&
             (!entry.url || entry.url === ''),
           data: {
             key,
             url: entry?.url,
-            refetchable: (entry as any)?.requestDefaults?.refetchable,
+            refetchable: entry?.requestDefaults.refetchable,
           },
         };
       },
@@ -4687,18 +4832,18 @@ export function TestRunnerScreen() {
           ignoreServerHeaders: true,
           headers: { 'X-Test': 'put' },
           credentials: 'include',
-        } as any);
+        });
         const entry = await backend.getEntry(key);
-        const rd = (entry as any)?.requestDefaults ?? {};
+        const rd = entry?.requestDefaults;
         return {
           ok:
-            rd.strategy === 'stale-while-revalidate' &&
-            rd.priority === 'high' &&
-            rd.ignoreServerHeaders === true &&
-            rd.credentials === 'include' &&
-            rd.headers?.['X-Test'] === 'put' &&
-            rd.refetchable === true,
-          data: rd,
+            rd?.strategy === 'stale-while-revalidate' &&
+            rd?.priority === 'high' &&
+            rd?.ignoreServerHeaders === true &&
+            rd?.credentials === 'include' &&
+            rd?.headers?.['X-Test'] === 'put' &&
+            rd?.refetchable === true,
+          data: rd ?? null,
         };
       },
     },
@@ -4740,7 +4885,7 @@ export function TestRunnerScreen() {
         });
 
         const url = `${TEST_SERVER}/put-file/copy.bin`;
-        const key = await backend.put(url, { path: srcPath, move: false } as any, {});
+        const key = await backend.put(url, { path: srcPath, move: false }, {});
 
         const srcInfo = await FileSystem.getInfoAsync(srcPath);
         const entry = await backend.getEntry(key);
@@ -4753,7 +4898,7 @@ export function TestRunnerScreen() {
             key === url &&
             srcInfo.exists === true &&
             entry?.totalSize === 15 &&
-            (entry as any)?.requestDefaults?.refetchable === true,
+            entry?.requestDefaults.refetchable === true,
           data: { key, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
         };
       },
@@ -4771,7 +4916,7 @@ export function TestRunnerScreen() {
         });
 
         const url = `${TEST_SERVER}/put-file/move.bin`;
-        const key = await backend.put(url, { path: srcPath, move: true } as any, {});
+        const key = await backend.put(url, { path: srcPath, move: true }, {});
 
         const srcInfo = await FileSystem.getInfoAsync(srcPath);
         const entry = await backend.getEntry(key);
@@ -4797,7 +4942,7 @@ export function TestRunnerScreen() {
         });
 
         const ck = 'put-from-file:asset/1';
-        const key = await backend.put(null, { path: srcPath, move: true } as any, {
+        const key = await backend.put(null, { path: srcPath, move: true }, {
           cacheKey: ck,
         });
         const r = await backend.get(ck, { strategy: 'cache-only', cacheKey: ck });
@@ -4832,13 +4977,9 @@ export function TestRunnerScreen() {
       id: 'put-binary-jsi-fast-path',
       label: 'put: __mc_writeBytes JSI fast path round-trips bytes',
       fn: async () => {
-        // Use `MediaCache.create()` directly (not the `backend` wrapper)
-        // so the returned entries from `.get()` carry the body-method
-        // decorators (`.data()`/`.text()`/`.json()`). The
-        // `backend.get()` shape is the raw wire object - sufficient
-        // for the existing put ops that only assert on `fromCache` /
-        // `sizeBytes`, but we need `.data()` here to round-trip bytes.
-        const mc = await MediaCache.create({
+        // A NativeMediaCache on purpose: `__mc_writeBytes` is the native
+        // engine's JSI host fn, and the JS engine has no bridge to bypass.
+        const mc = await NativeMediaCache.create({
           name: `put_jsi_${Date.now()}`,
         });
         try {
@@ -4901,35 +5042,17 @@ export function TestRunnerScreen() {
     // ── Handle (cache.get → awaitable + observable) ─────────────────
     //
     // Exercises the unified Handle surface introduced 2026-05-05 (see
-    // PRE_RELEASE_AUDIT §P). All ops below skip the `web` platform via
-    // `createTestCache`'s JS-backend branch where the native Handle
-    // class isn't applicable - they go through `MediaCache.create()`
-    // directly so the real RN bridge / iOS / Android Handle is on the
-    // hot path. Web parity is already covered by the JS-core
-    // `handle.test`.
-    //
-    // We cast `mc.get(...)` through `unknown` to a local `HandleLike`
-    // shape because the test app pins `media-cache-react-native` from
-    // Verdaccio, and the installed `.d.ts` may lag behind the local
-    // source until `make install-test-app-rn` republishes. The runtime
-    // shape is correct (Handle); the cast just keeps `tsc` quiet
-    // during local iteration.
+    // PRE_RELEASE_AUDIT §P). Every member used below is on the shared
+    // handle contract, so the ops run as written on every platform: the
+    // native Handle across the RN bridge on iOS / Android, the JS core's on
+    // web.
     {
       id: 'handle-await',
       label: 'Handle: await resolves to CachedMedia',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          // The web TestCache uses createJSBackend which returns a
-          // Handle from the JS core, already covered by
-          // `handle.test`. Skip this op on web (returns ok:true
-          // with `_skipped` so Detox/Playwright don't flag it red).
-          return { ok: true, data: { _skipped: 'web (covered by handle.test)' } };
-        }
-        const mc = await MediaCache.create({ name: `mctest-handle-await-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-await-${Date.now()}` });
         try {
-          // See HandleLike note above the Handle op group for the
-          // `unknown` cast rationale (Verdaccio-pinned `.d.ts` lag).
-          const handle = (mc.get(TEST_URL_A) as unknown) as HandleLike;
+          const handle = mc.get(TEST_URL_A);
           // Awaitable: same shape as the old Promise-returning API.
           // Synchronous `.key` is available the moment the handle is
           // created - used for per-key event filtering on bindings
@@ -4955,8 +5078,7 @@ export function TestRunnerScreen() {
       id: 'handle-on-progress',
       label: 'Handle.on(downloadProgress) per-key',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-handle-prog-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-prog-${Date.now()}` });
         try {
           // Force a fresh download: clear first, then hit a delayed
           // endpoint so progress events get a chance to fire even on
@@ -4964,7 +5086,7 @@ export function TestRunnerScreen() {
           // before the listener is fully attached).
           await mc.clear();
           const url = `${TEST_URL_A}?__delay_ms=200`;
-          const handle = (mc.get(url) as unknown) as HandleLike;
+          const handle = mc.get(url);
           const events: Array<{
             type: string;
             percent: number;
@@ -4975,8 +5097,9 @@ export function TestRunnerScreen() {
           const off = handle.on('downloadProgress', (e) => {
             events.push({
               type: e.type,
-              percent: e.percent,
-              bytesReceived: e.bytesReceived ?? 0,
+              percent: e.percent ?? 0,
+              // The contract carries bytes received as `sizeBytes` on progress.
+              bytesReceived: e.sizeBytes ?? 0,
               totalBytes: e.totalBytes ?? 0,
               keyMatches: e.key === handle.key,
             });
@@ -5009,11 +5132,10 @@ export function TestRunnerScreen() {
       id: 'handle-once-completed',
       label: 'Handle.once(downloadCompleted) resolves',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-handle-once-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-once-${Date.now()}` });
         try {
           await mc.clear();
-          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=50`) as unknown) as HandleLike;
+          const handle = mc.get(`${TEST_URL_A}?__delay_ms=50`);
           // `once` should resolve when the download terminates
           // successfully; race with the awaited entry so the test fails
           // fast if neither side ever fires.
@@ -5039,14 +5161,13 @@ export function TestRunnerScreen() {
       id: 'handle-cancel-flips-state',
       label: 'Handle.cancel() flips status to cancelled',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-handle-cancel-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-cancel-${Date.now()}` });
         try {
           await mc.clear();
           // Long-ish delay so the cancel actually races the download.
           // We intentionally cancel BEFORE the await so we observe the
           // state transition rather than the resolved entry.
-          const handle = (mc.get(`${TEST_URL_C}?__delay_ms=2000`) as unknown) as HandleLike;
+          const handle = mc.get(`${TEST_URL_C}?__delay_ms=2000`);
           const initialStatus = handle.status;
           handle.cancel();
           const afterStatus = handle.status;
@@ -5057,18 +5178,25 @@ export function TestRunnerScreen() {
           // updates the synchronous state observably.
           let awaited: 'resolved' | 'rejected' | null = null;
           let awaitErr: string | null = null;
+          let awaitErrName: string | null = null;
           try {
             await handle;
             awaited = 'resolved';
           } catch (e: any) {
             awaited = 'rejected';
             awaitErr = e?.message ?? String(e);
+            awaitErrName = e?.name ?? null;
           }
+          // A cancel that landed rejects, as the JS core's does, under the same
+          // error name - it no longer resolves `null`.
+          const cancelRejected =
+            afterStatus !== 'cancelled' || (awaited === 'rejected' && awaitErrName === 'AbortError');
           return {
             ok:
               initialStatus === 'loading' &&
-              (afterStatus === 'cancelled' || afterStatus === 'cached'),
-            data: { initialStatus, afterStatus, awaited, awaitErr, status: handle.status },
+              (afterStatus === 'cancelled' || afterStatus === 'cached') &&
+              cancelRejected,
+            data: { initialStatus, afterStatus, awaited, awaitErr, awaitErrName, status: handle.status },
           };
         } finally {
           await mc.destroy();
@@ -5080,13 +5208,13 @@ export function TestRunnerScreen() {
     // bindings run them on bounded lanes. These three cases pin the properties
     // that ceiling has to keep: work queued past it still completes, a cancelled
     // caller does not take the download away from a live one, and cheap calls do
-    // not queue behind parked fetches.
+    // not queue behind parked fetches. The JS engine has no lanes, but the same
+    // three properties are what a caller relies on there, so they run on web too.
     {
       id: 'lane-over-ceiling-concurrency',
       label: 'Lane: more concurrent gets than the ceiling all still resolve',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-lane-width-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-lane-width-${Date.now()}` });
         try {
           await mc.clear();
           // Comfortably over the widest ceiling any device gets (32), each URL
@@ -5126,8 +5254,7 @@ export function TestRunnerScreen() {
       id: 'lane-cancel-leaves-survivor',
       label: 'Lane: cancelling callers does not take the download from the last one',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-lane-cancel-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-lane-cancel-${Date.now()}` });
         try {
           await mc.clear();
           const resetResp = await fetch(`${TEST_SERVER}/_counts/reset`, { method: 'POST' });
@@ -5145,7 +5272,7 @@ export function TestRunnerScreen() {
           const startedAt = Date.now();
           const handles = Array.from(
             { length: K },
-            () => (mc.get(url) as unknown) as HandleLike,
+            () => mc.get(url),
           );
           // Give them a moment to reach the core, then all but the last leaves.
           await new Promise((r) => setTimeout(r, 250));
@@ -5207,8 +5334,7 @@ export function TestRunnerScreen() {
       id: 'lane-split-keeps-cheap-calls-live',
       label: 'Lane: a cheap call answers while the lane is full of parked gets',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-lane-split-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-lane-split-${Date.now()}` });
         try {
           await mc.clear();
           // Enough parked fetches to fill the narrowest ceiling, held long
@@ -5254,14 +5380,13 @@ export function TestRunnerScreen() {
       id: 'handle-set-priority',
       label: 'Handle.setPriority does not throw',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({
+        const mc = await createTestCache({
           name: `mctest-handle-prio-${Date.now()}`,
           maxConcurrentDownloads: 1,
         });
         try {
           await mc.clear();
-          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=300`) as unknown) as HandleLike;
+          const handle = mc.get(`${TEST_URL_A}?__delay_ms=300`);
           // No-throw across all four priorities. The native side may
           // ignore the call once the download is past the queue head;
           // what we're pinning here is that the bridge plumbing exists
@@ -5281,8 +5406,7 @@ export function TestRunnerScreen() {
       id: 'handle-throttle-every',
       label: 'Handle.on every:200 caps progress rate',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-handle-thr-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-thr-${Date.now()}` });
         try {
           await mc.clear();
           // We need *some* progress traffic to throttle, hence the
@@ -5291,7 +5415,7 @@ export function TestRunnerScreen() {
           // apart, plus the leading event is delivered for free,
           // plus terminal events bypass throttling - none of which is
           // strict timing-sensitive enough to be flaky on emulators.
-          const handle = (mc.get(`${TEST_URL_C}?__delay_ms=400`) as unknown) as HandleLike;
+          const handle = mc.get(`${TEST_URL_C}?__delay_ms=400`);
           const stamps: number[] = [];
           const off = handle.on(
             'downloadProgress',
@@ -5340,31 +5464,24 @@ export function TestRunnerScreen() {
         // separation is unambiguous. The per-key `handle.on` retune path is
         // covered by the unit + C++ suites.
         const settle = () => new Promise((r) => setTimeout(r, 120));
-        // A cache-like surface: both the native `MediaCache` and the JS core
-        // behind `createJSBackend` expose keyless `on(type, cb, { everyMs })`
-        // (a global cadence floor) and a thenable `get(url)`.
-        type CacheLike = {
-          on(t: string, cb: () => void, o?: { everyMs?: number }): () => void;
-          get(url: string): PromiseLike<unknown>;
-        };
         // ~1.17 MB @ 4000 kbps ≈ 2.3 s, paced in the server's 16 KB chunks
         // (~70 producer ticks when fine). Distinct `__cad` tokens → distinct
         // keys → each phase re-downloads cold.
         const countRawTicks = async (
-          cache: CacheLike,
+          cache: MediaCache,
           url: string,
           withFine: boolean,
-          preSettle: boolean,
         ): Promise<number> => {
           let raw = 0;
           // Keyless observer + (optional) keyless fine cadence floor, both
-          // registered - and settled on native - BEFORE the download so the
-          // producer gate is created already tuned.
+          // registered and settled BEFORE the download so the producer gate is
+          // created already tuned. The settle is for the bridge; on web the
+          // subscriptions are synchronous and it costs only the wait.
           const offRaw = cache.on('downloadProgress', () => { raw += 1; });
           const offFine = withFine
             ? cache.on('downloadProgress', () => {}, { everyMs: 1 })
             : undefined;
-          if (preSettle) await settle();
+          await settle();
           await cache.get(url);
           await settle(); // drain trailing producer ticks
           offRaw();
@@ -5372,48 +5489,23 @@ export function TestRunnerScreen() {
           return raw;
         };
 
-        if (Platform.OS === 'web') {
-          // Web parity: the native handle API throws on web, so the same
-          // contract runs through the JS core behind `createJSBackend` - the RN
-          // web runtime. `cache.on(…, { everyMs })` registers on the core
-          // emitter (`registerProgressCadence`), whose download producer
-          // resolves min(configDefault, everyMs). Subscriptions are synchronous
-          // there, so no pre-`get` settle is needed.
-          const be = createJSBackend({
-            name: `mctest-cadence-web-${Date.now()}`,
-            storage: new MemoryStorageAdapter(),
-            downloadProgressIntervalMs: 5000,
-          });
-          const core = be.inner as unknown as CacheLike & { clear(): Promise<void> };
-          try {
-            await core.clear();
-            const paced = (tok: string) => `${assetUrl('faststart', 4000)}&__cad=web-${tok}`;
-            const baseline = await countRawTicks(core, paced('base'), false, false);
-            const retuned = await countRawTicks(core, paced('fine'), true, false);
-            const relaxed = await countRawTicks(core, paced('relax'), false, false);
-            const ok = retuned > baseline && relaxed < retuned;
-            return { ok, data: { platform: 'web', baseline, retuned, relaxed } };
-          } finally {
-            await be.destroy().catch(() => {});
-          }
-        }
-
-        // Native: full JS → bridge → C++ producer path.
-        const mc = await MediaCache.create({
+        // JS → bridge → C++ producer on a device; the JS core's emitter
+        // (`registerProgressCadence`) on web, whose producer resolves
+        // min(configDefault, everyMs).
+        const mc = await createTestCache({
           name: `mctest-cadence-${Date.now()}`,
           downloadProgressIntervalMs: 5000,
         });
         try {
           await mc.clear();
-          const cache = (mc as unknown) as CacheLike;
-          const paced = (tok: string) => `${assetUrl('faststart', 4000)}&__cad=${tok}`;
-          const baseline = await countRawTicks(cache, paced('base'), false, true);
-          const retuned = await countRawTicks(cache, paced('fine'), true, true);
+          const paced = (tok: string) => `${assetUrl('faststart', 4000)}&__cad=${Platform.OS}-${tok}`;
+          const baseline = await countRawTicks(mc, paced('base'), false);
+          const retuned = await countRawTicks(mc, paced('fine'), true);
           // The fine floor above is withdrawn on dispose, so a fresh raw-only
           // download relaxes back toward the coarse baseline.
-          const relaxed = await countRawTicks(cache, paced('relax'), false, true);
+          const relaxed = await countRawTicks(mc, paced('relax'), false);
           const ok = retuned > baseline && relaxed < retuned;
-          return { ok, data: { baseline, retuned, relaxed } };
+          return { ok, data: { platform: Platform.OS, baseline, retuned, relaxed } };
         } finally {
           await mc.destroy();
         }
@@ -5423,11 +5515,10 @@ export function TestRunnerScreen() {
       id: 'handle-onchange-fires',
       label: 'Handle.onChange fires for status transitions',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
-        const mc = await MediaCache.create({ name: `mctest-handle-onch-${Date.now()}` });
+        const mc = await createTestCache({ name: `mctest-handle-onch-${Date.now()}` });
         try {
           await mc.clear();
-          const handle = (mc.get(`${TEST_URL_A}?__delay_ms=50`) as unknown) as HandleLike;
+          const handle = mc.get(`${TEST_URL_A}?__delay_ms=50`);
           const transitions: string[] = [];
           // `onChange` fires immediately with the current state, then
           // again on every observable transition - version monotonically
@@ -5710,9 +5801,7 @@ export function TestRunnerScreen() {
           async ({ events, waitFor }) => {
             const loaded = await waitFor(() => events.loaded, 30000);
             const has = await backend.has('v-dl');
-            const entry = (await backend.getEntry?.('v-dl')) as
-              | { size?: number }
-              | null;
+            const entry = await backend.getEntry('v-dl');
             await ctlReset();
             const live = await waitFor(() => events.maxTime >= 2, 30000);
             const reqsDuringPlay = await ctlRangeReqCount(mediaPath(id));
@@ -5720,7 +5809,7 @@ export function TestRunnerScreen() {
               ok: loaded && has && live && reqsDuringPlay === 0,
               data: {
                 has,
-                size: entry?.size ?? null,
+                size: entry?.totalSize ?? null,
                 expectedBytes: await assetBytes(id),
                 maxTime: events.maxTime,
                 reqsDuringPlay,
@@ -5884,11 +5973,6 @@ export function TestRunnerScreen() {
       id: 'video-prefetch-bytes',
       label: 'video: prefetch bytes (V5.1)',
       fn: async (): Promise<Result> => {
-        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
-          (backend as unknown as PrefetchCache)) as PrefetchCache;
-        if (typeof mc.prefetchStream !== 'function') {
-          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
-        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
@@ -5896,18 +5980,11 @@ export function TestRunnerScreen() {
         const url = assetUrl(id);
         const fileBytes = await assetBytes(id);
         const TARGET = 256 * 1024;
-        await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
-        // Measure through the facade, not `mc`. `getEntry(key)` exists on both
-        // backends; `mc.getEntry?.(…)` used to yield `undefined` on the JS core
-        // and the op reported `cached: 0` rather than "unsupported".
+        await backend.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
         const cached = await waitCachedBytes(backend, key, TARGET);
         const settled = await assertRequestsSettled(mediaPath(id));
-        // `getBufferedRanges` is optional on the backend contract and the JS
-        // backend does not implement it, so the range shape can only be
-        // asserted where the capability exists. Absent it, the byte bound is
-        // the whole verdict.
-        const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
-        const rangesOk = ranges === null || ranges[0]?.fromBytes === 0;
+        const ranges = await backend.getBufferedRanges(key);
+        const rangesOk = ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
           cached >= TARGET &&
@@ -5919,8 +5996,8 @@ export function TestRunnerScreen() {
           data: {
             cached,
             target: TARGET,
-            firstStart: ranges?.[0]?.fromBytes ?? -1,
-            rangeCount: ranges?.length ?? null,
+            firstStart: ranges[0]?.fromBytes ?? -1,
+            rangeCount: ranges.length,
             fileBytes,
             settled,
           },
@@ -5935,11 +6012,6 @@ export function TestRunnerScreen() {
       id: 'video-prefetch-seconds',
       label: 'video: prefetch seconds (V5.2)',
       fn: async (): Promise<Result> => {
-        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
-          (backend as unknown as PrefetchCache)) as PrefetchCache;
-        if (typeof mc.prefetchStream !== 'function') {
-          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
-        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
@@ -5950,13 +6022,11 @@ export function TestRunnerScreen() {
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await mc.prefetchStream(url, { cacheKey: key, prefetchSeconds: SECONDS });
-        // See V5.1 above for why measurement goes through the facade and why
-        // the range assertion is conditional on the capability.
+        await backend.prefetchStream(url, { cacheKey: key, prefetchSeconds: SECONDS });
         const cached = await waitCachedBytes(backend, key, minExpected);
         const settled = await assertRequestsSettled(mediaPath(id));
-        const ranges = (await backend.getBufferedRanges?.(key)) ?? null;
-        const rangesOk = ranges === null || ranges[0]?.fromBytes === 0;
+        const ranges = await backend.getBufferedRanges(key);
+        const rangesOk = ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
           cached >= minExpected &&
@@ -5967,7 +6037,7 @@ export function TestRunnerScreen() {
           data: {
             cached,
             minExpected,
-            firstStart: ranges?.[0]?.fromBytes ?? -1,
+            firstStart: ranges[0]?.fromBytes ?? -1,
             fileBytes,
             settled,
           },
@@ -5978,22 +6048,17 @@ export function TestRunnerScreen() {
       // V5.3 - cache-level videoPrefetch defaults apply when the session omits
       // per-call prefetch opts. A cache created with videoPrefetch.prefetchBytes
       // = 256 KB, then prefetchStream WITHOUT opts, must warm the same bounded
-      // head as V5.1 - the core falls back to the cache-level default
-      // (media_cache.cpp: prefetchBytes>0 ? … : config_.videoPrefetch.prefetchBytes).
+      // head as V5.1 - both cores fall back to the cache-level default
+      // (media_cache.cpp: prefetchBytes>0 ? … : config_.videoPrefetch.prefetchBytes;
+      // video/stream.ts on the JS engine).
       id: 'video-prefetch-config-default',
       label: 'video: prefetch cfg default (V5.3)',
       fn: async (): Promise<Result> => {
-        if (Platform.OS === 'web') {
-          return {
-            ok: true,
-            data: { skipped: 'native-only (web V5.3 in video-prefetch.spec.ts)' },
-          };
-        }
         const TARGET = 256 * 1024;
-        const cache = (await MediaCache.create({
+        const cache = await createTestCache({
           name: `v5-3-${Date.now()}`,
           videoPrefetch: { prefetchBytes: TARGET },
-        })) as unknown as PrefetchCache & { destroy?: () => Promise<void> };
+        });
         try {
           await ctlReset();
           const id: VideoAssetId = 'long';
@@ -6003,9 +6068,9 @@ export function TestRunnerScreen() {
           // No per-call prefetch opts → the session inherits the cache-level
           // default. Only the cacheKey is supplied (it's not a prefetch opt, so
           // prefetchBytes still falls back to config_.videoPrefetch).
-          await cache.prefetchStream?.(url, { cacheKey: key });
+          await cache.prefetchStream(url, { cacheKey: key });
           const cached = await waitCachedBytes(cache, key, TARGET);
-          const ranges = (await cache.getBufferedRanges?.(key)) ?? [];
+          const ranges = await cache.getBufferedRanges(key);
           const settled = await assertRequestsSettled(mediaPath(id));
           const ok =
             ranges[0]?.fromBytes === 0 &&
@@ -6024,7 +6089,7 @@ export function TestRunnerScreen() {
             },
           };
         } finally {
-          await cache.destroy?.();
+          await cache.destroy();
         }
       },
     },
@@ -6037,19 +6102,14 @@ export function TestRunnerScreen() {
       id: 'video-prefetch-then-play',
       label: 'video: prefetch-then-play (V5.6)',
       fn: async (): Promise<Result> => {
-        const mc = ((backend as unknown as { inner?: PrefetchCache }).inner ??
-          (backend as unknown as PrefetchCache)) as PrefetchCache;
-        if (typeof mc.prefetchStream !== 'function') {
-          return { ok: true, data: { skipped: 'prefetchStream unavailable (web)' } };
-        }
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
         const key = 'v5-6';
         const url = assetUrl(id);
         const HEAD = 512 * 1024;
-        await mc.prefetchStream(url, { cacheKey: key, prefetchBytes: HEAD });
-        const warmed = await waitCachedBytes(mc, key, HEAD);
+        await backend.prefetchStream(url, { cacheKey: key, prefetchBytes: HEAD });
+        const warmed = await waitCachedBytes(backend, key, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play
         const source: StreamingVideoSource = {
@@ -6536,7 +6596,7 @@ export function TestRunnerScreen() {
       id: 'negative-cache-event-payload',
       label: 'negativeCache: the events carry status, count and retry time',
       fn: async () => {
-        // Through `createReactNativeCache`, which is where the payload used
+        // Through `MediaCache.create`, which is where the payload used
         // to die: the backend seam copied four fields and dropped the rest,
         // so a subscriber was told something had been withheld and nothing
         // about what or until when. On web the same seam narrowed it too.
@@ -6667,7 +6727,7 @@ export function TestRunnerScreen() {
             <StreamingVideo
               ref={streamRef}
               source={videoHarness.source}
-              cacheInstanceId={backend.cacheInstanceId ?? 0}
+              cacheInstanceId={nativeInstanceId(backend) ?? 0}
               paused={videoHarness.paused}
               muted
               // No native transport controls in the harness. These ops assert
@@ -6687,7 +6747,7 @@ export function TestRunnerScreen() {
           ) : (
             <CachedVideo
               source={videoHarness.source}
-              cacheInstanceId={backend.cacheInstanceId ?? 0}
+              cacheInstanceId={nativeInstanceId(backend) ?? 0}
               paused={videoHarness.paused}
               muted
               // See the StreamingVideo note above - avoid the AVKit controls VC
@@ -6710,7 +6770,7 @@ export function TestRunnerScreen() {
         <View testID="video-harness-dual" style={styles.videoHarnessRow}>
           <StreamingVideo
             source={dualHarness.a}
-            cacheInstanceId={backend.cacheInstanceId ?? 0}
+            cacheInstanceId={nativeInstanceId(backend) ?? 0}
             muted
             controls={false}
             resizeMode="contain"
@@ -6722,7 +6782,7 @@ export function TestRunnerScreen() {
           />
           <StreamingVideo
             source={dualHarness.b}
-            cacheInstanceId={backend.cacheInstanceId ?? 0}
+            cacheInstanceId={nativeInstanceId(backend) ?? 0}
             muted
             controls={false}
             resizeMode="contain"

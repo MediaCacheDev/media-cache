@@ -1,14 +1,14 @@
 /**
  * Real integration tests for createReactNativeCache factory + CacheStore.
  *
- * Uses real JsBackend instances with MemoryStorageAdapter. Tests that the
+ * Uses real JsMediaCache instances with MemoryStorageAdapter. Tests that the
  * factory resolves backends correctly and that the resulting backend + store
  * actually work end-to-end.
  */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createReactNativeCache } from "../factory.js";
-import { JsBackend, createJSBackend } from "../js-backend.js";
+import { JsMediaCache, createJSBackend } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import type { MediaCacheBackend } from "../backend.js";
 import type { CacheStore } from "../../state-store.js";
@@ -29,7 +29,7 @@ function spyFetcher(body: Uint8Array = BODY) {
   );
 }
 
-function makeBackend(): JsBackend {
+function makeBackend(): JsMediaCache {
   return createJSBackend({
     storage: new MemoryStorageAdapter(),
     request: spyFetcher(),
@@ -74,7 +74,7 @@ describe("createReactNativeCache - real integration", () => {
       backendsToCleanup.push(ios);
       await expect(
         createReactNativeCache({ backends: { ios } }),
-      ).rejects.toThrow(/No backend configured/);
+      ).rejects.toThrow(/No cache configured/);
     });
 
     it("invokes only the web factory in jsdom environment", async () => {
@@ -100,7 +100,7 @@ describe("createReactNativeCache - real integration", () => {
   describe("resolved backend works end-to-end", () => {
     it("can get/has/invalidate through resolved backend", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -122,7 +122,7 @@ describe("createReactNativeCache - real integration", () => {
     });
 
     it("stats and metrics work through resolved backend", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -145,10 +145,10 @@ describe("createReactNativeCache - real integration", () => {
 
   // ── prefetch through the JS backend ────────────────────────
 
-  describe("prefetch (JsBackend delegation)", () => {
+  describe("prefetch (JsMediaCache delegation)", () => {
     it("warms an array of URLs - one fetch each, entries persisted", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -168,7 +168,7 @@ describe("createReactNativeCache - real integration", () => {
 
     it("is idempotent over an already-fresh entry (no second fetch)", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -182,7 +182,7 @@ describe("createReactNativeCache - real integration", () => {
 
     it("honors a per-item cacheKey so a URL stores under a custom key", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -198,7 +198,7 @@ describe("createReactNativeCache - real integration", () => {
 
     it("is a no-op for an empty batch (no fetches)", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -214,7 +214,7 @@ describe("createReactNativeCache - real integration", () => {
 
   describe("createStore: true", () => {
     it("returns { backend, store } with a working CacheStore", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -232,7 +232,7 @@ describe("createReactNativeCache - real integration", () => {
     });
 
     it("store snapshot updates after backend operations", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -254,7 +254,7 @@ describe("createReactNativeCache - real integration", () => {
     });
 
     it("store tracks downloads", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -273,7 +273,7 @@ describe("createReactNativeCache - real integration", () => {
     });
 
     it("store reflects entries after fetch", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -294,7 +294,7 @@ describe("createReactNativeCache - real integration", () => {
 
     it("store.resolve() triggers fetch and updates snapshot", async () => {
       const fetcher = spyFetcher();
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
@@ -316,7 +316,7 @@ describe("createReactNativeCache - real integration", () => {
     });
 
     it("store.destroy() stops event subscriptions", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
@@ -343,7 +343,7 @@ describe("createReactNativeCache - real integration", () => {
 
   describe("events through resolved backend", () => {
     it("on/off works through resolved backend", async () => {
-      const webBackend = new JsBackend({
+      const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });

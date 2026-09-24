@@ -4,7 +4,7 @@
  *   - `cache.get({ range })`        - top-level slice get (option marshalling)
  *   - `cache.readRange(key, s, e)`  - range read-back (bytes)
  *   - `cache.composite(parent)`     - fluent member handle (read/write/has/list/evict)
- *   - `MediaCache.byteRangeMemberId` - pure-JS id convention
+ *   - `NativeMediaCache.byteRangeMemberId` - pure-JS id convention
  *
  * Every BINARY method follows the same two-tier wire format as `get`/`put`:
  *   1. New arch - synchronous JSI host fn (`__mc_readRange`,
@@ -22,14 +22,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> }).__mockNm;
 
-import { MediaCache, serializeRequestOptions } from "../MediaCache";
+import { NativeMediaCache, serializeRequestOptions } from "../native-media-cache";
 
 function b64(bytes: number[]): string {
   return Buffer.from(bytes).toString("base64");
 }
 
 describe("HLS/DASH range + composite dispatch", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -44,7 +44,7 @@ describe("HLS/DASH range + composite dispatch", () => {
     delete (globalThis as { __mc_compositeWriteMember?: unknown }).__mc_compositeWriteMember;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "range-composite" });
+    cache = await NativeMediaCache.create({ name: "range-composite" });
   });
 
   afterEach(() => {
@@ -196,7 +196,8 @@ describe("HLS/DASH range + composite dispatch", () => {
 
     it("list() returns the member info array from the bridge", async () => {
       const members = await cache.composite("v").list();
-      expect(members).toEqual([{ id: "seg-0", offset: 0, length: 2, present: true }]);
+      // `size` is `length` under the shared contract's name.
+      expect(members).toEqual([{ id: "seg-0", offset: 0, length: 2, size: 2, present: true }]);
       expect(__mockNm.compositeListMembers).toHaveBeenCalledWith(42, "v");
     });
 
@@ -211,9 +212,9 @@ describe("HLS/DASH range + composite dispatch", () => {
   });
 
   // ── byteRangeMemberId (pure JS, cross-binding convention) ────────────
-  describe("MediaCache.byteRangeMemberId", () => {
+  describe("NativeMediaCache.byteRangeMemberId", () => {
     it("matches the shared <url>#<start>-<end> convention", () => {
-      expect(MediaCache.byteRangeMemberId("https://x/v.mp4", 0, 1024)).toBe(
+      expect(NativeMediaCache.byteRangeMemberId("https://x/v.mp4", 0, 1024)).toBe(
         "https://x/v.mp4#0-1024",
       );
     });

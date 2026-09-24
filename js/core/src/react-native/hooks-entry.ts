@@ -1,7 +1,7 @@
 /**
  * `media-cache/react-native/hooks` - the reactive layer, without an engine.
  *
- * Everything here works against the `MediaCacheBackend` interface, which both
+ * Everything here works against the `MediaCache` interface, which both
  * engines implement, so an app running the C++ engine through
  * `media-cache-react-native` can mount a provider, subscribe to cache state and
  * draw a buffer bar without also bundling the JavaScript engine it will never
@@ -9,9 +9,9 @@
  *
  * That distinction has to be enforced by the entry rather than by intent:
  * Metro does not tree-shake, so importing one name from `media-cache/react-native`
- * brings the whole graph, and `createJSBackend` puts `MediaCache` in it
+ * brings the whole graph, and `createJSBackend` puts the core `MediaCache` class in it
  * (§15.5 - 226 KB against the 18 KB an app in this position uses). Nothing here
- * may import `./js-backend.js`, `./factory.js`, `./storage/*`,
+ * may import `./js-media-cache.js`, `./factory.js`, `./storage/*`,
  * `./use-player-adapter.js` or the video components; `dist-graph.test.ts`
  * checks the built bundle rather than trusting this comment.
  *
@@ -21,12 +21,20 @@
  * docs/react-native-core-peer-dependency.md §15.7.
  */
 
-// App setup. `createReactNativeCache` picks a backend per platform and is
-// engine-free itself - it imports the interface, not an implementation - so an
-// app can do its whole startup from here and reach for `createNativeBackend`
-// from `media-cache-react-native`. A config with a `web:` factory calls
-// `createJSBackend`, which comes from `media-cache/react-native` and brings the
-// engine, as it should: on web the engine is what runs.
+// App setup. `MediaCache.create` picks a cache per platform and is engine-free
+// itself - it imports the interface, not an implementation - so an app can do
+// its whole startup from here and reach for `NativeMediaCache` from
+// `media-cache-react-native`. A `web:` factory calls `JsMediaCache.create`,
+// which comes from `media-cache/react-native` and brings the engine, as it
+// should: on web the engine is what runs. `createReactNativeCache` is the
+// deprecated spelling of the same thing.
+export { MediaCache } from "./choose-media-cache.js";
+export type {
+  MediaCachePlatform,
+  MediaCachePlatforms,
+  MediaCacheSpec,
+  MediaCacheFrom,
+} from "./choose-media-cache.js";
 export { createReactNativeCache } from "./factory.js";
 export type {
   ReactNativeCacheConfig,
@@ -48,8 +56,8 @@ export {
 export type { CacheBackendProviderValue } from "./context.js";
 export { createBackendCacheStore } from "./backend-store.js";
 
-// Hooks. `usePlayerAdapter` is absent by design - it takes a `MediaCache`, so
-// it is the JS engine's, and importing it here would drag the engine in.
+// Hooks. `usePlayerAdapter` is absent by design - it takes the JS engine's cache,
+// so it is that engine's, and importing it here would drag the engine in.
 export { useCachedVideo, useBackendEvents } from "./hooks.js";
 export type { UseCachedVideoResult, BackendGetHandle } from "./hooks.js";
 export { useCacheState, useCacheDownload, useCachedEntry } from "./use-cache-state.js";
@@ -103,7 +111,6 @@ export type { MemoryPressureHandler } from "./memory-pressure.js";
 
 // Types only - no runtime weight, and the hooks' signatures need them.
 export type {
-  MediaCacheBackend,
   BackendGetOptions,
   BackendPrefetchItem,
   BackendPutOptions,

@@ -7,7 +7,7 @@
  * Why twins rather than one implementation: a plugin's hooks run inside the
  * engine, and RN has two. The C++ engine is compiled into the app and named by
  * `plugins: ['xor-encrypt']` on the native backend; the JS engine takes the
- * objects themselves on `createJSBackend`. The six hook names are the same on
+ * objects themselves on `JsMediaCache.create`. The six hook names are the same on
  * both sides, so these are two implementations of one plugin and the
  * `plugin-*` ops can assert the same things on every platform.
  *

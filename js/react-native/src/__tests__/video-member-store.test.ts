@@ -20,7 +20,7 @@ const __emitNativeEvent = (RN as unknown as { __emitNativeEvent: (n: string, p: 
 const __nativeListenerCount = (RN as unknown as { __nativeListenerCount: (n: string) => number }).__nativeListenerCount;
 const __resetNativeEvents = (RN as unknown as { __resetNativeEvents: () => void }).__resetNativeEvents;
 
-import { MediaCache, serializeVideoMemberStoreConfig } from "../MediaCache";
+import { NativeMediaCache, serializeVideoMemberStoreConfig } from "../native-media-cache";
 
 const SIGNED_URL_EVENT = "MediaCacheSignedUrlRequest";
 
@@ -29,7 +29,7 @@ function bytesOf(buf: ArrayBuffer | null): number[] {
 }
 
 describe("VideoMemberStore (RN)", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -40,7 +40,7 @@ describe("VideoMemberStore (RN)", () => {
     // Drop any resolver listeners leaked by stores left unclosed in prior
     // tests - the mock returns a fixed storeId so they'd otherwise cross-talk.
     __resetNativeEvents();
-    cache = await MediaCache.create({ name: "vms" });
+    cache = await NativeMediaCache.create({ name: "vms" });
   });
 
   // ── config serialization ────────────────────────────────────────────

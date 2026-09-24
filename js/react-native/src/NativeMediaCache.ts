@@ -105,6 +105,16 @@ export interface Spec extends TurboModule {
   listAll(instanceId: number): Promise<Object[]>;
   getEntry(instanceId: number, key: string): Promise<Object | null>;
   /**
+   * {@link getEntry}, blocking: the entry as JSON, or `"null"` when there is
+   * none. The fallback behind `cache.getEntrySync` where `globalThis.__mc_index`
+   * is not installed - it holds the JS thread for the round trip, so the JSI
+   * index is always tried first.
+   *
+   * A string rather than `Object | null` because that is the one sync return
+   * type codegen and both old-arch bridges agree on.
+   */
+  getEntrySync(instanceId: number, key: string): string;
+  /**
    * Negative cache introspection. `getFailure` resolves `null` when nothing is
    * known; `clearFailure` resolves `false` when there was no record to drop.
    */
@@ -163,7 +173,7 @@ export interface Spec extends TurboModule {
    * subscription's traffic regardless of how narrowly it registered.
    *
    * Required of the native module (both platforms implement it); the runtime
-   * `NativeMediaCache` interface in `types.ts` declares it optional so JS on an
+   * `MediaCacheNativeModule` interface in `types.ts` declares it optional so JS on an
    * older native binary falls back to {@link on} with a JS-side key filter.
    */
   onForKey(instanceId: number, eventType: number, key: string): Promise<number>;

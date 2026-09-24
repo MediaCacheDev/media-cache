@@ -1,5 +1,5 @@
 /**
- * Canonical video-prefetch shapes on the RN `MediaCache`:
+ * Canonical video-prefetch shapes on the RN `NativeMediaCache`:
  *   - prefetchStream(url, options?)   url-first (key from cacheKey)
  *   - warmVideoSection(url, options?) cache-level (member store implicit)
  */
@@ -8,10 +8,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> }).__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
-describe("MediaCache.prefetchStream (RN)", () => {
-  let cache: MediaCache;
+describe("NativeMediaCache.prefetchStream (RN)", () => {
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -19,7 +19,7 @@ describe("MediaCache.prefetchStream (RN)", () => {
         (fn as { mockClear: () => void }).mockClear();
       }
     }
-    cache = await MediaCache.create({ name: "ps" });
+    cache = await NativeMediaCache.create({ name: "ps" });
   });
 
   it("canonical (url, options): derives the native key from cacheKey", async () => {
@@ -44,8 +44,8 @@ describe("MediaCache.prefetchStream (RN)", () => {
 
 });
 
-describe("MediaCache.warmVideoSection (RN)", () => {
-  let cache: MediaCache;
+describe("NativeMediaCache.warmVideoSection (RN)", () => {
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -53,7 +53,7 @@ describe("MediaCache.warmVideoSection (RN)", () => {
         (fn as { mockClear: () => void }).mockClear();
       }
     }
-    cache = await MediaCache.create({ name: "wvs" });
+    cache = await NativeMediaCache.create({ name: "wvs" });
   });
 
   it("creates an implicit member store, warms, and closes it", async () => {

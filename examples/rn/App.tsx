@@ -2,13 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Platform, Text, View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import {
-  CacheProvider,
-  createReactNativeCache,
-  createJSBackend,
-  type MediaCacheBackend,
-} from 'media-cache/react-native';
-import { createNativeBackend, AdaptiveLibsProvider } from 'media-cache-react-native';
+import { CacheProvider, MediaCache, JsMediaCache } from 'media-cache/react-native';
+import { NativeMediaCache, AdaptiveLibsProvider } from 'media-cache-react-native';
 import { adaptiveLibs } from './src/adaptive-libs';
 import { BasicCacheScreen } from './src/screens/BasicCacheScreen';
 import { StrategiesScreen } from './src/screens/StrategiesScreen';
@@ -41,56 +36,54 @@ const TAB_ICONS: Record<string, string> = {
 
 // Single, non-conditional cache builder. The per-platform factory
 // functions are only invoked for the platform that matches the current
-// runtime (resolved by `createReactNativeCache` via `Platform.OS`), so:
+// runtime (resolved by `MediaCache.create` via `Platform.OS`), so:
 //   - on iOS / Android, the `web:` factory is never called → the
 //     web-only `media-cache/web` import inside it is never evaluated.
 //   - on web (`react-native-web`), the `ios:` / `android:` factories
-//     are never called → `createNativeBackend` is never invoked, even
+//     are never called → `NativeMediaCache.create` is never invoked, even
 //     though it is imported. (The web build of `media-cache-react-native`
 //     resolves to a stub via the package's `"browser"` field, so the
 //     native bridge code is also never bundled.)
-async function buildCache(): Promise<MediaCacheBackend> {
-  return createReactNativeCache({
-    backends: {
-      ios: () =>
-        createNativeBackend({
-          name: 'mediacache',
-          location: 'cache',
-          maxSizeBytes: 100 * 1024 * 1024,
-          logLevel: 'debug',
-        }),
-      android: () =>
-        createNativeBackend({
-          name: 'mediacache',
-          location: 'cache',
-          maxSizeBytes: 100 * 1024 * 1024,
-          logLevel: 'debug',
-        }),
-      web: () => {
-        // Use `require` rather than `await import` here. Metro's
-        // production web bundler (Expo SDK 52) splits dynamic
-        // `import()` into a separate chunk but the runtime module
-        // registry intermittently fails to resolve it ("Requiring
-        // unknown module N"); `require` is statically analysed and
-        // ends up in the same chunk as App.tsx, which is what we
-        // want - `media-cache/web` is small (~7 KB gzipped) and the
-        // code path here only runs on web anyway. Equivalent to the
-        // pattern Expo's own web tutorials use for platform-specific
-        // adapters.
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { CacheApiStorageAdapter } = require('media-cache/web');
-        return createJSBackend({
-          name: 'mediacache-rn',
-          storage: new CacheApiStorageAdapter(),
-          maxSizeBytes: 100 * 1024 * 1024,
-        });
-      },
+async function buildCache(): Promise<MediaCache> {
+  return MediaCache.create({
+    ios: () =>
+      NativeMediaCache.create({
+        name: 'mediacache',
+        location: 'cache',
+        maxSizeBytes: 100 * 1024 * 1024,
+        logLevel: 'debug',
+      }),
+    android: () =>
+      NativeMediaCache.create({
+        name: 'mediacache',
+        location: 'cache',
+        maxSizeBytes: 100 * 1024 * 1024,
+        logLevel: 'debug',
+      }),
+    web: () => {
+      // Use `require` rather than `await import` here. Metro's
+      // production web bundler (Expo SDK 52) splits dynamic
+      // `import()` into a separate chunk but the runtime module
+      // registry intermittently fails to resolve it ("Requiring
+      // unknown module N"); `require` is statically analysed and
+      // ends up in the same chunk as App.tsx, which is what we
+      // want - `media-cache/web` is small (~7 KB gzipped) and the
+      // code path here only runs on web anyway. Equivalent to the
+      // pattern Expo's own web tutorials use for platform-specific
+      // adapters.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { CacheApiStorageAdapter } = require('media-cache/web');
+      return JsMediaCache.create({
+        name: 'mediacache-rn',
+        storage: new CacheApiStorageAdapter(),
+        maxSizeBytes: 100 * 1024 * 1024,
+      });
     },
   });
 }
 
 export default function App() {
-  const [cache, setCache] = useState<MediaCacheBackend | null>(null);
+  const [cache, setCache] = useState<MediaCache | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

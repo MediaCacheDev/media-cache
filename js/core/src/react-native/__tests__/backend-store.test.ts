@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createBackendCacheStore } from "../backend-store.js";
 import type {
-  MediaCacheBackend,
+  MediaCache,
   BackendCacheEvent,
   BackendCacheMetrics,
   BackendCacheStats,
@@ -11,6 +11,7 @@ import type {
 } from "../backend.js";
 import type { CacheStore, CacheSnapshot } from "../../state-store.js";
 import { fakeHandle } from "./handle-test-utils.js";
+import { cachedMedia, unmockedMediaCache } from "./mock-media-cache.js";
 
 // ─── Mock backend ─────────────────────────────────────────
 
@@ -57,12 +58,13 @@ function createMockBackend(overrides?: Partial<{
   let mockMetrics: BackendCacheMetrics = { ...defaultMetrics, ...overrides?.metrics };
   let mockStats: BackendCacheStats = { ...defaultStats, ...overrides?.stats };
 
-  const backend: MediaCacheBackend & {
+  const backend: MediaCache & {
     _emit(event: BackendCacheEvent): void;
     _setEntries(entries: BackendCacheEntry[]): void;
     _setMetrics(metrics: Partial<BackendCacheMetrics>): void;
     _setStats(stats: Partial<BackendCacheStats>): void;
   } = {
+    ...unmockedMediaCache(),
     get: vi.fn((url: string) =>
       fakeHandle(
         Promise.resolve({
@@ -92,7 +94,7 @@ function createMockBackend(overrides?: Partial<{
       listeners.get(event)!.add(cb);
       return () => { listeners.get(event)?.delete(cb); };
     }),
-    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCacheBackend["once"],
+    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCache["once"],
     destroy: vi.fn(),
 
     _emit(event: BackendCacheEvent) {
@@ -734,12 +736,12 @@ describe("createBackendCacheStore", () => {
   // ─── resolve() ────────────────────────────────────────
 
   it("resolve() calls backend.get() and updates entry with uri", async () => {
-    vi.mocked(backend.get).mockResolvedValueOnce({
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/photo.jpg",
       fromCache: true,
       key: "photo.jpg",
       sizeBytes: 50000,
-    });
+    }));
     backend._setEntries([makeEntry("photo.jpg", 50000)]);
 
     store.resolve("https://cdn.example.com/photo.jpg", { cacheKey: "photo.jpg" });
@@ -762,12 +764,12 @@ describe("createBackendCacheStore", () => {
     // additions before. Assert the whole set, so the next field added to
     // ResolveOptions without a matching copy line fails here.
     vi.mocked(backend.get).mockClear();
-    vi.mocked(backend.get).mockResolvedValueOnce({
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/authed.jpg",
       fromCache: false,
       key: "authed.jpg",
       sizeBytes: 10,
-    });
+    }));
 
     const resolveSignedUrl = vi.fn();
     const retry = { http: { enabled: true, maxRetries: 4 } };
@@ -799,12 +801,12 @@ describe("createBackendCacheStore", () => {
 
   it("resolve() deduplicates concurrent calls for same key", async () => {
     vi.mocked(backend.get).mockClear();
-    vi.mocked(backend.get).mockResolvedValue({
+    vi.mocked(backend.get).mockResolvedValue(cachedMedia({
       src: "/cache/dup.jpg",
       fromCache: false,
       key: "dup.jpg",
       sizeBytes: 100,
-    });
+    }));
 
     store.resolve("https://cdn/dup.jpg", { cacheKey: "dup.jpg" });
     store.resolve("https://cdn/dup.jpg", { cacheKey: "dup.jpg" });
@@ -814,12 +816,12 @@ describe("createBackendCacheStore", () => {
   });
 
   it("resolve() no-ops when entry already has uri and is cached", async () => {
-    vi.mocked(backend.get).mockResolvedValueOnce({
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/already.jpg",
       fromCache: true,
       key: "already.jpg",
       sizeBytes: 100,
-    });
+    }));
     backend._setEntries([makeEntry("already.jpg")]);
 
     store.resolve("https://cdn/already.jpg", { cacheKey: "already.jpg" });
@@ -858,12 +860,12 @@ describe("createBackendCacheStore", () => {
       expiresAt: Date.now() + 3600_000,
     }));
 
-    vi.mocked(backend.get).mockResolvedValueOnce({
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/signed.jpg",
       fromCache: false,
       key: "signed.jpg",
       sizeBytes: 200,
-    });
+    }));
     backend._setEntries([makeEntry("signed.jpg")]);
 
     store.resolve("signed.jpg", {
@@ -889,12 +891,12 @@ describe("createBackendCacheStore", () => {
     // on the entry. Transient resolve state lives on the returned handle
     // and on `downloads[key]`. The store still surfaces metadata once
     // the backend lands an entry.
-    vi.mocked(backend.get).mockResolvedValueOnce({
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/pending.jpg",
       fromCache: false,
       key: "pending.jpg",
       sizeBytes: 1,
-    });
+    }));
     backend._setEntries([makeEntry("pending.jpg", 1)]);
 
     const handle = store.resolve("https://cdn/pending.jpg", { cacheKey: "pending.jpg" });
@@ -1034,7 +1036,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
 
   function mockBackendWithInstance(id: number) {
     const backend = createMockBackend();
-    (backend as { cacheInstanceId?: number }).cacheInstanceId = id;
+    (backend as { _nativeInstanceId?: number })._nativeInstanceId = id;
     return backend;
   }
 
@@ -1093,9 +1095,9 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     store.destroy();
   });
 
-  it("falls back to backend.listAll() when the backend has no cacheInstanceId", async () => {
+  it("falls back to backend.listAll() when the backend has no _nativeInstanceId", async () => {
     restore = installMockIndex(new Map([[0, [makeEntry("ignored.jpg")]]]));
-    // Plain backend - cacheInstanceId is undefined, so no index binding.
+    // Plain backend - _nativeInstanceId is undefined, so no index binding.
     const backend = createMockBackend();
     backend._setEntries([makeEntry("d.jpg")]);
     const store = createBackendCacheStore(backend);

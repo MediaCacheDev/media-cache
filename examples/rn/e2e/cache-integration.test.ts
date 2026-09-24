@@ -202,6 +202,27 @@ describe("MediaCache Integration", () => {
     assert.ok(r.data?.totalSize > 0, `totalSize should be > 0, got ${r.data?.totalSize}`);
   });
 
+  it("native sync reads: getEntrySync answers on the JSI index and on the blocking fallback", async () => {
+    const r = await tapAndWaitForResult("native-sync-reads");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    // `create()` attempts the install itself, so the fast path is live by the
+    // time the first sync read runs - on every architecture and engine.
+    assert.strictEqual(r.data?.indexInstalled, true, `__mc_index should be installed after create(), got: ${JSON.stringify(r)}`);
+  });
+
+  it("shared MediaCache surface: every contract member answers on the native engine", async () => {
+    const r = await tapAndWaitForResult("shared-cache-surface");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.engine, "native", `expected the factory to pick NativeMediaCache, got: ${JSON.stringify(r.data)}`);
+  });
+
+  it("MediaCache.create: both packages' copies build the native engine, and only the factory for this platform runs", async () => {
+    const r = await tapAndWaitForResult("media-cache-create-picks-engine");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.bindingEngine, "native", `binding copy: ${JSON.stringify(r.data)}`);
+    assert.strictEqual(r.data?.coreEngine, "native", `core copy: ${JSON.stringify(r.data)}`);
+  });
+
   it("tier3 jsi index: zero-copy index is installed and matches the bridge", async () => {
     const r = await tapAndWaitForResult("tier3-jsi-index");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
@@ -582,7 +603,7 @@ describe("MediaCache Integration", () => {
 
   it("negativeCache: the events carry status, count and retry time", async () => {
     // The one op here that reads the event rather than the request counter.
-    // It goes through `createReactNativeCache`, whose event seam used to keep
+    // It goes through `MediaCache.create`, whose event seam used to keep
     // four fields and drop the rest, so the payload the plugin sends arrived
     // as a bare "something was suppressed".
     const r = await tapAndWaitForResult("negative-cache-event-payload", 20000);
@@ -1420,14 +1441,11 @@ describe("MediaCache Integration", () => {
   // Cross-platform parity for the unified Handle surface introduced
   // 2026-05-05 (PRE_RELEASE_AUDIT §P). Each op is also exercised on
   // iOS Swift (`HandleTests.swift`), Android Kotlin (`HandleE2ETest.kt`),
-  // and Capacitor (`web-runtime.spec.ts` + Maestro). Web is skipped at
-  // the op level because the JS-backend already covers Handle behaviour
-  // via `handle.test`; we still run the assertions to catch
-  // regressions in the skip-shortcut.
+  // and Capacitor (`web-runtime.spec.ts` + Maestro). The same ops run on
+  // RN web through `web-runtime.spec.ts`, against the JS core's handle.
   it("handle: await resolves to CachedMedia, .key matches at create time", async () => {
     const r = await tapAndWaitForResult("handle-await");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return; // web - covered elsewhere
     assert.strictEqual(typeof (r.data as any)?.keyAtCreate, "string");
     assert.strictEqual((r.data as any)?.resolvedKey, (r.data as any)?.keyAtCreate);
     assert.strictEqual((r.data as any)?.hasSrc, true);
@@ -1437,7 +1455,6 @@ describe("MediaCache Integration", () => {
   it("handle.on(downloadProgress): per-key, payload carries bytes", async () => {
     const r = await tapAndWaitForResult("handle-on-progress");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     // Zero events are tolerated on impossibly-fast platforms; what we
     // care about is "every event we DID get matches this key", which
     // the op already encodes into `ok`. We additionally pin the
@@ -1449,7 +1466,6 @@ describe("MediaCache Integration", () => {
   it("handle.once(downloadCompleted): resolves on terminal event", async () => {
     const r = await tapAndWaitForResult("handle-once-completed");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     assert.strictEqual((r.data as any)?.completedType, "downloadCompleted");
     assert.strictEqual(
       (r.data as any)?.completedKey,
@@ -1461,7 +1477,6 @@ describe("MediaCache Integration", () => {
   it("handle.cancel(): non-blocking, flips status", async () => {
     const r = await tapAndWaitForResult("handle-cancel-flips-state");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     assert.strictEqual((r.data as any)?.initialStatus, "loading");
     // After cancel(): either `cancelled` (race won) or `cached` (download
     // beat the cancel call on a fast loopback). Both are valid - what
@@ -1487,7 +1502,6 @@ describe("MediaCache Integration", () => {
   it("lane: more concurrent gets than the ceiling all still resolve", async () => {
     const r = await tapAndWaitForResult("lane-over-ceiling-concurrency", 60000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     const data = r.data as any;
     // The point: 48 callers against a ceiling of at most 32 means work waits
     // its turn, and waiting must not mean lost. A promise that never settles
@@ -1508,7 +1522,6 @@ describe("MediaCache Integration", () => {
   it("lane: cancelling callers does not take the download from the last one", async () => {
     const r = await tapAndWaitForResult("lane-cancel-leaves-survivor", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     const data = r.data as any;
     // Before subscriber-aware cancel, the first of the six cancels aborted the
     // shared download and the survivor failed or refetched. Exactly one HTTP
@@ -1534,7 +1547,6 @@ describe("MediaCache Integration", () => {
   it("lane: a cheap call answers while the lane is full of parked gets", async () => {
     const r = await tapAndWaitForResult("lane-split-keeps-cheap-calls-live", 30000);
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     // `stats()` is deliberately not on the fetch lane. If someone routes it
     // there, it queues behind ten three-second downloads and this inverts.
     assert.strictEqual(
@@ -1547,14 +1559,12 @@ describe("MediaCache Integration", () => {
   it("handle.on throttle: every:200 ms is respected between deliveries", async () => {
     const r = await tapAndWaitForResult("handle-throttle-every");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     assert.strictEqual((r.data as any)?.allGapsRespectThrottle, true);
   });
 
   it("handle.onChange: fires for loading → cached transitions", async () => {
     const r = await tapAndWaitForResult("handle-onchange-fires");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     assert.strictEqual((r.data as any)?.sawLoading, true);
     assert.strictEqual((r.data as any)?.sawCached, true);
   });
@@ -1562,7 +1572,6 @@ describe("MediaCache Integration", () => {
   it("handle.on cadence: fine everyMs retunes the native producer for a raw sibling", async () => {
     const r = await tapAndWaitForResult("handle-cadence-retune");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
-    if ((r.data as any)?._skipped) return;
     const d = r.data as any;
     // A raw sibling sees strictly MORE producer ticks when a fine subscriber
     // is present (retune), and fewer again once it leaves (relax) - proving

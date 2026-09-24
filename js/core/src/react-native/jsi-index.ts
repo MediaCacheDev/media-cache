@@ -1,6 +1,6 @@
-import type { BackendCacheEntry, BackendCacheStats, BackendCacheMetrics } from "./backend.js";
+import type { BackendCacheEntry, BackendCacheStats, BackendCacheMetrics, BackendLog } from "./backend.js";
 import { asError } from "../errors.js";
-import { silentLog, type Log } from "../logging/index.js";
+import { silentLog } from "../logging/index.js";
 
 /**
  * JSI zero-copy index fast path (Tier 3 of `rn-jsi-index-sharing-plan.md`).
@@ -79,7 +79,7 @@ export function isJSIIndexInstalled(): boolean {
  */
 export function getBoundIndex(
   instanceId: number | undefined,
-  log: Log = silentLog,
+  log: BackendLog = silentLog,
 ): BoundIndex | null {
   if (instanceId === undefined || instanceId === null) return null;
   const idx = (globalThis as { __mc_index?: IndexHostObject }).__mc_index;

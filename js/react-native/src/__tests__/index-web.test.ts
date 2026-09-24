@@ -6,14 +6,15 @@
  * `src/index.web.ts` instead of `src/index.ts`. The web stub:
  *
  *  1. **Imports succeed without side effects.** Pulling
- *     `createNativeBackend` / `NativeBackend` / `MediaCache` into the
+ *     `NativeMediaCache` / `createNativeBackend` / `NativeBackend` into the
  *     bundle does not throw at module-load time - that's what makes
- *     factory-function backends work cross-platform without
- *     `Platform.OS` branching.
+ *     per-platform factories work cross-platform without `Platform.OS`
+ *     branching.
  *  2. **Calling them throws a clear, actionable error.** A user who
- *     mistakenly invokes `createNativeBackend()` from a web execution
+ *     mistakenly invokes `NativeMediaCache.create()` from a web execution
  *     context gets a migration message pointing at the
- *     `createReactNativeCache({ backends: { web: () => ... } })` shape.
+ *     `MediaCache.create({ web: () => ... })` shape. `MediaCache.create`
+ *     itself is real here, and builds the `web` entry.
  *  3. **`createJSBackend` is not re-exported.** The JS engine ships in
  *     `media-cache/react-native` and is imported from there. Re-exporting
  *     it here would give the web entry a symbol the native entry cannot
@@ -27,9 +28,10 @@
  *     from one place. See docs/react-native-core-peer-dependency.md §11.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 import * as webEntry from "../index.web";
+import type { MediaCache as MediaCacheShape } from "../backend-contract";
 
 describe("media-cache-react-native - web entry stub", () => {
   describe("imports succeed", () => {
@@ -42,8 +44,7 @@ describe("media-cache-react-native - web entry stub", () => {
       expect(typeof webEntry.NativeBackend.create).toBe("function");
     });
 
-    it("imports MediaCache class without throwing at module load", () => {
-      expect(typeof webEntry.MediaCache).toBe("function");
+    it("imports MediaCache.create - the real picker, not a stub", () => {
       expect(typeof webEntry.MediaCache.create).toBe("function");
     });
 
@@ -55,6 +56,7 @@ describe("media-cache-react-native - web entry stub", () => {
       const surface = webEntry as Record<string, unknown>;
       expect(surface.createJSBackend).toBeUndefined();
       expect(surface.JsBackend).toBeUndefined();
+      expect(surface.JsMediaCache).toBeUndefined();
     });
 
     it("exports setupWebServiceWorker / isWebServiceWorkerActive", () => {
@@ -85,7 +87,7 @@ describe("media-cache-react-native - web entry stub", () => {
 
     it("createNativeBackend() error includes the recommended pattern", async () => {
       const fn = webEntry.createNativeBackend as unknown as () => Promise<unknown>;
-      await expect(fn()).rejects.toThrow(/createReactNativeCache/);
+      await expect(fn()).rejects.toThrow(/MediaCache\.create/);
     });
 
     it("NativeBackend.create() rejects", async () => {
@@ -100,10 +102,22 @@ describe("media-cache-react-native - web entry stub", () => {
       );
     });
 
-    it("MediaCache.create() rejects", async () => {
-      await expect(webEntry.MediaCache.create()).rejects.toThrow(
+    it("NativeMediaCache.create() rejects", async () => {
+      await expect(webEntry.NativeMediaCache.create()).rejects.toThrow(
         /not available on web/,
       );
+    });
+  });
+
+  describe("MediaCache.create on web", () => {
+    // The entry tags the platform "web" at load, so the picker needs no
+    // `platform` to choose the web entry - and never touches the native one.
+    it("builds the web entry and leaves the native factories alone", async () => {
+      const web = { destroy: async () => {} } as unknown as MediaCacheShape;
+      const ios = vi.fn(() => webEntry.NativeMediaCache.create());
+      const cache = await webEntry.MediaCache.create({ ios, android: ios, web: () => web });
+      expect(cache).toBe(web);
+      expect(ios).not.toHaveBeenCalled();
     });
 
     it("serializeConfig() throws", () => {

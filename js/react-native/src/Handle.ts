@@ -5,7 +5,7 @@ import type {
   DownloadPriority,
   EventType,
   GetOptions,
-  NativeMediaCache,
+  MediaCacheNativeModule,
 } from './types';
 import { asError, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
@@ -34,6 +34,8 @@ export type HandleStatus =
 /** Live, observable snapshot of a {@link Handle}. */
 export interface HandleState {
   status: HandleStatus;
+  /** The handle's resolved cache key - the same as {@link Handle.key}. */
+  key: string;
   /** Final entry once `status === 'cached'`; otherwise `null`. */
   entry: CachedMedia | null;
   /** Convenience alias for `entry?.src`. */
@@ -145,7 +147,7 @@ export function makeThrottled(
 interface HandleInit {
   cache: {
     instanceId: number;
-    nm: NativeMediaCache;
+    nm: MediaCacheNativeModule;
     /**
      * Subscribe to one event type on this handle's key. Returns an
      * unsubscribe function. Implemented by `MediaCache.onForKey` so we don't
@@ -185,10 +187,24 @@ interface HandleInit {
 }
 
 /**
- * Awaitable + observable handle returned by `MediaCache.get(url)` on
- * React Native. Implements `PromiseLike<CachedMedia | null>` so callers
- * can `await cache.get(url)` directly; richer consumers use `.on(...)`,
- * `.onChange(...)`, `.cancel()`, `.setPriority(...)`, `.state` etc.
+ * The error a cancelled handle rejects with. Named `AbortError`, as the JS
+ * core's is, so one `err.name === 'AbortError'` check serves both engines.
+ */
+function cancelledError(url: string): Error {
+  const error = new Error(`get("${url}") was cancelled`);
+  error.name = 'AbortError';
+  return error;
+}
+
+/**
+ * Awaitable + observable handle returned by `NativeMediaCache.get(url)`.
+ * A `Promise<CachedMedia>` in everything but `instanceof`: it resolves with the
+ * entry and rejects when there is none - a failure, a `cache-only` miss, a
+ * cancel (an `AbortError`), or a soft miss such as an unresolvable
+ * seconds-range window - which is the shared `MediaCache` contract and the JS
+ * core's behaviour. The reason is also on {@link status} and {@link error}.
+ * Richer consumers use `.on(...)`, `.onChange(...)`, `.cancel()`,
+ * `.setPriority(...)`, `.state` etc.
  *
  * Handle-scoped listeners register against the C++ core's per-key listener
  * index via `MediaCache.onForKey`, so the core's `hasListenersFor(type, key)`
@@ -196,38 +212,31 @@ interface HandleInit {
  * produce events. Payloads are still key-filtered on this side because
  * `MediaCacheEvent` is a single shared emitter.
  */
-export class Handle implements PromiseLike<CachedMedia | null> {
+export class Handle implements Promise<CachedMedia> {
   readonly url: string;
   readonly key: string;
+  readonly [Symbol.toStringTag] = 'Promise';
 
   private _cache: HandleInit['cache'];
   private _options: GetOptions;
   /**
    * The promise actually exposed via {@link then} - a race between the
    * native `cache.get()` promise and a cancellation deferred that is
-   * resolved by {@link cancel}. We need this wrapper because the
+   * rejected by {@link cancel}. We need this wrapper because the
    * native bridge's `cancelDownload` is best-effort: on Android the
    * underlying socket may finish the download anyway, in which case
    * the native promise still settles successfully, while iOS can take
    * a few hundred ms to surface the URLSession cancellation. Without
    * the race, `await handle` after `handle.cancel()` would block on
    * whichever side is slower - sometimes indefinitely on a paused
-   * download. The deferred always wins on cancel and resolves to
-   * `null`, mirroring the cache-only-miss shape so callers branch on
-   * `handle.status === 'cancelled'` rather than the resolved value.
+   * download. The deferred always wins on cancel.
    */
-  private _promise: Promise<CachedMedia | null>;
-  private _resolveCancelled: (() => void) | null = null;
+  private _promise: Promise<CachedMedia>;
+  private _rejectCancelled: (() => void) | null = null;
 
   // Live state. `_state` is the source of truth; `_listeners` get fresh
   // copies on every transition so consumers don't see torn writes.
-  private _state: HandleState = {
-    status: 'idle',
-    entry: null,
-    src: null,
-    error: null,
-    version: 0,
-  };
+  private _state: HandleState;
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
   /** See {@link HandleInit.requestId}. */
@@ -244,14 +253,28 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this.key = init.key;
     this._options = init.options;
     this._requestId = init.requestId ?? 0;
+    this._state = {
+      status: 'idle',
+      key: init.key,
+      entry: null,
+      src: null,
+      error: null,
+      version: 0,
+    };
 
-    const cancelDeferred = new Promise<CachedMedia | null>((resolve) => {
-      this._resolveCancelled = () => resolve(null);
+    const cancelDeferred = new Promise<never>((_, reject) => {
+      this._rejectCancelled = () => reject(this._state.error ?? cancelledError(this.url));
     });
-    this._promise = Promise.race([init.promise, cancelDeferred]);
-    // Swallow the native promise's unhandled-rejection if cancel() wins
-    // the race - consumers observe failures via handle.error / state.
-    init.promise.catch(() => {});
+    const resolved = init.promise.then((entry) => {
+      if (entry) return entry;
+      throw new Error(`get("${init.url}") did not resolve to an entry`);
+    });
+    this._promise = Promise.race([resolved, cancelDeferred]);
+    // Nobody has to await a handle - a hook may only use `onChange` - so the
+    // rejections are swallowed here, as the JS core does; failures reach
+    // everyone else through `status` / `error` and the awaitable itself.
+    this._promise.catch(() => {});
+    resolved.catch(() => {});
 
     this._setState({ status: 'loading' });
 
@@ -282,23 +305,30 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   // ─── Awaitable ───────────────────────────────────────────────────────────
 
-  then<T1 = CachedMedia | null, T2 = never>(
-    onFulfilled?:
-      | ((value: CachedMedia | null) => T1 | PromiseLike<T1>)
-      | null,
-    onRejected?: ((reason: Error) => T2 | PromiseLike<T2>) | null,
-  ): PromiseLike<T1 | T2> {
+  then<T1 = CachedMedia, T2 = never>(
+    onFulfilled?: ((value: CachedMedia) => T1 | PromiseLike<T1>) | null,
+    onRejected?: ((reason: any) => T2 | PromiseLike<T2>) | null,
+  ): Promise<T1 | T2> {
     return this._promise.then(onFulfilled, onRejected);
   }
 
-  /** Convenience alias for `(await this).?.src ?? null`. */
-  async src(): Promise<string | null> {
-    const e = await this._promise;
-    return e?.src ?? null;
+  catch<T = never>(
+    onRejected?: ((reason: any) => T | PromiseLike<T>) | null,
+  ): Promise<CachedMedia | T> {
+    return this._promise.catch(onRejected);
   }
 
-  /** Convenience alias for the resolved entry; rejects on failure (including cache-only miss). */
-  async entry(): Promise<CachedMedia | null> {
+  finally(onFinally?: (() => void) | null): Promise<CachedMedia> {
+    return this._promise.finally(onFinally);
+  }
+
+  /** Convenience alias for `(await this).src`. */
+  async src(): Promise<string> {
+    return (await this._promise).src;
+  }
+
+  /** Convenience alias for the resolved entry; rejects as the handle does. */
+  async entry(): Promise<CachedMedia> {
     return this._promise;
   }
 
@@ -368,11 +398,11 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       });
     this._setState({
       status: 'cancelled',
-      error: new Error('cancelled'),
+      error: cancelledError(this.url),
     });
     // Unblock any `await handle` callers - see _promise comment.
-    this._resolveCancelled?.();
-    this._resolveCancelled = null;
+    this._rejectCancelled?.();
+    this._rejectCancelled = null;
   }
 
   /**

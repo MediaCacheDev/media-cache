@@ -310,6 +310,23 @@ describe("cache.stream()", () => {
     cache.destroy();
   });
 
+  it("getTotalSize() reads the probed size, and destroy() tears down as cancel() did", async () => {
+    const storage = new MemoryStorageAdapter();
+    const { fn } = rangeFetcher(makeData(FILE_SIZE));
+    const cache = new MediaCache({ storage, request: fn as any });
+
+    const handle = await cache.stream(TEST_URL, { prefetchBytes: 128 * 1024 });
+    await expect(handle.getTotalSize()).resolves.toBe(FILE_SIZE);
+
+    const abort = vi.spyOn(handle.session, "abort");
+    await handle.destroy();
+    expect(abort).toHaveBeenCalled();
+    // Idempotent: a second teardown, from either name, is harmless.
+    await handle.destroy();
+    handle.cancel();
+    cache.destroy();
+  });
+
   it("cancel() aborts the head warm", async () => {
     const storage = new MemoryStorageAdapter();
     const { fn } = rangeFetcher(makeData(FILE_SIZE));

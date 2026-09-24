@@ -96,7 +96,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     override fun getName() = NAME
 
-    private val instances = mutableMapOf<Int, MediaCache>()
+    // Concurrent: written on the executor, read there and on the JS thread by
+    // the blocking methods.
+    private val instances = java.util.concurrent.ConcurrentHashMap<Int, MediaCache>()
     private var nextInstanceId = 1
 
     // One native `EventCallback` is registered per (instanceId, eventType[,
@@ -1654,6 +1656,47 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     /**
+     * Bridge map → `org.json`, recursively: the inverse of [jsonToWritableMap],
+     * for the one blocking method that returns an entry as a string. Nulls are
+     * kept, so the entry parses to the same object the async path resolves.
+     */
+    private fun readableMapToJson(map: ReadableMap): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        val it = map.keySetIterator()
+        while (it.hasNextKey()) {
+            val k = it.nextKey()
+            out.put(k, readableValueToJson(map.getType(k), { map.getBoolean(k) }, { map.getDouble(k) },
+                { map.getString(k) }, { map.getMap(k) }, { map.getArray(k) }))
+        }
+        return out
+    }
+
+    private fun readableArrayToJson(arr: ReadableArray): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        for (i in 0 until arr.size()) {
+            out.put(readableValueToJson(arr.getType(i), { arr.getBoolean(i) }, { arr.getDouble(i) },
+                { arr.getString(i) }, { arr.getMap(i) }, { arr.getArray(i) }))
+        }
+        return out
+    }
+
+    private inline fun readableValueToJson(
+        type: ReadableType,
+        bool: () -> Boolean,
+        num: () -> Double,
+        str: () -> String?,
+        map: () -> ReadableMap?,
+        arr: () -> ReadableArray?,
+    ): Any = when (type) {
+        ReadableType.Null -> org.json.JSONObject.NULL
+        ReadableType.Boolean -> bool()
+        ReadableType.Number -> num()
+        ReadableType.String -> str() ?: org.json.JSONObject.NULL
+        ReadableType.Map -> map()?.let { readableMapToJson(it) } ?: org.json.JSONObject.NULL
+        ReadableType.Array -> arr()?.let { readableArrayToJson(it) } ?: org.json.JSONObject.NULL
+    }
+
+    /**
      * `org.json` → bridge map, recursively. The retry policy is the only
      * nested object on the entry wire, and the bridge cannot carry a
      * `JSONObject` directly.
@@ -1800,6 +1843,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.reject("GET_ENTRY_ERROR", e.message, e)
             }
         }
+    }
+
+    // The fallback behind `cache.getEntrySync` where `__mc_index` is not
+    // installed. Runs on the JS thread and holds it: one index lookup, no I/O.
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    override fun getEntrySync(instanceId: Double, key: String): String {
+        val entry = getInstance(instanceId.toInt()).getEntry(key) ?: return "null"
+        return readableMapToJson(entryToMap(entry)).toString()
     }
 
     @ReactMethod

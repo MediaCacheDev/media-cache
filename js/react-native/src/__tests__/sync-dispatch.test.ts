@@ -14,7 +14,7 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
 function createConfig(): Record<string, unknown> {
   const createMock = __mockNm.create as ReturnType<typeof vi.fn>;
@@ -25,7 +25,7 @@ function syncGroup(): Record<string, unknown> {
   return createConfig().sync as Record<string, unknown>;
 }
 
-describe("MediaCache sync dispatch", () => {
+describe("NativeMediaCache sync dispatch", () => {
   beforeEach(() => {
     for (const fn of Object.values(__mockNm)) {
       if (typeof fn === "function" && "mockClear" in fn) {
@@ -35,7 +35,7 @@ describe("MediaCache sync dispatch", () => {
   });
 
   it("sends the sync group with repair-only defaults when unconfigured", async () => {
-    await MediaCache.create({ name: "sync-defaults" });
+    await NativeMediaCache.create({ name: "sync-defaults" });
     expect(syncGroup()).toEqual({
       onStartup: true,
       periodic: false,
@@ -45,7 +45,7 @@ describe("MediaCache sync dispatch", () => {
   });
 
   it("forwards an explicit sync group verbatim", async () => {
-    await MediaCache.create({
+    await NativeMediaCache.create({
       name: "sync-configured",
       sync: { onStartup: false, periodic: true, intervalMs: 60_000, removeOrphanedFiles: true },
     });
@@ -58,19 +58,19 @@ describe("MediaCache sync dispatch", () => {
   });
 
   it("treats an intervalMs on its own as asking for the timer", async () => {
-    await MediaCache.create({ name: "sync-interval", sync: { intervalMs: 30_000 } });
+    await NativeMediaCache.create({ name: "sync-interval", sync: { intervalMs: 30_000 } });
     expect(syncGroup().periodic).toBe(true);
     expect(syncGroup().intervalMs).toBe(30_000);
   });
 
   it("sends -1 for a bare sync() so native inherits the configured policy", async () => {
-    const cache = await MediaCache.create({ name: "sync-bare" });
+    const cache = await NativeMediaCache.create({ name: "sync-bare" });
     await cache.sync();
     expect(__mockNm.sync).toHaveBeenCalledWith(expect.any(Number), -1);
   });
 
   it("sends 1 / 0 for an explicit removeOrphans", async () => {
-    const cache = await MediaCache.create({ name: "sync-explicit" });
+    const cache = await NativeMediaCache.create({ name: "sync-explicit" });
     await cache.sync({ removeOrphans: true });
     expect(__mockNm.sync).toHaveBeenLastCalledWith(expect.any(Number), 1);
     await cache.sync({ removeOrphans: false });

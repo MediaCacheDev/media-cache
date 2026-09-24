@@ -786,7 +786,7 @@ export interface MediaCacheConfig {
    *
    * Applies to the `get()` download path. The RN backends default it on, so
    * `get()` recovers the same way on web as it does through the native
-   * facade's own retry - see `JsBackend`'s constructor.
+   * facade's own retry - see `JsMediaCache`'s constructor.
    */
   reresolveFreshSignedUrlOn403?: boolean;
   /** Include query-string parameters in derived cache keys. Default: true. Per-request overrides take precedence. */
@@ -1908,13 +1908,21 @@ export interface StreamHandle {
   /** Media duration in seconds (0 until known). */
   readonly duration: number;
   /**
+   * Total bytes, as {@link totalSize} but read the way every engine can answer
+   * it: `0` while the size is not known yet. The name React Native's native
+   * stream handle shares, since a bridge cannot back a synchronous property.
+   */
+  getTotalSize(): Promise<number>;
+  /**
    * Tear down the handle: abort in-flight fetches/head-warm, destroy the
    * attached MSE {@link VideoSession} (if any), and detach/reset the bound
-   * `<video>` element. Safe to call whether or not {@link attach} ran.
-   * Alias: {@link abort}.
+   * `<video>` element. Safe to call whether or not {@link attach} ran, and
+   * more than once.
    */
+  destroy(): Promise<void>;
+  /** @deprecated Use {@link destroy}, the name every engine's stream handle shares. */
   cancel(): void;
-  /** Tear down the handle. Alias of {@link cancel}. */
+  /** @deprecated Use {@link destroy}, the name every engine's stream handle shares. */
   abort(): void;
 }
 

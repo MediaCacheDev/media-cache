@@ -6,11 +6,10 @@
  *
  *  - The web build of `media-cache-react-native` (resolved via the
  *    package's `"browser"` → `src/index.web.ts` field), so
- *    `createNativeBackend` is replaced by a throwing stub and never
+ *    `NativeMediaCache.create` is replaced by a throwing stub and never
  *    reached on web.
- *  - `react-native-web`'s `Platform.OS === 'web'` branch, which the
- *    factory-function `createReactNativeCache({ backends: { web: ...
- *    } })` config picks at runtime.
+ *  - `react-native-web`'s `Platform.OS === 'web'` branch, which
+ *    `MediaCache.create({ ios, android, web })` picks at runtime.
  *  - `media-cache`'s JS engine + `CacheApiStorageAdapter` against the
  *    deterministic test HTTP server on `:4567`.
  *
@@ -65,7 +64,7 @@ async function gotoApp(page: Page) {
   await page.goto('/');
   // Wait for the registry to be populated by TestRunnerScreen mounting
   // (which calls `setOpProvider` and `setResultWriter`). The cache is
-  // built async in App.tsx via createReactNativeCache, so first paint
+  // built async in App.tsx via MediaCache.create, so first paint
   // may show the spinner; we poll the registry instead of any
   // particular text label so the wait survives copy changes.
   try {
@@ -289,7 +288,7 @@ test.describe('RN Web - video playback', () => {
  * Ops whose verdict is computed entirely inside the op body - the assertion
  * here is just "it returned ok", exactly as Detox drives them on native.
  *
- * Every one of these goes through `createReactNativeCache`, so these are the
+ * Every one of these goes through `MediaCache.create`, so these are the
  * same op bodies iOS and Android run; none of them is web-specific. Driven
  * from a table so the list stays readable while each op still reports as its
  * own test.
@@ -347,6 +346,8 @@ const PORTABLE_OPS: ReadonlyArray<{
       'event-burst',
       'event-stress-consistency',
       'event-cold-fanin',
+      'sync-events',
+      'bind-equivalence-via-events',
     ],
   },
   {
@@ -365,6 +366,20 @@ const PORTABLE_OPS: ReadonlyArray<{
       'signed-url-resolve',
       'signed-url-cache-hit',
       'signed-url-403-retry',
+      'signed-url-config',
+      'signed-url-config-override',
+      'signed-url-config-403',
+    ],
+  },
+  {
+    // `retry` is a setting both engines take under one name; the per-request
+    // override rides on the get options they share.
+    group: 'retry',
+    ids: [
+      'retry-http-recovers',
+      'retry-default-no-retry',
+      'retry-per-request-override',
+      'retry-exhausted',
     ],
   },
   {
@@ -412,6 +427,7 @@ const PORTABLE_OPS: ReadonlyArray<{
       'video-teardown-mid-download',
       'video-prefetch-bytes',
       'video-prefetch-seconds',
+      'video-prefetch-config-default',
       'video-prefetch-then-play',
     ],
   },
@@ -464,8 +480,55 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: ['cookie-session-shared', 'cookie-session-off'],
   },
   {
+    // The members `JsMediaCache` gained to match `NativeMediaCache`, called
+    // on the factory's cache with no `.inner` escape. That the factory picked
+    // the JS engine here is asserted by the factory-resolution test below.
+    group: 'shared MediaCache surface',
+    ids: ['shared-cache-surface', 'multi-instance-isolation'],
+  },
+  {
+    // Two same-name caches over one store: a directory on a device, one
+    // in-memory adapter per name here (`webStorageFor` in the op registry).
+    group: 'index persistence and coherence',
+    ids: ['index-flush-through', 'index-coherence-readthrough'],
+  },
+  {
+    group: 'body readers',
+    ids: ['body-data', 'body-text', 'body-json', 'body-cache-hit-bytes-match'],
+  },
+  {
+    // Every member these use is on the shared handle contract.
+    group: 'Handle',
+    ids: [
+      'handle-await',
+      'handle-on-progress',
+      'handle-once-completed',
+      'handle-cancel-flips-state',
+      'handle-set-priority',
+      'handle-throttle-every',
+      'handle-cadence-retune',
+      'handle-onchange-fires',
+    ],
+  },
+  {
+    // The JS engine has no lanes; these pin what a caller relies on either way.
+    group: 'concurrency under load',
+    slow: true,
+    ids: [
+      'lane-over-ceiling-concurrency',
+      'lane-cancel-leaves-survivor',
+      'lane-split-keeps-cheap-calls-live',
+    ],
+  },
+  {
+    // Both packages' `MediaCache.create` on web: each must build the JS engine
+    // and leave the native factories - whose web stubs throw - uncalled.
+    group: 'MediaCache.create',
+    ids: ['media-cache-create-picks-engine'],
+  },
+  {
     // The same four ops Detox runs against the C++ demo plugins, here against
-    // their JS twins (`src/demoPluginsWeb.ts`) handed to `createJSBackend`.
+    // their JS twins (`src/demoPluginsWeb.ts`) handed to `JsMediaCache.create`.
     // The assertions are shared rather than rewritten per platform: the six
     // hooks have the same names and fire on the same cadence in both engines,
     // so only the backend factory differs - names for the native registry,
@@ -509,16 +572,17 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   // are both selected by type name against a C++ registry, and the demo
   // implementations are C++ with no JS twin.
   ['policy-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['policy-priority-prefix', 'selects a C++ eviction policy by type name'],
+  ['policy-evict-none', 'selects a C++ eviction policy by type name'],
   ['sqlite-loaded', 'asserts on the DemoPluginCounters native module'],
+  ['sqlite-index', 'selects a C++ index adapter by type name'],
+  ['sqlite-storage', 'selects a C++ storage adapter by type name'],
+  ['sqlite-both', 'selects C++ storage and index adapters by type name'],
   ['put-from-file-copy', 'needs expo-file-system writes; no file:// on web'],
   ['put-from-file-move', 'needs expo-file-system writes; no file:// on web'],
   [
     'put-from-file-then-cache-only-get',
     'needs expo-file-system writes; no file:// on web',
-  ],
-  [
-    'multi-instance-isolation',
-    'asserts on cacheInstanceId, a native bridge concept',
   ],
   // `Cookie` is a forbidden header name: fetch drops it silently, so the
   // request reaches the fixture without a session and gets a 401. The other
@@ -568,9 +632,9 @@ test.describe('RN Web - registry sanity', () => {
   test('factory-backend resolution: web factory was invoked (native untouched)', async ({
     page,
   }) => {
-    // `createReactNativeCache` is configured in App.tsx with three
-    // factories (ios/android/web). On web only the `web:` factory
-    // runs - that means `createNativeBackend` (whose web entry stub
+    // `MediaCache.create` is given three factories in App.tsx
+    // (ios/android/web). On web only the `web:` factory
+    // runs - that means `NativeMediaCache.create` (whose web entry stub
     // throws on first call) is *never* called. We can't `await
     // import('media-cache-react-native')` from the page (bare
     // specifiers don't resolve at runtime without an import map), so

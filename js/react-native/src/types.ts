@@ -349,16 +349,21 @@ export interface GetOptions {
   pinned?: boolean;
   /** Include query-string parameters in the derived cache key for this request. */
   includeQueryString?: boolean;
+  /**
+   * Download progress for this request, as `handle.on("downloadProgress")`
+   * would report it, released when the handle settles.
+   */
+  onProgress?: (event: { bytesReceived: number; totalBytes: number | null; percent: number | null }) => void;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
   /**
    * Per-request retry override. Shallow-merged into the cache-level
-   * `MediaCacheConfig.retry` by the native core.
+   * `NativeMediaCacheConfig.retry` by the native core.
    */
   retry?: RetryConfig;
   /**
    * Per-request negative cache override, sparse-merged over the cache-level
-   * `MediaCacheConfig.negativeCache`. `{ consult: false }` is the escape hatch
+   * `NativeMediaCacheConfig.negativeCache`. `{ consult: false }` is the escape hatch
    * behind a user-facing "try again": it bypasses an active suppression window
    * for this one request without erasing the history that justified it.
    */
@@ -646,6 +651,8 @@ export interface CompositeMemberInfo {
   id: string;
   offset: number;
   length: number;
+  /** {@link length} under the name the shared `MediaCache` contract and the JS core use. */
+  size: number;
   /** `true` when the parent's byte coverage fully spans this member's slot. */
   present: boolean;
 }
@@ -865,6 +872,10 @@ export interface SyncResult {
 export interface CacheEvent {
   type: EventType;
   key: string;
+  /**
+   * The entry's size - except on `downloadProgress`, where it carries
+   * {@link bytesReceived}, as the shared `MediaCache` contract defines it.
+   */
   sizeBytes: number;
   percent: number;
   /**
@@ -877,10 +888,8 @@ export interface CacheEvent {
    */
   bytesReceived?: number;
   /**
-   * Total bytes expected for the download (from `Content-Length`).
-   * Zero when the server didn't advertise a size - Handle consumers
-   * should therefore treat zero as "unknown total". Same parity
-   * rationale as `bytesReceived`.
+   * Total bytes expected for the download (from `Content-Length`). Absent
+   * while the server hasn't advertised a size, as on the JS engine.
    */
   totalBytes?: number;
   /**
@@ -892,11 +901,18 @@ export interface CacheEvent {
    */
   ranges?: ByteRange[];
   /**
-   * Why, where the core has something to say: the failure discriminant on the
-   * negative-cache events (`fetchSuppressed`, `failureRemembered`,
-   * `failureCleared`), the cause on an eviction. Undefined elsewhere.
+   * Why, where the core has something to say: the failure message on
+   * `downloadFailed` / `error`, the failure discriminant on the negative-cache
+   * events (`fetchSuppressed`, `failureRemembered`, `failureCleared`), the
+   * cause on an eviction. Undefined elsewhere.
    */
   reason?: string;
+  /**
+   * {@link reason}, under the name the shared `MediaCache` contract uses. The
+   * JS engine fills it the same way, so a portable subscriber reads one field
+   * on both engines.
+   */
+  error?: string;
   /**
    * Negative-cache payload; undefined on every other event type.
    *
@@ -938,7 +954,13 @@ export interface CacheEvent {
  */
 export type CacheLocation = 'cache' | 'files' | 'documents';
 
-export interface MediaCacheConfig {
+/**
+ * What {@link NativeMediaCache.create} takes. It names things the bridge can
+ * carry - a storage adapter type rather than an adapter object, a location rather
+ * than a filesystem - which is why it is not the JS engine's config
+ * (`docs/react-native-api-design.md` §4).
+ */
+export interface NativeMediaCacheConfig {
   /** Instance name - becomes a subdirectory under the resolved location. */
   name: string;
   /** Storage location on device. Default: `'cache'`. See {@link CacheLocation}. */
@@ -1215,6 +1237,9 @@ export interface MediaCacheConfig {
   sync?: SyncConfig;
 }
 
+/** @deprecated Renamed {@link NativeMediaCacheConfig}. */
+export type MediaCacheConfig = NativeMediaCacheConfig;
+
 /**
  * Index sync - reconcile the metadata index against the files on disk.
  *
@@ -1327,13 +1352,13 @@ export interface StreamingSessionInfo {
 }
 
 /**
- * Handle returned by {@link MediaCache.stream} - the native counterpart of the
- * web `cache.stream()` `StreamHandle`. Wraps a live streaming session and
- * exposes the same query/control surface: inspect what's cached
- * ({@link getBufferedRanges}/{@link getTotalSize}), extend the warm
- * ({@link requestRange}), back off ({@link cancel}, progressive mode), and tear
- * down ({@link destroy}). Unlike web there is no `attach(video)` - the native
- * video components own playback and resume from this session's cached bytes.
+ * Handle returned by {@link NativeMediaCache.stream} - the native counterpart
+ * of the web `cache.stream()` `StreamHandle`. Wraps a live streaming session:
+ * inspect what's cached ({@link getBufferedRanges}/{@link getTotalSize}),
+ * extend the warm ({@link requestRange}), back off ({@link stopDownloads},
+ * progressive mode), and tear down ({@link destroy}). Unlike web there is no
+ * `attach(video)` - the native video components own playback and resume from
+ * this session's cached bytes.
  */
 export interface StreamHandle {
   readonly sessionId: number;
@@ -1341,8 +1366,12 @@ export interface StreamHandle {
   getBufferedRanges(): Promise<ByteRange[]>;
   getTotalSize(): Promise<number>;
   requestRange(start: number, end: number): void;
-  /** Signal the player has enough buffered; cancels active downloads (progressive). */
-  cancel(): void;
+  /**
+   * The player has enough buffered: stop the session's active downloads
+   * (progressive mode). The session stays open; {@link destroy} ends it.
+   */
+  stopDownloads(): void;
+  /** Tear the stream down and release the session. */
   destroy(): Promise<void>;
 }
 
@@ -1376,8 +1405,8 @@ export interface StreamingSessionOptions extends GetOptions {
   prefetchSeconds?: number;
   /**
    * Per-session override of the cache-level video shape. Omitted inherits.
-   * See {@link MediaCacheConfig.videoStorageMode} /
-   * {@link MediaCacheConfig.videoEvictionMode} for how the two reconcile;
+   * See {@link NativeMediaCacheConfig.videoStorageMode} /
+   * {@link NativeMediaCacheConfig.videoEvictionMode} for how the two reconcile;
    * storage has to be decided here because it is frozen at the first write.
    */
   videoStorageMode?: VideoShape;
@@ -1445,7 +1474,7 @@ export interface NativeCreateConfig {
    * `0` = never, `>0` = seconds past expiry.
    */
   staleIfError: number;
-  /** Storage layout - string form of `MediaCacheConfig.layout`. */
+  /** Storage layout - string form of `NativeMediaCacheConfig.layout`. */
   layout: 'mirror' | 'flat' | 'hashed';
   /** Cache-level default naming strategy. */
   defaultNaming: 'original' | 'uuid' | 'custom';
@@ -1510,14 +1539,15 @@ export interface NativeCreateConfig {
 }
 
 /**
- * Low-level NativeModule / TurboModule bridge contract.
+ * Low-level NativeModule / TurboModule bridge contract - the module registered
+ * as `MediaCacheNative`, not the {@link NativeMediaCache} class over it.
  * All methods take an instanceId as the first argument to identify which
  * cache instance to operate on.
  *
  * Every method that previously blocked the JS thread is now Promise-based.
  * Fire-and-forget commands remain void.
  */
-export interface NativeMediaCache {
+export interface MediaCacheNativeModule {
   create(config: NativeCreateConfig): Promise<number>;
   destroy(instanceId: number): Promise<void>;
 
@@ -1588,6 +1618,8 @@ export interface NativeMediaCache {
   resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<CacheEntry[]>;
   getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
+  /** {@link getEntry}, blocking: the entry as JSON, `"null"` when absent. */
+  getEntrySync(instanceId: number, key: string): string;
   getFailure(instanceId: number, urlOrKey: string): Promise<FailureRecord | null>;
   clearFailure(instanceId: number, urlOrKey: string): Promise<boolean>;
   clearFailures(instanceId: number): Promise<number>;

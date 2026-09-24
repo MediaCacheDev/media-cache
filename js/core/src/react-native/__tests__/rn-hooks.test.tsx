@@ -4,29 +4,27 @@ import { renderHook, act } from "@testing-library/react";
 import { useCachedVideo, useBackendEvents } from "../hooks.js";
 import { usePlayerAdapter } from "../use-player-adapter.js";
 import type {
-  MediaCacheBackend,
+  MediaCache,
   BackendCacheEvent,
   BackendCachedMedia,
   BackendEventType,
   BackendHandle,
 } from "../backend.js";
 import { fakeHandle } from "./handle-test-utils.js";
+import { cachedMedia, unmockedMediaCache } from "./mock-media-cache.js";
 
 type EventCb = (e: BackendCacheEvent) => void;
 
 function createMockBackend(
   getResult?: Partial<BackendCachedMedia>,
   getError?: Error,
-): { backend: MediaCacheBackend; emit: (e: BackendCacheEvent) => void } {
+): { backend: MediaCache; emit: (e: BackendCacheEvent) => void } {
   const listeners = new Map<BackendEventType, Set<EventCb>>();
 
   const result: BackendCachedMedia = {
-    src: "/cached/video.mp4",
-    fromCache: true,
-    key: "video.mp4",
-    sizeBytes: 1024,
+    ...cachedMedia({ src: "/cached/video.mp4", fromCache: true, key: "video.mp4", sizeBytes: 1024 }),
     ...getResult,
-  };
+  } as BackendCachedMedia;
 
   let getFn: BackendHandle;
   if (getError) {
@@ -37,7 +35,8 @@ function createMockBackend(
     getFn = fakeHandle(Promise.resolve(result), { cancel: vi.fn() });
   }
 
-  const backend: MediaCacheBackend = {
+  const backend: MediaCache = {
+    ...unmockedMediaCache(),
     get: vi.fn(() => getFn),
     put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
     has: vi.fn(async () => false),
@@ -67,7 +66,7 @@ function createMockBackend(
       set.add(cb);
       return () => set!.delete(cb);
     }),
-    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCacheBackend["once"],
+    once: vi.fn(async (): Promise<BackendCacheEvent> => new Promise(() => {})) as MediaCache["once"],
     destroy: vi.fn(),
   };
 

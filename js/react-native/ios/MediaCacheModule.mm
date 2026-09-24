@@ -1,5 +1,6 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
+#import <React/RCTLog.h>
 #include <CMediaCache/mediacache/media_cache.h>
 #include <CMediaCache/mediacache/video_member_store.h>
 #include <CMediaCache/mediacache/eviction_policy.h>
@@ -2055,6 +2056,29 @@ RCT_EXPORT_METHOD(getEntry:(double)instanceId
             reject(@"GET_ENTRY_ERROR", exception.reason, nil);
         }
     });
+}
+
+// The fallback behind `cache.getEntrySync` where `__mc_index` is not
+// installed. Runs on the JS thread and holds it: one in-memory index lookup,
+// the same one the JSI index makes. JSON rather than a dictionary because a
+// string is the sync return both bridges and codegen agree on. The cache comes
+// from `InstanceRegistry`, as it does for the JSI index, because `_instances`
+// is written on the background queue.
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getEntrySync:(double)instanceId
+                                       key:(NSString *)key) {
+    auto* cache = mediacache::rn::InstanceRegistry::lookup((int)instanceId);
+    if (!cache) return @"null";
+    auto opt = cache->getMetadata(std::string(key.UTF8String));
+    if (!opt.has_value()) return @"null";
+    NSError *error = nil;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:entryToDictWithChunks(cache, *opt)
+                                                   options:0
+                                                     error:&error];
+    if (json == nil) {
+        RCTLogError(@"getEntrySync: entry for %@ is not serialisable: %@", key, error);
+        return @"null";
+    }
+    return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
 }
 
 // `removeOrphans` is three-state: the bridge has no nullable boolean, so

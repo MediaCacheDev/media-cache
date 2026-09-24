@@ -43,6 +43,7 @@ const SOURCES = [
         "ByteRange as BackendByteRange": "ByteRange as BackendByteRange",
         "CacheMetrics as BackendCacheMetrics": "CacheMetrics as BackendCacheMetrics",
         CacheStrategy: "CacheStrategy",
+        DownloadMode: "DownloadMode",
         FailureRecord: "FailureRecord",
         NegativeCacheConfig: "NegativeCacheConfig",
         Priority: "DownloadPriority as Priority",
@@ -51,12 +52,15 @@ const SOURCES = [
         RetryConfig: "RetryConfig",
         SignedUrlResolver: "SignedUrlResolver",
         VideoShape: "VideoShape",
+        "WarmVideoSectionResult as BackendWarmVideoSectionResult":
+          "WarmVideoSectionResult as BackendWarmVideoSectionResult",
       },
       "../facade-entry.js": {
         "FacadeCacheEntry as BackendCacheEntry": "CacheEntry as BackendCacheEntry",
       },
       "../facade-types.js": {
         "FacadeCacheStats as BackendCacheStats": "CacheStats as BackendCacheStats",
+        "FacadeSyncResult as BackendSyncResult": "SyncResult as BackendSyncResult",
         "FacadeVideoSource as BackendVideoSource": "VideoSource as BackendVideoSource",
       },
     },
@@ -75,6 +79,18 @@ const SOURCES = [
       "// imported - the context itself is shared through a global, see the file\n" +
       "// and docs/react-native-core-peer-dependency.md §15.",
     specifiers: { "./backend.js": "./backend-contract" },
+  },
+  {
+    source: "js/core/src/react-native/choose-media-cache.ts",
+    target: "js/react-native/src/choose-media-cache.ts",
+    note:
+      "`MediaCache.create` holds no engine, so a native-only app gets the same\n" +
+      "// call without installing the JS core. Detection reads the tag both of\n" +
+      "// this package's entries set, see ./detect-platform.ts.",
+    specifiers: {
+      "./backend.js": "./backend-contract",
+      "./platform-storage.js": "./detect-platform",
+    },
   },
   {
     source: "js/react-native/src/buffer-timeline.ts",

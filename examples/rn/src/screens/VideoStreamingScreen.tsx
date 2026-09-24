@@ -12,6 +12,7 @@ import {
   CachedVideo,
   CacheBufferBar,
   mapBytesToTimeline,
+  NativeMediaCache,
 } from 'media-cache-react-native';
 import type {
   StreamingVideoSource,
@@ -62,6 +63,7 @@ const PREFETCH_SECONDS = 3;
  */
 export function VideoStreamingScreen() {
   const cache = useCacheBackend();
+  const cacheInstanceId = cache instanceof NativeMediaCache ? cache.instanceId : 0;
 
   // ── Source picker state ──
   const [assetId, setAssetId] = useState<VideoAssetId>('faststart');
@@ -293,7 +295,7 @@ export function VideoStreamingScreen() {
             <CachedVideo
               ref={downloadRef}
               source={downloadSource}
-              cacheInstanceId={cache.cacheInstanceId ?? 0}
+              cacheInstanceId={cacheInstanceId}
               paused={paused}
               controls
               resizeMode="contain"
@@ -307,7 +309,7 @@ export function VideoStreamingScreen() {
             <StreamingVideo
               ref={streamRef}
               source={streamSource}
-              cacheInstanceId={cache.cacheInstanceId ?? 0}
+              cacheInstanceId={cacheInstanceId}
               paused={paused}
               controls
               resizeMode="contain"

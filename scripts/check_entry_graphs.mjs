@@ -35,7 +35,7 @@ const DIST = join(REPO_ROOT, "js/core/dist");
  */
 const ENGINE_MARKERS = [
   ["function buildCache", "the JS engine"],
-  ["class JsBackend", "the JS backend"],
+  ["class JsMediaCache", "the JS engine's MediaCache"],
   ["function createStreamingAdapter", "the streaming/MSE stack"],
   ["function createVideoSession", "the MSE session"],
   ["class BlobUtilStorageAdapter", "the JS engine's storage adapters"],

@@ -209,10 +209,10 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
 
     (async () => {
       try {
-        // Resolve the MediaCache instance: prop > context backend's inner cache
+        // Resolve the core cache: prop > the JS engine's behind the context's cache
         const resolvedCache: any =
           cacheProp ??
-          backend?.inner ??
+          backend?._core ??
           null;
 
         if (!resolvedCache) {

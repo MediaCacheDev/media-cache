@@ -10,14 +10,16 @@ import type {
   PrefetchItem,
   Handle,
   HandleStatus,
+  StreamOptions,
+  VideoShape,
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
-import { MediaCache } from "../media-cache.js";
+import { MediaCache as CoreMediaCache } from "../media-cache.js";
 import { toFacadeEntry } from "../facade-entry.js";
-import { toFacadeStats } from "../facade-types.js";
+import { toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 import { VideoMemberStore as CoreVideoMemberStore } from "../video/video-member-store.js";
 import type {
-  MediaCacheBackend,
+  MediaCache,
   BackendGetOptions,
   BackendPrefetchItem,
   BackendPutOptions,
@@ -37,6 +39,12 @@ import type {
   BackendHandle,
   BackendHandleControls,
   BackendHandleStatus,
+  BackendSyncResult,
+  BackendStreamOptions,
+  BackendSubscribeOptions,
+  BackendStreamHandle,
+  BackendWarmVideoSectionOptions,
+  BackendWarmVideoSectionResult,
 } from "./backend.js";
 
 const EVENT_MAP: Record<BackendEventType, CacheEventType> = {
@@ -228,16 +236,66 @@ function metadataToEntry(m: CacheEntry): BackendCacheEntry {
 }
 
 /**
- * JsBackend wraps the JavaScript-based `new MediaCache()` engine to satisfy
- * the unified `MediaCacheBackend` contract.
- *
- * Use this backend on Web or when a native C++ backend is unavailable / unwanted.
+ * The portable stream options onto the core's: the same eight names, over the
+ * request options every get shares.
  */
-export class JsBackend implements MediaCacheBackend {
-  private _cache: MediaCache;
+function toCoreStreamOptions(
+  request: CacheRequestOptions | undefined,
+  options: BackendStreamOptions | undefined,
+): StreamOptions | undefined {
+  if (!options) return undefined;
+  return {
+    ...request,
+    downloadMode: options.downloadMode,
+    fetchAheadSeconds: options.fetchAheadSeconds,
+    prefetchBytes: options.prefetchBytes,
+    prefetchSeconds: options.prefetchSeconds,
+    videoStorageMode: options.videoStorageMode,
+    videoEvictionMode: options.videoEvictionMode,
+    chunkSizeBytes: options.chunkSizeBytes,
+    bitrate: options.bitrate,
+  };
+}
 
-  constructor(config: MediaCacheConfig) {
-    this._cache = new MediaCache({
+/**
+ * What {@link JsMediaCache.create} takes: the core engine's config. It has no
+ * native twin to unify with - the JS engine takes adapter objects where the
+ * native one takes names the bridge can carry
+ * (`docs/react-native-api-design.md` §4).
+ */
+export type JsMediaCacheConfig = MediaCacheConfig;
+
+/**
+ * The {@link MediaCache} React Native apps hold on the JS engine: an adapter
+ * over a core `MediaCache`, translating its shapes into the facade vocabulary
+ * the native engine speaks too.
+ *
+ * An adapter rather than a subclass, because three reads return different
+ * types on the two sides and an override may not change a return type
+ * (`docs/react-native-api-design.md` §7). Use it on the web, or on a device
+ * that should run the JS engine over a storage adapter instead of the C++ one.
+ */
+export class JsMediaCache implements MediaCache {
+  private _cache: CoreMediaCache;
+
+  /**
+   * Open a stream - only where there is a player for it: the web, whose
+   * `<video>` the core feeds through MSE or a service worker. On a device the
+   * JS engine has neither, so the member is absent and the app checks for it
+   * rather than choosing between two streaming paths (§2f).
+   */
+  readonly stream?: (url: string, options?: BackendStreamOptions) => Promise<BackendStreamHandle>;
+
+  static async create(config: JsMediaCacheConfig): Promise<JsMediaCache> {
+    return new JsMediaCache(config);
+  }
+
+  constructor(config: JsMediaCacheConfig) {
+    if (typeof document !== "undefined") {
+      this.stream = async (url, options) =>
+        this._cache.stream(url, toCoreStreamOptions(this._toCoreOptions(options), options));
+    }
+    this._cache = new CoreMediaCache({
       // RN's native facade re-resolves once on *any* 403 raised while a
       // resolver is active, freshly minted or not (`MediaCache._performGet`),
       // so a signed-URL `get()` recovers on iOS/Android from a resolver whose
@@ -250,8 +308,16 @@ export class JsBackend implements MediaCacheBackend {
     });
   }
 
-  /** Access the underlying MediaCache for advanced use. */
-  get inner(): MediaCache {
+  /**
+   * @deprecated Everything it was reached for is on {@link MediaCache} now.
+   * Kept until the tester app stops reaching through it (§8, step 6).
+   */
+  get inner(): CoreMediaCache {
+    return this._cache;
+  }
+
+  /** @internal */
+  get _core(): CoreMediaCache {
     return this._cache;
   }
 
@@ -295,6 +361,9 @@ export class JsBackend implements MediaCacheBackend {
         fromCache: result.fromCache,
         key: result.metadata.key,
         sizeBytes: result.metadata.size,
+        data: () => result.data(),
+        text: () => result.text(),
+        json: <T = unknown>() => result.json<T>(),
       }),
     );
 
@@ -377,8 +446,36 @@ export class JsBackend implements MediaCacheBackend {
     return this._cache.invalidate(key);
   }
 
+  invalidateMany(keys: string[]): Promise<number> {
+    return this._cache.invalidateMany(keys);
+  }
+
+  invalidateByTag(tag: string): Promise<number> {
+    return this._cache.invalidateByTag(tag);
+  }
+
+  pin(key: string): Promise<void> {
+    return this._cache.pin(key);
+  }
+
+  unpin(key: string): Promise<void> {
+    return this._cache.unpin(key);
+  }
+
   clear(): Promise<void> {
     return this._cache.clear();
+  }
+
+  flushIndex(): Promise<void> {
+    return this._cache.flushIndex();
+  }
+
+  async sync(options?: { removeOrphans?: boolean }): Promise<BackendSyncResult> {
+    return toFacadeSyncResult(await this._cache.sync(options));
+  }
+
+  resetMetrics(): Promise<void> {
+    return this._cache.resetMetrics();
   }
 
   async stats(): Promise<BackendCacheStats> {
@@ -414,8 +511,22 @@ export class JsBackend implements MediaCacheBackend {
     return entries.map(metadataToEntry);
   }
 
+  async listChunks(key: string): Promise<BackendCacheEntry[]> {
+    return (await this._cache.listChunks(key)).map(metadataToEntry);
+  }
+
   async getEntry(key: string): Promise<BackendCacheEntry | null> {
     const m = await this._cache.getEntry(key);
+    return m ? metadataToEntry(m) : null;
+  }
+
+  getEntrySync(key: string): BackendCacheEntry | null {
+    const m = this._cache.getEntrySync(key);
+    return m ? metadataToEntry(m) : null;
+  }
+
+  getMetadataSync(url: string): BackendCacheEntry | null {
+    const m = this._cache.getMetadataSync(url);
     return m ? metadataToEntry(m) : null;
   }
 
@@ -425,6 +536,37 @@ export class JsBackend implements MediaCacheBackend {
   // core reads it off the range manifest now, so web can answer too.
   async getBufferedRanges(key: string): Promise<BackendByteRange[]> {
     return this._cache.getBufferedRanges(key);
+  }
+
+  getTotalSize(key: string): Promise<number> {
+    return this._cache.getTotalSize(key);
+  }
+
+  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
+    return this._cache.setVideoEvictionMode(key, mode);
+  }
+
+  prefetchStream(url: string, options?: BackendStreamOptions): Promise<void> {
+    return this._cache.prefetchStream(
+      url,
+      toCoreStreamOptions(this._toCoreOptions(options), options),
+    );
+  }
+
+  warmVideoSection(
+    url: string,
+    options?: BackendWarmVideoSectionOptions,
+  ): Promise<BackendWarmVideoSectionResult> {
+    return this._cache.warmVideoSection(
+      url,
+      options && {
+        ...this._toCoreOptions(options),
+        fromSeconds: options.fromSeconds,
+        toSeconds: options.toSeconds,
+        bitrate: options.bitrate,
+        format: options.format,
+      },
+    );
   }
 
   // The core's `getFailure` is synchronous; the contract is async because the
@@ -441,13 +583,21 @@ export class JsBackend implements MediaCacheBackend {
     return this._cache.clearFailures();
   }
 
-  on(event: BackendEventType, cb: (e: BackendCacheEvent) => void): () => void {
+  on(
+    event: BackendEventType,
+    cb: (e: BackendCacheEvent) => void,
+    options?: BackendSubscribeOptions,
+  ): () => void {
     const cacheEventType = EVENT_MAP[event];
     if (!cacheEventType) return () => {};
 
-    return this._cache.on(cacheEventType, (e: CacheEvent) => {
-      cb(toBackendEvent(event, e));
-    });
+    return this._cache.on(
+      cacheEventType,
+      (e: CacheEvent) => {
+        cb(toBackendEvent(event, e));
+      },
+      options,
+    );
   }
 
   once(
@@ -489,7 +639,7 @@ export class JsBackend implements MediaCacheBackend {
     });
   }
 
-  createVideoSource(key: string, url: string): BackendVideoSource {
+  async createVideoSource(key: string, url: string): Promise<BackendVideoSource> {
     return { uri: url };
   }
 
@@ -500,7 +650,7 @@ export class JsBackend implements MediaCacheBackend {
   ): Promise<ArrayBuffer | null> {
     if (start < 0 || !(end > start)) {
       throw new Error(
-        `JsBackend.readRange: invalid range [${start}, ${end}) - need 0 <= start < end`,
+        `JsMediaCache.readRange: invalid range [${start}, ${end}) - need 0 <= start < end`,
       );
     }
     // Layer-1 offset read over the composite entry - the JS-core equivalent of
@@ -611,29 +761,17 @@ export class JsBackend implements MediaCacheBackend {
 }
 
 /**
- * Create a `JsBackend` - a `MediaCacheBackend` backed by the JavaScript cache engine.
- *
- * Use this on Web or when a native C++ backend is unavailable / unwanted.
- * Mirrors the `createNativeBackend()` API from `media-cache-react-native`.
- *
- * @example
- * ```ts
- * import { createReactNativeCache } from "media-cache/react-native";
- * import { createNativeBackend, createJSBackend } from "media-cache-react-native";
- *
- * // Pass factory functions so each backend is only resolved on the
- * // platform that needs it - the `ios` / `android` factories never
- * // run on web (where `createNativeBackend` is a throwing stub), and
- * // the `web` factory never runs on native.
- * const cache = await createReactNativeCache({
- *   backends: {
- *     web:     () => createJSBackend({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
- *     ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
- *     android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
- *   },
- * });
- * ```
+ * @deprecated Renamed {@link JsMediaCache}. Kept until the tester app and docs
+ * move off it (`docs/react-native-api-design.md` §8, steps 6 and 7).
  */
-export function createJSBackend(config: MediaCacheConfig): JsBackend {
-  return new JsBackend(config);
+export const JsBackend = JsMediaCache;
+/** @deprecated Renamed {@link JsMediaCache}. */
+export type JsBackend = JsMediaCache;
+
+/**
+ * @deprecated Use `new JsMediaCache(config)` or {@link JsMediaCache.create}.
+ * Kept until the tester app and docs move off it (§8, steps 6 and 7).
+ */
+export function createJSBackend(config: JsMediaCacheConfig): JsMediaCache {
+  return new JsMediaCache(config);
 }

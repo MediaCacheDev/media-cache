@@ -35,7 +35,7 @@ const LEGACY_CONSOLE_FILES = [
   "js/capacitor/src/media-cache-player.ts", // 3
   "js/capacitor/src/web.ts", // 1
   "js/react-native/src/CachedVideo.tsx", // 1
-  "js/react-native/src/MediaCache.ts", // 1
+  "js/react-native/src/native-media-cache.ts", // 1
 ];
 
 /** The three published JS packages. Demo site, website and example apps are apps, not library code. */

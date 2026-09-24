@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toFacadeStats } from "../facade-types.js";
+import { toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
 
 const queue = { active: 0, queued: 0 };
 
@@ -25,5 +25,29 @@ describe("toFacadeStats", () => {
     const s = toFacadeStats({ totalFiles: 1, totalSizeBytes: 250, maxSizeBytes: null }, queue);
     expect(s.maxSizeBytes).toBe(0);
     expect(s.usagePercent).toBe(0);
+  });
+});
+
+describe("toFacadeSyncResult", () => {
+  it("counts the orphan key lists and renames the removed-file count", () => {
+    expect(
+      toFacadeSyncResult({
+        orphanedEntries: ["a", "b"],
+        orphanedFiles: ["x", "y", "z"],
+        removedOrphanedFiles: 3,
+        repairedEntries: 4,
+      }),
+    ).toEqual({ orphanedEntries: 2, orphanedFiles: 3, removedFiles: 3, repairedEntries: 4 });
+  });
+
+  it("reports a clean sync as all zeros", () => {
+    expect(
+      toFacadeSyncResult({
+        orphanedEntries: [],
+        orphanedFiles: [],
+        removedOrphanedFiles: 0,
+        repairedEntries: 0,
+      }),
+    ).toEqual({ orphanedEntries: 0, orphanedFiles: 0, removedFiles: 0, repairedEntries: 0 });
   });
 });

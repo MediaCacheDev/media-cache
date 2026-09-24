@@ -50,6 +50,7 @@ const PARAM_TYPES = {
 const SYNC_RETURNS = {
   void: "",
   boolean: ": Boolean",
+  string: ": String",
 };
 
 function fail(message) {

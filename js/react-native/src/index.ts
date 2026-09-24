@@ -18,9 +18,10 @@
 // `js/core/src/platform-tag.ts` for what Metro does with such a call).
 // This package is not bundled and imports it normally, so it publishes
 // `Platform.OS` to a global tag at module-init time. Any RN consumer that
-// imports `createNativeBackend` from here (the dominant pattern - you
+// imports `NativeMediaCache` from here (the dominant pattern - you
 // can't have a native cache without it) implicitly arms the detection
-// path before the first `createReactNativeCache` call.
+// path before the first `MediaCache.create` call - the core's or this
+// package's, which reads nothing else (./detect-platform.ts).
 //
 // Web parity: `./index.web.ts` sets this same global to `"web"`
 // before exporting, so detection works identically under
@@ -30,7 +31,20 @@ import { Platform } from 'react-native';
   Platform.OS;
 
 export * from './types';
-export { MediaCache, serializeConfig, mergePrefetchOptions } from './MediaCache';
+import { NativeMediaCache } from './native-media-cache';
+export { NativeMediaCache };
+export { serializeConfig, mergePrefetchOptions } from './native-media-cache';
+
+// `MediaCache` is the interface both engines implement and, as a value, the
+// `create` that picks one per platform - the same call `media-cache/react-native`
+// exports, generated from it.
+export { MediaCache } from './choose-media-cache';
+export type {
+  MediaCachePlatform,
+  MediaCachePlatforms,
+  MediaCacheSpec,
+  MediaCacheFrom,
+} from './choose-media-cache';
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export { NativeBackend, createNativeBackend } from './native-backend';
@@ -62,11 +76,11 @@ export type { WebServiceWorkerOptions } from './web-helpers';
 export { AdaptiveLibsProvider, useAdaptiveLibs } from './adaptive-libs.native';
 export type { AdaptiveLibs } from './adaptive-libs.native';
 
-// `createJSBackend` is NOT re-exported here. This package is the C++ core's
+// `JsMediaCache` is NOT re-exported here. This package is the C++ core's
 // package; the JS engine lives in `media-cache/react-native` and an app that
 // wants it imports it from there. Re-exporting it made `media-cache` a hard
 // dependency of every native build - including the ones that never run a line
 // of it. See docs/react-native-core-peer-dependency.md §10.
 //
-//   import { createNativeBackend } from 'media-cache-react-native';
-//   import { createReactNativeCache, createJSBackend } from 'media-cache/react-native';
+//   import { MediaCache, NativeMediaCache } from 'media-cache-react-native';
+//   import { JsMediaCache } from 'media-cache/react-native';

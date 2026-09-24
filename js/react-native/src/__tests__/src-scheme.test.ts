@@ -20,13 +20,13 @@ const __mockNm = (
   RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> }
 ).__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
 /** What the native side actually reports: no scheme. */
 const NATIVE_PATH = "/data/user/0/com.app/files/media/data/logo.png";
 
 describe("file:// scheme on everything native returns", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -37,7 +37,7 @@ describe("file:// scheme on everything native returns", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "src-scheme" });
+    cache = await NativeMediaCache.create({ name: "src-scheme" });
   });
 
   it("get() resolves a src <Image> can parse", async () => {

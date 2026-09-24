@@ -1,5 +1,5 @@
 /**
- * Dispatch tests for the `version` re-render stamp on `MediaCache.get()`.
+ * Dispatch tests for the `version` re-render stamp on `NativeMediaCache.get()`.
  *
  * `version` is a per-request change-detection stamp that is valid on BOTH
  * `get()` and `put()` (full native parity). It is NOT a cache-key
@@ -18,10 +18,10 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
-describe("MediaCache.get - version re-render stamp dispatch", () => {
-  let cache: MediaCache;
+describe("NativeMediaCache.get - version re-render stamp dispatch", () => {
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -34,7 +34,7 @@ describe("MediaCache.get - version re-render stamp dispatch", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "get-dispatch" });
+    cache = await NativeMediaCache.create({ name: "get-dispatch" });
   });
 
   function nativeGetOpts(): Record<string, unknown> {

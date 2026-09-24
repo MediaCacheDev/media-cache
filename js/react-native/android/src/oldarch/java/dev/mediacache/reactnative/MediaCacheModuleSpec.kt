@@ -39,6 +39,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun resetMetrics(instanceId: Double, promise: Promise)
     abstract fun listAll(instanceId: Double, promise: Promise)
     abstract fun getEntry(instanceId: Double, key: String, promise: Promise)
+    abstract fun getEntrySync(instanceId: Double, key: String): String
     abstract fun getFailure(instanceId: Double, urlOrKey: String, promise: Promise)
     abstract fun clearFailure(instanceId: Double, urlOrKey: String, promise: Promise)
     abstract fun clearFailures(instanceId: Double, promise: Promise)

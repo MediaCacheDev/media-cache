@@ -31,8 +31,8 @@ import type {
   VideoShape,
   ByteRange,
 } from './types';
-import { serializeStreamOptions } from './MediaCache';
-import NativeMediaCache from './NativeMediaCache';
+import { serializeStreamOptions } from './native-media-cache';
+import mediaCacheModule from './NativeMediaCache';
 import type { VideoPlaybackProps } from './video-playback';
 import { CacheBackendContext } from './backend-context';
 
@@ -76,7 +76,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
   source: StreamingVideoSource;
   /**
    * Native cache instance to stream from. When omitted, it is resolved from the
-   * nearest `<CacheProvider>` (`backend.cacheInstanceId`).
+   * nearest `<CacheProvider>` (`cache.instanceId` on a `NativeMediaCache`).
    */
   cacheInstanceId?: number;
   paused?: boolean;
@@ -189,7 +189,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
     // Explicit prop wins; otherwise resolve from the nearest <CacheProvider>.
     const provider = useContext(BackendContext);
     const cacheInstanceId =
-      cacheInstanceIdProp ?? resolveBackend(provider)?.cacheInstanceId ?? 0;
+      cacheInstanceIdProp ?? resolveBackend(provider)?._nativeInstanceId ?? 0;
     const nativeRef = useRef<any>(null);
     // `totalSize` is exposed as a synchronous getter on the handle, but the
     // native lookup is async - cache the last known value here and refresh it
@@ -221,7 +221,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
 
     const refreshTotalSize = useCallback(async () => {
       try {
-        const ts = await NativeMediaCache.getTotalSize(
+        const ts = await mediaCacheModule.getTotalSize(
           cacheInstanceId,
           source.key,
         );
@@ -244,7 +244,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         },
         async getBufferedRanges() {
           try {
-            const ranges = (await NativeMediaCache.getBufferedRanges(
+            const ranges = (await mediaCacheModule.getBufferedRanges(
               cacheInstanceId,
               source.key,
             )) as ByteRange[];

@@ -144,6 +144,12 @@ describe("cache.stream() façade routes adaptive URLs", () => {
     expect(instance!.autoLevelCapping).toBe(0);
   });
 
+  it("answers the portable handle members: getTotalSize 0 until known, destroy resolves", async () => {
+    const handle = cache.stream("https://x/master.m3u8", { hlsLib: FakeHls });
+    await expect(handle.getTotalSize()).resolves.toBe(0);
+    await expect(handle.destroy()).resolves.toBeUndefined();
+  });
+
   it("honours an explicit format hint for extensionless URLs", async () => {
     let instance: FakeHls | null = null;
     const handle = cache.stream("https://x/signed-manifest", {

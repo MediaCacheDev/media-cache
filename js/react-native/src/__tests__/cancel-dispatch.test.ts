@@ -18,10 +18,10 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
 describe("handle.cancel() - request-scoped cancellation dispatch", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -32,7 +32,7 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "cancel-dispatch" });
+    cache = await NativeMediaCache.create({ name: "cancel-dispatch" });
   });
 
   function nativeGetOpts(callIndex = 0): Record<string, unknown> {
@@ -69,7 +69,8 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
     // not reach for it - that would stop the download for everyone.
     expect(__mockNm.cancelDownload).not.toHaveBeenCalled();
     expect(handle.state.status).toBe("cancelled");
-    await handle;
+    // Rejects rather than resolving `null`, under the JS core's error name.
+    await expect(handle).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("stops the whole download when the caller asks the cache directly", async () => {
@@ -93,7 +94,7 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
         "https://cdn.test/hero.jpg",
       );
       expect(handle.state.status).toBe("cancelled");
-      await handle;
+      await expect(handle).rejects.toMatchObject({ name: "AbortError" });
     } finally {
       (__mockNm as Record<string, unknown>).cancelDownloadRequest = withdraw;
     }
@@ -104,6 +105,6 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
     handle.cancel();
     handle.cancel();
     expect(__mockNm.cancelDownloadRequest).toHaveBeenCalledTimes(1);
-    await handle;
+    await expect(handle).rejects.toMatchObject({ name: "AbortError" });
   });
 });

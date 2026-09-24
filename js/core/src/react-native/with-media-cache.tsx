@@ -17,7 +17,7 @@
  *
  * Cache + store are read from React context:
  *   - `<CacheProvider value={backend}>` (already exported from
- *     `media-cache/react-native`) supplies the `MediaCacheBackend`
+ *     `media-cache/react-native`) supplies the `MediaCache`
  *   - `<StoreProvider value={store}>` (exported here) supplies the
  *     `CacheStore`
  *
@@ -69,7 +69,7 @@ import type {
   StoreEntry,
 } from "../state-store.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
-import type { MediaCacheBackend } from "./backend.js";
+import type { MediaCache } from "./backend.js";
 import {
   useCacheBackend,
   useCacheStoreContext,
@@ -108,7 +108,7 @@ function displayNameOf(C: ComponentType<unknown>): string {
 // ─── withCacheBackend ────────────────────────────────────────
 
 /**
- * Injects `cache: MediaCacheBackend` from the nearest
+ * Injects `cache: MediaCache` from the nearest
  * {@link CacheProvider}. The injected prop is the unified RN backend
  * (native or JS) - call `cache.get(url)` / `cache.put(...)` /
  * `cache.handle(...)` / `cache.on(...)` from class methods.
@@ -118,13 +118,13 @@ function displayNameOf(C: ComponentType<unknown>): string {
  * entry, which is what a single-cache provider always is.
  */
 export function withCacheBackend<P extends object>(
-  Wrapped: ComponentType<P & { cache: MediaCacheBackend }>,
+  Wrapped: ComponentType<P & { cache: MediaCache }>,
   options?: CacheBindingOptions,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
   const C = forwardRef<unknown, P>((props, ref) => {
     const p = props as P;
     const cache = useCacheBackend(
-      options?.cache as string | MediaCacheBackend | undefined,
+      options?.cache as string | MediaCache | undefined,
     );
     return <Wrapped {...p} cache={cache} ref={ref} />;
   });

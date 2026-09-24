@@ -1,11 +1,11 @@
 /**
- * Real integration tests for JsBackend - the React Native web/JS backend.
+ * Real integration tests for JsMediaCache - the React Native web/JS backend.
  *
  * No mocks. Uses real MediaCache + MemoryStorageAdapter + controlled fetch.
- * Verifies the full MediaCacheBackend contract end-to-end.
+ * Verifies the full MediaCache contract end-to-end.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { JsBackend, createJSBackend } from "../js-backend.js";
+import { JsMediaCache, JsBackend, createJSBackend } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import type { BackendCacheEvent, BackendEventType } from "../backend.js";
 
@@ -27,15 +27,15 @@ function spyFetcher(body: Uint8Array = BODY) {
 const URL_A = "https://cdn.test/a.bin";
 const URL_B = "https://cdn.test/b.bin";
 
-describe("JsBackend - real integration", () => {
+describe("JsMediaCache - real integration", () => {
   let storage: MemoryStorageAdapter;
   let fetcher: ReturnType<typeof spyFetcher>;
-  let backend: JsBackend;
+  let backend: JsMediaCache;
 
   beforeEach(() => {
     storage = new MemoryStorageAdapter();
     fetcher = spyFetcher();
-    backend = new JsBackend({ storage, request: fetcher });
+    backend = new JsMediaCache({ storage, request: fetcher });
   });
 
   afterEach(() => backend.destroy());
@@ -43,7 +43,7 @@ describe("JsBackend - real integration", () => {
   // ── Lifecycle ──────────────────────────────────────────────
 
   describe("lifecycle", () => {
-    it("createJSBackend returns a working JsBackend", async () => {
+    it("createJSBackend returns a working JsMediaCache", async () => {
       const b = createJSBackend({ storage: new MemoryStorageAdapter(), request: fetcher });
       const result = await b.get(URL_A);
       // Memory storage off the web has no path and no blob: `src` is empty by
@@ -175,7 +175,7 @@ describe("JsBackend - real integration", () => {
       // arrived saying only that *something* was withheld - no status, no
       // retry time - while `MediaCache.on()` beside it carried all three.
       const notFound = vi.fn(async () => new Response("nope", { status: 404 }));
-      const b = new JsBackend({
+      const b = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: notFound,
         negativeCache: { enabled: true },
@@ -225,7 +225,7 @@ describe("JsBackend - real integration", () => {
           headers: { "Content-Length": String(body.byteLength) },
         });
       });
-      const b = new JsBackend({ storage: new MemoryStorageAdapter(), request: fetcherMulti });
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request: fetcherMulti });
       await b.get(URL_A);
       await b.get(URL_B);
       const entries = await b.listAll();
@@ -280,7 +280,7 @@ describe("JsBackend - real integration", () => {
           headers: { "Content-Length": String(bigBody.byteLength) },
         }),
       );
-      const b = new JsBackend({
+      const b = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: bigFetcher,
         maxSizeBytes: 1000,
@@ -325,7 +325,7 @@ describe("JsBackend - real integration", () => {
     }
 
     it("returns a file:// URI, not the origin URL", async () => {
-      const b = new JsBackend({ storage: new FileBackedStorage(), request: spyFetcher() });
+      const b = new JsMediaCache({ storage: new FileBackedStorage(), request: spyFetcher() });
       const result = await b.get(URL_A);
       expect(result.src.startsWith("file:///var/mobile/")).toBe(true);
       expect(result.src).not.toBe(URL_A);
@@ -335,8 +335,190 @@ describe("JsBackend - real integration", () => {
 
   // ── createVideoSource ──────────────────────────────────────
 
-  it("createVideoSource returns uri", () => {
-    const source = backend.createVideoSource("key", URL_A);
+  it("createVideoSource returns uri", async () => {
+    const source = await backend.createVideoSource("key", URL_A);
     expect(source.uri).toBe(URL_A);
+  });
+
+  // ── The members MediaCacheBackend lacked ───────────────────
+
+  describe("body readers and subscribe options", () => {
+    it("the result reads its body as bytes, text and JSON", async () => {
+      const json = new TextEncoder().encode(JSON.stringify({ hello: "rn" }));
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request: spyFetcher(json) });
+      try {
+        const r = await b.get(URL_A);
+        expect(new Uint8Array(await r.data())).toEqual(json);
+        expect(await r.text()).toBe('{"hello":"rn"}');
+        expect(await r.json<{ hello: string }>()).toEqual({ hello: "rn" });
+      } finally {
+        await b.destroy();
+      }
+    });
+
+    it("on() hands its options to the core, so a keyless everyMs sets the cadence floor", async () => {
+      const onSpy = vi.spyOn(backend._core, "on");
+      const off = backend.on("downloadProgress", () => {}, { everyMs: 25, leading: false });
+      expect(onSpy).toHaveBeenCalledWith("downloadProgress", expect.any(Function), {
+        everyMs: 25,
+        leading: false,
+      });
+      off();
+    });
+  });
+
+  describe("the rest of MediaCache", () => {
+    it("create() resolves a working cache, and the old names still point at it", async () => {
+      const b = await JsMediaCache.create({ storage: new MemoryStorageAdapter(), request: fetcher });
+      expect(b).toBeInstanceOf(JsMediaCache);
+      expect(JsBackend).toBe(JsMediaCache);
+      await b.destroy();
+    });
+
+    it("pin / unpin flip the entry's pinned flag", async () => {
+      await backend.get(URL_A);
+      await backend.pin(URL_A);
+      expect((await backend.getEntry(URL_A))?.pinned).toBe(true);
+      await backend.unpin(URL_A);
+      expect((await backend.getEntry(URL_A))?.pinned).toBe(false);
+    });
+
+    it("invalidateMany resolves how many of the keys had an entry", async () => {
+      await backend.get(URL_A);
+      await backend.get(URL_B);
+      expect(await backend.invalidateMany([URL_A, URL_B, "https://cdn.test/absent"])).toBe(2);
+      expect(await backend.has(URL_A)).toBe(false);
+    });
+
+    it("invalidateByTag removes what carries the tag", async () => {
+      await backend.get(URL_A, { tags: ["feed"] });
+      await backend.get(URL_B);
+      expect(await backend.invalidateByTag("feed")).toBe(1);
+      expect(await backend.has(URL_A)).toBe(false);
+      expect(await backend.has(URL_B)).toBe(true);
+    });
+
+    it("getEntrySync / getMetadataSync answer in the facade shape", async () => {
+      await backend.get(URL_A);
+      const byKey = backend.getEntrySync(URL_A);
+      expect(byKey).toMatchObject({ key: URL_A, cachedBytes: BODY.byteLength, complete: true });
+      expect(byKey).not.toHaveProperty("bytesReceived");
+      expect(backend.getMetadataSync(URL_A)).toEqual(byKey);
+      expect(backend.getEntrySync("https://cdn.test/absent")).toBeNull();
+    });
+
+    it("listChunks is empty for an entry stored whole", async () => {
+      await backend.get(URL_A);
+      expect(await backend.listChunks(URL_A)).toEqual([]);
+    });
+
+    it("sync resolves counts, not the core's arrays", async () => {
+      await backend.get(URL_A);
+      const result = await backend.sync();
+      expect(result).toEqual({
+        orphanedEntries: expect.any(Number),
+        orphanedFiles: expect.any(Number),
+        removedFiles: expect.any(Number),
+        repairedEntries: expect.any(Number),
+      });
+    });
+
+    it("flushIndex and resetMetrics pass through", async () => {
+      await backend.get(URL_A);
+      await backend.flushIndex();
+      expect((await backend.metrics()).totalRequests).toBeGreaterThan(0);
+      await backend.resetMetrics();
+      expect((await backend.metrics()).totalRequests).toBe(0);
+    });
+
+    it("getTotalSize: the entry's size, -1 with no entry", async () => {
+      await backend.get(URL_A);
+      expect(await backend.getTotalSize(URL_A)).toBe(BODY.byteLength);
+      expect(await backend.getTotalSize("https://cdn.test/absent")).toBe(-1);
+    });
+
+    it("setVideoEvictionMode is false for a missing entry", async () => {
+      expect(await backend.setVideoEvictionMode("https://cdn.test/absent", "whole")).toBe(false);
+    });
+
+    it("prefetchStream hands the core the portable stream fields over the request ones", async () => {
+      const spy = vi.spyOn(backend._core, "prefetchStream").mockResolvedValue(undefined);
+      await backend.prefetchStream(URL_A, {
+        cacheKey: "clip",
+        ttl: 60,
+        prefetchSeconds: 5,
+        downloadMode: "full",
+        chunkSizeBytes: 1 << 20,
+        bitrate: "lowest",
+      });
+      expect(spy).toHaveBeenCalledWith(
+        URL_A,
+        expect.objectContaining({
+          cacheKey: "clip",
+          ttl: 60,
+          prefetchSeconds: 5,
+          downloadMode: "full",
+          chunkSizeBytes: 1 << 20,
+          bitrate: "lowest",
+        }),
+      );
+    });
+
+    it("warmVideoSection hands the core the window over the request options", async () => {
+      const result = { parentKey: "p", format: "hls" as const, membersWarmed: 3, membersFailed: 0 };
+      const spy = vi.spyOn(backend._core, "warmVideoSection").mockResolvedValue(result);
+      await expect(
+        backend.warmVideoSection("https://cdn.test/v.m3u8", {
+          fromSeconds: 10,
+          toSeconds: 20,
+          bitrate: "highest",
+          headers: { a: "b" },
+        }),
+      ).resolves.toEqual(result);
+      expect(spy).toHaveBeenCalledWith(
+        "https://cdn.test/v.m3u8",
+        expect.objectContaining({ fromSeconds: 10, toSeconds: 20, bitrate: "highest", headers: { a: "b" } }),
+      );
+    });
+
+    it("exposes the core it adapts as _core, and no native instance id", () => {
+      expect(backend._core).toBe(backend.inner);
+      expect((backend as { _nativeInstanceId?: number })._nativeInstanceId).toBeUndefined();
+    });
+  });
+
+  describe("stream", () => {
+    afterEach(() => {
+      delete (globalThis as { document?: unknown }).document;
+    });
+
+    it("is absent where there is no DOM to play into - a device", () => {
+      expect(backend.stream).toBeUndefined();
+    });
+
+    it("is there on the web, and opens the core's stream with the portable options", async () => {
+      (globalThis as { document?: unknown }).document = {
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
+      const handle = {
+        key: "clip",
+        getBufferedRanges: async () => [],
+        getTotalSize: async () => 0,
+        destroy: async () => {},
+      };
+      const spy = vi
+        .spyOn(b._core, "stream")
+        .mockReturnValue(Object.assign(Promise.resolve(handle), handle) as never);
+
+      expect(typeof b.stream).toBe("function");
+      await expect(b.stream!(URL_A, { cacheKey: "clip", fetchAheadSeconds: 30 })).resolves.toBe(handle);
+      expect(spy).toHaveBeenCalledWith(
+        URL_A,
+        expect.objectContaining({ cacheKey: "clip", fetchAheadSeconds: 30 }),
+      );
+      await b.destroy();
+    });
   });
 });

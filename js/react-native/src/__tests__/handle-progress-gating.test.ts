@@ -21,13 +21,13 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
-/** `EVENT_TYPE_MAP.downloadProgress` in `MediaCache.ts`. */
+/** `EVENT_TYPE_MAP.downloadProgress` in `native-media-cache.ts`. */
 const DOWNLOAD_PROGRESS = 2;
 
 describe("downloadProgress stays gated behind an explicit subscription", () => {
-  let cache: MediaCache;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -37,7 +37,7 @@ describe("downloadProgress stays gated behind an explicit subscription", () => {
     }
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "progress-gating" });
+    cache = await NativeMediaCache.create({ name: "progress-gating" });
   });
 
   /**

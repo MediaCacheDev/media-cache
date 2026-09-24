@@ -1,5 +1,5 @@
 /**
- * Dispatch tests for `MediaCache.put(url, bytes, opts)` - covers the
+ * Dispatch tests for `NativeMediaCache.put(url, bytes, opts)` - covers the
  * two-tier wire format (JSI fast path → native bridge fallback) added
  * after the original "always-base64" wire format.
  *
@@ -34,17 +34,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> }).__mockNm;
 
-import { MediaCache } from "../MediaCache";
+import { NativeMediaCache } from "../native-media-cache";
 
 // Tiny helper: round-trip a base64 string the same way `arrayBufferToBase64`
-// in MediaCache.ts produces them, so assertions don't depend on the
+// in native-media-cache.ts produces them, so assertions don't depend on the
 // caller's encoding choices.
 function base64FromBytes(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64");
 }
 
-describe("MediaCache.put - wire-format dispatch", () => {
-  let cache: MediaCache;
+describe("NativeMediaCache.put - wire-format dispatch", () => {
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     // Fresh mock state per test. The default mock returns instanceId=42.
@@ -58,7 +58,7 @@ describe("MediaCache.put - wire-format dispatch", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    cache = await MediaCache.create({ name: "put-dispatch" });
+    cache = await NativeMediaCache.create({ name: "put-dispatch" });
   });
 
   afterEach(() => {

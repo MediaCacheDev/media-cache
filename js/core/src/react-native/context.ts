@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
-import type { MediaCacheBackend } from "./backend.js";
+import type { MediaCache } from "./backend.js";
 import type { CacheStore } from "../state-store.js";
 import type {
   CacheBindingOptions,
@@ -21,13 +21,13 @@ export { CacheProvider };
 export type { CacheBackendProviderValue };
 
 /**
- * Returns a {@link MediaCacheBackend} from the nearest
+ * Returns a {@link MediaCache} from the nearest
  * {@link CacheProvider}. Pass a name (or an explicit backend
  * instance) to pick from a registry.
  */
 export function useCacheBackend(
-  selector?: CacheName | string | MediaCacheBackend,
-): MediaCacheBackend {
+  selector?: CacheName | string | MediaCache,
+): MediaCache {
   const provider = useContext(CacheBackendContext);
   if (!provider) {
     throw new Error(
@@ -40,15 +40,15 @@ export function useCacheBackend(
 
 function useResolvedBackend(
   options?: CacheBindingOptions,
-): MediaCacheBackend {
+): MediaCache {
   return useCacheBackend(
-    options?.cache as CacheName | string | MediaCacheBackend | undefined,
+    options?.cache as CacheName | string | MediaCache | undefined,
   );
 }
 
 // ─── BackendCacheStore singletons ────────────────────────────
 
-const defaultBackendStores: WeakMap<MediaCacheBackend, CacheStore> = new WeakMap();
+const defaultBackendStores: WeakMap<MediaCache, CacheStore> = new WeakMap();
 
 /**
  * Resolve (or lazily create) the default {@link CacheStore} for a
@@ -57,7 +57,7 @@ const defaultBackendStores: WeakMap<MediaCacheBackend, CacheStore> = new WeakMap
  * backend (with native bridge events).
  */
 export function getOrCreateDefaultBackendStore(
-  backend: MediaCacheBackend,
+  backend: MediaCache,
 ): CacheStore {
   let store = defaultBackendStores.get(backend);
   if (!store) {
@@ -102,7 +102,7 @@ export function useCacheStoreContext(
     }
     const backend = resolveBackend(
       provider,
-      options?.cache as CacheName | string | MediaCacheBackend | undefined,
+      options?.cache as CacheName | string | MediaCache | undefined,
     );
     return getOrCreateDefaultBackendStore(backend);
   }, [explicit, provider, options?.cache]);
