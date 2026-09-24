@@ -25,6 +25,29 @@ android {
             buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", "true"
         } else {
             buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", "false"
+            externalNativeBuild {
+                cmake {
+                    arguments "-DANDROID_STL=c++_shared"
+                }
+            }
+            def archs = rootProject.findProperty("reactNativeArchitectures")
+            if (archs) {
+                ndk { abiFilters(*archs.toString().split(",").collect { it.trim() }) }
+            }
+        }
+    }
+
+    // The JSI installer library. New arch gets it from React Native's
+    // autolinking (src/main/jni); old arch has no app-side native build, so
+    // the module builds it here. Without it old arch silently loses JSI.
+    if (!isNewArchEnabled) {
+        if (rootProject.ext.has("ndkVersion")) {
+            ndkVersion rootProject.ext.get("ndkVersion")
+        }
+        externalNativeBuild {
+            cmake {
+                path "src/oldarch/jni/CMakeLists.txt"
+            }
         }
     }
 
@@ -64,6 +87,10 @@ android {
 
     packagingOptions {
         pickFirst '**/libc++_shared.so'
+        // The old-arch native build links these from prefab, and AGP copies
+        // them in. The app already ships each one, from react-android and
+        // the media-cache AAR.
+        excludes += ['**/libjsi.so', '**/libc++_shared.so', '**/libmediacache_jni.so']
     }
 }
 
