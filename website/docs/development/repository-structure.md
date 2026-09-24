@@ -41,7 +41,7 @@ media-cache/
 │   │       ├── storage/ web/ node/ Storage adapters (IndexedDB, Cache API, OPFS, fs)
 │   │       ├── sw/                 Service Worker fetch handler + registration
 │   │       ├── react/ preact/ vue/ solid/ svelte/ angular/  Framework bindings
-│   │       ├── react-native/       RN hooks, MediaCacheBackend, JS backend, factory
+│   │       ├── react-native/       RN hooks, MediaCache interface, JsMediaCache, MediaCache.create
 │   │       ├── video/              MSE sessions, streaming adapters
 │   │       ├── hls/ dash/ shaka/   Adaptive parsers + player integrations
 │   │       └── logging/            Logger, levels, redaction

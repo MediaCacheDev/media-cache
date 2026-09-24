@@ -59,8 +59,8 @@ export const getCache = () =>
 ```
 
 The pattern is identical with every factory - swap in
-`createReactNativeCache(...)` on React Native or `MediaCache.create(...)` on
-Capacitor. Alternatively, on bundlers with an HMR dispose hook you can tear
+`MediaCache.create({ ios, android, web })` on React Native or
+`MediaCache.create(...)` on Capacitor. Alternatively, on bundlers with an HMR dispose hook you can tear
 the instance down instead of reusing it:
 
 ```ts
@@ -102,15 +102,15 @@ const videos = MediaCache.create({
 
 ```typescript
 // React Native - distinct `name` = distinct directory under the resolved location
-import { createNativeBackend } from "media-cache-react-native"
+import { NativeMediaCache } from "media-cache-react-native"
 
-const thumbs = await createNativeBackend({
+const thumbs = await NativeMediaCache.create({
   name: "thumbs",
   maxSizeBytes: 50 * 1024 * 1024,
   evictionPolicy: "lru",
 })
 
-const videos = await createNativeBackend({
+const videos = await NativeMediaCache.create({
   name: "videos",
   location: "files",            // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -258,7 +258,7 @@ const entry    = useCachedEntry(videoKey,      { cache: videosInstance }); // ex
 <TabItem value="react-native" label="React Native">
 
 ```tsx
-// React Native - identical registry over createReactNativeCache backends
+// React Native - identical registry over caches from MediaCache.create
 import { CacheProvider, useCachedMedia } from "media-cache/react-native"
 
 <CacheProvider value={{ default: appBackend, thumbs, videos }}>

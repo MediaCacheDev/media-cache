@@ -132,7 +132,8 @@ final cache = await MediaCache.create(CacheConfig(
 
 ```typescript
 // React Native - one sink for the JS bridge *and* the native core beneath it
-const cache = await createReactNativeCache({
+const cache = await NativeMediaCache.create({
+  name: "media",
   logLevel: "debug",
   logger: { log: (level, event, context) => myLogger[level](event, context) },
 });

@@ -161,56 +161,56 @@ const cache = MediaCache.create({
 </TabItem>
 <TabItem value="react-native" label="React Native">
 
-Both backends accept the **same** config shape - the JS backend takes the
-same fields as `MediaCache.create(...)` plus a required `storage` adapter,
-and the native backend (`MediaCacheConfig` from `media-cache-react-native`)
-mirrors it field-for-field (`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`,
-`maxConcurrentDownloads`, `retry`, `defaultStrategy`, …). The same config
-object drops into either backend unchanged, apart from:
+Each engine has its own config type - `NativeMediaCacheConfig` from
+`media-cache-react-native`, `JsMediaCacheConfig` from `media-cache/react-native`
+- and the two share most of their fields under the same names
+(`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`, `maxConcurrentDownloads`,
+`retry`, `defaultStrategy`, …). Where they differ:
 
-  - **JS backend** requires a `storage` adapter (where on-disk bytes live).
-  - **Native backend** uses the OS-derived `location` + `name` pair instead
+  - **`JsMediaCache`** stores bytes through a `storage` adapter. On web it
+    defaults to the Cache API; anywhere else it defaults to memory and logs a
+    warning, so pass one (RNFS, Expo FS, Blob Util) on a device.
+  - **`NativeMediaCache`** uses the OS-derived `location` + `name` pair instead
     of a `storage` adapter (the C++ engine owns the on-disk layout).
 
-The JS backend supports a few web-only knobs (`request`, `headers`,
+The JS engine supports a few web-only knobs (`request`, `headers`,
 `credentials`, `serviceWorker`, eviction-policy *instances*) that have no
-direct native analogue; the native backend supports a few platform-only
+direct native analogue; the native engine supports a few platform-only
 knobs (`location`, `basePath`, `cleanupOnInit`) that have no JS analogue.
 Everything in the overlap - limits, TTL, retry, concurrency, eviction
 policy by string shorthand, signed URLs, logging - uses identical field
-names on both sides.
+names on both sides. Because each `MediaCache.create` factory is checked
+against its own engine's type, a knob from the wrong side fails to compile.
 
-A complete `createReactNativeCache` setup wires all three platform factories
+A complete `MediaCache.create` setup wires all three platform factories
 - only the factory matching the current runtime is invoked (details in the
 [React Native quick start](/getting-started/quick-start)):
 
 ```tsx
-import { createReactNativeCache, createJSBackend } from "media-cache/react-native"
-import { createNativeBackend } from "media-cache-react-native"
+import { MediaCache, JsMediaCache } from "media-cache/react-native"
+import { NativeMediaCache } from "media-cache-react-native"
 
-const cache = await createReactNativeCache({
-  backends: {
-    ios:     () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-    android: () => createNativeBackend({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-    web:     () => {
-      const { CacheApiStorageAdapter } = require("media-cache/web")
-      return createJSBackend({ name: "media", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
-    },
+const cache = await MediaCache.create({
+  ios:     () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  web:     () => {
+    const { CacheApiStorageAdapter } = require("media-cache/web")
+    return JsMediaCache.create({ name: "media", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
   },
 })
 ```
 
-### Android: native backend (`createNativeBackend`)
+### Android: `NativeMediaCache`
 
-Below is the **complete** native-backend config with every field at its
+Below is the **complete** native-engine config with every field at its
 default, annotated. On Android, `location` resolves against the app
 `Context` (`cache` → `context.cacheDir/<name>`, `files` →
 `context.filesDir/<name>`, `documents` → external documents dir):
 
 ```typescript
-import { createNativeBackend } from "media-cache-react-native"
+import { NativeMediaCache } from "media-cache-react-native"
 
-const backend = createNativeBackend({
+const cache = await NativeMediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
   name: "media",                                       // required - subdirectory under the resolved location
   location: "cache",                                   // "cache" | "files" | "documents"
@@ -326,15 +326,15 @@ const backend = createNativeBackend({
 })
 ```
 
-### iOS: native backend (`createNativeBackend`)
+### iOS: `NativeMediaCache`
 
 The field set is **identical** to Android above - same annotated config
 applies verbatim. Only the `location` mapping is platform-specific:
 
 ```typescript
-import { createNativeBackend } from "media-cache-react-native"
+import { NativeMediaCache } from "media-cache-react-native"
 
-const backend = createNativeBackend({
+const cache = await NativeMediaCache.create({
   name: "media",
   location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Application Support/<name> · "documents" → Documents/<name>
   // basePath: "/absolute/override",   // ignores location + name entirely
@@ -342,22 +342,22 @@ const backend = createNativeBackend({
 })
 ```
 
-### Web: JS backend (`createJSBackend`)
+### Web: `JsMediaCache`
 
-The web factory takes the same fields as `MediaCache.create(...)` - every
-knob from the [Vanilla JS configuration
-surface](/getting-started/configuration) applies - plus
-a **required** `storage` adapter. Web-only knobs (`request`, `headers`,
+`JsMediaCache.create` takes the JS core's own config - every knob from the
+[Vanilla JS configuration
+surface](/getting-started/configuration) applies,
+`storage` included. Web-only knobs (`request`, `headers`,
 `credentials`, `serviceWorker`, eviction-policy *instances*) work here and
 are simply not part of the native shape:
 
 ```typescript
-import { createJSBackend } from "media-cache/react-native"
+import { JsMediaCache } from "media-cache/react-native"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
-const backend = createJSBackend({
+const cache = await JsMediaCache.create({
   name: "media",
-  storage: new CacheApiStorageAdapter(),   // required on web
+  storage: new CacheApiStorageAdapter(),   // the default on web; named here to show where it goes
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -892,7 +892,7 @@ val cache = MediaCache.create(context, CacheConfig(
 
 ## React Native native cache configuration
 
-Each `createNativeBackend()` (or `MediaCache.create()`) call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
+Each `NativeMediaCache.create()` call creates a separate C++ `libmediacache` instance via the native SDK. The `name` field is required and becomes a subdirectory under the resolved location:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|

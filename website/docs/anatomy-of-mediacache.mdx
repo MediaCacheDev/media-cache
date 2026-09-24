@@ -41,7 +41,7 @@ flowchart LR
 
     subgraph js ["JS packages"]
         P_web["js/core<br/>(pure TS, no native)"]
-        P_rn["js/react-native<br/>MediaCache.ts + Handle.ts"]
+        P_rn["js/react-native<br/>native-media-cache.ts + Handle.ts"]
         P_ion["js/capacitor<br/>index.ts + Handle.ts"]
     end
 
@@ -336,7 +336,7 @@ or a concurrent GCD queue (iOS).
 ```mermaid
 sequenceDiagram
     participant App as App code [JS thread]
-    participant JS as MediaCache.ts +<br/>Handle.ts
+    participant JS as native-media-cache.ts +<br/>Handle.ts
     participant BR as TurboModule / bridge
     participant M as MediaCacheModule.kt<br/>[newCachedThreadPool]
     participant K as MediaCache.kt<br/>getBlocking

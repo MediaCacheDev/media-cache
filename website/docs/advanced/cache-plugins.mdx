@@ -277,15 +277,13 @@ const cache = MediaCache.create({
    });
    ```
 
-3. **Cover the web build too, if you have one.** An RN app that runs on web has a second engine, and the JS engine cannot resolve a C++ factory name. Each backend takes its own half - the same plugin, said the way that engine understands it:
+3. **Cover the web build too, if you have one.** An RN app that runs on web has a second engine, and the JS engine cannot resolve a C++ factory name. Each engine takes its own half - the same plugin, said the way that engine understands it:
 
    ```ts
-   const cache = await createReactNativeCache({
-     backends: {
-       ios: () => createNativeBackend({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
-       android: () => createNativeBackend({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
-       web: () => createJSBackend({ name: "my-cache", plugins: [myJsPlugin] }),
-     },
+   const cache = await MediaCache.create({
+     ios: () => NativeMediaCache.create({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
+     android: () => NativeMediaCache.create({ name: "my-cache", plugins: [{ type: "my-plugin", key: 0x42 }] }),
+     web: () => JsMediaCache.create({ name: "my-cache", plugins: [myJsPlugin] }),
    });
    ```
 

@@ -151,9 +151,10 @@ fields like `backoff` or `backoffJitter` only make sense on the parent
 `HttpRetryConfig`.
 
 ```ts
-import { createNativeBackend } from "media-cache-react-native";
+import { NativeMediaCache } from "media-cache-react-native";
 
-createNativeBackend({
+await NativeMediaCache.create({
+  name: "media",
   retry: {
     transport: {                   // connectivity lane - ON by default
       enabled: true,

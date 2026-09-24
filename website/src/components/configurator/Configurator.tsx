@@ -692,7 +692,7 @@ function hocDefs(fw: {
    * imports, and leaving them out is what made the old example unrunnable.
    */
   viewTags?: { module: string; names: string[] };
-  /** RN renames this one: the injected `cache` is a MediaCacheBackend. */
+  /** RN renames this one: the injected `cache` is the RN `MediaCache` - either engine. */
   cacheHoc: "withMediaCache" | "withCacheBackend";
   /** Renders an <img>/<Image> for a resolved src expression. */
   img: (src: string) => string;
@@ -1062,7 +1062,8 @@ const RN_HOOKS: HookDef[] = [
 }`,
   },
   // RN swaps withMediaCache for withCacheBackend - the injected `cache` prop
-  // is a MediaCacheBackend (the native bridge), not the JS-engine MediaCache.
+  // is the RN `MediaCache` (NativeMediaCache or JsMediaCache), not the JS
+  // engine's own class.
   ...hocDefs({
     module: "media-cache/react-native",
     view: "react",
@@ -5490,8 +5491,8 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     // A package is an engine: the JS engine and everything React-side ship in
     // `media-cache`, the C++ engine in `media-cache-react-native`. This config
-    // uses `createReactNativeCache` and `<CacheProvider>`, so the core is
-    // always in; the binding joins only when a native backend is selected.
+    // uses the core's `MediaCache.create` and `<CacheProvider>`, so the core is
+    // always in; the binding joins only when a native engine is selected.
     //
     // With no JS backend anywhere, everything the core supplies here is
     // engine-free, so the subpath that leaves the engine out of the graph does
@@ -5499,19 +5500,19 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     // ~20 KB and ~220 KB of bundle. Both paths export the same names.
     const coreRN = jsBackendUsed ? "media-cache/react-native" : "media-cache/react-native/hooks";
     const coreSymbols = [
-      "createReactNativeCache",
+      "MediaCache",
       "CacheProvider",
-      ...(jsBackendUsed ? ["createJSBackend"] : []),
+      ...(jsBackendUsed ? ["JsMediaCache"] : []),
     ];
     coreImports.push(`import { ${coreSymbols.join(", ")} } from "${coreRN}";`);
 
-    // On web, `createNativeBackend` resolves to a throwing stub via the
+    // On web, `NativeMediaCache` resolves to a throwing stub via the
     // package's `"browser"` field, so this import is safe to make
     // unconditionally - the per-platform factories below decide what runs.
     if (nativeBackendUsed) {
       pkgs.add("media-cache-react-native");
       coreImports.push(
-        `import { createNativeBackend } from "media-cache-react-native";`,
+        `import { NativeMediaCache } from "media-cache-react-native";`,
       );
     }
 
@@ -5546,7 +5547,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}// name: undefined, // default - only needed when several caches share storage`);
       }
-      // Only the native backend has a path: `createJSBackend` takes the JS
+      // Only the native engine has a path: `JsMediaCache.create` takes the JS
       // core's own config, where the cache root belongs to the storage adapter
       // and `basePath` is not an option at all.
       if (userBasePath && native) {
@@ -5762,11 +5763,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       const inner: string[] = [];
       if (platform === "web") {
         if (webSel === "custom-storage") {
-          inner.push(`      storage: new MyStorageAdapter(),`);
+          inner.push(`    storage: new MyStorageAdapter(),`);
         } else if (webAdapter) {
-          inner.push(`      storage: ${webAdapter.entry},`);
+          inner.push(`    storage: ${webAdapter.entry},`);
         } else if (opts.verbose) {
-          inner.push(`      // storage: default - CacheApiStorageAdapter`);
+          inner.push(`    // storage: default - CacheApiStorageAdapter`);
         }
       } else {
         // iOS / Android with the JS engine: native-FS adapter with the
@@ -5774,35 +5775,35 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         const adapter = RN_FS_ADAPTERS[mobileSelFor(platform)];
         inner.push(
           adapter
-            ? `      storage: ${adapter.entry}, // native download-to-storage: bytes never cross the JS bridge`
-            : `      storage: new MyStorageAdapter(), // custom - implement downloadToStorage() to keep downloads off the bridge`,
+            ? `    storage: ${adapter.entry}, // native download-to-storage: bytes never cross the JS bridge`
+            : `    storage: new MyStorageAdapter(), // custom - implement downloadToStorage() to keep downloads off the bridge`,
         );
       }
       // Metadata index: web-only adapters never leak into mobile blocks.
       if (jsIndexAdapter && (platform === "web" || !jsIndexAdapter.webOnly)) {
-        inner.push(`      indexStorage: ${jsIndexAdapter.entry},`);
+        inner.push(`    indexStorage: ${jsIndexAdapter.entry},`);
       } else if (opts.verbose) {
-        inner.push(`      // indexStorage: default - companion index on the storage backend`);
+        inner.push(`    // indexStorage: default - companion index on the storage backend`);
       }
-      inner.push(...coreInner("      "), ...sharedExtras("      ", false));
+      inner.push(...coreInner("    "), ...sharedExtras("    ", false));
       // JS-core-only extras (RAM read cache) - never emitted on native backends.
       if (ctx.toggles.memoryReadCache) {
         const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
         inner.push(
           memMb === 50
-            ? `      memoryReadCache: true, // RAM LRU over storage (default 50 MB)`
-            : `      memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
+            ? `    memoryReadCache: true, // RAM LRU over storage (default 50 MB)`
+            : `    memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
         );
       }
-      const innerBlock = inner.length > 0 ? "\n" + inner.join("\n") : "";
-      return `    ${platform}: () => createJSBackend({${innerBlock}\n    }),`;
+      if (inner.length === 0) return `  ${platform}: () => JsMediaCache.create({}),`;
+      return `  ${platform}: () => JsMediaCache.create({\n${inner.join("\n")}\n  }),`;
     }
 
     function nativeBackendBlock(platform: string): string {
       // `name` comes from sharedExtras, which emits it unconditionally for
       // native backends - hardcoding it here too produced a duplicate key.
-      const inner = [...coreInner("      "), ...nativeOnly("      "), ...sharedExtras("      ", true)];
-      return `    ${platform}: () => createNativeBackend({\n${inner.join("\n")}\n    }),`;
+      const inner = [...coreInner("    "), ...nativeOnly("    "), ...sharedExtras("    ", true)];
+      return `  ${platform}: () => NativeMediaCache.create({\n${inner.join("\n")}\n  }),`;
     }
 
     const backendLines: string[] = [];
@@ -5902,17 +5903,15 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
       ...(customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.rn] : []),
       "",
       "// Each per-platform factory only runs on the matching platform,",
-      "// so the native backend is never imported on web (and vice versa).",
-      "const cache = await createReactNativeCache({",
-      "  backends: {",
+      "// so the native engine is never created on web (and vice versa).",
+      "const cache = await MediaCache.create({",
       ...backendLines,
-      "  },",
       "});",
       ...rnSwLines,
       ...rnStateLines,
       "",
       "// Wrap your app once at the root - hooks and components resolve the",
-      "// backend from the nearest <CacheProvider>.",
+      "// cache from the nearest <CacheProvider>.",
       "export default function Root() {",
       "  return (",
       "    <CacheProvider value={cache}>",

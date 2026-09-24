@@ -167,6 +167,35 @@ for (const [platform, spec] of Object.entries(PER_ITEM_EXPECT)) {
   console.log(`✓ per-item ${platform}`);
 }
 
+// ─── React Native construction: MediaCache.create, one factory per engine ───
+//
+// The deprecated names still work, which is exactly why generated code could
+// drift back to them unnoticed.
+
+for (const [label, targets, sel] of [
+  ["all targets", ["ios", "android", "web"], {}],
+  ["native only", ["ios", "android"], {}],
+  ["JS engine on android", ["ios", "android"], { androidBackend: "js" }],
+] as const) {
+  const ctx = { ...defaultCtx("react-native"), targetPlatforms: [...targets] };
+  ctx.singleSelections = { ...ctx.singleSelections, ...sel };
+  for (const verbose of [false, true]) {
+    const { init } = generateCode(ctx as never, { verbose });
+    const problems = [
+      ...(/const cache = await MediaCache\.create\(\{\n  (ios|android|web): \(\) => /.test(init) ? [] : ["no flat MediaCache.create map"]),
+      ...(/createReactNativeCache|createJSBackend|createNativeBackend|MediaCacheBackend|backends:/.test(init) ? ["deprecated construction API"] : []),
+      ...((targets as readonly string[]).includes("web") && !/web: \(\) => JsMediaCache\.create\(/.test(init) ? ["web entry is not JsMediaCache.create"] : []),
+      ...(sel.androidBackend === "js" && !/android: \(\) => JsMediaCache\.create\(/.test(init) ? ["android JS entry is not JsMediaCache.create"] : []),
+      ...(!("androidBackend" in sel) && !/android: \(\) => NativeMediaCache\.create\(/.test(init) ? ["android entry is not NativeMediaCache.create"] : []),
+    ];
+    for (const p of problems) {
+      console.error(`✗ react-native construction (${label}${verbose ? ", verbose" : ""}): ${p}`);
+      failures++;
+    }
+  }
+  console.log(`✓ react-native construction ${label}`);
+}
+
 // ─── Full-view smoke: verbose mode surfaces every option incl. defaults ─────
 //
 // With everything at its default, minimal mode must omit the retry /

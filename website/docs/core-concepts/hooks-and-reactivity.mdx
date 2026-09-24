@@ -102,7 +102,7 @@ every one of these hooks has a matching higher-order-component
 
 | Hook | HOC | Injected prop |
 |---|---|---|
-| `useMediaCacheContext()` (web) / `useCacheBackend()` (RN) | `withMediaCache(Comp, opts?)` (web) / `withCacheBackend(Comp, opts?)` (RN) | `cache: MediaCache` (web) / `cache: MediaCacheBackend` (RN) |
+| `useMediaCacheContext()` (web) / `useCacheBackend()` (RN) | `withMediaCache(Comp, opts?)` (web) / `withCacheBackend(Comp, opts?)` (RN) | `cache: MediaCache` (web: the JS engine's class; RN: the interface both engines implement) |
 | `useCacheStoreContext()` | `withCacheStore(Comp, opts?)` | `store: CacheStore` |
 | `useCacheState(store)` | `withCacheState(Comp, opts?)` | `cacheState: CacheSnapshot` |
 | `useCachedMedia(url, opts?)` | `withCachedMedia(url, opts?)(Comp)` | `cachedMedia: UseCachedMediaResult` |
@@ -217,8 +217,8 @@ const Connected = withCachedMedia<Props>((p) => p.url)(
 The Preact entrypoint (`media-cache/preact`) ships the same set with
 `MediaCacheProvider` / `StoreProvider` from `preact`. The React Native
 entrypoint (`media-cache/react-native`) exports `withCacheBackend`
-(instead of `withMediaCache` - the injected `cache` is a
-`MediaCacheBackend`, not the JS-engine `MediaCache`) plus the same
+(instead of `withMediaCache` - the injected `cache` is the React Native
+`MediaCache` interface, which either engine may be behind) plus the same
 `withCachedMedia` / `withCachedSrc` / `withCachedEntry` /
 `withCacheDownload` / `withCacheState` set, all reading the store
 from `<StoreProvider>`. Behaviour (lazy progress emission, per-key
@@ -324,7 +324,7 @@ const { src } = useCachedVideo(cache, url, {
 });
 ```
 
-The `MediaCacheBackend` interface ensures hooks and components work identically regardless of which backend is active. The factory resolves the correct backend at runtime based on `Platform.OS`.
+The `MediaCache` interface ensures hooks and components work identically regardless of which engine is active. `MediaCache.create` picks the engine at runtime from the platform.
 
 
 </PlatformSection>
