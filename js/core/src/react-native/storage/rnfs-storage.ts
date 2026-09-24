@@ -6,6 +6,7 @@ import type {
 import { asError } from "../../errors.js";
 import { silentLog, type Log } from "../../logging/index.js";
 import type { RNFS, RNStorageConfig } from "../types.js";
+import { base64ToArrayBuffer, bytesToBase64 } from "../../base64.js";
 
 /**
  * Storage adapter backed by react-native-fs.
@@ -77,7 +78,7 @@ export class RNFSStorageAdapter implements StorageAdapter {
       await this.fs.mkdir(dir);
     }
 
-    const base64 = arrayBufferToBase64(data);
+    const base64 = bytesToBase64(new Uint8Array(data));
     await this.fs.writeFile(path, base64, "base64");
   }
 
@@ -250,22 +251,4 @@ async function readdirRecursiveRNFS(
     // Directory doesn't exist or unreadable
   }
   return results;
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
-
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer as ArrayBuffer;
 }

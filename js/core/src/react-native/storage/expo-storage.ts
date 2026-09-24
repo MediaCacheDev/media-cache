@@ -5,6 +5,7 @@ import type {
 } from "../../types.js";
 import { StorageError } from "../../errors.js";
 import type { ExpoFS, ExpoStorageConfig } from "../types.js";
+import { base64ToArrayBuffer, bytesToBase64 } from "../../base64.js";
 
 /**
  * Storage adapter backed by expo-file-system.
@@ -73,7 +74,7 @@ export class ExpoStorageAdapter implements StorageAdapter {
       await this.fs.makeDirectoryAsync(dir, { intermediates: true });
     }
 
-    const base64 = arrayBufferToBase64(data);
+    const base64 = bytesToBase64(new Uint8Array(data));
     await this.fs.writeAsStringAsync(uri, base64, { encoding: "base64" });
   }
 
@@ -204,22 +205,4 @@ async function readdirRecursiveExpo(
     // Directory doesn't exist
   }
   return results;
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
-
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer as ArrayBuffer;
 }

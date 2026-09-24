@@ -52,6 +52,7 @@ import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js"
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
 import { ttlIsSet } from "./ttl.js";
 import { resolveCacheKey } from "./cache-key.js";
+import { base64ToArrayBuffer } from "./base64.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
 import { asError, ConfigError, createAbortError } from "./errors.js";
 import { isFailureOnlyEntry } from "./negative-cache.js";
@@ -2933,24 +2934,17 @@ export class MediaCache {
 
 // ─── Internal Helpers ────────────────────────────────────────
 
-/** Decode a base64 string to a fresh ArrayBuffer (works in Node + browser). */
+/** Decode a base64 string to a fresh ArrayBuffer (works on every JS engine). */
 function decodeBase64(b64: string): ArrayBuffer {
-  // Prefer Node Buffer when available (avoids the per-char loop in atob).
+  // Prefer Node Buffer when available (native decode).
   const G = globalThis as unknown as {
     Buffer?: { from(s: string, enc: string): { buffer: ArrayBufferLike; byteOffset: number; byteLength: number } };
-    atob?: (s: string) => string;
   };
   if (typeof G.Buffer === "function" || (G.Buffer && typeof G.Buffer.from === "function")) {
     const b = G.Buffer!.from(b64, "base64");
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }
-  if (typeof G.atob !== "function") {
-    throw new Error("put: base64 decode unavailable on this platform");
-  }
-  const bin = G.atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out.buffer as ArrayBuffer;
+  return base64ToArrayBuffer(b64);
 }
 
 /** Strip leading directories from a path, accepting `/` and `\` separators. */
