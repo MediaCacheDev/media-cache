@@ -138,8 +138,9 @@ RN_METRO_IOS := $(if $(findstring release,$(RN_DETOX_IOS)),,start-metro)
 # and `RN_JS_ENGINE=jsc`, alone or together, build the tester as old arch and
 # on JavaScriptCore instead - e.g. `make e2e-rn-ios RN_ARCH=old RN_JS_ENGINE=jsc`
 # - and `tier3-jsi-index` fails unless the app is on the runtime asked for.
-# Nothing here reads them: `.detoxrc.js` (Android) and the Podfile (iOS) do,
-# from the environment make passes its command line into. On iOS a variant's
+# The builds read them from the environment make passes its command line into:
+# `.detoxrc.js` on Android, the Podfile on iOS. `start-metro` reads
+# RN_JS_ENGINE too, because Metro picks the bundle's syntax. On iOS a variant's
 # `pod install` rewrites the tracked `Podfile.lock`; the next default run's
 # `pod install` writes it back.
 
@@ -454,17 +455,32 @@ fixtures:
 #
 # Started the way start-test-server is, and left running afterwards for the same
 # reason - the next run reuses it. `make stop-metro` when you want it gone.
+# Metro, not the app, decides which engine a debug bundle is transformed for
+# (see examples/rn/app.config.js), so a Metro started for Hermes serves a JSC
+# build a bundle it cannot parse. The engine it was started for is kept in
+# `metro.engine`, and a mismatch restarts it. No file means Hermes: a Metro
+# started by hand with `npm start` is a default one.
+RN_METRO_ENGINE := $(or $(RN_JS_ENGINE),hermes)
+RN_METRO_ENGINE_FILE := examples/rn/metro.engine
+
 start-metro:
-	@if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
-		echo "📦 Metro already running on port 8081."; \
+	@running_engine=$$(cat $(RN_METRO_ENGINE_FILE) 2>/dev/null || echo hermes); \
+	if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running' && \
+		[ "$$running_engine" = "$(RN_METRO_ENGINE)" ]; then \
+		echo "📦 Metro already running on port 8081 ($(RN_METRO_ENGINE))."; \
 	else \
 		if lsof -i :8081 -sTCP:LISTEN >/dev/null 2>&1; then \
-			echo "📦 Port 8081 held by something that isn't Metro – stopping it..."; \
+			if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
+				echo "📦 Metro is serving $$running_engine bundles; restarting it for $(RN_METRO_ENGINE)..."; \
+			else \
+				echo "📦 Port 8081 held by something that isn't Metro – stopping it..."; \
+			fi; \
 			kill $$(lsof -t -i :8081) 2>/dev/null || true; \
 			sleep 1; \
 		fi; \
-		echo "📦 Starting Metro (log: examples/rn/metro.log)..."; \
-		( cd examples/rn && exec npm start >metro.log 2>&1 ) & \
+		echo "📦 Starting Metro for $(RN_METRO_ENGINE) (log: examples/rn/metro.log)..."; \
+		echo "$(RN_METRO_ENGINE)" > $(RN_METRO_ENGINE_FILE); \
+		( cd examples/rn && RN_JS_ENGINE=$(RN_METRO_ENGINE) exec npm start >metro.log 2>&1 ) & \
 		for _ in $$(seq 1 60); do \
 			if curl -sf http://localhost:8081/status 2>/dev/null | grep -q 'packager-status:running'; then \
 				echo "   Metro ready."; exit 0; \
@@ -477,6 +493,7 @@ start-metro:
 	fi
 
 stop-metro:
+	@rm -f $(RN_METRO_ENGINE_FILE)
 	@if lsof -i :8081 -sTCP:LISTEN >/dev/null 2>&1; then \
 		kill $$(lsof -t -i :8081) 2>/dev/null || true; \
 		echo "📦 Metro stopped."; \

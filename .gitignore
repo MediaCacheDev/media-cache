@@ -101,6 +101,8 @@ examples/rn/.expo/
 # Metro's transform + file-map caches, pointed here by metro.config.js so a
 # reset does not have to clear the machine-wide ones in $TMPDIR.
 examples/rn/.metro-cache/
+# The JS engine `make start-metro` last started Metro for.
+examples/rn/metro.engine
 # Regenerated on demand by the $(RN_DEBUG_KEYSTORE) target in the Makefile.
 examples/rn/android/app/debug.keystore
 examples/rn/android/.gradle/
