@@ -197,4 +197,108 @@ describe("Download Queue", () => {
       },
     );
   });
+
+  describe("cancelling by key", () => {
+    /** Hangs every request until its signal aborts; `respond` answers the n-th call instead. */
+    function createHangingFetcher(respond: (call: number) => boolean = () => false) {
+      let calls = 0;
+      return vi.fn((_url: string, init?: RequestInit) => {
+        const call = ++calls;
+        if (respond(call)) {
+          const body = new TextEncoder().encode(`response-${call}`);
+          return Promise.resolve(new Response(body, { status: 200 }));
+        }
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      });
+    }
+
+    it("stops a shared download for every caller, not just one", async () => {
+      const fetcher = createHangingFetcher();
+      const cache = new MediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
+      const cancelled: string[] = [];
+      cache.on("downloadCancelled", (e) => cancelled.push(e.key!));
+
+      const handles = [1, 2, 3].map(() => cache.get("https://cdn.example.com/hero.jpg"));
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+      await cache.cancelDownload(handles[0].key);
+
+      for (const h of handles) await expect(h).rejects.toMatchObject({ name: "AbortError" });
+      expect(cancelled).toEqual([handles[0].key]);
+      expect(cache.getQueueState()).toMatchObject({ active: 0, queued: 0 });
+    });
+
+    it("rejects a download that is still queued without ever fetching it", async () => {
+      const fetcher = createHangingFetcher();
+      const cache = new MediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        maxConcurrentDownloads: 1,
+      });
+
+      const running = cache.get("https://cdn.example.com/a.jpg");
+      const queued = cache.get("https://cdn.example.com/b.jpg");
+      await vi.waitFor(() => expect(cache.getQueueState().queued).toBe(1));
+      await cache.cancelDownload(queued.key);
+
+      await expect(queued).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(cache.getQueueState()).toMatchObject({ active: 1, queued: 0 });
+      running.cancel();
+    });
+
+    it("cancelAllDownloads stops running and queued downloads", async () => {
+      const fetcher = createHangingFetcher();
+      const cache = new MediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: fetcher,
+        maxConcurrentDownloads: 1,
+      });
+      const cancelled: string[] = [];
+      cache.on("downloadCancelled", (e) => cancelled.push(e.key!));
+
+      const handles = ["a", "b", "c"].map((n) => cache.get(`https://cdn.example.com/${n}.jpg`));
+      await vi.waitFor(() => expect(cache.getQueueState().queued).toBe(2));
+      await cache.cancelAllDownloads();
+
+      for (const h of handles) await expect(h).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(cancelled.sort()).toEqual(handles.map((h) => h.key).sort());
+    });
+
+    it("is a no-op for a key with nothing in flight", async () => {
+      const cache = new MediaCache({
+        storage: new MemoryStorageAdapter(),
+        request: createHangingFetcher(),
+      });
+      const cancelled = vi.fn();
+      cache.on("downloadCancelled", cancelled);
+
+      await cache.cancelDownload("https://cdn.example.com/nothing.jpg");
+      await cache.cancelAllDownloads();
+      expect(cancelled).not.toHaveBeenCalled();
+    });
+
+    // A cancelled caller's handle outlives its download; cancelling it later
+    // must not reach the next download for the same key.
+    it("a stale handle cancel leaves a newer download for the key alone", async () => {
+      const fetcher = createHangingFetcher((call) => call === 2);
+      const cache = new MediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
+
+      const first = cache.get("https://cdn.example.com/hero.jpg");
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+      await cache.cancelDownload(first.key);
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+
+      const second = cache.get("https://cdn.example.com/hero.jpg");
+      first.cancel();
+      const result = await second;
+      expect(new TextDecoder().decode(await result.data())).toBe("response-2");
+    });
+  });
 });

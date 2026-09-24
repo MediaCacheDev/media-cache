@@ -518,6 +518,8 @@ const PORTABLE_OPS: ReadonlyArray<{
       'lane-over-ceiling-concurrency',
       'lane-cancel-leaves-survivor',
       'lane-split-keeps-cheap-calls-live',
+      'cache-cancel-download-stops-sharers',
+      'cache-cancel-all-downloads',
     ],
   },
   {

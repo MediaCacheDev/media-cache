@@ -1,11 +1,11 @@
 /**
  * Dispatch tests for per-request `headers` and `retry` on the UNIFIED backend
- * path (`MediaCacheBackend.get`), as opposed to the direct `MediaCache.get`
+ * path (the shared `MediaCache.get`), as opposed to the direct `MediaCache.get`
  * path already covered by `get-dispatch.test.ts`.
  *
  * The distinction matters because these are two different call paths to the
  * same native core, and only the direct one used to carry these fields.
- * `NativeBackend.get` hand-copies an allowlist of options into
+ * `NativeMediaCache.get` hand-copies an allowlist of options into
  * `MediaCache.get` (it has to: `onProgress` is a JS closure and cannot
  * cross), and `headers` / `retry` were simply missing from that list. So the
  * hooks and the class HOCs - which all reach native through this seam -
@@ -22,11 +22,11 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { NativeBackend } from "../native-backend";
+import { NativeMediaCache } from "../native-media-cache";
 import type { RetryConfig } from "../types";
 
-describe("MediaCacheBackend.get - headers and retry dispatch", () => {
-  let backend: NativeBackend;
+describe("NativeMediaCache.get - headers and retry dispatch", () => {
+  let backend: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -39,7 +39,7 @@ describe("MediaCacheBackend.get - headers and retry dispatch", () => {
     delete (globalThis as { __mc_readBytes?: unknown }).__mc_readBytes;
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    backend = await NativeBackend.create({ name: "backend-get-dispatch" });
+    backend = await NativeMediaCache.create({ name: "backend-get-dispatch" });
   });
 
   function nativeGetOpts(): Record<string, unknown> {
@@ -72,7 +72,7 @@ describe("MediaCacheBackend.get - headers and retry dispatch", () => {
 
   it("carries headers alongside the rest of the allowlist", async () => {
     // Guards the allowlist as a whole: a future field added to
-    // BackendGetOptions without a copy line in `NativeBackend.get` is the
+    // BackendGetOptions without a copy line in `NativeMediaCache.get` is the
     // exact bug this file exists for.
     await backend.get("https://cdn.test/all.jpg", {
       headers: { "X-Tenant": "acme" },

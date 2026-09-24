@@ -101,7 +101,7 @@ function toBackendEvent(
   // Negative-cache payload, present only on the three negative-cache events -
   // no other core event declares these names, so no type gate is needed.
   // Narrowing this event to bytes-and-percent is why they never reached a
-  // `createReactNativeCache` subscriber while the type declared them, and
+  // React Native subscriber while the type declared them, and
   // suppression is invisible by construction: an event without its status and
   // retry time says only that *something* was withheld.
   const num = (k: string) =>
@@ -308,14 +308,6 @@ export class JsMediaCache implements MediaCache {
     });
   }
 
-  /**
-   * @deprecated Everything it was reached for is on {@link MediaCache} now.
-   * Kept until the tester app stops reaching through it (§8, step 6).
-   */
-  get inner(): CoreMediaCache {
-    return this._cache;
-  }
-
   /** @internal */
   get _core(): CoreMediaCache {
     return this._cache;
@@ -464,6 +456,14 @@ export class JsMediaCache implements MediaCache {
 
   clear(): Promise<void> {
     return this._cache.clear();
+  }
+
+  cancelDownload(key: string): Promise<void> {
+    return this._cache.cancelDownload(key);
+  }
+
+  cancelAllDownloads(): Promise<void> {
+    return this._cache.cancelAllDownloads();
   }
 
   flushIndex(): Promise<void> {
@@ -758,20 +758,4 @@ export class JsMediaCache implements MediaCache {
     // flush has landed, not merely that teardown was started.
     await this._cache.destroy();
   }
-}
-
-/**
- * @deprecated Renamed {@link JsMediaCache}. Kept until the tester app and docs
- * move off it (`docs/react-native-api-design.md` §8, steps 6 and 7).
- */
-export const JsBackend = JsMediaCache;
-/** @deprecated Renamed {@link JsMediaCache}. */
-export type JsBackend = JsMediaCache;
-
-/**
- * @deprecated Use `new JsMediaCache(config)` or {@link JsMediaCache.create}.
- * Kept until the tester app and docs move off it (§8, steps 6 and 7).
- */
-export function createJSBackend(config: JsMediaCacheConfig): JsMediaCache {
-  return new JsMediaCache(config);
 }

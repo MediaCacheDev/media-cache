@@ -1,3 +1,4 @@
+import { createAbortError } from "./errors.js";
 import type { CachedMedia, Priority, QueueState } from "./types.js";
 
 const PRIORITY_ORDER: Record<Priority, number> = {
@@ -14,6 +15,8 @@ interface QueueItem {
   resolve: (result: CachedMedia) => void;
   reject: (error: Error) => void;
   aborted: boolean;
+  /** Set once the item starts; the in-flight record this item's caller holds. */
+  entry?: InFlightEntry;
 }
 
 interface InFlightEntry {
@@ -66,15 +69,13 @@ export class DownloadQueue {
     const existing = this.inFlight.get(key);
     if (existing) {
       existing.subscribers++;
+      let released = false;
       return {
         promise: existing.promise,
         cancel: () => {
-          existing.subscribers--;
-          if (existing.subscribers <= 0) {
-            existing.controller.abort();
-            this.inFlight.delete(key);
-            this.onCancelled?.(key);
-          }
+          if (released) return;
+          released = true;
+          this.release(key, existing);
         },
         setPriority: () => {
           // Already running, priority change has no effect
@@ -101,6 +102,7 @@ export class DownloadQueue {
           subscribers: 1,
           controller,
         };
+        item.entry = entry;
         this.inFlight.set(key, entry);
         return entry.promise;
       },
@@ -117,14 +119,8 @@ export class DownloadQueue {
       cancel: () => {
         const wasAborted = item.aborted;
         item.aborted = true;
-        const entry = this.inFlight.get(key);
-        if (entry) {
-          entry.subscribers--;
-          if (entry.subscribers <= 0) {
-            entry.controller.abort();
-            this.inFlight.delete(key);
-            this.onCancelled?.(key);
-          }
+        if (item.entry) {
+          if (!wasAborted) this.release(key, item.entry);
         } else if (!wasAborted) {
           // Still queued (never started) - a cancel is still a cancellation.
           this.onCancelled?.(key);
@@ -135,6 +131,36 @@ export class DownloadQueue {
         this.reorderQueue();
       },
     };
+  }
+
+  /**
+   * Stop the download for `key` outright: abort the transfer and reject every
+   * caller sharing it, queued or running. This is the imperative statement
+   * about the download; the per-caller `cancel()` from {@link enqueue} only
+   * withdraws that caller, and the transfer stops when the last one leaves.
+   */
+  cancelKey(key: string): void {
+    let cancelled = false;
+    const entry = this.inFlight.get(key);
+    if (entry) {
+      this.inFlight.delete(key);
+      entry.controller.abort();
+      cancelled = true;
+    }
+    this.queue = this.queue.filter((item) => {
+      if (item.key !== key) return true;
+      if (!item.aborted) cancelled = true;
+      item.aborted = true;
+      item.reject(createAbortError("Download cancelled"));
+      return false;
+    });
+    if (cancelled) this.onCancelled?.(key);
+  }
+
+  /** {@link cancelKey} for every download running or queued. */
+  cancelAll(): void {
+    const keys = new Set([...this.inFlight.keys(), ...this.queue.map((item) => item.key)]);
+    for (const key of keys) this.cancelKey(key);
   }
 
   getState(): QueueState {
@@ -172,6 +198,23 @@ export class DownloadQueue {
     return this.queue.some((item) => item.key === key && !item.aborted);
   }
 
+  /**
+   * One caller leaves `entry`; the last one out aborts it. A no-op on the map
+   * once the record has settled or been cancelled, because by then a newer
+   * download may hold the key.
+   */
+  private release(key: string, entry: InFlightEntry): void {
+    entry.subscribers--;
+    if (entry.subscribers > 0 || this.inFlight.get(key) !== entry) return;
+    this.inFlight.delete(key);
+    entry.controller.abort();
+    this.onCancelled?.(key);
+  }
+
+  private forget(item: QueueItem): void {
+    if (item.entry && this.inFlight.get(item.key) === item.entry) this.inFlight.delete(item.key);
+  }
+
   private insertByPriority(item: QueueItem): void {
     const order = PRIORITY_ORDER[item.priority];
     let insertAt = this.queue.length;
@@ -203,11 +246,11 @@ export class DownloadQueue {
       item
         .execute()
         .then((result) => {
-          this.inFlight.delete(item.key);
+          this.forget(item);
           item.resolve(result);
         })
         .catch((error) => {
-          this.inFlight.delete(item.key);
+          this.forget(item);
           item.reject(error instanceof Error ? error : new Error(String(error)));
         })
         .finally(() => {

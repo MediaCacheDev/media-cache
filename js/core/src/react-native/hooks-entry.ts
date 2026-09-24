@@ -9,9 +9,9 @@
  *
  * That distinction has to be enforced by the entry rather than by intent:
  * Metro does not tree-shake, so importing one name from `media-cache/react-native`
- * brings the whole graph, and `createJSBackend` puts the core `MediaCache` class in it
+ * brings the whole graph, and `JsMediaCache` puts the core `MediaCache` class in it
  * (§15.5 - 226 KB against the 18 KB an app in this position uses). Nothing here
- * may import `./js-media-cache.js`, `./factory.js`, `./storage/*`,
+ * may import `./js-media-cache.js`, `./storage/*`,
  * `./use-player-adapter.js` or the video components; `dist-graph.test.ts`
  * checks the built bundle rather than trusting this comment.
  *
@@ -26,8 +26,7 @@
 // its whole startup from here and reach for `NativeMediaCache` from
 // `media-cache-react-native`. A `web:` factory calls `JsMediaCache.create`,
 // which comes from `media-cache/react-native` and brings the engine, as it
-// should: on web the engine is what runs. `createReactNativeCache` is the
-// deprecated spelling of the same thing.
+// should: on web the engine is what runs.
 export { MediaCache } from "./choose-media-cache.js";
 export type {
   MediaCachePlatform,
@@ -35,12 +34,6 @@ export type {
   MediaCacheSpec,
   MediaCacheFrom,
 } from "./choose-media-cache.js";
-export { createReactNativeCache } from "./factory.js";
-export type {
-  ReactNativeCacheConfig,
-  ReactNativeCacheEntry,
-  BackendSpec,
-} from "./factory.js";
 export { detectPlatform, detectPlatformAsync } from "./platform-storage.js";
 
 // Provider, store lookup and the shared context.

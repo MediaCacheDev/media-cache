@@ -1749,7 +1749,7 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 #
 #   make e2e-ionic-web - Capacitor MediaCacheWeb plugin (vite preview)
 #   make e2e-rn-web    - RN-Web (`react-native-web`) + media-cache-react-native
-#                        web stub + JS createJSBackend (expo export → npx serve)
+#                        web stub + JsMediaCache (expo export → npx serve)
 #   make e2e-web       - both, continue-on-fail aggregator
 #
 # Each target rebuilds the static bundle from the just-packed tarballs

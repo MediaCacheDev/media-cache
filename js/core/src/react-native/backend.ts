@@ -557,6 +557,17 @@ export interface MediaCache {
   /** Clear the entire cache. */
   clear(): Promise<void>;
 
+  /**
+   * Stop the download for `key`, whoever is waiting on it: the transfer is
+   * aborted, its partial bytes discarded, and every `get()` sharing it gets a
+   * cancelled result. `handle.cancel()` is the form that withdraws only its own
+   * caller and leaves the download to the others.
+   */
+  cancelDownload(key: string): Promise<void>;
+
+  /** {@link MediaCache.cancelDownload} for every download running or queued. */
+  cancelAllDownloads(): Promise<void>;
+
   /** Persist the index now rather than on its next scheduled write. */
   flushIndex(): Promise<void>;
 
@@ -737,10 +748,3 @@ export interface MediaCache {
   /** Tear down the cache and release resources. */
   destroy(): Promise<void>;
 }
-
-/**
- * @deprecated Renamed {@link MediaCache}, which both engines implement in full.
- * The name is kept until the tester app and docs move off it
- * (`docs/react-native-api-design.md` §8, steps 6 and 7).
- */
-export type MediaCacheBackend = MediaCache;

@@ -5,8 +5,8 @@
  * Detox covers the iOS / Android RN runtimes against the same
  * `testRegistry` op table; this Playwright suite covers Web -
  * specifically the `media-cache-react-native` package's `index.web.ts`
- * stub (so `createNativeBackend` is never bundled), plus the JS
- * `createJSBackend` driving `media-cache`'s Cache API storage adapter.
+ * stub (so `NativeMediaCache` is never reached), plus the JS
+ * `JsMediaCache` driving `media-cache`'s Cache API storage adapter.
  *
  * Two `webServer` entries:
  *

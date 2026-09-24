@@ -5330,6 +5330,81 @@ export function TestRunnerScreen() {
         }
       },
     },
+    // The imperative counterpart to the case above: `cache.cancelDownload(key)`
+    // is a statement about the download, so every caller sharing it loses it.
+    {
+      id: 'cache-cancel-download-stops-sharers',
+      label: 'cancelDownload(key) stops a download for every caller sharing it',
+      fn: async (): Promise<Result> => {
+        const mc = await createTestCache({ name: `mctest-cache-cancel-${Date.now()}` });
+        try {
+          await mc.clear();
+          const K = 3;
+          const url = `${TEST_URL_B}?cache-cancel=${Date.now()}&__delay_ms=3000`;
+          const startedAt = Date.now();
+          const handles = Array.from({ length: K }, () => mc.get(url));
+          await new Promise((r) => setTimeout(r, 250));
+          await mc.cancelDownload(handles[0]!.key);
+          const outcomes = await Promise.all(
+            handles.map(async (h) => {
+              try {
+                await h;
+                return 'resolved';
+              } catch (e: any) {
+                return e?.name ?? 'Error';
+              }
+            }),
+          );
+          const elapsedMs = Date.now() - startedAt;
+          const statuses = handles.map((h) => h.status);
+          const cached = await mc.has(handles[0]!.key);
+          return {
+            ok:
+              outcomes.every((o) => o === 'AbortError') &&
+              statuses.every((s) => s === 'cancelled') &&
+              !cached &&
+              elapsedMs < 2500,
+            data: { K, outcomes, statuses, cached, elapsedMs },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'cache-cancel-all-downloads',
+      label: 'cancelAllDownloads() stops every download in flight',
+      fn: async (): Promise<Result> => {
+        const mc = await createTestCache({ name: `mctest-cache-cancel-all-${Date.now()}` });
+        try {
+          await mc.clear();
+          const token = `cache-cancel-all=${Date.now()}`;
+          const startedAt = Date.now();
+          const handles = [TEST_URL_A, TEST_URL_B, TEST_URL_C].map((u) =>
+            mc.get(`${u}?${token}&__delay_ms=3000`),
+          );
+          await new Promise((r) => setTimeout(r, 250));
+          await mc.cancelAllDownloads();
+          const outcomes = await Promise.all(
+            handles.map(async (h) => {
+              try {
+                await h;
+                return 'resolved';
+              } catch (e: any) {
+                return e?.name ?? 'Error';
+              }
+            }),
+          );
+          const elapsedMs = Date.now() - startedAt;
+          return {
+            ok: outcomes.every((o) => o === 'AbortError') && elapsedMs < 2500,
+            data: { outcomes, statuses: handles.map((h) => h.status), elapsedMs },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
     {
       id: 'lane-split-keeps-cheap-calls-live',
       label: 'Lane: a cheap call answers while the lane is full of parked gets',

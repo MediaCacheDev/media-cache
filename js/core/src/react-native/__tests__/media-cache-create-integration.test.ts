@@ -1,16 +1,16 @@
 /**
- * Real integration tests for createReactNativeCache factory + CacheStore.
+ * Real integration tests for `MediaCache.create` + `createBackendCacheStore`.
  *
  * Uses real JsMediaCache instances with MemoryStorageAdapter. Tests that the
- * factory resolves backends correctly and that the resulting backend + store
+ * picker resolves the right cache and that the resulting cache + store
  * actually work end-to-end.
  */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createReactNativeCache } from "../factory.js";
-import { JsMediaCache, createJSBackend } from "../js-media-cache.js";
+import { MediaCache } from "../choose-media-cache.js";
+import { createBackendCacheStore } from "../backend-store.js";
+import { JsMediaCache } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import type { MediaCacheBackend } from "../backend.js";
 import type { CacheStore } from "../../state-store.js";
 
 const BODY = new TextEncoder().encode("factory-test-content");
@@ -29,15 +29,20 @@ function spyFetcher(body: Uint8Array = BODY) {
   );
 }
 
+async function withStore(cache: Promise<MediaCache>) {
+  const backend = await cache;
+  return { backend, store: createBackendCacheStore(backend, backend._log) };
+}
+
 function makeBackend(): JsMediaCache {
-  return createJSBackend({
+  return new JsMediaCache({
     storage: new MemoryStorageAdapter(),
     request: spyFetcher(),
   });
 }
 
-describe("createReactNativeCache - real integration", () => {
-  const backendsToCleanup: MediaCacheBackend[] = [];
+describe("MediaCache.create - real integration", () => {
+  const backendsToCleanup: MediaCache[] = [];
   const storesToCleanup: CacheStore[] = [];
 
   afterEach(() => {
@@ -53,18 +58,14 @@ describe("createReactNativeCache - real integration", () => {
     it("resolves web backend in jsdom environment", async () => {
       const webBackend = makeBackend();
       const defaultBackend = makeBackend();
-      const backend = await createReactNativeCache({
-        backends: { web: webBackend, default: defaultBackend },
-      });
+      const backend = await MediaCache.create({ web: webBackend, default: defaultBackend });
       backendsToCleanup.push(webBackend, defaultBackend);
       expect(backend).toBe(webBackend);
     });
 
     it("falls back to default when platform key not provided", async () => {
       const defaultBackend = makeBackend();
-      const backend = await createReactNativeCache({
-        backends: { default: defaultBackend },
-      });
+      const backend = await MediaCache.create({ default: defaultBackend });
       backendsToCleanup.push(defaultBackend);
       expect(backend).toBe(defaultBackend);
     });
@@ -73,7 +74,7 @@ describe("createReactNativeCache - real integration", () => {
       const ios = makeBackend();
       backendsToCleanup.push(ios);
       await expect(
-        createReactNativeCache({ backends: { ios } }),
+        MediaCache.create({ ios }),
       ).rejects.toThrow(/No cache configured/);
     });
 
@@ -83,13 +84,11 @@ describe("createReactNativeCache - real integration", () => {
       const native = vi.fn(() => {
         throw new Error("native factory must not run on web");
       });
-      const backend = await createReactNativeCache({
-        backends: {
+      const backend = await MediaCache.create({
           ios: native,
           android: native,
           web: () => webBackend,
-        },
-      });
+        });
       expect(backend).toBe(webBackend);
       expect(native).not.toHaveBeenCalled();
     });
@@ -104,9 +103,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const backend = await createReactNativeCache({
-        backends: { web: webBackend },
-      });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       const result = await backend.get(URL_A);
@@ -126,9 +123,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const backend = await createReactNativeCache({
-        backends: { web: webBackend },
-      });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       await backend.get(URL_A);
@@ -152,7 +147,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       await backend.prefetch!([URL_A, URL_B], { tags: ["feed"] });
@@ -172,7 +167,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       await backend.get(URL_A); // 1 fetch
@@ -186,7 +181,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       await backend.prefetch!([{ url: URL_A, options: { cacheKey: "custom-a" } }]);
@@ -202,7 +197,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const backend = await createReactNativeCache({ backends: { web: webBackend } });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       await backend.prefetch!([]);
@@ -210,18 +205,15 @@ describe("createReactNativeCache - real integration", () => {
     });
   });
 
-  // ── createStore: true ──────────────────────────────────────
+  // ── createBackendCacheStore ──────────────────────────────────────
 
-  describe("createStore: true", () => {
-    it("returns { backend, store } with a working CacheStore", async () => {
+  describe("createBackendCacheStore", () => {
+    it("builds a working CacheStore over the created cache", async () => {
       const webBackend = new JsMediaCache({
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const result = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const result = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
       storesToCleanup.push(result.store);
 
@@ -236,10 +228,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const { backend, store } = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const { backend, store } = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
       storesToCleanup.push(store);
 
@@ -258,10 +247,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const { backend, store } = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const { backend, store } = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
       storesToCleanup.push(store);
 
@@ -277,10 +263,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const { backend, store } = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const { backend, store } = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
       storesToCleanup.push(store);
 
@@ -298,10 +281,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: fetcher,
       });
-      const { store } = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const { store } = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
       storesToCleanup.push(store);
 
@@ -320,10 +300,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const { backend, store } = await createReactNativeCache({
-        createStore: true,
-        backends: { web: webBackend },
-      });
+      const { backend, store } = await withStore(MediaCache.create({ web: webBackend }));
       backendsToCleanup.push(webBackend);
 
       store.destroy();
@@ -347,9 +324,7 @@ describe("createReactNativeCache - real integration", () => {
         storage: new MemoryStorageAdapter(),
         request: spyFetcher(),
       });
-      const backend = await createReactNativeCache({
-        backends: { web: webBackend },
-      });
+      const backend = await MediaCache.create({ web: webBackend });
       backendsToCleanup.push(webBackend);
 
       const events: unknown[] = [];

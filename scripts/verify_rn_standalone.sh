@@ -63,7 +63,6 @@ import React from "react";
 import {
   MediaCache,
   NativeMediaCache,
-  createNativeBackend,
   CacheProvider,
   CachedVideo,
   StreamingVideo,
@@ -87,9 +86,8 @@ export async function boot(): Promise<Handle> {
     android: () => NativeMediaCache.create(config),
   });
   // Typed as the engine the factories build, so native-only members need no cast.
-  await cache.cancelAllDownloads();
-  const deprecated: NativeMediaCache = await createNativeBackend(config);
-  void deprecated;
+  const instanceId: number = cache.instanceId;
+  void instanceId;
   void mapBytesToTimeline;
   void setupWebServiceWorker;
   return cache.get("https://example.com/a.mp4", opts);

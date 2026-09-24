@@ -1139,7 +1139,7 @@ export interface NativeMediaCacheConfig {
    *
    * Native only, because this is the native backend's config. The web backend
    * says the same thing as the browser does - `credentials` on
-   * `createJSBackend({ … })` - where `true` here corresponds to `'include'`
+   * `JsMediaCache.create({ … })` - where `true` here corresponds to `'include'`
    * and `false` to `'omit'`. Worth setting both when you configure both
    * backends: a cross-origin request carries no cookie without `'include'`,
    * and `'include'` in turn needs the server to answer with
@@ -1236,9 +1236,6 @@ export interface NativeMediaCacheConfig {
    */
   sync?: SyncConfig;
 }
-
-/** @deprecated Renamed {@link NativeMediaCacheConfig}. */
-export type MediaCacheConfig = NativeMediaCacheConfig;
 
 /**
  * Index sync - reconcile the metadata index against the files on disk.

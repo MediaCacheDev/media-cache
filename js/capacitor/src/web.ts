@@ -223,13 +223,17 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   private listenerCaches = new Map<string, string>();
   /**
    * In-flight `cache.get(...)` handles, indexed by `(cacheId, key)`.
-   * Used by the Capacitor wire methods `cancelDownload` and
-   * `setPriority` to reach the JS core's `Handle.cancel()` /
-   * `Handle.setPriority()` without round-tripping through the
-   * browser fetch API. Entries are cleaned up when the handle settles
-   * so completed downloads don't pin handle references.
+   * Used by the Capacitor wire method `setPriority` to reach the JS
+   * core's `Handle.setPriority()`. Entries are cleaned up when the
+   * handle settles so completed downloads don't pin handle references.
    */
   private liveHandles = new Map<string, Map<string, HandleLike>>();
+  /**
+   * The same handles by `(cacheId, requestId)`, for a `cancelDownload`
+   * that names its caller: that one handle is cancelled, and the core
+   * keeps the download for anyone else sharing it.
+   */
+  private requestHandles = new Map<string, Map<number, HandleLike>>();
   /**
    * Blob URLs minted by `get()` in non-SW mode, indexed by
    * `cacheId → key → Set<blobUrl>`. The JS core's `Handle` is
@@ -524,6 +528,7 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     cacheId: string;
     url: string;
     options?: GetOptions;
+    requestId?: number;
   }): Promise<CachedMediaWire | null> {
     const cache = this.getCache(options.cacheId);
     const opts = options.options || {};
@@ -548,11 +553,11 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
       // resolves it against the moov, same as native).
       range: opts.range,
     });
-    // Index this handle by `(cacheId, key)` so `cancelDownload` /
-    // `setPriority` can find it. The JS core's `Handle` exposes
-    // `.key` synchronously the moment the handle is created, mirroring
-    // the native bindings' contract - no need to await resolution.
-    this.trackHandle(options.cacheId, handle as HandleLike);
+    // Index this handle so `cancelDownload` / `setPriority` can find it.
+    // The JS core's `Handle` exposes `.key` synchronously the moment the
+    // handle is created, mirroring the native bindings' contract - no need
+    // to await resolution.
+    this.trackHandle(options.cacheId, handle as HandleLike, options.requestId);
     const result = await handle;
     if (result == null) return null;
     // In non-SW mode the JS core materialises the cached bytes into a blob
@@ -901,25 +906,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     });
   }
 
-  async cancelDownload(options: { cacheId: string; key: string }): Promise<void> {
-    // Reach into the in-flight handle index and fire the JS core's
-    // `Handle.cancel()`. The JS core's queue handler tears
-    // down the underlying `fetch` (via AbortController) and emits a
-    // terminal `downloadCancelled` event, mirroring the native
-    // plugins' behaviour byte-for-byte.
-    const map = this.liveHandles.get(options.cacheId);
-    const handle = map?.get(options.key);
-    if (handle) handle.cancel();
+  async cancelDownload(options: {
+    cacheId: string;
+    key: string;
+    requestId?: number;
+  }): Promise<void> {
+    if (options.requestId !== undefined) {
+      // One caller withdrawing, as the native plugins do with the id: its own
+      // core handle, whose cancel leaves a shared download to the others.
+      this.requestHandles.get(options.cacheId)?.get(options.requestId)?.cancel();
+      return;
+    }
+    await this.caches.get(options.cacheId)?.cancelDownload(options.key);
   }
 
   async cancelAllDownloads(options: { cacheId: string }): Promise<void> {
-    const map = this.liveHandles.get(options.cacheId);
-    if (!map) return;
-    // Drain a snapshot - `cancel()` removes from the map via the
-    // settle hook, which would invalidate iteration mid-loop.
-    for (const handle of [...map.values()]) {
-      try { handle.cancel(); } catch { /* swallow */ }
-    }
+    await this.caches.get(options.cacheId)?.cancelAllDownloads();
   }
 
   async setPriority(options: {
@@ -970,13 +972,25 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
   }
 
   /**
-   * Track an in-flight handle so `cancelDownload` / `setPriority` /
-   * `cancelAllDownloads` can find it. Cleanup is hooked onto the
+   * Track an in-flight handle so `setPriority` and a request-scoped
+   * `cancelDownload` can find it. Cleanup is hooked onto the
    * handle's own settle path so completed downloads don't pin
    * references - the same lifecycle the React Native `Handle.ts`
    * uses for its lifecycle event listeners.
    */
-  private trackHandle(cacheId: string, handle: HandleLike): void {
+  private trackHandle(cacheId: string, handle: HandleLike, requestId?: number): void {
+    if (requestId !== undefined) {
+      let byId = this.requestHandles.get(cacheId);
+      if (!byId) {
+        byId = new Map();
+        this.requestHandles.set(cacheId, byId);
+      }
+      byId.set(requestId, handle);
+      const forget = () => {
+        this.requestHandles.get(cacheId)?.delete(requestId);
+      };
+      handle.then(forget, forget);
+    }
     // The JS core's `Handle` exposes `.key` synchronously
     // from the moment it's created.
     const key = handle.key;

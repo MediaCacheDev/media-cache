@@ -14,7 +14,6 @@ import {
   type BackendCacheEvent,
   type BackendEventType,
 } from 'media-cache/react-native';
-import { NativeMediaCache } from 'media-cache-react-native';
 import { DemoConfig } from '../cache-context';
 
 // Structural events change the *shape* of the list (rows added/removed) or the
@@ -157,13 +156,12 @@ export function DownloadsScreen() {
     enqueueVideo();
   }, [enqueueImages, enqueueVideo]);
 
-  // Cancelling is native-only; the JS engine has no cache-wide download list to stop.
   const cancelAll = useCallback(() => {
-    if (cache instanceof NativeMediaCache) void cache.cancelAllDownloads();
+    void cache.cancelAllDownloads();
   }, [cache]);
 
   const clearAll = useCallback(async () => {
-    if (cache instanceof NativeMediaCache) void cache.cancelAllDownloads();
+    void cache.cancelAllDownloads();
     await cache.clear();
   }, [cache]);
 
@@ -278,7 +276,7 @@ export function DownloadsScreen() {
                 <TouchableOpacity
                   style={styles.cancelBtn}
                   onPress={() => {
-                    if (cache instanceof NativeMediaCache) void cache.cancelDownload(entry.key);
+                    void cache.cancelDownload(entry.key);
                   }}>
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </TouchableOpacity>

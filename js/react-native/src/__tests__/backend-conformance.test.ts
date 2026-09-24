@@ -3,7 +3,7 @@
  * `MediaCache` contract (see scripts/gen-rn-shared.mjs). The binding
  * implements the copy so that a native-only app never needs `media-cache`
  * installed - which means nothing at build time would notice if the two
- * drifted apart, and a cache built with `createReactNativeCache` would then
+ * drifted apart, and `MediaCache.create` in the core would then
  * reject a `NativeMediaCache` it should accept.
  *
  * Here in the monorepo both packages exist, so this file asserts the two are
@@ -43,7 +43,7 @@ type Assert<T extends true> = T;
  * binding's has `deliver()` for records forwarded up from native. So the shapes
  * are compared without it, and the two engines' caches are then assigned
  * across whole - which is what an app does, handing either one to the other
- * package's `createReactNativeCache` or `CacheProvider`.
+ * package's `MediaCache.create` or `CacheProvider`.
  */
 type _Cache = Assert<Mutual<Omit<Core.MediaCache, "_log">, Omit<Copy.MediaCache, "_log">>>;
 export const _native: Core.MediaCache = null as unknown as NativeMediaCache;

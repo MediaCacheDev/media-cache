@@ -36,6 +36,8 @@ export function unmockedMediaCache(): MediaCache {
     pin: unmocked("pin"),
     unpin: unmocked("unpin"),
     clear: unmocked("clear"),
+    cancelDownload: unmocked("cancelDownload"),
+    cancelAllDownloads: unmocked("cancelAllDownloads"),
     flushIndex: unmocked("flushIndex"),
     sync: unmocked("sync"),
     stats: unmocked("stats"),

@@ -116,7 +116,7 @@ describe("native module graph", () => {
 
   it("reaches the backend implementation, so the walk is not trivially empty", () => {
     const names = [...files].map((f) => f.slice(SRC.length + 1));
-    expect(names).toContain("native-backend.ts");
+    expect(names).toContain("native-media-cache.ts");
     expect(names).toContain("backend-contract.ts");
     expect(files.size).toBeGreaterThan(8);
   });

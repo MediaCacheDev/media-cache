@@ -8,17 +8,17 @@
  */
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createJSBackend } from "../js-media-cache.js";
+import { JsMediaCache } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
-import type { MediaCacheBackend } from "../backend.js";
+import type { MediaCache } from "../backend.js";
 
 const BODY = new TextEncoder().encode("handle-surface-content");
 
 describe("the JS backend returns a real handle", () => {
-  let backend: MediaCacheBackend;
+  let backend: MediaCache;
 
   beforeEach(() => {
-    backend = createJSBackend({
+    backend = new JsMediaCache({
       storage: new MemoryStorageAdapter(),
       request: vi.fn(async () =>
         new Response(BODY as BodyInit, {

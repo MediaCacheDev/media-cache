@@ -6,10 +6,9 @@
  * under Expo Web, or any web build that consumes this package). On
  * native, Metro picks `src/index.ts` instead.
  *
- * On web there is no native module, so `NativeMediaCache` (and the
- * deprecated `createNativeBackend` / `NativeBackend`) are stubs that throw
- * with a clear message - they should only be reached if user code calls
- * them directly. The intended pattern is to pass factories to
+ * On web there is no native module, so `NativeMediaCache` is a stub that
+ * throws with a clear message - it should only be reached if user code calls
+ * it directly. The intended pattern is to pass factories to
  * `MediaCache.create`, which is real here, so each platform only builds
  * its own cache:
  *
@@ -110,8 +109,7 @@ export {
 export type { TimelineRange, KeyframeEntry } from "./buffer-timeline";
 
 const NATIVE_ON_WEB =
-  "[media-cache-react-native] NativeMediaCache (and the deprecated createNativeBackend / " +
-  "NativeBackend) are not available on web. Use JsMediaCache from 'media-cache/react-native' " +
+  "[media-cache-react-native] NativeMediaCache is not available on web. Use JsMediaCache from 'media-cache/react-native' " +
   "for the web cache, and pass factories to MediaCache.create so each platform only " +
   "builds its own:\n\n" +
   "  await MediaCache.create({\n" +
@@ -143,17 +141,6 @@ export type {
   MediaCacheSpec,
   MediaCacheFrom,
 } from "./choose-media-cache";
-
-/** @deprecated Renamed {@link NativeMediaCache}; see the native entry. */
-export const NativeBackend = NativeMediaCache;
-
-/**
- * @deprecated Use {@link NativeMediaCache.create}. On web, calling it throws
- * with a clear migration message.
- */
-export async function createNativeBackend(): Promise<never> {
-  throw new Error(NATIVE_ON_WEB);
-}
 
 /**
  * Stub for `serializeConfig` on web. Native-only utility; throws if

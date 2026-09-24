@@ -1453,7 +1453,7 @@ export default function App() {
 
 The result is typed by the factories you passed. Give it only
 `NativeMediaCache` factories and you get a `NativeMediaCache`, so native-only
-members such as `cancelAllDownloads()` need no cast. A mixed map like the one
+members such as `checkStoragePressure()` need no cast. A mixed map like the one
 above gives `NativeMediaCache | JsMediaCache`: everything on `MediaCache` is
 callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 
@@ -1506,9 +1506,11 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 
 ##### Coming from `createReactNativeCache`
 
-The earlier names still work, marked deprecated, except one: the binding's
-`MediaCache.create(config)` now means the per-platform map above, so a call
-that passed a native config there moves to `NativeMediaCache.create(config)`.
+The earlier names have been removed, so code that used them needs the
+replacements below. One old call still compiles but means something new: the
+binding's `MediaCache.create(config)` now takes the per-platform map above, so
+a call that passed a native config there moves to
+`NativeMediaCache.create(config)`.
 
 | Before | Now |
 |---|---|
@@ -4200,6 +4202,15 @@ starting its own - so overlapping `get()`s for one URL cost one fetch. When
 you don't need the results at all, [`prefetch()`](#prefetching) is the
 fire-and-forget form of the same fan-out at low priority.
 
+Because callers share downloads, there are two ways to cancel.
+`handle.cancel()` withdraws one caller: its handle reports `cancelled` at once,
+and the download stops only when nobody else is waiting on it.
+`cache.cancelDownload(key)` stops the download itself: the transfer is aborted,
+its partial bytes are discarded, and every caller sharing it gets a cancelled
+result. `cache.cancelAllDownloads()` does that for everything running or
+queued. All three exist on every binding, including the JS core and both React
+Native engines. Capacitor takes the key as `cancelDownload({ key })`.
+
 ### Cross-platform shape
 
 | Binding | `cache.get(url)` returns | Awaitable via | Per-item events | Cancel / SetPriority |
@@ -4260,10 +4271,12 @@ console.log(entry.src);
 off();
 ```
 
-> **Capacitor web parity.** On the web backend, `cancelDownload`,
-> `cancelAllDownloads`, and `setPriority` reach into the JS core's
-> `Handle.cancel()` / `.setPriority(...)`, so behaviour matches
-> iOS / Android.
+> **Capacitor web parity.** On the web backend, `cancelDownload` and
+> `cancelAllDownloads` call the JS core's own `cancelDownload(key)` /
+> `cancelAllDownloads()`, and `setPriority` reaches the in-flight handle's
+> `.setPriority(...)`, so behaviour matches iOS / Android: a cache-level
+> cancel stops the download for every caller sharing it, and each of their
+> handles reports `cancelled`.
 
 ---
 

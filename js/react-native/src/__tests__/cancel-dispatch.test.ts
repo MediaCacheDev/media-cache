@@ -82,6 +82,41 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
     expect(__mockNm.cancelDownloadRequest).not.toHaveBeenCalled();
   });
 
+  // The engine reports its own abort as a failed get; the handles the cache
+  // just cancelled must read as cancelled, as the JS engine's do.
+  it("cancelDownload settles every loading handle for the key as cancelled", async () => {
+    const getMock = __mockNm.get as ReturnType<typeof vi.fn>;
+    const hang = () => new Promise<never>(() => {});
+    getMock.mockImplementationOnce(hang).mockImplementationOnce(hang).mockImplementationOnce(hang);
+    const shared = [cache.get("https://cdn.test/hero.jpg"), cache.get("https://cdn.test/hero.jpg")];
+    const other = cache.get("https://cdn.test/other.jpg");
+
+    await cache.cancelDownload("https://cdn.test/hero.jpg");
+
+    for (const h of shared) {
+      expect(h.status).toBe("cancelled");
+      await expect(h).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(other.status).toBe("loading");
+    expect(__mockNm.cancelDownloadRequest).not.toHaveBeenCalled();
+  });
+
+  it("cancelAllDownloads settles every loading handle, and leaves settled ones alone", async () => {
+    const done = cache.get("https://cdn.test/done.jpg");
+    await done;
+    const getMock = __mockNm.get as ReturnType<typeof vi.fn>;
+    const hang = () => new Promise<never>(() => {});
+    getMock.mockImplementationOnce(hang).mockImplementationOnce(hang);
+    const loading = [cache.get("https://cdn.test/a.jpg"), cache.get("https://cdn.test/b.jpg")];
+
+    await cache.cancelAllDownloads();
+
+    expect(__mockNm.cancelAllDownloads).toHaveBeenCalledTimes(1);
+    for (const h of loading) await expect(h).rejects.toMatchObject({ name: "AbortError" });
+    expect(loading.map((h) => h.status)).toEqual(["cancelled", "cancelled"]);
+    expect(done.status).toBe("cached");
+  });
+
   it("falls back to the key-wide cancel against a native module that predates ids", async () => {
     const withdraw = __mockNm.cancelDownloadRequest;
     // Simulate an older build: the symbol simply isn't there.

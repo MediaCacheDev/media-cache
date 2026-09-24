@@ -3,9 +3,9 @@ import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { renderHook } from "@testing-library/react";
 import { CacheProvider, useCacheBackend, CacheBackendContext } from "../context.js";
-import type { MediaCacheBackend } from "../backend.js";
+import type { MediaCache } from "../backend.js";
 
-function createMockBackend(): MediaCacheBackend {
+function createMockBackend(): MediaCache {
   return {
     get: vi.fn() as any,
     has: vi.fn().mockResolvedValue(false),
@@ -23,7 +23,7 @@ function createMockBackend(): MediaCacheBackend {
     clearFailures: vi.fn(async () => 0),
     on: vi.fn().mockReturnValue(() => {}),
     destroy: vi.fn(),
-  } as unknown as MediaCacheBackend;
+  } as unknown as MediaCache;
 }
 
 describe("CacheProvider + useCacheBackend", () => {

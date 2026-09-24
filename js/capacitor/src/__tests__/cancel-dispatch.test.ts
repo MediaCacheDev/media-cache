@@ -21,6 +21,7 @@ const hoisted = vi.hoisted(() => {
     destroy: vi.fn(),
     get: vi.fn(),
     cancelDownload: vi.fn(),
+    cancelAllDownloads: vi.fn(),
     on: vi.fn(),
     addListener: vi.fn(),
     removeCacheListener: vi.fn(),
@@ -56,6 +57,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
     mockNative.create.mockResolvedValue({ cacheId: 'cancel-dispatch' });
     mockNative.get.mockResolvedValue({ src: 'file:///hero.jpg', key: URL, sizeBytes: 3 });
     mockNative.cancelDownload.mockResolvedValue(undefined);
+    mockNative.cancelAllDownloads.mockResolvedValue(undefined);
     mockNative.on.mockResolvedValue({ listenerId: 1 });
     mockNative.addListener.mockResolvedValue({ remove: async () => {} });
     cache = await MediaCache.create({ name: 'cancel-dispatch' });
@@ -97,6 +99,38 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
       cacheId: 'cancel-dispatch',
       key: URL,
     });
+  });
+
+  // The engine reports its own abort as a failed get; the handles the cache
+  // just cancelled must read as cancelled, as they do after `handle.cancel()`.
+  it('cancelDownload settles every loading handle for the key as cancelled', async () => {
+    const hang = () => new Promise<never>(() => {});
+    mockNative.get.mockImplementationOnce(hang).mockImplementationOnce(hang).mockImplementationOnce(hang);
+    const shared = [cache.getLive(URL), cache.getLive(URL)];
+    const other = cache.getLive('https://cdn.test/other.jpg');
+
+    await cache.cancelDownload({ key: URL });
+
+    for (const h of shared) {
+      expect(h.state.status).toBe('cancelled');
+      await expect(h).resolves.toBeNull();
+    }
+    expect(other.state.status).toBe('loading');
+    expect(mockNative.cancelDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancelAllDownloads settles every loading handle, and leaves settled ones alone', async () => {
+    const done = cache.getLive(URL);
+    await done;
+    const hang = () => new Promise<never>(() => {});
+    mockNative.get.mockImplementationOnce(hang).mockImplementationOnce(hang);
+    const loading = [cache.getLive('https://cdn.test/a.jpg'), cache.getLive('https://cdn.test/b.jpg')];
+
+    await cache.cancelAllDownloads();
+
+    expect(mockNative.cancelAllDownloads).toHaveBeenCalledWith({ cacheId: 'cancel-dispatch' });
+    expect(loading.map((h) => h.state.status)).toEqual(['cancelled', 'cancelled']);
+    expect(done.state.status).toBe('cached');
   });
 
   it('is idempotent - a second cancel does not withdraw twice', async () => {

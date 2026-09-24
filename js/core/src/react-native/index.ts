@@ -8,7 +8,6 @@ export type {
   MediaCacheFrom,
 } from "./choose-media-cache.js";
 export type {
-  MediaCacheBackend,
   BackendGetOptions,
   BackendPrefetchItem,
   BackendPutOptions,
@@ -33,10 +32,8 @@ export type {
   BackendWarmVideoSectionOptions,
   BackendWarmVideoSectionResult,
 } from "./backend.js";
-export { JsMediaCache, JsBackend, createJSBackend } from "./js-media-cache.js";
+export { JsMediaCache } from "./js-media-cache.js";
 export type { JsMediaCacheConfig } from "./js-media-cache.js";
-export { createReactNativeCache } from "./factory.js";
-export type { ReactNativeCacheConfig, ReactNativeCacheEntry, BackendSpec } from "./factory.js";
 
 // Context - app-wide CacheProvider
 export {
@@ -58,7 +55,7 @@ export { BlobUtilStorageAdapter } from "./storage/blob-util-storage.js";
 export { RNFSStorageAdapter } from "./storage/rnfs-storage.js";
 export { ExpoStorageAdapter } from "./storage/expo-storage.js";
 
-// Backend store (event-driven CacheStore for NativeBackend)
+// Backend store (event-driven CacheStore over either engine)
 export { createBackendCacheStore } from "./backend-store.js";
 
 // JSI zero-copy index fast path (Tier 3). Exposed so apps can verify the

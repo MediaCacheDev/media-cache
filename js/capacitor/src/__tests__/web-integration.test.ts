@@ -461,6 +461,67 @@ describe("MediaCacheWeb - real integration", () => {
     });
   });
 
+  // ── Cancel ─────────────────────────────────────────────────
+
+  describe("cancelDownload", () => {
+    // Answers after 80 ms unless aborted first.
+    function slowFetch() {
+      return globalFetchSpy.mockImplementation(
+        (_url: string | Request, init?: { signal?: AbortSignal }) =>
+          new Promise<Response>((resolve, reject) => {
+            const timer = setTimeout(() => resolve(new Response(BODY, { status: 200 })), 80);
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                reject(new DOMException("Aborted", "AbortError"));
+              },
+              { once: true },
+            );
+          }),
+      );
+    }
+
+    it("with a requestId withdraws that caller and leaves the download to the other", async () => {
+      const fetchSpy = slowFetch();
+      const leaving = plugin.get({ cacheId, url: URL_A, requestId: 1 });
+      const staying = plugin.get({ cacheId, url: URL_A, requestId: 2 });
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+      await plugin.cancelDownload({ cacheId, key: URL_A, requestId: 1 });
+
+      // The transfer survives as one fetch. The withdrawn caller's core handle
+      // still yields the bytes it shared; its Capacitor `Handle` has already
+      // settled `cancelled` by then.
+      expect((await staying)?.sizeBytes).toBe(BODY.byteLength);
+      expect((await leaving)?.sizeBytes).toBe(BODY.byteLength);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("without one stops the download for every caller", async () => {
+      const fetchSpy = slowFetch();
+      const first = plugin.get({ cacheId, url: URL_A, requestId: 1 });
+      const second = plugin.get({ cacheId, url: URL_A, requestId: 2 });
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+      await plugin.cancelDownload({ cacheId, key: URL_A });
+
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+      await expect(second).rejects.toMatchObject({ name: "AbortError" });
+      expect((await plugin.has({ cacheId, key: URL_A })).value).toBe(false);
+    });
+
+    it("cancelAllDownloads stops every download", async () => {
+      const fetchSpy = slowFetch();
+      const gets = [URL_A, URL_B].map((url) => plugin.get({ cacheId, url }));
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+
+      await plugin.cancelAllDownloads({ cacheId });
+
+      for (const g of gets) await expect(g).rejects.toMatchObject({ name: "AbortError" });
+    });
+  });
+
   // ── Events ─────────────────────────────────────────────────
 
   describe("events", () => {

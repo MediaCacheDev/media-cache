@@ -21,6 +21,8 @@ const SURFACE = [
   "_registerVideoChunk",
   "_resolveSignedUrlForKey",
   "_storage",
+  "cancelAllDownloads",
+  "cancelDownload",
   "clear",
   "clearFailure",
   "clearFailures",

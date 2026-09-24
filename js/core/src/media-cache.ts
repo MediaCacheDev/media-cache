@@ -1683,6 +1683,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     return queue.getState();
   }
 
+  async function cancelDownload(key: string): Promise<void> {
+    queue.cancelKey(key);
+  }
+
+  async function cancelAllDownloads(): Promise<void> {
+    queue.cancelAll();
+  }
+
   async function has(urlOrKey: string): Promise<boolean> {
     await ensureInitialized();
     // Either form is accepted. The argument is tried as a key first - for a
@@ -2190,6 +2198,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     _metricsSync: metricsSync,
     resetMetrics,
     getQueueState,
+    cancelDownload,
+    cancelAllDownloads,
     has,
     pin,
     unpin,
@@ -2655,6 +2665,16 @@ export interface MediaCache {
    */
   resetMetrics(): Promise<void>;
   getQueueState(): QueueState;
+  /**
+   * Stop the download for `key`, whoever is waiting on it. The transfer is
+   * aborted, its partial bytes are discarded, and every `get()` sharing it
+   * rejects with an `AbortError`, queued or running. `handle.cancel()` is the
+   * form that withdraws one caller and leaves the download to the others.
+   * A key with nothing in flight is a no-op.
+   */
+  cancelDownload(key: string): Promise<void>;
+  /** {@link MediaCache.cancelDownload} for every download running or queued. */
+  cancelAllDownloads(): Promise<void>;
   /**
    * Is there an entry for this URL or cache key? Accepts either - the argument
    * is tried as a key first, then resolved as a URL.

@@ -686,7 +686,7 @@ export default function App() {
 
 The result is typed by the factories you passed. Give it only
 `NativeMediaCache` factories and you get a `NativeMediaCache`, so native-only
-members such as `cancelAllDownloads()` need no cast. A mixed map like the one
+members such as `checkStoragePressure()` need no cast. A mixed map like the one
 above gives `NativeMediaCache | JsMediaCache`: everything on `MediaCache` is
 callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 
@@ -739,9 +739,11 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 
 #### Coming from `createReactNativeCache`
 
-The earlier names still work, marked deprecated, except one: the binding's
-`MediaCache.create(config)` now means the per-platform map above, so a call
-that passed a native config there moves to `NativeMediaCache.create(config)`.
+The earlier names have been removed, so code that used them needs the
+replacements below. One old call still compiles but means something new: the
+binding's `MediaCache.create(config)` now takes the per-platform map above, so
+a call that passed a native config there moves to
+`NativeMediaCache.create(config)`.
 
 | Before | Now |
 |---|---|

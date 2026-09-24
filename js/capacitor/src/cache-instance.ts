@@ -94,6 +94,8 @@ type ExplicitMethod =
   | 'listChunks'
   | 'setVideoEvictionMode'
   | 'getBufferedRanges'
+  | 'cancelDownload'
+  | 'cancelAllDownloads'
   | 'on';
 
 /**
@@ -276,6 +278,8 @@ export class CacheInstance {
   /** Lazily created: a cache nobody subscribes to pays nothing. */
   private _cadence?: NativeProgressCadence;
   private _logSubscription?: Promise<PluginListenerHandle>;
+  /** Handles still loading, by key, so {@link cancelDownload} can settle them. */
+  private _liveHandles = new Map<string, Set<Handle>>();
 
   constructor(init: CacheInstanceInit) {
     this._plugin = init.plugin;
@@ -406,20 +410,50 @@ export class CacheInstance {
     // download in the native engine; without an id the first cancel would abort it
     // for all of them and discard the bytes.
     const requestId = ++liveRequestIdCounter;
+    const promise = this._get(url, options, requestId);
 
-    return new Handle({
+    const handle = new Handle({
       plugin: this._plugin,
       cacheId: this._cacheId,
       url,
       key,
       options,
-      promise: this._get(url, options, requestId),
+      promise,
       requestId,
       subscribe,
       registerCadence: (eventType, everyMs) =>
         this._registerCadence(eventType, key, everyMs),
       log: this._log,
     });
+
+    let live = this._liveHandles.get(key);
+    if (!live) this._liveHandles.set(key, (live = new Set()));
+    live.add(handle);
+    const forget = () => {
+      live.delete(handle);
+      if (live.size === 0 && this._liveHandles.get(key) === live) this._liveHandles.delete(key);
+    };
+    promise.then(forget, forget);
+    return handle;
+  }
+
+  /**
+   * Stop the download for `key`, whoever is waiting on it: the transfer is
+   * aborted, its partial bytes discarded, and every `getLive()` handle sharing
+   * it reports `cancelled`. `handle.cancel()` is the form that withdraws only
+   * its own caller and leaves the download to the others.
+   */
+  async cancelDownload(options: { key: string }): Promise<void> {
+    for (const handle of [...(this._liveHandles.get(options.key) ?? [])]) handle._markCancelled();
+    await this._plugin.cancelDownload({ cacheId: this._cacheId, key: options.key });
+  }
+
+  /** {@link cancelDownload} for every download running or queued. */
+  async cancelAllDownloads(): Promise<void> {
+    for (const live of [...this._liveHandles.values()]) {
+      for (const handle of [...live]) handle._markCancelled();
+    }
+    await this._plugin.cancelAllDownloads({ cacheId: this._cacheId });
   }
 
   /**

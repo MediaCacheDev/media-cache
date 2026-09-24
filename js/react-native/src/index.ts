@@ -47,7 +47,6 @@ export type {
 } from './choose-media-cache';
 export { Handle } from './Handle';
 export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
-export { NativeBackend, createNativeBackend } from './native-backend';
 
 // The provider the components read. Shipping it here means a native-only app
 // can mount one without `media-cache` - and because the context object is

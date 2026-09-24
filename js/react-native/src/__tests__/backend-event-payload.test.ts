@@ -1,7 +1,7 @@
 /**
  * What the unified backend seam lets through.
  *
- * `NativeBackend.on` remaps every native event into a `BackendCacheEvent`, and
+ * `NativeMediaCache.on` remaps every native event into a `BackendCacheEvent`, and
  * that remap used to copy four fields: type, key, sizeBytes, percent. So the
  * negative-cache payload the plugins had been sending all along - the status,
  * the failure count, the retry time - reached `MediaCache.on(...)` and died at
@@ -25,7 +25,7 @@ const __resetNativeEvents = (
   RN as unknown as { __resetNativeEvents: () => void }
 ).__resetNativeEvents;
 
-import { NativeBackend } from "../native-backend";
+import { NativeMediaCache } from "../native-media-cache";
 import type { BackendCacheEvent } from "../backend-contract";
 
 /** `EVENT_TYPE_MAP` in `native-media-cache.ts`. */
@@ -36,8 +36,8 @@ const INSTANCE = 42;
 
 const KEY = "https://cdn.test/missing.jpg";
 
-describe("NativeBackend.on - event payload", () => {
-  let backend: NativeBackend;
+describe("NativeMediaCache.on - event payload", () => {
+  let backend: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -48,7 +48,7 @@ describe("NativeBackend.on - event payload", () => {
     __resetNativeEvents();
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    backend = await NativeBackend.create({ name: "backend-event-payload" });
+    backend = await NativeMediaCache.create({ name: "backend-event-payload" });
   });
 
   it("carries the negative-cache payload through the remap", () => {

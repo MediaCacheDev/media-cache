@@ -64,7 +64,7 @@ export type MediaCacheFrom<P> = {
 
 type NoExtraKeys<P> = Record<Exclude<keyof P, keyof MediaCachePlatforms>, never>;
 
-/** @internal Shared with the deprecated `createReactNativeCache`. */
+/** @internal The picker behind {@link MediaCache.create}. */
 export async function chooseMediaCache(platforms: MediaCachePlatforms): Promise<MediaCacheShape> {
   const platform = platforms.platform ?? (await detectPlatformAsync());
   const spec = (platform !== "unknown" ? platforms[platform] : undefined) ?? platforms.default;

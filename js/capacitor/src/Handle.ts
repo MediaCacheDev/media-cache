@@ -327,6 +327,24 @@ export class Handle implements PromiseLike<CachedMedia | null> {
           error: asError(error),
         });
       });
+    this._settleCancelled();
+  }
+
+  /**
+   * Settle a still-loading handle as cancelled without touching the download.
+   * For the cache's `cancelDownload({ key })`, which stops the download itself
+   * and would otherwise leave this handle to report the engine's abort as a
+   * failure.
+   *
+   * @internal
+   */
+  _markCancelled(): void {
+    if (this._cancelled || this._state.status !== 'loading') return;
+    this._cancelled = true;
+    this._settleCancelled();
+  }
+
+  private _settleCancelled(): void {
     this._setState({
       status: 'cancelled',
       error: new Error('cancelled'),

@@ -5,7 +5,7 @@
  * Verifies the full MediaCache contract end-to-end.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { JsMediaCache, JsBackend, createJSBackend } from "../js-media-cache.js";
+import { JsMediaCache } from "../js-media-cache.js";
 import { MemoryStorageAdapter } from "../../storage/memory-storage.js";
 import type { BackendCacheEvent, BackendEventType } from "../backend.js";
 
@@ -43,8 +43,8 @@ describe("JsMediaCache - real integration", () => {
   // ── Lifecycle ──────────────────────────────────────────────
 
   describe("lifecycle", () => {
-    it("createJSBackend returns a working JsMediaCache", async () => {
-      const b = createJSBackend({ storage: new MemoryStorageAdapter(), request: fetcher });
+    it("the constructor returns a working JsMediaCache", async () => {
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
       const result = await b.get(URL_A);
       // Memory storage off the web has no path and no blob: `src` is empty by
       // contract. `sizeBytes` is what says the get succeeded.
@@ -53,10 +53,6 @@ describe("JsMediaCache - real integration", () => {
       b.destroy();
     });
 
-    it("inner exposes the underlying MediaCache", () => {
-      expect(backend.inner).toBeDefined();
-      expect(typeof backend.inner.get).toBe("function");
-    });
   });
 
   // ── get / has / invalidate / clear ────────────────────────
@@ -250,20 +246,20 @@ describe("JsMediaCache - real integration", () => {
     });
   });
 
-  // ── Pin / Unpin (via inner) ────────────────────────────────
+  // ── Pin / Unpin ────────────────────────────────
 
   describe("pin / unpin", () => {
     it("pinned entry is reflected in getEntry", async () => {
       await backend.get(URL_A);
-      await backend.inner.pin(URL_A);
+      await backend.pin(URL_A);
       const entry = await backend.getEntry(URL_A);
       expect(entry!.pinned).toBe(true);
     });
 
     it("unpin clears pinned flag", async () => {
       await backend.get(URL_A);
-      await backend.inner.pin(URL_A);
-      await backend.inner.unpin(URL_A);
+      await backend.pin(URL_A);
+      await backend.unpin(URL_A);
       const entry = await backend.getEntry(URL_A);
       expect(entry!.pinned).toBe(false);
     });
@@ -340,7 +336,7 @@ describe("JsMediaCache - real integration", () => {
     expect(source.uri).toBe(URL_A);
   });
 
-  // ── The members MediaCacheBackend lacked ───────────────────
+  // ── The members the old backend interface lacked ───────────────────
 
   describe("body readers and subscribe options", () => {
     it("the result reads its body as bytes, text and JSON", async () => {
@@ -367,11 +363,54 @@ describe("JsMediaCache - real integration", () => {
     });
   });
 
+  describe("cache-level cancel", () => {
+    const hanging = () =>
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          }),
+      );
+
+    it("cancelDownload stops a download every caller shares", async () => {
+      const request = hanging();
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request });
+      try {
+        const first = b.get(URL_A);
+        const second = b.get(URL_A);
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+        await b.cancelDownload(first.key);
+        await expect(first).rejects.toMatchObject({ name: "AbortError" });
+        await expect(second).rejects.toMatchObject({ name: "AbortError" });
+        expect(first.status).toBe("cancelled");
+        expect(second.status).toBe("cancelled");
+      } finally {
+        await b.destroy();
+      }
+    });
+
+    it("cancelAllDownloads stops every running download", async () => {
+      const request = hanging();
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request });
+      try {
+        const handles = [b.get(URL_A), b.get(URL_B)];
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+        await b.cancelAllDownloads();
+        for (const h of handles) await expect(h).rejects.toMatchObject({ name: "AbortError" });
+      } finally {
+        await b.destroy();
+      }
+    });
+  });
+
   describe("the rest of MediaCache", () => {
-    it("create() resolves a working cache, and the old names still point at it", async () => {
+    it("create() resolves a working cache", async () => {
       const b = await JsMediaCache.create({ storage: new MemoryStorageAdapter(), request: fetcher });
       expect(b).toBeInstanceOf(JsMediaCache);
-      expect(JsBackend).toBe(JsMediaCache);
       await b.destroy();
     });
 
@@ -482,7 +521,7 @@ describe("JsMediaCache - real integration", () => {
     });
 
     it("exposes the core it adapts as _core, and no native instance id", () => {
-      expect(backend._core).toBe(backend.inner);
+      expect(typeof backend._core.get).toBe("function");
       expect((backend as { _nativeInstanceId?: number })._nativeInstanceId).toBeUndefined();
     });
   });

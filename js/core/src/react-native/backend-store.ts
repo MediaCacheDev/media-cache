@@ -289,7 +289,7 @@ const EMPTY_METRICS: CacheMetrics = {
 
 /**
  * Creates a `CacheStore` backed by a `MediaCache` (typically a
- * `NativeBackend` wrapping the C++ core).
+ * `NativeMediaCache` over the C++ core).
  *
  * The store subscribes to all backend events for reactivity. On mutation
  * events, it reads one entry at a time for incremental O(1) updates

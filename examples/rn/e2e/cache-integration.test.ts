@@ -974,7 +974,7 @@ describe("MediaCache Integration", () => {
     );
   });
 
-  // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `createNativeBackend`
+  // Closes the C3 audit gap (PRE_RELEASE_AUDIT). Two `NativeMediaCache.create`
   // calls must produce fully isolated cache instances: distinct
   // `cacheInstanceId`, isolated storage, isolated event streams, and
   // independent `destroy()`.
@@ -1542,6 +1542,21 @@ describe("MediaCache Integration", () => {
       data?.elapsedMs > 1200,
       `the cancels must land mid-download, took ${data?.elapsedMs}ms`,
     );
+  });
+
+  it("cancelDownload(key) stops a download for every caller sharing it", async () => {
+    const r = await tapAndWaitForResult("cache-cancel-download-stops-sharers", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    const data = r.data as any;
+    // The engine's abort reaches each handle as a failed get unless the cache
+    // settles its handles itself, so `failed` here means that step went missing.
+    assert.deepStrictEqual(data?.statuses, ["cancelled", "cancelled", "cancelled"]);
+    assert.strictEqual(data?.cached, false, "a cancelled download must leave no entry");
+  });
+
+  it("cancelAllDownloads() stops every download in flight", async () => {
+    const r = await tapAndWaitForResult("cache-cancel-all-downloads", 30000);
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
   });
 
   it("lane: a cheap call answers while the lane is full of parked gets", async () => {

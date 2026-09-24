@@ -17,11 +17,11 @@ import * as RN from "react-native";
 const __mockNm = (RN as unknown as { __mockNm: Record<string, ReturnType<typeof vi.fn>> })
   .__mockNm;
 
-import { createNativeBackend } from "../native-backend";
-import type { MediaCacheBackend } from "../backend-contract";
+import { NativeMediaCache } from "../native-media-cache";
+import type { MediaCache } from "../backend-contract";
 
 describe("the native backend returns a real handle", () => {
-  let backend: MediaCacheBackend;
+  let backend: MediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(__mockNm)) {
@@ -31,7 +31,7 @@ describe("the native backend returns a real handle", () => {
     }
     const { __resetJSIInstallStateForTests } = await import("../jsi-bridge");
     __resetJSIInstallStateForTests();
-    backend = await createNativeBackend({ name: "handle-surface" });
+    backend = await NativeMediaCache.create({ name: "handle-surface" });
   });
 
   it("carries the full set of controls", () => {

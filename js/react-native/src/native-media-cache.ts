@@ -813,6 +813,9 @@ export class NativeMediaCache implements MediaCache {
    */
   private static _requestIdCounter = 0;
 
+  /** Handles still loading, by key, so {@link cancelDownload} can settle them. */
+  private _liveHandles = new Map<string, Set<Handle>>();
+
   private _nm: MediaCacheNativeModule;
   private _instanceId: number;
   private _destroyed = false;
@@ -1054,6 +1057,15 @@ export class NativeMediaCache implements MediaCache {
       promise,
       requestId,
     });
+
+    let live = this._liveHandles.get(key);
+    if (!live) this._liveHandles.set(key, (live = new Set()));
+    live.add(handle);
+    const forget = () => {
+      live.delete(handle);
+      if (live.size === 0 && this._liveHandles.get(key) === live) this._liveHandles.delete(key);
+    };
+    promise.then(forget, forget);
 
     const onProgress = opts?.onProgress;
     if (onProgress) {
@@ -1779,11 +1791,15 @@ export class NativeMediaCache implements MediaCache {
    */
   async cancelDownload(key: string): Promise<void> {
     this.ensureAlive();
+    for (const handle of [...(this._liveHandles.get(key) ?? [])]) handle._markCancelled();
     await this._nm.cancelDownload(this._instanceId, key);
   }
 
   async cancelAllDownloads(): Promise<void> {
     this.ensureAlive();
+    for (const live of [...this._liveHandles.values()]) {
+      for (const handle of [...live]) handle._markCancelled();
+    }
     await this._nm.cancelAllDownloads(this._instanceId);
   }
 
