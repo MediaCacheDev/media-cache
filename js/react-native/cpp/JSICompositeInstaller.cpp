@@ -1,4 +1,5 @@
 #include "JSICompositeInstaller.h"
+#include "JSIArrayBuffer.h"
 #include "MediaCacheInstanceRegistry.h"
 
 // Cross-platform header lookup for libmediacache (see
@@ -47,7 +48,7 @@ jsi::Value bytesOrNull(jsi::Runtime& rt,
     return jsi::Value::null();
   }
   auto owned = std::make_shared<OwnedVecBuffer>(std::move(*maybe));
-  return jsi::Value(jsi::ArrayBuffer(rt, std::move(owned)));
+  return jsi::Value(toArrayBuffer(rt, std::move(owned)));
 }
 
 mediacache::MediaCache* lookupOrThrow(jsi::Runtime& rt, const jsi::Value& arg,

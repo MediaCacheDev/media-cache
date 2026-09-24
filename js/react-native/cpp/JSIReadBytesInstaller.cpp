@@ -1,4 +1,5 @@
 #include "JSIReadBytesInstaller.h"
+#include "JSIArrayBuffer.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -98,7 +99,7 @@ void installReadBytesBinding(jsi::Runtime& runtime) {
         }
 
         auto owned = std::make_shared<OwnedBuffer>(std::move(data), size);
-        return jsi::ArrayBuffer(rt, std::move(owned));
+        return toArrayBuffer(rt, std::move(owned));
       });
 
   runtime.global().setProperty(runtime, "__mc_readBytes", std::move(hostFn));
