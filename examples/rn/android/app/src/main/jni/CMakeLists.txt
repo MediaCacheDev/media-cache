@@ -17,9 +17,18 @@ cmake_minimum_required(VERSION 3.18)
 # linked into `libappmodules.so`. The demo-plugin sources (see below) live in
 # `src/main/cpp/` so they stay out of that glob.
 # ─────────────────────────────────────────────────────────────────────────────
+#
+# New arch only. The RN Gradle plugin passes REACT_ANDROID_DIR (and
+# PROJECT_BUILD_DIR) only when newArchEnabled=true; on old arch it does no NDK
+# setup at all, nothing loads libappmodules.so (MainApplication calls `load()`
+# behind IS_NEW_ARCHITECTURE_ENABLED), and the include would resolve to
+# `/cmake-utils/...`. libtester_plugins.so below is needed on both.
+# ─────────────────────────────────────────────────────────────────────────────
 project(appmodules)
 
-include("${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake")
+if(REACT_ANDROID_DIR)
+    include("${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake")
+endif()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # libtester_plugins.so - registers demo C++ CachePlugin factories (XOR,
