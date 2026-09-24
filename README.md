@@ -1297,15 +1297,19 @@ React Native supports two backends behind a unified `MediaCacheBackend` interfac
 | **JS Backend** | `media-cache/react-native` | - | MSE (web only) | Web / React Native Web, or when native compilation isn't needed |
 | **Native Backend** | `media-cache-react-native` | TurboModules / NativeModules | `<CachedVideo>` / `<StreamingVideo>` (ExoPlayer / AVPlayer) | iOS / Android - C++ core with streaming video |
 
-The native backend wraps the same Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. Both React Native architectures are supported and **auto-detected at runtime**:
+The native backend wraps the same Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs used by the native demo apps. It needs React Native 0.71 or later, and supports **every architecture and both JavaScript engines, with the same features on each**. The architecture is detected at runtime, so there is nothing to configure:
 
-| Architecture | Bridge | How it works |
+| Architecture | Native calls | JSI fast path |
 |---|---|---|
-| **New Architecture - bridge mode** (Fabric + TurboModules + legacy bridge) | JSI via codegen spec | Methods are dispatched via direct C++ function calls through JSI - no JSON serialization or async bridge hops. All methods return Promises and execute on background threads, so the JS thread is never blocked. The TypeScript spec (`NativeMediaCache.ts`) drives codegen for both iOS (Obj-C++) and Android (Kotlin). |
-| **New Architecture - bridgeless** (Fabric + TurboModules, no `RCTBridge`) | JSI via codegen spec + `CallInvoker`-installed body fast-path | Same TurboModule dispatch as bridge mode. `CachedMedia.data() / .text() / .json()` reads - which need a `jsi::Runtime *` to register a host function - install eagerly from `getTurboModule:` via `params.jsInvoker->invokeAsync` (the only bridgeless-safe path; `RCTBridge.runtime` and `javaScriptContextHolder` are unavailable). Falls back to a base64-encoded TurboModule call (`readBytes`) for the microsecond between module construction and async install landing. |
-| **Old Architecture** (Paper + Bridge) | Async JSON bridge | Falls back to `NativeModules.MediaCacheNative` automatically when TurboModules are unavailable. Body-method fast path uses the synchronous blocking `installJSI()` method to grab `RCTBridge.runtime`. |
+| **New Architecture - bridgeless** (Fabric + TurboModules, no `RCTBridge`; the default from RN 0.76) | TurboModule, generated from the TypeScript spec (`NativeMediaCache.ts`) | iOS installs it eagerly from `getTurboModule:` through the TurboModule `CallInvoker`, because there is no `RCTBridge` to take the runtime from. Android takes the runtime from `javaScriptContextHolder` on the first body read or `put`. |
+| **New Architecture - bridge mode** (Fabric + TurboModules + legacy bridge) | TurboModule | The synchronous `installJSI()` method takes the runtime from `RCTBridge.runtime` on iOS and `javaScriptContextHolder` on Android. |
+| **Old Architecture** (Paper + bridge) | `NativeModules.MediaCacheNative` - `TurboModuleRegistry` is empty here, and the fallback is automatic | Same `installJSI()` as bridge mode. React Native only builds a library's C++ for the new architecture, so on Android the binding builds its JSI library itself. |
 
-No configuration is needed - `media-cache-react-native` checks `TurboModuleRegistry` first and falls back to `NativeModules` transparently. All methods are fully async (Promise-based) on both architectures, so the JS thread is never blocked. Multiple independent cache instances are supported. The body-method fast path is exercised end-to-end by the Detox cases `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in `test-app-rn/e2e/cache-integration.test.ts`.
+**What JSI changes, and what it doesn't.** Every method is an async native call returning a Promise, on every architecture, and the work runs off the JS thread. JSI is only about moving bytes and reading the index: body reads (`data()` / `text()` / `json()`), `put` with bytes, byte ranges, composite members, and the index behind the reactive state layer. With JSI those are synchronous host functions that hand an `ArrayBuffer` straight to or from C++. Without it, the same calls go over the bridge as base64, about a third more data on the wire, with identical results. So a runtime where JSI can't be installed is slower at moving bytes and correct at everything. `typeof globalThis.__mc_readBytes === 'function'` tells you which one you have.
+
+**JavaScript engines.** Hermes and JavaScriptCore both work, on either architecture. JSI is React Native's engine-neutral C++ interface, so the fast path is the same code on both, with one difference: React Native's JavaScriptCore can't wrap native memory in an `ArrayBuffer`, so there reads copy the bytes once into a buffer JS allocates. Writes are zero-copy on both. Android's JavaScriptCore (`jsc-android`) is a 2019 WebKit build without `BigInt` or `atob` / `btoa`. The core uses none of them, and [a test](js/core/src/__tests__/engine-portability.test.ts) fails if any appear, so no polyfills are needed. In an Expo app you switch engines with `"jsEngine": "jsc"` in the app config.
+
+Multiple independent cache instances are supported. Detox runs the same suite against each architecture and engine: set `RN_ARCH=old` and/or `RN_JS_ENGINE=jsc` on `make e2e-rn-android` / `make e2e-rn-ios` (the default is new architecture on Hermes), and the case `tier3 jsi index: zero-copy index is installed and matches the bridge` asserts it got the runtime it asked for. The body-method paths are covered by `body methods: actually dispatch through JSI (not fetch fallback)` and `body methods: native bridge fallback path also returns correct bytes` in [`examples/rn/e2e/cache-integration.test.ts`](examples/rn/e2e/cache-integration.test.ts).
 
 #### Installation
 
@@ -3214,10 +3218,12 @@ walk a three-tier dispatch chain (re-checked on every call, so an asynchronous
 JSI install completing after JS startup is picked up automatically):
 
 1. **JSI fast path** (`globalThis.__mc_readBytes`) - zero-copy `ArrayBuffer`
-   backed by an mmap'd C++ buffer. Installed synchronously on old arch and new
-   arch with the legacy bridge (via `RCTBridge.runtime` /
-   `javaScriptContextHolder`), and asynchronously from `getTurboModule:` via
-   the TurboModule `CallInvoker` for bridgeless new arch.
+   backed by an mmap'd C++ buffer. Available on every architecture and on
+   Hermes and JavaScriptCore alike. Installed synchronously on old arch and new
+   arch with the legacy bridge (via `RCTBridge.runtime` on iOS,
+   `javaScriptContextHolder` on Android), on iOS bridgeless asynchronously from
+   `getTurboModule:` via the TurboModule `CallInvoker`, and on Android
+   bridgeless through `javaScriptContextHolder` as well.
 2. **Native bridge fallback** (`readBytes` returning base64) - always correct,
    covers the rare microsecond window before the eager async install lands and
    any future engine where JSI install fails. ~33% wire overhead versus JSI.
@@ -8912,7 +8918,7 @@ The envelope carries `strategy`, `priority`, `ignoreServerHeaders`, `includeQuer
 
 `MediaCache.put(url, bytes, options)` on RN dispatches through a two-tier chain that mirrors the body-read fast path (`__mc_readBytes`):
 
-1. **JSI fast path (`globalThis.__mc_writeBytes`).** A synchronous JSI host fn installed by the native module. Reads the JS-heap `ArrayBuffer` zero-copy via `jsi::ArrayBuffer::data(rt)`, walks the options object field-by-field via JSI, looks the cache instance up via a process-wide `mediacache::rn::InstanceRegistry`, and calls `mediacache::MediaCache::put(...)` directly - **no base64, no JSON marshalling, no async bridge round-trip**. Available on both old arch (Paper / JSC) and new arch (TurboModules / Hermes / bridgeless), iOS and Android. Installed eagerly from the platform module's `installJSI()` (synchronous) and from `getTurboModule:` via the JS-thread `CallInvoker` (covers iOS bridgeless, where `RCTBridge` is nil).
+1. **JSI fast path (`globalThis.__mc_writeBytes`).** A synchronous JSI host fn installed by the native module. Reads the JS-heap `ArrayBuffer` zero-copy via `jsi::ArrayBuffer::data(rt)`, walks the options object field-by-field via JSI, looks the cache instance up via a process-wide `mediacache::rn::InstanceRegistry`, and calls `mediacache::MediaCache::put(...)` directly - **no base64, no JSON marshalling, no async bridge round-trip**. Available on every architecture (old, new with the bridge, bridgeless) and on both Hermes and JavaScriptCore, iOS and Android. Installed from the platform module's synchronous `installJSI()`, and on iOS also from `getTurboModule:` via the JS-thread `CallInvoker` (covers iOS bridgeless, where `RCTBridge` is nil).
 2. **Bridge fallback (`nm.put(instanceId, url, base64, options)`).** Standard async TurboModule / `RCT_EXPORT_METHOD` returning the resolved key. Bytes are base64-encoded in JS, shipped as a JSON string, decoded native-side. Always correct on every RN runtime; strictly slower than JSI (+33% transit, base64 encode in JS, JSON marshal). Used only when the JSI install hasn't landed yet (typically a microsecond window between TurboModule construction and the eager `CallInvoker` install on bridgeless), or in test environments that mock the native module without JSI.
 
 Base64 string inputs (e.g. signed payloads) are decoded to an `ArrayBuffer` in JS once before entering the JSI host fn. `Uint8Array` views with non-zero `byteOffset` (from `subarray()` / `SharedArrayBuffer`) are repacked into a tightly-aligned `ArrayBuffer` so the C++ side reads `data(rt)` with no offset accounting.
@@ -8936,7 +8942,7 @@ The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `u
 
    With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
 
-2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, on old paper arch without JSI, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
+2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, before the lazy Android install lands, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
 
 **Layering - what actually holds the data:**
 
@@ -8951,7 +8957,7 @@ The store still materializes an immutable `Record<key, StoreEntry>` snapshot - t
 
 **Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction - so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
 
-You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `test-app-rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
+You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.get === 'function'`. It's exercised end-to-end by the Detox case `tier3 jsi index: zero-copy index is installed and matches the bridge` in `examples/rn/e2e/cache-integration.test.ts`, which asserts that entries, `keys()`/`size()`, **and** `stats()` / `metrics()` read through `__mc_index` match the bridge byte-for-byte.
 
 > `__mc_index` is an internal transport, not application API. App code should use `cache.get()` / the hooks / your state manager - those pick the fast path automatically.
 
@@ -10971,7 +10977,7 @@ general multi-part primitive from framework code. These bindings are
 **control-plane first**: by default you drive the native store (note / fetch /
 evict / list - the native layer owns the bytes and the network), so payloads do
 **not** cross the bridge. Reading/writing member **bytes** is opt-in (RN uses the
-JSI fast path on the new architecture and a base64 bridge on the old; Flutter
+JSI fast path on both architectures, with a base64 bridge fallback; Flutter
 uses FFI + a base64 MethodChannel fallback; Capacitor uses a base64 bridge).
 **Member granularity** is `Layer-2` (id-addressed members: manifest / segment /
 key) plus the full `VideoMemberStore` on every framework, and the lower-level
@@ -13703,9 +13709,22 @@ npx react-native run-ios
 npx react-native run-android
 ```
 
-The native module (`media-cache-react-native`) wraps the Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures.
+The native module (`media-cache-react-native`) wraps the Android (`media-cache-android`) and iOS (`MediaCacheKit`) SDKs via NativeModules. On iOS, the Podfile must include `MediaCacheKit` as a local pod dependency. The module is compatible with both old and new React Native architectures, on Hermes and JavaScriptCore.
 
-Adding a method to the TurboModule spec (`js/react-native/src/NativeMediaCache.ts`) has one extra step on Android: codegen only runs for the new architecture, so the old-arch base class (`android/src/oldarch/…/MediaCacheModuleSpec.kt`) has to declare the same surface itself. Run [`make gen-rn-oldarch-spec`](scripts/gen-rn-oldarch-spec.mjs) and commit the result; `make check-rn-oldarch-spec` and [a parity test](js/react-native/src/__tests__/oldarch-spec-parity.test.ts) in the normal suite fail if the two drift. It matters because the example app is new-arch: a missing entry compiles cleanly in this repo and fails only in an app built with `newArchEnabled=false`, as `'<name>' overrides nothing`.
+The example app builds as new architecture on Hermes by default. To build and test another combination, pass `RN_ARCH=old` and/or `RN_JS_ENGINE=jsc` to the e2e targets:
+
+```bash
+make e2e-rn-android RN_ARCH=old                   # old architecture, Hermes
+make e2e-rn-android RN_JS_ENGINE=jsc              # new architecture, JavaScriptCore
+make e2e-rn-ios RN_ARCH=old RN_JS_ENGINE=jsc      # old architecture, JavaScriptCore
+```
+
+Android reads the flags in `.detoxrc.js` and iOS in the Podfile. `start-metro` reads `RN_JS_ENGINE` as well, because Metro produces different syntax for each engine, and it restarts a Metro already serving the other one. On iOS a variant's `pod install` rewrites the tracked `Podfile.lock`; the next default run writes it back.
+
+Two things break only in a variant. Both are guarded in the normal suites, so you don't need a variant run to catch them:
+
+- **Adding a method to the TurboModule spec** (`js/react-native/src/NativeMediaCache.ts`) has one extra step on Android: codegen only runs for the new architecture, so the old-arch base class (`android/src/oldarch/…/MediaCacheModuleSpec.kt`) has to declare the same surface itself. Run [`make gen-rn-oldarch-spec`](scripts/gen-rn-oldarch-spec.mjs) and commit the result; `make check-rn-oldarch-spec` and [a parity test](js/react-native/src/__tests__/oldarch-spec-parity.test.ts) in the normal suite fail if the two drift. A missing entry compiles cleanly in a new-arch build and fails only with `newArchEnabled=false`, as `'<name>' overrides nothing`.
+- **Using `BigInt`, `atob` or `btoa` in `js/core`.** Android's JavaScriptCore has none of them. A `BigInt` literal fails the parse of the whole bundle, so every screen is blank; `atob` / `btoa` fail only on the path that calls them. [`engine-portability.test.ts`](js/core/src/__tests__/engine-portability.test.ts) rejects all three outside the browser-only service worker, and [`js/core/src/base64.ts`](js/core/src/base64.ts) is the engine-independent base64 to use instead.
 
 ### Flutter
 

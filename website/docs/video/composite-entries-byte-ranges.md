@@ -91,7 +91,7 @@ general multi-part primitive from framework code. These bindings are
 **control-plane first**: by default you drive the native store (note / fetch /
 evict / list - the native layer owns the bytes and the network), so payloads do
 **not** cross the bridge. Reading/writing member **bytes** is opt-in (RN uses the
-JSI fast path on the new architecture and a base64 bridge on the old; Flutter
+JSI fast path on both architectures, with a base64 bridge fallback; Flutter
 uses FFI + a base64 MethodChannel fallback; Capacitor uses a base64 bridge).
 **Member granularity** is `Layer-2` (id-addressed members: manifest / segment /
 key) plus the full `VideoMemberStore` on every framework, and the lower-level

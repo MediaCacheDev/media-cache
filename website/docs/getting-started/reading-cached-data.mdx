@@ -60,10 +60,12 @@ walk a three-tier dispatch chain (re-checked on every call, so an asynchronous
 JSI install completing after JS startup is picked up automatically):
 
 1. **JSI fast path** (`globalThis.__mc_readBytes`) - zero-copy `ArrayBuffer`
-   backed by an mmap'd C++ buffer. Installed synchronously on old arch and new
-   arch with the legacy bridge (via `RCTBridge.runtime` /
-   `javaScriptContextHolder`), and asynchronously from `getTurboModule:` via
-   the TurboModule `CallInvoker` for bridgeless new arch.
+   backed by an mmap'd C++ buffer. Available on every architecture and on
+   Hermes and JavaScriptCore alike. Installed synchronously on old arch and new
+   arch with the legacy bridge (via `RCTBridge.runtime` on iOS,
+   `javaScriptContextHolder` on Android), on iOS bridgeless asynchronously from
+   `getTurboModule:` via the TurboModule `CallInvoker`, and on Android
+   bridgeless through `javaScriptContextHolder` as well.
 2. **Native bridge fallback** (`readBytes` returning base64) - always correct,
    covers the rare microsecond window before the eager async install lands and
    any future engine where JSI install fails. ~33% wire overhead versus JSI.
