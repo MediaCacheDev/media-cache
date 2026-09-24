@@ -285,8 +285,8 @@ html.docs-doc-id-configurator .footer {
   /* Top, not centre: the logo reads as a masthead over the selections rather
      than a splash screen floating in the middle of them. */
   justify-content: flex-start;
-  /* Tight enough that two lines of tagline still clear the hint pinned at the
-     masthead's bottom edge. */
+  /* Tight enough that the reel's reserved lines still clear the hint pinned at
+     the masthead's bottom edge. */
   gap: 14px;
   padding-top: 6px;
   overflow: hidden;
@@ -340,7 +340,7 @@ html.docs-doc-id-configurator .footer {
 
 /* Fixed height, so a two-line tagline arriving after a one-line one does not
    move the logo. Two lines' worth, which is what the longest of them wraps to
-   at this column's width. */
+   at this column's width; three on a portrait phone, below. */
 .cfg-hero-reel {
   position: relative;
   /* Wide enough that the longest tagline still takes two lines at the size
@@ -362,12 +362,21 @@ html.docs-doc-id-configurator .footer {
 }
 
 /* One column instead of two, so the reel has roughly a phone's width to wrap
-   in. Every tagline still comes in under the two lines the box reserves - the
-   italic serif is narrow - but only just, hence the step down. */
+   in, hence the step down. */
 @media (max-width: 700px) {
   .cfg-hero-reel {
     font-size: 19px;
     margin-top: -32px;
+  }
+}
+
+/* A portrait phone: the reel is under 362px wide, and the longest taglines
+   wrap to a third line. Above this width they all fit in two - and a
+   landscape phone, the next size up, has no room for a third between the
+   logo and the hint. */
+@media (max-width: 405px) {
+  .cfg-hero-reel {
+    height: calc(3 * 1.45em);
   }
 }
 

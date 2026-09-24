@@ -47,6 +47,18 @@ const TAGLINES = [
   "Amor fati: love thy cache miss, for it cometh but once.",
   "There are no files. There are only byte-ranges.",
   "The herd downloadeth the whole file. Thou art not of the herd.",
+  "There are but two hard things: naming, and cache invalidation. I have done both, and I am not well.",
+  "To stream is to suffer. To cache is to find some meaning in the suffering.",
+  "We have caching in order not to die of the truth about mobile networks.",
+  "The more we cache, the slower we appear to those who measure only the first request.",
+  "It is not a lack of bandwidth, but a lack of caching, that maketh unhappy apps.",
+  "He who cannot cache for himself shall be throttled by others.",
+  "Is the download merely a mistake of the network? Or the network merely a mistake of the download?",
+  "There is always some madness in prefetching. But there is also always some reason in madness.",
+  "Everything the CDN saith is a lie, and every byte it hath, it hath stolen.",
+  "In the cold path, all the interesting bytes are missing.",
+  "Some will not hear of caching, lest their illusions about bandwidth be destroyed.",
+  "And those who were seen scrubbing instantly were thought insane by those who could not hear the cache.",
 ];
 
 /**
