@@ -224,6 +224,17 @@ export function buildFmp4Init(
  * fresh buffer holding the rewritten moov; the caller is responsible for
  * patching the moov size header afterwards.
  */
+const TWO_POW_32 = 4294967296;
+
+/**
+ * A box's 64-bit extended size, exact below 2^53 - past any box that fits in
+ * memory. Not BigInt: React Native's JavaScriptCore on Android has none, and a
+ * BigInt literal fails the parse of the whole bundle there, not just this path.
+ */
+function readLargeSize(view: DataView, offset: number): number {
+  return view.getUint32(offset) * TWO_POW_32 + view.getUint32(offset + 4);
+}
+
 function insertMvexAfterMvhd(moov: Uint8Array, mvex: Uint8Array): Uint8Array {
   const view = new DataView(moov.buffer, moov.byteOffset, moov.byteLength);
   const moovHeader = view.getUint32(0) === 1 ? 16 : 8;
@@ -233,11 +244,7 @@ function insertMvexAfterMvhd(moov: Uint8Array, mvex: Uint8Array): Uint8Array {
   let pos = moovHeader;
   while (pos + 8 <= moov.byteLength) {
     let boxSize = view.getUint32(pos);
-    if (boxSize === 1) {
-      boxSize = Number(
-        (BigInt(view.getUint32(pos + 8)) << 32n) | BigInt(view.getUint32(pos + 12)),
-      );
-    }
+    if (boxSize === 1) boxSize = readLargeSize(view, pos + 8);
     if (boxSize === 0 || boxSize < 8) break;
     const type = String.fromCharCode(
       view.getUint8(pos + 4), view.getUint8(pos + 5),
@@ -262,9 +269,8 @@ function patchBoxSize(data: Uint8Array, offset: number): void {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const size = data.byteLength - offset;
   if (view.getUint32(offset) === 1) {
-    const big = BigInt(size);
-    view.setUint32(offset + 8, Number(big >> 32n));
-    view.setUint32(offset + 12, Number(big & 0xffffffffn));
+    view.setUint32(offset + 8, Math.floor(size / TWO_POW_32));
+    view.setUint32(offset + 12, size >>> 0);
   } else {
     view.setUint32(offset, size);
   }
@@ -280,9 +286,7 @@ function collectTrakIds(moovData: ArrayBuffer): number[] {
     let boxSize = view.getUint32(pos);
     let header = 8;
     if (boxSize === 1) {
-      boxSize = Number(
-        (BigInt(view.getUint32(pos + 8)) << 32n) | BigInt(view.getUint32(pos + 12)),
-      );
+      boxSize = readLargeSize(view, pos + 8);
       header = 16;
     }
     if (boxSize === 0 || boxSize < header) break;
@@ -344,9 +348,7 @@ function zeroSampleTables(data: Uint8Array, limit: number): void {
       let headerSize = 8;
       if (boxSize === 1 && pos + 16 <= end) {
         // 64-bit extended size
-        boxSize = Number(
-          (BigInt(view.getUint32(pos + 8)) << 32n) | BigInt(view.getUint32(pos + 12))
-        );
+        boxSize = readLargeSize(view, pos + 8);
         headerSize = 16;
       }
       if (boxSize < headerSize) break;

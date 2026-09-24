@@ -247,13 +247,14 @@ export function resolvePhysicalPath(
  * `RangeStore::hashKey` implementation so the JS-side `hashed` layout is
  * byte-for-byte identical to the native engine's directory names.
  *
- * Uses BigInt arithmetic to stay portable across JS runtimes that lack
- * 64-bit integer ops (everywhere bar Node ≥ 10.4 / modern browsers).
+ * No BigInt: React Native's JavaScriptCore on Android has none, and a BigInt
+ * literal anywhere in the bundle fails the parse of the whole app there. The
+ * 64-bit state is four 16-bit limbs instead (`h0` least significant). The
+ * prime is 2^40 + 0x1b3, so a multiply is each limb times 0x1b3 plus the
+ * state shifted left 40 bits - of which only `h0` and `h1` survive the mod
+ * 2^64 - and no intermediate exceeds 2^27.
  */
 export function fnv1a64Hex(input: string): string {
-  const FNV_OFFSET = 0xcbf29ce484222325n;
-  const FNV_PRIME = 0x100000001b3n;
-  const MASK64 = 0xffffffffffffffffn;
   // Hash the UTF-8 byte sequence (not UTF-16 code units) so the result is
   // byte-for-byte identical to libmediacache's `fnv1a64(std::string)`, which
   // walks `unsigned char` over a UTF-8 byte buffer.
@@ -261,12 +262,25 @@ export function fnv1a64Hex(input: string): string {
     typeof TextEncoder !== "undefined"
       ? new TextEncoder().encode(input)
       : utf8EncodeFallback(input);
-  let h = FNV_OFFSET;
+  // Offset basis 0xcbf29ce484222325.
+  let h0 = 0x2325;
+  let h1 = 0x8422;
+  let h2 = 0x9ce4;
+  let h3 = 0xcbf2;
   for (let i = 0; i < bytes.length; i++) {
-    h ^= BigInt(bytes[i]);
-    h = (h * FNV_PRIME) & MASK64;
+    h0 ^= bytes[i];
+    const t0 = h0 * 0x1b3;
+    let t1 = h1 * 0x1b3;
+    let t2 = h2 * 0x1b3 + (h0 << 8);
+    const t3 = h3 * 0x1b3 + (h1 << 8);
+    t1 += t0 >>> 16;
+    t2 += t1 >>> 16;
+    h0 = t0 & 0xffff;
+    h1 = t1 & 0xffff;
+    h2 = t2 & 0xffff;
+    h3 = (t3 + (t2 >>> 16)) & 0xffff;
   }
-  return h.toString(16).padStart(16, "0");
+  return [h3, h2, h1, h0].map((limb) => limb.toString(16).padStart(4, "0")).join("");
 }
 
 function utf8EncodeFallback(s: string): Uint8Array {
