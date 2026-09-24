@@ -59,6 +59,12 @@ const TAGLINES = [
   "In the cold path, all the interesting bytes are missing.",
   "Some will not hear of caching, lest their illusions about bandwidth be destroyed.",
   "And those who were seen scrubbing instantly were thought insane by those who could not hear the cache.",
+  "I am a railing by the torrent: grasp me who can. Thy CDN, however, I am not.",
+  "This byte, as thou now hast it, thou wilt have to serve once more, and innumerable times more. Therefore cache it.",
+  "Wouldst thou fetch this file again, and again, innumerable times? Then thou hast not yet understood.",
+  "I am not upset that the CDN served me stale. I am upset that from now on I must check the ETag.",
+  "Assumptions about bandwidth are more dangerous enemies of the user than slow networks.",
+  "Why I Am So Fast.",
 ];
 
 /**

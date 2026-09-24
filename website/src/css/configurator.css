@@ -370,11 +370,11 @@ html.docs-doc-id-configurator .footer {
   }
 }
 
-/* A portrait phone: the reel is under 362px wide, and the longest taglines
-   wrap to a third line. Above this width they all fit in two - and a
-   landscape phone, the next size up, has no room for a third between the
-   logo and the hint. */
-@media (max-width: 405px) {
+/* A portrait phone: the longest taglines wrap to a third line up to 439px,
+   and fit in two from 440. A landscape phone, the next size up, has no room
+   for a third between the logo and the hint - nor has a short window between
+   406 and 439, where the logo is larger, hence the height condition there. */
+@media (max-width: 405px), (max-width: 439px) and (min-height: 800px) {
   .cfg-hero-reel {
     height: calc(3 * 1.45em);
   }
