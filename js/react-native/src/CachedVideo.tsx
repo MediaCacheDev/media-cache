@@ -245,7 +245,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         ...options,
       });
       if (handle && typeof handle.cancel === 'function') {
-        cancelGet = handle.cancel;
+        cancelGet = () => handle.cancel();
       }
 
       Promise.resolve(handle)

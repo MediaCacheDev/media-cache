@@ -77,7 +77,7 @@ export function useCachedVideo(
 
     const h = backend.get(url, getOptions);
     if (h.cancel) {
-      cancelRef.current = h.cancel;
+      cancelRef.current = () => h.cancel();
     }
     setHandle(h);
 

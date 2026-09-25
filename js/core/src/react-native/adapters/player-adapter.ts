@@ -82,7 +82,7 @@ export function createPlayerAdapter(
 
   function initFullFileMode(): void {
     const handle = cache.get(url, { priority: "high" });
-    cancelFn = handle.cancel;
+    cancelFn = () => handle.cancel();
 
     handle.then((result) => {
       if (destroyed) return;

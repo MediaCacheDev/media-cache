@@ -142,4 +142,20 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
     expect(__mockNm.cancelDownloadRequest).toHaveBeenCalledTimes(1);
     await expect(handle).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  // A `useEffect` cleanup that stored `handle.cancel` threw "Cannot read
+  // property 'nm' of undefined" on unmount (CachedVideo, under Detox).
+  it("cancels when called detached from its handle, as a stored callback", async () => {
+    const handle = cache.get("https://cdn.test/hero.jpg");
+    const { cancel, onChange } = handle;
+    const seen: string[] = [];
+    onChange((s) => seen.push(s.status));
+
+    expect(() => cancel()).not.toThrow();
+
+    expect(__mockNm.cancelDownloadRequest).toHaveBeenCalledTimes(1);
+    expect(handle.status).toBe("cancelled");
+    expect(seen).toEqual(["loading", "cancelled"]);
+    await expect(handle).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

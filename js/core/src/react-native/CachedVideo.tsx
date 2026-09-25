@@ -213,7 +213,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
           ...optionsRef.current,
         });
         if (handle && typeof handle.cancel === 'function') {
-          cancelGet = handle.cancel;
+          cancelGet = () => handle.cancel();
         }
         // Forward download progress as cache progress (single contiguous range).
         //

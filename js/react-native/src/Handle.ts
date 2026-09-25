@@ -248,6 +248,17 @@ export class Handle implements Promise<CachedMedia> {
   }
 
   constructor(init: HandleInit) {
+    // Callers pass these around detached - `cancelRef.current = handle.cancel`,
+    // `onPress={handle.cancel}` - which the JS core's handle, built from
+    // closures, allows. Unbound, `this` is lost and the call throws.
+    this.cancel = this.cancel.bind(this);
+    this.setPriority = this.setPriority.bind(this);
+    this.onChange = this.onChange.bind(this);
+    this.on = this.on.bind(this);
+    this.once = this.once.bind(this);
+    this.src = this.src.bind(this);
+    this.entry = this.entry.bind(this);
+
     this._cache = init.cache;
     this.url = init.url;
     this.key = init.key;

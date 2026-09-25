@@ -140,4 +140,18 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
     expect(mockNative.cancelDownload).toHaveBeenCalledTimes(1);
     await handle;
   });
+
+  it('cancels when called detached from its handle, as a stored callback', async () => {
+    const handle = cache.getLive(URL);
+    const { cancel, onChange } = handle;
+    const seen: string[] = [];
+    onChange((s) => seen.push(s.status));
+
+    expect(() => cancel()).not.toThrow();
+
+    expect(mockNative.cancelDownload).toHaveBeenCalledTimes(1);
+    expect(handle.state.status).toBe('cancelled');
+    expect(seen).toEqual(['loading', 'cancelled']);
+    await expect(handle).resolves.toBeNull();
+  });
 });
