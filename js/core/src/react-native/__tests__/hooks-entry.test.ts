@@ -54,7 +54,6 @@ describe("react-native/hooks subpath", () => {
       "resolvePlatformStorage",
       "CachedVideo",
       "StreamingVideo",
-      "setupWebServiceWorker",
     ]) {
       expect(hooksEntry, `${name} would pull the JS engine in`).not.toHaveProperty(name);
     }

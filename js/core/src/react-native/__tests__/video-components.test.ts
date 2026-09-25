@@ -20,9 +20,10 @@ describe("react-native entry", () => {
     expect(rn.StreamingVideo).toBeDefined();
   });
 
-  it("exports the Service Worker helpers, which are no-ops on the binding side", () => {
-    expect(typeof rn.setupWebServiceWorker).toBe("function");
-    expect(typeof rn.isWebServiceWorkerActive).toBe("function");
+  it("leaves Service Worker registration to media-cache/sw-register", () => {
+    const surface = rn as Record<string, unknown>;
+    expect(surface.setupWebServiceWorker).toBeUndefined();
+    expect(surface.isWebServiceWorkerActive).toBeUndefined();
   });
 
   it("exports the engine-free buffer bar, generated from the binding's copy", () => {

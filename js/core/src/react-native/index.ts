@@ -151,10 +151,6 @@ export {
 } from "./buffer-timeline.js";
 export type { TimelineRange, KeyframeEntry } from "./buffer-timeline.js";
 
-// Service Worker registration for react-native-web.
-export { setupWebServiceWorker, isWebServiceWorkerActive } from "./web-helpers.js";
-export type { WebServiceWorkerOptions } from "./web-helpers.js";
-
 // Platform-aware storage
 export {
   resolvePlatformStorage,

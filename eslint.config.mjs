@@ -31,7 +31,6 @@ const LEGACY_CONSOLE_FILES = [
   "js/core/src/video/manifest-plan.ts", // 1
   "js/core/src/react-native/CachedVideo.tsx", // 1
   "js/core/src/react-native/StreamingVideo.tsx", // 1
-  "js/core/src/react-native/web-helpers.ts", // 1
   "js/capacitor/src/media-cache-player.ts", // 3
   "js/capacitor/src/web.ts", // 1
   "js/react-native/src/CachedVideo.tsx", // 1

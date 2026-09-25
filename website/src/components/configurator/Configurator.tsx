@@ -5812,22 +5812,22 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     if (androidActive) backendLines.push(ctx.singleSelections.androidBackend === "js" ? jsBackendBlock("android") : nativeBackendBlock("android"));
 
     // Service Worker (web target only): serves cached bytes at the original
-    // URL - no blob URLs pinning payloads in memory. Native iOS / Android
-    // builds tree-shake the helper away.
+    // URL - no blob URLs pinning payloads in memory. The same browser-only
+    // registration the web configurator emits, behind the platform guard.
     const rnSw = webActive && ctx.toggles.serviceWorker;
     let rnSwFile: string | undefined;
     const rnSwLines: string[] = [];
     if (rnSw) {
       coreImports.push(
         `import { Platform } from "react-native";`,
-        `import { setupWebServiceWorker } from "media-cache-react-native";`,
+        `import { registerMediaCacheSW } from "media-cache/sw-register";`,
       );
       rnSwLines.push(
         "",
         "// Web target: register the media-cache Service Worker (recommended -",
         "// eliminates blob URL memory overhead; everything works without it too).",
         `if (Platform.OS === "web") {`,
-        `  await setupWebServiceWorker({ scriptUrl: "/media-cache-sw.js" });`,
+        `  await registerMediaCacheSW("/media-cache-sw.js", { waitForControl: true });`,
         `}`,
       );
       rnSwFile = `import { createMediaCacheSWHandler } from "media-cache/sw";
@@ -8543,7 +8543,7 @@ export function ConfiguratorPage() {
         negativeCacheMaxEntries: "(maxEntries)",
         negativeCacheRetainSec: "(retainAfterExpirySeconds)",
         negativeCachePerStatusExample: "(perStatusCode)",
-        serviceWorker: "(registerMediaCacheSW|setupWebServiceWorker|serviceWorker)",
+        serviceWorker: "(registerMediaCacheSW|serviceWorker)",
       };
       return { panel: "init", linePattern: initPatterns[fieldId] };
     },

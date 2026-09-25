@@ -71,18 +71,6 @@ type _BarProps = Assert<Mutual<Core.CacheBufferBarProps, Native.CacheBufferBarPr
 type _Timeline = Assert<Mutual<Core.TimelineRange, Native.TimelineRange>>;
 type _Keyframe = Assert<Mutual<Core.KeyframeEntry, Native.KeyframeEntry>>;
 
-// ── The Service Worker helpers, no-ops here and real in the core ────────────
-
-type _SWOptions = Assert<
-  Mutual<Core.WebServiceWorkerOptions, Native.WebServiceWorkerOptions>
->;
-type _SWSetup = Assert<
-  Mutual<typeof Core.setupWebServiceWorker, typeof Native.setupWebServiceWorker>
->;
-type _SWActive = Assert<
-  Mutual<typeof Core.isWebServiceWorkerActive, typeof Native.isWebServiceWorkerActive>
->;
-
 describe("video component props", () => {
   it("match across the two engines (asserted at compile time)", () => {
     expect(true).toBe(true);

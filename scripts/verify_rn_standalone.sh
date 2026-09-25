@@ -68,7 +68,6 @@ import {
   StreamingVideo,
   CacheBufferBar,
   mapBytesToTimeline,
-  setupWebServiceWorker,
   type Handle,
   type NativeMediaCacheConfig,
   type GetOptions,
@@ -89,7 +88,6 @@ export async function boot(): Promise<Handle> {
   const instanceId: number = cache.instanceId;
   void instanceId;
   void mapBytesToTimeline;
-  void setupWebServiceWorker;
   return cache.get("https://example.com/a.mp4", opts);
 }
 

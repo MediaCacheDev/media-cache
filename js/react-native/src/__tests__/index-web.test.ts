@@ -52,9 +52,10 @@ describe("media-cache-react-native - web entry stub", () => {
       expect(surface.JsMediaCache).toBeUndefined();
     });
 
-    it("exports setupWebServiceWorker / isWebServiceWorkerActive", () => {
-      expect(typeof webEntry.setupWebServiceWorker).toBe("function");
-      expect(typeof webEntry.isWebServiceWorkerActive).toBe("function");
+    it("leaves Service Worker registration to media-cache/sw-register", () => {
+      const surface = webEntry as Record<string, unknown>;
+      expect(surface.setupWebServiceWorker).toBeUndefined();
+      expect(surface.isWebServiceWorkerActive).toBeUndefined();
     });
 
     it("forwards the video components from the core, so one import path serves both", () => {

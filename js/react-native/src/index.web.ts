@@ -72,12 +72,6 @@ export type {
   VideoPlaybackProps,
 } from "media-cache/react-native";
 
-export {
-  setupWebServiceWorker,
-  isWebServiceWorkerActive,
-} from "media-cache/react-native";
-export type { WebServiceWorkerOptions } from "media-cache/react-native";
-
 // hls.js / dashjs injection for `<StreamingVideo>`. The real provider here;
 // `./index.ts` exports an inert one of the same name, so an app mounts it once
 // at the root and both builds resolve.

@@ -107,11 +107,10 @@ describe("native module graph", () => {
     ).toEqual([]);
   });
 
-  it("reaches the native components and the no-op web helpers", () => {
+  it("reaches the native components", () => {
     const names = [...files].map((f) => f.slice(SRC.length + 1));
     expect(names).toContain("CachedVideo.tsx");
     expect(names).toContain("StreamingVideo.tsx");
-    expect(names).toContain("web-helpers.ts");
   });
 
   it("reaches the backend implementation, so the walk is not trivially empty", () => {

@@ -169,8 +169,8 @@ for (const [platform, spec] of Object.entries(PER_ITEM_EXPECT)) {
 
 // ─── React Native construction: MediaCache.create, one factory per engine ───
 //
-// The deprecated names still work, which is exactly why generated code could
-// drift back to them unnoticed.
+// The deprecated names are gone from the packages; this keeps generated code
+// from drifting back to them.
 
 for (const [label, targets, sel] of [
   ["all targets", ["ios", "android", "web"], {}],
@@ -194,6 +194,31 @@ for (const [label, targets, sel] of [
     }
   }
   console.log(`✓ react-native construction ${label}`);
+}
+
+// ─── React Native Service Worker: the web API, and only with a web target ───
+
+for (const [label, targets] of [
+  ["with web", ["ios", "android", "web"]],
+  ["native only", ["ios", "android"]],
+] as const) {
+  const ctx = { ...defaultCtx("react-native"), targetPlatforms: [...targets] };
+  ctx.toggles = { ...ctx.toggles, serviceWorker: true };
+  const withWeb = (targets as readonly string[]).includes("web");
+  for (const verbose of [false, true]) {
+    const { init } = generateCode(ctx as never, { verbose });
+    const problems = [
+      ...(/setupWebServiceWorker|isWebServiceWorkerActive/.test(init) ? ["removed React Native SW helper"] : []),
+      ...(withWeb && !/import \{ registerMediaCacheSW \} from "media-cache\/sw-register";/.test(init) ? ["no media-cache/sw-register import"] : []),
+      ...(withWeb && !/if \(Platform\.OS === "web"\) \{\n  await registerMediaCacheSW\(/.test(init) ? ["registration is not behind the web guard"] : []),
+      ...(!withWeb && /registerMediaCacheSW/.test(init) ? ["SW registration without a web target"] : []),
+    ];
+    for (const p of problems) {
+      console.error(`✗ react-native service worker (${label}${verbose ? ", verbose" : ""}): ${p}`);
+      failures++;
+    }
+  }
+  console.log(`✓ react-native service worker ${label}`);
 }
 
 // ─── Full-view smoke: verbose mode surfaces every option incl. defaults ─────
