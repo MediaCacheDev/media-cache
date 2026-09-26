@@ -1,8 +1,27 @@
 #include <gtest/gtest.h>
 #include <cstdint>
+#include <fstream>
 #include <mediacache/cache_key.h>
+#include <nlohmann/json.hpp>
 
 using namespace mediacache;
+
+// --- conformance/cache-keys.json, shared with the JS and Dart tests ---
+
+TEST(CacheKey, MatchesTheSharedConformanceCases) {
+    std::ifstream in(MC_CONFORMANCE_DIR "/cache-keys.json");
+    ASSERT_TRUE(in.good()) << "missing " MC_CONFORMANCE_DIR "/cache-keys.json";
+    auto cases = nlohmann::json::parse(in).at("cases");
+    ASSERT_FALSE(cases.empty());
+    for (const auto& c : cases) {
+        auto url = c.at("url").get<std::string>();
+        auto key = c.at("key").get<std::string>();
+        auto keyWithoutQuery = c.value("keyWithoutQuery", key);
+        EXPECT_EQ(normalizeUrl(url, true), key) << c.at("name").get<std::string>();
+        EXPECT_EQ(normalizeUrl(url, false), keyWithoutQuery) << c.at("name").get<std::string>();
+        EXPECT_EQ(normalizeUrl(key, true), key) << "not idempotent: " << c.at("name").get<std::string>();
+    }
+}
 
 // --- normalizeUrl ---
 

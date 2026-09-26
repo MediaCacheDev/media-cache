@@ -53,18 +53,206 @@ export function resolveCacheKey(
  * Normalizes a URL for use as a cache key.
  * By default strips query parameters and fragments to avoid leaking signed tokens.
  * When `includeQueryString` is true, preserves query params (sorted for stability).
+ *
+ * The key is the URL as a browser would send it - scheme and host lowercased,
+ * default port and userinfo dropped, dot segments resolved, and only the
+ * characters the URL standard encodes percent-encoded - with the query pieces
+ * sorted by name and otherwise left alone. A service worker derives its key
+ * from the browser's already-parsed request URL, so the page and the worker
+ * must agree on both forms.
+ *
+ * Written out by hand rather than through `URL`, whose getters React Native
+ * does not implement, and kept step for step with `cache_key.cpp` and
+ * `cache_key.dart`. `conformance/cache-keys.json` holds the cases all three
+ * must agree on. Anything that isn't `scheme://...`, or that the URL standard
+ * rejects, comes back unchanged.
  */
 export function normalizeUrl(url: string, includeQueryString = false): string {
-  try {
-    const parsed = new URL(url);
-    if (includeQueryString && parsed.search) {
-      parsed.searchParams.sort();
-      return `${parsed.origin}${parsed.pathname}?${parsed.searchParams.toString()}`;
-    }
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return url;
+  const input = url
+    .replace(/[\t\n\r]/g, "")
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "");
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(input);
+  if (!schemeMatch) return url;
+  const scheme = schemeMatch[1].toLowerCase();
+  const special = SPECIAL_SCHEME_PORTS.has(scheme);
+
+  let start = schemeMatch[0].length;
+  if (special && scheme !== "file") {
+    while (start < input.length && (input[start] === "/" || input[start] === "\\")) start++;
   }
+  let end = start;
+  while (end < input.length && !endsAuthority(input[end], special)) end++;
+  const authority = parseAuthority(input.slice(start, end), scheme, special);
+  if (authority === null) return url;
+
+  let rest = input.slice(end);
+  const hashAt = rest.indexOf("#");
+  if (hashAt >= 0) rest = rest.slice(0, hashAt);
+  const queryAt = rest.indexOf("?");
+  const rawPath = queryAt >= 0 ? rest.slice(0, queryAt) : rest;
+  const path = normalizePath(special ? rawPath.replace(/\\/g, "/") : rawPath, special);
+
+  const base = `${scheme}://${authority}${path}`;
+  if (!includeQueryString || queryAt < 0) return base;
+  const query = normalizeQuery(rest.slice(queryAt + 1), special);
+  return query ? `${base}?${query}` : base;
+}
+
+/** Schemes the URL standard calls "special", with their default ports. */
+const SPECIAL_SCHEME_PORTS = new Map([
+  ["http", "80"],
+  ["https", "443"],
+  ["ws", "80"],
+  ["wss", "443"],
+  ["ftp", "21"],
+  ["file", ""],
+]);
+
+// The URL standard's percent-encode sets, less the C0 controls and non-ASCII
+// that every set encodes. `#` and `?` can't reach a path, nor `#` a query, but
+// they're listed so each set reads as the standard's.
+const PATH_ENCODE_SET = ' "#<>?`{}';
+const QUERY_ENCODE_SET = ' "#<>';
+const SPECIAL_QUERY_ENCODE_SET = ` "#<>'`;
+
+function endsAuthority(ch: string, special: boolean): boolean {
+  return ch === "/" || ch === "?" || ch === "#" || (special && ch === "\\");
+}
+
+/** `host[:port]` for the key, or `null` where the URL standard fails the parse. */
+function parseAuthority(authority: string, scheme: string, special: boolean): string | null {
+  const at = authority.lastIndexOf("@");
+  if (at >= 0 && scheme === "file") return null;
+  const hostPort = at >= 0 ? authority.slice(at + 1) : authority;
+
+  let rawHost: string;
+  let rawPort: string | undefined;
+  if (hostPort.startsWith("[")) {
+    const close = hostPort.indexOf("]");
+    if (close < 0) return null;
+    rawHost = hostPort.slice(0, close + 1);
+    const after = hostPort.slice(close + 1);
+    if (after && !after.startsWith(":")) return null;
+    rawPort = after ? after.slice(1) : undefined;
+  } else {
+    const colon = hostPort.indexOf(":");
+    rawHost = colon >= 0 ? hostPort.slice(0, colon) : hostPort;
+    rawPort = colon >= 0 ? hostPort.slice(colon + 1) : undefined;
+  }
+
+  let port = "";
+  if (rawPort) {
+    if (!/^[0-9]+$/.test(rawPort) || scheme === "file") return null;
+    const n = Number(rawPort);
+    if (n > 65535) return null;
+    port = String(n);
+    if (special && SPECIAL_SCHEME_PORTS.get(scheme) === port) port = "";
+  }
+
+  const host = special ? specialHost(rawHost, scheme) : opaqueHost(rawHost);
+  if (host === null) return null;
+  if (host === "" && (port || (special && scheme !== "file"))) return null;
+  return port ? `${host}:${port}` : host;
+}
+
+function specialHost(raw: string, scheme: string): string | null {
+  const bracketed = raw.startsWith("[");
+  if (!bracketed && /[\u0000-\u0020<>\[\]^|\u007f]/.test(raw)) return null;
+  const parsed = bracketed || needsFullHostParse(raw) ? platformHost(raw) : undefined;
+  if (parsed === null) return null;
+  const host = parsed ?? raw.replace(/[A-Z]+/g, (s) => s.toLowerCase());
+  return scheme === "file" && host === "localhost" ? "" : host;
+}
+
+function opaqueHost(raw: string): string | null {
+  if (!raw.startsWith("[") && /[\u0000 <>\[\]^|]/.test(raw)) return null;
+  return percentEncode(raw, "");
+}
+
+/**
+ * Non-ASCII hosts (IDNA), `%` escapes, and IPv4 shorthand like `127.1` need
+ * the standard's full host parser. C++ and Dart keep these as written, bar
+ * ASCII case - a known gap, left out of the conformance cases.
+ */
+function needsFullHostParse(host: string): boolean {
+  if (/[^\u0021-\u007e]|%/.test(host)) return true;
+  const labels = host.replace(/\.$/, "").split(".");
+  return /^(0x[0-9a-f]*|[0-9]+)$/i.test(labels[labels.length - 1]);
+}
+
+let hasWorkingUrl: boolean | undefined;
+
+/**
+ * The platform's canonical form of a special host: `undefined` when this
+ * runtime has no working `URL` (React Native's getters throw), `null` when the
+ * host is invalid.
+ */
+function platformHost(host: string): string | null | undefined {
+  if (hasWorkingUrl === undefined) {
+    try {
+      hasWorkingUrl = typeof URL !== "undefined" && new URL("http://A.b/").hostname === "a.b";
+    } catch {
+      hasWorkingUrl = false;
+    }
+  }
+  if (!hasWorkingUrl) return undefined;
+  try {
+    return new URL(`http://${host}/`).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePath(path: string, special: boolean): string {
+  if (path === "") return special ? "/" : "";
+  const segments = path.slice(1).split("/");
+  const out: string[] = [];
+  segments.forEach((segment, i) => {
+    const last = i === segments.length - 1;
+    const lower = segment.toLowerCase();
+    if (lower === ".." || lower === ".%2e" || lower === "%2e." || lower === "%2e%2e") {
+      out.pop();
+      if (last) out.push("");
+    } else if (lower === "." || lower === "%2e") {
+      if (last) out.push("");
+    } else {
+      out.push(percentEncode(segment, PATH_ENCODE_SET));
+    }
+  });
+  return `/${out.join("/")}`;
+}
+
+/** Pieces sorted by name - the bytes before the first `=` - stably, so repeated names keep their order. */
+function normalizeQuery(query: string, special: boolean): string {
+  const pieces = percentEncode(query, special ? SPECIAL_QUERY_ENCODE_SET : QUERY_ENCODE_SET)
+    .split("&")
+    .filter(Boolean)
+    .map((piece, index) => {
+      const eq = piece.indexOf("=");
+      return { piece, name: eq >= 0 ? piece.slice(0, eq) : piece, index };
+    });
+  pieces.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.index - b.index));
+  return pieces.map((p) => p.piece).join("&");
+}
+
+/** Encodes C0 controls, non-ASCII (as UTF-8), and `set`; existing `%XX` escapes are left alone. */
+function percentEncode(s: string, set: string): string {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x20 || cp > 0x7e) {
+      try {
+        out += encodeURIComponent(ch);
+      } catch {
+        out += "%EF%BF%BD";
+      }
+    } else if (set.includes(ch)) {
+      out += `%${cp.toString(16).toUpperCase().padStart(2, "0")}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 /**

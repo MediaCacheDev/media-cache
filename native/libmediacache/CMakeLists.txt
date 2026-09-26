@@ -296,6 +296,8 @@ if(MC_BUILD_TESTS)
     target_include_directories(mediacache_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
+    target_compile_definitions(mediacache_tests PRIVATE
+        MC_CONFORMANCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../conformance")
 
     if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
         target_compile_definitions(mediacache_tests PRIVATE MEDIACACHE_SQLITE_EXAMPLE)

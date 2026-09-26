@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_cache/src/cache_key.dart';
 
@@ -8,6 +11,23 @@ import 'package:media_cache/src/cache_key.dart';
 /// events by comparing that local key against the key the engine put on the
 /// event, so any divergence shows up as a handle that silently sees nothing.
 void main() {
+  // `flutter test` runs from the package root.
+  group('conformance/cache-keys.json', () {
+    final cases = (jsonDecode(File('../../conformance/cache-keys.json').readAsStringSync())
+        as Map<String, dynamic>)['cases'] as List<dynamic>;
+
+    for (final c in cases.cast<Map<String, dynamic>>()) {
+      final url = c['url'] as String;
+      final key = c['key'] as String;
+      final keyWithoutQuery = (c['keyWithoutQuery'] as String?) ?? key;
+      test(c['name'] as String, () {
+        expect(normalizeUrl(url, includeQueryString: true), key);
+        expect(normalizeUrl(url), keyWithoutQuery);
+        expect(normalizeUrl(key, includeQueryString: true), key, reason: 'idempotent');
+      });
+    }
+  });
+
   group('normalizeUrl', () {
     test('strips query parameters by default', () {
       expect(normalizeUrl('https://cdn.example.com/hero.jpg?token=abc123'),

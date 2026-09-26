@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi } from "vitest";
 import { resolveCacheKey, normalizeUrl, resolveFilename } from "../cache-key.js";
 import { MediaCache } from "../media-cache.js";
@@ -38,6 +39,50 @@ describe("normalizeUrl", () => {
     const a = normalizeUrl("https://cdn.example.com/img.jpg?z=1&a=2", true);
     const b = normalizeUrl("https://cdn.example.com/img.jpg?a=2&z=1", true);
     expect(a).toBe(b);
+  });
+
+  it("canonicalizes hosts only the full URL parser can, where the runtime has one", () => {
+    expect(normalizeUrl("https://Bücher.example/a")).toBe("https://xn--bcher-kva.example/a");
+    expect(normalizeUrl("http://127.1/a")).toBe("http://127.0.0.1/a");
+    expect(normalizeUrl("http://[0:0::1]/a")).toBe("http://[::1]/a");
+    expect(normalizeUrl("https://%41.example/a")).toBe("https://a.example/a");
+    expect(normalizeUrl("https://a%00b.example/a")).toBe("https://a%00b.example/a");
+  });
+});
+
+interface ConformanceCase {
+  name: string;
+  url: string;
+  key: string;
+  keyWithoutQuery?: string;
+}
+
+const conformance: { cases: ConformanceCase[] } = JSON.parse(
+  readFileSync(new URL("../../../../conformance/cache-keys.json", import.meta.url), "utf8"),
+);
+
+describe("normalizeUrl conformance (conformance/cache-keys.json)", () => {
+  it.each(conformance.cases)("$name", ({ url, key, keyWithoutQuery }) => {
+    expect(normalizeUrl(url, true)).toBe(key);
+    expect(normalizeUrl(url, false)).toBe(keyWithoutQuery ?? key);
+  });
+
+  const browserParsed = conformance.cases.flatMap((c) => {
+    if (!/^[\u0000-\u0020]*[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(c.url)) return [];
+    try {
+      return [{ ...c, href: new URL(c.url).href }];
+    } catch {
+      return [];
+    }
+  });
+
+  it.each(browserParsed)("$name: the browser's parse gives the same key", ({ href, key, keyWithoutQuery }) => {
+    expect(normalizeUrl(href, true)).toBe(key);
+    expect(normalizeUrl(href, false)).toBe(keyWithoutQuery ?? key);
+  });
+
+  it("the key is idempotent", () => {
+    for (const { key } of conformance.cases) expect(normalizeUrl(key, true)).toBe(key);
   });
 });
 
