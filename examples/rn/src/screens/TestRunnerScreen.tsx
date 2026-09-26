@@ -130,7 +130,10 @@ type SharedCacheConfig = Pick<NativeMediaCacheConfig, SharedConfigKey> &
 
 // Same-name native caches share one directory on disk; same-name web caches
 // share one of these, so ops about a second instance seeing the first's
-// writes mean the same thing on every platform.
+// writes mean the same thing on every platform. Each cache gets its own
+// adapter object over that store, as a second tab or worker would: the core
+// refuses two live caches on one adapter object, which is the in-realm
+// collision rather than two realms over one store.
 const webStorageByName = new Map<string, MemoryStorageAdapter>();
 function webStorageFor(name: string): MemoryStorageAdapter {
   let storage = webStorageByName.get(name);
@@ -138,7 +141,7 @@ function webStorageFor(name: string): MemoryStorageAdapter {
     storage = new MemoryStorageAdapter();
     webStorageByName.set(name, storage);
   }
-  return storage;
+  return new Proxy(storage, {});
 }
 
 async function createTestCache(
@@ -3679,15 +3682,18 @@ export function TestRunnerScreen() {
           const aBaseline = eventsA.length;
           const bBaseline = eventsB.length;
 
-          await backendB.get(URL_FOR_B);
+          // Events carry the cache key, not the URL (the two differ once the
+          // URL has unsorted params, a default port, upper-case host...), so
+          // match on the key the get reports.
+          const keyB = (await backendB.get(URL_FOR_B)).key;
           await new Promise((r) => setTimeout(r, 250));
 
           const newA = eventsA.slice(aBaseline);
           const newB = eventsB.slice(bBaseline);
 
-          const aSawBKey = newA.some((e) => e.key === URL_FOR_B);
+          const aSawBKey = newA.some((e) => e.key === keyB);
           const bSawBKey = newB.some(
-            (e) => e.type === 'downloadCompleted' && e.key === URL_FOR_B,
+            (e) => e.type === 'downloadCompleted' && e.key === keyB,
           );
           if (aSawBKey || !bSawBKey) {
             return {

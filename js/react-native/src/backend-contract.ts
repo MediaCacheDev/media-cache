@@ -351,7 +351,11 @@ export interface BackendHandleControls {
    */
   onChange(cb: (state: BackendHandleState) => void): () => void;
 
-  /** Withdraw the request. A no-op once it has settled. */
+  /**
+   * Withdraw this caller: the handle reports `cancelled` at once and rejects
+   * with an `AbortError`. The download stops only when no other caller is
+   * waiting on it. A no-op once it has settled.
+   */
   cancel(): void;
 
   /** Re-prioritise a request that is still queued. */

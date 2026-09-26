@@ -363,6 +363,18 @@ describe("JsMediaCache - real integration", () => {
     });
   });
 
+  describe("handle.onChange", () => {
+    it("fires immediately with the current state, then on each transition", async () => {
+      const h = backend.get(URL_A);
+      const seen: string[] = [];
+      const off = h.onChange((s) => seen.push(s.status));
+      expect(seen).toEqual(["loading"]);
+      await h;
+      off();
+      expect(seen).toEqual(["loading", "cached"]);
+    });
+  });
+
   describe("cache-level cancel", () => {
     const hanging = () =>
       vi.fn(
@@ -388,6 +400,31 @@ describe("JsMediaCache - real integration", () => {
         await expect(second).rejects.toMatchObject({ name: "AbortError" });
         expect(first.status).toBe("cancelled");
         expect(second.status).toBe("cancelled");
+      } finally {
+        await b.destroy();
+      }
+    });
+
+    it("handle.cancel() rejects a withdrawn caller, even when a sharer keeps the download", async () => {
+      let respond!: () => void;
+      const gate = new Promise<void>((r) => (respond = r));
+      const request = vi.fn(async () => {
+        await gate;
+        return new Response(BODY as BodyInit, {
+          status: 200,
+          headers: { "Content-Length": String(BODY.byteLength) },
+        });
+      });
+      const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request });
+      try {
+        const leaving = b.get(URL_A);
+        const staying = b.get(URL_A);
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+        leaving.cancel();
+        respond();
+        await expect(leaving).rejects.toMatchObject({ name: "AbortError" });
+        expect(leaving.status).toBe("cancelled");
+        await expect(staying).resolves.toMatchObject({ sizeBytes: BODY.byteLength });
       } finally {
         await b.destroy();
       }

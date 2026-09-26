@@ -14,6 +14,7 @@ import type {
   VideoShape,
 } from "../types.js";
 import { logOf, type Log } from "../logging/index.js";
+import { createAbortError } from "../errors.js";
 import { MediaCache as CoreMediaCache } from "../media-cache.js";
 import { toFacadeEntry } from "../facade-entry.js";
 import { toFacadeStats, toFacadeSyncResult } from "../facade-types.js";
@@ -199,8 +200,10 @@ function attachHandleControls(
         });
       });
     },
+    // The contract fires immediately with the current state, as the native
+    // handle does; the core's handle only reports later transitions.
     onChange(cb) {
-      return handle.onChange((state) =>
+      const off = handle.onChange((state) =>
         cb({
           status: HANDLE_STATUS_MAP[state.status],
           key: handle.key,
@@ -208,6 +211,13 @@ function attachHandleControls(
           error: state.error,
         }),
       );
+      cb({
+        status: HANDLE_STATUS_MAP[handle.status],
+        key: handle.key,
+        src: handle.src,
+        error: handle.error,
+      });
+      return off;
     },
     cancel() {
       handle.cancel();
@@ -347,8 +357,13 @@ export class JsMediaCache implements MediaCache {
       );
     }
 
+    // A withdrawn caller rejects, as on the native engine, even when the shared
+    // download it left finishes for someone else - the core's own handle hands
+    // those bytes over.
     const promise = handle.then(
-      (result): BackendCachedMedia => ({
+      (result): BackendCachedMedia => {
+        if (handle.status === "cancelled") throw createAbortError("Download cancelled");
+        return {
         src: result.src,
         fromCache: result.fromCache,
         key: result.metadata.key,
@@ -356,8 +371,10 @@ export class JsMediaCache implements MediaCache {
         data: () => result.data(),
         text: () => result.text(),
         json: <T = unknown>() => result.json<T>(),
-      }),
+        };
+      },
     );
+    promise.catch(() => {});
 
     return attachHandleControls(promise, url, handle);
   }

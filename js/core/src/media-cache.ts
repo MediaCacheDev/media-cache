@@ -694,6 +694,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // request throw here and are caught by the handlerDidError recovery.
       await plugins.runRequestWillStart(url, key, optionsWithSignal);
 
+      // `cancel()` is synchronous and usually comes straight after `get()`, before
+      // any of the awaits above have let the download reach the queue - so there
+      // was no queue handle to withdraw, and the transfer would run anyway.
+      if (outerAbort.signal.aborted) throw createAbortError("Download cancelled");
+
       try {
         const outcome = await resolveWithStrategy(url, optionsWithSignal, {
           ...strategyCtx,
@@ -701,6 +706,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
           queue,
           onQueueHandle: (h) => {
             queueHandle = h;
+            if (outerAbort.signal.aborted) h.cancel();
           },
         });
 

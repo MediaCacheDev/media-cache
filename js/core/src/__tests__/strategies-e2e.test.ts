@@ -780,6 +780,21 @@ describe("Strategy E2E - cancellation", () => {
     await expect(handle).rejects.toThrow();
   });
 
+  // `get()` reaches the queue only after a few awaits, so a cancel in the same
+  // tick used to find no queue handle to withdraw and the transfer ran anyway.
+  it("a cancel straight after get() stops the download before it starts", async () => {
+    const fetcher = vi.fn(async () => new Response("ok"));
+    cache = new MediaCache({ storage, request: fetcher });
+
+    const handle = cache.get(URL_A);
+    handle.cancel();
+
+    await expect(handle).rejects.toMatchObject({ name: "AbortError" });
+    expect(handle.status).toBe("cancelled");
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await cache.has(URL_A)).toBe(false);
+  });
+
   it("cancelling a download emits downloadCancelled on the bus (C++-core parity)", async () => {
     const slowFetcher = vi.fn((_url: string, init?: RequestInit) => {
       return new Promise<Response>((resolve, reject) => {

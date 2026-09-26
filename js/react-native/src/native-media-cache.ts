@@ -1058,8 +1058,8 @@ export class NativeMediaCache implements MediaCache {
       requestId,
     });
 
-    let live = this._liveHandles.get(key);
-    if (!live) this._liveHandles.set(key, (live = new Set()));
+    const live = this._liveHandles.get(key) ?? new Set();
+    this._liveHandles.set(key, live);
     live.add(handle);
     const forget = () => {
       live.delete(handle);

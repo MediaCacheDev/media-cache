@@ -170,7 +170,7 @@ export function createNamespacedIndexAdapter(inner: IndexAdapter, ns: string): I
 // share a backend. We scope the registry to (backend identity → set of live
 // namespaces) so two caches with separate adapters never false-positive, while
 // two caches on the SAME adapter with the same resolved name (the real
-// collision, e.g. both defaulting to `default`) throw. Unregistered on
+// collision, e.g. both defaulting to `mediacache`) throw. Unregistered on
 // `dispose()`/`destroy()`.
 /** Live resolved namespaces per storage backend. */
 const liveNamespaces = new WeakMap<object, Set<string>>();
