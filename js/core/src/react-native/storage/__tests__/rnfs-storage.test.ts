@@ -162,3 +162,32 @@ describe("RNFSStorageAdapter.downloadToStorage", () => {
     expect(files.has(staging)).toBe(false); // staging consumed
   });
 });
+
+describe("RNFSStorageAdapter key paths", () => {
+  const BASE = "/caches/media-cache";
+
+  it.each([
+    "../../../docs/secret.db",
+    "mediacache::../../../docs/secret.db",
+    "https://cdn.test/a/../../../../docs/x",
+    "./..",
+    "..",
+  ])("keeps %j inside the cache directory", (key) => {
+    const { fs } = makeFakeRNFS();
+    const path = new RNFSStorageAdapter({ fs }).getFilePath(key);
+    expect(path.startsWith(`${BASE}/`)).toBe(true);
+    const segments = path.slice(BASE.length + 1).split("/");
+    expect(segments).not.toContain("..");
+    expect(segments).not.toContain(".");
+  });
+
+  it("maps keys without dot segments to the same paths as before", () => {
+    const { fs } = makeFakeRNFS();
+    const adapter = new RNFSStorageAdapter({ fs });
+    expect(adapter.getFilePath("https://cdn.test/a/b.mp4")).toBe(`${BASE}/cdn.test/a/b.mp4`);
+    expect(adapter.getFilePath("mediacache::https://cdn.test/v.mp4?t=1")).toBe(
+      `${BASE}/mediacache__https_/cdn.test/v.mp4_t=1`,
+    );
+    expect(adapter.getFilePath("clips/..hidden/a.b")).toBe(`${BASE}/clips/..hidden/a.b`);
+  });
+});

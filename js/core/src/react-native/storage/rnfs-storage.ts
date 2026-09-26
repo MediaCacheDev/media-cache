@@ -226,11 +226,16 @@ function normalizeHeaders(headers: Record<string, string>): Record<string, strin
   return out;
 }
 
+// An explicit `cacheKey` is any string and skips URL normalization, so a `.`
+// or `..` segment here would resolve outside `baseDir`.
 function sanitizeKey(key: string): string {
   return key
     .replace(/^https?:\/\//, "")
     .replace(/[<>:"|?*\\]/g, "_")
-    .replace(/\/{2,}/g, "/");
+    .replace(/\/{2,}/g, "/")
+    .split("/")
+    .map((seg) => (seg === "." || seg === ".." ? "_" : seg))
+    .join("/");
 }
 
 async function readdirRecursiveRNFS(
