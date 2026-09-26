@@ -79,13 +79,10 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
   /// Clears any pending cache configuration so the next player creation uses
   /// the stock (uncached) ExoPlayer path.
   ///
-  /// The cache config is held in static "pending" fields consumed by the very
-  /// next [create] / [createWithOptions]. Because they persist between players,
-  /// a download-then-play controller (simple tier) MUST clear them before
-  /// creating - otherwise a previously-configured `cachePtr` would leak in and
-  /// the stock branch (`cachePtr == null` → `VideoAsset.fromRemoteUrl`/file)
-  /// would never be taken. Passing `0` is **not** enough on Android: the native
-  /// guard is `options.getCachePtr() != null`, so the pointer must be `null`.
+  /// The next [create] / [createWithOptions] consumes and clears the pending
+  /// config itself, so this is only needed to discard a config that was set
+  /// but never used. Passing `0` to [setCacheConfig] is **not** the same: the
+  /// native guard is `options.getCachePtr() != null`.
   static void clearCacheConfig() {
     _pendingCachePtr = null;
     _pendingDownloadMode = null;
@@ -125,6 +122,15 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
 
   @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
+    // The pending cache config belongs to this player only. Take it before
+    // any await so a later, uncached player can't pick it up.
+    final int? cachePtr = _pendingCachePtr;
+    final int? downloadMode = _pendingDownloadMode;
+    final int? cacheStrategy = _pendingCacheStrategy;
+    final String? streamOptionsJson = _pendingStreamOptionsJson;
+    final String? videoEvictionMode = _pendingVideoEvictionMode;
+    clearCacheConfig();
+
     final DataSource dataSource = options.dataSource;
 
     String? uri;
@@ -159,11 +165,11 @@ class CachedAndroidVideoPlayer extends VideoPlayerPlatform {
       httpHeaders: httpHeaders,
       userAgent: userAgent,
       formatHint: formatHint,
-      cachePtr: _pendingCachePtr,
-      downloadMode: _pendingDownloadMode,
-      cacheStrategy: _pendingCacheStrategy,
-      streamOptionsJson: _pendingStreamOptionsJson,
-      videoEvictionMode: _pendingVideoEvictionMode,
+      cachePtr: cachePtr,
+      downloadMode: downloadMode,
+      cacheStrategy: cacheStrategy,
+      streamOptionsJson: streamOptionsJson,
+      videoEvictionMode: videoEvictionMode,
     );
 
     final int playerId;
