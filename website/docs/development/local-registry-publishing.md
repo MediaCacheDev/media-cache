@@ -155,7 +155,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 # test-app-flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
-  media_cache_video_player: ^2.0.0
+  media_cache_video_player: ^2.11.1
   ...
 ```
 

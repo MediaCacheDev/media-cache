@@ -10,7 +10,7 @@ const PLAYER_TAG = 'media-cache-player';
  *
  * Two playback tiers, selected via the `playback-mode` attribute (mirrors React
  * Native's `<CachedVideo>` / `<StreamingVideo>` split and Flutter's
- * `CachedVideoPlayerController` tiers):
+ * `VideoPlayerController.cached` / `.cachedDownload` tiers):
  *
  * - `playback-mode="stream"` (default) - **stream-while-cache**. On native
  *   (iOS/Android) the component positions a native AVPlayer / ExoPlayer overlay

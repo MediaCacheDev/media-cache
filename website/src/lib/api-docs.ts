@@ -21,8 +21,9 @@
  * documentation, and nothing needs generating until a package has a second
  * release. See docs/api-docs-versioning.md (decision D1).
  *
- * Versions are per package. `media_cache_video_player` is already at 2.0.0
- * while everything else is at 1.0.0, so there is no site-wide version segment
+ * Versions are per package. `media_cache_video_player` mirrors the upstream
+ * video_player version (2.11.1) while everything else is at 1.0.0, so there
+ * is no site-wide version segment
  * that could mean anything - the package always comes first in the path, and
  * the version qualifies it.
  */

@@ -1624,18 +1624,18 @@ final result2 = await cache.get(url, options: GetOptions(
 ));
 
 // Video, stream-while-cache - the native player reads through the cache while
-// it fills behind the playhead. Render it with CachedVideoPlayer(controller).
-final streaming = CachedVideoPlayerController(
-  cache: cache,
-  url: 'https://cdn.example.com/movie.mp4',
+// it fills behind the playhead. Render it with VideoPlayer(controller).
+final streaming = VideoPlayerController.cached(
+  cache,
+  Uri.parse('https://cdn.example.com/movie.mp4'),
   downloadMode: VideoDownloadMode.progressive,
 );
 
 // Video, download-then-play - cache the whole file first, then play the
 // finished local file with the stock player. Best for short clips.
-final clip = CachedVideoPlayerController.download(
-  cache: cache,
-  url: 'https://cdn.example.com/clip.mp4',
+final clip = VideoPlayerController.cachedDownload(
+  cache,
+  Uri.parse('https://cdn.example.com/clip.mp4'),
 );
 
 // Not only media: a JSON API response is an entry like any other, and
@@ -9956,7 +9956,7 @@ what is still missing.
 |---|---|---|---|
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` - auto-selected | [Web quick start](#quick-start) |
 | **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](#react-native) |
-| **Flutter** | `CachedVideoPlayerController` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](#flutter) |
+| **Flutter** | `VideoPlayerController.cached` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](#flutter) |
 | **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](#ionic--capacitor) |
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](#ios) |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](#android) |
@@ -10026,7 +10026,7 @@ This optimization is implemented in the shared C++ core, so all platforms (iOS, 
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | `AVAssetResourceLoaderDelegate` → BlockingReader → TeeBuffer / RangeStore |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | `MediaCacheDataSource` → BlockingReader → TeeBuffer / RangeStore |
 | **React Native** | `<StreamingVideo>` | ExoPlayer / AVPlayer | Native views wrapping the above platform integrations |
-| **Flutter** | `CachedVideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
+| **Flutter** | `VideoPlayer` widget | ExoPlayer / AVPlayer (forked video_player) | `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS) → BlockingReader → TeeBuffer / RangeStore |
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` (auto-selected) | JS streaming cache → in-memory tee buffer / RangeStore → SourceBuffer (MSE) or SW `206` Range serving (serve-and-fill) |
 
 <!-- docs:platforms web -->
@@ -10632,42 +10632,47 @@ head probe runs.
 
 ### Flutter cache-backed video player
 
-Add `media_cache_video_player` for cache-backed video playback. All video bytes flow through `libmediacache`. Like React Native and Capacitor, it has **two tiers**:
+Add `media_cache_video_player` for cache-backed video playback. It is a fork of the official [`video_player`](https://pub.dev/packages/video_player) (Android and iOS only), so the whole `video_player` API is there - `VideoPlayerController`, `VideoPlayer`, `VideoProgressIndicator`, closed captions, audio tracks - plus two cache-backed constructors. Like React Native and Capacitor, it has **two tiers**:
 
 ```dart
 import 'package:media_cache_video_player/media_cache_video_player.dart';
 
-// ── Streaming tier (stream-while-cache) - the default ──
+// ── Streaming tier (stream-while-cache) ──
 // The native player reads through the cache, downloading ranges while playing.
-final controller = CachedVideoPlayerController(
-  cache: cache,
-  url: 'https://cdn.example.com/video.mp4',
+final controller = VideoPlayerController.cached(
+  cache,
+  Uri.parse('https://cdn.example.com/video.mp4'),
   downloadMode: VideoDownloadMode.progressive,
 );
 
 // ── Simple tier (download-then-play) ──
 // cache.get() the whole file first, then play the finished local file with the
 // stock player - no cache data source in the playback path (instant/exact seek).
-final controller = CachedVideoPlayerController.download(
-  cache: cache,
-  url: 'https://cdn.example.com/video.mp4',
+final controller = VideoPlayerController.cachedDownload(
+  cache,
+  Uri.parse('https://cdn.example.com/video.mp4'),
   getOptions: const GetOptions(strategy: CacheStrategy.cacheFirst),
 );
 
 // ── Or play an already-resolved local file directly ──
-final controller = CachedVideoPlayerController.file(cachedMedia.src);
+final controller = VideoPlayerController.file(File(cachedMedia.src));
 
-await controller.initialize();
+await controller.initialize(); // throws if the video can't be loaded
 controller.play();
 
 // In your widget tree:
-CachedVideoPlayer(controller: controller)
+AspectRatio(
+  aspectRatio: controller.value.aspectRatio,
+  child: VideoPlayer(controller),
+)
 
 // Cleanup
-controller.dispose();
+await controller.dispose();
 ```
 
-The Flutter video player is built on forked versions of the official `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+Coming from `video_player`, swap the dependency and the import; `networkUrl`, `file`, `asset` and `contentUri` controllers behave exactly as upstream and don't touch the cache.
+
+The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 <!-- docs:/platforms -->
 
@@ -10909,7 +10914,7 @@ playback pipeline per platform:
 
 - **React Native** - `<StreamingVideo>` wraps `CachedVideoView`, which uses
   `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
-- **Flutter** - `CachedVideoPlayerController`'s forked `video_player` plugins
+- **Flutter** - `VideoPlayerController.cached`'s forked `video_player` plugins
   read through the same two classes.
 - **Ionic / Capacitor** - the [`<media-cache-player>`](#inline-video-player-capacitor--ionic)
   inline player drives the same native players over the C++ core.
@@ -11313,7 +11318,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
-| **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `CachedVideoPlayer` | ✅ `<media-cache-player>` |
+| **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
 | **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player - supply hls.js / dash.js (below) |
 
@@ -11907,7 +11912,7 @@ with `media-cache-capacitor` and provides an **inline** native video player
 inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
 and on web a standard `<video>` element with optional MSE caching - all backed by
 the media cache. This is the same native playback pipeline used by the React Native
-and Flutter SDKs (`CachedVideoView` / `CachedVideoPlayerController`).
+and Flutter SDKs (`CachedVideoView` / `VideoPlayerController.cached`).
 
 ### The fundamental challenge
 
@@ -13586,7 +13591,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 | `Cache-Control` / `Expires` parsing | Yes (`resolveTtl`) | `StrategyEngine` field | Via C++ | Via C++ | Via C++ | Via C++ (FFI) | Via SDK |
 | `ignoreServerHeaders` option | Yes | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (`GetOptions`) | Yes (NM `get`) | Yes (`GetOptions`) | Yes |
 | **Signed URLs** | Yes (`resolveSignedUrl`) | Yes (callback + 403 retry) | Yes (`GetOptions.resolveSignedUrl`) | Yes (`GetOptions.resolveSignedUrl`) | Via JS layer | Via C++ (callback) | Via SDK |
-| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `CachedVideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
+| **Native Video Overlay** | N/A | N/A | AVPlayer | ExoPlayer | `<StreamingVideo>` (with seekTo + shared cache) | `VideoPlayer` (forked video_player) | ExoPlayer / AVPlayer overlay |
 
 ### Video Prefetch: the three concerns
 
@@ -14309,7 +14314,7 @@ The test apps' `package.json` / `pubspec.yaml` look exactly like a public consum
 # test-app-flutter/pubspec.yaml
 dependencies:
   media_cache: ^1.0.0
-  media_cache_video_player: ^2.0.0
+  media_cache_video_player: ^2.11.1
   ...
 ```
 

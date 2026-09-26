@@ -32,7 +32,7 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
   _Prefetch _prefetch = _Prefetch.none;
 
   // ── Playback + stats state ──
-  CachedVideoPlayerController? _controller;
+  VideoPlayerController? _controller;
   Timer? _pollTimer;
   StreamSubscription<CacheProgress>? _progressSub;
   CacheStats? _stats;
@@ -160,19 +160,23 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     final url = _url;
     final key = _cacheKey;
 
-    final CachedVideoPlayerController controller;
+    final VideoPlayerController controller;
     if (_effectiveDownload) {
-      controller = CachedVideoPlayerController.download(
-        cache: widget.cache,
-        url: url,
+      controller = VideoPlayerController.cachedDownload(
+        widget.cache,
+        Uri.parse(url),
         getOptions: GetOptions(cacheKey: key),
       );
     } else {
-      controller = CachedVideoPlayerController(
-        cache: widget.cache,
-        url: url,
+      controller = VideoPlayerController.cached(
+        widget.cache,
+        Uri.parse(url),
         downloadMode: _hls ? VideoDownloadMode.progressive : _downloadMode,
-        format: _asset.format,
+        formatHint: switch (_asset.format) {
+          'hls' => VideoFormat.hls,
+          'dash' => VideoFormat.dash,
+          _ => null,
+        },
         getOptions: StreamingSessionOptions(
           cacheKey: key,
           bitrate: _hls && _bitrate != 'auto' ? _bitrate : null,
@@ -193,14 +197,27 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
       });
     });
 
-    await controller.initialize();
+    try {
+      await controller.initialize();
+    } catch (_) {
+      // The error is on controller.value; keep the message, drop the player.
+      final String state = _describeState(controller.value);
+      unawaited(controller.dispose());
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _playerState = state;
+        });
+      }
+      return;
+    }
     // Muted by default - this demo screen asserts caching/streaming behaviour,
     // not audio, and keeps parity with the muted e2e harness.
     await controller.setVolume(0);
     controller.play();
 
     if (!mounted) {
-      controller.dispose();
+      unawaited(controller.dispose());
       return;
     }
 
@@ -211,21 +228,18 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
     });
   }
 
-  String _describeState(CachedVideoPlayerValue value) {
+  String _describeState(VideoPlayerValue value) {
+    if (value.hasError) return 'Error: ${value.errorDescription}';
     if (value.isBuffering) return 'Buffering...';
     if (value.isPlaying) return 'Playing';
-    if (value.state == CachedVideoPlayerState.ended) return 'Ended';
-    if (value.state == CachedVideoPlayerState.ready ||
-        value.state == CachedVideoPlayerState.paused) return 'Paused';
-    if (value.state == CachedVideoPlayerState.error) {
-      return 'Error: ${value.errorMessage}';
-    }
+    if (value.isCompleted) return 'Ended';
+    if (value.isInitialized) return 'Paused';
     return 'Idle';
   }
 
   void _tearDown() {
-    // dispose() returns void - do NOT await it.
-    _controller?.dispose();
+    final controller = _controller;
+    if (controller != null) unawaited(controller.dispose());
     _controller = null;
     setState(() {
       _initialized = false;
@@ -383,7 +397,10 @@ class _VideoStreamingScreenState extends State<VideoStreamingScreen> {
                   child: Stack(
                     alignment: Alignment.bottomCenter,
                     children: [
-                      CachedVideoPlayer(controller: _controller!),
+                      AspectRatio(
+                        aspectRatio: _controller!.value.aspectRatio,
+                        child: VideoPlayer(_controller!),
+                      ),
                       _VideoOverlay(controller: _controller!),
                       _SeekableProgressBar(
                         position: _position,
@@ -819,7 +836,7 @@ class _SeekableProgressBar extends StatelessWidget {
 }
 
 class _VideoOverlay extends StatelessWidget {
-  final CachedVideoPlayerController controller;
+  final VideoPlayerController controller;
   const _VideoOverlay({required this.controller});
 
   @override

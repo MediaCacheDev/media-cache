@@ -858,18 +858,18 @@ final result2 = await cache.get(url, options: GetOptions(
 ));
 
 // Video, stream-while-cache - the native player reads through the cache while
-// it fills behind the playhead. Render it with CachedVideoPlayer(controller).
-final streaming = CachedVideoPlayerController(
-  cache: cache,
-  url: 'https://cdn.example.com/movie.mp4',
+// it fills behind the playhead. Render it with VideoPlayer(controller).
+final streaming = VideoPlayerController.cached(
+  cache,
+  Uri.parse('https://cdn.example.com/movie.mp4'),
   downloadMode: VideoDownloadMode.progressive,
 );
 
 // Video, download-then-play - cache the whole file first, then play the
 // finished local file with the stock player. Best for short clips.
-final clip = CachedVideoPlayerController.download(
-  cache: cache,
-  url: 'https://cdn.example.com/clip.mp4',
+final clip = VideoPlayerController.cachedDownload(
+  cache,
+  Uri.parse('https://cdn.example.com/clip.mp4'),
 );
 
 // Not only media: a JSON API response is an entry like any other, and

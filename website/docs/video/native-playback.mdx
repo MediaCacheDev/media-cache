@@ -92,7 +92,7 @@ playback pipeline per platform:
 
 - **React Native** - `<StreamingVideo>` wraps `CachedVideoView`, which uses
   `MediaCacheDataSource` (Android) / `CacheResourceLoaderDelegate` (iOS).
-- **Flutter** - `CachedVideoPlayerController`'s forked `video_player` plugins
+- **Flutter** - `VideoPlayerController.cached`'s forked `video_player` plugins
   read through the same two classes.
 - **Ionic / Capacitor** - the [`<media-cache-player>`](/video/inline-video-player)
   inline player drives the same native players over the C++ core.

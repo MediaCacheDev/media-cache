@@ -47,7 +47,7 @@ what is still missing.
 |---|---|---|---|
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` - auto-selected | [Web quick start](/getting-started/quick-start) |
 | **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](/getting-started/quick-start) |
-| **Flutter** | `CachedVideoPlayerController` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](/getting-started/quick-start) |
+| **Flutter** | `VideoPlayerController.cached` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](/getting-started/quick-start) |
 | **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](/getting-started/quick-start) |
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](/getting-started/quick-start) |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](/getting-started/quick-start) |

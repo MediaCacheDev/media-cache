@@ -1,6 +1,6 @@
 name: media_cache_video_player_avfoundation
 description: iOS and macOS implementation of the cached video player plugin with mediacache support.
-version: 0.1.0
+version: 2.9.4
 homepage: https://mediacache.dev
 repository: https://github.com/MediaCacheDev/media-cache
 issue_tracker: https://github.com/MediaCacheDev/media-cache/issues

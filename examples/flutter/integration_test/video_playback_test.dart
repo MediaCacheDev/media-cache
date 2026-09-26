@@ -2,7 +2,7 @@
 ///
 /// Mirrors the RN (`test-app-rn`) and Capacitor (`test-app-ionic`) video op sets
 /// so the same §V1/V2/V7 cases run through the Flutter stack:
-/// Dart `CachedVideoPlayerController` → MethodChannel → Kotlin/Swift plugin →
+/// Dart `VideoPlayerController.cached` → MethodChannel → Kotlin/Swift plugin →
 /// native ExoPlayer / AVPlayer → C++ libmediacache.
 ///
 /// The event-emission rework's payoff proven here: `cache.cacheProgressStream(url)`
@@ -299,7 +299,7 @@ Future<bool> _waitFor(bool Function() pred, Duration timeout) async {
   return pred();
 }
 
-/// Drive a real `CachedVideoPlayerController` (headless - no widget pump needed),
+/// Drive a real `VideoPlayerController` (headless - no widget pump needed),
 /// wiring the push `cacheProgressStream` + controller value into a `_VidEvents`,
 /// and guarantee `dispose` + stream cancel before returning.
 Future<T> _withVideo<T>(
@@ -309,7 +309,7 @@ Future<T> _withVideo<T>(
   VideoDownloadMode downloadMode = VideoDownloadMode.progressive,
   GetOptions? getOptions,
   String? format,
-  required Future<T> Function(_VidEvents events, CachedVideoPlayerController c)
+  required Future<T> Function(_VidEvents events, VideoPlayerController c)
       driver,
 }) async {
   final events = _VidEvents();
@@ -323,14 +323,16 @@ Future<T> _withVideo<T>(
     events.cachedBytes = p.cachedBytes;
   });
   final controller = download
-      ? CachedVideoPlayerController.download(
-          cache: cache, url: url, getOptions: getOptions)
-      : CachedVideoPlayerController(
-          cache: cache,
-          url: url,
+      ? VideoPlayerController.cachedDownload(cache, Uri.parse(url),
+          getOptions: getOptions)
+      : VideoPlayerController.cached(cache, Uri.parse(url),
           downloadMode: downloadMode,
           getOptions: getOptions,
-          format: format);
+          formatHint: switch (format) {
+            'hls' => VideoFormat.hls,
+            'dash' => VideoFormat.dash,
+            _ => null,
+          });
   controller.addListener(() {
     final v = controller.value;
     if (v.duration > Duration.zero) {
@@ -349,7 +351,7 @@ Future<T> _withVideo<T>(
     controller.play();
     return await driver(events, controller);
   } finally {
-    controller.dispose();
+    await controller.dispose();
     await sub.cancel();
   }
 }

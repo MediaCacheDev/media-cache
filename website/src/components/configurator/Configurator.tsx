@@ -6188,18 +6188,18 @@ print(result?.src);
 
 // Video, stream-while-cache \u2014 all bytes flow through libmediacache.
 // Add media_cache_video_player to pubspec.yaml.
-final controller = CachedVideoPlayerController(
+final controller = VideoPlayerController.cached(
   cache,
-  'https://cdn.example.com/movie.mp4',${opts.verbose ? `
+  Uri.parse('https://cdn.example.com/movie.mp4'),${opts.verbose ? `
   // downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
-  ${flVnum.anyChanged ? "" : "// "}options: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : flVnum.anyChanged ? `
-  options: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : ""}
+  ${flVnum.anyChanged ? "" : "// "}getOptions: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : flVnum.anyChanged ? `
+  getOptions: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : ""}
 );
 await controller.initialize();
-// CachedVideoPlayer(controller: controller)
+// VideoPlayer(controller)
 
 // Video, download-then-play \u2014 whole file first, best for short clips:
-// final clip = CachedVideoPlayerController.download(cache, url);`,
+// final clip = VideoPlayerController.cachedDownload(cache, Uri.parse(url));`,
       perItem: generatePerItemCode(ctx, opts),
     };
   }

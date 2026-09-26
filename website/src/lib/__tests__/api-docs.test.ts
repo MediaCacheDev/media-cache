@@ -138,7 +138,7 @@ describe("route shape: latest unversioned, older versioned", () => {
   });
 
   it("puts the version after the package, never before it", () => {
-    // Versions are per package - media_cache_video_player is at 2.0.0 while
+    // Versions are per package - media_cache_video_player is at 2.11.1 while
     // everything else is at 1.0.0 - so a leading /api/<version>/ segment could
     // not mean anything coherent.
     expect(apiBasePath(core, "0.9.0", "1.0.0")).not.toMatch(/^\/api\/0\.9\.0/);

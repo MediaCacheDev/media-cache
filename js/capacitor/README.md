@@ -89,7 +89,7 @@ await cache.prefetchStream({
 
 The packaged player is the `<media-cache-player>` web component. It has two
 tiers, selected via the `playback-mode` attribute - mirroring React Native's
-`<CachedVideo>` / `<StreamingVideo>` and Flutter's `CachedVideoPlayerController`:
+`<CachedVideo>` / `<StreamingVideo>` and Flutter's `VideoPlayerController.cached` / `.cachedDownload`:
 
 **Both tiers play through the native overlay player** (ExoPlayer / AVPlayer)
 hole-punched behind/above the WebView - not an in-WebView `<video>` - for
