@@ -179,10 +179,15 @@ else
     echo "  🎯  nothing of ours in unpub's storage"
   fi
 
-  if ! unpub_delete_names "$MONGO_URI" "${PUB_PACKAGES[@]}"; then
+  metadata_status=0
+  unpub_delete_names "$MONGO_URI" "${PUB_PACKAGES[@]}" || metadata_status=$?
+  if [ "$metadata_status" -eq 1 ]; then
     echo "  ⚠️   No MongoDB client found (mongosh, mongo, mongoimport) - pub metadata left as it was."
     echo "      Install:  brew install mongosh"
     echo "      Without it, republishing at the same version can still resolve stale metadata."
+  elif [ "$metadata_status" -ne 0 ]; then
+    echo "  ⚠️   Could not remove pub metadata from $MONGO_URI - is mongod running?"
+    echo "      Check:  ./scripts/unpub_daemon.sh check-mongo"
   fi
 fi
 

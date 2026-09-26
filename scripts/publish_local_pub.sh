@@ -172,7 +172,10 @@ if [ "$FORCE" -eq 1 ]; then
     # shellcheck source=lib/unpub_local.sh
     . "$REPO_ROOT/scripts/lib/unpub_local.sh"
 
-    if ! unpub_delete_names "$MONGO_URI" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"}; then
+    metadata_status=0
+    unpub_delete_names "$MONGO_URI" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"} \
+      || metadata_status=$?
+    if [ "$metadata_status" -eq 1 ]; then
       echo "    ⚠️   No MongoDB client found on PATH (mongosh, mongo, mongoimport)." >&2
       if [ "$(uname -s)" = "Darwin" ]; then
         echo "       Install with:  brew install mongosh" >&2
@@ -181,13 +184,19 @@ if [ "$FORCE" -eq 1 ]; then
         # on npm, which every runner here already has.
         echo "       Install with:  npm install -g mongosh" >&2
       fi
-      echo "       (unpub's metadata stays put, so the publish below will fail with" >&2
-      echo "        'version already exists'.)" >&2
+    elif [ "$metadata_status" -ne 0 ]; then
+      echo "    ⚠️   Could not remove the metadata from $MONGO_URI." >&2
+      echo "       Check it with:  scripts/unpub_daemon.sh check-mongo" >&2
     fi
 
     unpub_delete_tarballs "$STORAGE_DIR" ${FORCE_PACKAGES[@]+"${FORCE_PACKAGES[@]}"}
     mkdir -p "$STORAGE_DIR"
-    echo "    ✅ ${#FORCE_PACKAGES[@]} package(s) cleared; anything else in unpub is untouched"
+    if [ "$metadata_status" -eq 0 ]; then
+      echo "    ✅ ${#FORCE_PACKAGES[@]} package(s) cleared; anything else in unpub is untouched"
+    else
+      echo "    ⚠️   Tarballs removed, but unpub's metadata is still there, so the" >&2
+      echo "       publish below will fail with 'version already exists'." >&2
+    fi
     echo ""
   fi
 fi

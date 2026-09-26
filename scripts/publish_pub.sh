@@ -18,7 +18,7 @@
 #             ├── media_cache_video_player_android        [implements: media_cache_video_player]
 #             └── media_cache_video_player_avfoundation   [implements: media_cache_video_player]
 #
-# We publish: media_cache → cached_video_player_{android,avfoundation}
+# We publish: media_cache → media_cache_video_player_{android,avfoundation}
 #             → media_cache_video_player
 #
 # (Federated plugin order is bottom-up: implementations need to exist
@@ -228,7 +228,7 @@ echo "  Consumer install:"
 echo "    flutter pub add media_cache:^$MEDIA_CACHE_FLUTTER_VERSION"
 echo "    flutter pub add media_cache_video_player:^$MEDIA_CACHE_VIDEO_PLAYER_VERSION"
 echo ""
-echo "  (cached_video_player_{android,avfoundation} are pulled in"
+echo "  (media_cache_video_player_{android,avfoundation} are pulled in"
 echo "   transitively by media_cache_video_player via the federated"
 echo "   plugin mechanism - consumers don't add them directly.)"
 echo "══════════════════════════════════════════════════════════════"

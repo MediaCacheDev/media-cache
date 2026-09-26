@@ -23,10 +23,10 @@
 #   unpub_delete_tarballs <storage-dir> <name>...
 #
 # Both are best-effort: a missing document, a missing tarball or a first-ever
-# publish are all fine and quiet. `unpub_delete_names` returns non-zero only
-# when no MongoDB client exists to talk to, which is the one case a caller may
-# want to say something about - without a client, republishing at the same
-# version will still fail with "already exists".
+# publish are all fine and quiet. `unpub_delete_names` returns 1 when no
+# MongoDB client exists and 2 when the client could not run the delete (mongod
+# down, bad URI). Either way the metadata is still there, and republishing at
+# the same version will fail with "already exists".
 
 # Two spaces suits `clean_local_registries.sh`; publish_local_pub.sh sets four.
 UNPUB_LOG_PREFIX="${UNPUB_LOG_PREFIX:-  }"
@@ -66,13 +66,13 @@ unpub_delete_names() {
 
   if command -v mongosh >/dev/null 2>&1; then
     echo "${UNPUB_LOG_PREFIX}🗄   mongosh: removing $# package(s) from unpub's metadata..."
-    mongosh "$uri" --quiet --eval "$eval_js" >/dev/null 2>&1 || true
+    mongosh "$uri" --quiet --eval "$eval_js" >/dev/null 2>&1 || return 2
     return 0
   fi
 
   if command -v mongo >/dev/null 2>&1; then
     echo "${UNPUB_LOG_PREFIX}🗄   mongo (legacy shell): removing $# package(s) from unpub's metadata..."
-    mongo "$uri" --quiet --eval "$eval_js" >/dev/null 2>&1 || true
+    mongo "$uri" --quiet --eval "$eval_js" >/dev/null 2>&1 || return 2
     return 0
   fi
 
@@ -88,11 +88,12 @@ unpub_delete_names() {
     for name in "$@"; do
       printf '{"name":"%s"}\n' "$name" >> "$names_file"
     done
+    local status=0
     mongoimport --uri "$uri" --collection packages \
       --mode delete --upsertFields name \
-      --type json --file "$names_file" >/dev/null 2>&1 || true
+      --type json --file "$names_file" >/dev/null 2>&1 || status=2
     rm -f "$names_file"
-    return 0
+    return "$status"
   fi
 
   return 1
