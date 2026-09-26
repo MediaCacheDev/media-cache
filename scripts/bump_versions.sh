@@ -179,12 +179,18 @@ write_inplace() {
   printf "  ✓ %s - %s\n" "$file" "$desc"
 }
 
+# regex_escape <string> - for splicing a version into an ERE. The `+` in a
+# build suffix (2.11.1+1) would otherwise be a quantifier.
+regex_escape() {
+  printf '%s' "$1" | sed -E 's/[][\.*^$+?(){}|/]/\\&/g'
+}
+
 # bump_pubspec <file> <ver> <desc>
 # Pubspec versions live on a top-level `version: X.Y.Z` line.
 bump_pubspec() {
   local file="$1" ver="$2" desc="$3"
   write_inplace "$file" "$desc → $ver" \
-    "^version: $ver$" \
+    "^version: $(regex_escape "$ver")$" \
     "s|^version: .*\$|version: $ver|"
 }
 
