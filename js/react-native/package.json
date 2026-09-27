@@ -47,7 +47,7 @@
     "url": "https://github.com/MediaCacheDev/media-cache/issues"
   },
   "peerDependencies": {
-    "media-cache": ">=0.1.0",
+    "media-cache": "^1.0.0",
     "react": ">=18.0.0",
     "react-native": ">=0.71.0"
   },
@@ -69,7 +69,7 @@
   },
   "devDependencies": {
     "@types/react": "^18.0.0",
-    "media-cache": "workspace:*",
+    "media-cache": "^1.0.0",
     "react": "^18.0.0",
     "react-native": "^0.74.0",
     "typescript": "^5.0.0",

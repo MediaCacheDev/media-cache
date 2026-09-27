@@ -51,7 +51,7 @@ importers:
         specifier: ^29.0.2
         version: 29.1.1
       media-cache:
-        specifier: workspace:*
+        specifier: ^1.0.0
         version: link:../core
       rimraf:
         specifier: ^5.0.0
@@ -151,7 +151,7 @@ importers:
         specifier: ^18.0.0
         version: 18.3.31
       media-cache:
-        specifier: workspace:*
+        specifier: ^1.0.0
         version: link:../core
       react:
         specifier: ^18.0.0
