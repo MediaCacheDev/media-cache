@@ -30,7 +30,8 @@
     "android/build.gradle",
     "ios/",
     "media-cache-react-native.podspec",
-    "react-native.config.js"
+    "react-native.config.js",
+    "CHANGELOG.md"
   ],
   "license": "MIT",
   "author": {

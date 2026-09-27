@@ -10,8 +10,8 @@ The C++ engine of [MediaCache](https://mediacache.dev) for iOS and Android.
 Stream-while-caching through the platform players (AVPlayer and ExoPlayer),
 partial and byte-range caching, prefetching, and HLS/DASH - plus images, API
 responses and any other file through the same cache, with offline support,
-caching strategies, TTL, eviction, pinning, tag invalidation, events and
-metrics.
+caching strategies, TTL, eviction, pinning, tag invalidation, negative caching,
+events and metrics.
 
 - React Native 0.71 or later, on the New Architecture (bridgeless or bridge
   mode) and the Old Architecture, with Hermes or JavaScriptCore. The

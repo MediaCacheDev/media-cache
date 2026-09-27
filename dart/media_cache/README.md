@@ -11,7 +11,7 @@ core on Android, iOS, macOS, Linux and Windows. Cache images, video, audio, API
 responses and any other file, with stream-while-caching and partial caching for
 video, prefetching, offline support, caching strategies (stale-while-revalidate
 and the rest), TTL and cache-header handling, eviction, pinning, tag
-invalidation, events and metrics.
+invalidation, negative caching, events and metrics.
 
 On Android and iOS it wraps the same native SDKs the standalone apps use; on
 desktop it calls the C++ core directly through `dart:ffi`. Flutter Web is not

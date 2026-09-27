@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to `media_cache` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - Unreleased
+
+Initial release: the Flutter binding of [MediaCache](https://mediacache.dev).
+
+- The C++ core on Android and iOS (through the native SDKs) and on macOS, Linux
+  and Windows (through `dart:ffi`).
+- Images, video, audio, API responses and any other file, with streaming
+  sessions and partial caching for video, prefetching, offline support,
+  caching strategies, TTL, eviction, pinning, tag invalidation, negative
+  caching, events and metrics.
+- Pair with `media_cache_video_player` for playback through the cache.
+
+[1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

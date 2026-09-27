@@ -10,7 +10,7 @@ The Apple SDK of [MediaCache](https://mediacache.dev), a Swift API over its C++
 core. Stream-while-caching through AVPlayer, partial and byte-range caching,
 prefetching and HLS - plus images, API responses and any other file through the
 same cache, with offline support, caching strategies, TTL, eviction, pinning,
-tag invalidation, events and metrics.
+tag invalidation, negative caching, events and metrics.
 
 Ships as prebuilt xcframeworks: `MediaCacheKit` (the Swift API) and
 `CMediaCache` (the C++ core), which comes along transitively.

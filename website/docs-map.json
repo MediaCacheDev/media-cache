@@ -114,6 +114,7 @@
       "label": "Reference",
       "pages": [
         { "h2": "Platform Feature Matrix", "slug": "platform-feature-matrix" },
+        { "h2": "Versioning & Support", "slug": "versioning-support" },
         { "h2": "C API Reference", "slug": "c-api-reference", "gate": { "platforms": ["cpp"] } }
       ]
     },

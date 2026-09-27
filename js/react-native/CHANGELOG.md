@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to `media-cache-react-native` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - Unreleased
+
+Initial release: the C++ engine of [MediaCache](https://mediacache.dev) for React Native.
+
+- Native caching on iOS and Android through the same SDKs as the standalone
+  apps, on the New and Old Architectures, with Hermes or JavaScriptCore.
+- `<StreamingVideo>` (stream-while-caching through AVPlayer / ExoPlayer) and
+  `<CachedVideo>` (download-then-play). The reactive hooks (`useCachedMedia`
+  and friends) come from `media-cache/react-native`.
+- Caching strategies, TTL, eviction, pinning, tag invalidation, negative
+  caching, retry, events and metrics.
+- The same imports resolve to the JavaScript engine on React Native Web.
+
+[1.0.0]: https://github.com/MediaCacheDev/media-cache/releases/tag/v1.0.0

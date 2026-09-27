@@ -8,7 +8,7 @@
 
 **Universal media cache for every platform and framework.**
 
-Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) - on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache - binary data is first-class, right down to the byte: cache anything - videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** - precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, batch, or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering-picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) - every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
+Built for video first: **stream-while-caching** with instant playback, **partial caching** with byte-range and seconds-based requests, **prefetching** to warm the first seconds of a video, support for adaptive streaming (HLS/DASH) - on the web *and* on mobile through the platform players: `<video>`/MSE, AVPlayer, ExoPlayer. Video is just the hardest thing it does, not the only thing. This is not another key-value cache - binary data is first-class, right down to the byte: cache anything - videos, images, API responses, partial byte-range data, any file. **One cache for all of your app's assets** - precise control over everything on disk, and fully capable of running offline. Everything you'd expect from a serious cache: [offline support](#offline-mobile-apps), [stale-while-revalidate and the full set of caching strategies](#cache-strategies), [TTL and cache-header handling](#ttl--cache-headers), [eviction policies](#eviction--expiry) with [storage-pressure response](#storage-pressure-eviction) and [pinning](#pinned-entries), [invalidation by key, batch, or tag](#cache-invalidation), [signed-URL resolution](#signed-urls--custom-cache-keys) for S3-style expiring links, [a rich event system](#event-system) with [framework hooks and state-manager bindings](#hook-layering-picking-the-right-reactive-primitive), [retry and network reconnect](#retry--network-reconnect), [negative caching](#negative-caching) so a broken URL stops being re-requested, [cache plugins](#cache-plugins) for encryption, compression, and audit, [metrics and observability](#metrics--observability), and [pluggable storage and index adapters](#pluggable-storage--index) - every browser storage API is supported out of the box (Cache API, IndexedDB, OPFS, in-memory), the filesystem on native, and the adapter interfaces are public, so you can implement your own.
 
 Two parallel engines power every platform: a **JavaScript core** for web frameworks (React, Vue, Angular, Svelte, Solid, Preact) and a **C++17 core** for native apps (iOS, Android, macOS, Linux, Windows). **React Native** and **Ionic/Capacitor** are hybrid and use both cores (JS on web, C++ on native) behind a single unified API; **Flutter** runs the C++ core natively on all of its non-web targets (Flutter Web is not supported).
 
@@ -113,6 +113,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Testing](#testing)
 - [Packaging & Distribution](#packaging--distribution)
 - [Repository Structure](#repository-structure)
+- [Versioning & Support](#versioning--support)
 - [License](#license)
 
 <!-- docs:/skip -->
@@ -14495,6 +14496,54 @@ media-cache/
 ├── test-server/                Static media server for local runs
 └── Makefile                    Every build, test, and e2e target
 ```
+
+---
+
+## Versioning & Support
+
+Every published package follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html):
+
+- **Major** (`2.0.0`) - a breaking change to the public API.
+- **Minor** (`1.1.0`) - new, backwards-compatible functionality, including deprecations.
+- **Patch** (`1.0.1`) - backwards-compatible bug fixes.
+
+The **public API** is what this documentation and the [API reference](https://mediacache.dev/api/) describe. Anything marked internal, or not exported from a package's entry points, can change in any release.
+
+**Deprecation.** An API is deprecated in a minor release - marked in the code, the docs and the changelog, with its replacement named - and removed no earlier than the next major release.
+
+**Packages are versioned independently.** Upgrading one does not require upgrading the others unless its dependency range says so. The exceptions:
+
+- The native SDKs - `CMediaCache`, `MediaCacheKit` and `media-cache-android` - share one C++ source tree and always release together under one version and one git tag (`v<version>`).
+- The forked Flutter video-player packages carry the version of the upstream `video_player` release they are based on; our own releases on the same base add `+N` (`2.11.1+1`).
+
+**Changelogs.** Each package keeps its own, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format:
+
+| Package | Changelog |
+| --- | --- |
+| `media-cache` (npm) | [js/core/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/core/CHANGELOG.md) |
+| `media-cache-react-native` (npm) | [js/react-native/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/react-native/CHANGELOG.md) |
+| `media-cache-capacitor` (npm) | [js/capacitor/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/js/capacitor/CHANGELOG.md) |
+| `media_cache` (pub.dev) | [dart/media_cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache/CHANGELOG.md) |
+| `media_cache_video_player` (pub.dev) | [dart/media_cache_video_player/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player/CHANGELOG.md) |
+| `media_cache_video_player_android` (pub.dev) | [dart/media_cache_video_player_android/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_android/CHANGELOG.md) |
+| `media_cache_video_player_avfoundation` (pub.dev) | [dart/media_cache_video_player_avfoundation/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/dart/media_cache_video_player_avfoundation/CHANGELOG.md) |
+| `media-cache-android` (Maven Central) | [android/media-cache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/android/media-cache/CHANGELOG.md) |
+| `MediaCacheKit` (SwiftPM / CocoaPods) | [apple/MediaCacheKit/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/apple/MediaCacheKit/CHANGELOG.md) |
+| `libmediacache` (C++ core) | [native/libmediacache/CHANGELOG.md](https://github.com/MediaCacheDev/media-cache/blob/main/native/libmediacache/CHANGELOG.md) |
+
+**Minimum supported versions.** Raising any of these is a breaking change and happens only in a major release.
+
+| Platform | Minimum |
+| --- | --- |
+| iOS | 15 |
+| macOS | 12 |
+| Android | API 24 (Android 7.0) |
+| Node.js / Electron (main process) | Node 18 / Electron 25 |
+| React Native | 0.71 |
+| Capacitor | 6 |
+| Flutter (`media_cache`) | Flutter 3.22 / Dart 3.4 |
+| Flutter (`media_cache_video_player`) | Flutter 3.38 / Dart 3.10 |
+| C++ core | C++17, CMake 3.16 |
 
 ---
 

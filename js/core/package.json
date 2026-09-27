@@ -139,7 +139,8 @@
     "react-native",
     "sw",
     "sw-register",
-    "global"
+    "global",
+    "CHANGELOG.md"
   ],
   "author": {
     "name": "Daniel Kasprowicz",

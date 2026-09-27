@@ -6,13 +6,13 @@
 
 **A media cache for the web - built for video first.**
 
-Stream-while-caching with instant playback, byte-range and seconds-based
-partial caching, prefetching, and HLS/DASH through the platform's own
-`<video>`. Video is the hardest thing it does, not the only thing: images,
-audio, API responses and any other file go through the same cache, with
-offline support, caching strategies (stale-while-revalidate and the rest), TTL
-and cache-header handling, eviction, pinning, tag invalidation, signed-URL
-resolution, events and metrics.
+Stream-while-caching with instant playback, byte-range and seconds-based partial
+caching, prefetching, and HLS/DASH through the platform's own `<video>`. Video
+is the hardest thing it does, not the only thing: images, audio, API responses
+and any other file go through the same cache, with offline support, caching
+strategies (stale-while-revalidate and the rest), TTL and cache-header handling,
+eviction, pinning, tag invalidation, negative caching, signed-URL resolution,
+events and metrics.
 
 This is the JavaScript engine of [MediaCache](https://mediacache.dev). It runs
 in the browser (Cache API, IndexedDB, OPFS or in-memory storage, with an

@@ -6,9 +6,9 @@
 
 **The C++17 core of [MediaCache](https://mediacache.dev).**
 
-The engine under the iOS, Android, React Native, Capacitor and Flutter
-bindings, and usable on its own from any C++ application on macOS, Linux and
-Windows. Caching, eviction, streaming sessions with byte-range serving,
+The engine under the iOS, Android, React Native, Capacitor and Flutter bindings,
+and usable on its own from any C++ application on macOS, Linux and Windows.
+Caching, eviction, negative caching, streaming sessions with byte-range serving,
 prefetching, events and metrics, behind a C++ API and a C ABI for bindings.
 
 The core ships no HTTP client: you inject one. A reference cURL backend is
