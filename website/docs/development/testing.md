@@ -1,5 +1,6 @@
 ---
 title: "Testing"
+description: "Every suite runs through the repo-root Makefile - it builds whatever the suite needs first (AAR, XCFramework, packed tarballs, tester plugins), boots the…"
 sidebar_position: 2
 ---
 

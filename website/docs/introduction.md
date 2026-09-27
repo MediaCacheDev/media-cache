@@ -1,5 +1,6 @@
 ---
 title: "Introduction"
+description: "Universal media cache for every platform and framework. Built for video first: stream-while-caching with instant playback, partial caching with byte-range and…"
 sidebar_position: 1
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: "Packaging & Releases"
+description: "MediaCache ships the same SDK artifacts in dev and in prod - the only thing that changes between \"working in this repo\" and \"installed from a published…"
 sidebar_position: 4
 ---
 

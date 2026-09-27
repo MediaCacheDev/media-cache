@@ -15,6 +15,8 @@ import {
   escapeMdxProse,
   extractH3s,
   headingOf,
+  JSX_MARK,
+  pageDescription,
   resolveSection,
   rewriteLinks,
   shiftHeadings,
@@ -324,6 +326,49 @@ describe("shiftHeadings", () => {
 describe("tidy", () => {
   it("trims blank lines at both ends and a trailing rule", () => {
     expect(tidy(["", "a", "", "b", "", "---", ""])).toEqual(["a", "", "b"]);
+  });
+});
+
+describe("pageDescription", () => {
+  const desc = (md, opts) => pageDescription(md.split("\n"), opts);
+
+  it("reduces inline Markdown to plain text, keeping code spans literal", () => {
+    expect(
+      desc("Plays through **`<video>`**, [AVPlayer](/x) and *ExoPlayer* - `a_b_c` stays."),
+    ).toBe("Plays through <video>, AVPlayer and ExoPlayer - a_b_c stays.");
+  });
+
+  it("skips headings, fences, tables, quotes and components to reach prose", () => {
+    const md = [
+      `${JSX_MARK}<PlatformTabs>`,
+      "> A callout.",
+      "```",
+      "Not prose.",
+      "```",
+      "| a | b |",
+      "## Heading",
+      "The first paragraph.",
+    ].join("\n");
+    expect(desc(md)).toBe("The first paragraph.");
+  });
+
+  it("joins a short lead-in with the next paragraph", () => {
+    expect(desc("Short lead-in:\n\nThe paragraph after it.", { minLength: 30 })).toBe(
+      "Short lead-in. The paragraph after it.",
+    );
+  });
+
+  it("does not join across a list, and drops a trailing colon", () => {
+    const md = "One injection point:\n\n- **JS** - the option\n  continues here.\n\nUnrelated.";
+    expect(desc(md)).toBe("One injection point.");
+  });
+
+  it("cuts at a word boundary with an ellipsis", () => {
+    expect(desc("alpha beta gamma, delta epsilon", { maxLength: 20 })).toBe("alpha beta gamma…");
+  });
+
+  it("is null when the page has no prose", () => {
+    expect(desc("```\ncode\n```\n\n- a list")).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 ---
 title: "TTL & Cache Headers"
+description: "Your explicit settings always win. Server headers are a fallback, never a co-pilot. A TTL is a number of seconds, and it has exactly three states - the same…"
 sidebar_position: 4
 ---
 

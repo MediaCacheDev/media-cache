@@ -1,5 +1,6 @@
 ---
 title: "C++ Core Internals"
+description: "The core is a standalone C++17 library with no platform dependencies - the same binary logic runs on iOS, Android, macOS, Linux, and Windows, and backs every…"
 sidebar_position: 2
 ---
 

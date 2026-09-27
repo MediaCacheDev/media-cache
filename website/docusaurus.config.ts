@@ -46,6 +46,51 @@ const config: Config = {
   // matched `organizationName` below but not the domain.
   url: "https://mediacache.dev",
   baseUrl: "/",
+  // GitHub Pages serves `/foo/` from `foo/index.html` and 301s `/foo` to it.
+  // Left unset, canonical links and the sitemap name `/foo`, so every URL a
+  // crawler is given redirects to one it was not told about.
+  trailingSlash: true,
+
+  // Structured data (schema.org JSON-LD) on every page, telling search engines
+  // this is the documentation site of an open-source library and where its
+  // source lives. Per-page titles and descriptions come from front matter.
+  headTags: [
+    {
+      tagName: "script",
+      attributes: { type: "application/ld+json" },
+      innerHTML: JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://mediacache.dev/#website",
+            name: "MediaCache",
+            url: "https://mediacache.dev/",
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            name: "MediaCache",
+            description:
+              "Universal media cache for every platform - stream-while-caching video, images, audio, and any file.",
+            url: "https://mediacache.dev/",
+            codeRepository: "https://github.com/MediaCacheDev/media-cache",
+            license: "https://opensource.org/licenses/MIT",
+            programmingLanguage: ["TypeScript", "Swift", "Kotlin", "Dart", "C++"],
+            runtimePlatform: [
+              "Web",
+              "iOS",
+              "Android",
+              "macOS",
+              "React Native",
+              "Flutter",
+              "Capacitor",
+              "Electron",
+            ],
+          },
+        ],
+      }),
+    },
+  ],
 
   // The GitHub owner/repo, which is also the `docusaurus deploy` push target
   // (github.com/<organizationName>/<projectName>) - so a wrong value here fails
@@ -94,6 +139,11 @@ const config: Config = {
           ],
         },
         blog: false,
+        sitemap: {
+          // The search results page has no content of its own, and /landing is
+          // an unlinked draft - the Configurator at `/` is the home page.
+          ignorePatterns: ["/search/**", "/landing/**"],
+        },
         theme: {
           // Three layers, in cascade order. `otoe-theme.css` is the style
           // guide's deliverable, kept byte-for-byte as exported so a revised

@@ -508,8 +508,15 @@ const outputs = new Map([
   [
     "website/docs/reference/log-event-reference.md",
     genMarkdown(v, {
-      frontMatter: { title: "Log Event Reference", sidebar_position: 2 },
-      sectionLink: "../core-concepts/logging-error-handling",
+      frontMatter: {
+        title: "Log Event Reference",
+        description:
+          "Every log event name, field and error code MediaCache emits - the same registry on every platform, and part of its public observability contract.",
+        sidebar_position: 2,
+      },
+      // Site-absolute: a relative link resolves against the page URL, which
+      // `trailingSlash` turns into a directory.
+      sectionLink: "/core-concepts/logging-error-handling",
     }),
   ],
 ]);

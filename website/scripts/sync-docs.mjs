@@ -38,6 +38,7 @@ import {
   fail,
   headingOf,
   isFenceLine,
+  pageDescription,
   resolveSection,
   rewriteLinks,
   shiftHeadings,
@@ -318,10 +319,15 @@ function buildPage(page, dir, position) {
   }
   for (const s of consumedSlugs) localSlugOf.set(s, null); // tab-consumed → page root
 
+  const title = page.title ?? titleOf(page);
   pages.push({
     route,
     file: isRoot ? page.slug : `${dir}/${page.slug}`,
-    title: page.title ?? titleOf(page),
+    title,
+    description:
+      page.description ??
+      pageDescription(transformed) ??
+      `${title} in MediaCache, the universal media cache for web, mobile and native apps.`,
     position,
     gate: page.gate,
     lines: transformed,
@@ -423,7 +429,11 @@ const linkContext = (page) => ({
 
 function renderPage(page) {
   const ext = page.usesJsx ? ".mdx" : ".md";
-  const fm = [`title: ${JSON.stringify(page.title)}`, `sidebar_position: ${page.position}`];
+  const fm = [
+    `title: ${JSON.stringify(page.title)}`,
+    `description: ${JSON.stringify(page.description)}`,
+    `sidebar_position: ${page.position}`,
+  ];
   if (page.gate) {
     fm.push("sidebar_custom_props:");
     if (page.gate.platforms) fm.push(`  platforms: ${JSON.stringify(page.gate.platforms)}`);

@@ -1,5 +1,6 @@
 ---
 title: "Local Registry Publishing"
+description: "The dev loop installs the test apps from real registries, not symlinks - Verdaccio for npm, unpub (backed by MongoDB) for pub.dev. These sections cover the…"
 sidebar_position: 3
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: "Composite Entries & Byte-Range Caching"
+description: "A composite entry is \"one cache entry, many parts\": a single parent key whose content is many sub-resources (segments, byte ranges, shards) sharing one TTL…"
 sidebar_position: 5
 ---
 

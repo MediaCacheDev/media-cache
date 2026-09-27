@@ -337,6 +337,101 @@ export function rewriteLinks(
     });
 }
 
+/** Lines that start a block other than a prose paragraph. */
+const NON_PROSE = /^(\s{2,}|\t|\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<|:::|!\[|---|\*\*\*|___))/;
+
+/** Markdown inline syntax → the plain text a search snippet shows. */
+function plainText(md) {
+  return md
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
+    .replace(/\*\*/g, "")
+    .split("`")
+    .map((seg, i) =>
+      i % 2 === 1
+        ? seg
+        : seg
+            .replace(/<[^>]+>/g, "")
+            .replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1$2")
+            .replace(/(^|\W)_(?!\s)([^_]+?)_(?!\w)/g, "$1$2")
+            .replace(/\\([<{*_`[\]])/g, "$1"),
+    )
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The page's `description` front matter: its opening prose, as plain text,
+ * cut at a word boundary to fit a search-result snippet. Without it Docusaurus
+ * takes the first paragraph of the file, which for a generated page is the
+ * do-not-edit banner. Paragraphs are joined until the text says something,
+ * so a one-line lead-in ("Install the package:") is not the whole snippet.
+ * Returns null for a page with no prose before its first table, list or code.
+ */
+export function pageDescription(pageLines, { maxLength = 160, minLength = 100 } = {}) {
+  // Each paragraph records whether a list, table, code block or component sat
+  // between it and the one before. Joining across one of those reads as a non
+  // sequitur ("…one injection point. MediaCache is the disk cache…").
+  const paragraphs = [];
+  let current = [];
+  let fence = false;
+  let inList = false;
+  let interrupted = false;
+  const flush = () => {
+    const text = current.length ? plainText(current.join(" ")) : "";
+    if (text) {
+      paragraphs.push({ text, interrupted });
+      interrupted = false;
+    }
+    current = [];
+  };
+  const interrupt = () => {
+    flush();
+    interrupted = true;
+  };
+  for (const raw of pageLines) {
+    if (raw.startsWith(JSX_MARK)) {
+      interrupt();
+      continue;
+    }
+    const l = stripMarks(raw);
+    if (isFenceLine(l)) {
+      interrupt();
+      fence = !fence;
+      continue;
+    }
+    if (fence) continue;
+    if (l.trim() === "" || headingOf(l)) {
+      flush();
+      continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s/.test(l)) inList = true;
+    else if (inList && /^\s/.test(l)) continue;
+    else inList = false;
+    if (NON_PROSE.test(l)) {
+      interrupt();
+      continue;
+    }
+    current.push(l.trim());
+  }
+  flush();
+
+  let text = "";
+  for (const p of paragraphs) {
+    if (text && p.interrupted) break;
+    text = text ? `${text.replace(/:$/, ".")} ${p.text}` : p.text;
+    if (text.length >= minLength) break;
+  }
+  text = text.replace(/:$/, ".");
+  if (!text) return null;
+  if (text.length <= maxLength) return text;
+  const cut = text.slice(0, maxLength - 1);
+  const atWord = cut.slice(0, cut.lastIndexOf(" ")) || cut;
+  return `${atWord.replace(/[\s,;:.–-]+$/, "")}…`;
+}
+
 /** Escape `<` and `{` outside inline-code spans (MDX pages only). */
 export function escapeMdxProse(line) {
   return line

@@ -1,5 +1,6 @@
 ---
 title: "Video & Streaming Overview"
+description: "MediaCache's headline capability: stream-while-caching. The player starts playing immediately while the cache fills behind the playhead - the same bytes serve…"
 sidebar_position: 1
 ---
 

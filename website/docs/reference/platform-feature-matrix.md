@@ -1,5 +1,6 @@
 ---
 title: "Platform Feature Matrix"
+description: "Video prefetch is organized as three separate concerns, with consistent naming on JS and a largely parallel shape on native."
 sidebar_position: 1
 ---
 

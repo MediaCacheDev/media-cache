@@ -1,5 +1,6 @@
 ---
 title: "Log Event Reference"
+description: "Every log event name, field and error code MediaCache emits - the same registry on every platform, and part of its public observability contract."
 sidebar_position: 2
 ---
 
@@ -8,7 +9,7 @@ sidebar_position: 2
 Every record MediaCache emits carries a level, one of the event names below, and
 a set of fields drawn from the same registry on every platform. Names are part
 of the public observability contract: adding one is a minor version, renaming or
-removing one is breaking. See [Logging & Error Handling](../core-concepts/logging-error-handling)
+removing one is breaking. See [Logging & Error Handling](/core-concepts/logging-error-handling)
 for how to install a sink and choose a level.
 
 ## Levels

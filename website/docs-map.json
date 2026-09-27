@@ -122,7 +122,11 @@
       "dir": "development",
       "label": "Development",
       "pages": [
-        { "h2": "Building", "slug": "building" },
+        {
+          "h2": "Building",
+          "slug": "building",
+          "description": "Build MediaCache from source: the C++ core, the Swift package, the Android library, the TypeScript packages, and the React Native, Capacitor and Flutter bindings."
+        },
         { "h2": "Testing", "slug": "testing" },
         {
           "slug": "local-registry-publishing",

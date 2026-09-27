@@ -1,5 +1,6 @@
 ---
 title: "Repository Structure"
+description: "One directory per language runtime. native/libmediacache is the canonical C++ core, and the Apple, Android, Dart, React Native, and Capacitor SDKs are…"
 sidebar_position: 5
 ---
 

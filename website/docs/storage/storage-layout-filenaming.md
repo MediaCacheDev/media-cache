@@ -1,5 +1,6 @@
 ---
 title: "Storage Layout & Filenaming"
+description: "Two orthogonal knobs decide where every cached entry lives on disk."
 sidebar_position: 1
 ---
 
