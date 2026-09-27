@@ -3,7 +3,7 @@
 # ci_android_e2e.sh - run one Android e2e suite against an already-booted
 # emulator, and take everything off the device that a post-mortem needs.
 #
-# Usage: ci_android_e2e.sh <native|rn|flutter|ionic>
+# Usage: ci_android_e2e.sh <native|rn|flutter|ionic|playback>
 #
 # Why this is a script and not a `script:` block in the workflow:
 # reactivecircus/android-emulator-runner runs *each line* of its `script` input
@@ -20,9 +20,12 @@ set -uo pipefail
 
 suite="${1:-}"
 case "$suite" in
-  native | rn | flutter | ionic) ;;
+  native | rn | flutter | ionic) target="e2e-${suite}-android" ;;
+  # ExoPlayer real-decode suite in examples/android. Its target predates the
+  # e2e-<suite>-android naming.
+  playback) target="e2e-android-playback" ;;
   *)
-    echo "usage: $0 <native|rn|flutter|ionic>" >&2
+    echo "usage: $0 <native|rn|flutter|ionic|playback>" >&2
     exit 2
     ;;
 esac
@@ -100,7 +103,7 @@ export RN_DETOX_ANDROID=android.emu.release
 sampler_pid=$!
 
 status=0
-make "e2e-${suite}-android" || status=$?
+make "$target" || status=$?
 
 if [ "$status" -ne 0 ]; then
   # A screenshot of whatever is on screen when the suite gives up, plus the

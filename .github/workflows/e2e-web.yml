@@ -1,0 +1,97 @@
+# Web e2e: the Capacitor Web and RN Web tester apps in Playwright's Chromium.
+#
+# The same op-id tables Maestro and Detox drive on devices, run against the
+# pure-web runtime instead. Linux only - no emulator, no simulator - but unlike
+# the browser job in unit.yml these install through Verdaccio, the way a real
+# consumer would, so a packaging bug fails here and not only on a device.
+#
+# Manual dispatch only - see docs/ci-plan.md.
+
+name: E2E - Web
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which suite to run"
+        type: choice
+        default: all
+        options: [all, ionic, rn]
+
+concurrency:
+  group: e2e-web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # 22 for the same reason as e2e-android.yml: Verdaccio 8, which both suites
+  # install through, will not run on 20.
+  NODE_VERSION: "22"
+  PNPM_VERSION: "9.15.0"
+
+jobs:
+  # See e2e-android.yml: job-level `if:` cannot read `matrix`, so the selection
+  # happens before the matrix is expanded.
+  matrix:
+    name: Select suites
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.pick.outputs.suites }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ inputs.suite }}" = "all" ]; then
+            echo 'suites=["ionic","rn"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'suites=["${{ inputs.suite }}"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e:
+    name: ${{ matrix.suite }} web
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.matrix.outputs.suites) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The video ops stream the ffmpeg-generated fixtures in test-server/media/.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Only the OS libraries here. The browser itself is installed by the make
+      # target from the example app, whose Playwright is not the workspace's -
+      # it is resolved afresh from Verdaccio on every run. The libraries do not
+      # depend on which 1.x asks for them.
+      - name: Install Chromium system dependencies
+        run: cd js/core && pnpm exec playwright install-deps chromium
+
+      - name: Run ${{ matrix.suite }} web suite
+        run: make e2e-${{ matrix.suite }}-web
+
+      - name: Collect logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ matrix.suite }}-logs
+          # Verdaccio logs to .build-logs/, which v4 would otherwise drop for
+          # being a dotted path.
+          include-hidden-files: true
+          path: |
+            examples/${{ matrix.suite }}/test-results/
+            .build-logs/
+          if-no-files-found: ignore

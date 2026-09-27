@@ -1756,8 +1756,15 @@ e2e-ionic-ios: build-xcframework install-test-app-ionic verify-tester-plugins en
 # (so the JS core / RN SDK pinned in the tester app always matches HEAD)
 # and lets Playwright's `webServer` config bring up the test server and
 # static server itself - no manual orchestration.
+#
+# `fixtures` for the same reason as test-js-e2e: the video ops stream from
+# test-server/media/, which is gitignored. The browser install comes after the
+# app install because that is what decides the Playwright version - the install
+# drops the lockfile, so it can move to a newer 1.x than the one last used, and
+# that Playwright looks for a Chromium build of its own. A no-op when present.
 
-e2e-ionic-web: install-test-app-ionic
+e2e-ionic-web: install-test-app-ionic fixtures
+	@cd examples/ionic && npx playwright install chromium
 	@echo "🌐 Building Capacitor web bundle..."
 	@cd examples/ionic && npx vite build >/dev/null
 	@# Free the ports Playwright's webServer will bind so a stale dev
@@ -1767,7 +1774,8 @@ e2e-ionic-web: install-test-app-ionic
 	@echo "🎭 Running Playwright (Capacitor Web) ..."
 	cd examples/ionic && npx playwright test --reporter=list
 
-e2e-rn-web: install-test-app-rn
+e2e-rn-web: install-test-app-rn fixtures
+	@cd examples/rn && npx playwright install chromium
 	@echo "🌐 Building RN-Web bundle (expo export -p web)..."
 	@cd examples/rn && rm -rf dist && npx expo export --platform web --output-dir dist >/dev/null
 	@lsof -ti:4174,4567 2>/dev/null | xargs kill -9 2>/dev/null || true

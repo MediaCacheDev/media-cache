@@ -1,4 +1,5 @@
-# Android device e2e: the four instrumented / Detox / Maestro / Flutter suites.
+# Android device e2e: the instrumented, ExoPlayer playback, Detox, Maestro and
+# Flutter suites.
 #
 # Runs on Linux, not macOS. GitHub's Linux runners expose KVM, so the emulator
 # is hardware-accelerated there and bills at 1× instead of the 10× macOS rate -
@@ -15,7 +16,7 @@ on:
         description: "Which suite to run"
         type: choice
         default: all
-        options: [all, native, rn, flutter, ionic]
+        options: [all, native, playback, rn, flutter, ionic]
       # 34 matches nothing in particular - local runs use API 36. Raise it if a
       # suite trips over something version-specific; the WebView on this image is
       # from mid-2023.
@@ -56,7 +57,7 @@ jobs:
       - id: pick
         run: |
           if [ "${{ inputs.suite }}" = "all" ]; then
-            echo 'suites=["native","rn","flutter","ionic"]' >> "$GITHUB_OUTPUT"
+            echo 'suites=["native","playback","rn","flutter","ionic"]' >> "$GITHUB_OUTPUT"
           else
             echo 'suites=["${{ inputs.suite }}"]' >> "$GITHUB_OUTPUT"
           fi
@@ -214,4 +215,5 @@ jobs:
             examples/rn/artifacts/
             examples/ionic/maestro-output/
             android/media-cache/build/reports/
+            examples/android/app/build/reports/
           if-no-files-found: ignore

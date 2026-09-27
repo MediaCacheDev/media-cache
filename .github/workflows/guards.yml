@@ -16,7 +16,7 @@ on:
         description: "Run a single step by job name, or 'all'"
         type: choice
         default: all
-        options: [all, drift, lint, docs]
+        options: [all, drift, lint, docs, consumers]
 
 # A second dispatch supersedes the first rather than queueing behind it.
 concurrency:
@@ -106,6 +106,32 @@ jobs:
       - name: Entry graphs
         run: make check-entry-graphs
 
+  # Each of these builds or typechecks from outside the monorepo, the way a
+  # consumer would, which is the only way to catch what resolves fine inside it:
+  # an installed C++ library missing a header, or the RN binding importing a
+  # type from a core it does not depend on.
+  consumers:
+    name: Out-of-tree consumers
+    if: ${{ inputs.only == 'all' || inputs.only == 'consumers' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Both C++ consumers link MediaCache::curl_http, whose find_package(CURL)
+      # needs the development headers; check-core-headers needs rg.
+      - name: Install libcurl headers and ripgrep
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev ripgrep
+
+      - name: C++ install + find_package / FetchContent consumers
+        run: make verify-cpp-consumer
+      - name: Desktop example
+        run: make build-desktop-example
+      - name: React Native binding typechecks standalone
+        run: make verify-rn-standalone
+
   docs:
     name: Docs drift and link check
     if: ${{ inputs.only == 'all' || inputs.only == 'docs' }}
@@ -160,3 +186,13 @@ jobs:
       # placeholder - links inside generated API pages are not covered.
       - name: Compile site (broken-link check)
         run: cd website && npm run build
+
+      # Against the build above: platform-tab gating, sidebar filtering, the
+      # ?platform= round trip, and the playground playing its video. The one API
+      # assertion (no raw `:::` markers) holds for the placeholder page too.
+      # The target installs the browser itself; the runner needs the OS
+      # libraries under it.
+      - name: Install Chromium
+        run: cd website && npx playwright install --with-deps chromium
+      - name: Docs smoke test
+        run: make docs-smoke
