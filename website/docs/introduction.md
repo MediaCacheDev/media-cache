@@ -44,7 +44,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   │  Request Dedup                   │           │  BlockingReader (condvar)        │
   │                                  │           │  TeeBuffer (zero-copy)           │
   │  Storage Adapters                │           │  StreamingSession                │
-  │  IndexedDB, Cache API, BlobUtil  │           │  MP4 Parser                      │
+  │  Cache API, IndexedDB, BlobUtil  │           │  MP4 Parser                      │
   │  RNFS, Expo FS, Node.js FS       │           │  Adaptive Prefetch               │
   │                                  │           │  ConnectivityObserver            │
   │  Framework Bindings              │           │                                  │

@@ -105,7 +105,7 @@ on top via `cache.get(url, { headers })`:
 
 ```typescript
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   headers: {
     Authorization: "Bearer my-token",
     "X-App-Version": "2.1.0",
@@ -128,7 +128,7 @@ const api = axios.create({
 });
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: async (url, init) => {
     const response = await api.get(url, {
       headers: init?.headers
@@ -164,7 +164,7 @@ const api = ky.create({
 });
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: (url, init) => api.get(url, { headers: init?.headers, signal: init?.signal }),
 });
 ```
@@ -183,7 +183,7 @@ works with any HTTP library:
 
 ```typescript
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: async (url, init) => {
     const token = await getLatestAuthToken();   // your auth logic
     return fetch(url, {

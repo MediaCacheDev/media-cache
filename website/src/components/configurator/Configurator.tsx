@@ -6395,7 +6395,7 @@ npx cap sync`,
       // (MediaCacheKit / media-cache-android); on the web (PWA, Android
       // WebView, browser preview) it delegates to the `media-cache`
       // JS core via the bundled `MediaCacheWeb` adapter.
-      init: `import { MediaCache } from 'media-cache-capacitor';${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
+      init: `import { MediaCache, type MediaCachePlayerElement } from 'media-cache-capacitor';${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
 const cache = await MediaCache.create({
 ${ionicLines.join("\n")}
@@ -6403,7 +6403,7 @@ ${ionicLines.join("\n")}
   // route through the native SDKs and pick storage from the
   // CacheConfig basePath instead.
   web: {
-    storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "indexeddb"}',
+    storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "cache-api"}',
     cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},${ionicSwEntry}
   },
 });`,
@@ -6423,18 +6423,19 @@ const entry = await handle;  // Handle is awaitable
 off();
 
 // Video, stream-while-cache \u2014 native AVPlayer / ExoPlayer plays behind the
-// WebView while the cache fills (on web this falls back to the JS core):
-const { playerId } = await cache.createPlayer({
-  url: 'https://cdn.example.com/movie.mp4',${opts.verbose ? `
-  playbackMode: 'stream',        // default - 'download' plays a finished local file
-  playerPosition: 'overlay',     // default - or 'behind' (hole-punch layout)
-  options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ionVnum.anyChanged ? `
-  options: { prefetchSeconds: ${ionVnum.prefetch}, fetchAheadSeconds: ${ionVnum.fetchAhead} },` : ""}
-});
-await cache.playerPlay({ playerId });
-// ...or drop in the web component and let it manage the player - hand it the
-// instance, since a cache can't be named in an attribute:
-// <media-cache-player url="https://cdn.example.com/movie.mp4" ref={(el) => { if (el) el.cache = cache; }} />
+// WebView while the cache fills (on web the JS core's cache.stream() drives
+// it). The element sizes and tracks the native view:${opts.verbose ? `
+// playback-mode "stream" is the default - "download" plays a finished local file;
+// player-position "overlay" is the default - or "behind" (hole-punch layout).` : ""}
+//   <media-cache-player url="https://cdn.example.com/movie.mp4"${opts.verbose ? `
+//     playback-mode="stream" player-position="overlay"` : ""}${opts.verbose || ionVnum.anyChanged ? `
+//     stream-options='{"prefetchSeconds":${ionVnum.prefetch},"fetchAheadSeconds":${ionVnum.fetchAhead}}'` : ""}
+//     style="width: 100%; aspect-ratio: 16/9;"></media-cache-player>
+const player = document.querySelector<MediaCachePlayerElement>('media-cache-player')!;
+player.cache = cache;  // an instance can't be named in an attribute
+await player.play();
+// For direct control, cache.createPlayer() returns a playerId - set it as the
+// element's player-id attribute, which is what gives the native view a frame.
 
 // Feed warm without keeping a session open (native cache.stream() analogue):
 await cache.prefetchStream({

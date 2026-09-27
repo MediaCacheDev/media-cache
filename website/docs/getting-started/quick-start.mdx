@@ -25,7 +25,7 @@ npm install media-cache
 ```tsx
 import { useEffect, useState } from "react"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
   useCachedMedia,
@@ -36,7 +36,7 @@ import {
 
 // Create the cache once at app startup
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -152,10 +152,10 @@ vue.watchEffect(async () => {
 import { createApp } from "vue"
 import { MediaCache } from "media-cache"
 import { createCachePlugin } from "media-cache/vue"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
 
@@ -181,12 +181,12 @@ npm install media-cache
 ```typescript
 // app.config.ts
 import { provideMediaCache } from "media-cache/angular"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 export const appConfig = {
   providers: [
     provideMediaCache({
-      storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+      storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
       maxSizeBytes: 500 * 1024 * 1024,
     }),
   ],
@@ -317,7 +317,7 @@ npm install media-cache
 ```tsx
 import { createEffect, createSignal, Show } from "solid-js"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
   createCachedMedia,
@@ -328,7 +328,7 @@ import {
 
 // Create the cache once at app startup
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -397,10 +397,10 @@ import {
   StreamingVideo,
 } from "media-cache/preact"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
 
@@ -457,10 +457,10 @@ npm install media-cache
 
 ```typescript
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -507,7 +507,7 @@ static assets live, and point a `<script>` at that.
 <script src="/vendor/media-cache.global.min.js"></script>
 <script>
   var cache = MediaCache.MediaCache.create({
-    storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
+    storage: new MediaCache.CacheApiStorageAdapter({ cacheName: "my-cache" }),
     maxSizeBytes: 500 * 1024 * 1024,
   })
   cache.get("https://cdn.example.com/hero.jpg").then(function (result) {
@@ -705,7 +705,7 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 > Cache API) is the recommended default - it's durable, supports HTTP
 > range responses out of the box, and integrates with the optional
 > Service Worker for streaming video. Full comparison of every adapter
-> (OPFS, IndexedDB, memory, filesystem) and the pluggable index:
+> (Cache API, OPFS, IndexedDB, memory, filesystem) and the pluggable index:
 > [Pluggable Storage & Index](/core-concepts/pluggable-storage-index).
 
 > **Metro hot reload / Fast Refresh caveat.** A cache `name` identifies a
@@ -903,7 +903,7 @@ npm install media-cache media-cache-capacitor
 npx cap sync
 ```
 
-The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (Cache API storage by default, MSE or Service Worker video streaming). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
 
 ### Basic Usage
 

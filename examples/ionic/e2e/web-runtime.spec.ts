@@ -247,7 +247,7 @@ test.describe('Capacitor Web - Handle (cache.getLive)', () => {
 
 test.describe('Capacitor Web - index persistence & coherence', () => {
   // Same op-ids Maestro drives natively (89/90-index-*.yaml). On web the two
-  // "realms" are two JS-core instances over one IndexedDB-backed granular
+  // "realms" are two JS-core instances over one Cache API-backed granular
   // index (derived via `createIndexAdapter()`), so through-writes, explicit
   // `flushIndex()`, and read-through coherence are all real here too.
   test.beforeEach(async ({ page }) => {

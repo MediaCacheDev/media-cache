@@ -9,18 +9,18 @@ Every cache has **two persistence surfaces, and both are pluggable - independent
 
 | Surface | Holds | Config key | Default |
 | --- | --- | --- | --- |
-| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | IndexedDB on web; filesystem via the C++ core on native |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | Cache API on web (in-memory where unavailable); filesystem via the C++ core on native |
 | **Index store** (`IndexAdapter`) | the metadata index - keys, sizes, timestamps, tags, TTL, range coverage, the packed video chunk table | `indexStorage` | your data `storage`, wrapped as a blob-tier index |
 
-Built-in adapters cover every browser storage technology (IndexedDB, Cache API, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
+Built-in adapters cover every browser storage technology (Cache API, IndexedDB, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
 
 ```ts
 import { MediaCache } from "media-cache";
-import { OPFSStorageAdapter, IndexedDBIndexAdapter } from "media-cache/web";
+import { OPFSStorageAdapter, CacheApiIndexAdapter } from "media-cache/web";
 
 const cache = MediaCache.create({
-  storage: new OPFSStorageAdapter({ directoryName: "media-data" }),   // data plane
-  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }), // metadata
+  storage: new OPFSStorageAdapter({ directoryName: "media-data" }),     // data plane
+  indexStorage: new CacheApiIndexAdapter({ cacheName: "media-index" }), // metadata
 });
 ```
 
@@ -28,13 +28,13 @@ const cache = MediaCache.create({
 
 | Adapter | Import | Durable | Video / large media | Service Worker serving | Browser support | Best for |
 | --- | --- | --- | --- | --- | --- | --- |
-| `IndexedDBStorageAdapter` *(default)* | `media-cache/web` | Yes | OK - transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal | All-round default: images, API responses, moderate media |
-| `CacheApiStorageAdapter` | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers) | Apps running the [Service Worker](/web-serving/service-worker); request/response-shaped caching |
+| `CacheApiStorageAdapter` *(default)* | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers; secure contexts only) | All-round default: images, API responses, moderate media - and zero-copy serving with the [Service Worker](/web-serving/service-worker) |
+| `IndexedDBStorageAdapter` | `media-cache/web` | Yes | OK - transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal, including non-secure contexts | Where the Cache API is unavailable |
 | `OPFSStorageAdapter` | `media-cache/web` | Yes | **Best** - near-direct disk I/O, bypasses IDB transaction overhead | Via `RangeStore` serve-and-fill (`rangeStorage.adapter`) | Chrome 102+, Firefox 111+, Safari 15.2+ | Large media, MSE streaming, predictable quotas |
 | `MemoryStorageAdapter` | `media-cache` | No - volatile | Fine (RAM-bound) | - | Universal | Tests, ephemeral caches, SSR |
 | `FilesystemStorageAdapter` | `media-cache/node` | Yes | **Best** - plain files on disk | n/a (no SW in Node) | Node.js / Electron main process | Electron main, Node servers, CLI tools |
 
-**Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker - it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) - see [Storage Layout & Filenaming](/storage/storage-layout-filenaming).
+**Which to pick:** `CacheApiStorageAdapter` is the default - it's durable, supports HTTP range responses out of the box, and the optional Service Worker serves it zero-copy. With no `storage` passed, the JS core uses it, falling back to `MemoryStorageAdapter` where the Cache API is unavailable (non-secure contexts). For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` works everywhere, including non-secure contexts, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) - see [Storage Layout & Filenaming](/storage/storage-layout-filenaming).
 
 ## JS index adapters: comparison
 
@@ -67,24 +67,24 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 ## Capacitor pluggable web storage
 
-On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
+On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` (or a `storageType` shorthand) in the `web` config section. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
 
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
-import { CacheAPIStorageAdapter } from 'media-cache/web';
+import { OPFSStorageAdapter } from 'media-cache/web';
 
 const cache = await MediaCache.create({
   name: 'media',
   maxSizeBytes: 500 * 1024 * 1024,
 
   web: {
-    // Use the Cache API instead of IndexedDB
-    storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
+    // Use OPFS instead of the default Cache API
+    storage: new OPFSStorageAdapter({ directoryName: 'media' }),
   },
 });
 ```
 
-All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend - see the full comparison in [Pluggable Storage & Index](/core-concepts/pluggable-storage-index).
+All built-in web adapters (Cache API, IndexedDB, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend - see the full comparison in [Pluggable Storage & Index](/core-concepts/pluggable-storage-index).
 
 
 </PlatformSection>

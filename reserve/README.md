@@ -18,9 +18,9 @@ scripts dry-run by default.**
 `source` git tag by cloning it publicly, so it requires (a) the repo to be
 **public**, (b) a pushed `reserve-v0.0.1` tag containing
 `reserve/cocoapods/Placeholder/` + `LICENSE`, and (c) a one-time
-`pod trunk register`. The repo (`danielkpl2/media-cache`) is currently private
-and pre-launch, and the five pod names are low squat-risk, so we reserve them
-when the repo goes public (ideally already at `MediaCacheDev`). Everything
+`pod trunk register`. The repo (`MediaCacheDev/media-cache`) is currently
+private and pre-launch, and the five pod names are low squat-risk, so we
+reserve them when the repo goes public. Everything
 needed is already scaffolded in `cocoapods/` - at that point just: push the tag,
 `pod trunk register dev@mediacache.dev 'MediaCache'`, then
 `CONFIRM=1 ./cocoapods/publish-pods.sh`.
@@ -28,8 +28,7 @@ needed is already scaffolded in `cocoapods/` - at that point just: push the tag,
 Canonical identity (used in every stub):
 - Website / homepage: **https://mediacache.dev**
 - Source repo: **https://github.com/MediaCacheDev/media-cache**
-  (GitHub 301-redirects the current `danielkpl2/media-cache` after the org move,
-  so pointing at the final URL now is safe.)
+  (moved from `danielkpl2/media-cache`, which GitHub now redirects here.)
 - Register every registry **account under `dev@mediacache.dev`**, not a personal
   address - ownership then survives the repo move and sits with the org.
 

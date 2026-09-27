@@ -791,7 +791,7 @@ export interface StoragePressureConfig {
  * }
  * ```
  */
-export type WebStorageType = 'indexeddb' | 'cache-api' | 'opfs';
+export type WebStorageType = 'cache-api' | 'indexeddb' | 'opfs';
 
 export interface ServiceWorkerConfig {
   /** URL of the compiled Service Worker script (e.g. '/media-cache-sw.js'). */
@@ -807,15 +807,16 @@ export interface ServiceWorkerConfig {
 
 export interface WebPlatformConfig
   extends Omit<Partial<CacheConfigBase>, 'evictionPolicy' | 'plugins'> {
-  /** Pluggable storage adapter. Falls back to IndexedDB if omitted. */
+  /** Pluggable storage adapter. Falls back to `storageType` if omitted. */
   storage?: WebStorageAdapter;
   /**
    * Convenience shorthand for storage backend selection.
    * Ignored when an explicit `storage` adapter is provided.
    *
-   * - `'indexeddb'` (default) - `IndexedDBStorageAdapter`
-   * - `'cache-api'` - `CacheApiStorageAdapter` (pairs with Service Worker for
-   *   zero-blob-URL image serving)
+   * - `'cache-api'` (default) - `CacheApiStorageAdapter` (pairs with Service
+   *   Worker for zero-blob-URL image serving). Where the Cache API is
+   *   unavailable (non-secure contexts) the default is `'indexeddb'` instead.
+   * - `'indexeddb'` - `IndexedDBStorageAdapter`
    * - `'opfs'` - `OPFSStorageAdapter` (best for large files and video range
    *   serving via SW)
    */
@@ -890,7 +891,7 @@ export type NativePlatformConfig = Partial<CacheConfigBase>;
  *   evictionPolicy: 'decay',
  *
  *   web: {
- *     storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
+ *     storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
  *   },
  *   native: {
  *     maxSizeBytes: 200 * 1024 * 1024,

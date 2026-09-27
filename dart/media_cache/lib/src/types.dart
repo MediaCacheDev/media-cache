@@ -16,10 +16,10 @@ enum CacheStrategy {
 ///
 /// On native platforms this is ignored - the C++ core uses the filesystem.
 enum WebStorageType {
-  /// IndexedDB via `IndexedDBStorageAdapter` (default).
+  /// IndexedDB via `IndexedDBStorageAdapter`.
   indexeddb,
 
-  /// Cache API via `CacheApiStorageAdapter`.
+  /// Cache API via `CacheApiStorageAdapter` (default).
   /// Pairs with a Service Worker for zero-blob-URL image serving.
   cacheApi,
 
@@ -1034,7 +1034,7 @@ class CacheConfig {
   // ── Web-only configuration ──────────────────────────────────────────
 
   /// Storage backend for Flutter web. Ignored on native platforms.
-  /// Defaults to [WebStorageType.indexeddb].
+  /// Defaults to [WebStorageType.cacheApi].
   final WebStorageType webStorageType;
 
   /// Cache API bucket name (used when [webStorageType] is [WebStorageType.cacheApi]).
@@ -1094,7 +1094,7 @@ class CacheConfig {
     this.indexCoherence,
     this.storagePressure,
     this.sync = const SyncConfig(),
-    this.webStorageType = WebStorageType.indexeddb,
+    this.webStorageType = WebStorageType.cacheApi,
     this.webCacheName = 'media-cache',
     this.webServiceWorkerUrl,
   });

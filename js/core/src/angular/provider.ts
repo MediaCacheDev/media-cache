@@ -7,12 +7,12 @@
  * ```typescript
  * // app.config.ts
  * import { provideMediaCache } from "media-cache/angular"
- * import { IndexedDBStorageAdapter } from "media-cache/web"
+ * import { CacheApiStorageAdapter } from "media-cache/web"
  *
  * export const appConfig = {
  *   providers: [
  *     ...provideMediaCache({
- *       storage: new IndexedDBStorageAdapter(),
+ *       storage: new CacheApiStorageAdapter(),
  *     })
  *   ]
  * }

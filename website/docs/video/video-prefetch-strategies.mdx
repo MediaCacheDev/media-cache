@@ -17,8 +17,10 @@ sidebar_position: 8
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
 > `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
-> shape and an options bundle** on every platform - web/JS core, React Native,
-> Flutter, iOS/Swift, Android/Kotlin, and Ionic/Capacitor.
+> shape and an options bundle** on web/JS core, React Native, Flutter,
+> iOS/Swift and Android/Kotlin. Ionic/Capacitor takes the same fields as one
+> object - `prefetchStream({ url, options })`, `warmVideoSection({ url, ... })` -
+> like every other Capacitor plugin call.
 >
 > > **Gotcha - a manifest URL is "just a file" to `cache.prefetch(...)`.** Passing
 > > an `.m3u8`/`.mpd` URL to the *file* `prefetch` verb caches only the **manifest

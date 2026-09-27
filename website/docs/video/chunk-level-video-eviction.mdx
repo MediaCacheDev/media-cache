@@ -111,6 +111,18 @@ const cache = await MediaCache.create({
 ```
 
 </TabItem>
+<TabItem value="ionic" label="Ionic / Capacitor">
+
+```typescript
+// Ionic / Capacitor
+const cache = await MediaCache.create({
+  name: 'my-cache',
+  videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
+  chunkSizeBytes: 4 * 1024 * 1024,
+});
+```
+
+</TabItem>
 </PlatformTabs>
 
 ## Per-video override
@@ -184,6 +196,22 @@ const session = await cache.createStreamingSession(
   'https://cdn.example.com/podcast-ep42.mp4',
   { videoEvictionMode: 'chunk', chunkSizeBytes: 8 * 1024 * 1024 },
 );
+```
+
+</TabItem>
+<TabItem value="ionic" label="Ionic / Capacitor">
+
+```typescript
+// Ionic / Capacitor - the same options on createPlayer, createStreamingSession
+// or prefetchStream (or stream-options on <media-cache-player>)
+const { playerId } = await cache.createPlayer({
+  url: 'https://cdn.example.com/podcast-ep42.mp4',
+  options: {
+    cacheKey: 'podcast-ep42.mp4',
+    videoEvictionMode: 'chunk',
+    chunkSizeBytes: 8 * 1024 * 1024,
+  },
+});
 ```
 
 </TabItem>

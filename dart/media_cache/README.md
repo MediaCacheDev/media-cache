@@ -1,0 +1,68 @@
+<p align="center">
+  <a href="https://mediacache.dev"><img src="https://raw.githubusercontent.com/MediaCacheDev/media-cache/main/website/static/img/mediacache-logo.png" alt="MediaCache" width="220" /></a>
+</p>
+
+# media_cache
+
+**Native media caching for Flutter - built for video first.**
+
+The Flutter binding of [MediaCache](https://mediacache.dev), running its C++
+core on Android, iOS, macOS, Linux and Windows. Cache images, video, audio, API
+responses and any other file, with stream-while-caching and partial caching for
+video, prefetching, offline support, caching strategies (stale-while-revalidate
+and the rest), TTL and cache-header handling, eviction, pinning, tag
+invalidation, events and metrics.
+
+On Android and iOS it wraps the same native SDKs the standalone apps use; on
+desktop it calls the C++ core directly through `dart:ffi`. Flutter Web is not
+supported.
+
+For video playback through the cache, add
+[`media_cache_video_player`](https://pub.dev/packages/media_cache_video_player).
+
+**Docs:** [mediacache.dev](https://mediacache.dev) · **Source:** [github.com/MediaCacheDev/media-cache](https://github.com/MediaCacheDev/media-cache) (the full docs are also in the repo's README)
+
+## Install
+
+```bash
+flutter pub add media_cache path_provider
+```
+
+## Usage
+
+```dart
+import 'package:media_cache/media_cache.dart';
+
+final cache = await MediaCache.create(
+  CacheConfig(
+    location: CacheLocation.cache, // or .files, to survive an OS reclaim
+    maxSizeBytes: 500 * 1024 * 1024,
+  ),
+);
+
+// Any file - `src` is a local path, e.g. for Image.file(File(src))
+final image = await cache.get('https://cdn.example.com/image.jpg');
+print(image?.src);
+print(image?.fromCache); // true on later calls
+
+// A JSON API response, served from the cache and refreshed behind it
+final api = await cache.get(
+  'https://api.example.com/config.json',
+  options: const GetOptions(strategy: CacheStrategy.staleWhileRevalidate),
+);
+final Map<String, dynamic> config = await api!.json();
+```
+
+## Documentation
+
+- **[Configurator](https://mediacache.dev/)** - pick Flutter and the features
+  you need, and get the install, setup and usage code for exactly that
+  configuration.
+- **[Flutter quick start](https://mediacache.dev/getting-started/quick-start/?platform=flutter)**.
+- **[API reference](https://mediacache.dev/api/)**.
+- **[Source on GitHub](https://github.com/MediaCacheDev/media-cache)** - the
+  full docs are also in the repo's README.
+
+## License
+
+[MIT](https://github.com/MediaCacheDev/media-cache/blob/main/LICENSE)

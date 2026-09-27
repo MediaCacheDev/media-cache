@@ -30,7 +30,7 @@ const FEATURES: Array<{ title: string; body: string; to: string }> = [
   },
   {
     title: "Storage that fits",
-    body: "Pluggable storage and index adapters: OPFS, IndexedDB, Cache API, native filesystems, SQLite, or your own.",
+    body: "Pluggable storage and index adapters: Cache API, OPFS, IndexedDB, native filesystems, SQLite, or your own.",
     to: "/introduction",
   },
   {

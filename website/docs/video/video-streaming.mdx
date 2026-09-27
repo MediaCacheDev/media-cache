@@ -189,9 +189,11 @@ Buffered ranges are **not** reactive hook state. You get them either by polling
 the `<video>` element, which already reports seconds):
 
 > **Naming:** on web, `onCacheProgress`/`onProgress` both mean **cache**
-> progress (byte ranges). On React Native and Capacitor the component
-> `onProgress` prop means **playback** position - use `onCacheProgress` there for
-> cache progress. `onCacheProgress` always means cache, everywhere.
+> progress (byte ranges). On React Native the component `onProgress` prop means
+> **playback** position - use `onCacheProgress` there for cache progress.
+> `onCacheProgress` always means cache, everywhere. Capacitor's
+> `<media-cache-player>` is a web component, so it has events rather than
+> props: `player-update` for playback and `player-cache-progress` for cache.
 
 ```tsx
 import { useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/react";
@@ -363,8 +365,9 @@ function Player({ url }: { url: string }) {
 
 #### Native SDKs without a bundled player (pure Android / iOS / Flutter / Capacitor)
 
-These SDKs are "bring-your-own player", so they ship **no** buffer-bar
-component - but each exposes the cached byte `ranges` as both a **pull** API and
+These SDKs ship **no** buffer-bar component - Android, iOS and Flutter are
+"bring-your-own player", and Capacitor's `<media-cache-player>` draws no bar of
+its own - but each exposes the cached byte `ranges` as both a **pull** API and
 a **push** event with the same `{ cachedBytes, totalSize, percent, ranges }`
 shape, so you can drive your own bar:
 
@@ -373,7 +376,7 @@ shape, so you can drive your own bar:
 | **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
 | **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
 | **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)` (web + native) |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)`, or the element's `player-cache-progress` event (web + native) |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each

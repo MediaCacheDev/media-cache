@@ -50,7 +50,7 @@ await cache.put("https://cdn/x.bin", { path: tmp, move: true });
 
 `options.filename` overrides the on-disk filename. For file-path puts it defaults to `basename(path)`; for binary / base64 it defaults to the cache key.
 
-**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead - the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
+**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead - the bytes go to the storage adapter (Cache API / OPFS / IndexedDB / memory) the normal way.
 
 ## URL is optional: pass `null` for key-only entries
 

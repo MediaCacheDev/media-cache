@@ -12,9 +12,10 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "**/dist/**"],
   },
   resolve: {
+    // First match wins, and "media-cache" also matches "media-cache/web".
     alias: {
-      "media-cache": path.join(mediaCacheSrc, "index.ts"),
       "media-cache/web": path.join(mediaCacheSrc, "web/index.ts"),
+      "media-cache": path.join(mediaCacheSrc, "index.ts"),
     },
   },
 });

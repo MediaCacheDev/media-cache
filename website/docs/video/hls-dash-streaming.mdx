@@ -222,7 +222,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
-| **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
+| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
 | **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player - supply hls.js / dash.js (below) |
 
@@ -231,7 +231,8 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
   `VideoMemberStore` (native) or hls.js / dash.js (web). All platforms also honour
   an explicit `format: "hls" | "dash"` hint for signed manifest URLs that carry no
   extension - the RN `<StreamingVideo>` `source.format` (native **and** web), the
-  Capacitor player's `format` option, and Flutter's controller. (On iOS `"dash"`
+  Capacitor player's `options.format` (`stream-options` on the element), and
+  Flutter's controller. (On iOS `"dash"`
   falls back to progressive - AVPlayer has no DASH.) React Native works on **both**
   the old and new architectures.
 - **Web adaptive is wired into the framework components, but you supply the

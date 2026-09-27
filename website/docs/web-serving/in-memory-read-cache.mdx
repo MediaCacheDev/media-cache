@@ -18,7 +18,7 @@ synchronously from RAM.
 
 ```ts
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "media" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
   memoryReadCache: true,                      // defaults: 50 MB budget
   // or configure the budget:
   memoryReadCache: { maxBytes: 20 * 1024 * 1024 },

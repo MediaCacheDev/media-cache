@@ -21,13 +21,13 @@ every field set to its default value, annotated with what it does. Use it as a
 
 ```typescript
 import { MediaCache, DecayEvictionPolicy } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
-  storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required - pluggable: IndexedDB / CacheAPI / OPFS
-  indexStorage: undefined,                             // optional IndexAdapter for the metadata index (IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
+  storage: new CacheApiStorageAdapter({ cacheName: "media" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
+  indexStorage: undefined,                             // optional IndexAdapter for the metadata index (CacheApiIndexAdapter / IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } - index write-back cadence
   indexCoherence: undefined,                           // optional { shared, readThrough, staleMs } - cross-realm index sharing (granular backends only)
 
@@ -483,7 +483,7 @@ final cache = await MediaCache.create(CacheConfig(
   plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
-  webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
+  webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
   webCacheName: 'media-cache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
 ));
@@ -500,7 +500,7 @@ shared ← web).
 
 ```typescript
 import { MediaCache } from 'media-cache-capacitor'
-// import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
+// import { CacheApiStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
 const cache = await MediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
@@ -611,8 +611,8 @@ const cache = await MediaCache.create({
 
   // ── Per-platform overrides (each shape mirrors the keys above) ────
   web: {
-    // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
-    // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
+    // storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
+    // storageType: 'cache-api',                       // 'cache-api' | 'indexeddb' | 'opfs'; IndexedDB where the Cache API is unavailable
     // cacheName: 'media-cache',
     // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
     // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
@@ -656,7 +656,7 @@ const cache = await MediaCache.create({
 | `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](/core-concepts/negative-caching). |
 | `cookies` | `boolean` | `true` native, unset web | All | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. On web the browser owns the store, so this becomes the request's credentials mode and only an explicit value applies: `true` → `'include'`, `false` → `'omit'`, unset → whatever `fetch` does, which carries same-origin cookies and no cross-origin ones. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
-| `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
+| `web.storage` | `WebStorageAdapter` | Cache API (IndexedDB where unavailable) | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | - | Web | Object-style eviction (web only) |
 
 </TabItem>

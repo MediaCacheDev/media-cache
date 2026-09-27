@@ -1,6 +1,6 @@
 <!-- docs:skip -->
 <p align="center">
-  <img src="website/static/img/mediacache-logo.png" alt="MediaCache" width="220" />
+  <a href="https://mediacache.dev"><img src="website/static/img/mediacache-logo.png" alt="MediaCache" width="220" /></a>
 </p>
 <!-- docs:/skip -->
 
@@ -152,7 +152,7 @@ MediaCache is built on **two parallel core engines** - a JavaScript engine for w
   │  Request Dedup                   │           │  BlockingReader (condvar)        │
   │                                  │           │  TeeBuffer (zero-copy)           │
   │  Storage Adapters                │           │  StreamingSession                │
-  │  IndexedDB, Cache API, BlobUtil  │           │  MP4 Parser                      │
+  │  Cache API, IndexedDB, BlobUtil  │           │  MP4 Parser                      │
   │  RNFS, Expo FS, Node.js FS       │           │  Adaptive Prefetch               │
   │                                  │           │  ConnectivityObserver            │
   │  Framework Bindings              │           │                                  │
@@ -799,7 +799,7 @@ npm install media-cache
 ```tsx
 import { useEffect, useState } from "react"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
   useCachedMedia,
@@ -810,7 +810,7 @@ import {
 
 // Create the cache once at app startup
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -925,10 +925,10 @@ vue.watchEffect(async () => {
 import { createApp } from "vue"
 import { MediaCache } from "media-cache"
 import { createCachePlugin } from "media-cache/vue"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
 
@@ -953,12 +953,12 @@ npm install media-cache
 ```typescript
 // app.config.ts
 import { provideMediaCache } from "media-cache/angular"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 export const appConfig = {
   providers: [
     provideMediaCache({
-      storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+      storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
       maxSizeBytes: 500 * 1024 * 1024,
     }),
   ],
@@ -1087,7 +1087,7 @@ npm install media-cache
 ```tsx
 import { createEffect, createSignal, Show } from "solid-js"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 import {
   CacheProvider,
   createCachedMedia,
@@ -1098,7 +1098,7 @@ import {
 
 // Create the cache once at app startup
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -1166,10 +1166,10 @@ import {
   StreamingVideo,
 } from "media-cache/preact"
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
 })
 
@@ -1225,10 +1225,10 @@ npm install media-cache
 
 ```typescript
 import { MediaCache } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "my-cache" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
 })
@@ -1275,7 +1275,7 @@ static assets live, and point a `<script>` at that.
 <script src="/vendor/media-cache.global.min.js"></script>
 <script>
   var cache = MediaCache.MediaCache.create({
-    storage: new MediaCache.IndexedDBStorageAdapter({ dbName: "my-cache" }),
+    storage: new MediaCache.CacheApiStorageAdapter({ cacheName: "my-cache" }),
     maxSizeBytes: 500 * 1024 * 1024,
   })
   cache.get("https://cdn.example.com/hero.jpg").then(function (result) {
@@ -1472,7 +1472,7 @@ callable directly, and `cache instanceof NativeMediaCache` reaches the rest.
 > Cache API) is the recommended default - it's durable, supports HTTP
 > range responses out of the box, and integrates with the optional
 > Service Worker for streaming video. Full comparison of every adapter
-> (OPFS, IndexedDB, memory, filesystem) and the pluggable index:
+> (Cache API, OPFS, IndexedDB, memory, filesystem) and the pluggable index:
 > [Pluggable Storage & Index](#pluggable-storage--index).
 
 > **Metro hot reload / Fast Refresh caveat.** A cache `name` identifies a
@@ -1668,7 +1668,7 @@ npm install media-cache media-cache-capacitor
 npx cap sync
 ```
 
-The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (IndexedDB + MSE). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (Cache API storage by default, MSE or Service Worker video streaming). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
 
 #### Basic Usage
 
@@ -1989,13 +1989,13 @@ every field set to its default value, annotated with what it does. Use it as a
 
 ```typescript
 import { MediaCache, DecayEvictionPolicy } from "media-cache"
-import { IndexedDBStorageAdapter } from "media-cache/web"
+import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
-  storage: new IndexedDBStorageAdapter({ dbName: "media" }), // required - pluggable: IndexedDB / CacheAPI / OPFS
-  indexStorage: undefined,                             // optional IndexAdapter for the metadata index (IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
+  storage: new CacheApiStorageAdapter({ cacheName: "media" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
+  indexStorage: undefined,                             // optional IndexAdapter for the metadata index (CacheApiIndexAdapter / IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } - index write-back cadence
   indexCoherence: undefined,                           // optional { shared, readThrough, staleMs } - cross-realm index sharing (granular backends only)
 
@@ -2449,7 +2449,7 @@ final cache = await MediaCache.create(CacheConfig(
   plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
-  webStorageType: WebStorageType.indexeddb,         // indexeddb | cacheApi | opfs
+  webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
   webCacheName: 'media-cache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
 ));
@@ -2465,7 +2465,7 @@ shared ← web).
 
 ```typescript
 import { MediaCache } from 'media-cache-capacitor'
-// import { IndexedDBStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
+// import { CacheApiStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
 
 const cache = await MediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
@@ -2576,8 +2576,8 @@ const cache = await MediaCache.create({
 
   // ── Per-platform overrides (each shape mirrors the keys above) ────
   web: {
-    // storage: new IndexedDBStorageAdapter({ dbName: 'media' }),
-    // storageType: 'indexeddb',                       // 'indexeddb' | 'cache-api' | 'opfs'
+    // storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
+    // storageType: 'cache-api',                       // 'cache-api' | 'indexeddb' | 'opfs'; IndexedDB where the Cache API is unavailable
     // cacheName: 'media-cache',
     // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
     // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
@@ -2621,7 +2621,7 @@ const cache = await MediaCache.create({
 | `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](#negative-caching). |
 | `cookies` | `boolean` | `true` native, unset web | All | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. On web the browser owns the store, so this becomes the request's credentials mode and only an explicit value applies: `true` → `'include'`, `false` → `'omit'`, unset → whatever `fetch` does, which carries same-origin cookies and no cross-origin ones. See [Cookies and sessions](#cookies-and-sessions). |
 | `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
-| `web.storage` | `WebStorageAdapter` | IndexedDB | Web | Pluggable web storage |
+| `web.storage` | `WebStorageAdapter` | Cache API (IndexedDB where unavailable) | Web | Pluggable web storage |
 | `web.evictionPolicy` | `string \| WebEvictionPolicy` | - | Web | Object-style eviction (web only) |
 
 ### Full configuration surface (iOS / Swift)
@@ -3878,18 +3878,18 @@ Every cache has **two persistence surfaces, and both are pluggable - independent
 
 | Surface | Holds | Config key | Default |
 | --- | --- | --- | --- |
-| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | IndexedDB on web; filesystem via the C++ core on native |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | Cache API on web (in-memory where unavailable); filesystem via the C++ core on native |
 | **Index store** (`IndexAdapter`) | the metadata index - keys, sizes, timestamps, tags, TTL, range coverage, the packed video chunk table | `indexStorage` | your data `storage`, wrapped as a blob-tier index |
 
-Built-in adapters cover every browser storage technology (IndexedDB, Cache API, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
+Built-in adapters cover every browser storage technology (Cache API, IndexedDB, OPFS, in-memory) plus Node/Electron filesystems; on native the C++ core's storage and index backends are host-swappable by type name (an SQLite example backend ships in-tree). And both interfaces are user-implementable - a custom `StorageAdapter` needs only a handful of read/write/delete methods, and a custom `IndexAdapter` needs only the mandatory tier-0 methods to work everywhere, with higher capability tiers opt-in for granular fast paths.
 
 ```ts
 import { MediaCache } from "media-cache";
-import { OPFSStorageAdapter, IndexedDBIndexAdapter } from "media-cache/web";
+import { OPFSStorageAdapter, CacheApiIndexAdapter } from "media-cache/web";
 
 const cache = MediaCache.create({
-  storage: new OPFSStorageAdapter({ directoryName: "media-data" }),   // data plane
-  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }), // metadata
+  storage: new OPFSStorageAdapter({ directoryName: "media-data" }),     // data plane
+  indexStorage: new CacheApiIndexAdapter({ cacheName: "media-index" }), // metadata
 });
 ```
 
@@ -3897,13 +3897,13 @@ const cache = MediaCache.create({
 
 | Adapter | Import | Durable | Video / large media | Service Worker serving | Browser support | Best for |
 | --- | --- | --- | --- | --- | --- | --- |
-| `IndexedDBStorageAdapter` *(default)* | `media-cache/web` | Yes | OK - transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal | All-round default: images, API responses, moderate media |
-| `CacheApiStorageAdapter` | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers) | Apps running the [Service Worker](#service-worker); request/response-shaped caching |
+| `CacheApiStorageAdapter` *(default)* | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers; secure contexts only) | All-round default: images, API responses, moderate media - and zero-copy serving with the [Service Worker](#service-worker) |
+| `IndexedDBStorageAdapter` | `media-cache/web` | Yes | OK - transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal, including non-secure contexts | Where the Cache API is unavailable |
 | `OPFSStorageAdapter` | `media-cache/web` | Yes | **Best** - near-direct disk I/O, bypasses IDB transaction overhead | Via `RangeStore` serve-and-fill (`rangeStorage.adapter`) | Chrome 102+, Firefox 111+, Safari 15.2+ | Large media, MSE streaming, predictable quotas |
 | `MemoryStorageAdapter` | `media-cache` | No - volatile | Fine (RAM-bound) | - | Universal | Tests, ephemeral caches, SSR |
 | `FilesystemStorageAdapter` | `media-cache/node` | Yes | **Best** - plain files on disk | n/a (no SW in Node) | Node.js / Electron main process | Electron main, Node servers, CLI tools |
 
-**Which to pick:** `CacheApiStorageAdapter` is the recommended default when you use the optional Service Worker - it's durable, supports HTTP range responses out of the box, and the SW serves it zero-copy. For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` is the safe universal default when neither applies, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) - see [Storage Layout & Filenaming](#storage-layout--filenaming).
+**Which to pick:** `CacheApiStorageAdapter` is the default - it's durable, supports HTTP range responses out of the box, and the optional Service Worker serves it zero-copy. With no `storage` passed, the JS core uses it, falling back to `MemoryStorageAdapter` where the Cache API is unavailable (non-secure contexts). For large video libraries or predictable quota behavior use `OPFSStorageAdapter`. `IndexedDBStorageAdapter` works everywhere, including non-secure contexts, and `MemoryStorageAdapter` (root export) covers tests and in-memory scenarios. On-disk/key layout is configurable per adapter (`mirror` / `flat` / `hashed`) - see [Storage Layout & Filenaming](#storage-layout--filenaming).
 
 ### JS index adapters: comparison
 
@@ -3935,24 +3935,24 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 ### Capacitor pluggable web storage
 
-On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` in the `web` config section. If omitted, IndexedDB is used by default.
+On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` (or a `storageType` shorthand) in the `web` config section. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
 
 ```typescript
 import { MediaCache } from 'media-cache-capacitor';
-import { CacheAPIStorageAdapter } from 'media-cache/web';
+import { OPFSStorageAdapter } from 'media-cache/web';
 
 const cache = await MediaCache.create({
   name: 'media',
   maxSizeBytes: 500 * 1024 * 1024,
 
   web: {
-    // Use the Cache API instead of IndexedDB
-    storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
+    // Use OPFS instead of the default Cache API
+    storage: new OPFSStorageAdapter({ directoryName: 'media' }),
   },
 });
 ```
 
-All built-in web adapters (IndexedDB, Cache API, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend - see the full comparison in [Pluggable Storage & Index](#pluggable-storage--index).
+All built-in web adapters (Cache API, IndexedDB, OPFS, in-memory) work here, and you can implement the `StorageAdapter` interface for a custom backend - see the full comparison in [Pluggable Storage & Index](#pluggable-storage--index).
 
 <!-- docs:/platforms -->
 
@@ -6657,7 +6657,7 @@ on top via `cache.get(url, { headers })`:
 
 ```typescript
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   headers: {
     Authorization: "Bearer my-token",
     "X-App-Version": "2.1.0",
@@ -6679,7 +6679,7 @@ const api = axios.create({
 });
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: async (url, init) => {
     const response = await api.get(url, {
       headers: init?.headers
@@ -6715,7 +6715,7 @@ const api = ky.create({
 });
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: (url, init) => api.get(url, { headers: init?.headers, signal: init?.signal }),
 });
 ```
@@ -6733,7 +6733,7 @@ works with any HTTP library:
 
 ```typescript
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter(),
+  storage: new CacheApiStorageAdapter(),
   request: async (url, init) => {
     const token = await getLatestAuthToken();   // your auth logic
     return fetch(url, {
@@ -8417,7 +8417,7 @@ independently:
 
 | Surface | Holds | Config | Default |
 | --- | --- | --- | --- |
-| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | per-platform (IndexedDB on web; filesystem on native) |
+| **Data store** (`StorageAdapter`) | the binary blobs / byte ranges | `storage` | per-platform (Cache API on web; filesystem on native) |
 | **Index store** (`IndexAdapter`) | the metadata index - keys, sizes, timestamps, tags, TTL, coverage, the packed video chunk table | `indexStorage` | the same adapter as `storage`, wrapped as a blob-tier index |
 
 The index is always held in memory as a `Map` (so per-entry/per-chunk lookups on
@@ -8491,6 +8491,7 @@ needs `SQLITE_ENABLE_MATH_FUNCTIONS` for `ln()`).
 ```ts
 import {
   // record/granular index backends (tier 1 + 2)
+  CacheApiIndexAdapter,    // one Response per entry/chunk in a dedicated Cache API bucket
   IndexedDBIndexAdapter,   // one IDB record per entry + a chunks store
   OPFSIndexAdapter,        // one file per entry/chunk under an OPFS dir
 } from "media-cache/web";
@@ -8501,15 +8502,16 @@ import {
 } from "media-cache";
 
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "media-data" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "media-data" }),
   // Granular index → per-record write-back, no whole-index rewrites:
-  indexStorage: new IndexedDBIndexAdapter({ dbName: "media-index" }),
+  indexStorage: new CacheApiIndexAdapter({ cacheName: "media-index" }),
 });
 ```
 
 | Adapter | Import | Tiers | Notes |
 | --- | --- | --- | --- |
-| _(none - default)_ | - | 0 | `indexStorage` falls back to your **data `storage`** wrapped as a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
+| _(none - default)_ | - | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()` (`CacheApiIndexAdapter` for the default Cache API storage). A custom data adapter with no companion falls back to a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
+| `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket. Config: `{ cacheName? }`. |
 | `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` - same `StorageLayout` as data). |
 | `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
@@ -8548,7 +8550,7 @@ the **data** is already on disk and a stale index just re-probes.
 ```ts
 const cache = MediaCache.create({
   storage,
-  indexStorage: new IndexedDBIndexAdapter(),
+  indexStorage: new CacheApiIndexAdapter(),
   indexPersistence: {
     mode: "auto",        // 'auto' (default) | 'coalesced' | 'through'
     debounceMs: 100,     // quiet-period before a write-back fires
@@ -8575,7 +8577,7 @@ realm - opt in on a **granular** backend:
 ```ts
 const cache = MediaCache.create({
   storage,
-  indexStorage: new IndexedDBIndexAdapter(),
+  indexStorage: new CacheApiIndexAdapter(),
   indexCoherence: {
     shared: true,          // opt into cross-realm sharing (default false; implies readThrough, turns local sweeps OFF)
     readThrough: true,     // consult the shared backend on reads so another realm's create/delete is visible
@@ -8908,7 +8910,7 @@ await cache.put("https://cdn/x.bin", { path: tmp, move: true });
 
 `options.filename` overrides the on-disk filename. For file-path puts it defaults to `basename(path)`; for binary / base64 it defaults to the cache key.
 
-**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead - the bytes go to the storage adapter (OPFS / IndexedDB / memory) the normal way.
+**Web has no file-path equivalent.** `put({ path })` throws a clear "not available on this platform" error in the Capacitor web shim, the JS-core service-worker / browser environment, and the JS-core fallback path when no Node `fs` is reachable. Pass `ArrayBuffer` / `Uint8Array` / base64 there instead - the bytes go to the storage adapter (Cache API / OPFS / IndexedDB / memory) the normal way.
 
 ### URL is optional: pass `null` for key-only entries
 
@@ -9832,7 +9834,7 @@ synchronously from RAM.
 
 ```ts
 const cache = MediaCache.create({
-  storage: new IndexedDBStorageAdapter({ dbName: "media" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
   memoryReadCache: true,                      // defaults: 50 MB budget
   // or configure the budget:
   memoryReadCache: { maxBytes: 20 * 1024 * 1024 },
@@ -10162,9 +10164,11 @@ Buffered ranges are **not** reactive hook state. You get them either by polling
 the `<video>` element, which already reports seconds):
 
 > **Naming:** on web, `onCacheProgress`/`onProgress` both mean **cache**
-> progress (byte ranges). On React Native and Capacitor the component
-> `onProgress` prop means **playback** position - use `onCacheProgress` there for
-> cache progress. `onCacheProgress` always means cache, everywhere.
+> progress (byte ranges). On React Native the component `onProgress` prop means
+> **playback** position - use `onCacheProgress` there for cache progress.
+> `onCacheProgress` always means cache, everywhere. Capacitor's
+> `<media-cache-player>` is a web component, so it has events rather than
+> props: `player-update` for playback and `player-cache-progress` for cache.
 
 ```tsx
 import { useVideoStream, CacheBufferBar, type TimelineRange } from "media-cache/react";
@@ -10336,8 +10340,9 @@ function Player({ url }: { url: string }) {
 
 ##### Native SDKs without a bundled player (pure Android / iOS / Flutter / Capacitor)
 
-These SDKs are "bring-your-own player", so they ship **no** buffer-bar
-component - but each exposes the cached byte `ranges` as both a **pull** API and
+These SDKs ship **no** buffer-bar component - Android, iOS and Flutter are
+"bring-your-own player", and Capacitor's `<media-cache-player>` draws no bar of
+its own - but each exposes the cached byte `ranges` as both a **pull** API and
 a **push** event with the same `{ cachedBytes, totalSize, percent, ranges }`
 shape, so you can drive your own bar:
 
@@ -10346,7 +10351,7 @@ shape, so you can drive your own bar:
 | **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
 | **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
 | **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)` (web + native) |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)`, or the element's `player-cache-progress` event (web + native) |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each
@@ -11318,7 +11323,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 
 | | React Native | Flutter | Ionic / Capacitor |
 |---|---|---|---|
-| **Native HLS** | ✅ `CachedVideoView` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
+| **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
 | **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player - supply hls.js / dash.js (below) |
 
@@ -11327,7 +11332,8 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
   `VideoMemberStore` (native) or hls.js / dash.js (web). All platforms also honour
   an explicit `format: "hls" | "dash"` hint for signed manifest URLs that carry no
   extension - the RN `<StreamingVideo>` `source.format` (native **and** web), the
-  Capacitor player's `format` option, and Flutter's controller. (On iOS `"dash"`
+  Capacitor player's `options.format` (`stream-options` on the element), and
+  Flutter's controller. (On iOS `"dash"`
   falls back to progressive - AVPlayer has no DASH.) React Native works on **both**
   the old and new architectures.
 - **Web adaptive is wired into the framework components, but you supply the
@@ -11613,8 +11619,10 @@ see [Native Video Playback](#native-video-playback-datasource--resource-loader):
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
 > `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
-> shape and an options bundle** on every platform - web/JS core, React Native,
-> Flutter, iOS/Swift, Android/Kotlin, and Ionic/Capacitor.
+> shape and an options bundle** on web/JS core, React Native, Flutter,
+> iOS/Swift and Android/Kotlin. Ionic/Capacitor takes the same fields as one
+> object - `prefetchStream({ url, options })`, `warmVideoSection({ url, ... })` -
+> like every other Capacitor plugin call.
 >
 > > **Gotcha - a manifest URL is "just a file" to `cache.prefetch(...)`.** Passing
 > > an `.m3u8`/`.mpd` URL to the *file* `prefetch` verb caches only the **manifest
@@ -11910,9 +11918,17 @@ path (which we also ship) gives you the exact window when you need it.
 **Capacitor / Ionic only.** The `<media-cache-player>` web component ships
 with `media-cache-capacitor` and provides an **inline** native video player
 inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
-and on web a standard `<video>` element with optional MSE caching - all backed by
-the media cache. This is the same native playback pipeline used by the React Native
-and Flutter SDKs (`CachedVideoView` / `VideoPlayerController.cached`).
+and on web a `<video>` element fed by the core's `cache.stream()` (MSE or
+Service Worker, hls.js/dash.js for adaptive) - all backed by the media cache.
+This is the same native playback pipeline used by the React Native and Flutter
+SDKs (`<StreamingVideo>` / `VideoPlayerController.cached`).
+
+> **No `cache.stream()` on Capacitor.** The plugin crosses a native bridge, so
+> instead of returning a stream handle it exposes the player itself:
+> `<media-cache-player>` (or `createPlayer`) plays while caching,
+> `prefetchStream` / `warmVideoSection` warm without playing, and
+> `createStreamingSession` feeds your own player. On web the plugin calls
+> `cache.stream()` for you.
 
 ### The fundamental challenge
 
@@ -11950,12 +11966,12 @@ WebView:
 Overlay mode (default)              Behind mode
 ┌─────────────────────┐            ┌─────────────────────┐
 │  rootView           │            │  rootView           │
-│  ┌ WebView ────────┐ │            │  ┌ NativePlayer ───┐ │  ← behind
-│  │ web content     │ │            │  │ (AVPlayer/Exo)  │ │
-│  └─────────────────┘ │            │  └─────────────────┘ │
-│  ┌ NativePlayer ───┐ │  ← above  │  ┌ WebView ────────┐ │  ← above (transparent)
-│  │ (AVPlayer/Exo)  │ │            │  │ web content     │ │
-│  └─────────────────┘ │            │  │ (transparent bg) │ │
+│  ┌ WebView ────────┐│            │  ┌ NativePlayer ───┐│  ← behind
+│  │ web content     ││            │  │ (AVPlayer/Exo)  ││
+│  └─────────────────┘│            │  └─────────────────┘│
+│  ┌ NativePlayer ───┐│  ← above   │  ┌ WebView ────────┐│  ← above (transparent)
+│  │ (AVPlayer/Exo)  ││            │  │ web content     ││
+│  └─────────────────┘│            │  │ (transparent bg)││
 └─────────────────────┘            └─────────────────────┘
 ```
 
@@ -11995,7 +12011,7 @@ any hybrid framework (Capacitor, Cordova, etc.):
 |------------|---------------|------------|
 | **Slight scroll lag** | Native view position is updated via JS → bridge → main thread; always at least one frame behind the WebView compositor | Bounds updates are coalesced with `requestAnimationFrame` to minimise overhead |
 | **Transparent backgrounds** | In "behind" mode the WebView must be transparent so the player is visible; this is set automatically but may conflict with custom background styles | The component injects CSS for common Ionic structures; if your layout uses unusual opaque backgrounds you may need to add `background: transparent` yourself |
-| **Clip rect approximation** | The generic clipping algorithm works for standard layouts (headers, tab bars, scroll containers, carousels) but cannot account for every possible CSS scenario (e.g. `clip-path`, `border-radius` masks, CSS transforms) | For edge cases you can pass explicit `clipTop`/`clipBottom`/`clipLeft`/`clipRight` values to `updatePlayerBounds` to override the automatic calculation |
+| **Clip rect approximation** | The generic clipping algorithm works for standard layouts (headers, tab bars, scroll containers, carousels) but cannot account for every possible CSS scenario (e.g. `clip-path`, `border-radius` masks, CSS transforms) | Wrap the player in a plain `overflow: hidden` container whose rect matches the visible area, or use overlay / fullscreen for those screens |
 | **Touch handling** | In "behind" mode, touches over the video area are received by the WebView (which is in front); native player controls may not respond | Use the web-based play/pause/seek UI, or toggle to overlay/fullscreen for direct native controls |
 
 > **In short:** a fullscreen overlay player is the most reliable option. The
@@ -12028,11 +12044,12 @@ through the WebView.
 // Create the player (native AVPlayer / ExoPlayer is instantiated)
 const { playerId, cacheKey } = await cache.createPlayer({
   url: 'https://cdn.example.com/video.mp4',
-  downloadMode: 'progressive',   // or 'full' for offline caching
   playerPosition: 'overlay',     // or 'behind' for stacked layout (see trade-offs above)
+  options: { downloadMode: 'progressive' }, // or 'full'
 });
 
-// Set player-id on the web component to activate scroll tracking
+// Bind it to a <media-cache-player> element: the element sizes and positions
+// the native view. Without one the view has no frame and nothing is visible.
 playerElement.setAttribute('player-position', 'overlay'); // set before player-id
 playerElement.setAttribute('player-id', playerId);
 
@@ -12057,9 +12074,10 @@ cache.addListener('videoPlaybackEvent', (event) => {
 
 ### Cache key
 
-The native player uses the **video URL** as the cache key. When polling
-`getTotalSize` or `getBufferedRanges`, pass the URL (or the `cacheKey` returned
-by `createPlayer`) - not a custom key:
+The player caches under the **video URL** unless you pass
+`options: { cacheKey }` to `createPlayer` (or `stream-options` on the element).
+When polling `getTotalSize` or `getBufferedRanges`, use the `cacheKey` that
+`createPlayer` returns - it is whichever of the two was used:
 
 ```typescript
 const size = await cache.getTotalSize(cacheKey);
@@ -12211,6 +12229,15 @@ const cache = await MediaCache.create({
 });
 ```
 
+```typescript
+// Ionic / Capacitor
+const cache = await MediaCache.create({
+  name: 'my-cache',
+  videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
+  chunkSizeBytes: 4 * 1024 * 1024,
+});
+```
+
 <!-- docs:/tabs -->
 
 ### Per-video override
@@ -12271,6 +12298,19 @@ const session = await cache.createStreamingSession(
   'https://cdn.example.com/podcast-ep42.mp4',
   { videoEvictionMode: 'chunk', chunkSizeBytes: 8 * 1024 * 1024 },
 );
+```
+
+```typescript
+// Ionic / Capacitor - the same options on createPlayer, createStreamingSession
+// or prefetchStream (or stream-options on <media-cache-player>)
+const { playerId } = await cache.createPlayer({
+  url: 'https://cdn.example.com/podcast-ep42.mp4',
+  options: {
+    cacheKey: 'podcast-ep42.mp4',
+    videoEvictionMode: 'chunk',
+    chunkSizeBytes: 8 * 1024 * 1024,
+  },
+});
 ```
 
 <!-- docs:/tabs -->

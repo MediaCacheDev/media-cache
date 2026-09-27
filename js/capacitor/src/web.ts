@@ -105,7 +105,9 @@ function resolveWebConfig(cfg: CacheConfig): ResolvedWebConfig {
  *
  * Storage resolution:
  * 1. `config.web.storage` - explicit per-instance adapter.
- * 2. Falls back to IndexedDB if not provided.
+ * 2. `config.web.storageType`, if set.
+ * 3. The Cache API, or IndexedDB where the Cache API is unavailable
+ *    (non-secure contexts).
  */
 interface PlayerState {
   video: HTMLVideoElement;
@@ -271,19 +273,22 @@ export class MediaCacheWeb extends WebPlugin implements MediaCachePlugin {
     const dbName = resolved.name || DEFAULT_CACHE_NAME;
     const bucket = resolved.cacheName ?? 'media-cache';
 
-    switch (resolved.storageType) {
-      case 'cache-api': {
-        const { CacheApiStorageAdapter } = await import('media-cache/web');
-        return new CacheApiStorageAdapter({ cacheName: bucket });
-      }
+    const hasCacheApi = typeof (globalThis as { caches?: { open?: unknown } }).caches?.open === 'function';
+    const storageType = resolved.storageType ?? (hasCacheApi ? 'cache-api' : 'indexeddb');
+
+    switch (storageType) {
       case 'opfs': {
         const { OPFSStorageAdapter } = await import('media-cache/web');
         return new OPFSStorageAdapter({ directoryName: dbName });
       }
-      case 'indexeddb':
-      default: {
+      case 'indexeddb': {
         const { IndexedDBStorageAdapter } = await import('media-cache/web');
         return new IndexedDBStorageAdapter({ dbName });
+      }
+      case 'cache-api':
+      default: {
+        const { CacheApiStorageAdapter } = await import('media-cache/web');
+        return new CacheApiStorageAdapter({ cacheName: bucket });
       }
     }
   }

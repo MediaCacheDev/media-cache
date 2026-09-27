@@ -395,7 +395,7 @@ export function shouldRefillNow(
  * starts caching, and the video plays while downloading.
  *
  * ```ts
- * const cache = new MediaCache({ storage: new IndexedDBStorageAdapter() });
+ * const cache = new MediaCache({ storage: new CacheApiStorageAdapter() });
  * const vs = createVideoSession(url, {
  *   cache,
  *   mimeType: 'video/webm; codecs="vp9"',
