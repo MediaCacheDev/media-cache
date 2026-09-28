@@ -128,10 +128,16 @@ html.docs-doc-id-configurator .footer {
      the line runs edge to edge, so it bleeds back out through this padding
      (see `.cfg-resizer::before`) and the two must not drift apart. */
   --cfg-pad-y: 12px;
+
+  /* The wash a changed code line flashes. Not `--accent`: on parchment that
+     gold is darkened for text contrast and reads as a brown smear behind the
+     code, so light mode takes the brighter decorative gold instead. */
+  --cfg-flash-line: color-mix(in srgb, var(--otoe-gold-deep) 38%, transparent);
 }
 
 [data-theme="dark"] .cfg-page {
   --bg: var(--ifm-background-color);
+  --cfg-flash-line: color-mix(in srgb, var(--otoe-gold) 34%, transparent);
 }
 
 .cfg-page {
@@ -621,8 +627,8 @@ html.docs-doc-id-configurator .footer {
 }
 
 @keyframes cfg-pulse-line {
-  0%   { background: rgba(139, 92, 246, 0.30); }
-  100% { background: rgba(139, 92, 246, 0.00); }
+  0%   { background: var(--cfg-flash-line); }
+  100% { background: transparent; }
 }
 
 .cfg-code-line {
@@ -733,7 +739,7 @@ html.docs-doc-id-configurator .footer {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--otoe-bg);
-  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .cfg-pill-icon {
