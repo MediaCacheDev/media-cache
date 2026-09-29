@@ -167,8 +167,8 @@ describe("sanitizeKeySegment", () => {
 describe("layout × naming matrix", () => {
   const url = "https://cdn.example.com/team1/img.png";
   const layouts: StorageLayout[] = ["mirror", "flat", "hashed"];
-  type Naming = "original" | "uuid" | "custom";
-  const namings: Naming[] = ["original", "uuid", "custom"];
+  type Naming = "original" | "uuid" | "filename";
+  const namings: Naming[] = ["original", "uuid", "filename"];
 
   for (const layout of layouts) {
     for (const naming of namings) {
@@ -176,14 +176,14 @@ describe("layout × naming matrix", () => {
         // For "uuid" naming we resolve once and pin the *shape* (UUID hex
         // characters + extension), not the exact bytes - UUIDs are
         // intentionally non-deterministic.
-        const opts: CacheRequestOptions = naming === "custom"
-          ? { naming, filename: "hero.png" }
+        const opts: CacheRequestOptions = naming === "filename"
+          ? { filename: "hero.png" }
           : { naming };
         const filename = resolveFilename(url, opts);
 
         if (naming === "uuid") {
           expect(filename).toMatch(/^[0-9a-f-]{36}\.png$/);
-        } else if (naming === "custom") {
+        } else if (naming === "filename") {
           expect(filename).toBe("hero.png");
         } else {
           expect(filename).toBe("img.png");

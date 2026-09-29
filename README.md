@@ -1890,7 +1890,7 @@ config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming - see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
-config.defaultNaming = "original";                  // "original" (default) | "uuid" | "custom"
+config.defaultNaming = "original";                  // "original" (default) | "uuid"
 config.http = std::make_shared<CurlPlatformHttp>();
 
 mediacache::MediaCache cache(config);
@@ -2002,7 +2002,7 @@ const cache = MediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ────
   layout: "mirror",                                    // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid" | "custom"
+  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid"
 
   // ── Networking ──────────────────────────────────────────────────────
   request: undefined,                                  // custom fetcher (defaults to global `fetch`)
@@ -2186,7 +2186,7 @@ const cache = await NativeMediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: "mirror",                                    // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid" | "custom"
+  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid"
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
@@ -2347,7 +2347,7 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
   layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-  defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid'
 
   // ── Limits & strategy ───────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                  // bytes
@@ -2476,7 +2476,7 @@ const cache = await MediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-  defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid' | 'custom'
+  defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid'
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
@@ -2605,7 +2605,7 @@ const cache = await MediaCache.create({
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Native | Which platform directory holds the cache. See the table under [Capacitor per-platform configuration](#capacitor-per-platform-configuration). |
 | `basePath` | `string` | - | Native | Full path override (ignores `name` and `location`) |
 | `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
-| `defaultNaming` | `'original' \| 'uuid' \| 'custom'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension; `custom` defers entirely to per-call `options.filename`. Per-call `options.naming` overrides this. |
+| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
 | `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
 | `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
@@ -2711,7 +2711,7 @@ let cache = MediaCache.create(CacheConfig(
     // ── Keys, layout & behaviour flags (see §"Storage Layout & Filenaming") ─
     includeQueryString: true,
     layout: "mirror",                                   // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming: "original",                          // "original" (default - URL/cacheKey basename) | "uuid" | "custom"
+    defaultNaming: "original",                          // "original" (default - URL/cacheKey basename) | "uuid"
     ignoreServerHeaders: false,
     cookies: true,                                      // app's cookie store attached to cache requests (iOS HTTPCookieStorage)
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch - nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
@@ -2757,7 +2757,7 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout = "mirror",                                  // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming = "original",                         // "original" (default - URL/cacheKey basename) | "uuid" | "custom"
+    defaultNaming = "original",                         // "original" (default - URL/cacheKey basename) | "uuid"
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
@@ -2981,7 +2981,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Identity & metadata ───────────────────────────────────────────
   cacheKey: undefined,                                 // override derived key (default: from URL)
   filename: undefined,                                 // explicit filename in storage
-  naming: undefined,                                   // "original" | "uuid" | "custom"
+  naming: undefined,                                   // "original" | "uuid"
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   tags: [],                                            // for `invalidateByTag()` later
   pinned: false,                                       // survive eviction policies and sweeps
@@ -8316,15 +8316,14 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | ----------- | ------------------------------------------------------------- |
 | `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
 | `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
-| `"custom"`  | The exact `options.filename` you pass in. Required when set.  |
 
-Per-request `naming` always wins; otherwise `defaultNaming` decides. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+Per-request `naming` always wins; otherwise `defaultNaming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
 
 ### Layout × Naming matrix
 
 For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
 
-| layout \ defaultNaming | `original`                               | `uuid`                                   | `custom` (`filename: "hero.png"`) |
+| layout \ defaultNaming | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
 | ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
 | `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
 | `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
@@ -8333,7 +8332,7 @@ For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each 
 Filename rules in mirror layout:
 
 - `naming: "original"` → URL basename is preserved as the file (no nested folder).
-- `naming: "uuid"` / `"custom"` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
+- `naming: "uuid"` or an explicit `filename` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
 
 ### Custom cacheKeys with slashes shape the on-disk tree
 
@@ -13589,7 +13588,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
 | `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
-| `defaultNaming` (`original` / `uuid` / `custom`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
+| `defaultNaming` (`original` / `uuid`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
 | `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

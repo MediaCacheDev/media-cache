@@ -2359,10 +2359,6 @@ const DEFAULT_NAMING: FeatureSection = {
       id: "uuid", label: "UUID",
       description: "Generate a random UUIDv4 per entry. Good for deduplicated, opaque names.",
     },
-    {
-      id: "custom", label: "Custom",
-      description: "Each call must supply its own \u201Cfilename\u201D in PutOptions.",
-    },
   ],
 };
 
@@ -2525,7 +2521,6 @@ const PER_ITEM_NAMING: FeatureSection = {
     { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level defaultNaming" },
     { id: "original", label: "Original", description: "URL/cacheKey basename" },
     { id: "uuid", label: "UUID", description: "Random UUIDv4" },
-    { id: "custom", label: "Custom", description: "Caller supplies filename" },
   ],
 };
 
@@ -4359,7 +4354,7 @@ interface PerItemValues {
   cacheKey?: string;
   filename?: string;
   version?: string;
-  naming?: string;         // "original" | "uuid" | "custom"
+  naming?: string;         // "original" | "uuid"
   priority?: string;       // "high" | "normal" | "low" | "background"
   credentials?: string;    // "omit" | "same-origin" | "include"
   ignoreHeaders: boolean;
@@ -4670,7 +4665,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     }
     if (v.credentials) lines.push(`opts.credentials = ${JSON.stringify(v.credentials)}; // "include" | "omit" | "same-origin"`);
     else if (verbose) lines.push(cppHint(`opts.credentials = "same-origin"; - default NULL - unset`));
-    if (v.naming) lines.push(`opts.naming = ${JSON.stringify(v.naming)}; // "original" | "uuid" | "custom"`);
+    if (v.naming) lines.push(`opts.naming = ${JSON.stringify(v.naming)}; // "original" | "uuid"`);
     else if (verbose) lines.push(cppHint(`opts.naming = "original"; - default NULL - inherits config default_naming`));
     if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
     else if (verbose) lines.push(cppHint(`opts.filename = "photo.jpg"; - default NULL - derived from URL basename`));
@@ -6229,14 +6224,14 @@ function Player({ url }) {
       flutterLines.push(`    maxConcurrentDownloads: 0, // default - unlimited`);
     }
     if (layout !== "mirror") {
-      flutterLines.push(`    layout: StorageLayout.${layout},`);
+      flutterLines.push(`    layout: '${layout}',`);
     } else if (opts.verbose) {
-      flutterLines.push(`    layout: StorageLayout.mirror, // default - on-disk tree mirrors URL paths`);
+      flutterLines.push(`    layout: 'mirror', // default - on-disk tree mirrors URL paths`);
     }
     if (defaultNaming !== "original") {
-      flutterLines.push(`    defaultNaming: NamingStrategy.${defaultNaming},`);
+      flutterLines.push(`    defaultNaming: '${defaultNaming}',`);
     } else if (opts.verbose) {
-      flutterLines.push(`    defaultNaming: NamingStrategy.original, // default - keep server file names`);
+      flutterLines.push(`    defaultNaming: 'original', // default - keep server file names`);
     }
     if (!evictionAtDefault) {
       flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);

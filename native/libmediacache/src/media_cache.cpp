@@ -256,7 +256,7 @@ static std::string urlExtension(const std::string& url) {
 // Resolve filename for a cache entry given:
 //   1. Explicit `opts.filename` - wins.
 //   2. Per-call `opts.naming` - `"uuid"` mints a UUID with the URL's
-//      extension; `"original"` / `"custom"` (no filename) fall through.
+//      extension; `"original"` falls through.
 //   3. Cache-config `defaultNaming` - same semantics, fallback when
 //      per-call `naming` is empty.
 //   4. URL basename.

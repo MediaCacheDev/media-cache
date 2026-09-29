@@ -115,7 +115,7 @@ final class McConfig extends Struct {
   /// `range_store.h` for the per-mode on-disk semantics.
   @Int32()
   external int layout;
-  /// `'original' | 'uuid' | 'custom'`. NULL / empty -> `'original'`.
+  /// `'original' | 'uuid'`. NULL / empty -> `'original'`.
   external Pointer<Utf8> defaultNaming;
 
   // The remaining fields mirror the tail of the C `mc_config_t` so the struct

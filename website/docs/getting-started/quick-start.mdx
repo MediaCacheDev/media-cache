@@ -1128,7 +1128,7 @@ config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming - see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
-config.defaultNaming = "original";                  // "original" (default) | "uuid" | "custom"
+config.defaultNaming = "original";                  // "original" (default) | "uuid"
 config.http = std::make_shared<CurlPlatformHttp>();
 
 mediacache::MediaCache cache(config);

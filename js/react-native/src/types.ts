@@ -275,8 +275,8 @@ export type EventType =
 export interface PutOptions extends GetOptions {
   /** "include" | "omit" | "same-origin" - undefined = inherit cache config. */
   credentials?: 'include' | 'omit' | 'same-origin';
-  /** "original" | "uuid" | "custom" - undefined = inherit cache config. */
-  naming?: 'original' | 'uuid' | 'custom';
+  /** "original" | "uuid" - undefined = inherit cache config. */
+  naming?: 'original' | 'uuid';
   /** Override the on-disk filename for this entry. */
   filename?: string;
 }
@@ -542,7 +542,7 @@ export interface RequestDefaults {
   ignoreServerHeaders?: boolean;
   includeQueryString?: boolean;
   credentials?: 'include' | 'omit' | 'same-origin';
-  naming?: 'original' | 'uuid' | 'custom';
+  naming?: 'original' | 'uuid';
   /**
    * Content version stamp; omitted = unset. Every other binding has surfaced
    * this - including RN's own Android module, which has always put it on the
@@ -1118,7 +1118,7 @@ export interface NativeMediaCacheConfig {
    * Default {@link CacheRequestOptions.naming} applied when no per-call
    * override is supplied. Defaults to `"original"` (URL basename).
    */
-  defaultNaming?: 'original' | 'uuid' | 'custom';
+  defaultNaming?: 'original' | 'uuid';
   /**
    * When `true` and no explicit TTL is set, server Cache-Control / Expires
    * headers are ignored and content is cached indefinitely (Cache-Everything Mode).
@@ -1474,7 +1474,7 @@ export interface NativeCreateConfig {
   /** Storage layout - string form of `NativeMediaCacheConfig.layout`. */
   layout: 'mirror' | 'flat' | 'hashed';
   /** Cache-level default naming strategy. */
-  defaultNaming: 'original' | 'uuid' | 'custom';
+  defaultNaming: 'original' | 'uuid';
   ignoreServerHeaders: boolean;
   /** Whether the native HTTP client takes part in the app's cookie store. */
   cookies: boolean;

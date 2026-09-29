@@ -120,7 +120,7 @@ export interface BackendPutOptions extends BackendGetOptions {
   ignoreServerHeaders?: boolean;
   includeQueryString?: boolean;
   credentials?: 'include' | 'omit' | 'same-origin';
-  naming?: 'original' | 'uuid' | 'custom';
+  naming?: 'original' | 'uuid';
   filename?: string;
   headers?: Record<string, string>;
 }

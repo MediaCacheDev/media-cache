@@ -578,7 +578,7 @@ export interface CacheConfigBase {
    * Cache-level default naming strategy applied when no per-call
    * `naming` override is supplied. Defaults to `'original'` (URL basename).
    */
-  defaultNaming?: 'original' | 'uuid' | 'custom';
+  defaultNaming?: 'original' | 'uuid';
   /**
    * When `true`, server `Cache-Control` / `Expires` headers are ignored for
    * every request against this cache; only explicit `defaultTTL` (cache-level)
@@ -1096,8 +1096,8 @@ export interface StreamingSessionOptions extends GetOptions {
 export interface PutOptions extends GetOptions {
   /** "include" | "omit" | "same-origin" - `undefined` = inherit cache config. */
   credentials?: 'include' | 'omit' | 'same-origin';
-  /** "original" | "uuid" | "custom" - `undefined` = inherit cache config. */
-  naming?: 'original' | 'uuid' | 'custom';
+  /** "original" | "uuid" - `undefined` = inherit cache config. */
+  naming?: 'original' | 'uuid';
   /** Override the on-disk filename for this entry. */
   filename?: string;
   // `version` is inherited from GetOptions - valid on both get() and put().

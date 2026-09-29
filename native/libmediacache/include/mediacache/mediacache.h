@@ -171,8 +171,8 @@ typedef struct {
     //   1 = MC_LAYOUT_FLAT   (single dir, basename only; needs unique filenames)
     //   2 = MC_LAYOUT_HASHED (one opaque <fnv1a64-hex(key)>/ dir per entry)
     int layout;
-    // Cache-level default NamingStrategy as a string ("original" | "uuid" |
-    // "custom"). Per-call `mc_get_options_t.naming` always wins. NULL or
+    // Cache-level default NamingStrategy as a string ("original" | "uuid").
+    // Per-call `mc_get_options_t.naming` always wins. NULL or
     // empty defaults to "original" (URL basename).
     const char* default_naming;
 
@@ -438,7 +438,7 @@ typedef struct {
     // field unset (it falls through to the entry/cache layer at resolve
     // time). Booleans are tristate ints: -1 = unset, 0 = false, 1 = true.
     const char* credentials;      // "include" | "omit" | "same-origin"; NULL = unset
-    const char* naming;           // "original" | "uuid" | "custom"; NULL = unset
+    const char* naming;           // "original" | "uuid"; NULL = unset
     const char* filename;         // explicit storage filename override; NULL = unset
     const char* version;          // version stamp persisted on entry; NULL = unset
     int strategy_set;             // 1 = `strategy` is explicit (overrides entry-stored)
@@ -778,7 +778,7 @@ typedef struct {
     int include_query_string;         // -1 unset, 0 false, 1 true
     int refetchable;                  // 1 if entry has a stored refetch URL, 0 otherwise
     const char* credentials;          // "include"/"omit"/"same-origin" or NULL
-    const char* naming;               // "original"/"uuid"/"custom" or NULL
+    const char* naming;               // "original"/"uuid" or NULL
     const char* version;              // version stamp or NULL
     const char* retry_config_json;    // serialized RetryPolicy; NULL = unset
     const char* request_headers_json; // serialized {k:v} map; NULL = none

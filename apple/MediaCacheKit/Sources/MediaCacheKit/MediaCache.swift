@@ -1374,7 +1374,7 @@ public struct PutOptions: Sendable {
     public let retry: RetryConfig?
     /// "include" | "omit" | "same-origin" - `nil` = inherit cache config.
     public let credentials: String?
-    /// "original" | "uuid" | "custom" - `nil` = inherit cache config.
+    /// "original" | "uuid" - `nil` = inherit cache config.
     public let naming: String?
     /// Override the on-disk filename for this entry.
     public let filename: String?

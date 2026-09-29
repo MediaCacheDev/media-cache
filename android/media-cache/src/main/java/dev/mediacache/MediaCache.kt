@@ -1101,7 +1101,7 @@ data class PutOptions(
     val retry: RetryConfig? = null,
     /** "include" | "omit" | "same-origin" - null = inherit cache config. */
     val credentials: String? = null,
-    /** "original" | "uuid" | "custom" - null = inherit cache config. */
+    /** "original" | "uuid" - null = inherit cache config. */
     val naming: String? = null,
     /** Override the on-disk filename for this entry. */
     val filename: String? = null,

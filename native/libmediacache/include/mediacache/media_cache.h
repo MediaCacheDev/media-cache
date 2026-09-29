@@ -85,8 +85,8 @@ struct MediaCacheConfig {
     StorageLayout layout = StorageLayout::Mirror;
     /**
      * Default {@link NamingStrategy} (as a string for ABI compatibility with
-     * the JS surface): `"original"` (default - URL basename), `"uuid"`,
-     * or `"custom"`. Per-call `GetOptions::naming` always wins; this is the
+     * the JS surface): `"original"` (default - URL basename) or `"uuid"`.
+     * Per-call `GetOptions::naming` always wins; this is the
      * fallback when the call-level value is empty. Mirrors
      * `MediaCacheConfig.defaultNaming` on every other binding.
      */

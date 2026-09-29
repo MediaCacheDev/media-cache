@@ -29,15 +29,14 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | ----------- | ------------------------------------------------------------- |
 | `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
 | `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
-| `"custom"`  | The exact `options.filename` you pass in. Required when set.  |
 
-Per-request `naming` always wins; otherwise `defaultNaming` decides. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+Per-request `naming` always wins; otherwise `defaultNaming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
 
 ## Layout × Naming matrix
 
 For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
 
-| layout \ defaultNaming | `original`                               | `uuid`                                   | `custom` (`filename: "hero.png"`) |
+| layout \ defaultNaming | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
 | ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
 | `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
 | `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
@@ -46,7 +45,7 @@ For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each 
 Filename rules in mirror layout:
 
 - `naming: "original"` → URL basename is preserved as the file (no nested folder).
-- `naming: "uuid"` / `"custom"` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
+- `naming: "uuid"` or an explicit `filename` → URL basename is **replaced** in the path, not turned into a folder. So `cdn.com/team/img.png` + `filename: "hero.png"` becomes `cdn.com/team/hero.png`. This avoids file-vs-folder collisions if a key is later renamed.
 
 ## Custom cacheKeys with slashes shape the on-disk tree
 

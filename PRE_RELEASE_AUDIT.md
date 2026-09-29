@@ -1069,7 +1069,7 @@ cache config:
   cacheKey path segments preserved as folders. The legacy hashed shape
   is opt-in via `'hashed'`. `'flat'` is the simplest single-folder
   variant with deterministic `-<8-hex(key)>` collision suffixes.
-- `defaultNaming: 'original' | 'uuid' | 'custom'` - decides what the
+- `defaultNaming: 'original' | 'uuid'` - decides what the
   *file* is called when no per-request `naming` override is set.
   **Default: `'original'`** (URL basename).
 

@@ -261,8 +261,7 @@ function percentEncode(s: string, set: string): string {
  * Resolution order:
  * 1. Explicit `options.filename` - wins regardless of `naming`.
  * 2. Per-call `options.naming` - `"uuid"` mints a UUID with the URL's
- *    extension; `"original"` and `"custom"` (without `filename`) fall
- *    through to the URL basename.
+ *    extension; `"original"` falls through to the URL basename.
  * 3. `cacheConfig.defaultNaming` - same semantics as (2), used only
  *    when the per-call `naming` is absent.
  * 4. URL basename (default behaviour).

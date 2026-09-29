@@ -31,7 +31,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Identity & metadata ───────────────────────────────────────────
   cacheKey: undefined,                                 // override derived key (default: from URL)
   filename: undefined,                                 // explicit filename in storage
-  naming: undefined,                                   // "original" | "uuid" | "custom"
+  naming: undefined,                                   // "original" | "uuid"
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   tags: [],                                            // for `invalidateByTag()` later
   pinned: false,                                       // survive eviction policies and sweeps

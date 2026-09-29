@@ -103,7 +103,7 @@ struct GetOptions {
     std::optional<NegativeCachePolicy> negativeCache;
     /** Credentials mode ("include" | "omit" | "same-origin"). Empty = unset. */
     std::string credentials;
-    /** Naming strategy ("original" | "uuid" | "custom"). Empty = unset. */
+    /** Naming strategy ("original" | "uuid"). Empty = unset. */
     std::string naming;
     /** Optional filename override for the storage adapter. Empty = unset. */
     std::string filename;
@@ -325,7 +325,7 @@ public:
     int clearFailures();
     /**
      * Cache-level default {@link NamingStrategy} as a string -
-     * `"original"` (URL basename, default), `"uuid"`, or `"custom"`.
+     * `"original"` (URL basename, default) or `"uuid"`.
      * Per-call `GetOptions::naming` always wins; this is the fallback.
      * Drives the filename written to disk on the download-completion path
      * so cached entries on `get()` follow the same naming as `put()`.

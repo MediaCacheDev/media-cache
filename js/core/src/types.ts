@@ -213,7 +213,7 @@ export type Priority = "high" | "normal" | "low" | "background";
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "HEAD";
 
 /** Naming strategy for cached files. */
-export type NamingStrategy = "original" | "uuid" | "custom";
+export type NamingStrategy = "original" | "uuid";
 
 /**
  * On-disk layout for a cached entry inside the resolved cache root.

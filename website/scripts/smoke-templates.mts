@@ -478,7 +478,7 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
     flutter: { days: /defaultTTL: 604800,/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
     // Swift drops the trailing comma on the last argument, so the config
     // lines are matched without one.
-    ios: { days: /defaultTTL: 604800\b/, immediate: /defaultTTL: 0\b/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
+    ios: { days: /defaultTTL: 604800\b/, immediate: /defaultTTL: 0\b/, itemDays: /ttl: 604800\b/, itemImmediate: /ttl: 0\b/ },
     android: { days: /defaultTTL = 604800L,/, immediate: /defaultTTL = 0L,/, itemDays: /ttl = 604800L,/, itemImmediate: /ttl = 0L,/ },
     "desktop-cpp": { days: /config\.default_ttl = 604800;/, immediate: /config\.default_ttl = 0;/, itemDays: /opts\.ttl = 604800;/, itemImmediate: /opts\.ttl = 0;/ },
   };

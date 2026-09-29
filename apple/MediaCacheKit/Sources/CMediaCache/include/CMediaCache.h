@@ -177,7 +177,7 @@ typedef struct {
     /* Persisted request defaults (mirror JS `CacheRequestOptions`). NULL/empty
        leaves a field unset (falls through to entry/cache layer). */
     const char* _Nullable credentials; /* "include" | "omit" | "same-origin"; NULL = unset */
-    const char* _Nullable naming;       /* "original" | "uuid" | "custom"; NULL = unset */
+    const char* _Nullable naming;       /* "original" | "uuid"; NULL = unset */
     const char* _Nullable filename;     /* explicit storage filename override; NULL = unset */
     const char* _Nullable version;      /* version stamp persisted on entry; NULL = unset */
     int strategy_set;             /* 1 = `strategy` is explicit (overrides entry-stored) */

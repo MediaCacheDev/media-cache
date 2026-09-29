@@ -132,7 +132,7 @@ struct CacheEntry {
     int ignoreServerHeaders = -1;
     /** -1 = unset, 0 = false, 1 = true. */
     int includeQueryString = -1;
-    /** Empty = unset; otherwise "original" | "uuid" | "custom". */
+    /** Empty = unset; otherwise "original" | "uuid". */
     std::string naming;
     /** Content version stamp (web `version`): bump to invalidate without
      *  changing the URL. Persisted so the derived change-detection stamp
