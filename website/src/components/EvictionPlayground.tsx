@@ -37,21 +37,23 @@ import {
   LuFlame,
   LuHistory,
   LuLibrary,
+  LuMinus,
   LuPalette,
   LuPause,
   LuPlay,
   LuPlus,
   LuPopcorn,
   LuRotateCcw,
-  LuTimer,
   LuTrendingDown,
   LuX,
 } from "react-icons/lu";
 import styles from "./EvictionPlayground.module.css";
 
 /** How fast auto-play advances the simulated clock, and where it stops. */
-const PLAY_INTERVAL_MS = 2500;
+const PLAY_INTERVAL_MS = 1250;
 const MAX_DAYS = 180;
+/** How long the dial takes to sweep for a manual step or reset. */
+const STEP_SWEEP_MS = 450;
 
 type Policy = "decay" | "lru" | "lfu";
 
@@ -220,6 +222,39 @@ function Glyph({ icon: Icon, className }: { icon: IconType; className?: string }
   return <Icon className={className ? `${styles.glyph} ${className}` : styles.glyph} aria-hidden="true" />;
 }
 
+/** One run of the dial: `n` changes per run so the SVG remounts and its animation restarts. */
+interface Sweep {
+  n: number;
+  ms: number;
+  reverse: boolean;
+}
+
+/** Clock face whose hand sweeps a full turn per simulated day, filling the dial behind it. */
+function ClockDial({ sweep, active }: { sweep: Sweep | null; active: boolean }): ReactNode {
+  const className = [
+    styles.clock,
+    active && styles.clockActive,
+    sweep && styles.clockSweeping,
+    sweep?.reverse && styles.clockReverse,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <svg
+      key={sweep?.n ?? 0}
+      className={className}
+      style={sweep ? ({ "--ev-sweep-ms": `${sweep.ms}ms` } as React.CSSProperties) : undefined}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <circle className={styles.clockFill} cx="12" cy="12" r="4.5" pathLength={100} />
+      <circle className={styles.clockFace} cx="12" cy="12" r="10" />
+      <line className={styles.clockHand} x1="12" y1="12" x2="12" y2="4.5" />
+      <circle className={styles.clockHub} cx="12" cy="12" r="1.25" />
+    </svg>
+  );
+}
+
 const POLICY_CAPTION: Record<Policy, string> = {
   decay:
     "Decay blends everything: hits accrue value, then fade by recency (Last access) spread across the entry's lifetime (Age) - so all columns move the needle.",
@@ -259,7 +294,7 @@ function Stepper({
         disabled={disabled || value <= min}
         aria-label={`Decrease ${ariaLabel}`}
       >
-        −
+        <Glyph icon={LuMinus} />
       </button>
       <span className={styles.stepValue} style={width ? { minWidth: width } : undefined}>
         {format ? format(value) : value}
@@ -271,7 +306,7 @@ function Stepper({
         disabled={disabled || value >= max}
         aria-label={`Increase ${ariaLabel}`}
       >
-        +
+        <Glyph icon={LuPlus} />
       </button>
     </span>
   );
@@ -286,29 +321,52 @@ export default function EvictionPlayground(): ReactNode {
   const [ageWeight, setAgeWeight] = useState(0);
   const [dayOffset, setDayOffset] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [sweep, setSweep] = useState<Sweep | null>(null);
 
   const isDecay = policy === "decay";
   const travelling = dayOffset > 0;
 
+  const startSweep = useCallback((ms: number, reverse = false) => {
+    setSweep((s) => ({ n: (s?.n ?? 0) + 1, ms, reverse }));
+  }, []);
+
   // Auto-play: tick the clock forward one day at a time, stopping at MAX_DAYS.
+  // Each day restarts the dial's sweep, so the hand lands on 12 as the day ticks.
   useEffect(() => {
     if (!playing) return;
-    const t = setInterval(() => setDayOffset((d) => Math.min(MAX_DAYS, d + 1)), PLAY_INTERVAL_MS);
+    startSweep(PLAY_INTERVAL_MS);
+    const t = setInterval(() => {
+      setDayOffset((d) => Math.min(MAX_DAYS, d + 1));
+      startSweep(PLAY_INTERVAL_MS);
+    }, PLAY_INTERVAL_MS);
     return () => clearInterval(t);
-  }, [playing]);
+  }, [playing, startSweep]);
   useEffect(() => {
-    if (playing && dayOffset >= MAX_DAYS) setPlaying(false);
+    if (playing && dayOffset >= MAX_DAYS) {
+      setPlaying(false);
+      setSweep(null);
+    }
   }, [playing, dayOffset]);
 
+  const togglePlay = useCallback(() => {
+    if (playing) setSweep(null);
+    setPlaying(!playing);
+  }, [playing]);
+
   // Manual clock control always stops playback so the two don't fight.
-  const stepClock = useCallback((delta: number) => {
-    setPlaying(false);
-    setDayOffset((d) => Math.min(MAX_DAYS, Math.max(0, d + delta)));
-  }, []);
+  const stepClock = useCallback(
+    (delta: number) => {
+      setPlaying(false);
+      setDayOffset((d) => Math.min(MAX_DAYS, Math.max(0, d + delta)));
+      startSweep(STEP_SWEEP_MS, delta < 0);
+    },
+    [startSweep],
+  );
   const resetClock = useCallback(() => {
     setPlaying(false);
     setDayOffset(0);
-  }, []);
+    startSweep(STEP_SWEEP_MS, true);
+  }, [startSweep]);
 
   const ranked = useMemo<Ranked[]>(() => {
     const lambda = Math.LN2 / (halfLifeDays * DAY_MS);
@@ -410,6 +468,8 @@ export default function EvictionPlayground(): ReactNode {
     setSizeWeight(0);
     setAgeWeight(0);
     setDayOffset(0);
+    setPlaying(false);
+    setSweep(null);
   }, []);
 
   return (
@@ -485,7 +545,7 @@ export default function EvictionPlayground(): ReactNode {
       {/* Time machine */}
       <div className={styles.timeBar}>
         <div className={styles.timeLabel}>
-          <Glyph icon={LuTimer} className={styles.timeIcon} />
+          <ClockDial sweep={sweep} active={playing} />
           <span>
             Simulated clock: <strong>{travelling ? `now + ${dayOffset} day${dayOffset === 1 ? "" : "s"}` : "today"}</strong>
           </span>
@@ -494,7 +554,7 @@ export default function EvictionPlayground(): ReactNode {
           <button
             type="button"
             className={`${styles.timeBtn} ${playing ? styles.timeBtnPlaying : ""}`}
-            onClick={() => setPlaying((p) => !p)}
+            onClick={togglePlay}
             disabled={!playing && dayOffset >= MAX_DAYS}
             aria-label={playing ? "Pause auto-play" : "Play auto-play"}
           >
