@@ -8803,10 +8803,10 @@ export function ConfiguratorPage() {
                         </span>
                         <div className="cfg-pills cfg-pills-compact">
                           <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
-                            Native (C++)
+                            C++ Core
                           </button>
                           <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
-                            JS Engine
+                            JS Core
                           </button>
                         </div>
                       </div>
@@ -8819,10 +8819,10 @@ export function ConfiguratorPage() {
                         </span>
                         <div className="cfg-pills cfg-pills-compact">
                           <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
-                            Native (C++)
+                            C++ Core
                           </button>
                           <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
-                            JS Engine
+                            JS Core
                           </button>
                         </div>
                       </div>
@@ -8836,12 +8836,12 @@ export function ConfiguratorPage() {
             <div className="cfg-engines">
               <div className={`cfg-engine${jsActive ? " active" : ""}`}>
                 <span className="cfg-engine-dot" />
-                <span>JS Core</span>
+                <span className="cfg-engine-label">JS Core</span>
                 <span className="cfg-engine-detail">media-cache (npm)</span>
               </div>
               <div className={`cfg-engine${nativeActive ? " active" : ""}`}>
                 <span className="cfg-engine-dot" />
-                <span>C++ Core</span>
+                <span className="cfg-engine-label">C++ Core</span>
                 <span className="cfg-engine-detail">libmediacache</span>
               </div>
             </div>

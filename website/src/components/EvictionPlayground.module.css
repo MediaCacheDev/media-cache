@@ -9,7 +9,20 @@
   padding: 1rem 1.1rem 1.1rem;
   background: var(--ifm-background-surface-color);
   margin: 1.5rem 0;
-  font-size: 0.9rem;
+  /* The Configurator's type tiers, so the two interactive pieces of the docs
+     read at the same sizes. */
+  --ev-fs-title: 19px;
+  --ev-fs-desc: 16px;
+  --ev-fs-note: 15px;
+  --ev-fs-label: 12.5px;
+  --ev-tracking-label: 0.2em;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+/* A <button> takes the platform's UI face unless told otherwise. */
+.root button {
+  font-family: inherit;
 }
 
 /* ── strategy switch ─────────────────────────────────────────────────────── */
@@ -46,14 +59,14 @@
 }
 .policyBtn strong {
   display: block;
-  font-size: 0.95rem;
+  font-size: var(--ev-fs-title);
 }
 .policyBlurb {
   display: block;
   font-style: normal;
-  font-size: 0.72rem;
+  font-size: var(--ev-fs-note);
   color: var(--ifm-color-emphasis-600);
-  line-height: 1.25;
+  line-height: 1.35;
   margin-top: 2px;
 }
 
@@ -71,13 +84,12 @@
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.75rem;
+  font-size: var(--ev-fs-desc);
   font-weight: 600;
-  color: var(--ifm-color-emphasis-700);
 }
 .knob em {
   font-weight: 400;
-  color: var(--ifm-color-emphasis-500);
+  color: var(--ifm-color-emphasis-600);
 }
 .knobDisabled {
   opacity: 0.45;
@@ -91,8 +103,8 @@
   gap: 1px;
 }
 .stepBtn {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -117,7 +129,7 @@
   display: inline-block;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-size: 0.78rem;
+  font-size: var(--ev-fs-note);
   padding: 0 1px;
 }
 .stepperDisabled {
@@ -141,10 +153,10 @@
   border-bottom: 1px solid var(--ifm-color-emphasis-200);
 }
 .formulaTitle {
-  font-size: 0.7rem;
+  font-size: var(--ev-fs-label);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
-  font-weight: 700;
+  letter-spacing: var(--ev-tracking-label);
+  font-weight: 600;
   color: var(--ifm-color-emphasis-600);
 }
 .formulaBody {
@@ -161,7 +173,7 @@
   font-size: 0.68em;
 }
 .formulaWhere {
-  font-size: 0.74rem;
+  font-size: var(--ev-fs-note);
   color: var(--ifm-color-emphasis-600);
 }
 .knobHints {
@@ -170,8 +182,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  font-size: 0.78rem;
-  line-height: 1.4;
+  font-size: var(--ev-fs-desc);
+  line-height: 1.5;
   color: var(--ifm-color-emphasis-800);
 }
 .knobHints strong {
@@ -210,7 +222,7 @@
   background: var(--ifm-background-surface-color);
   color: var(--ifm-font-color-base);
   font-weight: 600;
-  font-size: 0.78rem;
+  font-size: var(--ev-fs-note);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -235,7 +247,7 @@
   background: transparent;
   color: var(--ifm-color-emphasis-700);
   font-weight: 600;
-  font-size: 0.78rem;
+  font-size: var(--ev-fs-note);
   cursor: pointer;
 }
 .timeBtnGhost:hover:not(:disabled) {
@@ -249,8 +261,7 @@
 .timeHint {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: 0.75rem;
-  color: var(--ifm-color-emphasis-700);
+  font-size: var(--ev-fs-desc);
 }
 
 /* ── summary ─────────────────────────────────────────────────────────────── */
@@ -258,7 +269,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1rem;
-  font-size: 0.82rem;
+  font-size: var(--ev-fs-desc);
   margin-bottom: 0.5rem;
 }
 .summaryEvict {
@@ -284,11 +295,11 @@
   min-width: 740px;
 }
 .rowHeader {
-  font-size: 0.7rem;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.1em;
   color: var(--ifm-color-emphasis-600);
-  font-weight: 700;
+  font-weight: 600;
 }
 .rowKeep {
   background: var(--ifm-color-emphasis-100);
@@ -326,7 +337,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.82rem;
+  font-size: var(--ev-fs-desc);
 }
 .cNum {
   display: flex;
@@ -355,7 +366,7 @@
 .scoreVal {
   position: relative;
   z-index: 1;
-  font-size: 0.72rem;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   padding: 0 6px;
   color: var(--ifm-color-emphasis-800);
@@ -394,10 +405,10 @@
   border-top: 1px dashed var(--ev-evict);
 }
 .cutoffLabel {
-  font-size: 0.7rem;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.14em;
   color: var(--ev-evict);
 }
 
@@ -409,7 +420,7 @@
 
 .caption {
   margin: 0.6rem 0 0;
-  font-size: 0.76rem;
+  font-size: var(--ev-fs-note);
   color: var(--ifm-color-emphasis-600);
   font-style: italic;
 }
@@ -429,7 +440,7 @@
   background: var(--ifm-color-primary);
   color: var(--otoe-bg);
   font-weight: 600;
-  font-size: 0.82rem;
+  font-size: var(--ev-fs-desc);
   cursor: pointer;
 }
 .addBtn:hover {
@@ -443,7 +454,7 @@
   background: var(--ifm-background-color);
   color: var(--ifm-font-color-base);
   font-weight: 600;
-  font-size: 0.82rem;
+  font-size: var(--ev-fs-desc);
   cursor: pointer;
 }
 .resetBtn:hover {
@@ -453,7 +464,7 @@
   display: flex;
   gap: 0.9rem;
   margin-left: auto;
-  font-size: 0.75rem;
+  font-size: var(--ev-fs-note);
   color: var(--ifm-color-emphasis-600);
 }
 .legendEvict {

@@ -27,6 +27,14 @@
    */
   --pg-on-accent: var(--otoe-bg);
 
+  /* The type tiers the Configurator uses, against the same 18px root.
+     Descriptions are body ink, not muted: they are what tells you what a
+     control is about to do. Notes and uppercase labels take the label ink. */
+  --pg-fs-desc: 16px;
+  --pg-fs-note: 15px;
+  --pg-fs-label: 12.5px;
+  --pg-tracking-label: 0.2em;
+
   display: flex;
   flex-direction: column;
   gap: var(--pg-gap);
@@ -39,10 +47,14 @@
 
 .title {
   margin-bottom: 8px;
+  font-size: 46px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .lede {
-  color: var(--pg-muted);
+  font-size: 19px;
+  line-height: 1.78;
   margin-bottom: 0;
 }
 
@@ -93,8 +105,7 @@
   align-items: center;
   gap: 8px;
   margin: 12px 0 0;
-  color: var(--pg-muted);
-  font-size: 0.9em;
+  font-size: var(--pg-fs-desc);
 }
 
 /* A pulsing diamond, matching the theme's ornament - it was a dot, and the
@@ -131,8 +142,8 @@
   padding-top: 10px;
   border-top: 1px solid var(--pg-border);
   color: var(--pg-muted);
-  font-size: 0.82em;
-  line-height: 1.5;
+  font-size: var(--pg-fs-desc);
+  line-height: 1.6;
 }
 
 .claim {
@@ -251,8 +262,8 @@
 .overlayNote {
   max-width: 42ch;
   margin: 0;
-  font-size: 0.85em;
-  opacity: 0.82;
+  font-size: var(--pg-fs-desc);
+  opacity: 0.88;
 }
 
 .bufferBar {
@@ -273,9 +284,9 @@
 }
 
 .stageStats dt {
-  font-size: 0.75em;
+  font-size: var(--pg-fs-label);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--pg-tracking-label);
   color: var(--pg-muted);
 }
 
@@ -377,7 +388,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.82em;
+  font-size: var(--pg-fs-desc);
 }
 
 .attemptRow {
@@ -412,7 +423,7 @@
   border: 1px solid var(--pg-border);
   border-radius: var(--otoe-radius);
   background: var(--pg-surface);
-  font-size: 0.85em;
+  font-size: 0.95em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -468,7 +479,8 @@
 .groupSubtitle {
   flex: 1;
   color: var(--pg-muted);
-  font-size: 0.8em;
+  font-size: var(--pg-fs-note);
+  font-style: italic;
 }
 
 .chevron {
@@ -485,8 +497,8 @@
 
 .groupNote {
   margin: 0;
-  color: var(--pg-muted);
-  font-size: 0.8em;
+  font-size: var(--pg-fs-desc);
+  line-height: 1.6;
 }
 
 .field {
@@ -499,7 +511,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.85em;
+  font-size: 0.95em;
   font-weight: 600;
 }
 
@@ -667,7 +679,7 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  font-size: 0.9em;
+  font-size: 0.95em;
   cursor: pointer;
 }
 
@@ -724,19 +736,18 @@
 .actionNote,
 .muted {
   color: var(--pg-muted);
-  font-size: 0.85em;
+  font-size: var(--pg-fs-note);
 }
 
 .stageHint {
   margin: 0;
-  color: var(--pg-muted);
-  font-size: 0.85em;
+  font-size: var(--pg-fs-desc);
 }
 
 .error {
   margin: 0;
   color: var(--ifm-color-danger);
-  font-size: 0.85em;
+  font-size: var(--pg-fs-desc);
 }
 
 /* ── instruments ────────────────────────────────────────────────── */
@@ -776,7 +787,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.82em;
+  font-size: 0.88em;
 }
 
 .logRow {
@@ -842,9 +853,9 @@
 }
 
 .metricGrid dt {
-  font-size: 0.75em;
+  font-size: var(--pg-fs-label);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--pg-tracking-label);
   color: var(--pg-muted);
 }
 
@@ -858,5 +869,5 @@
   margin: 0;
   padding: 12px 0;
   color: var(--pg-muted);
-  font-size: 0.9em;
+  font-size: var(--pg-fs-desc);
 }

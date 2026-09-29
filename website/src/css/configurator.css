@@ -91,10 +91,29 @@ html.docs-doc-id-configurator .footer {
   --bg-soft: var(--ifm-color-emphasis-100);
   --code-bg: var(--ifm-code-background);
 
+  /* The style guide's three inks: headings in `ink`, anything a reader reads
+     in `ink-2` (the body colour - descriptions included, which used to take
+     `ink-3` and read as disabled), and only small letterspaced labels and
+     footnotes in `ink-3`. */
   --text: var(--ifm-font-color-base);
   --text-primary: var(--ifm-font-color-base);
-  --text-secondary: var(--ifm-color-emphasis-700);
+  --text-heading: var(--ifm-heading-color);
+  --text-secondary: var(--ifm-font-color-base);
+  --text-label: var(--otoe-ink-3);
   --border: var(--ifm-color-emphasis-300);
+
+  /* Type scale. Cormorant sets small for its size - its x-height is well under
+     a sans serif's at the same px - so the panel's old 10-13px read as
+     footnotes. Prose here now sits a step or two under the docs' 18px body.
+     Code stays small on purpose: the pane is a narrow column of long lines. */
+  --cfg-fs-title: 19px;
+  --cfg-fs-body: 17px;
+  --cfg-fs-desc: 16px;
+  --cfg-fs-note: 15px;
+  --cfg-fs-label: 12.5px; /* uppercase and letterspaced, so it reads larger */
+  --cfg-fs-mono: 14.5px;
+  --cfg-fs-code: 11.5px;
+  --cfg-tracking-label: 0.2em;
 
   /* `--border` is the faint hairline every surface in this panel rests on -
      cards, pills, fields and the number stepper alike - and `--accent` is what
@@ -165,7 +184,7 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-subtitle {
   color: var(--text-secondary);
-  font-size: 15px;
+  font-size: var(--cfg-fs-body);
   max-width: 600px;
   line-height: 1.5;
 }
@@ -538,11 +557,11 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-code-title {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
+  letter-spacing: 0.24em;
+  color: var(--otoe-gold);
   margin-bottom: 4px;
 }
 
@@ -582,9 +601,9 @@ html.docs-doc-id-configurator .footer {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--cfg-fs-label);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   padding: 4px 12px;
   border-radius: var(--otoe-radius);
@@ -659,20 +678,21 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-section-icon {
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
   flex-shrink: 0;
   margin-top: 2px;
 }
 
 .cfg-section-title {
-  font-size: 15px;
+  font-size: var(--cfg-fs-title);
   font-weight: 600;
   margin: 0;
+  color: var(--text-heading);
 }
 
 .cfg-section-desc {
-  font-size: 12px;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   margin: 2px 0 0;
   line-height: 1.4;
@@ -680,11 +700,11 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-section-mode {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--cfg-fs-label);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
+  letter-spacing: var(--cfg-tracking-label);
+  color: var(--text-label);
   background: var(--bg-surface);
   padding: 2px 8px;
   border-radius: var(--otoe-radius);
@@ -709,7 +729,7 @@ html.docs-doc-id-configurator .footer {
   border: 1.5px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--cfg-fs-body);
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -743,7 +763,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-pill-icon {
-  font-size: 14px;
+  font-size: 17px;
   line-height: 1;
 }
 
@@ -761,7 +781,7 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-pill-platform {
   padding: 8px 16px;
-  font-size: 13.5px;
+  font-size: var(--cfg-fs-body);
 }
 
 /* ── Platform group ──────────────────────────────────────────────── */
@@ -783,11 +803,11 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-platform-group-label,
 .cfg-pill-group-label {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--cfg-fs-label);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
+  letter-spacing: var(--cfg-tracking-label);
+  color: var(--text-label);
   margin-bottom: 6px;
 }
 
@@ -802,14 +822,30 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
+  /* The section headers' height: a 1.2 line of the inherited size, 9px of
+     padding and a 1px border a side. A minimum, because in a flex row the
+     line comes from the 13px label and would sit shorter; the padding only
+     matters once the pane is narrow enough to wrap it. */
+  min-height: calc(1.2em + 20px);
+  padding: 8.5px 14px;
+  line-height: 1.2;
   border-radius: var(--otoe-radius);
   border: 1.5px solid var(--border);
   background: var(--bg-surface);
-  font-size: 13px;
-  font-weight: 500;
   opacity: 0.4;
   transition: all 0.2s ease;
+}
+
+/* Set like a section header's title. */
+.cfg-engine-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.cfg-engine.active .cfg-engine-label {
+  color: var(--otoe-gold);
 }
 
 .cfg-engine.active {
@@ -834,6 +870,7 @@ html.docs-doc-id-configurator .footer {
   width: 7px;
   height: 7px;
   flex-shrink: 0;
+  margin: 0 10px;
   transform: rotate(45deg);
   background: var(--otoe-ink-4);
 }
@@ -843,7 +880,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-engine-detail {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   margin-left: auto;
   font-family: var(--font-mono);
@@ -944,7 +981,7 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 12px;
+  padding: 9px 14px;
   background: var(--bg-elevated);
   border: var(--otoe-hairline) solid var(--mc-control-edge);
   border-radius: var(--otoe-radius);
@@ -952,6 +989,9 @@ html.docs-doc-id-configurator .footer {
   /* Render as <button>: reset native styling, keep clickability. */
   width: 100%;
   font: inherit;
+  /* After the shorthand, which resets it. The page's 1.78 prose leading
+     would make a one-line bar half air. */
+  line-height: 1.2;
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -997,9 +1037,9 @@ html.docs-doc-id-configurator .footer {
   text-align: right;
   white-space: nowrap;
   font-family: var(--otoe-font-serif);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.24em;
   color: var(--otoe-gold);
   line-height: 1;
 }
@@ -1008,8 +1048,7 @@ html.docs-doc-id-configurator .footer {
    there is no right margin here to match the left one. */
 .cfg-sticky-numeral::after {
   content: "\00b7";
-  margin-left: 0.35em;
-  color: var(--otoe-ink-4);
+  margin-left: 0.3em;
 }
 
 /* Single-line header: title + inline description, ellipsized when the
@@ -1021,15 +1060,20 @@ html.docs-doc-id-configurator .footer {
   text-overflow: ellipsis;
 }
 
+/* The style guide's numbered section heading ("III · Components"): serif
+   caps, letterspaced, in the accent - hierarchy from tracking, not weight. */
 .cfg-sticky-title {
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--otoe-gold);
 }
 
 .cfg-sticky-subtitle {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: var(--cfg-fs-desc);
+  font-style: italic;
+  color: var(--text-label);
 }
 
 /* The API name this section maps to - `MediaCacheConfig`, `GetOptions`. Still
@@ -1039,8 +1083,8 @@ html.docs-doc-id-configurator .footer {
   margin-left: auto;
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 2px 8px;
+  font-size: 12px;
+  padding: 1px 7px;
   border: var(--otoe-hairline) solid var(--otoe-line);
   background: var(--otoe-tint);
   color: var(--otoe-gold);
@@ -1078,7 +1122,7 @@ html.docs-doc-id-configurator .footer {
    the chip spells the lane out in words, so the colour was decoration wearing
    the clothes of a legend. */
 .cfg-retry-lane-tag {
-  font-size: 11px;
+  font-size: var(--cfg-fs-label);
   letter-spacing: var(--otoe-tracking-label);
   text-transform: uppercase;
   padding: 3px 9px;
@@ -1089,13 +1133,13 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-retry-lane-default {
-  font-size: 11px;
+  font-size: var(--cfg-fs-note);
   font-style: italic;
   color: var(--text-secondary);
 }
 
 .cfg-retry-lane-desc {
-  font-size: 12px;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   margin: 4px 0 10px;
   line-height: 1.45;
@@ -1122,20 +1166,20 @@ html.docs-doc-id-configurator .footer {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--cfg-fs-desc);
   font-weight: 600;
   color: var(--text);
 }
 
 .cfg-text-icon {
-  font-size: 14px;
+  font-size: 17px;
   line-height: 1;
 }
 
 .cfg-text-field {
   width: 100%;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: var(--cfg-fs-body);
   font-family: inherit;
   color: var(--text);
   background: var(--bg);
@@ -1147,11 +1191,11 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-text-field.mono {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--cfg-fs-mono);
 }
 
 .cfg-text-helper {
-  font-size: 11px;
+  font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
   line-height: 1.4;
   margin: 0;
@@ -1186,13 +1230,13 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--cfg-fs-body);
   font-weight: 500;
   color: var(--text);
 }
 
 .cfg-number-icon {
-  font-size: 14px;
+  font-size: 17px;
 }
 
 .cfg-number-control {
@@ -1268,7 +1312,7 @@ html.docs-doc-id-configurator .footer {
   border-radius: var(--otoe-radius);
   padding: 4px 6px;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--cfg-fs-mono);
   background: var(--bg);
   color: var(--text);
   -moz-appearance: textfield;
@@ -1292,7 +1336,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-number-unit {
-  font-size: 11px;
+  font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
   font-weight: 500;
   min-width: 24px;
@@ -1332,7 +1376,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-explainer-card {
-  font-size: 0.82rem;
+  font-size: var(--cfg-fs-desc);
   line-height: 1.5;
   color: var(--text-secondary);
   padding: 10px 14px;
@@ -1363,10 +1407,10 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-explainer-default {
   display: inline-block;
-  font-size: 0.7rem;
+  font-size: 11.5px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.12em;
   padding: 1px 6px;
   border-radius: var(--otoe-radius);
   background: var(--accent);
@@ -1398,12 +1442,12 @@ html.docs-doc-id-configurator .footer {
   border: 1px solid var(--border);
   border-radius: var(--otoe-radius);
   overflow: hidden;
-  font-size: 0.8rem;
+  font-size: var(--cfg-fs-desc);
 }
 
 .cfg-sim-row {
   display: grid;
-  grid-template-columns: 32px 1fr 64px 72px 44px 40px 1fr;
+  grid-template-columns: 32px 1fr 72px 92px 52px 52px 1fr;
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
@@ -1418,10 +1462,10 @@ html.docs-doc-id-configurator .footer {
 .cfg-sim-row-header {
   background: var(--surface);
   font-weight: 600;
-  font-size: 0.72rem;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-secondary);
+  letter-spacing: 0.08em;
+  color: var(--text-label);
   padding: 5px 10px;
 }
 
@@ -1448,11 +1492,11 @@ html.docs-doc-id-configurator .footer {
   text-align: center;
   font-weight: 600;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--cfg-fs-note);
 }
 
 .cfg-sim-row.evict-first .cfg-sim-rank {
-  font-size: 0.9rem;
+  font-size: 17px;
 }
 
 .cfg-sim-name {
@@ -1463,7 +1507,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sim-icon {
-  font-size: 0.9rem;
+  font-size: 17px;
   flex-shrink: 0;
 }
 
@@ -1514,10 +1558,10 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sim-cutoff-label {
-  font-size: 0.7rem;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.14em;
   color: var(--otoe-danger);
   white-space: nowrap;
 }
@@ -1530,7 +1574,7 @@ html.docs-doc-id-configurator .footer {
   height: 100%;
   padding: 0 6px;
   font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
+  font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -1539,7 +1583,7 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   gap: 16px;
   margin-top: 8px;
-  font-size: 0.75rem;
+  font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
 }
 
@@ -1558,7 +1602,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-decay-hint {
-  font-size: 0.8rem;
+  font-size: var(--cfg-fs-note);
   line-height: 1.4;
   color: var(--text-secondary);
   padding: 4px 0 4px 8px;
@@ -1587,7 +1631,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-toggle-icon {
-  font-size: 18px;
+  font-size: 20px;
   flex-shrink: 0;
 }
 
@@ -1597,13 +1641,14 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-toggle-label {
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 600;
   display: block;
+  color: var(--text-heading);
 }
 
 .cfg-toggle-desc {
-  font-size: 12px;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   display: block;
   margin-top: 1px;
@@ -1683,7 +1728,7 @@ html.docs-doc-id-configurator .footer {
   gap: 10px;
   margin-top: 10px;
   padding: 8px 0;
-  font-size: 13px;
+  font-size: var(--cfg-fs-body);
   cursor: pointer;
   user-select: none;
 }
@@ -1698,11 +1743,11 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-interface-label {
-  font-size: 11px;
+  font-size: var(--cfg-fs-label);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
+  letter-spacing: var(--cfg-tracking-label);
+  color: var(--text-label);
   padding: 8px 12px 0;
 }
 
@@ -1710,7 +1755,7 @@ html.docs-doc-id-configurator .footer {
   margin: 0;
   padding: 8px 12px 12px;
   overflow-x: auto;
-  font-size: 11.5px;
+  font-size: var(--cfg-fs-code);
   line-height: 1.5;
 }
 
@@ -1735,11 +1780,11 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-code-label {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--cfg-fs-label);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
+  letter-spacing: var(--cfg-tracking-label);
+  color: var(--text-label);
 }
 
 .cfg-copy-btn {
@@ -1748,7 +1793,7 @@ html.docs-doc-id-configurator .footer {
   border: var(--otoe-hairline) solid var(--mc-control-edge);
   background: var(--bg);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 13px;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.15s;
@@ -1770,7 +1815,7 @@ html.docs-doc-id-configurator .footer {
   margin: 0;
   padding: 10px 12px;
   overflow-x: auto;
-  font-size: 11.5px;
+  font-size: var(--cfg-fs-code);
   line-height: 1.55;
   max-height: 300px;
   overflow-y: auto;
@@ -1854,21 +1899,21 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-template-icon {
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
 }
 
 .cfg-template-label {
-  font-size: 13px;
+  font-size: var(--cfg-fs-body);
   font-weight: 600;
 }
 
 .cfg-template-badge {
   margin-left: auto;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.1em;
   color: var(--otoe-bg);
   background: var(--accent);
   padding: 2px 7px;
@@ -1876,7 +1921,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-template-tagline {
-  font-size: 11.5px;
+  font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
   margin: 0;
   line-height: 1.45;
@@ -1891,7 +1936,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-template-chip {
-  font-size: 10px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-elevated);
@@ -1903,9 +1948,8 @@ html.docs-doc-id-configurator .footer {
 
 
 .cfg-template-footnote {
-  font-size: 11px;
-  color: var(--text-secondary);
-  opacity: 0.75;
+  font-size: var(--cfg-fs-note);
+  color: var(--text-label);
   margin: 10px 0 0;
 }
 
@@ -2058,7 +2102,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-pane-tab-label {
   writing-mode: vertical-rl;
   text-orientation: mixed;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -2112,7 +2156,7 @@ html.docs-doc-id-configurator .footer {
 
 @media (max-width: 600px) {
   .cfg-pill {
-    font-size: 12px;
+    font-size: var(--cfg-fs-desc);
     padding: 5px 10px;
   }
   .cfg-section {
@@ -2126,26 +2170,25 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-ttl-zero-hint {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
+  font-size: var(--cfg-fs-note);
+  color: var(--text-label);
   margin-top: 4px;
-  opacity: 0.7;
 }
 
 .cfg-ttl-cascade {
   margin-top: 12px;
-  font-size: 0.82rem;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   line-height: 1.6;
 }
 
 .cfg-ttl-cascade strong {
   color: var(--text-primary);
-  font-size: 0.84rem;
+  font-size: inherit;
 }
 
 .cfg-ttl-cascade ol {
-  margin: 6px 0 0 18px;
+  margin: 6px 0 10px 18px;
   padding: 0;
 }
 
@@ -2154,7 +2197,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-ttl-cascade code {
-  font-size: 0.78rem;
+  font-size: 0.83em;
   background: var(--surface);
   padding: 1px 5px;
   border-radius: var(--otoe-radius);
@@ -2163,17 +2206,17 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-ttl-cascade-note {
   margin-top: 8px;
-  font-size: 0.78rem;
+  font-size: var(--cfg-fs-note);
   font-style: italic;
-  opacity: 0.8;
+  color: var(--text-label);
 }
 
 /* What the storage/eviction pair actually resolves to */
 .cfg-video-shape-note {
   margin: 8px 0 0;
-  font-size: 0.78rem;
+  font-size: var(--cfg-fs-note);
   font-style: italic;
-  opacity: 0.8;
+  color: var(--text-label);
 }
 
 /* Same line, for the one pairing the core refuses outright */
@@ -2183,15 +2226,14 @@ html.docs-doc-id-configurator .footer {
   border-left: 3px solid var(--ifm-color-warning);
   border-radius: var(--otoe-radius);
   background: color-mix(in srgb, var(--ifm-color-warning) 12%, transparent);
-  font-size: 0.78rem;
+  font-size: var(--cfg-fs-note);
 }
 
 /* Toggle description text */
 .cfg-toggle-desc {
   margin: 2px 0 0;
-  font-size: 0.78rem;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
-  opacity: 0.8;
   line-height: 1.4;
 }
 
@@ -2203,7 +2245,7 @@ html.docs-doc-id-configurator .footer {
 .cfg-sw-explainer-list {
   margin: 0;
   padding: 0 0 0 18px;
-  font-size: 0.82rem;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   line-height: 1.7;
 }
@@ -2213,7 +2255,7 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-sw-explainer-list code {
-  font-size: 0.78rem;
+  font-size: 0.83em;
   background: var(--surface);
   padding: 1px 5px;
   border-radius: var(--otoe-radius);
@@ -2241,7 +2283,7 @@ html.docs-doc-id-configurator .footer {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.82rem;
+  font-size: var(--cfg-fs-desc);
   color: var(--text-secondary);
   min-width: 130px;
 }
@@ -2255,6 +2297,6 @@ html.docs-doc-id-configurator .footer {
 }
 
 .cfg-pill-sm {
-  font-size: 0.76rem !important;
+  font-size: var(--cfg-fs-note) !important;
   padding: 4px 10px !important;
 }

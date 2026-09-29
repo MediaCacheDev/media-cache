@@ -67,11 +67,93 @@
      the fainter gold line, which is exempt and is what the guide shows.
      Checked by `npm run check:contrast`. */
   --mc-control-edge: var(--otoe-ink-4);
+
+  /* Infima's own secondary grey (#525860), which the table of contents, the
+     pagination sub-labels and the breadcrumbs read. */
+  --ifm-color-content-secondary: var(--otoe-ink-3);
+
+  /* Infima's zebra stripe is a white wash in dark mode and a black one in
+     light; the theme's tint is the same idea in its own gold. */
+  --ifm-table-stripe-background: var(--otoe-tint);
 }
 
 /* ── Corrections to the theme ──────────────────────────────────────────────
    Where `otoe-theme.css` and the style guide it came from disagree, or where
    the guide had nothing to say about a surface this site actually has. */
+
+/* The browser's own text rendering, as in the style guide and the manuscript
+   page. Infima sets `antialiased`, which on macOS turns off the stem
+   darkening Cormorant's hairline strokes depend on: the same 18px/400 text
+   reads a weight lighter and a shade fainter than it does in the guide. */
+html {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/* Doc prose at the manuscript page's 19px/1.78 rather than the guide's
+   18px/1.75. The guide sets its paragraphs in a 613px column; a doc page with
+   its table of contents gives them 820px, and at 18px Cormorant that is over a
+   hundred characters a line. Scoped to the article so the root size, and
+   every rem-sized thing hung off it, stays put. */
+.markdown {
+  font-size: 19px;
+  line-height: 1.78;
+  /* Plex Mono's x-height is well above Cormorant's, so at the theme's 88% a
+     token in running text looks a size larger than the words around it. The
+     guide sets its inline code at 15px in 18px prose. */
+  --ifm-code-font-size: 83%;
+}
+
+/* Code blocks keep the size they had at an 18px body. They carry long lines
+   and scroll sideways already; the prose around them is what needed room. */
+.markdown pre {
+  font-size: calc(var(--otoe-size-body) * 0.88);
+}
+
+/* Tables are reference material, scanned rather than read, and the wide ones
+   already scroll sideways at the prose size. */
+.markdown table {
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+/* Headings. Infima restates h1 and h2 as 3rem and 2rem inside `.markdown`,
+   which with the theme's 21px h3 gave 54 / 36 / 21 / 18: a cliff after the
+   second level, and an h4 no bigger than the body it heads. This is the
+   guide's own pair - 44px and 34px at weight 600 against 18px - carried down
+   in even steps. Not `> h3`: platform sections and tabs nest them. */
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-weight: 600;
+}
+
+.markdown h1 {
+  --ifm-h1-font-size: 46px;
+  letter-spacing: 0.02em;
+}
+
+.markdown h2 {
+  --ifm-h2-font-size: 34px;
+}
+
+.markdown h3 {
+  --ifm-h3-font-size: 26px;
+}
+
+.markdown h4 {
+  --ifm-h4-font-size: 21px;
+}
+
+/* Infima sets both at 0.8rem, which in Cormorant is a caption. */
+.table-of-contents {
+  font-size: 15.5px;
+}
+
+.breadcrumbs__link {
+  font-size: 15px;
+}
 
 /* Admonitions, per type. The guide's screenshot shows four colours - blue
    note, green tip, gold caution, red danger - but the stylesheet forces gold
