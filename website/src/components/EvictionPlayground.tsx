@@ -24,6 +24,29 @@
  * time-decay, then multiplies by optional size/age weight factors.
  */
 import React, { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { IconType } from "react-icons";
+import {
+  LuBell,
+  LuChartColumn,
+  LuCheck,
+  LuClapperboard,
+  LuFileArchive,
+  LuFileCode,
+  LuFileJson,
+  LuFilePlus,
+  LuFlame,
+  LuHistory,
+  LuLibrary,
+  LuPalette,
+  LuPause,
+  LuPlay,
+  LuPlus,
+  LuPopcorn,
+  LuRotateCcw,
+  LuTimer,
+  LuTrendingDown,
+  LuX,
+} from "react-icons/lu";
 import styles from "./EvictionPlayground.module.css";
 
 /** How fast auto-play advances the simulated clock, and where it stops. */
@@ -35,7 +58,7 @@ type Policy = "decay" | "lru" | "lfu";
 interface Entry {
   id: string;
   name: string;
-  icon: string;
+  icon: IconType;
   /** File size in MB. */
   sizeMB: number;
   /** Time since the last read, in days (at the current clock). */
@@ -59,15 +82,15 @@ interface Entry {
  *  - big idle media / old archives → evicted as they go stale
  */
 const DEFAULT_ENTRIES: Omit<Entry, "id">[] = [
-  { name: "app-shell.js", icon: "⚙️", sizeMB: 0.3, lastAccessDaysAgo: 0.01, accessCount: 4000, createdDaysAgo: 120, accessesPerDay: 60 },
-  { name: "ui-icons.svg", icon: "🎨", sizeMB: 0.05, lastAccessDaysAgo: 0.02, accessCount: 2600, createdDaysAgo: 90, accessesPerDay: 40 },
-  { name: "notify-sound.mp3", icon: "🔔", sizeMB: 0.5, lastAccessDaysAgo: 0.1, accessCount: 300, createdDaysAgo: 40, accessesPerDay: 5 },
-  { name: "live-scores.json", icon: "📊", sizeMB: 0.1, lastAccessDaysAgo: 0.05, accessCount: 180, createdDaysAgo: 20, accessesPerDay: 25 },
-  { name: "daily-briefing.mp4", icon: "🎬", sizeMB: 55, lastAccessDaysAgo: 0.2, accessCount: 30, createdDaysAgo: 9, accessesPerDay: 6 },
-  { name: "new-trailer.mp4", icon: "🍿", sizeMB: 80, lastAccessDaysAgo: 0.3, accessCount: 12, createdDaysAgo: 2, accessesPerDay: 12 },
-  { name: "viral-reel.mp4", icon: "🔥", sizeMB: 95, lastAccessDaysAgo: 3, accessCount: 1500, createdDaysAgo: 25, accessesPerDay: 0 },
-  { name: "meme-pack.zip", icon: "🗂️", sizeMB: 60, lastAccessDaysAgo: 8, accessCount: 600, createdDaysAgo: 18, accessesPerDay: 0 },
-  { name: "study-archive.pdf", icon: "📚", sizeMB: 25, lastAccessDaysAgo: 40, accessCount: 3, createdDaysAgo: 60, accessesPerDay: 0 },
+  { name: "app-shell.js", icon: LuFileCode, sizeMB: 0.3, lastAccessDaysAgo: 0.01, accessCount: 4000, createdDaysAgo: 120, accessesPerDay: 60 },
+  { name: "ui-icons.svg", icon: LuPalette, sizeMB: 0.05, lastAccessDaysAgo: 0.02, accessCount: 2600, createdDaysAgo: 90, accessesPerDay: 40 },
+  { name: "notify-sound.mp3", icon: LuBell, sizeMB: 0.5, lastAccessDaysAgo: 0.1, accessCount: 300, createdDaysAgo: 40, accessesPerDay: 5 },
+  { name: "live-scores.json", icon: LuFileJson, sizeMB: 0.1, lastAccessDaysAgo: 0.05, accessCount: 180, createdDaysAgo: 20, accessesPerDay: 25 },
+  { name: "daily-briefing.mp4", icon: LuClapperboard, sizeMB: 55, lastAccessDaysAgo: 0.2, accessCount: 30, createdDaysAgo: 9, accessesPerDay: 6 },
+  { name: "new-trailer.mp4", icon: LuPopcorn, sizeMB: 80, lastAccessDaysAgo: 0.3, accessCount: 12, createdDaysAgo: 2, accessesPerDay: 12 },
+  { name: "viral-reel.mp4", icon: LuFlame, sizeMB: 95, lastAccessDaysAgo: 3, accessCount: 1500, createdDaysAgo: 25, accessesPerDay: 0 },
+  { name: "meme-pack.zip", icon: LuFileArchive, sizeMB: 60, lastAccessDaysAgo: 8, accessCount: 600, createdDaysAgo: 18, accessesPerDay: 0 },
+  { name: "study-archive.pdf", icon: LuLibrary, sizeMB: 25, lastAccessDaysAgo: 40, accessCount: 3, createdDaysAgo: 60, accessesPerDay: 0 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -187,11 +210,15 @@ function describeAgeWeight(w: number): string {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const POLICIES: { id: Policy; label: string; icon: string; blurb: string }[] = [
-  { id: "decay", label: "Decay", icon: "📉", blurb: "time-weighted frequency - recent + frequent wins" },
-  { id: "lru", label: "LRU", icon: "🔄", blurb: "least-recently-used - evicts the oldest access first" },
-  { id: "lfu", label: "LFU", icon: "📊", blurb: "least-frequently-used - evicts the fewest hits first" },
+const POLICIES: { id: Policy; label: string; icon: IconType; blurb: string }[] = [
+  { id: "decay", label: "Decay", icon: LuTrendingDown, blurb: "time-weighted frequency - recent + frequent wins" },
+  { id: "lru", label: "LRU", icon: LuHistory, blurb: "least-recently-used - evicts the oldest access first" },
+  { id: "lfu", label: "LFU", icon: LuChartColumn, blurb: "least-frequently-used - evicts the fewest hits first" },
 ];
+
+function Glyph({ icon: Icon, className }: { icon: IconType; className?: string }): ReactNode {
+  return <Icon className={className ? `${styles.glyph} ${className}` : styles.glyph} aria-hidden="true" />;
+}
 
 const POLICY_CAPTION: Record<Policy, string> = {
   decay:
@@ -365,7 +392,7 @@ export default function EvictionPlayground(): ReactNode {
       {
         id: nextId(),
         name: `new-file-${prev.length + 1}.bin`,
-        icon: "🆕",
+        icon: LuFilePlus,
         sizeMB: 10,
         lastAccessDaysAgo: 1,
         accessCount: 10,
@@ -398,7 +425,7 @@ export default function EvictionPlayground(): ReactNode {
             className={`${styles.policyBtn} ${policy === p.id ? styles.policyBtnActive : ""}`}
             onClick={() => setPolicy(p.id)}
           >
-            <span className={styles.policyIcon}>{p.icon}</span>
+            <Glyph icon={p.icon} className={styles.policyIcon} />
             <span>
               <strong>{p.label}</strong>
               <em className={styles.policyBlurb}>{p.blurb}</em>
@@ -458,7 +485,7 @@ export default function EvictionPlayground(): ReactNode {
       {/* Time machine */}
       <div className={styles.timeBar}>
         <div className={styles.timeLabel}>
-          <span className={styles.timeIcon}>⏱️</span>
+          <Glyph icon={LuTimer} className={styles.timeIcon} />
           <span>
             Simulated clock: <strong>{travelling ? `now + ${dayOffset} day${dayOffset === 1 ? "" : "s"}` : "today"}</strong>
           </span>
@@ -471,7 +498,8 @@ export default function EvictionPlayground(): ReactNode {
             disabled={!playing && dayOffset >= MAX_DAYS}
             aria-label={playing ? "Pause auto-play" : "Play auto-play"}
           >
-            {playing ? "⏸ Pause" : "▶ Play"}
+            <Glyph icon={playing ? LuPause : LuPlay} />
+            {playing ? "Pause" : "Play"}
           </button>
           <button type="button" className={styles.timeBtn} onClick={() => stepClock(-1)} disabled={dayOffset === 0}>
             − 1 day
@@ -483,11 +511,12 @@ export default function EvictionPlayground(): ReactNode {
             + 1 week
           </button>
           <button type="button" className={styles.timeBtnGhost} onClick={resetClock} disabled={dayOffset === 0}>
-            ⟲ today
+            <Glyph icon={LuRotateCcw} />
+            today
           </button>
         </div>
         <p className={styles.timeHint}>
-          Advance or ▶ play the clock: files with a live trend keep earning hits and stay recent, while idle
+          Advance or play the clock: files with a live trend keep earning hits and stay recent, while idle
           files go stale. Watch Decay re-rank as usage shifts - while LFU keeps hoarding a once-popular,
           now-dead file. You can edit any file at any point in time.
         </p>
@@ -534,9 +563,9 @@ export default function EvictionPlayground(): ReactNode {
           return (
             <React.Fragment key={id}>
               <div className={`${styles.row} ${r.wouldEvict ? styles.rowEvict : styles.rowKeep}`}>
-                <span className={styles.cRank}>{r.wouldEvict ? "✖" : r.rank}</span>
+                <span className={styles.cRank}>{r.wouldEvict ? <Glyph icon={LuX} /> : r.rank}</span>
                 <span className={styles.cName}>
-                  <span className={styles.fileIcon}>{e.icon}</span>
+                  <Glyph icon={e.icon} className={styles.fileIcon} />
                   <span className={styles.fileName}>{e.name}</span>
                 </span>
                 <span className={styles.cNum}>
@@ -560,7 +589,7 @@ export default function EvictionPlayground(): ReactNode {
                 </span>
                 <span className={styles.cDel}>
                   <button type="button" className={styles.delBtn} onClick={() => deleteEntry(id)} aria-label={`Delete ${e.name}`} title={`Delete ${e.name}`}>
-                    ✕
+                    <Glyph icon={LuX} />
                   </button>
                 </span>
               </div>
@@ -582,14 +611,15 @@ export default function EvictionPlayground(): ReactNode {
       {/* Footer actions */}
       <div className={styles.actions}>
         <button type="button" className={styles.addBtn} onClick={addEntry}>
-          + Add a file
+          <Glyph icon={LuPlus} />
+          Add a file
         </button>
         <button type="button" className={styles.resetBtn} onClick={resetAll}>
           Reset
         </button>
         <span className={styles.legend}>
-          <span><span className={styles.legendEvict}>✖</span> evicted</span>
-          <span><span className={styles.legendKeep}>✔</span> kept</span>
+          <span><Glyph icon={LuX} className={styles.legendEvict} /> evicted</span>
+          <span><Glyph icon={LuCheck} className={styles.legendKeep} /> kept</span>
         </span>
       </div>
     </div>

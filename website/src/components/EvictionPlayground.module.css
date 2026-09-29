@@ -25,6 +25,13 @@
   font-family: inherit;
 }
 
+/* Line icons draw in currentColor, like the Configurator's. */
+.glyph {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.125em;
+}
+
 /* ── strategy switch ─────────────────────────────────────────────────────── */
 .policyRow {
   display: grid;
@@ -55,7 +62,10 @@
 }
 .policyIcon {
   font-size: 1.4rem;
-  line-height: 1;
+  color: var(--otoe-ink-3);
+}
+.policyBtnActive .policyIcon {
+  color: inherit;
 }
 .policyBtn strong {
   display: block;
@@ -209,11 +219,19 @@
 }
 .timeIcon {
   font-size: 1.2rem;
+  color: var(--otoe-ink-3);
 }
 .timeBtns {
   display: flex;
   gap: 0.4rem;
   justify-content: flex-end;
+}
+.timeBtn,
+.timeBtnGhost,
+.addBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
 }
 .timeBtn {
   padding: 0.3rem 0.7rem;
@@ -332,6 +350,7 @@
 }
 .fileIcon {
   font-size: 1.05rem;
+  color: var(--otoe-ink-3);
 }
 .fileName {
   overflow: hidden;
@@ -385,6 +404,9 @@
   cursor: pointer;
   font-size: 0.85rem;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .delBtn:hover {
   border-color: var(--ev-evict);

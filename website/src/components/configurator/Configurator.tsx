@@ -15,7 +15,108 @@ import {
   SiApple,
   SiAndroid,
   SiCplusplus,
+  SiAxios,
+  SiExpo,
+  SiMobx,
+  SiNodedotjs,
+  SiPinia,
+  SiRedux,
+  SiSqlite,
 } from "react-icons/si";
+import {
+  LuAlarmClock,
+  LuArchive,
+  LuArrowLeftRight,
+  LuArrowUpToLine,
+  LuBan,
+  LuBlocks,
+  LuBoxes,
+  LuBug,
+  LuCalendar,
+  LuChartColumn,
+  LuChartLine,
+  LuChartSpline,
+  LuCheck,
+  LuChevronsUp,
+  LuCirclePlay,
+  LuClapperboard,
+  LuCloud,
+  LuCloudDownload,
+  LuCombine,
+  LuCookie,
+  LuCopy,
+  LuDatabase,
+  LuDices,
+  LuDownload,
+  LuEqual,
+  LuEraser,
+  LuFastForward,
+  LuFeather,
+  LuFileArchive,
+  LuFileBox,
+  LuFileJson,
+  LuFilePen,
+  LuFileText,
+  LuFiles,
+  LuFilm,
+  LuFolder,
+  LuFolderCog,
+  LuFolderLock,
+  LuFolderOpen,
+  LuFolderTree,
+  LuGauge,
+  LuGlobe,
+  LuHardDrive,
+  LuHash,
+  LuHeadphones,
+  LuHistory,
+  LuHourglass,
+  LuHouse,
+  LuImage,
+  LuInfo,
+  LuKey,
+  LuKeyRound,
+  LuLayers,
+  LuLink,
+  LuList,
+  LuListTree,
+  LuListVideo,
+  LuMemoryStick,
+  LuMicroscope,
+  LuMonitorPlay,
+  LuMoon,
+  LuOctagonX,
+  LuPackage,
+  LuPawPrint,
+  LuPenLine,
+  LuPenTool,
+  LuPuzzle,
+  LuRefreshCw,
+  LuRepeat,
+  LuRoute,
+  LuRuler,
+  LuScissors,
+  LuScrollText,
+  LuSend,
+  LuSettings,
+  LuShieldCheck,
+  LuSlidersHorizontal,
+  LuSmartphone,
+  LuSparkles,
+  LuTag,
+  LuTags,
+  LuTarget,
+  LuTimer,
+  LuTrendingDown,
+  LuTriangleAlert,
+  LuType,
+  LuVolumeX,
+  LuWeight,
+  LuWifiOff,
+  LuWrench,
+  LuX,
+  LuZap,
+} from "react-icons/lu";
 
 import { ConfiguratorHero } from "./Hero";
 import { useSplitPane } from "./useSplitPane";
@@ -27,7 +128,7 @@ type SelectionMode = "one" | "many";
 interface Choice {
   id: string;
   label: string;
-  icon?: string;
+  icon?: IconType;
   description?: string;
   isDefault?: boolean;
   packages?: string[];
@@ -54,7 +155,7 @@ interface Choice {
 interface FeatureSection {
   id: string;
   label: string;
-  icon: string;
+  icon: IconType;
   mode: SelectionMode;
   description?: string;
   choices: Choice[];
@@ -64,7 +165,7 @@ interface FeatureSection {
 interface NumberOption {
   id: string;
   label: string;
-  icon: string;
+  icon: IconType;
   value: number;
   min: number;
   max: number;
@@ -76,7 +177,7 @@ interface NumberOption {
 interface ToggleOption {
   id: string;
   label: string;
-  icon: string;
+  icon: IconType;
   description?: string;
   enabled: boolean;
   showWhen?: (ctx: ConfigContext) => boolean;
@@ -89,7 +190,7 @@ interface ToggleOption {
 interface TextOption {
   id: string;
   label: string;
-  icon: string;
+  icon: IconType;
   placeholder: string;
   helper?: string;
   monospace?: boolean;
@@ -221,7 +322,7 @@ function storageSubsection(label: string, description: string, ids: string[]): F
 }
 
 /** Hybrid targets that are valid for the current platform. */
-function allowedHybridTargets(platform: string): { id: string; label: string; icon: string }[] {
+function allowedHybridTargets(platform: string): { id: string; label: string; icon: IconType }[] {
   // Flutter only ships to iOS + Android in this cache (no Flutter Web).
   if (platform === "flutter") return HYBRID_TARGETS.filter((t) => t.id !== "web");
   return HYBRID_TARGETS;
@@ -263,34 +364,45 @@ function PlatformLogo({ id, size = 18 }: { id: string; size?: number }) {
   return <Icon size={size} className="cfg-platform-logo" aria-hidden="true" />;
 }
 
+/**
+ * Every other icon in the configurator, on the same terms as the platform
+ * marks: Lucide line icons for concepts, Simple Icons marks for named
+ * libraries, all in `currentColor`. Sized `1em` so the span it sits in keeps
+ * setting the size, as it did for the emoji these replaced. `inline` sets it
+ * on the text baseline, for icons inside running prose.
+ */
+function Glyph({ icon: Icon, inline = false }: { icon: IconType; inline?: boolean }) {
+  return <Icon className={inline ? "cfg-glyph cfg-glyph-inline" : "cfg-glyph"} aria-hidden="true" />;
+}
+
 // ─── Platform Data ──────────────────────────────────────────────────────────
 
-const PLATFORMS: { id: string; label: string; icon: string; group: string; description: string }[] = [
-  { id: "react", label: "React", icon: "\u269B\uFE0F", group: "Web", description: "React 18+ with hooks" },
-  { id: "vue", label: "Vue", icon: "\uD83D\uDFE2", group: "Web", description: "Vue 3 Composition API" },
-  { id: "angular", label: "Angular", icon: "\uD83D\uDD34", group: "Web", description: "Angular services & DI" },
-  { id: "svelte", label: "Svelte", icon: "\uD83D\uDD36", group: "Web", description: "Svelte stores" },
-  { id: "solid", label: "Solid", icon: "\uD83D\uDD35", group: "Web", description: "Solid.js primitives" },
-  { id: "preact", label: "Preact", icon: "\uD83D\uDC9C", group: "Web", description: "Preact hooks (3KB)" },
-  { id: "vanilla", label: "Vanilla JS", icon: "\uD83D\uDFE1", group: "Web", description: "No framework, plain JS/TS" },
-  { id: "react-native", label: "React Native", icon: "\uD83D\uDCF1", group: "Hybrid", description: "JS core on web, C++ on native" },
-  { id: "ionic", label: "Ionic / Capacitor", icon: "\u26A1", group: "Hybrid", description: "Web + native bridge" },
-  { id: "ios", label: "iOS (Swift)", icon: "\uD83C\uDF4F", group: "Native", description: "MediaCacheKit + AVPlayer" },
-  { id: "android", label: "Android (Kotlin)", icon: "\uD83E\uDD16", group: "Native", description: "media-cache-android + ExoPlayer" },
+const PLATFORMS: { id: string; label: string; group: string; description: string }[] = [
+  { id: "react", label: "React", group: "Web", description: "React 18+ with hooks" },
+  { id: "vue", label: "Vue", group: "Web", description: "Vue 3 Composition API" },
+  { id: "angular", label: "Angular", group: "Web", description: "Angular services & DI" },
+  { id: "svelte", label: "Svelte", group: "Web", description: "Svelte stores" },
+  { id: "solid", label: "Solid", group: "Web", description: "Solid.js primitives" },
+  { id: "preact", label: "Preact", group: "Web", description: "Preact hooks (3KB)" },
+  { id: "vanilla", label: "Vanilla JS", group: "Web", description: "No framework, plain JS/TS" },
+  { id: "react-native", label: "React Native", group: "Hybrid", description: "JS core on web, C++ on native" },
+  { id: "ionic", label: "Ionic / Capacitor", group: "Hybrid", description: "Web + native bridge" },
+  { id: "ios", label: "iOS (Swift)", group: "Native", description: "MediaCacheKit + AVPlayer" },
+  { id: "android", label: "Android (Kotlin)", group: "Native", description: "media-cache-android + ExoPlayer" },
   // Grouped with the native targets, not the hybrid ones: unlike RN and
   // Ionic there is no web build to fall back to, so every Flutter target
   // runs the C++ core. `isHybrid()` still counts it - that predicate is
   // about per-target backend pickers, not about this display grouping.
-  { id: "flutter", label: "Flutter", icon: "\uD83E\uDC36", group: "Native", description: "Dart on iOS + Android via FFI/channels (no web target)" },
-  { id: "desktop-cpp", label: "Desktop C++", icon: "\uD83D\uDDA5\uFE0F", group: "Native", description: "libmediacache C++17" },
+  { id: "flutter", label: "Flutter", group: "Native", description: "Dart on iOS + Android via FFI/channels (no web target)" },
+  { id: "desktop-cpp", label: "Desktop C++", group: "Native", description: "libmediacache C++17" },
 ];
 
 const PLATFORM_GROUPS = ["Web", "Hybrid", "Native"];
 
 const HYBRID_TARGETS = [
-  { id: "web", label: "Web", icon: "\uD83C\uDF10" },
-  { id: "ios", label: "iOS", icon: "\uD83C\uDF4F" },
-  { id: "android", label: "Android", icon: "\uD83E\uDD16" },
+  { id: "web", label: "Web", icon: LuGlobe },
+  { id: "ios", label: "iOS", icon: SiApple },
+  { id: "android", label: "Android", icon: SiAndroid },
 ];
 
 // ─── Feature Sections (JS Core) ─────────────────────────────────────────────
@@ -299,15 +411,15 @@ const JS_FEATURES: FeatureSection[] = [
   {
     id: "storage",
     label: "Storage Adapter",
-    icon: "\uD83D\uDCBE",
+    icon: LuHardDrive,
     mode: "one",
     description: "Where cached data is persisted - the available adapters depend on your stack",
     choices: [
-      { id: "cache-api", label: "Cache API", icon: "\uD83D\uDCBE", isDefault: true, showWhen: usesWebJsCore, importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Default on the web - HTTP-style cache, SW-friendly" },
-      { id: "indexeddb", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", showWhen: usesWebJsCore, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
-      { id: "opfs", label: "OPFS", icon: "\uD83D\uDCC1", showWhen: usesWebJsCore, importLine: 'import { OPFSStorageAdapter } from "media-cache/web";', configEntry: "storage: new OPFSStorageAdapter()", description: "Origin Private File System - real files, random-access writes (keeps video 'sparse' mode)" },
+      { id: "cache-api", label: "Cache API", icon: LuArchive, isDefault: true, showWhen: usesWebJsCore, importLine: 'import { CacheApiStorageAdapter } from "media-cache/web";', configEntry: "storage: new CacheApiStorageAdapter()", description: "Default on the web - HTTP-style cache, SW-friendly" },
+      { id: "indexeddb", label: "IndexedDB", icon: LuDatabase, showWhen: usesWebJsCore, importLine: 'import { IndexedDBStorageAdapter } from "media-cache/web";', configEntry: 'storage: new IndexedDBStorageAdapter({ dbName: "my-cache" })', description: "Browser IndexedDB - large capacity, async" },
+      { id: "opfs", label: "OPFS", icon: LuFolderLock, showWhen: usesWebJsCore, importLine: 'import { OPFSStorageAdapter } from "media-cache/web";', configEntry: "storage: new OPFSStorageAdapter()", description: "Origin Private File System - real files, random-access writes (keeps video 'sparse' mode)" },
       {
-        id: "memory", label: "Memory", icon: "\uD83E\uDDE0",
+        id: "memory", label: "Memory", icon: LuMemoryStick,
         // WebStorageType on the Capacitor bridge has no "memory" option, so
         // hide it for Ionic builds.
         showWhen: (ctx) => usesWebJsCore(ctx) && ctx.platform !== "ionic",
@@ -315,11 +427,11 @@ const JS_FEATURES: FeatureSection[] = [
         disabledMessage: "Not available with a Service Worker - the SW runs in its own realm and can't read page memory; pick a persistent adapter",
         importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fastest reads, lost on refresh (non-SW only)",
       },
-      { id: "rnfs", label: "RNFS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native";\nimport RNFS from "react-native-fs";', configEntry: "storage: new RNFSStorageAdapter({ fs: RNFS })", description: "react-native-fs - native download-to-storage (downloadFile streams to disk, zero bridge crossing), src is a file:// path" },
-      { id: "expo-fs", label: "Expo FS", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["expo-file-system"], importLine: 'import { ExpoStorageAdapter } from "media-cache/react-native";\nimport * as FileSystem from "expo-file-system";', configEntry: "storage: new ExpoStorageAdapter({ fs: FileSystem })", description: "expo-file-system - for Expo apps; native download-to-storage via downloadAsync (zero bridge crossing), file:// src" },
-      { id: "blob-util", label: "Blob Util", icon: "\uD83D\uDCC1", showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-blob-util"], importLine: 'import { BlobUtilStorageAdapter } from "media-cache/react-native";\nimport ReactNativeBlobUtil from "react-native-blob-util";', configEntry: "storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil })", description: "react-native-blob-util - native download-to-storage with byte progress + abort (zero bridge crossing), file:// src" },
+      { id: "rnfs", label: "RNFS", icon: LuFolder, showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-fs"], importLine: 'import { RNFSStorageAdapter } from "media-cache/react-native";\nimport RNFS from "react-native-fs";', configEntry: "storage: new RNFSStorageAdapter({ fs: RNFS })", description: "react-native-fs - native download-to-storage (downloadFile streams to disk, zero bridge crossing), src is a file:// path" },
+      { id: "expo-fs", label: "Expo FS", icon: SiExpo, showWhen: (ctx) => ctx.platform === "react-native", packages: ["expo-file-system"], importLine: 'import { ExpoStorageAdapter } from "media-cache/react-native";\nimport * as FileSystem from "expo-file-system";', configEntry: "storage: new ExpoStorageAdapter({ fs: FileSystem })", description: "expo-file-system - for Expo apps; native download-to-storage via downloadAsync (zero bridge crossing), file:// src" },
+      { id: "blob-util", label: "Blob Util", icon: LuFileBox, showWhen: (ctx) => ctx.platform === "react-native", packages: ["react-native-blob-util"], importLine: 'import { BlobUtilStorageAdapter } from "media-cache/react-native";\nimport ReactNativeBlobUtil from "react-native-blob-util";', configEntry: "storage: new BlobUtilStorageAdapter({ blobUtil: ReactNativeBlobUtil })", description: "react-native-blob-util - native download-to-storage with byte progress + abort (zero bridge crossing), file:// src" },
       {
-        id: "node-fs", label: "Node FS", icon: "\uD83D\uDCC2",
+        id: "node-fs", label: "Node FS", icon: SiNodedotjs,
         showWhen: (ctx) => ctx.platform === "vanilla",
         importLine: 'import { FilesystemStorageAdapter } from "media-cache/node";',
         // `directory` is required and has no default - the adapter refuses to
@@ -333,7 +445,7 @@ const JS_FEATURES: FeatureSection[] = [
         description: "Node.js filesystem - for SSR / CLI / server-side caching",
       },
       {
-        id: "custom-storage", label: "Custom", icon: "\uD83D\uDD27", configEntry: "storage: new MyStorageAdapter()",
+        id: "custom-storage", label: "Custom", icon: LuWrench, configEntry: "storage: new MyStorageAdapter()",
         description: "Implement your own StorageAdapter interface",
         interfaceCode: `interface StorageAdapter {
   read(key: string): Promise<ArrayBuffer | null>;
@@ -360,7 +472,7 @@ class MyStorageAdapter implements StorageAdapter {
   {
     id: "index",
     label: "Index Storage",
-    icon: "\uD83D\uDDC2\uFE0F",
+    icon: LuListTree,
     mode: "one",
     description:
       "Where entry metadata lives (JS core). Default: a companion index on the same backend as your storage adapter, in a separate bucket/db/dir",
@@ -371,19 +483,19 @@ class MyStorageAdapter implements StorageAdapter {
       {
         id: "same-as-storage",
         label: "Same as storage",
-        icon: "\uD83E\uDE9E",
+        icon: LuCopy,
         isDefault: true,
         description:
           "Default - the data adapter's companion granular index on the same backend family (separate bucket/db/dir); backends without one fall back to a blob record on the data store",
       },
-      { id: "cache-api-index", label: "Cache API", icon: "\uD83D\uDCBE", showWhen: usesWebJsCore, importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', description: "Granular index on the Cache API - one record per entry in its own bucket" },
-      { id: "indexeddb-index", label: "IndexedDB", icon: "\uD83D\uDDC4\uFE0F", showWhen: usesWebJsCore, importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', description: "Granular index in its own IndexedDB database - indexed per-entry rows" },
-      { id: "opfs-index", label: "OPFS", icon: "\uD83D\uDCC1", showWhen: usesWebJsCore, importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', configEntry: "indexStorage: new OPFSIndexAdapter({ directoryName: \"my-cache-index\" })", description: "Granular index in its own OPFS directory - real files, append-friendly" },
-      { id: "memory-index", label: "Memory", icon: "\uD83E\uDDE0", importLine: 'import { MemoryIndexAdapter } from "media-cache";', configEntry: "indexStorage: new MemoryIndexAdapter()", description: "Ephemeral in-RAM index - for tests / fully in-memory caches (metadata is lost on reload)" },
+      { id: "cache-api-index", label: "Cache API", icon: LuArchive, showWhen: usesWebJsCore, importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', description: "Granular index on the Cache API - one record per entry in its own bucket" },
+      { id: "indexeddb-index", label: "IndexedDB", icon: LuDatabase, showWhen: usesWebJsCore, importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', description: "Granular index in its own IndexedDB database - indexed per-entry rows" },
+      { id: "opfs-index", label: "OPFS", icon: LuFolderLock, showWhen: usesWebJsCore, importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', configEntry: "indexStorage: new OPFSIndexAdapter({ directoryName: \"my-cache-index\" })", description: "Granular index in its own OPFS directory - real files, append-friendly" },
+      { id: "memory-index", label: "Memory", icon: LuMemoryStick, importLine: 'import { MemoryIndexAdapter } from "media-cache";', configEntry: "indexStorage: new MemoryIndexAdapter()", description: "Ephemeral in-RAM index - for tests / fully in-memory caches (metadata is lost on reload)" },
       {
         id: "custom-index",
         label: "Custom",
-        icon: "\uD83D\uDD27",
+        icon: LuWrench,
         configEntry: "indexStorage: new MyIndexAdapter()",
         description: "Implement the tiered IndexAdapter interface (SQLite via WASM, MMKV, AsyncStorage, ...) - the core never assumes more than the tiers you declare",
         interfaceCode: `import type { IndexAdapter, IndexCapabilities, CacheEntry } from "media-cache";
@@ -415,21 +527,21 @@ class MyIndexAdapter implements IndexAdapter {
   {
     id: "eviction",
     label: "Eviction Policy",
-    icon: "\uD83E\uDDF9",
+    icon: LuEraser,
     mode: "one",
     description: "How items are removed when storage is full",
     choices: [
       {
-        id: "decay", label: "Decay", icon: "\uD83D\uDCC9", isDefault: true,
+        id: "decay", label: "Decay", icon: LuTrendingDown, isDefault: true,
         description: "Time-weighted decay - balances recency, frequency, and size",
         importLine: 'import { DecayEvictionPolicy } from "media-cache";',
         dynamicConfig: true,
         configEntry: "evictionPolicy: new DecayEvictionPolicy({})",
       },
-      { id: "lru", label: "LRU", icon: "\uD83D\uDD04", description: "Least Recently Used - evicts oldest-accessed first", importLine: 'import { LRUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LRUEvictionPolicy()" },
-      { id: "lfu", label: "LFU", icon: "\uD83D\uDCCA", description: "Least Frequently Used - evicts least-accessed first", importLine: 'import { LFUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LFUEvictionPolicy()" },
+      { id: "lru", label: "LRU", icon: LuHistory, description: "Least Recently Used - evicts oldest-accessed first", importLine: 'import { LRUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LRUEvictionPolicy()" },
+      { id: "lfu", label: "LFU", icon: LuChartColumn, description: "Least Frequently Used - evicts least-accessed first", importLine: 'import { LFUEvictionPolicy } from "media-cache";', configEntry: "evictionPolicy: new LFUEvictionPolicy()" },
       {
-        id: "custom-eviction", label: "Custom", icon: "\uD83D\uDD27", description: "Implement your own eviction strategy",
+        id: "custom-eviction", label: "Custom", icon: LuWrench, description: "Implement your own eviction strategy",
         configEntry: "evictionPolicy: new MyEvictionPolicy()",
         interfaceCode: `interface EvictionPolicy {
   readonly name: string;
@@ -452,31 +564,31 @@ class MyEvictionPolicy implements EvictionPolicy {
   {
     id: "strategy",
     label: "Default Strategy",
-    icon: "\uD83C\uDFAF",
+    icon: LuRoute,
     mode: "one",
     description: "Cache-vs-network policy applied to all requests by default",
     choices: [
-      { id: "cache-first", label: "Cache First", icon: "\uD83D\uDCE6", isDefault: true, configEntry: 'defaultStrategy: "cache-first"', description: "Serve from cache, fall back to network" },
-      { id: "network-first", label: "Network First", icon: "\uD83C\uDF10", configEntry: 'defaultStrategy: "network-first"', description: "Fetch from network, fall back to cache" },
-      { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: "\u267B\uFE0F", configEntry: 'defaultStrategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
-      { id: "cache-only", label: "Cache Only", icon: "\uD83D\uDD12", configEntry: 'defaultStrategy: "cache-only"', description: "Only serve from cache, error if missing" },
-      { id: "network-only", label: "Network Only", icon: "\uD83D\uDCE1", configEntry: 'defaultStrategy: "network-only"', description: "Always fetch from network, don't cache" },
+      { id: "cache-first", label: "Cache First", icon: LuArchive, isDefault: true, configEntry: 'defaultStrategy: "cache-first"', description: "Serve from cache, fall back to network" },
+      { id: "network-first", label: "Network First", icon: LuCloud, configEntry: 'defaultStrategy: "network-first"', description: "Fetch from network, fall back to cache" },
+      { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: LuRefreshCw, configEntry: 'defaultStrategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
+      { id: "cache-only", label: "Cache Only", icon: LuWifiOff, configEntry: 'defaultStrategy: "cache-only"', description: "Only serve from cache, error if missing" },
+      { id: "network-only", label: "Network Only", icon: LuCloudDownload, configEntry: 'defaultStrategy: "network-only"', description: "Always fetch from network, don't cache" },
     ],
   },
   {
     id: "http",
     label: "HTTP Adapter",
-    icon: "\uD83C\uDF10",
+    icon: LuArrowLeftRight,
     mode: "one",
     description: "How network requests are made",
     choices: [
-      { id: "fetch", label: "fetch (default)", icon: "\uD83C\uDF10", isDefault: true, description: "Built-in Fetch API - zero dependencies" },
-      { id: "axios", label: "Axios", icon: "\uD83D\uDCE8", packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client" },
-      { id: "ky", label: "ky", icon: "\uD83E\uDD8A", packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus" },
+      { id: "fetch", label: "fetch (default)", icon: LuGlobe, isDefault: true, description: "Built-in Fetch API - zero dependencies" },
+      { id: "axios", label: "Axios", icon: SiAxios, packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client" },
+      { id: "ky", label: "ky", icon: LuFeather, packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus" },
       // No `got`: it is built on node:http, so it has no browser or React
       // Native build, and every stack this picker offers is one or the other.
       // "Custom" covers a server-side fetcher for anyone on Node.
-      { id: "custom-http", label: "Custom", icon: "\uD83D\uDD27", configEntry: "request: myCustomFetcher", description: "Provide your own request function", interfaceCode: `type RequestFunction = (
+      { id: "custom-http", label: "Custom", icon: LuWrench, configEntry: "request: myCustomFetcher", description: "Provide your own request function", interfaceCode: `type RequestFunction = (
   url: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal }
 ) => Promise<Response>;
@@ -489,7 +601,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
   {
     id: "state",
     label: "State Management",
-    icon: "\uD83D\uDD04",
+    icon: LuLayers,
     mode: "one",
     description: "Bind cache state to your app's state layer (gated by the section switch)",
     // The "none" pill is deliberately gone - not picking a binding is
@@ -506,7 +618,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "cache-store",
         label: "CacheStore",
-        icon: "\uD83D\uDCCA",
+        icon: LuBoxes,
         isDefault: true,
         importLine: 'import { createCacheStore } from "media-cache";',
         setupCode: [
@@ -524,7 +636,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "redux",
         label: "Redux",
-        icon: "\uD83D\uDFE3",
+        icon: SiRedux,
         packages: ["@reduxjs/toolkit"],
         importLine: 'import { createCacheStore, createReduxBinding, mediaCacheReducer } from "media-cache";\nimport { configureStore } from "@reduxjs/toolkit";',
         setupCode: [
@@ -543,7 +655,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "zustand",
         label: "Zustand",
-        icon: "\uD83D\uDC3B",
+        icon: LuPawPrint,
         packages: ["zustand"],
         importLine: 'import { createCacheStore, createZustandSlice } from "media-cache";\nimport { create } from "zustand";',
         setupCode: [
@@ -562,7 +674,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "mobx",
         label: "MobX",
-        icon: "\uD83E\uDDEA",
+        icon: SiMobx,
         packages: ["mobx"],
         importLine: 'import { createCacheStore, createMobxBinding } from "media-cache";\nimport { makeAutoObservable, runInAction } from "mobx";',
         setupCode: [
@@ -584,7 +696,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "vuex",
         label: "Vuex",
-        icon: "\uD83D\uDC9A",
+        icon: SiVuedotjs,
         packages: ["vuex"],
         showWhen: (ctx) => ctx.platform === "vue",
         importLine: 'import { createVuexPlugin } from "media-cache/vue";\nimport { createStore } from "vuex";',
@@ -601,7 +713,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
       {
         id: "pinia",
         label: "Pinia",
-        icon: "\uD83C\uDF4D",
+        icon: SiPinia,
         packages: ["pinia"],
         showWhen: (ctx) => ctx.platform === "vue",
         importLine: 'import { createPiniaCacheStore } from "media-cache/vue";\nimport { defineStore } from "pinia";',
@@ -619,13 +731,13 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
   {
     id: "video",
     label: "Video & Streaming Add-ons",
-    icon: "\uD83C\uDFAC",
+    icon: LuClapperboard,
     mode: "many",
     description: "Progressive stream-while-cache is built in (cache.stream() - see the Usage snippet). Pick add-ons only for adaptive (HLS/DASH) sources; cache.stream() is format-aware and drives the peer lib for you.",
     choices: [
-      { id: "hls", label: "HLS (hls.js)", icon: "\uD83D\uDCFA", importLine: 'import Hls from "hls.js";', packages: ["hls.js"], setupCode: '// HLS through the cache: cache.stream() sniffs .m3u8 and drives hls.js.\n// Manifest + segments land in ONE composite cache entry.\nconst hls = cache.stream("https://cdn.example.com/movie/master.m3u8", {\n  hlsLib: Hls,          // peer lib - the cache wires it to the <video>\n  bitrate: "2500k",     // caps ABR + warms the \u22642.5 Mbps rendition\n});', description: "hls.js peer integration - .m3u8 handled by cache.stream({ hlsLib })" },
-      { id: "dash", label: "DASH (dash.js)", icon: "\uD83D\uDCFA", importLine: 'import dashjs from "dashjs";', packages: ["dashjs"], setupCode: '// DASH through the cache: cache.stream() sniffs .mpd and drives dash.js.\nconst dash = cache.stream("https://cdn.example.com/movie/manifest.mpd", {\n  dashLib: dashjs,      // peer lib - the cache wires it to the <video>\n});', description: "dash.js peer integration - .mpd handled by cache.stream({ dashLib })" },
-      { id: "shaka", label: "Shaka Player", icon: "\u25B6\uFE0F", importLine: 'import { attachShakaCacheFilter } from "media-cache/shaka";', packages: ["shaka-player"], setupCode: '// Bring your own Shaka instance - the filter routes every manifest,\n// segment and key request through the cache.\nconst detach = attachShakaCacheFilter(player, cache);\nawait player.load(manifestUrl);', description: "Shaka Player network-filter integration (bring your own player)" },
+      { id: "hls", label: "HLS (hls.js)", icon: LuListVideo, importLine: 'import Hls from "hls.js";', packages: ["hls.js"], setupCode: '// HLS through the cache: cache.stream() sniffs .m3u8 and drives hls.js.\n// Manifest + segments land in ONE composite cache entry.\nconst hls = cache.stream("https://cdn.example.com/movie/master.m3u8", {\n  hlsLib: Hls,          // peer lib - the cache wires it to the <video>\n  bitrate: "2500k",     // caps ABR + warms the \u22642.5 Mbps rendition\n});', description: "hls.js peer integration - .m3u8 handled by cache.stream({ hlsLib })" },
+      { id: "dash", label: "DASH (dash.js)", icon: LuMonitorPlay, importLine: 'import dashjs from "dashjs";', packages: ["dashjs"], setupCode: '// DASH through the cache: cache.stream() sniffs .mpd and drives dash.js.\nconst dash = cache.stream("https://cdn.example.com/movie/manifest.mpd", {\n  dashLib: dashjs,      // peer lib - the cache wires it to the <video>\n});', description: "dash.js peer integration - .mpd handled by cache.stream({ dashLib })" },
+      { id: "shaka", label: "Shaka Player", icon: LuCirclePlay, importLine: 'import { attachShakaCacheFilter } from "media-cache/shaka";', packages: ["shaka-player"], setupCode: '// Bring your own Shaka instance - the filter routes every manifest,\n// segment and key request through the cache.\nconst detach = attachShakaCacheFilter(player, cache);\nawait player.load(manifestUrl);', description: "Shaka Player network-filter integration (bring your own player)" },
     ],
   },
   // NOTE(logger): logging is configured further down, by the Log Level picker
@@ -1363,7 +1475,7 @@ const NATIVE_FEATURES: FeatureSection[] = [
   {
     id: "native-storage",
     label: "Storage (C++ core)",
-    icon: "\uD83D\uDCBE",
+    icon: LuHardDrive,
     mode: "one",
     description:
       "Where the native core persists cached bytes. Default is the built-in filesystem store; both the data store and the index store are swappable by name - register your own adapter (SQLite, Redis, encrypted FS, ...) from your app's C++",
@@ -1371,7 +1483,7 @@ const NATIVE_FEATURES: FeatureSection[] = [
       {
         id: "fs",
         label: "File System",
-        icon: "\uD83D\uDCC1",
+        icon: LuFolder,
         isDefault: true,
         description:
           "Default - real files with mmap/zero-copy reads and install-in-place fast paths; location is tuned via basePath / location",
@@ -1379,7 +1491,7 @@ const NATIVE_FEATURES: FeatureSection[] = [
       {
         id: "custom-native-storage",
         label: "Custom (C++)",
-        icon: "\uD83D\uDD27",
+        icon: LuWrench,
         description:
           "Implement IStorageAdapter in your app's C++ (SQLite, Redis, encrypted FS, ...), self-register a factory, then select it by name via storageAdapterType",
         interfaceCode: `// my_store.cpp - compiled into your app's native target
@@ -1409,7 +1521,7 @@ __attribute__((constructor)) static void registerMyStore() {
   {
     id: "native-index",
     label: "Index (C++ core)",
-    icon: "\uD83D\uDDC2\uFE0F",
+    icon: LuListTree,
     mode: "one",
     description:
       "Where the native core keeps entry metadata. Default: a flat-file index next to the data. Swappable by name, exactly like the data store - the bundled SQLite example or your own IIndexAdapter",
@@ -1417,21 +1529,21 @@ __attribute__((constructor)) static void registerMyStore() {
       {
         id: "same",
         label: "Same as storage",
-        icon: "\uD83E\uDE9E",
+        icon: LuCopy,
         isDefault: true,
         description: "Default - flat-file index on the filesystem store, rewritten as a whole on flush; fine for small/medium caches",
       },
       {
         id: "sqlite-index",
         label: "SQLite (example)",
-        icon: "\uD83D\uDDC4\uFE0F",
+        icon: SiSqlite,
         description:
           "One indexed row per entry (O(log n) lookups) + per-chunk rows for segmented video - scales far better for large caches. Compile the bundled sqlite_adapters_example.cpp into your app and select it by name",
       },
       {
         id: "custom-native-index",
         label: "Custom (C++)",
-        icon: "\uD83D\uDD27",
+        icon: LuWrench,
         description:
           "Implement IIndexAdapter in your app's C++ (any row/KV store), self-register a factory, then select it by name via indexAdapterType",
         interfaceCode: `// my_index.cpp - compiled into your app's native target
@@ -1465,7 +1577,7 @@ __attribute__((constructor)) static void registerMyIndex() {
   {
     id: "native-eviction",
     label: "Eviction Policy",
-    icon: "\uD83E\uDDF9",
+    icon: LuEraser,
     mode: "one",
     description: "How items are removed when storage is full (C++ core)",
     choices: [
@@ -1488,7 +1600,7 @@ public:
   {
     id: "native-strategy",
     label: "Default Strategy",
-    icon: "\uD83C\uDFAF",
+    icon: LuRoute,
     mode: "one",
     choices: [
       { id: "cache-first", label: "Cache First", isDefault: true },
@@ -1507,12 +1619,12 @@ public:
 // ─── Decay Config Numbers ───────────────────────────────────────────────────
 
 const DECAY_HALFLIFE_OPTION: NumberOption = {
-  id: "decayHalfLife", label: "Half-Life (days)", icon: "\u23F3", value: 7, min: 1, max: 90, step: 1, unit: "days",
+  id: "decayHalfLife", label: "Half-Life (days)", icon: LuHourglass, value: 7, min: 1, max: 90, step: 1, unit: "days",
 };
 
 const DECAY_WEIGHT_OPTIONS: NumberOption[] = [
-  { id: "decaySizeWeight", label: "Size Weight", icon: "\uD83D\uDCCF", value: 0, min: -1, max: 1, step: 0.01 },
-  { id: "decayAgeWeight", label: "Age Weight", icon: "\uD83D\uDCC5", value: 0, min: -1, max: 1, step: 0.01 },
+  { id: "decaySizeWeight", label: "Size Weight", icon: LuWeight, value: 0, min: -1, max: 1, step: 0.01 },
+  { id: "decayAgeWeight", label: "Age Weight", icon: LuCalendar, value: 0, min: -1, max: 1, step: 0.01 },
 ];
 
 function describeDecayWeight(id: string, value: number): string {
@@ -1543,7 +1655,7 @@ function describeDecayWeight(id: string, value: number): string {
 
 interface SampleEntry {
   name: string;
-  icon: string;
+  icon: IconType;
   sizeMB: number;
   /** When the last access happened (days ago) */
   lastAccessDaysAgo: number;
@@ -1555,21 +1667,21 @@ interface SampleEntry {
 
 const SAMPLE_ENTRIES: SampleEntry[] = [
   // Frequently accessed, small files
-  { name: "avatar.jpg",          icon: "\uD83D\uDDBC\uFE0F", sizeMB: 0.08,  lastAccessDaysAgo: 0.01,  accessCount: 520,  createdDaysAgo: 60 },
-  { name: "app-config.json",     icon: "\uD83D\uDCC4",        sizeMB: 0.02,  lastAccessDaysAgo: 0.02,  accessCount: 1480, createdDaysAgo: 90 },
-  { name: "logo.svg",            icon: "\uD83C\uDFA8",        sizeMB: 0.04,  lastAccessDaysAgo: 0.1,   accessCount: 890,  createdDaysAgo: 45 },
+  { name: "avatar.jpg",          icon: LuImage, sizeMB: 0.08,  lastAccessDaysAgo: 0.01,  accessCount: 520,  createdDaysAgo: 60 },
+  { name: "app-config.json",     icon: LuFileJson,        sizeMB: 0.02,  lastAccessDaysAgo: 0.02,  accessCount: 1480, createdDaysAgo: 90 },
+  { name: "logo.svg",            icon: LuPenTool,        sizeMB: 0.04,  lastAccessDaysAgo: 0.1,   accessCount: 890,  createdDaysAgo: 45 },
   // Active content, medium files
-  { name: "hero-banner.png",     icon: "\uD83C\uDFDE\uFE0F",  sizeMB: 3.2,   lastAccessDaysAgo: 0.5,   accessCount: 64,   createdDaysAgo: 7  },
-  { name: "product-gallery.zip", icon: "\uD83D\uDDC2\uFE0F",  sizeMB: 18,    lastAccessDaysAgo: 1,     accessCount: 31,   createdDaysAgo: 5  },
-  { name: "font-pack.woff2",     icon: "\uD83D\uDD24",        sizeMB: 1.8,   lastAccessDaysAgo: 0.3,   accessCount: 200,  createdDaysAgo: 30 },
+  { name: "hero-banner.png",     icon: LuImage,  sizeMB: 3.2,   lastAccessDaysAgo: 0.5,   accessCount: 64,   createdDaysAgo: 7  },
+  { name: "product-gallery.zip", icon: LuFileArchive,  sizeMB: 18,    lastAccessDaysAgo: 1,     accessCount: 31,   createdDaysAgo: 5  },
+  { name: "font-pack.woff2",     icon: LuType,        sizeMB: 1.8,   lastAccessDaysAgo: 0.3,   accessCount: 200,  createdDaysAgo: 30 },
   // Large media
-  { name: "onboarding.mp4",      icon: "\uD83C\uDFAC",        sizeMB: 86,    lastAccessDaysAgo: 2,     accessCount: 15,   createdDaysAgo: 14 },
-  { name: "tutorial-series.mp4", icon: "\uD83C\uDFAC",        sizeMB: 210,   lastAccessDaysAgo: 6,     accessCount: 3,    createdDaysAgo: 21 },
-  { name: "podcast-backlog.mp3", icon: "\uD83C\uDFA7",        sizeMB: 145,   lastAccessDaysAgo: 15,    accessCount: 2,    createdDaysAgo: 30 },
+  { name: "onboarding.mp4",      icon: LuFilm,        sizeMB: 86,    lastAccessDaysAgo: 2,     accessCount: 15,   createdDaysAgo: 14 },
+  { name: "tutorial-series.mp4", icon: LuFilm,        sizeMB: 210,   lastAccessDaysAgo: 6,     accessCount: 3,    createdDaysAgo: 21 },
+  { name: "podcast-backlog.mp3", icon: LuHeadphones,        sizeMB: 145,   lastAccessDaysAgo: 15,    accessCount: 2,    createdDaysAgo: 30 },
   // Stale / rarely used
-  { name: "promo-dec.mp4",       icon: "\uD83C\uDFAC",        sizeMB: 52,    lastAccessDaysAgo: 20,    accessCount: 5,    createdDaysAgo: 35 },
-  { name: "old-catalog.pdf",     icon: "\uD83D\uDCC1",        sizeMB: 12,    lastAccessDaysAgo: 28,    accessCount: 1,    createdDaysAgo: 40 },
-  { name: "archived-img.tiff",   icon: "\uD83D\uDDBC\uFE0F", sizeMB: 34,    lastAccessDaysAgo: 45,    accessCount: 1,    createdDaysAgo: 50 },
+  { name: "promo-dec.mp4",       icon: LuFilm,        sizeMB: 52,    lastAccessDaysAgo: 20,    accessCount: 5,    createdDaysAgo: 35 },
+  { name: "old-catalog.pdf",     icon: LuFileText,        sizeMB: 12,    lastAccessDaysAgo: 28,    accessCount: 1,    createdDaysAgo: 40 },
+  { name: "archived-img.tiff",   icon: LuImage, sizeMB: 34,    lastAccessDaysAgo: 45,    accessCount: 1,    createdDaysAgo: 50 },
 ];
 // Total: ~562 MB - exceeds a typical 500 MB budget
 
@@ -1671,33 +1783,33 @@ const TOGGLE_FEATURES: ToggleOption[] = [
   {
     id: "proactiveSweep",
     label: "Proactive Sweep",
-    icon: "\uD83E\uDDF9",
+    icon: LuEraser,
     enabled: false,
     description: "Periodically clean storage below a target percentage",
     disabledWhen: (ctx) => isWebOnly(ctx),
     disabledMessage: "Native only - requires background workers (Android WorkManager / iOS BGTaskScheduler)",
     children: [
-      { id: "sweepTarget", label: "Target %", icon: "\uD83C\uDFAF", value: 50, min: 10, max: 90, step: 5, unit: "%" },
-      { id: "sweepInterval", label: "Interval (hours)", icon: "\u23F0", value: 24, min: 1, max: 168, step: 1, unit: "h" },
+      { id: "sweepTarget", label: "Target %", icon: LuTarget, value: 50, min: 10, max: 90, step: 5, unit: "%" },
+      { id: "sweepInterval", label: "Interval (hours)", icon: LuAlarmClock, value: 24, min: 1, max: 168, step: 1, unit: "h" },
     ],
   },
   {
     id: "idleDecay",
     label: "Idle Cache Decay",
-    icon: "\uD83D\uDCA4",
+    icon: LuMoon,
     enabled: false,
     description: "Reduce cache budget when the app is inactive",
     disabledWhen: (ctx) => isWebOnly(ctx),
     disabledMessage: "Native only - requires background scheduling on iOS/Android",
     children: [
-      { id: "idleHalfLife", label: "Half-Life (days)", icon: "\uD83D\uDCC9", value: 7, min: 1, max: 90, step: 1, unit: "days" },
-      { id: "idleMinBudget", label: "Min Budget (MB)", icon: "\uD83D\uDCBE", value: 50, min: 0, max: 500, step: 10, unit: "MB" },
+      { id: "idleHalfLife", label: "Half-Life (days)", icon: LuTrendingDown, value: 7, min: 1, max: 90, step: 1, unit: "days" },
+      { id: "idleMinBudget", label: "Min Budget (MB)", icon: LuHardDrive, value: 50, min: 0, max: 500, step: 10, unit: "MB" },
     ],
   },
   {
     id: "videoShape",
     label: "Video Shape (storage & eviction)",
-    icon: "\uD83E\uDE93",
+    icon: LuBlocks,
     enabled: false,
     description:
       "How a streamed video is laid out and what unit eviction reclaims from it. " +
@@ -1705,19 +1817,19 @@ const TOGGLE_FEATURES: ToggleOption[] = [
       "per-chunk bookkeeping is done. Turn this on to reclaim space chunk-by-chunk " +
       "so a half-watched video shrinks instead of vanishing.",
     children: [
-      { id: "chunkSize", label: "Chunk Size (MB)", icon: "\uD83D\uDCCF", value: 4, min: 0.5, max: 20, step: 0.5, unit: "MB" },
+      { id: "chunkSize", label: "Chunk Size (MB)", icon: LuRuler, value: 4, min: 0.5, max: 20, step: 0.5, unit: "MB" },
     ],
   },
   {
     id: "memoryReadCache",
     label: "In-Memory Read Cache",
-    icon: "\uD83E\uDDE0",
+    icon: LuMemoryStick,
     enabled: false,
     description: "RAM LRU over the storage adapter - repeat whole-blob reads (images, short clips) skip the storage round-trip. Most useful without a Service Worker.",
     disabledWhen: (ctx) => !isJsCore(ctx) || ctx.platform === "ionic",
     disabledMessage: "JS core (media-cache npm) only - the C++ core reads straight from the filesystem, and the Capacitor bridge doesn't expose it",
     children: [
-      { id: "memoryReadCacheMB", label: "Memory Budget (MB)", icon: "\uD83D\uDCBE", value: 50, min: 5, max: 500, step: 5, unit: "MB" },
+      { id: "memoryReadCacheMB", label: "Memory Budget (MB)", icon: LuGauge, value: 50, min: 5, max: 500, step: 5, unit: "MB" },
     ],
   },
 ];
@@ -1731,7 +1843,7 @@ const TOGGLE_FEATURES: ToggleOption[] = [
 const VIDEO_STORAGE_MODE: FeatureSection = {
   id: "videoStorageMode",
   label: "Storage Mode",
-  icon: "\uD83D\uDCD0",
+  icon: LuLayers,
   mode: "one",
   description: "How a streamed video's bytes are laid out on disk",
   choices: [
@@ -1757,7 +1869,7 @@ const VIDEO_STORAGE_MODE: FeatureSection = {
 const VIDEO_EVICTION_MODE: FeatureSection = {
   id: "videoEvictionMode",
   label: "Eviction Mode",
-  icon: "\uD83E\uDDE9",
+  icon: LuPuzzle,
   mode: "one",
   description: "What unit the eviction policy reclaims from a video",
   choices: [
@@ -1831,10 +1943,10 @@ const DEFAULT_MAX_CACHE_SIZE_MB = 500;
 const DEFAULT_CLEANUP_INTERVAL_MIN = 60;
 
 const NUMBER_OPTIONS: NumberOption[] = [
-  { id: "maxSize", label: "Max Cache Size (MB)", icon: "\uD83D\uDCBE", value: DEFAULT_MAX_CACHE_SIZE_MB, min: 50, max: 5000, step: 50, unit: "MB" },
-  { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: "\u2B07\uFE0F", value: 0, min: 0, max: 20, step: 1 },
-  { id: "defaultTTL", label: "Default TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" },
-  { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: "\uD83E\uDDF9", value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
+  { id: "maxSize", label: "Max Cache Size (MB)", icon: LuHardDrive, value: DEFAULT_MAX_CACHE_SIZE_MB, min: 50, max: 5000, step: 50, unit: "MB" },
+  { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: LuDownload, value: 0, min: 0, max: 20, step: 1 },
+  { id: "defaultTTL", label: "Default TTL (days)", icon: LuTimer, value: 0, min: 0, max: 365, step: 1, unit: "days" },
+  { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: LuEraser, value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
 ];
 
 // ─── Video streaming session defaults ───────────────────────────────────────
@@ -1847,8 +1959,8 @@ const DEFAULT_VIDEO_PREFETCH_SECONDS = 3;
 const DEFAULT_VIDEO_FETCH_AHEAD_SECONDS = 10;
 
 const VIDEO_NUMBER_OPTIONS: NumberOption[] = [
-  { id: "videoPrefetchSeconds", label: "Prefetch / head warm (seconds)", icon: "\u26A1", value: DEFAULT_VIDEO_PREFETCH_SECONDS, min: 0, max: 60, step: 1, unit: "s" },
-  { id: "videoFetchAheadSeconds", label: "Fetch-ahead window (seconds)", icon: "\uD83C\uDFC3", value: DEFAULT_VIDEO_FETCH_AHEAD_SECONDS, min: 1, max: 120, step: 1, unit: "s" },
+  { id: "videoPrefetchSeconds", label: "Prefetch / head warm (seconds)", icon: LuZap, value: DEFAULT_VIDEO_PREFETCH_SECONDS, min: 0, max: 60, step: 1, unit: "s" },
+  { id: "videoFetchAheadSeconds", label: "Fetch-ahead window (seconds)", icon: LuFastForward, value: DEFAULT_VIDEO_FETCH_AHEAD_SECONDS, min: 1, max: 120, step: 1, unit: "s" },
 ];
 
 /** Resolved streaming numbers + whether each diverges from the runtime default. */
@@ -1944,12 +2056,12 @@ function ttlDayComment(days: number): string {
 // canonical default everywhere, so Minimal mode leaves it out.
 
 const LOG_LEVEL_CHOICES: Choice[] = [
-  { id: "trace", label: "Trace", icon: "\uD83D\uDD2C", description: "Per-chunk and per-read events - download.progress, video.window_extended. Highest volume." },
-  { id: "debug", label: "Debug", icon: "\uD83D\uDC1B", description: "The normal life of a request - cache.hit, download.start, eviction.run." },
-  { id: "info", label: "Info", icon: "\u2139\uFE0F", description: "Milestones worth one line each - lifecycle.created, index.loaded." },
-  { id: "warn", label: "Warn", icon: "\u26A0\uFE0F", isDefault: true, description: "Default - something went wrong and was recovered: download.retry, cache.stale_served." },
-  { id: "error", label: "Error", icon: "\uD83D\uDED1", description: "Something went wrong and was not recovered - download.failed, storage.write_failed." },
-  { id: "silent", label: "Silent", icon: "\uD83D\uDD07", description: "Emit nothing at all." },
+  { id: "trace", label: "Trace", icon: LuMicroscope, description: "Per-chunk and per-read events - download.progress, video.window_extended. Highest volume." },
+  { id: "debug", label: "Debug", icon: LuBug, description: "The normal life of a request - cache.hit, download.start, eviction.run." },
+  { id: "info", label: "Info", icon: LuInfo, description: "Milestones worth one line each - lifecycle.created, index.loaded." },
+  { id: "warn", label: "Warn", icon: LuTriangleAlert, isDefault: true, description: "Default - something went wrong and was recovered: download.retry, cache.stale_served." },
+  { id: "error", label: "Error", icon: LuOctagonX, description: "Something went wrong and was not recovered - download.failed, storage.write_failed." },
+  { id: "silent", label: "Silent", icon: LuVolumeX, description: "Emit nothing at all." },
 ];
 
 const DEFAULT_LOG_LEVEL = "warn";
@@ -1984,10 +2096,10 @@ const shareDartCookiesOn = (ctx: ConfigContext): boolean =>
 // setting it, since fetch's own default varies with how the request is made.
 
 const CACHE_CREDENTIALS_CHOICES: Choice[] = [
-  { id: "default", label: "Default", icon: "\u2699\uFE0F", isDefault: true, description: "Leave `credentials` unset - fetch decides, which for a plain fetch() means same-origin." },
-  { id: "same-origin", label: "Same-Origin", icon: "\uD83C\uDFE0", description: "Say it explicitly: cookies travel to your own origin and nowhere else." },
-  { id: "include", label: "Include", icon: "\uD83C\uDF6A", description: "Carry cookies cross-origin too. The origin must answer with Access-Control-Allow-Credentials and a specific Allow-Origin - a wildcard is rejected." },
-  { id: "omit", label: "Omit", icon: "\uD83D\uDEAB", description: "Never send cookies, not even same-origin - for a cache that must not carry the user's session." },
+  { id: "default", label: "Default", icon: LuSettings, isDefault: true, description: "Leave `credentials` unset - fetch decides, which for a plain fetch() means same-origin." },
+  { id: "same-origin", label: "Same-Origin", icon: LuHouse, description: "Say it explicitly: cookies travel to your own origin and nowhere else." },
+  { id: "include", label: "Include", icon: LuCookie, description: "Carry cookies cross-origin too. The origin must answer with Access-Control-Allow-Credentials and a specific Allow-Origin - a wildcard is rejected." },
+  { id: "omit", label: "Omit", icon: LuBan, description: "Never send cookies, not even same-origin - for a cache that must not carry the user's session." },
 ];
 
 const DEFAULT_CACHE_CREDENTIALS = "default";
@@ -2062,9 +2174,9 @@ const LOGGER_EXAMPLE: Record<string, string[]> = {
 };
 
 const RETRY_BACKOFF_CHOICES: Choice[] = [
-  { id: "exponential", label: "Exponential", icon: "\uD83D\uDCC8", isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
-  { id: "linear", label: "Linear", icon: "\uD83D\uDCCA", description: "delay * (attempt + 1)" },
-  { id: "fixed", label: "Fixed", icon: "\uD83D\uDFF0", description: "always delay ms" },
+  { id: "exponential", label: "Exponential", icon: LuChartSpline, isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
+  { id: "linear", label: "Linear", icon: LuChartLine, description: "delay * (attempt + 1)" },
+  { id: "fixed", label: "Fixed", icon: LuEqual, description: "always delay ms" },
 ];
 
 type RetryBackoffKind = "fixed" | "exponential" | "linear";
@@ -2133,20 +2245,20 @@ const NEGATIVE_PER_STATUS_EXAMPLE: Array<{ code: number; fields: Array<[string, 
 const STORAGE_LAYOUT: FeatureSection = {
   id: "layout",
   label: "Storage Layout",
-  icon: "\uD83D\uDDC3\uFE0F",
+  icon: LuFolderCog,
   mode: "one",
   description: "How cacheKey path segments map onto the on-disk / in-storage tree",
   choices: [
     {
-      id: "mirror", label: "Mirror", icon: "\uD83C\uDF33", isDefault: true,
+      id: "mirror", label: "Mirror", icon: LuFolderTree, isDefault: true,
       description: "Slashes in the URL or cacheKey become real folders. Best default - group items naturally.",
     },
     {
-      id: "flat", label: "Flat", icon: "\uD83D\uDCC4",
+      id: "flat", label: "Flat", icon: LuFiles,
       description: "Single directory - every entry is one file at the root. Use for small caches.",
     },
     {
-      id: "hashed", label: "Hashed", icon: "#",
+      id: "hashed", label: "Hashed", icon: LuHash,
       description: "One opaque FNV-1a-64 directory per entry. Use when the key isn't filesystem-safe.",
     },
   ],
@@ -2155,7 +2267,7 @@ const STORAGE_LAYOUT: FeatureSection = {
 const DEFAULT_NAMING: FeatureSection = {
   id: "defaultNaming",
   label: "Default Filename Naming",
-  icon: "\uD83C\uDFF7\uFE0F",
+  icon: LuTag,
   mode: "one",
   description: "How cached files are named when the URL/cacheKey doesn't supply a filename",
   choices: [
@@ -2177,27 +2289,27 @@ const DEFAULT_NAMING: FeatureSection = {
 const MOBILE_LOCATION: FeatureSection = {
   id: "mobileLocation",
   label: "Storage Location",
-  icon: "\uD83D\uDCC2",
+  icon: LuFolderOpen,
   mode: "one",
   description: "Where the cache root lives on the device. The runtime default everywhere is \"cache\" - safe, OS-evictable.",
   choices: [
     {
       id: "cache",
       label: "Cache",
-      icon: "\uD83D\uDCBE",
+      icon: LuArchive,
       isDefault: true,
       description: "iOS Library/Caches / Android cacheDir. The OS may reclaim files here under storage pressure - which is right for media that can be re-downloaded. (Default everywhere.)",
     },
     {
       id: "files",
       label: "Files",
-      icon: "\uD83D\uDCC1",
+      icon: LuFolder,
       description: "iOS Library/Application Support / Android noBackupFilesDir. Survives OS clean-up and counts toward app storage; excluded from iCloud and Android backup, so it never spends the user's quota on bytes you can re-download. Use when re-fetching is expensive.",
     },
     {
       id: "documents",
       label: "Documents",
-      icon: "\uD83D\uDCDD",
+      icon: LuFileText,
       description: "iOS Documents / Android app-specific external Documents. Like Files, plus user visibility in the iOS Files app when your app sets UIFileSharingEnabled - which is the reason to pick it. Also excluded from backup. On Android this may be a removable volume.",
     },
   ],
@@ -2216,17 +2328,17 @@ const MOBILE_LOCATION: FeatureSection = {
 const URL_SOURCE: FeatureSection = {
   id: "urlSource",
   label: "URL Source & Signed URLs",
-  icon: "\uD83D\uDD10",
+  icon: LuLink,
   mode: "one",
   description:
     "How the cache obtains the download URL. Direct: you pass a fetchable URL and it doubles as the cache key. Resolver: you pass a stable cache key and a resolveSignedUrl(key) callback that asks your backend for a short-lived signed URL (S3 / CloudFront / GCS).",
   choices: [
     {
-      id: "direct", label: "Direct URL", icon: "\uD83D\uDD17", isDefault: true,
+      id: "direct", label: "Direct URL", icon: LuLink, isDefault: true,
       description: "cache.get(url) - the URL is fetchable as-is. The default everywhere.",
     },
     {
-      id: "resolver", label: "Signed-URL Resolver", icon: "\uD83D\uDD10",
+      id: "resolver", label: "Signed-URL Resolver", icon: LuKeyRound,
       description:
         "cache.get(key) - the config-level resolveSignedUrl(key) calls your backend for a fresh signed URL. The key stays stable while URLs rotate; resolved once, re-resolved only on expiry or 403.",
     },
@@ -2236,7 +2348,7 @@ const URL_SOURCE: FeatureSection = {
 const PER_ITEM_URL_SOURCE: FeatureSection = {
   id: "perItemUrlSource",
   label: "Per-Item URL Source",
-  icon: "\uD83D\uDD17",
+  icon: LuLink,
   mode: "one",
   description: "Override how this one request obtains its download URL",
   choices: [
@@ -2293,12 +2405,12 @@ const SIGNED_KEY_EXAMPLE = "user-avatars/alice";
 // only namespaces index keys.
 const CACHE_TEXT_OPTIONS: TextOption[] = [
   {
-    id: "name", label: "Cache name", icon: "\uD83C\uDFF7\uFE0F",
+    id: "name", label: "Cache name", icon: LuTag,
     placeholder: "mediacache",
     helper: "Directory name under the storage location on native. On the JS core it namespaces index keys instead; in C++ it names the instance in logs.",
   },
   {
-    id: "basePath", label: "Base path (absolute)", icon: "\uD83D\uDCC1",
+    id: "basePath", label: "Base path (absolute)", icon: LuFolder,
     placeholder: "/var/cache/mediacache",
     monospace: true,
     helper: "Absolute path, overriding location + name. Required on desktop C++; on Node it is the storage adapter's directory.",
@@ -2312,7 +2424,7 @@ const CACHE_TEXT_OPTIONS: TextOption[] = [
 const PER_ITEM_STRATEGIES: FeatureSection = {
   id: "perItemStrategy",
   label: "Per-Item Strategy Override",
-  icon: "\uD83C\uDFAF",
+  icon: LuRoute,
   mode: "one",
   choices: [
     { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level default strategy" },
@@ -2327,7 +2439,7 @@ const PER_ITEM_STRATEGIES: FeatureSection = {
 const PER_ITEM_NAMING: FeatureSection = {
   id: "perItemNaming",
   label: "Per-Item Filename Naming",
-  icon: "\uD83C\uDFF7\uFE0F",
+  icon: LuTag,
   mode: "one",
   choices: [
     { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level defaultNaming" },
@@ -2340,7 +2452,7 @@ const PER_ITEM_NAMING: FeatureSection = {
 const PER_ITEM_PRIORITY: FeatureSection = {
   id: "perItemPriority",
   label: "Request Priority",
-  icon: "\uD83D\uDD3A",
+  icon: LuChevronsUp,
   mode: "one",
   description: "Hint to the download scheduler when concurrency is capped",
   choices: [
@@ -2355,7 +2467,7 @@ const PER_ITEM_PRIORITY: FeatureSection = {
 const PER_ITEM_CREDENTIALS: FeatureSection = {
   id: "perItemCredentials",
   label: "Credentials Mode",
-  icon: "\uD83D\uDD10",
+  icon: LuShieldCheck,
   mode: "one",
   description: "How cookies / authorization travel with this request",
   choices: [
@@ -2370,24 +2482,24 @@ const PER_ITEM_CREDENTIALS: FeatureSection = {
 
 const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
   {
-    id: "perItemCacheKey", label: "cacheKey override", icon: "\uD83D\uDD11",
+    id: "perItemCacheKey", label: "cacheKey override", icon: LuKey,
     placeholder: "assets/images/hero.jpg",
     monospace: true,
     helper: "Slashes shape the on-disk tree under \u201Cmirror\u201D layout.",
   },
   {
-    id: "perItemFilename", label: "filename override", icon: "\uD83D\uDCDD",
+    id: "perItemFilename", label: "filename override", icon: LuFilePen,
     placeholder: "thumb.jpg",
     monospace: true,
     helper: "Replaces the leaf basename. Useful when the URL has no extension.",
   },
   {
-    id: "perItemTags", label: "tags (comma-separated)", icon: "\uD83C\uDFF7\uFE0F",
+    id: "perItemTags", label: "tags (comma-separated)", icon: LuTags,
     placeholder: "user-content, hero",
     helper: "Free-form tags for cache.invalidateByTag() and analytics.",
   },
   {
-    id: "perItemHeaders", label: "headers (k:v per line)", icon: "\uD83D\uDCEC",
+    id: "perItemHeaders", label: "headers (k:v per line)", icon: LuList,
     placeholder: "Authorization: Bearer xyz\nX-User: 42",
     monospace: true,
     helper: "Sent with the network request. Excluded from the cache key by default.",
@@ -2396,7 +2508,7 @@ const PER_ITEM_TEXT_OPTIONS: TextOption[] = [
 
 /** Request-body input, shown when the per-item method is POST / PUT / PATCH. */
 const PER_ITEM_BODY_OPTION: TextOption = {
-  id: "perItemBody", label: "request body", icon: "\uD83D\uDCE6",
+  id: "perItemBody", label: "request body", icon: LuPackage,
   placeholder: '{"query": "{ hero { name } }"}',
   monospace: true,
   helper: "Sent as the request body. The response body is what gets cached.",
@@ -2429,7 +2541,7 @@ function perItemCaps(platform: string): { identity: boolean; methodBody: boolean
 const PER_ITEM_METHOD: FeatureSection = {
   id: "perItemMethod",
   label: "HTTP Method & Body",
-  icon: "\uD83D\uDCE1",
+  icon: LuSend,
   mode: "one",
   description: "Fetch-time request shape (JS core only) - the response body is what gets cached. POST / PUT / PATCH show a request-body input.",
   choices: [
@@ -2444,7 +2556,7 @@ const PER_ITEM_METHOD: FeatureSection = {
 const PER_ITEM_RANGE: FeatureSection = {
   id: "perItemRange",
   label: "Range (partial fetch)",
-  icon: "\u2702\uFE0F",
+  icon: LuScissors,
   mode: "one",
   description:
     "Fetch-time window: serve the slice from cached bytes and gap-fill only what's missing over a ranged HTTP request (persisted under the same key). Bytes work for any 206-capable asset; seconds resolve against a progressive MP4's moov (soft-miss elsewhere).",
@@ -6476,7 +6588,7 @@ function PillPicker({
   return (
     <div className="cfg-section">
       <div className="cfg-section-header">
-        <span className="cfg-section-icon">{section.icon}</span>
+        <span className="cfg-section-icon"><Glyph icon={section.icon} /></span>
         <div>
           <h3 className="cfg-section-title">{section.label}</h3>
           {section.description && (
@@ -6497,7 +6609,7 @@ function PillPicker({
               style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
               title={disabled && c.disabledMessage ? c.disabledMessage : c.description}
             >
-              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
               <span>{c.label}</span>
             </button>
           );
@@ -6530,7 +6642,7 @@ function NumberStepper({
   return (
     <div className={`cfg-number${disabled ? " disabled" : ""}`}>
       <label className="cfg-number-label">
-        <span className="cfg-number-icon">{opt.icon}</span>
+        <span className="cfg-number-icon"><Glyph icon={opt.icon} /></span>
         {opt.label}
       </label>
       <div className="cfg-number-control">
@@ -6587,7 +6699,7 @@ function ToggleSwitch({
   return (
     <div className={`cfg-toggle-card${enabled && !disabled ? " enabled" : ""}${disabled ? " disabled" : ""}`}>
       <div className="cfg-toggle-header" onClick={disabled ? undefined : onToggle} style={disabled ? { cursor: "default", opacity: 0.5 } : undefined}>
-        <span className="cfg-toggle-icon">{option.icon}</span>
+        <span className="cfg-toggle-icon"><Glyph icon={option.icon} /></span>
         <div className="cfg-toggle-info">
           <span className="cfg-toggle-label">{option.label}</span>
           {disabled && disabledMessage ? (
@@ -6629,7 +6741,7 @@ function TextInput({
   return (
     <div className="cfg-text-input">
       <label className="cfg-text-label">
-        <span className="cfg-text-icon">{opt.icon}</span>
+        <span className="cfg-text-icon"><Glyph icon={opt.icon} /></span>
         <span>{opt.label}</span>
       </label>
       {isMulti ? (
@@ -6704,24 +6816,24 @@ function RetrySection({
               onClick={() => onSelect(selectId, c.id)}
               title={c.description}
             >
-              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
               <span>{c.label}</span>
             </button>
           ))}
         </div>
         <div className="cfg-numbers-grid">
           <NumberStepper
-            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: "\u23F1\uFE0F", value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: LuTimer, value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
             value={numbers[delayId] ?? defaults.backoffDelayMs}
             onChange={(v) => onNumberChange(delayId, v)}
           />
           <NumberStepper
-            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: "\uD83C\uDF21\uFE0F", value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
+            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: LuArrowUpToLine, value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
             value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
             onChange={(v) => onNumberChange(maxDelayId, v)}
           />
           <NumberStepper
-            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: "\uD83C\uDFB2", value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
+            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: LuDices, value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
             value={jitter}
             onChange={(v) => onNumberChange(jitterId, v)}
           />
@@ -6733,7 +6845,7 @@ function RetrySection({
   return (
     <div className="cfg-section cfg-retry">
       <div className="cfg-section-header">
-        <span className="cfg-section-icon">{"\uD83D\uDD01"}</span>
+        <span className="cfg-section-icon"><Glyph icon={LuRepeat} /></span>
         <div>
           <h3 className="cfg-section-title">Retry</h3>
           <p className="cfg-section-desc">
@@ -6782,12 +6894,12 @@ function RetrySection({
 
               <div className="cfg-numbers-grid">
                 <NumberStepper
-                  opt={{ id: "transportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: "#", value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
+                  opt={{ id: "transportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: LuRepeat, value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
                   value={transportMaxRetries}
                   onChange={(v) => onNumberChange("transportMaxRetries", v)}
                 />
                 <NumberStepper
-                  opt={{ id: "transportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: "\u23F1\uFE0F", value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
+                  opt={{ id: "transportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: LuTimer, value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
                   value={reconnectWaitSec}
                   onChange={(v) => onNumberChange("transportReconnectWaitSec", v)}
                 />
@@ -6830,7 +6942,7 @@ function RetrySection({
             <>
               <div className="cfg-numbers-grid">
                 <NumberStepper
-                  opt={{ id: "httpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                  opt={{ id: "httpMaxRetries", label: "maxRetries - budget once enabled", icon: LuRepeat, value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
                   value={httpMaxRetries}
                   onChange={(v) => onNumberChange("httpMaxRetries", v)}
                 />
@@ -6891,7 +7003,7 @@ function NegativeCacheSection({
   return (
     <div className="cfg-section cfg-negative-cache">
       <div className="cfg-section-header">
-        <span className="cfg-section-icon">{"\uD83D\uDEAB"}</span>
+        <span className="cfg-section-icon"><Glyph icon={LuBan} /></span>
         <div>
           <h3 className="cfg-section-title">Negative Cache</h3>
           <p className="cfg-section-desc">
@@ -6978,17 +7090,17 @@ function NegativeCacheSection({
           </p>
           <div className="cfg-numbers-grid">
             <NumberStepper
-              opt={{ id: "negativeCacheAfter", label: "after - failures before suppressing (0 = per status)", icon: "#", value: d.after, min: 0, max: 10, step: 1 }}
+              opt={{ id: "negativeCacheAfter", label: "after - failures before suppressing (0 = per status)", icon: LuHash, value: d.after, min: 0, max: 10, step: 1 }}
               value={after}
               onChange={(v) => onNumberChange("negativeCacheAfter", v)}
             />
             <NumberStepper
-              opt={{ id: "negativeCacheTtlSec", label: "ttlSeconds - base window (0 = per status)", icon: "\u23F1\uFE0F", value: d.ttlSeconds, min: 0, max: 86_400, step: 30, unit: "s" }}
+              opt={{ id: "negativeCacheTtlSec", label: "ttlSeconds - base window (0 = per status)", icon: LuTimer, value: d.ttlSeconds, min: 0, max: 86_400, step: 30, unit: "s" }}
               value={ttlSec}
               onChange={(v) => onNumberChange("negativeCacheTtlSec", v)}
             />
             <NumberStepper
-              opt={{ id: "negativeCacheMaxTtlSec", label: "maxTtlSeconds - window ceiling (0 = per status)", icon: "\uD83C\uDF21\uFE0F", value: d.maxTtlSeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
+              opt={{ id: "negativeCacheMaxTtlSec", label: "maxTtlSeconds - window ceiling (0 = per status)", icon: LuArrowUpToLine, value: d.maxTtlSeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
               value={maxTtlSec}
               onChange={(v) => onNumberChange("negativeCacheMaxTtlSec", v)}
             />
@@ -7006,7 +7118,7 @@ function NegativeCacheSection({
                 onClick={() => onSelect("negativeCacheBackoff", c.id)}
                 title={c.description}
               >
-                {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+                {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
                 <span>{c.label}</span>
               </button>
             ))}
@@ -7014,12 +7126,12 @@ function NegativeCacheSection({
 
           <div className="cfg-numbers-grid" style={{ marginTop: 12 }}>
             <NumberStepper
-              opt={{ id: "negativeCacheMaxEntries", label: "maxEntries - ceiling on records", icon: "\uD83D\uDCE6", value: d.maxEntries, min: 0, max: 20_000, step: 256 }}
+              opt={{ id: "negativeCacheMaxEntries", label: "maxEntries - ceiling on records", icon: LuPackage, value: d.maxEntries, min: 0, max: 20_000, step: 256 }}
               value={numbers.negativeCacheMaxEntries ?? d.maxEntries}
               onChange={(v) => onNumberChange("negativeCacheMaxEntries", v)}
             />
             <NumberStepper
-              opt={{ id: "negativeCacheRetainSec", label: "retainAfterExpirySeconds", icon: "\uD83D\uDDC4\uFE0F", value: d.retainAfterExpirySeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
+              opt={{ id: "negativeCacheRetainSec", label: "retainAfterExpirySeconds", icon: LuArchive, value: d.retainAfterExpirySeconds, min: 0, max: 604_800, step: 300, unit: "s" }}
               value={numbers.negativeCacheRetainSec ?? d.retainAfterExpirySeconds}
               onChange={(v) => onNumberChange("negativeCacheRetainSec", v)}
             />
@@ -7116,24 +7228,24 @@ function PerItemRetrySection({
               onClick={() => onSelect(selectId, c.id)}
               title={c.description}
             >
-              {c.icon && <span className="cfg-pill-icon">{c.icon}</span>}
+              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
               <span>{c.label}</span>
             </button>
           ))}
         </div>
         <div className="cfg-numbers-grid">
           <NumberStepper
-            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: "\u23F1\uFE0F", value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: LuTimer, value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
             value={numbers[delayId] ?? defaults.backoffDelayMs}
             onChange={(v) => onNumberChange(delayId, v)}
           />
           <NumberStepper
-            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: "\uD83C\uDF21\uFE0F", value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
+            opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: LuArrowUpToLine, value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
             value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
             onChange={(v) => onNumberChange(maxDelayId, v)}
           />
           <NumberStepper
-            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: "\uD83C\uDFB2", value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
+            opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: LuDices, value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
             value={jitter}
             onChange={(v) => onNumberChange(jitterId, v)}
           />
@@ -7145,7 +7257,7 @@ function PerItemRetrySection({
   return (
     <div className="cfg-section cfg-retry">
       <div className="cfg-section-header">
-        <span className="cfg-section-icon">{"\uD83D\uDD01"}</span>
+        <span className="cfg-section-icon"><Glyph icon={LuRepeat} /></span>
         <div>
           <h3 className="cfg-section-title">Per-Item Retry Override</h3>
           <p className="cfg-section-desc">
@@ -7188,12 +7300,12 @@ function PerItemRetrySection({
                   </div>
                   <div className="cfg-numbers-grid">
                     <NumberStepper
-                      opt={{ id: "perItemTransportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: "#", value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
+                      opt={{ id: "perItemTransportMaxRetries", label: "maxRetries (\u22121 = unbounded)", icon: LuRepeat, value: TRANSPORT_RETRY_DEFAULTS.maxRetries, min: -1, max: 20, step: 1 }}
                       value={transportMaxRetries}
                       onChange={(v) => onNumberChange("perItemTransportMaxRetries", v)}
                     />
                     <NumberStepper
-                      opt={{ id: "perItemTransportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: "\u23F1\uFE0F", value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
+                      opt={{ id: "perItemTransportReconnectWaitSec", label: "reconnectWaitMs (s here, \u22121 = forever)", icon: LuTimer, value: TRANSPORT_RETRY_DEFAULTS.reconnectWaitSec, min: -1, max: 600, step: 5, unit: "s" }}
                       value={reconnectWaitSec}
                       onChange={(v) => onNumberChange("perItemTransportReconnectWaitSec", v)}
                     />
@@ -7227,7 +7339,7 @@ function PerItemRetrySection({
                 <>
                   <div className="cfg-numbers-grid">
                     <NumberStepper
-                      opt={{ id: "perItemHttpMaxRetries", label: "maxRetries - budget once enabled", icon: "#", value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
+                      opt={{ id: "perItemHttpMaxRetries", label: "maxRetries - budget once enabled", icon: LuRepeat, value: HTTP_RETRY_DEFAULTS.maxRetries, min: 0, max: 20, step: 1 }}
                       value={numbers.perItemHttpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries}
                       onChange={(v) => onNumberChange("perItemHttpMaxRetries", v)}
                     />
@@ -7253,9 +7365,9 @@ function PerItemRetrySection({
 }
 
 const INDEX_MODE_CHOICES = [
-  { id: "auto", label: "Auto", icon: "\uD83E\uDD16", description: "Default - resolves to coalesced write-back" },
-  { id: "coalesced", label: "Coalesced", icon: "\uD83E\uDDFA", description: "Debounced write-back: mutations batch in memory, flush on the debounce timer / batch cap" },
-  { id: "through", label: "Write-through", icon: "\u270D\uFE0F", description: "Every mutation's record written immediately - needs a granular index backend (O(1) per key)" },
+  { id: "auto", label: "Auto", icon: LuSparkles, description: "Default - resolves to coalesced write-back" },
+  { id: "coalesced", label: "Coalesced", icon: LuCombine, description: "Debounced write-back: mutations batch in memory, flush on the debounce timer / batch cap" },
+  { id: "through", label: "Write-through", icon: LuPenLine, description: "Every mutation's record written immediately - needs a granular index backend (O(1) per key)" },
 ];
 
 /**
@@ -7291,7 +7403,7 @@ function IndexTuningSection({
   return (
     <div className="cfg-section">
       <div className="cfg-section-header">
-        <span className="cfg-section-icon">{"\uD83D\uDCDD"}</span>
+        <span className="cfg-section-icon"><Glyph icon={LuPenLine} /></span>
         <div>
           <h3 className="cfg-section-title">Index Persistence, Coherence &amp; Sync</h3>
           <p className="cfg-section-desc">
@@ -7313,7 +7425,7 @@ function IndexTuningSection({
             onClick={() => onSelect("indexPersistenceMode", c.id)}
             title={c.description}
           >
-            <span className="cfg-pill-icon">{c.icon}</span>
+            {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
             <span>{c.label}</span>
           </button>
         ))}
@@ -7325,17 +7437,17 @@ function IndexTuningSection({
       {coalesced && (
         <div className="cfg-numbers-grid">
           <NumberStepper
-            opt={{ id: "indexDebounceMs", label: "Debounce (ms)", icon: "\u23F1\uFE0F", value: INDEX_TUNING_DEFAULTS.debounceMs, min: 0, max: 5000, step: 50, unit: "ms" }}
+            opt={{ id: "indexDebounceMs", label: "Debounce (ms)", icon: LuTimer, value: INDEX_TUNING_DEFAULTS.debounceMs, min: 0, max: 5000, step: 50, unit: "ms" }}
             value={numbers.indexDebounceMs ?? INDEX_TUNING_DEFAULTS.debounceMs}
             onChange={(v) => onNumberChange("indexDebounceMs", v)}
           />
           <NumberStepper
-            opt={{ id: "indexMaxDelayMs", label: "Max delay (ms)", icon: "\uD83C\uDF21\uFE0F", value: INDEX_TUNING_DEFAULTS.maxDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
+            opt={{ id: "indexMaxDelayMs", label: "Max delay (ms)", icon: LuArrowUpToLine, value: INDEX_TUNING_DEFAULTS.maxDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
             value={numbers.indexMaxDelayMs ?? INDEX_TUNING_DEFAULTS.maxDelayMs}
             onChange={(v) => onNumberChange("indexMaxDelayMs", v)}
           />
           <NumberStepper
-            opt={{ id: "indexMaxBatch", label: "Max batch (changes)", icon: "#", value: INDEX_TUNING_DEFAULTS.maxBatch, min: 1, max: 10_000, step: 32 }}
+            opt={{ id: "indexMaxBatch", label: "Max batch (changes)", icon: LuHash, value: INDEX_TUNING_DEFAULTS.maxBatch, min: 1, max: 10_000, step: 32 }}
             value={numbers.indexMaxBatch ?? INDEX_TUNING_DEFAULTS.maxBatch}
             onChange={(v) => onNumberChange("indexMaxBatch", v)}
           />
@@ -7389,7 +7501,7 @@ function IndexTuningSection({
         </div>
         <div className="cfg-numbers-grid">
           <NumberStepper
-            opt={{ id: "indexStaleMs", label: "staleMs (0 = re-check every read)", icon: "\u23F3", value: INDEX_TUNING_DEFAULTS.staleMs, min: 0, max: 60_000, step: 100, unit: "ms" }}
+            opt={{ id: "indexStaleMs", label: "staleMs (0 = re-check every read)", icon: LuHourglass, value: INDEX_TUNING_DEFAULTS.staleMs, min: 0, max: 60_000, step: 100, unit: "ms" }}
             value={numbers.indexStaleMs ?? INDEX_TUNING_DEFAULTS.staleMs}
             onChange={(v) => onNumberChange("indexStaleMs", v)}
           />
@@ -7433,7 +7545,7 @@ function IndexTuningSection({
         {syncPeriodic && (
           <div className="cfg-numbers-grid">
             <NumberStepper
-              opt={{ id: "syncIntervalMin", label: "Interval (min)", icon: "\u23F0", value: SYNC_DEFAULTS.intervalMin, min: 5, max: 1440, step: 5, unit: "min" }}
+              opt={{ id: "syncIntervalMin", label: "Interval (min)", icon: LuAlarmClock, value: SYNC_DEFAULTS.intervalMin, min: 5, max: 1440, step: 5, unit: "min" }}
               value={numbers.syncIntervalMin ?? SYNC_DEFAULTS.intervalMin}
               onChange={(v) => onNumberChange("syncIntervalMin", v)}
             />
@@ -7917,7 +8029,7 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
   return (
     <div className="cfg-sim">
       <div className="cfg-sim-header">
-        <span className="cfg-section-icon">{"\uD83D\uDCCA"}</span>
+        <span className="cfg-section-icon"><Glyph icon={LuChartColumn} /></span>
         <div>
           <h3 className="cfg-section-title">Live Eviction Preview</h3>
           <p className="cfg-section-desc">
@@ -7944,10 +8056,10 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
             <div key={r.entry.name}>
               <div className={`cfg-sim-row${r.wouldEvict ? " evict" : " keep"}`}>
                 <span className="cfg-sim-cell cfg-sim-rank">
-                  {r.wouldEvict ? "\u2716" : r.rank}
+                  {r.wouldEvict ? <Glyph icon={LuX} /> : r.rank}
                 </span>
                 <span className="cfg-sim-cell cfg-sim-name">
-                  <span className="cfg-sim-icon">{r.entry.icon}</span>
+                  <span className="cfg-sim-icon"><Glyph icon={r.entry.icon} /></span>
                   {r.entry.name}
                 </span>
                 <span className="cfg-sim-cell cfg-sim-size">{fmtSize(r.entry.sizeMB)}</span>
@@ -7971,8 +8083,8 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
         })}
       </div>
       <div className="cfg-sim-legend">
-        <span className="cfg-sim-legend-item"><span style={{ color: "#e74c3c" }}>{"\u2716"}</span> Evicted</span>
-        <span className="cfg-sim-legend-item"><span style={{ color: "var(--accent)" }}>{"\u2714"}</span> Kept</span>
+        <span className="cfg-sim-legend-item"><span style={{ color: "var(--otoe-danger)" }}><Glyph icon={LuX} inline /></span> Evicted</span>
+        <span className="cfg-sim-legend-item"><span style={{ color: "var(--accent)" }}><Glyph icon={LuCheck} inline /></span> Kept</span>
         <span className="cfg-sim-legend-item">{totalMB.toFixed(0)} MB total / {maxSizeMB} MB max</span>
       </div>
     </div>
@@ -8168,7 +8280,7 @@ export function buildDefaultNumbers(): Record<string, number> {
 
 export interface ConfigTemplate {
   id: string;
-  icon: string;
+  icon: IconType;
   label: string;
   /** One-liner shown on the card. */
   tagline: string;
@@ -8186,7 +8298,7 @@ export interface ConfigTemplate {
 export const TEMPLATES: ConfigTemplate[] = [
   {
     id: "cross-platform-mobile",
-    icon: "\uD83D\uDCF1",
+    icon: LuSmartphone,
     label: "Cross-Platform Mobile App",
     tagline:
       "React Native on iOS + Android (C++ core) - offline-friendly media with short-lived, auth-protected content.",
@@ -8225,7 +8337,7 @@ export const TEMPLATES: ConfigTemplate[] = [
   },
   {
     id: "offline-first-pwa",
-    icon: "\uD83C\uDF10",
+    icon: LuWifiOff,
     label: "Offline-First Web App (PWA)",
     tagline:
       "React + Service Worker - cached media served zero-copy at the original URLs, app usable offline.",
@@ -8243,7 +8355,7 @@ export const TEMPLATES: ConfigTemplate[] = [
   },
   {
     id: "video-streaming-web",
-    icon: "\uD83C\uDFAC",
+    icon: LuClapperboard,
     label: "Video Streaming Site (Web)",
     tagline:
       "Stream-while-cache playback with HLS support - big budget, LRU eviction, parallel downloads capped.",
@@ -8267,7 +8379,7 @@ export const TEMPLATES: ConfigTemplate[] = [
   },
   {
     id: "native-video-feed",
-    icon: "\uD83C\uDF4F",
+    icon: SiApple,
     label: "Short-Video Feed (iOS)",
     tagline:
       "Swift + AVPlayer feed - chunked video storage so half-watched clips free space at chunk granularity.",
@@ -8287,7 +8399,7 @@ export const TEMPLATES: ConfigTemplate[] = [
   },
   {
     id: "vanilla-image-cache",
-    icon: "\uD83D\uDDBC\uFE0F",
+    icon: LuImage,
     label: "Lightweight Image Cache (Vanilla JS)",
     tagline:
       "No framework, no Service Worker - blob URLs with explicit release(), RAM read cache for snappy repeats.",
@@ -8708,7 +8820,7 @@ export function ConfiguratorPage() {
                       onFocus={() => setPreviewTemplate(t.id)}
                       onClick={() => applyTemplate(t)}
                     >
-                      <span className="cfg-template-icon">{t.icon}</span>
+                      <span className="cfg-template-icon"><Glyph icon={t.icon} /></span>
                       <span className="cfg-template-label">{t.label}</span>
                       {activeTemplate === t.id && (
                         <span className="cfg-template-badge">applied</span>
@@ -8718,7 +8830,7 @@ export function ConfiguratorPage() {
                 </div>
                 <div className="cfg-template-detail">
                   <div className="cfg-template-head">
-                    <span className="cfg-template-icon">{shownTemplate.icon}</span>
+                    <span className="cfg-template-icon"><Glyph icon={shownTemplate.icon} /></span>
                     <span className="cfg-template-label">{shownTemplate.label}</span>
                     {activeTemplate === shownTemplate.id && (
                       <span className="cfg-template-badge">applied</span>
@@ -8772,7 +8884,7 @@ export function ConfiguratorPage() {
             {hybridActive && (
               <div className="cfg-section">
                 <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\uD83C\uDFAF"}</span>
+                  <span className="cfg-section-icon"><Glyph icon={LuTarget} /></span>
                   <div>
                     <h3 className="cfg-section-title">Target Platforms</h3>
                     <p className="cfg-section-desc">Which platforms will your {platform === "react-native" ? "React Native" : platform === "flutter" ? "Flutter" : "Ionic"} app run on?</p>
@@ -8787,7 +8899,7 @@ export function ConfiguratorPage() {
                       onClick={() => handleTargetToggle(t.id)}
                     >
                       <span className="cfg-pill-icon cfg-pill-logo">
-                        {t.id === "ios" || t.id === "android" ? <PlatformLogo id={t.id} /> : t.icon}
+                        <Glyph icon={t.icon} />
                       </span>
                       <span>{t.label}</span>
                     </button>
@@ -8858,7 +8970,7 @@ export function ConfiguratorPage() {
             {usesWebJsCore(ctx) && (
               <div className="cfg-section">
                 <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\u26A1"}</span>
+                  <span className="cfg-section-icon"><Glyph icon={LuZap} /></span>
                   <div>
                     <h3 className="cfg-section-title">Service Worker</h3>
                     <p className="cfg-section-desc">
@@ -8925,7 +9037,7 @@ export function ConfiguratorPage() {
               return (
                 <div className="cfg-section cfg-optin-section">
                   <div className="cfg-section-header">
-                    <span className="cfg-section-icon">{"\uD83E\uDE9D"}</span>
+                    <span className="cfg-section-icon"><Glyph icon={PLATFORM_LOGOS[ctx.platform] ?? SiReact} /></span>
                     <div>
                       <h3 className="cfg-section-title">Hooks</h3>
                       <p className="cfg-section-desc">
@@ -8975,7 +9087,7 @@ export function ConfiguratorPage() {
                                   onClick={() => toggleHook(h.id)}
                                   title={h.description}
                                 >
-                                  <span className="cfg-pill-icon">{"\u269B\uFE0F"}</span>
+                                  <span className="cfg-pill-icon cfg-pill-logo"><Glyph icon={PLATFORM_LOGOS[ctx.platform] ?? SiReact} /></span>
                                   <span>{h.label}</span>
                                 </button>
                               ))}
@@ -9002,7 +9114,7 @@ export function ConfiguratorPage() {
             {/* Identity & path (name, basePath, location) */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83C\uDFF7\uFE0F"}</span>
+                <span className="cfg-section-icon"><Glyph icon={LuTag} /></span>
                 <div>
                   <h3 className="cfg-section-title">Identity &amp; Path</h3>
                   <p className="cfg-section-desc">Cache name (used as a namespace) and where files live on disk.</p>
@@ -9051,7 +9163,7 @@ export function ConfiguratorPage() {
             {/* Global number options */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                <span className="cfg-section-icon"><Glyph icon={LuSettings} /></span>
                 <div>
                   <h3 className="cfg-section-title">General</h3>
                   <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
@@ -9121,7 +9233,7 @@ export function ConfiguratorPage() {
               {WEB_FRAMEWORKS.includes(platform) && (
                 <div className="cfg-section" data-cfg-control="cacheCredentials">
                   <div className="cfg-section-header">
-                    <span className="cfg-section-icon">{"\uD83C\uDF6A"}</span>
+                    <span className="cfg-section-icon"><Glyph icon={LuCookie} /></span>
                     <div>
                       <h3 className="cfg-section-title">Credentials Mode <span className="cfg-explainer-default">default unset</span></h3>
                       <p className="cfg-section-desc">
@@ -9142,7 +9254,7 @@ export function ConfiguratorPage() {
                         onClick={() => handleSingleSelect("cacheCredentials", c.id)}
                         title={c.description}
                       >
-                        <span className="cfg-pill-icon">{c.icon}</span>
+                        {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
                         <span>{c.label}</span>
                       </button>
                     ))}
@@ -9177,7 +9289,7 @@ export function ConfiguratorPage() {
 
               <div className="cfg-section" data-cfg-control="logLevel">
                 <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\uD83E\uDEB5"}</span>
+                  <span className="cfg-section-icon"><Glyph icon={LuScrollText} /></span>
                   <div>
                     <h3 className="cfg-section-title">Log Level <span className="cfg-explainer-default">default warn</span></h3>
                     <p className="cfg-section-desc">
@@ -9197,7 +9309,7 @@ export function ConfiguratorPage() {
                       onClick={() => handleSingleSelect("logLevel", c.id)}
                       title={c.description}
                     >
-                      <span className="cfg-pill-icon">{c.icon}</span>
+                      {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
                       <span>{c.label}</span>
                     </button>
                   ))}
@@ -9241,7 +9353,7 @@ export function ConfiguratorPage() {
 
               <div className="cfg-ttl-explainer">
                 <div className="cfg-section-header">
-                  <span className="cfg-section-icon">{"\u23F0"}</span>
+                  <span className="cfg-section-icon"><Glyph icon={LuTimer} /></span>
                   <div>
                     <h3 className="cfg-section-title">TTL Resolution</h3>
                     <p className="cfg-section-desc">How freshness is determined - click a mode to configure</p>
@@ -9281,7 +9393,7 @@ export function ConfiguratorPage() {
             {/* Video streaming session defaults - same knobs on every binding */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83C\uDFAC"}</span>
+                <span className="cfg-section-icon"><Glyph icon={LuClapperboard} /></span>
                 <div>
                   <h3 className="cfg-section-title">Video Streaming Defaults</h3>
                   <p className="cfg-section-desc">
@@ -9325,7 +9437,7 @@ export function ConfiguratorPage() {
                   return (
                     <div key={section.id} className="cfg-section cfg-optin-section">
                       <div className="cfg-section-header">
-                        <span className="cfg-section-icon">{section.icon}</span>
+                        <span className="cfg-section-icon"><Glyph icon={section.icon} /></span>
                         <div>
                           <h3 className="cfg-section-title">{section.label}</h3>
                           <p className="cfg-section-desc">{section.description}</p>
@@ -9424,9 +9536,9 @@ export function ConfiguratorPage() {
                           fetch-to-disk fast path that keeps downloaded bytes off
                           the JS bridge entirely. */}
                       {(iosJs || androidJs) && (
-                        <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c" }}>
+                        <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid var(--otoe-warning)" }}>
                           <p className="cfg-section-desc" style={{ margin: 0 }}>
-                            {"\u26A1"} <strong>JS engine on iOS/Android - use a native-FS adapter:</strong>{" "}
+                            <Glyph icon={LuZap} inline /><strong>JS engine on iOS/Android - use a native-FS adapter:</strong>{" "}
                             <strong>RNFS</strong>, <strong>Expo FS</strong>, and{" "}
                             <strong>Blob Util</strong> implement a native <em>download-to-storage</em>{" "}
                             fast path: the download streams straight to the device filesystem in
@@ -9439,7 +9551,7 @@ export function ConfiguratorPage() {
                             back out to storage.
                           </p>
                           <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
-                            {"\u26A0\uFE0F"} The fast path is only taken with the default{" "}
+                            <Glyph icon={LuTriangleAlert} inline />The fast path is only taken with the default{" "}
                             <strong>fetch</strong> HTTP adapter. Configuring a custom fetcher
                             (Axios, ky, custom <code>request:</code>) - or a{" "}
                             <code>cacheWillWrite</code> plugin that transforms bytes in JS - forces
@@ -9491,9 +9603,9 @@ export function ConfiguratorPage() {
                         downloadToStorage with the default transport). */}
                     {section.id === "http" && rnJsOnMobile(ctx) &&
                       (singleSelections.http ?? "fetch") !== "fetch" && (
-                      <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid #e6a23c", marginTop: 8 }}>
+                      <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid var(--otoe-warning)", marginTop: 8 }}>
                         <p className="cfg-section-desc" style={{ margin: 0 }}>
-                          {"\u26A0\uFE0F"} <strong>Custom fetcher disables native downloads:</strong>{" "}
+                          <Glyph icon={LuTriangleAlert} inline /><strong>Custom fetcher disables native downloads:</strong>{" "}
                           with the JS engine on iOS/Android, a custom <code>request:</code> fetcher
                           bypasses the storage adapter's native <em>download-to-storage</em> fast
                           path - the engine can't hand the URL to native code because your fetcher
@@ -9523,7 +9635,7 @@ export function ConfiguratorPage() {
                     {section.id === "eviction" && isDecaySelected && (
                       <div className="cfg-section cfg-decay-config">
                         <div className="cfg-section-header">
-                          <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                          <span className="cfg-section-icon"><Glyph icon={LuSlidersHorizontal} /></span>
                           <div>
                             <h3 className="cfg-section-title">Decay Settings</h3>
                             <p className="cfg-section-desc">
@@ -9605,7 +9717,7 @@ export function ConfiguratorPage() {
                     {isNativeDecay && (
                       <div className="cfg-section cfg-decay-config">
                         <div className="cfg-section-header">
-                          <span className="cfg-section-icon">{"\u2699\uFE0F"}</span>
+                          <span className="cfg-section-icon"><Glyph icon={LuSlidersHorizontal} /></span>
                           <div>
                             <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
                             <p className="cfg-section-desc">
@@ -9805,12 +9917,12 @@ export function ConfiguratorPage() {
               <div className="cfg-section">
                 <div className="cfg-numbers-grid">
                   <NumberStepper
-                    opt={{ id: "perItemRangeFromByte", label: "fromBytes (inclusive)", icon: "\u2702\uFE0F", value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                    opt={{ id: "perItemRangeFromByte", label: "fromBytes (inclusive)", icon: LuScissors, value: 0, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
                     value={numbers.perItemRangeFromByte ?? 0}
                     onChange={(v) => handleNumberChange("perItemRangeFromByte", v)}
                   />
                   <NumberStepper
-                    opt={{ id: "perItemRangeToByte", label: "toBytes (exclusive)", icon: "\u2702\uFE0F", value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
+                    opt={{ id: "perItemRangeToByte", label: "toBytes (exclusive)", icon: LuScissors, value: 1_048_576, min: 0, max: 1_073_741_824, step: 65_536, unit: "B" }}
                     value={numbers.perItemRangeToByte ?? 1_048_576}
                     onChange={(v) => handleNumberChange("perItemRangeToByte", v)}
                   />
@@ -9821,12 +9933,12 @@ export function ConfiguratorPage() {
               <div className="cfg-section">
                 <div className="cfg-numbers-grid">
                   <NumberStepper
-                    opt={{ id: "perItemRangeFromSec", label: "fromSeconds (inclusive)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
+                    opt={{ id: "perItemRangeFromSec", label: "fromSeconds (inclusive)", icon: LuTimer, value: 0, min: 0, max: 36_000, step: 1, unit: "s" }}
                     value={numbers.perItemRangeFromSec ?? 0}
                     onChange={(v) => handleNumberChange("perItemRangeFromSec", v)}
                   />
                   <NumberStepper
-                    opt={{ id: "perItemRangeToSec", label: "toSeconds (exclusive)", icon: "\u23F1\uFE0F", value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
+                    opt={{ id: "perItemRangeToSec", label: "toSeconds (exclusive)", icon: LuTimer, value: 30, min: 0, max: 36_000, step: 1, unit: "s" }}
                     value={numbers.perItemRangeToSec ?? 30}
                     onChange={(v) => handleNumberChange("perItemRangeToSec", v)}
                   />
@@ -9847,7 +9959,7 @@ export function ConfiguratorPage() {
             {/* Per-item identity & overrides */}
             <div className="cfg-section">
               <div className="cfg-section-header">
-                <span className="cfg-section-icon">{"\uD83D\uDD11"}</span>
+                <span className="cfg-section-icon"><Glyph icon={LuKey} /></span>
                 <div>
                   <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
                   <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
@@ -9871,7 +9983,7 @@ export function ConfiguratorPage() {
             <div className="cfg-section">
               <div className="cfg-numbers-grid">
                 <NumberStepper
-                  opt={{ id: "perItemTtl", label: "TTL (days)", icon: "\u23F1\uFE0F", value: 0, min: 0, max: 365, step: 1, unit: "days" }}
+                  opt={{ id: "perItemTtl", label: "TTL (days)", icon: LuTimer, value: 0, min: 0, max: 365, step: 1, unit: "days" }}
                   value={numbers.perItemTtl ?? 0}
                   onChange={(v) => handleNumberChange("perItemTtl", v)}
                   disabled={toggles.perItemTtlUnset !== false}

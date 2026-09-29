@@ -755,6 +755,31 @@ html.docs-doc-id-configurator .footer {
   color: inherit;
 }
 
+/* Every other icon (`Glyph`), on the platform marks' terms. Block so an
+   SVG sits in its span without a baseline gap under it. */
+.cfg-glyph {
+  display: block;
+  color: var(--otoe-ink-3);
+  flex: none;
+}
+
+.selected .cfg-glyph {
+  color: inherit;
+}
+
+/* Inside prose, and in the few places where the surrounding colour is the
+   message (the simulator's evicted mark, its legend). */
+.cfg-glyph-inline,
+.cfg-sim-rank .cfg-glyph {
+  display: inline-block;
+  vertical-align: -0.125em;
+  color: inherit;
+}
+
+.cfg-glyph-inline {
+  margin-right: 0.3em;
+}
+
 .cfg-pill.selected {
   border-color: var(--accent);
   background: var(--accent);
