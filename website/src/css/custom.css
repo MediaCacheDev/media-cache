@@ -281,6 +281,18 @@ html {
   padding-right: 0.08em;
 }
 
+/* On hover the two words trade colours. */
+.navbar__title,
+.navbar__title-accent {
+  transition: color 0.2s;
+}
+.navbar__brand:hover .navbar__title {
+  color: var(--otoe-gold);
+}
+.navbar__brand:hover .navbar__title-accent {
+  color: var(--ifm-navbar-link-color);
+}
+
 /* ── Navbar GitHub link ────────────────────────────────────────────────────
    The mark instead of the word "GitHub". The glyph lives in
    static/img/github-mark.svg (Simple Icons, CC0) and is applied as a mask

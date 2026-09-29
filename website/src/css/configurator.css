@@ -1226,6 +1226,19 @@ html.docs-doc-id-configurator .footer {
   margin: 0;
 }
 
+/* Breathing room where a helper line meets the control it describes. */
+.cfg-text-field + .cfg-text-helper {
+  margin-top: 4px;
+}
+.cfg-pills + .cfg-text-helper,
+.cfg-numbers-grid + .cfg-text-helper {
+  margin-top: 8px;
+}
+.cfg-text-helper + .cfg-pills,
+.cfg-text-helper + .cfg-numbers-grid {
+  margin-top: 8px;
+}
+
 /* ── Number stepper ──────────────────────────────────────────────── */
 .cfg-numbers-grid {
   display: flex;

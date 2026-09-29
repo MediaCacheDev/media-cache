@@ -2173,6 +2173,86 @@ const LOGGER_EXAMPLE: Record<string, string[]> = {
   ],
 };
 
+/**
+ * Top-level `dev.mediacache` declarations a Kotlin snippet can reference.
+ * Keep in step with android/media-cache/src/main/java/dev/mediacache.
+ */
+const KOTLIN_SDK_NAMES = [
+  "ByteRange", "CacheConfig", "CacheLocation", "CacheStrategy", "DecayEvictionConfig",
+  "DecayEvictionPolicy", "DownloadPriority", "EvictionPolicy", "GetOptions", "HttpRetryConfig",
+  "IdleCacheDecayConfig", "IndexCoherenceConfig", "IndexPersistenceConfig", "LFUEvictionPolicy",
+  "LRUEvictionPolicy", "LogLevel", "MediaCache", "MediaCacheLogger", "NegativeCacheConfig",
+  "ProactiveSweepConfig", "PutOptions", "RetryBackoff", "RetryConfig", "SecondsRange",
+  "SignedUrlResult", "StatusCodeRetryConfig", "StatusNegativeCacheConfig", "StoragePressureConfig",
+  "StreamingSessionOptions", "SubscribeOptions", "SyncConfig", "TransportRetryConfig",
+  "VideoDownloadMode", "VideoPrefetchConfig", "VideoShape", "toAndroidPriority",
+];
+
+/** Imports for exactly the SDK names `code` uses outside comments, plus Timber for the logger example. */
+function kotlinImports(code: string): string[] {
+  const live = code.replace(/\/\/.*$/gm, "");
+  const used = KOTLIN_SDK_NAMES.filter((n) => new RegExp(`\\b${n}\\b`).test(live));
+  const imports = used.sort().map((n) => `import dev.mediacache.${n}`);
+  if (/\bTimber\./.test(live)) imports.push("import timber.log.Timber");
+  return imports;
+}
+
+/** `CacheConfig.init` labels in declaration order (apple/MediaCacheKit/.../MediaCache.swift). */
+const SWIFT_CACHE_CONFIG_ORDER = [
+  "basePath", "location", "name", "maxSizeBytes", "defaultStrategy", "defaultTTL",
+  "maxConcurrentDownloads", "cleanupIntervalMs", "downloadProgressIntervalMs",
+  "downloadProgressMinBytes", "cacheProgressIntervalMs", "cacheProgressMinBytes", "logLevel",
+  "logger", "forwardTrace", "redactUrls", "retry", "negativeCache", "evictionPolicy",
+  "proactiveSweep", "idleCacheDecay", "videoStorageMode", "videoEvictionMode", "chunkSizeBytes",
+  "videoPrefetch", "includeQueryString", "layout", "defaultNaming", "ignoreServerHeaders",
+  "cookies", "staleIfError", "resolveSignedUrl", "plugins", "storageAdapterType",
+  "storageAdapterConfig", "indexAdapterType", "indexAdapterConfig", "indexPersistence",
+  "indexCoherence", "storagePressure", "sync",
+] as const;
+
+/** `GetOptions.init` labels in declaration order. */
+const SWIFT_GET_OPTIONS_ORDER = [
+  "strategy", "ttl", "cacheKey", "ignoreServerHeaders", "tags", "headers", "resolveSignedUrl",
+  "pinned", "includeQueryString", "version", "retry", "negativeCache", "priority", "range",
+  "rangeSeconds", "requestId",
+] as const;
+
+/**
+ * Swift only accepts labelled arguments in declaration order, so the
+ * generators emit rows freely and this sorts them into `order` - commented-out
+ * `// label:` hints included. A row's deeper-indented lines travel with it, and
+ * a comment that names no label travels with the row after it. The last real
+ * argument loses its trailing comma.
+ */
+function orderSwiftArgs(rows: string[], order: readonly string[], indent = "    "): string[] {
+  const rank = new Map(order.map((k, i) => [k, i]));
+  const labelOf = (line: string): string | undefined => {
+    if (!line.startsWith(indent) || line[indent.length] === " ") return undefined;
+    const m = /^(?:\/\/ ?)?([a-z]\w*)(?=\s*:|\.| \/ )/.exec(line.slice(indent.length));
+    return m && rank.has(m[1]) ? m[1] : undefined;
+  };
+  const groups: { rank: number; lines: string[] }[] = [];
+  let pending: string[] = [];
+  for (const line of rows.flatMap((r) => r.split("\n"))) {
+    const label = labelOf(line);
+    if (label !== undefined) {
+      groups.push({ rank: rank.get(label)!, lines: [...pending, line] });
+      pending = [];
+    } else if (line.startsWith(`${indent}//`) || groups.length === 0) {
+      pending.push(line);
+    } else {
+      groups[groups.length - 1].lines.push(line);
+    }
+  }
+  const out = [...groups.sort((a, b) => a.rank - b.rank).flatMap((g) => g.lines), ...pending];
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (/^\s*\/\//.test(out[i])) continue;
+    out[i] = out[i].replace(/,(\s*\/\/[^\n]*)?$/, (_m, comment: string | undefined) => comment ?? "");
+    break;
+  }
+  return out;
+}
+
 const RETRY_BACKOFF_CHOICES: Choice[] = [
   { id: "exponential", label: "Exponential", icon: LuChartSpline, isDefault: true, description: "delay * 2^attempt - capped by maxBackoffDelay" },
   { id: "linear", label: "Linear", icon: LuChartLine, description: "delay * (attempt + 1)" },
@@ -3279,11 +3359,11 @@ function buildNegativeCacheEntry(
     return `${indent}cfg.negative_cache_json = R"({\n${rows.join("\n")}\n${indent}})";`;
   }
 
-  const sep = target === "swift" ? "" : ",";
   const assign = target === "kotlin" ? " = " : ": ";
+  // Swift rejects a trailing comma in an argument list, and the per-status
+  // example after the last row is commented out, so it never earns one.
   const rows = fields.map((f, i) => {
-    const last = i === fields.length - 1;
-    const tail = target === "swift" && last && !r.perStatusExample ? "" : sep;
+    const tail = target === "swift" && i === fields.length - 1 ? "" : ",";
     return `${inner}${f.key}${assign}${val(f)}${tail}${f.comment ? `  // ${f.comment}` : ""}`;
   });
   if (r.perStatusExample) rows.push(...renderNegativePerStatus(target, inner));
@@ -4431,9 +4511,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
       }
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
-    if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
     return `let options = GetOptions(
-${opts.join("\n")}
+${orderSwiftArgs(opts, SWIFT_GET_OPTIONS_ORDER).join("\n")}
 )
 
 // cache.get(...) returns a Handle: awaitable + observable (.on, .onChange,
@@ -4969,7 +5048,10 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
 
   if (p === "ios") {
-    const swiftEviction: Record<string, string> = { lru: ".lru", lfu: ".lfu", decay: ".decay" };
+    const swiftEviction: Record<string, string> = {
+      lru: "LRUEvictionPolicy()", lfu: "LFUEvictionPolicy()",
+      decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
+    };
     const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     const swiftLines: string[] = [];
     // `location` + `name`, not a hand-assembled path: MediaCacheKit resolves
@@ -5021,19 +5103,19 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    defaultTTL: nil, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
-      swiftLines.push(`    layout: .${layout},`);
+      swiftLines.push(`    layout: ${JSON.stringify(layout)},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    layout: .mirror, // default - on-disk tree mirrors URL paths`);
+      swiftLines.push(`    layout: "mirror", // default - on-disk tree mirrors URL paths`);
     }
     if (defaultNaming !== "original") {
-      swiftLines.push(`    defaultNaming: .${defaultNaming},`);
+      swiftLines.push(`    defaultNaming: ${JSON.stringify(defaultNaming)},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    defaultNaming: .original, // default - keep server file names`);
+      swiftLines.push(`    defaultNaming: "original", // default - keep server file names`);
     }
     if (!evictionAtDefault) {
-      swiftLines.push(`    evictionPolicy: ${eviction === "custom" ? "MyEvictionPolicy()" : `BuiltInEvictionPolicy(${swiftEviction[eviction] ?? ".decay"})`},`);
+      swiftLines.push(`    evictionPolicy: ${swiftEviction[eviction] ?? "DecayEvictionPolicy()"},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    evictionPolicy: BuiltInEvictionPolicy(.decay), // default`);
+      swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
       swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
@@ -5113,9 +5195,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
         `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
         `    resolveSignedUrl: { key in`,
-        `        let endpoint = URL(string: "https://api.example.com/signed-url?key=\\(key)")!`,
-        `        let (data, _) = try await URLSession.shared.data(from: endpoint)`,
-        `        return try JSONDecoder().decode(SignedUrlResult.self, from: data) // { url, expiresAt? }`,
+        `        let res = try await api.signedUrl(for: key) // your backend call`,
+        `        return SignedUrlResult(url: res.url, expiresAt: res.expiresAt)`,
         `    },`,
       );
     } else if (opts.verbose) {
@@ -5126,12 +5207,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     if (retryLine) swiftLines.push(retryLine + ",");
     const negLine = buildNegativeCacheEntry(ctx, "swift", 4, opts);
     if (negLine) swiftLines.push(negLine + ",");
-    // Drop the trailing comma on the final entry for valid Swift (also when
-    // the entry carries a `// comment` suffix after the comma).
-    if (swiftLines.length > 0) {
-      swiftLines[swiftLines.length - 1] = swiftLines[swiftLines.length - 1]
-        .replace(/,(\s*\/\/[^\n]*)?$/, (_m, comment: string | undefined) => comment ?? "");
-    }
+    const swiftArgs = orderSwiftArgs(swiftLines, SWIFT_CACHE_CONFIG_ORDER);
     const vnum = resolveVideoNumbers(ctx);
     const swiftStreamOpts = opts.verbose
       ? `,
@@ -5157,11 +5233,14 @@ ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.swift.join("\n")}\n` : ""}${
 let cache = MediaCache.create()`
           : `
 let config = CacheConfig(
-${swiftLines.join("\n")}
+${swiftArgs.join("\n")}
 )
 let cache = MediaCache.create(config)`
       }`,
-      usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
+      usage: `import AVFoundation // AVPlayer
+import MediaCacheKit
+
+// Image / file - cache.get returns a Handle: awaitable + observable.
 let handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 let result = try await handle.value
 print(result.src)  // file:///...
@@ -5183,7 +5262,6 @@ player.play()`,
       decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
     };
     const ktLines: string[] = [];
-    let ktNeedsLocationImport = false;
     // `location` + `name`, not a hand-assembled path: `MediaCache.create`
     // resolves the directory from the `Context` it is given - including
     // `noBackupFilesDir` for "files", which keeps re-downloadable media out of
@@ -5201,10 +5279,8 @@ player.play()`,
     } else {
       if (!mobileLocationAtDefault) {
         ktLines.push(`    location = ${ktLocationExpr},`);
-        ktNeedsLocationImport = true;
       } else if (opts.verbose) {
         ktLines.push(`    location = CacheLocation.CACHE, // default - context.cacheDir, reclaimable by the OS`);
-        ktNeedsLocationImport = true;
       }
       if (cacheName) {
         ktLines.push(`    name = ${JSON.stringify(cacheName)},`);
@@ -5240,14 +5316,14 @@ player.play()`,
       ktLines.push(`    defaultTTL = null, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
-      ktLines.push(`    layout = StorageLayout.${layout.toUpperCase()},`);
+      ktLines.push(`    layout = ${JSON.stringify(layout)},`);
     } else if (opts.verbose) {
-      ktLines.push(`    layout = StorageLayout.MIRROR, // default - on-disk tree mirrors URL paths`);
+      ktLines.push(`    layout = "mirror", // default - on-disk tree mirrors URL paths`);
     }
     if (defaultNaming !== "original") {
-      ktLines.push(`    defaultNaming = NamingStrategy.${defaultNaming.toUpperCase()},`);
+      ktLines.push(`    defaultNaming = ${JSON.stringify(defaultNaming)},`);
     } else if (opts.verbose) {
-      ktLines.push(`    defaultNaming = NamingStrategy.ORIGINAL, // default - keep server file names`);
+      ktLines.push(`    defaultNaming = "original", // default - keep server file names`);
     }
     if (!evictionAtDefault) {
       ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
@@ -5362,23 +5438,19 @@ player.play()`,
         options = StreamingSessionOptions(prefetchSeconds = ${ktVnum.prefetch}, fetchAheadSeconds = ${ktVnum.fetchAhead}),
     `
         : "downloadMode = VideoDownloadMode.PROGRESSIVE";
-    return {
-      install: '// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:1.0.0")',
-      init: `import dev.mediacache.MediaCache${ktLines.length === 0 ? "" : `
-import dev.mediacache.CacheConfig
-import dev.mediacache.CacheStrategy
-import dev.mediacache.StorageLayout
-import dev.mediacache.NamingStrategy`}${ktNeedsLocationImport ? "\nimport dev.mediacache.CacheLocation" : ""}${customLoggerOn(ctx) ? "\nimport dev.mediacache.MediaCacheLogger\nimport dev.mediacache.toAndroidPriority" : ""}
-${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.kotlin.join("\n")}\n` : ""}${
-        ktLines.length === 0
-          ? `
+    const ktBody = `${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.kotlin.join("\n")}\n` : ""}${
+      ktLines.length === 0
+        ? `
 val cache = MediaCache.create(context)`
-          : `
+        : `
 val config = CacheConfig(
 ${ktLines.join("\n")}
 )
 val cache = MediaCache.create(context, config)`
-      }`,
+    }`;
+    return {
+      install: '// Add to build.gradle.kts:\nimplementation("dev.mediacache:media-cache:1.0.0")',
+      init: `${kotlinImports(ktBody).join("\n")}\n${ktBody}`,
       usage: `// Image / file - cache.get returns a Handle: awaitable + observable.
 val handle = cache.get(${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}") // stable cache key - resolveSignedUrl mints the URL` : `"https://cdn.example.com/image.jpg")`}
 val result = handle.await()
