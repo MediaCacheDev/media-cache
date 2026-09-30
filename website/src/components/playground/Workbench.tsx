@@ -29,6 +29,7 @@ import {
   OPFSStorageAdapter,
 } from "media-cache/web";
 import { CacheProvider } from "media-cache/react";
+import Link from "@docusaurus/Link";
 
 import { createPlaygroundOrigin, VIDEO_URL } from "./origin";
 import type { PlaygroundOrigin } from "./origin";
@@ -50,7 +51,9 @@ import { Controls } from "./controls/Controls";
 import { VideoStage } from "./stages/VideoStage";
 import { ImagesStage } from "./stages/ImagesStage";
 import { DataStage } from "./stages/DataStage";
+import { EvictionStage } from "./stages/EvictionStage";
 import { Stories } from "./Stories";
+import { STAGES, stagePath } from "./routes";
 import type { PanelEvent, PlaygroundActions, VideoHandle } from "./types";
 import styles from "./playground.module.css";
 
@@ -58,12 +61,6 @@ import styles from "./playground.module.css";
 const NARROW_MAX = 996;
 
 const MAX_EVENTS = 200;
-
-const STAGES: { id: StageId; label: string }[] = [
-  { id: "video", label: "Video" },
-  { id: "images", label: "Images" },
-  { id: "data", label: "Data (JSON)" },
-];
 
 function createStorage(id: StorageId): StorageAdapter {
   const name = "media-cache-playground";
@@ -101,7 +98,13 @@ function createCache(config: BuildConfig, origin: PlaygroundOrigin): MediaCache 
   });
 }
 
-export default function Workbench() {
+export default function Workbench({
+  stage,
+  onStage,
+}: {
+  stage: StageId;
+  onStage(stage: StageId): void;
+}) {
   // One origin for the life of the page: rebuilding the cache must not wipe
   // the request log, or "Apply keeps your data" would be unprovable.
   const [origin] = useState(createPlaygroundOrigin);
@@ -114,7 +117,6 @@ export default function Workbench() {
   const [prefetching, setPrefetching] = useState(false);
   /** Reopens the stream session without rebuilding the cache. */
   const [videoEpoch, setVideoEpoch] = useState(0);
-  const [stage, setStage] = useState<StageId>("video");
   const [events, setEvents] = useState<PanelEvent[]>([]);
   const [narrow, setNarrow] = useState(false);
   // Two "press the button again" counters, held here rather than in the stages
@@ -250,7 +252,7 @@ export default function Workbench() {
 
   const actions: PlaygroundActions = useMemo(
     () => ({
-      setStage,
+      setStage: onStage,
       setRequest: (next) => setRequest((prev) => ({ ...prev, ...next })),
       setKnobs: origin.setKnobs,
       setDraft: updateDraft,
@@ -265,8 +267,12 @@ export default function Workbench() {
       fetchBroken: (times) => setBrokenNonce((n) => n + times),
       clearFailures: () => cache.clearFailures(),
     }),
-    [applyConfig, cache, clearData, origin, updateDraft],
+    [applyConfig, cache, clearData, onStage, origin, updateDraft],
   );
+
+  // A simulation of its own: the live cache's controls and instruments say
+  // nothing about it, so the eviction demo takes the full width instead.
+  const standalone = stage === "eviction";
 
   return (
     <CacheProvider value={cache}>
@@ -291,21 +297,23 @@ export default function Workbench() {
         */}
         <Hud log={log} />
 
-        <div className={styles.workbench}>
+        <div className={styles.workbench} data-standalone={standalone}>
           <div className={styles.stageColumn}>
             <nav className={styles.stageTabs} aria-label="Scenario">
               {STAGES.map((entry) => (
-                <button
+                <Link
                   key={entry.id}
-                  type="button"
+                  to={stagePath(entry.id)}
                   className={styles.stageTab}
                   data-active={stage === entry.id}
-                  onClick={() => setStage(entry.id)}
+                  aria-current={stage === entry.id ? "page" : undefined}
                 >
                   {entry.label}
-                </button>
+                </Link>
               ))}
             </nav>
+
+            {standalone && <EvictionStage />}
 
             {/*
               Keyed on the cache instance. The streaming hook only re-runs when
@@ -314,72 +322,78 @@ export default function Workbench() {
               honest thing and the demonstration - the gallery repopulating from
               a rebuilt cache is the point of Apply.
             */}
-            <div className={styles.stage} key={generation}>
-              {stage === "video" && (
-                /*
-                  Keyed on the streaming options as well as the cache. They are
-                  read once when `cache.stream()` opens a session and the feed
-                  loop closes over them, so a live session cannot be re-steered
-                  - remounting is what makes the controls mean anything. The
-                  bytes already cached are untouched, so the buffer bar refills
-                  from storage immediately, which is its own demonstration.
-                */
-                <VideoStage
-                  key={`${videoEpoch}:${video.prefetchSeconds}:${video.fetchAheadSeconds}:${video.downloadMode}`}
-                  origin={origin}
-                  request={request}
-                  video={video}
-                  ref={videoRef}
-                  onStreamEvent={pushEvent}
-                />
-              )}
-              {stage === "images" && (
-                <ImagesStage
-                  request={request}
-                  pass={galleryPass}
-                  onReload={() => setGalleryPass((n) => n + 1)}
-                />
-              )}
-              {stage === "data" && (
-                <DataStage
-                  origin={origin}
-                  request={request}
-                  fetchNonce={fetchNonce}
-                  brokenNonce={brokenNonce}
-                  negativeCacheOn={applied.negativeCache}
-                />
-              )}
-            </div>
+            {!standalone && (
+              <div className={styles.stage} key={generation}>
+                {stage === "video" && (
+                  /*
+                    Keyed on the streaming options as well as the cache. They are
+                    read once when `cache.stream()` opens a session and the feed
+                    loop closes over them, so a live session cannot be re-steered
+                    - remounting is what makes the controls mean anything. The
+                    bytes already cached are untouched, so the buffer bar refills
+                    from storage immediately, which is its own demonstration.
+                  */
+                  <VideoStage
+                    key={`${videoEpoch}:${video.prefetchSeconds}:${video.fetchAheadSeconds}:${video.downloadMode}`}
+                    origin={origin}
+                    request={request}
+                    video={video}
+                    ref={videoRef}
+                    onStreamEvent={pushEvent}
+                  />
+                )}
+                {stage === "images" && (
+                  <ImagesStage
+                    request={request}
+                    pass={galleryPass}
+                    onReload={() => setGalleryPass((n) => n + 1)}
+                  />
+                )}
+                {stage === "data" && (
+                  <DataStage
+                    origin={origin}
+                    request={request}
+                    fetchNonce={fetchNonce}
+                    brokenNonce={brokenNonce}
+                    negativeCacheOn={applied.negativeCache}
+                  />
+                )}
+              </div>
+            )}
           </div>
 
-          <div className={styles.controlColumn}>
-            <Controls
-              draft={draft}
-              applied={applied}
-              dirty={dirty}
-              request={request}
-              video={video}
-              showVideo={stage === "video"}
-              prefetching={prefetching}
-              knobs={knobs}
-              onDraft={updateDraft}
-              onRequest={(next) => setRequest((prev) => ({ ...prev, ...next }))}
-              onVideo={(next) => setVideo((prev) => ({ ...prev, ...next }))}
-              onPrefetchVideo={() => void prefetchVideo()}
-              onKnobs={origin.setKnobs}
-              onApply={applyConfig}
-              onClear={() => void clearData()}
-            />
-          </div>
+          {!standalone && (
+            <div className={styles.controlColumn}>
+              <Controls
+                draft={draft}
+                applied={applied}
+                dirty={dirty}
+                request={request}
+                video={video}
+                showVideo={stage === "video"}
+                prefetching={prefetching}
+                knobs={knobs}
+                onDraft={updateDraft}
+                onRequest={(next) => setRequest((prev) => ({ ...prev, ...next }))}
+                onVideo={(next) => setVideo((prev) => ({ ...prev, ...next }))}
+                onPrefetchVideo={() => void prefetchVideo()}
+                onKnobs={origin.setKnobs}
+                onApply={applyConfig}
+                onClear={() => void clearData()}
+              />
+            </div>
+          )}
         </div>
 
-        <Instruments
-          log={log}
-          events={events}
-          onClearLog={origin.clearLog}
-          onClearEvents={() => setEvents([])}
-          storageLabel={applied.storage}
-        />
+        {!standalone && (
+          <Instruments
+            log={log}
+            events={events}
+            onClearLog={origin.clearLog}
+            onClearEvents={() => setEvents([])}
+            storageLabel={applied.storage}
+          />
+        )}
       </div>
     </CacheProvider>
   );

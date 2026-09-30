@@ -19,7 +19,7 @@
 
 import type { CacheStrategy } from "media-cache";
 
-export type StageId = "video" | "images" | "data";
+export type { StageId } from "./routes";
 
 export type StorageId = "cacheapi" | "idb" | "opfs" | "memory";
 

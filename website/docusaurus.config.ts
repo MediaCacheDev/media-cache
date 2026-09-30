@@ -4,6 +4,8 @@ import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 import type { PrismTheme } from "prism-react-renderer";
 
+import { PLAYGROUND_PATH, STAGE_IDS } from "./src/components/playground/routes";
+
 /**
  * A theme that styles nothing, so `src/css/prism-otoe.css` can style
  * everything. See the `prism` block below for why.
@@ -190,6 +192,29 @@ const config: Config = {
               fallback: { "fs/promises": false },
             },
           };
+        },
+      };
+    },
+    /**
+     * `/playground` and one URL per tab (`/playground/video`, …). The tabs are
+     * children of a single parent route rather than separate pages: separate
+     * pages would remount on every tab switch and throw away the live cache,
+     * while leaf routes under one parent each still get prerendered.
+     */
+    function playgroundRoutes() {
+      return {
+        name: "media-cache-playground-routes",
+        async contentLoaded({ actions }) {
+          actions.addRoute({
+            path: PLAYGROUND_PATH,
+            exact: false,
+            component: "@site/src/components/playground/PlaygroundRoute",
+            routes: ["", ...STAGE_IDS.map((id) => `/${id}`)].map((suffix) => ({
+              path: `${PLAYGROUND_PATH}${suffix}`,
+              exact: true,
+              component: "@site/src/components/playground/StageRoute",
+            })),
+          });
         },
       };
     },

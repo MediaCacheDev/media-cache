@@ -15,14 +15,22 @@
 import React, { Suspense } from "react";
 import BrowserOnly from "@docusaurus/BrowserOnly";
 
+import type { StageId } from "./routes";
+
 const Workbench = React.lazy(() => import("./Workbench"));
 
-export default function Playground() {
+export default function Playground({
+  stage,
+  onStage,
+}: {
+  stage: StageId;
+  onStage(stage: StageId): void;
+}) {
   return (
     <BrowserOnly fallback={<Loading />}>
       {() => (
         <Suspense fallback={<Loading />}>
-          <Workbench />
+          <Workbench stage={stage} onStage={onStage} />
         </Suspense>
       )}
     </BrowserOnly>

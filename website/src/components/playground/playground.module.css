@@ -163,7 +163,8 @@
   align-items: start;
 }
 
-.root[data-narrow="true"] .workbench {
+.root[data-narrow="true"] .workbench,
+.workbench[data-standalone="true"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -200,6 +201,34 @@
 .instrumentTab[data-active="true"] {
   color: var(--ifm-font-color-base);
   border-bottom-color: var(--pg-accent);
+}
+
+/* The stage tabs are links, one URL each. */
+.stageTab {
+  display: inline-flex;
+  align-items: center;
+}
+
+.stageTab:hover {
+  color: var(--ifm-font-color-base);
+  text-decoration: none;
+}
+
+.evictionStage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The demo carries a docs-flow margin; here the column gap spaces it. */
+.evictionStage > :last-child {
+  margin: 0;
+}
+
+.evictionIntro {
+  max-width: 78ch;
+  margin: 0;
+  color: var(--pg-muted);
 }
 
 .count {
