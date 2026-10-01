@@ -216,7 +216,7 @@ function isJsCore(ctx: ConfigContext): boolean {
   // ships only to iOS + Android in this configurator (Flutter web exists
   // upstream but the cache plugin doesn't support it).
   if (["react-native", "ionic"].includes(p) && ctx.targetPlatforms.includes("web")) return true;
-  if (p === "react-native") {
+  if (p === "react-native" || p === "ionic") {
     if (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend === "js") return true;
     if (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend === "js") return true;
   }
@@ -226,12 +226,12 @@ function isJsCore(ctx: ConfigContext): boolean {
 function isCppCore(ctx: ConfigContext): boolean {
   const p = ctx.platform;
   if (["ios", "android", "desktop-cpp"].includes(p)) return true;
-  if (p === "react-native") {
+  if (p === "react-native" || p === "ionic") {
     if (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend !== "js") return true;
     if (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend !== "js") return true;
     return false;
   }
-  if (["flutter", "ionic"].includes(p)) {
+  if (p === "flutter") {
     return ctx.targetPlatforms.some((t) => t === "ios" || t === "android");
   }
   return false;
@@ -275,6 +275,24 @@ function usesWebJsCore(ctx: ConfigContext): boolean {
 }
 
 /**
+ * Ionic running the JS core inside the iOS / Android WebView. It is a browser
+ * engine, so the web storage and index adapters apply - but there is no
+ * Service Worker for the app's scheme, and its requests are browser requests.
+ */
+function ionicJsOnDevice(ctx: ConfigContext): boolean {
+  if (ctx.platform !== "ionic") return false;
+  return (
+    (ctx.targetPlatforms.includes("ios") && ctx.singleSelections.iosBackend === "js") ||
+    (ctx.targetPlatforms.includes("android") && ctx.singleSelections.androidBackend === "js")
+  );
+}
+
+/** A JS core running in a browser engine: a web build, or Ionic's WebView on a device. */
+function usesBrowserJsCore(ctx: ConfigContext): boolean {
+  return usesWebJsCore(ctx) || ionicJsOnDevice(ctx);
+}
+
+/**
  * React Native running the JS engine on a mobile target (C++ core excluded
  * for iOS and/or Android). The native-FS adapters (RNFS / Expo FS /
  * Blob Util) implement the optional `StorageAdapter.downloadToStorage()`
@@ -297,15 +315,32 @@ function rnJsOnMobile(ctx: ConfigContext): boolean {
 //
 // On a hybrid stack each selected target runs its own backend, so the
 // storage adapter is chosen per target: web adapters for the web build,
-// native-FS adapters for RN's JS engine on iOS/Android. Selection keys:
-// `storageWeb`, `storageIos`, `storageAndroid` (plain web frameworks keep
-// the single `storage` key).
+// native-FS adapters for RN's JS engine on iOS/Android, web adapters again
+// for Ionic's JS core in the device WebView. Selection keys: `storageWeb`,
+// `storageIos`, `storageAndroid` (RN), `ionicStorageIos`,
+// `ionicStorageAndroid` (Ionic - kept apart because the two stacks offer
+// different adapters on a device). Plain web frameworks keep `storage`.
 
 const WEB_STORAGE_IDS = ["cache-api", "indexeddb", "opfs", "memory", "custom-storage"];
 const RN_MOBILE_STORAGE_IDS = ["rnfs", "expo-fs", "blob-util", "custom-storage"];
 
-/** Derive a target-scoped picker section from the base storage section. */
-function storageSubsection(label: string, description: string, ids: string[]): FeatureSection {
+/** Ionic's storage choice for the JS core on a device target. */
+function ionicDeviceStorage(ctx: ConfigContext, target: string): string {
+  const sel = target === "ios" ? ctx.singleSelections.ionicStorageIos : ctx.singleSelections.ionicStorageAndroid;
+  return sel && WEB_STORAGE_IDS.includes(sel) ? sel : "cache-api";
+}
+
+/**
+ * Derive a target-scoped picker section from the base storage section.
+ * `withoutServiceWorker` is for targets no Service Worker can front, where
+ * the SW toggle must not disable an adapter.
+ */
+function storageSubsection(
+  label: string,
+  description: string,
+  ids: string[],
+  withoutServiceWorker = false,
+): FeatureSection {
   const base = JS_FEATURES.find((s) => s.id === "storage")!;
   return {
     ...base,
@@ -315,7 +350,11 @@ function storageSubsection(label: string, description: string, ids: string[]): F
     // platform-global) are replaced by this explicit filter.
     choices: base.choices
       .filter((c) => ids.includes(c.id))
-      .map((c) => ({ ...c, showWhen: undefined })),
+      .map((c) => ({
+        ...c,
+        showWhen: undefined,
+        ...(withoutServiceWorker ? { disabledWhen: undefined, disabledMessage: undefined } : {}),
+      })),
   };
 }
 
@@ -473,8 +512,8 @@ class MyStorageAdapter implements StorageAdapter {
     description:
       "Where entry metadata lives (JS core). Default: a companion index on the same backend as your storage adapter, in a separate bucket/db/dir",
     // Ionic's native index is picked in the C++ core section; this one is
-    // its JS engine's, so it only applies with a web target.
-    showWhen: (ctx) => ctx.platform !== "ionic" || ctx.targetPlatforms.includes("web"),
+    // its JS core's, so it only applies where a target runs the JS core.
+    showWhen: (ctx) => ctx.platform !== "ionic" || isJsCore(ctx),
     choices: [
       {
         id: "same-as-storage",
@@ -484,9 +523,9 @@ class MyStorageAdapter implements StorageAdapter {
         description:
           "Default - the data adapter's companion granular index on the same backend family (separate bucket/db/dir); backends without one fall back to a blob record on the data store",
       },
-      { id: "cache-api-index", label: "Cache API", icon: LuArchive, showWhen: usesWebJsCore, importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', description: "Granular index on the Cache API - one record per entry in its own bucket" },
-      { id: "indexeddb-index", label: "IndexedDB", icon: LuDatabase, showWhen: usesWebJsCore, importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', description: "Granular index in its own IndexedDB database - indexed per-entry rows" },
-      { id: "opfs-index", label: "OPFS", icon: LuFolderLock, showWhen: usesWebJsCore, importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', configEntry: "indexStorage: new OPFSIndexAdapter({ directoryName: \"my-cache-index\" })", description: "Granular index in its own OPFS directory - real files, append-friendly" },
+      { id: "cache-api-index", label: "Cache API", icon: LuArchive, showWhen: usesBrowserJsCore, importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new CacheApiIndexAdapter({ cacheName: "my-cache-index" })', description: "Granular index on the Cache API - one record per entry in its own bucket" },
+      { id: "indexeddb-index", label: "IndexedDB", icon: LuDatabase, showWhen: usesBrowserJsCore, importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";', configEntry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', description: "Granular index in its own IndexedDB database - indexed per-entry rows" },
+      { id: "opfs-index", label: "OPFS", icon: LuFolderLock, showWhen: usesBrowserJsCore, importLine: 'import { OPFSIndexAdapter } from "media-cache/web";', configEntry: "indexStorage: new OPFSIndexAdapter({ directoryName: \"my-cache-index\" })", description: "Granular index in its own OPFS directory - real files, append-friendly" },
       { id: "memory-index", label: "Memory", icon: LuMemoryStick, importLine: 'import { MemoryIndexAdapter } from "media-cache";', configEntry: "indexStorage: new MemoryIndexAdapter()", description: "Ephemeral in-RAM index - for tests / fully in-memory caches (metadata is lost on reload)" },
       {
         id: "custom-index",
@@ -6378,7 +6417,6 @@ await controller.initialize();
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
     const webActive = ctx.targetPlatforms.includes("web");
-    const deviceTargets = ctx.targetPlatforms.filter((t) => t === "ios" || t === "android");
     // Both engines take these; each engine's own fields go in its factory.
     const ionicLines: string[] = [];
     const nativeLines: string[] = [];
@@ -6537,15 +6575,16 @@ await controller.initialize();
       JS_FEATURES.find((sec) => sec.id === sectionId)?.choices.find((c) => c.id === id);
     const entryOf = (c: { configEntry?: string | ((ctx: ConfigContext) => string) } | undefined) =>
       typeof c?.configEntry === "function" ? c.configEntry(ctx) : c?.configEntry;
-    if (webActive) {
-      const webSel = ctx.singleSelections.storageWeb ?? "cache-api";
-      const storageChoice = jsChoice("storage", webSel);
-      if (webSel !== "cache-api" && storageChoice) {
-        if (storageChoice.importLine) jsImports.push(storageChoice.importLine);
-        jsLines.push(`    ${entryOf(storageChoice)},`);
-      } else if (opts.verbose) {
-        jsLines.push(`    // storage: default - the Cache API, in the "media-cache" bucket`);
-      }
+
+    // Each device target runs the engine picked for it; web is always JS.
+    const ORDER = ["ios", "android", "web"];
+    const active = ORDER.filter((t) => ctx.targetPlatforms.includes(t));
+    const engineOf = (t: string) =>
+      t !== "web" && ctx.singleSelections[`${t}Backend`] !== "js" ? "native" : "js";
+    const nativeTargets = active.filter((t) => engineOf(t) === "native");
+    const jsTargets = active.filter((t) => engineOf(t) === "js");
+
+    if (jsTargets.length > 0) {
       const indexSel = ctx.singleSelections.index ?? "same-as-storage";
       const indexChoice = indexSel === "same-as-storage" ? undefined : jsChoice("index", indexSel);
       if (indexChoice && entryOf(indexChoice)) {
@@ -6563,6 +6602,15 @@ await controller.initialize();
         );
       }
     }
+    const storageLines = (t: string): string[] => {
+      const sel = t === "web" ? ctx.singleSelections.storageWeb ?? "cache-api" : ionicDeviceStorage(ctx, t);
+      const choice = jsChoice("storage", sel);
+      if (sel !== "cache-api" && choice) {
+        if (choice.importLine && !jsImports.includes(choice.importLine)) jsImports.push(choice.importLine);
+        return [`    ${entryOf(choice)},`];
+      }
+      return opts.verbose ? [`    // storage: default - the Cache API, in the "media-cache" bucket`] : [];
+    };
 
     // Service Worker (web only): the app registers it, before the first
     // request, so cached bytes are served at the original URL with no blob
@@ -6583,40 +6631,42 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
 
     const capSymbols = [
       "MediaCache",
-      ...(deviceTargets.length > 0 ? ["NativeMediaCache"] : []),
-      ...(webActive ? ["JsMediaCache"] : []),
+      ...(nativeTargets.length > 0 ? ["NativeMediaCache"] : []),
+      ...(jsTargets.length > 0 ? ["JsMediaCache"] : []),
       "type MediaCachePlayerElement",
     ];
-    const hasShared = ionicLines.length > 0;
-    // Engine lines are written for a factory nested one level deep (inside
-    // the async SW wrapper); `nested: false` pulls them back out to the top.
-    const factoryBody = (lines: string[], nested: boolean) => {
-      const body = [...(hasShared ? ["    ...shared,"] : []), ...lines];
-      if (body.length === 0) return "";
-      if (lines.length === 0) return "shared";
-      const shift = (l: string) => (nested ? l : l.replace(/^ {2}/, ""));
-      return `{\n${body.map(shift).join("\n")}\n${nested ? "  " : ""}}`;
+    // One inline factory per target, the same shape as React Native: each
+    // carries every field it takes, even where two come out identical.
+    const factoryCall = (engine: string, lines: string[], indent: string) => {
+      const body = [...ionicLines.map((l) => `  ${l}`), ...lines].map((l) => `${indent}${l}`);
+      return body.length === 0
+        ? `${engine}.create({})`
+        : `${engine}.create({\n${body.join("\n")}\n${indent}  })`;
     };
-    const factories: string[] = [];
-    if (deviceTargets.length > 0) {
-      factories.push(`const native = () => NativeMediaCache.create(${factoryBody(nativeLines, false)});`);
-    }
-    if (webActive) {
-      factories.push(
-        ionicSw
-          ? `const js = async () => {
-  // Recommended: the SW serves cached bytes at the original URL - no blob
-  // URLs pinning payloads in memory (everything works without it too).
-  await registerMediaCacheSW('/media-cache-sw.js', { waitForControl: true });
-  return JsMediaCache.create(${factoryBody(jsLines, true)});
-};`
-          : `const js = () => JsMediaCache.create(${factoryBody(jsLines, false)});`,
-      );
-    }
-    const pickerEntries = [
-      ...deviceTargets.map((t) => `  ${t}: native,`),
-      ...(webActive ? ["  web: js,"] : []),
-    ];
+    const pickerEntries = ["web", "ios", "android"]
+      .filter((t) => active.includes(t))
+      .map((t) => {
+        if (engineOf(t) === "native") return `  ${t}: () => ${factoryCall("NativeMediaCache", nativeLines, "")},`;
+        const lines = [...storageLines(t), ...jsLines];
+        if (t !== "web" || !ionicSw) return `  ${t}: () => ${factoryCall("JsMediaCache", lines, "")},`;
+        return `  ${t}: async () => {
+    // Recommended: the SW serves cached bytes at the original URL - no blob
+    // URLs pinning payloads in memory (everything works without it too).
+    await registerMediaCacheSW('/media-cache-sw.js', { waitForControl: true });
+    return ${factoryCall("JsMediaCache", lines, "  ")};
+  },`;
+      });
+    const iosJsVideo = jsTargets.includes("ios");
+    const videoEngineNote =
+      nativeTargets.length > 0 && jsTargets.length > 0
+        ? `On the C++ core an AVPlayer / ExoPlayer
+// view tracks the element's box and is clipped to it, so it sits inline with
+// your content; on the JS core the element plays a <video> of its own.`
+        : nativeTargets.length > 0
+          ? `An AVPlayer / ExoPlayer view tracks the
+// element's box and is clipped to it, so it sits inline with your content.`
+          : `The element plays a <video> of its own,
+// laid out and clipped by CSS like the rest of the page.`;
     return {
       // `media-cache` is a required peer of `media-cache-capacitor` (the JS
       // engine is the core itself), so the app installs both - the same shape
@@ -6632,12 +6682,8 @@ npx cap sync`,
       // same either way.
       init: `import { ${capSymbols.join(", ")} } from 'media-cache-capacitor';${jsImports.length ? `\n${jsImports.join("\n")}` : ""}${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
-${hasShared ? `const shared = {
-${ionicLines.join("\n")}
-} as const;
-` : ""}${factories.join("\n")}
-
-// Only the running platform's factory is called.
+// Each per-platform factory only runs on the matching platform,
+// so the native engine is never created on web (and vice versa).
 const cache = await MediaCache.create({
 ${pickerEntries.join("\n")}
 });`,
@@ -6654,13 +6700,13 @@ const off = handle.on('downloadProgress', (e) => {
 const entry = await handle;
 off();
 
-// Video, stream-while-cache. On the native engine an AVPlayer / ExoPlayer
-// view tracks the element's box and is clipped to it, so it sits inline with
-// your content; on the JS engine the element plays a <video> of its own.${opts.verbose ? `
-// playback-mode "stream" is the default - "download" plays a finished local file;
-// player-position "overlay" is the default - or "behind" (cut-out layout, native only).` : ""}
+// Video, stream-while-cache. ${videoEngineNote}${iosJsVideo ? `
+// The JS core on iOS has no MediaSource: video downloads, then plays, and
+// HLS / DASH need the C++ core.` : ""}${opts.verbose ? `
+// playback-mode "stream" is the default - "download" plays a finished local file;${nativeTargets.length > 0 ? `
+// player-position "overlay" is the default - or "behind" (cut-out layout, C++ core only).` : ""}` : ""}
 //   <media-cache-player url="https://cdn.example.com/movie.mp4"${opts.verbose ? `
-//     playback-mode="stream" player-position="overlay"` : ""}${opts.verbose || ionVnum.anyChanged ? `
+//     playback-mode="stream"${nativeTargets.length > 0 ? ` player-position="overlay"` : ""}` : ""}${opts.verbose || ionVnum.anyChanged ? `
 //     stream-options='{"prefetchSeconds":${ionVnum.prefetch},"fetchAheadSeconds":${ionVnum.fetchAhead}}'` : ""}
 //     style="width: 100%; aspect-ratio: 16/9;"></media-cache-player>
 const player = document.querySelector<MediaCachePlayerElement>('media-cache-player')!;
@@ -8692,6 +8738,8 @@ export function ConfiguratorPage() {
         storageWeb: "(StorageAdapter|storage[: =])",
         storageIos: "(StorageAdapter|storage[: =])",
         storageAndroid: "(StorageAdapter|storage[: =])",
+        ionicStorageIos: "(StorageAdapter|storage[: =])",
+        ionicStorageAndroid: "(StorageAdapter|storage[: =])",
         "native-storage": "(storageAdapterType|storage_adapter_type)",
         index: "(indexStorage|IndexAdapter)",
         "native-index": "(indexAdapterType|index_adapter_type)",
@@ -9023,7 +9071,7 @@ export function ConfiguratorPage() {
                     </button>
                   ))}
                 </div>
-                {platform === "react-native" && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
+                {(platform === "react-native" || platform === "ionic") && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
                   <div className="cfg-backend-pickers">
                     {targetPlatforms.includes("ios") && (
                       <div className="cfg-backend-row">
@@ -9599,13 +9647,15 @@ export function ConfiguratorPage() {
                   const webTarget = targetPlatforms.includes("web");
                   const iosJs = platform === "react-native" && targetPlatforms.includes("ios") && singleSelections.iosBackend === "js";
                   const androidJs = platform === "react-native" && targetPlatforms.includes("android") && singleSelections.androidBackend === "js";
+                  const ionicIosJs = platform === "ionic" && targetPlatforms.includes("ios") && singleSelections.iosBackend === "js";
+                  const ionicAndroidJs = platform === "ionic" && targetPlatforms.includes("android") && singleSelections.androidBackend === "js";
                   const nativeTargets = HYBRID_TARGETS.filter(
                     (t) =>
                       t.id !== "web" &&
                       targetPlatforms.includes(t.id) &&
-                      !(platform === "react-native" && singleSelections[`${t.id}Backend`] === "js"),
+                      !((platform === "react-native" || platform === "ionic") && singleSelections[`${t.id}Backend`] === "js"),
                   );
-                  if (!webTarget && !iosJs && !androidJs && nativeTargets.length === 0) return null;
+                  if (!webTarget && !iosJs && !androidJs && !ionicIosJs && !ionicAndroidJs && nativeTargets.length === 0) return null;
                   return (
                     // Match the parent .cfg-pickers rhythm (flex column, 16px gap)
                     // so per-target pickers + cards don't collapse together.
@@ -9647,6 +9697,54 @@ export function ConfiguratorPage() {
                           onSelect={(id) => handleSingleSelect("storageAndroid", id)}
                           ctx={ctx}
                         />
+                      )}
+                      {ionicIosJs && (
+                        <PillPicker
+                          section={storageSubsection(
+                            "Storage \u2014 iOS (JS core)",
+                            "Adapter for the JS core in the iOS WebView",
+                            WEB_STORAGE_IDS,
+                            true,
+                          )}
+                          selected={ionicDeviceStorage(ctx, "ios")}
+                          onSelect={(id) => handleSingleSelect("ionicStorageIos", id)}
+                          ctx={ctx}
+                        />
+                      )}
+                      {ionicAndroidJs && (
+                        <PillPicker
+                          section={storageSubsection(
+                            "Storage \u2014 Android (JS core)",
+                            "Adapter for the JS core in the Android WebView",
+                            WEB_STORAGE_IDS,
+                            true,
+                          )}
+                          selected={ionicDeviceStorage(ctx, "android")}
+                          onSelect={(id) => handleSingleSelect("ionicStorageAndroid", id)}
+                          ctx={ctx}
+                        />
+                      )}
+                      {/* Ionic's JS core on a device is a browser engine inside
+                          the app: browser rules apply where the C++ core's
+                          native requests are exempt. */}
+                      {(ionicIosJs || ionicAndroidJs) && (
+                        <div className="cfg-section cfg-optin-section" style={{ borderLeft: "3px solid var(--otoe-warning)" }}>
+                          <p className="cfg-section-desc" style={{ margin: 0 }}>
+                            <Glyph icon={LuTriangleAlert} inline /><strong>JS core in the device WebView:</strong>{" "}
+                            its requests are the WebView&apos;s, so the media host must allow CORS from the
+                            app&apos;s origin (<code>capacitor://localhost</code> / <code>https://localhost</code>),
+                            including the <code>Range</code> header for video. On Android an{" "}
+                            <code>http://</code> URL is mixed content and fails unless{" "}
+                            <code>android.allowMixedContent</code> is set. Storage is the WebView&apos;s, with its
+                            quota, and no Service Worker fronts it.
+                          </p>
+                          {ionicIosJs && (
+                            <p className="cfg-section-desc" style={{ margin: "8px 0 0" }}>
+                              <Glyph icon={LuFilm} inline />iOS&apos;s WebView has no <code>MediaSource</code>, so
+                              video downloads, then plays, and HLS / DASH need the C++ core.
+                            </p>
+                          )}
+                        </div>
                       )}
                       {/* RN with the JS engine on a mobile target: the native-FS
                           adapters implement downloadToStorage(), a native
