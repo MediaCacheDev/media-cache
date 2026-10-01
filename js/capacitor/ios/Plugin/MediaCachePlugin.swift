@@ -56,6 +56,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "compositeEvictMember", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeWriteChunk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeReadChunk", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readRange", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeGetRanges", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "compositeEvictChunk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createVideoMemberStore", returnType: CAPPluginReturnPromise),
@@ -1950,6 +1951,25 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let length = Int64(call.getInt("length") ?? -1)
         DispatchQueue.global(qos: .userInitiated).async {
             let bytes = cache.composite(key).readChunk(offset: offset, length: length)
+            call.resolve(["data": bytes?.base64EncodedString() as Any? ?? NSNull()])
+        }
+    }
+
+    /// `[fromBytes, toBytes)` of an entry's bytes, across chunk boundaries.
+    /// Waits up to 10 s for bytes a download is still writing; `data` is null
+    /// if the window is not complete by then.
+    @objc func readRange(_ call: CAPPluginCall) {
+        guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
+              let key = call.getString("key") else {
+            call.reject("cacheId, key required"); return
+        }
+        let fromBytes = Int64(call.getInt("fromBytes") ?? -1)
+        let toBytes = Int64(call.getInt("toBytes") ?? -1)
+        guard fromBytes >= 0, toBytes > fromBytes else {
+            call.reject("fromBytes >= 0 and toBytes > fromBytes required"); return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bytes = cache.readRange(key: key, fromBytes: fromBytes, toBytes: toBytes)
             call.resolve(["data": bytes?.base64EncodedString() as Any? ?? NSNull()])
         }
     }

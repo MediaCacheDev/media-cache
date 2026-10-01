@@ -9,17 +9,17 @@ import {
   IonChip,
 } from '@ionic/react';
 import { Capacitor } from '@capacitor/core';
-import { MediaCache } from 'media-cache-capacitor';
 import type {
   CacheStats,
   ByteRange,
+  MediaCachePlayerElement,
   VideoDownloadMode,
   VideoPlaybackEvent,
   VideoCacheProgressEvent,
   StreamingSessionOptions,
 } from 'media-cache-capacitor';
 import { mapBytesToTimeline } from 'media-cache/video';
-import { useCache } from '../App';
+import { useCache, useEngine } from '../App';
 import {
   VIDEO_ASSETS,
   SHOWCASE_ASSET_IDS,
@@ -35,10 +35,13 @@ declare global {
       'media-cache-player': React.DetailedHTMLProps<
         React.HTMLAttributes<HTMLElement> & {
           url?: string;
+          'mime-type'?: string;
           'prefetch-strategy'?: string;
           'playback-mode'?: 'stream' | 'download';
+          'stream-options'?: string;
           'player-id'?: string;
           'player-position'?: 'overlay' | 'behind';
+          muted?: string;
         },
         HTMLElement
       >;
@@ -49,6 +52,7 @@ declare global {
 type Tier = 'stream' | 'download';
 type Bitrate = 'auto' | 'lowest' | '500k';
 type Prefetch = 'none' | 'bytes' | 'seconds';
+type Position = 'overlay' | 'behind';
 
 const BITRATE_VALUE: Record<Bitrate, string> = {
   auto: 'auto',
@@ -78,12 +82,17 @@ function formatTime(s: number): string {
  * buffer bar, byte-range list, and push-driven videoCacheProgress stats. WebM/DASH
  * are excluded from the catalog subset so the demo is uniform on every platform.
  *
- * Uses the hybrid `<media-cache-player>` element (bounds sync) + imperative
- * `MediaCache.createPlayer`. The player is reset (but the cache is NOT) whenever
- * the selection changes, so cold→warm replay is observable in the stats.
+ * Everything goes through the `<media-cache-player>` element, so the page runs
+ * unchanged on either engine: on the native engine the element positions an
+ * AVPlayer / ExoPlayer view over (or, in cut-out mode, behind) itself and clips
+ * it as the page scrolls; on the JS engine it plays a `<video>` inside itself.
+ * The player is reset (but the cache is NOT) whenever the selection changes,
+ * so cold→warm replay is observable in the stats.
  */
 const VideoPage: React.FC = () => {
   const cache = useCache();
+  const engine = useEngine();
+  const platform = Capacitor.getPlatform();
 
   // ── Source picker state ──
   const [assetId, setAssetId] = useState<VideoAssetId>('faststart');
@@ -91,6 +100,7 @@ const VideoPage: React.FC = () => {
   const [downloadMode, setDownloadMode] = useState<VideoDownloadMode>('progressive');
   const [bitrate, setBitrate] = useState<Bitrate>('auto');
   const [prefetch, setPrefetch] = useState<Prefetch>('none');
+  const [position, setPosition] = useState<Position>('overlay');
 
   // ── Playback + stats state ──
   const [playing, setPlaying] = useState(false);
@@ -100,12 +110,10 @@ const VideoPage: React.FC = () => {
   const [cachedBytes, setCachedBytes] = useState(0);
   const [bufferedRanges, setBufferedRanges] = useState<ByteRange[]>([]);
   const [stats, setStats] = useState<CacheStats | null>(null);
-  const [playerId, setPlayerId] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const playerRef = useRef<HTMLElement | null>(null);
-  // Live playerId for effects / event filtering without stale closures.
-  const playerIdRef = useRef<string | null>(null);
+  const playerRef = useRef<MediaCachePlayerElement | null>(null);
 
   const asset = VIDEO_ASSETS[assetId];
   const adaptive = isAdaptive(assetId);
@@ -115,18 +123,32 @@ const VideoPage: React.FC = () => {
   const url = assetUrl(assetId);
   // Stable per-selection key so cold→warm replay is observable in the stats.
   const cacheKey = `showcase-${assetId}-${effectiveTier}`;
-  const iosBitrateHint = Capacitor.getPlatform() === 'ios' && bitrate !== 'auto';
+  // Only a native view has a position: a JS engine's `<video>` is page content.
+  const nativeView = engine === 'native';
+  const iosBitrateHint = platform === 'ios' && bitrate !== 'auto';
 
-  // Reset the native player (but NOT the cache) - used on selection change and
-  // "Restart". Destroys any live player and clears playback/stat state so a
-  // fresh play() cold-starts, letting warm-replay show up in the stats.
-  const resetPlayer = useCallback(async () => {
-    const pid = playerIdRef.current;
-    if (pid) {
-      await cache.destroyPlayer({ playerId: pid }).catch(() => {});
+  // The element reads its options when it creates the player, on the first
+  // play(). Streaming knobs travel as one `StreamingSessionOptions` bundle;
+  // `cacheKey` lives in it on both tiers so warm-replay keys stay stable.
+  const streamOptions = useMemo(() => {
+    const options: StreamingSessionOptions = { cacheKey };
+    if (adaptive) {
+      if (asset.format) options.format = asset.format;
+      if (bitrate !== 'auto') options.bitrate = BITRATE_VALUE[bitrate];
+    } else {
+      options.downloadMode = downloadMode;
+      if (prefetch === 'bytes') options.prefetchBytes = PREFETCH_BYTES;
+      else if (prefetch === 'seconds') options.prefetchSeconds = PREFETCH_SECONDS;
     }
-    playerIdRef.current = null;
-    setPlayerId(null);
+    return JSON.stringify(options);
+  }, [cacheKey, adaptive, asset, bitrate, downloadMode, prefetch]);
+
+  // Reset the player (but NOT the cache) - used on selection change and
+  // "Restart". Clears playback/stat state so a fresh play() cold-starts,
+  // letting warm-replay show up in the stats.
+  const resetPlayer = useCallback(async () => {
+    await playerRef.current?.destroy().catch(() => {});
+    setStarted(false);
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
@@ -134,14 +156,11 @@ const VideoPage: React.FC = () => {
     setCachedBytes(0);
     setBufferedRanges([]);
     setError(null);
-    playerRef.current?.removeAttribute('player-id');
   }, []);
 
-  // The element has no ambient cache: hand it this page's instance so its own
-  // play() path can create a player without going through this page.
+  // The element has no ambient cache: hand it this page's instance.
   useEffect(() => {
-    const el = playerRef.current as (HTMLElement & { cache?: unknown }) | null;
-    if (el) el.cache = cache;
+    if (playerRef.current) playerRef.current.cache = cache;
   }, [cache]);
 
   // Reset the player whenever the selection changes so warm-replay is
@@ -149,55 +168,42 @@ const VideoPage: React.FC = () => {
   useEffect(() => {
     resetPlayer();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assetId, tier, downloadMode, bitrate, prefetch]);
+  }, [assetId, tier, downloadMode, bitrate, prefetch, position]);
 
-  // Listen for playback + cache-progress events.
+  // The element's own events carry only its player's playback and cache
+  // progress - nothing to filter.
   useEffect(() => {
-    let removed = false;
-    const removeFns: Array<() => Promise<void>> = [];
-    const track = (p: Promise<{ remove: () => Promise<void> }>) => {
-      p.then((handle) => {
-        if (removed) handle.remove();
-        else removeFns.push(handle.remove);
-      });
+    const el = playerRef.current;
+    if (!el) return;
+    const onUpdate = (e: Event) => {
+      const event = (e as CustomEvent<VideoPlaybackEvent>).detail;
+      if (event.currentTime !== undefined) setCurrentTime(event.currentTime);
+      if (event.duration !== undefined && event.duration > 0) setDuration(event.duration);
+      if (event.isPlaying !== undefined) setPlaying(event.isPlaying);
     };
-
-    track(
-      cache.addListener('videoPlaybackEvent', (event: VideoPlaybackEvent) => {
-        if (playerIdRef.current && event.playerId && event.playerId !== playerIdRef.current) {
-          return;
-        }
-        if (event.error) {
-          setError(event.error);
-          setPlaying(false);
-          return;
-        }
-        if (event.currentTime !== undefined) setCurrentTime(event.currentTime);
-        if (event.duration !== undefined && event.duration > 0) setDuration(event.duration);
-        if (event.isPlaying !== undefined) setPlaying(event.isPlaying);
-      }),
-    );
-
+    const onError = (e: Event) => {
+      setError((e as CustomEvent<{ error?: string }>).detail.error ?? 'Playback failed');
+      setPlaying(false);
+    };
     // Push-driven cache progress (cached bytes / percent / byte ranges) for the
     // buffer bar - no per-video polling.
-    track(
-      cache.addListener('videoCacheProgress', (event: VideoCacheProgressEvent) => {
-        if (playerIdRef.current && event.playerId && event.playerId !== playerIdRef.current) {
-          return;
-        }
-        let total = event.totalSize;
-        if (total <= 0 && event.ranges.length > 0) {
-          total = Math.max(...event.ranges.map((r) => r.toBytes));
-        }
-        if (total > 0) setTotalSize(total);
-        setCachedBytes(event.cachedBytes);
-        setBufferedRanges(event.ranges);
-      }),
-    );
-
+    const onProgress = (e: Event) => {
+      const event = (e as CustomEvent<VideoCacheProgressEvent>).detail;
+      let total = event.totalSize;
+      if (total <= 0 && event.ranges.length > 0) {
+        total = Math.max(...event.ranges.map((r) => r.toBytes));
+      }
+      if (total > 0) setTotalSize(total);
+      setCachedBytes(event.cachedBytes);
+      setBufferedRanges(event.ranges);
+    };
+    el.addEventListener('player-update', onUpdate);
+    el.addEventListener('player-error', onError);
+    el.addEventListener('player-cache-progress', onProgress);
     return () => {
-      removed = true;
-      removeFns.forEach((fn) => fn());
+      el.removeEventListener('player-update', onUpdate);
+      el.removeEventListener('player-error', onError);
+      el.removeEventListener('player-cache-progress', onProgress);
     };
   }, []);
 
@@ -214,79 +220,32 @@ const VideoPage: React.FC = () => {
   }, [cache]);
 
   const handlePlay = useCallback(async () => {
-    if (playerIdRef.current) {
-      await cache.playerPlay({ playerId: playerIdRef.current });
-      setPlaying(true);
-      return;
-    }
-
+    const el = playerRef.current;
+    if (!el) return;
+    setError(null);
     try {
-      setError(null);
-
-      // Streaming knobs travel inside `options: StreamingSessionOptions` (NOT as
-      // top-level `downloadMode`). `cacheKey` lives in the bundle too so warm-replay
-      // keys stay stable across cold→warm plays.
-      const options: StreamingSessionOptions = { cacheKey };
-      if (adaptive) {
-        if (asset.format) options.format = asset.format;
-        // `bitrate` is newer than the published media-cache-capacitor types on
-        // some installs - cast so the forwarded knob stays strict-clean here and
-        // is a no-op on builds whose native layer doesn't read it yet.
-        if (bitrate !== 'auto') {
-          (options as StreamingSessionOptions & { bitrate?: string }).bitrate =
-            BITRATE_VALUE[bitrate];
-        }
-      } else {
-        options.downloadMode = downloadMode;
-        if (prefetch === 'bytes') options.prefetchBytes = PREFETCH_BYTES;
-        else if (prefetch === 'seconds') options.prefetchSeconds = PREFETCH_SECONDS;
+      // Creates the player on first use; a failure arrives as `player-error`.
+      await el.play();
+      if (el.playerId) {
+        setStarted(true);
+        setPlaying(true);
       }
-
-      // Download-then-play: fully fetch the file first, then hand the resolved
-      // local path to the player (no cache data source in the playback path).
-      let localSrc: string | undefined;
-      if (effectiveTier === 'download') {
-        const media = await cache.get(url, { cacheKey });
-        if (!media?.src) {
-          setError('Download produced no local file');
-          return;
-        }
-        localSrc = media.src;
-      }
-
-      const result = await cache.createPlayer({ url, mimeType: asset.mimeType, playbackMode: effectiveTier, playerPosition: 'overlay', localSrc, // Muted by default - this demo asserts caching/streaming behaviour, not
-        // audio, and keeps parity with the muted TestRunner e2e harness.
-        muted: true, options });
-
-      playerIdRef.current = result.playerId;
-      setPlayerId(result.playerId);
-
-      if (playerRef.current) {
-        playerRef.current.setAttribute('player-position', 'overlay');
-        playerRef.current.setAttribute('player-id', result.playerId);
-      }
-
-      await cache.playerPlay({ playerId: result.playerId });
-      setPlaying(true);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to start';
       console.error('Failed to start video:', e);
       setError(msg);
     }
-  }, [cache, url, asset, adaptive, bitrate, downloadMode, prefetch, effectiveTier, cacheKey]);
+  }, []);
 
   const handlePause = useCallback(async () => {
-    if (playerIdRef.current) {
-      await cache.playerPause({ playerId: playerIdRef.current });
-    }
+    await playerRef.current?.pause();
     setPlaying(false);
   }, []);
 
   const handleSeek = useCallback(
     async (fraction: number) => {
-      if (duration <= 0 || !playerIdRef.current) return;
-      const posMs = Math.round(duration * fraction * 1000);
-      await cache.playerSeek({ playerId: playerIdRef.current, positionMs: posMs });
+      if (duration <= 0) return;
+      await playerRef.current?.seek(Math.round(duration * fraction * 1000));
     },
     [duration],
   );
@@ -305,7 +264,7 @@ const VideoPage: React.FC = () => {
   );
 
   const cachedPercent = totalSize > 0 ? (cachedBytes / totalSize) * 100 : 0;
-  const playerState = playing ? 'Playing' : playerId ? 'Paused' : 'Idle';
+  const playerState = playing ? 'Playing' : started ? 'Paused' : 'Idle';
 
   return (
     <IonPage>
@@ -435,16 +394,53 @@ const VideoPage: React.FC = () => {
                   ? 'iOS: bitrate is a hint (AVPlayer preferredPeakBitRate), not an exact cap.'
                   : 'Exact cap on ExoPlayer / hls.js; a hint on iOS AVPlayer.'}
               </p>
+              {engine === 'js' && platform === 'ios' && (
+                <p className="text-xs" style={{ color: '#666', fontStyle: 'italic', marginTop: 6 }}>
+                  The JS engine cannot play HLS on iOS (no MediaSource) - switch to the native
+                  engine on the Test tab.
+                </p>
+              )}
+            </>
+          )}
+
+          {nativeView && (
+            <>
+              <div className="text-xs" style={{ color: '#aaa', fontWeight: 600, marginTop: 10, marginBottom: 4 }}>
+                Position
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {([
+                  { value: 'overlay', label: 'Overlay (above the page)' },
+                  { value: 'behind', label: 'Cut-out (behind the page)' },
+                ] as Array<{ value: Position; label: string }>).map((o) => (
+                  <IonChip
+                    key={o.value}
+                    color={position === o.value ? 'tertiary' : 'medium'}
+                    onClick={() => setPosition(o.value)}
+                  >
+                    {o.label}
+                  </IonChip>
+                ))}
+              </div>
+              <p className="text-xs" style={{ color: '#666', fontStyle: 'italic', marginTop: 6 }}>
+                Either way the native view is clipped to the scroll area - scroll it under the
+                header and tab bar to check.
+              </p>
             </>
           )}
         </div>
 
         {/* ── Player ── */}
         <media-cache-player
-          ref={playerRef}
+          ref={playerRef as React.Ref<HTMLElement>}
           url={url}
+          mime-type={asset.mimeType}
           playback-mode={effectiveTier}
-          player-position="overlay"
+          stream-options={streamOptions}
+          player-position={position}
+          // Muted by default - this demo asserts caching/streaming behaviour,
+          // not audio, and keeps parity with the muted TestRunner e2e harness.
+          muted=""
           style={{
             width: '100%',
             aspectRatio: '16/9',
@@ -455,7 +451,7 @@ const VideoPage: React.FC = () => {
             display: 'block',
           }}
         >
-          {!playing && !playerId && (
+          {!playing && !started && (
             <div
               style={{
                 position: 'absolute',
@@ -534,6 +530,7 @@ const VideoPage: React.FC = () => {
           <InfoRow label="Position" value={`${formatTime(currentTime)} / ${formatTime(duration)}`} />
           <InfoRow label="Buffered" value={totalSize > 0 ? `${cachedPercent.toFixed(1)}%` : '\u2014'} />
           <InfoRow label="State" value={playerState} />
+          <InfoRow label="Engine" value={engine === 'native' ? 'Native' : 'JS'} />
           <InfoRow
             label="Tier"
             value={effectiveTier === 'download' ? 'Download then play' : 'Stream while caching'}
@@ -585,7 +582,7 @@ const VideoPage: React.FC = () => {
           >
             {playing ? 'Pause' : 'Play'}
           </IonButton>
-          <IonButton expand="block" color="medium" disabled={!playerId} onClick={resetPlayer}>
+          <IonButton expand="block" color="medium" disabled={!started} onClick={resetPlayer}>
             Restart
           </IonButton>
         </div>

@@ -6,7 +6,7 @@
  * `TestRunnerPage` op registry; this Playwright suite covers the
  * **Web** runtime (`Capacitor.getPlatform() === 'web'`) which Maestro
  * cannot drive. Together they close the cross-platform parity gap for
- * the `MediaCacheWeb` plugin.
+ * the JS engine (`JsMediaCache`), which is the only engine in a browser.
  *
  * Two `webServer` entries:
  *

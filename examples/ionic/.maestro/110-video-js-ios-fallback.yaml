@@ -1,0 +1,26 @@
+# JS engine on iOS: no MediaSource, so no `stream`. A stream-mode MP4
+# downloads, then plays (no cache progress - there is no stream), and HLS is
+# refused up front with a player-error naming the native engine. Self-skips
+# on Android (RESULT OK with `_skipped`), which streams - see 109.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+# Rebuild the app on the JS engine: the link stores the choice and reloads,
+# so every cache - the app's and each op's - is a JsMediaCache from here on.
+- openLink: "mctest://engine/js"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "engine: js"
+    timeout: 15000
+- openLink: "mctest://run/video-js-ios-fallback"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 60000
+- assertVisible: "RESULT OK"

@@ -27,9 +27,7 @@ vi.mock('@capacitor/core', () => ({
   },
 }));
 
-vi.mock('../media-cache-player', () => ({ MediaCachePlayerElement: class {} }));
-
-import { MediaCache } from '../index';
+import { NativeMediaCache } from '../native-media-cache';
 
 const { native } = hoisted;
 
@@ -123,7 +121,7 @@ describe('native record forwarding', () => {
       return Promise.resolve({ remove });
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const cache = await MediaCache.create({ name: cacheId, ...config } as any);
+    const cache = await NativeMediaCache.create({ name: cacheId, ...config } as any);
     return { listener, remove, cache };
   }
 

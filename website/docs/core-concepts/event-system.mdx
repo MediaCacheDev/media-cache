@@ -322,13 +322,14 @@ Behaviour:
 
 ```typescript
 // The subscription is already scoped to this cache and this event type - there
-// is no broadcast to filter and no listener id to keep.
-const subscription = await cache.on('downloadProgress', (event) => {
+// is no broadcast to filter and no listener id to keep. It is live as soon as
+// `on` returns, on either engine.
+const off = cache.on('downloadProgress', (event) => {
   console.log(`${event.key}: ${event.percent}%`);
-});
+}, { everyMs: 250 });
 
 // Cleanup
-await subscription.remove();
+off();
 ```
 
 

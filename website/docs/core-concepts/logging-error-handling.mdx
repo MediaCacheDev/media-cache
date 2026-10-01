@@ -144,8 +144,9 @@ const cache = await NativeMediaCache.create({
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor
-const cache = await MediaCache.create({
+// Ionic / Capacitor - one sink for the JS bridge *and* the native core beneath it
+const cache = await NativeMediaCache.create({
+  name: "media",
   logLevel: "debug",
   logger: { log: (level, event, context) => myLogger[level](event, context) },
 });

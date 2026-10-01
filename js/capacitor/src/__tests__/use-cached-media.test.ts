@@ -27,7 +27,7 @@ import {
   deriveVersion,
   type CachedMediaState,
 } from '../use-cached-media';
-import { CacheInstance } from '../cache-instance';
+import { NativeMediaCache } from '../native-media-cache';
 import { silentLog } from '../logging';
 import type {
   CachedMedia,
@@ -67,7 +67,7 @@ function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
 interface Harness {
   plugin: MediaCachePlugin;
   /** A real instance over the fake plugin - the watcher takes one of these. */
-  cache: CacheInstance;
+  cache: NativeMediaCache;
   emitNativeEvent: (evt: MediaCacheEventPayload) => void;
   pluginListenerRemove: ReturnType<typeof vi.fn>;
   removeCacheListener: ReturnType<typeof vi.fn>;
@@ -114,7 +114,7 @@ function makeHarness(opts: {
 
   return {
     plugin,
-    cache: new CacheInstance({ plugin, cacheId: CACHE_ID, log: silentLog }),
+    cache: new NativeMediaCache({ plugin, cacheId: CACHE_ID, log: silentLog }),
     pluginListenerRemove,
     removeCacheListener,
     emitNativeEvent: (evt) => {
@@ -306,14 +306,16 @@ describe('watchMedia', () => {
     });
     await flush();
     await flush();
-    expect(plugin.get).toHaveBeenCalledWith({
-      cacheId: CACHE_ID,
-      url: URL_A,
-      options: expect.objectContaining({
-        strategy: 'stale-while-revalidate',
-        cacheKey: 'custom',
+    expect(plugin.get).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cacheId: CACHE_ID,
+        url: URL_A,
+        options: expect.objectContaining({
+          strategy: 'stale-while-revalidate',
+          cacheKey: 'custom',
+        }),
       }),
-    });
+    );
     await w.destroy();
   });
 
@@ -575,6 +577,9 @@ describe('watchMedia', () => {
     await flush();
 
     await w.destroy();
+    // The unsubscribe `on()` returned is synchronous; the native removal
+    // runs behind it.
+    await flush();
 
     expect(pluginListenerRemove).toHaveBeenCalledTimes(1);
     expect(removeCacheListener).toHaveBeenCalledWith({
@@ -591,37 +596,36 @@ describe('watchMedia', () => {
 
     await w.destroy();
     await w.destroy();
+    await flush();
 
     expect(pluginListenerRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('destroy() releases the observed key (blob URL revocation on web)', async () => {
-    const { plugin, cache } = makeHarness({});
-    const release = vi.fn().mockResolvedValue(undefined);
-    (plugin as unknown as { release: typeof release }).release = release;
+  it('destroy() releases the observed key (blob URL revocation on the JS engine)', async () => {
+    const { cache } = makeHarness({});
+    const release = vi.spyOn(cache, 'release');
 
     const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
     await w.destroy();
-    expect(release).toHaveBeenCalledWith({ cacheId: CACHE_ID, key: KEY });
+    expect(release).toHaveBeenCalledWith(KEY);
   });
 
-  it('destroy() skips release when the plugin build lacks it (older native)', async () => {
-    const { plugin, cache } = makeHarness({});
+  it('destroy() survives a release that rejects', async () => {
+    const { cache } = makeHarness({});
+    vi.spyOn(cache, 'release').mockRejectedValue(new Error('gone'));
     const w = watchMedia(cache, URL_A);
     await flush();
     await flush();
 
-    // The harness plugin has no `release` - destroy must not throw.
     await expect(w.destroy()).resolves.toBeUndefined();
   });
 
   it('destroy() before resolution has no observed key - release not called', async () => {
-    const { plugin, cache } = makeHarness({});
-    const release = vi.fn().mockResolvedValue(undefined);
-    (plugin as unknown as { release: typeof release }).release = release;
+    const { cache } = makeHarness({});
+    const release = vi.spyOn(cache, 'release');
 
     const w = watchMedia(cache, URL_A);
     await w.destroy(); // no flush - get() has not resolved yet

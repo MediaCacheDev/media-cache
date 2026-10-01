@@ -2,8 +2,8 @@
  * Capacitor Web runtime - Playwright e2e.
  *
  * Drives the same `testRegistry` ops that Maestro drives on iOS / Android,
- * but in a real Chromium browser to exercise `MediaCacheWeb` (the
- * `Capacitor.getPlatform() === 'web'` branch of the plugin).
+ * but in a real Chromium browser, where `MediaCache.create` always picks
+ * `JsMediaCache` (the `web` entry of the picker).
  *
  * Op-ids are reused as-is from `src/pages/TestRunnerPage.tsx` so the same
  * fixtures and assertions run on all three platforms. Each op writes its
@@ -487,11 +487,9 @@ const PORTABLE_OPS: ReadonlyArray<{
   },
   {
     // The same four ops the device suites run against the C++ demo plugins,
-    // here against their JS twins passed as `web.plugins`. Only the config
-    // differs: the hooks have the same names and fire on the same cadence in
-    // both engines, so the assertions are shared. Until `web.plugins` existed
-    // there was no way to give the web engine a plugin through the Capacitor
-    // facade at all, which is why these were excluded rather than failing.
+    // here against their JS twins passed to `JsMediaCache` as `plugins`. Only
+    // the config differs: the hooks have the same names and fire on the same
+    // cadence in both engines, so the assertions are shared.
     group: 'plugins',
     ids: [
       'plugins-loaded',
@@ -499,6 +497,14 @@ const PORTABLE_OPS: ReadonlyArray<{
       'plugins-key-prefix',
       'plugins-evict-veto',
     ],
+  },
+  {
+    // The browser's engine and the `<media-cache-player>` it drives: a
+    // `<video>` inside the element, fed by MSE, with none of the native
+    // overlay / cut-out presentation.
+    group: 'engine + JS player',
+    slow: true,
+    ids: ['engine-info', 'player-presentation', 'video-js-stream'],
   },
 ];
 
@@ -553,6 +559,9 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
     'cookie-session-explicit-header',
     'fetch forbids the Cookie header; a browser cannot send one',
   ],
+  // Self-skips here: it covers the JS engine in iOS's WebView, which has no
+  // MediaSource. The browser streams - see `video-js-stream`.
+  ['video-js-ios-fallback', 'iOS WebView only; the browser has MediaSource'],
 ];
 
 /** Ops asserted in detail by the hand-written describes above. */
@@ -615,6 +624,18 @@ test.describe('Capacitor Web - unsupported-op inventory', () => {
       'new ops were added to the registry without deciding whether they run ' +
         'on web - add them to a PORTABLE_OPS group or to WEB_UNSUPPORTED_OPS',
     ).toEqual([]);
+  });
+});
+
+test.describe('Capacitor Web - engine', () => {
+  test('the app cache is a JsMediaCache that can stream', async ({ page }) => {
+    await gotoApp(page);
+    await expect(page.getByTestId('engine')).toHaveText('engine: js');
+    // The browser has one engine, so there is nothing to switch.
+    await expect(page.getByTestId('btn-engine-native')).toHaveCount(0);
+    const r = await run(page, 'engine-info');
+    expect(r.ok, r.error ?? JSON.stringify(r.data)).toBe(true);
+    expect(r.data).toMatchObject({ engine: 'js', instance: 'js', platform: 'web', stream: true });
   });
 });
 

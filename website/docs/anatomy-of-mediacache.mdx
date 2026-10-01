@@ -380,19 +380,21 @@ Swift MediaCacheKit).
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">
 
-A Capacitor `PluginCall` crosses into the native plugin, which uses the
-platform SDK facade on both platforms.
+On the native engine (`NativeMediaCache`) a Capacitor `PluginCall` crosses
+into the native plugin, which uses the platform SDK facade on both platforms.
+The JS engine (`JsMediaCache`) runs the `media-cache` core in the WebView
+instead - the same path as the Web tab.
 
 ```mermaid
 sequenceDiagram
     participant App as App code [JS/WebView]
-    participant JS as index.ts proxy +<br/>Handle.ts (getLive)
+    participant JS as NativeMediaCache +<br/>Handle.ts
     participant BR as Capacitor PluginCall
     participant P as MediaCachePlugin.kt<br/>[Dispatchers.IO]
     participant K as MediaCache.kt (SDK)
     participant CPP as C++ core
 
-    App->>JS: mc.get(url)  (or getLive → Handle)
+    App->>JS: cache.get(url) → Handle
     JS->>BR: rawPlugin.get({cacheId, url, options})
     BR->>P: get() → scope.launch(Dispatchers.IO)
     P->>K: MediaCache.get → Handle.await()
@@ -407,8 +409,8 @@ iOS mirror: `MediaCachePlugin.swift` → `Task.detached(.userInitiated)` →
 MediaCacheKit `MediaCache.get(...).value` - Capacitor **does** use the Swift
 facade (unlike React Native and Flutter).
 
-- **cancel** - `Handle.cancel()` (from `getLive`) → `cancelDownload` plugin
-  call → SDK cancel → C++.
+- **cancel** - `Handle.cancel()` → `cancelDownload` plugin call → SDK
+  cancel → C++.
 - **destroy** - plugin `destroy`: remove listeners → Android: SDK `destroy()`
   (`cancelAndJoin` + `destroyCache`); iOS: drop from the `caches` map → ARC
   dealloc → C++ teardown barriers.

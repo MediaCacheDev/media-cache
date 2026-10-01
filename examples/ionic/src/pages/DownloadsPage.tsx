@@ -11,7 +11,6 @@ import type {
   CacheEntry,
   CacheMetrics,
   CacheStats,
-  CacheSubscription,
   EventType,
 } from 'media-cache-capacitor';
 import { useCache } from '../App';
@@ -44,7 +43,7 @@ const DownloadsPage: React.FC = () => {
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [metrics, setMetrics] = useState<CacheMetrics | null>(null);
   const [entries, setEntries] = useState<CacheEntry[]>([]);
-  const subscriptionsRef = useRef<CacheSubscription[]>([]);
+  const subscriptionsRef = useRef<Array<() => void>>([]);
 
   // Payload-driven, not snapshot-per-event:
   //  • `downloadProgress` patches the matching row in place from the payload
@@ -100,15 +99,15 @@ const DownloadsPage: React.FC = () => {
       });
     };
 
-    const subscribe = async () => {
+    const subscribe = () => {
       // Each subscription is already scoped to this cache and this event type,
       // so the handler only decides between the hot path and a reconcile.
       for (const eventType of ARMED_EVENTS) {
-        const sub = await cache.on(eventType, (event) => {
+        const off = cache.on(eventType, (event) => {
           if (event.type === 'downloadProgress') patchProgress(event);
           else scheduleReconcile();
         });
-        subscriptionsRef.current.push(sub);
+        subscriptionsRef.current.push(off);
       }
     };
 
@@ -117,21 +116,20 @@ const DownloadsPage: React.FC = () => {
 
     return () => {
       cancelled = true;
-      for (const sub of subscriptionsRef.current) {
-        sub.remove().catch(() => {});
-      }
+      for (const off of subscriptionsRef.current) off();
       subscriptionsRef.current = [];
     };
   }, [cache]);
 
   const enqueueImages = useCallback(() => {
     DemoConfig.IMAGE_URLS.forEach((url) => {
-      cache.get(url).catch(() => {});
+      // Fire-and-forget: a failure shows up as a downloadFailed row.
+      cache.get(url).then(null, () => {});
     });
   }, [cache]);
 
   const enqueueVideo = useCallback(() => {
-    cache.get(DemoConfig.VIDEO_URL).catch(() => {});
+    cache.get(DemoConfig.VIDEO_URL).then(null, () => {});
   }, [cache]);
 
   const enqueueAll = useCallback(() => {
@@ -256,7 +254,7 @@ const DownloadsPage: React.FC = () => {
                 {!entry.complete ? (
                   <span
                     style={{ background: 'rgba(233,69,96,0.2)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: '#e94560', fontWeight: 600, cursor: 'pointer' }}
-                    onClick={() => cache.cancelDownload({ key: entry.key })}
+                    onClick={() => cache.cancelDownload(entry.key)}
                   >
                     Cancel
                   </span>

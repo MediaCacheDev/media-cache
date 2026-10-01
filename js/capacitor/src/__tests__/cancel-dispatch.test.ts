@@ -2,11 +2,11 @@
 /**
  * Dispatch tests for subscriber-aware cancellation on the Capacitor bridge.
  *
- * Several `getLive()`s for one URL are deduplicated onto a single transfer in the
+ * Several `get()`s for one URL are deduplicated onto a single transfer in the
  * native engine, so a cancel keyed only on the cache key abandons the bytes for
  * every caller sharing it - closing one popup would blank the same image in a nav
  * bar. The engine can refcount instead, but only if each caller is named:
- * `getLive()` mints an id, sends it as `requestId`, and `handle.cancel()` sends
+ * `get()` mints an id, sends it as `requestId`, and `handle.cancel()` sends
  * the same id back so the engine can decide whether anyone is left.
  *
  * These guard that plumbing across the plugin wire. The refcount *semantics* (who
@@ -39,18 +39,13 @@ vi.mock('@capacitor/core', () => ({
   },
 }));
 
-vi.mock('../media-cache-player', () => ({
-  MediaCachePlayerElement: class {},
-}));
-
-import { MediaCache } from '../index';
-import type { CacheInstance } from '../cache-instance';
+import { NativeMediaCache } from '../native-media-cache';
 
 const { native: mockNative } = hoisted;
 const URL = 'https://cdn.test/hero.jpg';
 
 describe('handle.cancel() - request-scoped cancellation dispatch', () => {
-  let cache: CacheInstance;
+  let cache: NativeMediaCache;
 
   beforeEach(async () => {
     for (const fn of Object.values(mockNative)) fn.mockReset();
@@ -60,26 +55,26 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
     mockNative.cancelAllDownloads.mockResolvedValue(undefined);
     mockNative.on.mockResolvedValue({ listenerId: 1 });
     mockNative.addListener.mockResolvedValue({ remove: async () => {} });
-    cache = await MediaCache.create({ name: 'cancel-dispatch' });
+    cache = await NativeMediaCache.create({ name: 'cancel-dispatch' });
   });
 
   function sentRequestId(callIndex = 0): unknown {
     return (mockNative.get.mock.calls[callIndex][0] as { requestId?: unknown }).requestId;
   }
 
-  it('sends a requestId with every getLive so the fetch has an identity to cancel', async () => {
-    const handle = cache.getLive(URL);
+  it('sends a requestId with every get so the fetch has an identity to cancel', async () => {
+    const handle = cache.get(URL);
     await handle;
     expect(sentRequestId()).toEqual(expect.any(Number));
   });
 
   it('gives two handles for the same url different identities', async () => {
-    await Promise.all([cache.getLive(URL), cache.getLive(URL)]);
+    await Promise.all([cache.get(URL), cache.get(URL)]);
     expect(sentRequestId(0)).not.toBe(sentRequestId(1));
   });
 
   it('cancels by identity, so the shared download survives while others wait', async () => {
-    const handle = cache.getLive(URL);
+    const handle = cache.get(URL);
     const id = sentRequestId();
 
     handle.cancel();
@@ -94,7 +89,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   });
 
   it('omits the identity when the caller stops the download outright', async () => {
-    await cache.cancelDownload({ key: URL });
+    await cache.cancelDownload(URL);
     expect(mockNative.cancelDownload).toHaveBeenCalledWith({
       cacheId: 'cancel-dispatch',
       key: URL,
@@ -106,10 +101,10 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   it('cancelDownload settles every loading handle for the key as cancelled', async () => {
     const hang = () => new Promise<never>(() => {});
     mockNative.get.mockImplementationOnce(hang).mockImplementationOnce(hang).mockImplementationOnce(hang);
-    const shared = [cache.getLive(URL), cache.getLive(URL)];
-    const other = cache.getLive('https://cdn.test/other.jpg');
+    const shared = [cache.get(URL), cache.get(URL)];
+    const other = cache.get('https://cdn.test/other.jpg');
 
-    await cache.cancelDownload({ key: URL });
+    await cache.cancelDownload(URL);
 
     for (const h of shared) {
       expect(h.state.status).toBe('cancelled');
@@ -120,11 +115,11 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   });
 
   it('cancelAllDownloads settles every loading handle, and leaves settled ones alone', async () => {
-    const done = cache.getLive(URL);
+    const done = cache.get(URL);
     await done;
     const hang = () => new Promise<never>(() => {});
     mockNative.get.mockImplementationOnce(hang).mockImplementationOnce(hang);
-    const loading = [cache.getLive('https://cdn.test/a.jpg'), cache.getLive('https://cdn.test/b.jpg')];
+    const loading = [cache.get('https://cdn.test/a.jpg'), cache.get('https://cdn.test/b.jpg')];
 
     await cache.cancelAllDownloads();
 
@@ -134,15 +129,31 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   });
 
   it('is idempotent - a second cancel does not withdraw twice', async () => {
-    const handle = cache.getLive(URL);
+    const handle = cache.get(URL);
     handle.cancel();
     handle.cancel();
     expect(mockNative.cancelDownload).toHaveBeenCalledTimes(1);
     await handle;
   });
 
+  it('does not send a fetch for a caller that withdrew while its URL was being signed', async () => {
+    let sign!: (value: { url: string }) => void;
+    const resolveSignedUrl = vi.fn(
+      () => new Promise<{ url: string; expiresAt: number }>((r) => (sign = (v) => r({ ...v, expiresAt: 0 }))),
+    );
+    const handle = cache.get(URL, { resolveSignedUrl });
+    await vi.waitFor(() => expect(resolveSignedUrl).toHaveBeenCalled());
+
+    handle.cancel();
+    sign({ url: `${URL}?sig=1` });
+
+    await expect(handle).resolves.toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockNative.get).not.toHaveBeenCalled();
+  });
+
   it('cancels when called detached from its handle, as a stored callback', async () => {
-    const handle = cache.getLive(URL);
+    const handle = cache.get(URL);
     const { cancel, onChange } = handle;
     const seen: string[] = [];
     onChange((s) => seen.push(s.status));

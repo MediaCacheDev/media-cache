@@ -599,19 +599,21 @@ Swift MediaCacheKit).
 
 #### Request path (Ionic / Capacitor)
 
-A Capacitor `PluginCall` crosses into the native plugin, which uses the
-platform SDK facade on both platforms.
+On the native engine (`NativeMediaCache`) a Capacitor `PluginCall` crosses
+into the native plugin, which uses the platform SDK facade on both platforms.
+The JS engine (`JsMediaCache`) runs the `media-cache` core in the WebView
+instead - the same path as the Web tab.
 
 ```mermaid
 sequenceDiagram
     participant App as App code [JS/WebView]
-    participant JS as index.ts proxy +<br/>Handle.ts (getLive)
+    participant JS as NativeMediaCache +<br/>Handle.ts
     participant BR as Capacitor PluginCall
     participant P as MediaCachePlugin.kt<br/>[Dispatchers.IO]
     participant K as MediaCache.kt (SDK)
     participant CPP as C++ core
 
-    App->>JS: mc.get(url)  (or getLive → Handle)
+    App->>JS: cache.get(url) → Handle
     JS->>BR: rawPlugin.get({cacheId, url, options})
     BR->>P: get() → scope.launch(Dispatchers.IO)
     P->>K: MediaCache.get → Handle.await()
@@ -626,8 +628,8 @@ iOS mirror: `MediaCachePlugin.swift` → `Task.detached(.userInitiated)` →
 MediaCacheKit `MediaCache.get(...).value` - Capacitor **does** use the Swift
 facade (unlike React Native and Flutter).
 
-- **cancel** - `Handle.cancel()` (from `getLive`) → `cancelDownload` plugin
-  call → SDK cancel → C++.
+- **cancel** - `Handle.cancel()` → `cancelDownload` plugin call → SDK
+  cancel → C++.
 - **destroy** - plugin `destroy`: remove listeners → Android: SDK `destroy()`
   (`cancelAndJoin` + `destroyCache`); iOS: drop from the `caches` map → ARC
   dealloc → C++ teardown barriers.
@@ -1669,19 +1671,21 @@ npm install media-cache media-cache-capacitor
 npx cap sync
 ```
 
-The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (Cache API storage by default, MSE or Service Worker video streaming). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin gives you one TypeScript interface, `MediaCache`, with two engines behind it. `NativeMediaCache` wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer. `JsMediaCache` runs the `media-cache` npm package in the page (Cache API storage by default, MSE or Service Worker video streaming) - in the browser, or in the WebView on a device if you choose it there. `MediaCache.create` picks one per platform.
 
 #### Basic Usage
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
-// Create a cache once at app startup. Every operation is a method on the
-// instance it resolves to, so several independent caches can coexist.
+// Create a cache once at app startup. Only the entry for the running
+// platform is called; every operation is a method on the instance it
+// resolves to, so several independent caches can coexist.
+const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
-  name: 'media',
-  maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: 'cache-first',
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
+  web: () => JsMediaCache.create(shared),
 });
 
 // Fetch a resource
@@ -1689,15 +1693,15 @@ const result = await cache.get('https://cdn.example.com/image.jpg', {
   strategy: 'cache-first',
   tags: ['hero'],
 });
-console.log(result.src, result.fromCache);   // src goes straight into <img src>
+console.log(result?.src, result?.fromCache);   // src goes straight into <img src>
 
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
 const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
-const config = await api.json<{ version: number }>();
+const config = await api?.json<{ version: number }>();
 
 // Check existence
-const value = await cache.has('image.jpg');
+const isCached = await cache.has('image.jpg');
 
 // Invalidation
 await cache.invalidate('image.jpg');
@@ -1717,15 +1721,15 @@ await cache.destroy();
 ```
 
 Video plays through the `<media-cache-player>` element that ships with the
-plugin - a real AVPlayer / ExoPlayer on native, a `<video>` element on the
-web, both reading through the cache:
+plugin - a real AVPlayer / ExoPlayer on the native engine, a `<video>`
+element on the JS engine, both reading through the cache:
 
 ```tsx
 // The element reads from whichever instance you hand it - a property, not an
 // attribute, because an instance can't be spelled in HTML. Stream-while-cache
 // is the default: playback starts immediately and the cache fills behind the
 // playhead. prefetch-strategy="full" caches the whole file for offline
-// instead. Size it with CSS - the native view follows the element's rect.
+// instead. Size it with CSS - a native view follows the element's rect.
 <media-cache-player
   ref={(el) => { if (el) el.cache = cache; }}
   url="https://cdn.example.com/movie.mp4"
@@ -1735,14 +1739,14 @@ web, both reading through the cache:
 ```
 
 Eviction policies, proactive sweep, idle decay, and chunk-level video eviction
-are all configured through the same shared config shape shown above and behave
-identically on every platform - see [Eviction & Expiry](#eviction--expiry),
+are configured on each engine's config and behave identically on every
+platform - see [Eviction & Expiry](#eviction--expiry),
 [Proactive Storage Sweep](#proactive-storage-sweep), [Idle Cache
 Decay](#idle-cache-decay), and [Chunk-Level Video
-Eviction](#chunk-level-video-eviction). On **web** the `web` config section
-additionally accepts object-style eviction policies (including custom
-implementations), exactly like the core JS library. For the inline native
-video player component, see [Inline Video Player (Capacitor /
+Eviction](#chunk-level-video-eviction). `JsMediaCache` takes
+object-style eviction policies (including custom implementations), exactly
+like the core JS library; `NativeMediaCache` takes a policy name. For the
+inline video player component, see [Inline Video Player (Capacitor /
 Ionic)](#inline-video-player-capacitor--ionic).
 
 The Capacitor deep dives live in their own chapters:
@@ -2458,21 +2462,22 @@ final cache = await MediaCache.create(CacheConfig(
 
 ### Full configuration surface (Ionic / Capacitor)
 
-The complete `CacheConfig` (`CacheConfigBase` + per-platform override
-sections), with every field at its default and annotated. Top-level fields
-are shared defaults; `web` / `native` / `ios` / `android` sections override
-them for that platform (resolution: shared ← native ← ios|android, and
-shared ← web).
+Capacitor has two engines, each with its own config, and
+`MediaCache.create({ ios, android, web })` picks one per platform (see
+[Capacitor per-platform configuration](#capacitor-per-platform-configuration)).
+The shared fields mean the same on both.
+
+The complete `NativeMediaCacheConfig` - the native engine on iOS and
+Android - with every field at its default and annotated:
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor'
-// import { CacheApiStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
+import { NativeMediaCache } from 'media-cache-capacitor'
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
   name: 'mediacache',                                  // cache directory name, under the resolved location
-  location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
-  basePath: undefined,                                 // absolute path override (native only - ignored on web)
+  location: 'cache',                                   // 'cache' | 'files' | 'documents'
+  basePath: undefined,                                 // absolute path override
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
@@ -2483,7 +2488,7 @@ const cache = await MediaCache.create({
   defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
   defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
-  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -2539,7 +2544,7 @@ const cache = await MediaCache.create({
   },
 
   // ── Eviction ──────────────────────────────────────────────────────
-  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
+  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } (a C++ factory by name)
   decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
   sizeWeight: 0,
   ageWeight: 0,
@@ -2556,7 +2561,7 @@ const cache = await MediaCache.create({
     removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
   },
 
-  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
+  // ── Storage pressure (opt-in - see § Storage Pressure Eviction) ──
   storagePressure: {                                   // omit entirely to leave disabled
     enabled: false,                                    // default false - device-low-storage eviction
     thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
@@ -2575,55 +2580,54 @@ const cache = await MediaCache.create({
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
   plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
 
-  // ── Per-platform overrides (each shape mirrors the keys above) ────
-  web: {
-    // storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
-    // storageType: 'cache-api',                       // 'cache-api' | 'indexeddb' | 'opfs'; IndexedDB where the Cache API is unavailable
-    // cacheName: 'media-cache',
-    // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
-    // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
-  },
-  native: {
-    // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
-    // location: 'files',                              // keep media when the OS reclaims caches
-  },
-  ios: {
-    // basePath: '/custom/ios/path',                   // wins over `native`
-    // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
-  },
-  android: {
-    // maxConcurrentDownloads: 4,                      // wins over `native`
-  },
+})
+```
+
+The JS engine (`JsMediaCache`, in the browser or the WebView) takes the core
+`media-cache` config - the same fields as the **Web** tab, including object
+eviction policies, plugin objects, `credentials` and a `storage` adapter:
+
+```typescript
+import { JsMediaCache } from 'media-cache-capacitor'
+import { DecayEvictionPolicy } from 'media-cache'
+import { CacheApiStorageAdapter } from 'media-cache/web'
+
+const cache = await JsMediaCache.create({
+  name: 'mediacache',
+  maxSizeBytes: 500 * 1024 * 1024,
+  evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000 }),
+  storage: new CacheApiStorageAdapter({ cacheName: 'media' }),  // default: Cache API, else IndexedDB
 })
 ```
 
 ### Configuration reference table (Ionic / Capacitor)
 
-| Field | Type | Default | Platforms | Description |
+| Field | Type | Default | Engine | Description |
 |-------|------|---------|-----------|-------------|
-| `name` | `string` | `'mediacache'` | All | Cache directory name, under the resolved `location` |
+| `name` | `string` | `'mediacache'` | Both | Cache directory name, under the resolved `location` |
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Native | Which platform directory holds the cache. See the table under [Capacitor per-platform configuration](#capacitor-per-platform-configuration). |
 | `basePath` | `string` | - | Native | Full path override (ignores `name` and `location`) |
-| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
-| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
-| `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
-| `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
-| `logger` | `Logger` | console sink | All | Where records go - one `log(level, event, context)` method |
-| `forwardTrace` | `boolean` | `false` | All | Let `trace` records from the native core cross into `logger` |
-| `redactUrls` | `boolean` | `true` | All | Strip query strings and credentials from logged URLs |
-| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
-| `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
-| `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
-| `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
-| `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](#negative-caching). |
-| `cookies` | `boolean` | `true` native, unset web | All | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. On web the browser owns the store, so this becomes the request's credentials mode and only an explicit value applies: `true` → `'include'`, `false` → `'omit'`, unset → whatever `fetch` does, which carries same-origin cookies and no cross-origin ones. See [Cookies and sessions](#cookies-and-sessions). |
-| `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
-| `web.storage` | `WebStorageAdapter` | Cache API (IndexedDB where unavailable) | Web | Pluggable web storage |
-| `web.evictionPolicy` | `string \| WebEvictionPolicy` | - | Web | Object-style eviction (web only) |
+| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | Both | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
+| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
+| `maxSizeBytes` | `number` | `500MB` | Both | Maximum cache size |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
+| `defaultTTL` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
+| `maxConcurrentDownloads` | `number` | `0` | Both | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Both | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
+| `logger` | `Logger` | console sink | Both | Where records go - one `log(level, event, context)` method |
+| `forwardTrace` | `boolean` | `false` | Both | Let `trace` records from the native core cross into `logger` |
+| `redactUrls` | `boolean` | `true` | Both | Strip query strings and credentials from logged URLs |
+| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` or an object | `'decay'` | Both | Native: a policy name (or `{ type, ...params }` naming a C++ factory). JS: a policy object such as `new DecayEvictionPolicy(...)`, including your own |
+| `decayHalfLifeMs` | `number` | `604800000` | Native | Decay half-life (7 days) |
+| `sizeWeight` | `number` | `0` | Native | Size influence on decay scoring |
+| `ageWeight` | `number` | `0` | Native | Age influence on decay scoring |
+| `retry` | `RetryConfig` | see §Retry | Both | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
+| `negativeCache` | `NegativeCacheConfig` | off | Both | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](#negative-caching). |
+| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](#cookies-and-sessions). |
+| `credentials` | `RequestCredentials` | unset | JS | The JS engine's counterpart: in a WebView the browser owns the cookie store, so all a request can say is whether it carries it - `'include'` or `'omit'`. Unset leaves `fetch`'s default, which carries same-origin cookies and no cross-origin ones. |
+| `includeQueryString` | `boolean` | `true` | Both | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
+| `storage` | `StorageAdapter` | Cache API (IndexedDB where unavailable) | JS | Pluggable storage for the JS engine |
+| `plugins` | `string[]` / `{ type }[]` or plugin objects | `[]` | Both | Native: C++ factory names. JS: the plugin objects themselves |
 
 ### Full configuration surface (iOS / Swift)
 
@@ -2894,48 +2898,48 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ### Capacitor per-platform configuration
 
-Like React Native, the Capacitor plugin supports per-platform config overrides. Top-level fields are shared defaults. The `web`, `native`, `ios`, and `android` sections override individual fields for that platform.
-
-Resolution order:
-- **Web**: shared ← `web`
-- **iOS**: shared ← `native` ← `ios`
-- **Android**: shared ← `native` ← `android`
+Each platform gets its own factory. Only the one for the platform the app is
+running on is called, so a platform's settings are simply the config you pass
+there:
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
-  // ── Shared defaults (all platforms) ──────────────────────
+const shared = {
   name: 'media',
-  location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: 'cache-first',
-  evictionPolicy: 'decay',
-  decayHalfLifeMs: 604_800_000,  // 7 days
-  maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
+} as const;
 
-  // ── Web overrides ────────────────────────────────────────
-  web: {
-    maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
-  },
-
-  // ── Shared native overrides (iOS + Android) ──────────────
-  native: {
-    maxSizeBytes: 200 * 1024 * 1024,
-    location: 'files',              // keep media when the OS reclaims caches
-  },
-
-  // ── iOS-only overrides (wins over `native`) ──────────────
-  ios: {
-    basePath: '/custom/ios/path',   // absolute path; ignores name + location
-  },
-
-  // ── Android-only overrides (wins over `native`) ──────────
-  android: {
-    maxConcurrentDownloads: 4,
-  },
+const cache = await MediaCache.create({
+  ios: () =>
+    NativeMediaCache.create({
+      ...shared,
+      location: 'files',              // keep media when the OS reclaims caches
+      evictionPolicy: 'decay',
+      decayHalfLifeMs: 604_800_000,   // 7 days
+    }),
+  android: () =>
+    NativeMediaCache.create({
+      ...shared,
+      location: 'files',
+      maxConcurrentDownloads: 4,
+    }),
+  web: () =>
+    JsMediaCache.create({
+      ...shared,
+      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget in the browser
+    }),
 });
 ```
+
+`default` stands in for any platform without an entry. A platform with
+neither rejects, naming the platforms that are configured.
+
+The JS engine runs on a device too - it is plain JavaScript in the WebView.
+Give `ios` or `android` a `JsMediaCache` factory to use it there. It streams
+video through MSE on Android; iOS's WebView has no `MediaSource`, so there it
+downloads a video before playing it.
 
 `location` decides which platform directory the cache lives in, and takes the same three values with the same meanings as on React Native and Flutter:
 
@@ -2947,7 +2951,7 @@ const cache = await MediaCache.create({
 
 `cache` is the default and the honest choice: both systems reclaim it when the device runs low on space, which is correct for content that can be re-fetched. Choose one of the others when re-fetching is expensive enough to justify holding space the system wants back. `basePath` is the escape hatch for a directory these three do not cover, and ignores both `name` and `location`.
 
-Neither persistent location is backed up - see [React Native native cache configuration](#react-native-native-cache-configuration) for why, and for what `documents` means on each platform. Ignored on web, where the browser owns storage placement.
+Neither persistent location is backed up - see [React Native native cache configuration](#react-native-native-cache-configuration) for why, and for what `documents` means on each platform. `location` and `basePath` are native-engine settings: the JS engine's storage belongs to the browser.
 
 <!-- docs:/platforms -->
 
@@ -3298,8 +3302,8 @@ const body:   string      = await result.text();
 const config: { version: number } = await result.json<{ version: number }>();
 ```
 
-All three are async and read the cached file once per call. On Web the read
-goes through the configured `WebStorageAdapter`; on iOS / Android the bridge
+All three are async and read the cached file once per call. On the JS engine
+the read goes through its storage adapter; on the native engine the bridge
 returns bytes from the native cache.
 
 ### Reading cached data directly (iOS / Swift)
@@ -3356,7 +3360,7 @@ without dragging in a new dependency:
 |---|---|---|---|---|---|
 | Web (`media-cache`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | - (use `json<T extends unknown[]>()`) | Mirrors `fetch()` `Response`. Generic typed JSON via TS structural types. |
 | React Native (`media-cache-react-native`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | - (same as web) | Same shape as web; bytes flow through the JSI fast path (zero-copy `ArrayBuffer`) or the base64 TurboModule fallback. |
-| Capacitor (`media-cache-capacitor`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | - (same as web) | Identical TypeScript surface; reads bytes via the platform plugin's `readBytes()` (web: blob URL `fetch`, iOS / Android: native plugin call). |
+| Capacitor (`media-cache-capacitor`) | `Promise<ArrayBuffer>` | `Promise<string>` | `Promise<T>` (generic, `T = unknown`) | - (same as web) | Identical TypeScript surface on both engines; the native engine reads bytes with a plugin call, the JS engine from its storage adapter. |
 | Swift (`MediaCacheKit`) | `func data() throws -> Data` | `func text() throws -> String` | `func json(options:) throws -> Any` **and** `func json<T: Decodable>(_ type: T.Type, decoder:) throws -> T` | - (use the `Decodable` overload with `[T]`) | Two `json()` overloads: untyped `Any` from `JSONSerialization.jsonObject(with:)` for ad-hoc reads, typed `Decodable` for `Codable` integration. |
 | Kotlin (`media-cache-android`) | `fun data(): ByteArray` | `fun text(): String` | `fun json(): JSONObject` | `fun jsonArray(): JSONArray` | Returns `org.json.JSONObject` / `JSONArray` - Android's built-in JSON primitive, no Moshi / Kotlinx-Serialization dep. Top-level array bodies use `jsonArray()`. |
 | Flutter (`media_cache`) | `Future<Uint8List> data()` | `Future<String> text()` | `Future<Map<String, dynamic>> json()` | `Future<List<dynamic>> jsonList()` | Returns Dart's standard `Map` / `List` of `dynamic` (Dart's idiomatic JSON shape, matches `dart:convert`'s `jsonDecode`). Top-level array bodies use `jsonList()`. |
@@ -3438,11 +3442,9 @@ final cached = await cache.has('https://cdn.example.com/video.mp4');
 ### Checking what's cached (Ionic / Capacitor)
 
 ```typescript
-const value = await cache.has('https://cdn.example.com/video.mp4');
+const isCached = await cache.has('https://cdn.example.com/video.mp4');
 ```
 
-The `{ value }` wrapper is Capacitor's plugin convention, not a different API -
-every method on the plugin returns an object.
 
 ### Checking what's cached (iOS / Swift)
 
@@ -3936,20 +3938,23 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 ### Capacitor pluggable web storage
 
-On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` (or a `storageType` shorthand) in the `web` config section. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
+On the native engine (`NativeMediaCache`), storage is handled by the C++ core's filesystem layer. On the JS engine (`JsMediaCache` - the browser, or the WebView if you choose it on a device), storage is pluggable - you pass a `StorageAdapter` as `storage`. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 import { OPFSStorageAdapter } from 'media-cache/web';
 
-const cache = await MediaCache.create({
-  name: 'media',
-  maxSizeBytes: 500 * 1024 * 1024,
+const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024 };
 
-  web: {
-    // Use OPFS instead of the default Cache API
-    storage: new OPFSStorageAdapter({ directoryName: 'media' }),
-  },
+const cache = await MediaCache.create({
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
+  web: () =>
+    JsMediaCache.create({
+      ...shared,
+      // Use OPFS instead of the default Cache API
+      storage: new OPFSStorageAdapter({ directoryName: 'media' }),
+    }),
 });
 ```
 
@@ -4185,7 +4190,7 @@ val media = handles.map { it.await() }
 ```
 
 ```typescript
-// Ionic / Capacitor - one plugin call per URL, all in flight at once
+// Ionic / Capacitor - every get() is a Handle, all in flight at once
 const media = await Promise.all(
   urls.map((url) => cache.get(url)),
 )
@@ -4210,7 +4215,7 @@ and the download stops only when nobody else is waiting on it.
 its partial bytes are discarded, and every caller sharing it gets a cancelled
 result. `cache.cancelAllDownloads()` does that for everything running or
 queued. All three exist on every binding, including the JS core and both React
-Native engines. Capacitor takes the key as `cancelDownload({ key })`.
+Native engines, and both Capacitor engines.
 
 ### Cross-platform shape
 
@@ -4440,7 +4445,7 @@ val media = cache.get("user-avatars/alice").await()
 
 ```typescript
 // Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
   name: "media",
   resolveSignedUrl: async (key) => {
     const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
@@ -5053,11 +5058,11 @@ final videos = await MediaCache.create(CacheConfig(
 
 ```typescript
 // Ionic / Capacitor - each create() returns an independent instance
-import { MediaCache } from "media-cache-capacitor"
+import { NativeMediaCache } from "media-cache-capacitor"
 
-const thumbs = await MediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
+const thumbs = await NativeMediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
 
-const videos = await MediaCache.create({
+const videos = await NativeMediaCache.create({
   name: "videos",
   location: "files",            // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
@@ -5595,13 +5600,14 @@ Behaviour:
 
 ```typescript
 // The subscription is already scoped to this cache and this event type - there
-// is no broadcast to filter and no listener id to keep.
-const subscription = await cache.on('downloadProgress', (event) => {
+// is no broadcast to filter and no listener id to keep. It is live as soon as
+// `on` returns, on either engine.
+const off = cache.on('downloadProgress', (event) => {
   console.log(`${event.key}: ${event.percent}%`);
-});
+}, { everyMs: 250 });
 
 // Cleanup
-await subscription.remove();
+off();
 ```
 
 <!-- docs:/platforms -->
@@ -5936,9 +5942,10 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 #### Ionic / Capacitor
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { NativeMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
+  name: 'media',
   retry: {
     transport: {                 // connectivity lane - ON by default
       enabled: true,
@@ -6311,9 +6318,10 @@ await cache.get(url, { negativeCache: { consult: false } });
 #### Ionic / Capacitor
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { NativeMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
+  name: 'media',
   negativeCache: {
     enabled: false,            // master switch - nothing happens until true
     consult: true,             // read records, i.e. actually suppress
@@ -7128,8 +7136,9 @@ const cache = await NativeMediaCache.create({
 ```
 
 ```typescript
-// Ionic / Capacitor
-const cache = await MediaCache.create({
+// Ionic / Capacitor - one sink for the JS bridge *and* the native core beneath it
+const cache = await NativeMediaCache.create({
+  name: "media",
   logLevel: "debug",
   logger: { log: (level, event, context) => myLogger[level](event, context) },
 });
@@ -8943,7 +8952,7 @@ So a `put()` with `headers: { Authorization: "Bearer xyz" }` keeps that auth hea
 | TypeScript    | `cache.put(url \| null, ArrayBuffer \| Uint8Array \| string, options?)`                                    | `cache.put(url, { path, move? }, options?)` (Node FS only - throws on web / SW) |
 | React Native  | identical - bytes go straight to native via JSI on both arches (synchronous host fn `__mc_writeBytes`, zero-copy `ArrayBuffer`); base64-over-bridge fallback covers the install-not-yet-landed window | `backend.put(url, { path, move? }, options?)` - JS layer strips `file://` URIs from `expo-file-system` / `react-native-fs` automatically |
 | Flutter       | `cache.put(url, Uint8List, options: PutOptions(...))`                                                     | `cache.putFromPath(url, srcPath, move: false, options: PutOptions(...))` |
-| Capacitor     | `cache.put(url, data: Uint8Array \| ArrayBuffer \| string, options?)`                     | `cache.put(url, { path, move? }, options?)` - the instance strips `file://` URIs from `Filesystem.getUri()` automatically; web shim throws |
+| Capacitor     | `cache.put(url, data: Uint8Array \| ArrayBuffer \| string, options?)`                     | `cache.put(url, { path, move? }, options?)` - native engine; strips `file://` URIs from `Filesystem.getUri()` automatically. The JS engine throws (no file system to read from) |
 | Swift         | `try cache.put(url, data: Data, options: PutOptions(...))`                                                | `try cache.put(url, filePath: srcPath, move: false, options: PutOptions(...))` |
 | Kotlin        | `cache.put(url, byteArray, PutOptions(...))` (or `putBlocking(...)`)                                       | `cache.putFile(url, srcPath, move = false, options = PutOptions(...))` (or `putFileBlocking(...)`) |
 
@@ -10351,7 +10360,7 @@ shape, so you can drive your own bar:
 | **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
 | **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
 | **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | `cache.addListener('videoCacheProgress', (e) => …)`, or the element's `player-cache-progress` event (web + native) |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | the element's `player-cache-progress` event (both engines); a `cache.stream()` session polls `session.getBufferedRanges()` |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each
@@ -11089,7 +11098,7 @@ the `bitrate` string is exposed everywhere:
 | Kotlin SDK | `warmVideoSection(store, url, …, bitrate = "highest" \| "lowest" \| "2500k")` |
 | React Native | `store.warmSection(url, fromSeconds, toSeconds, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
 | Flutter | `store.warmSection(url, bitrate: "highest" \| "lowest" \| "2500k")` |
-| Ionic/Capacitor | `warmVideoSection({ …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
+| Ionic/Capacitor | `warmVideoSection(url, { …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
 
 ### Manifest-aware warm (no new verb)
 
@@ -11237,7 +11246,7 @@ zero opinions about the player.
 `bitrate` is a single **string** that controls both which rendition the cache
 warms/prefetches **and** how high the player is allowed to climb during ABR - so
 warmed bytes match played bytes. It's accepted on `cache.stream()` /
-`<StreamingVideo>` / `createPlayer` / `createAdaptiveStream` options, on the
+`<StreamingVideo>` / `<media-cache-player>` `stream-options` / `createAdaptiveStream` options, on the
 `composite` warm path, and on `warmSection` / `warmVideoSection`. Forms:
 `"highest"` (default / `"auto"`), `"lowest"`, or a bits/sec cap - plain digits or
 a `k`/`M`/`G` suffix (`"2500000"` / `"2500k"` / `"2.5M"`).
@@ -11325,7 +11334,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 |---|---|---|---|
 | **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
-| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player - supply hls.js / dash.js (below) |
+| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ `<media-cache-player>` on the JS engine (browser, Android) - supply hls.js / dash.js (below). Not on iOS: no `MediaSource` |
 
 - **Format auto-detection.** The components sniff the URL extension
   (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
@@ -11390,31 +11399,36 @@ adaptive playback throws with a message saying so.
 `<CachedVideo>` is download-then-play and refuses a manifest URL by design -
 adaptive sources belong to `<StreamingVideo>`.
 
-#### Capacitor / Ionic web: supplying hls.js / dash.js
+#### Capacitor / Ionic JS engine: supplying hls.js / dash.js
 
 Same reasoning, one function instead of a provider. Install the libraries in
-your app (`npm i hls.js dashjs`) and register them once at startup:
+your app (`npm i hls.js dashjs`) and register them once at startup, wherever
+the JS engine streams - the browser, and Android if you give it a
+`JsMediaCache`:
 
 ```ts
 import { Capacitor } from '@capacitor/core';
 import { setAdaptiveLibs } from 'media-cache-capacitor';
 
-if (Capacitor.getPlatform() === 'web') {
+const platform = Capacitor.getPlatform();
+if (platform === 'web' || (platform === 'android' && usesJsEngine)) {
   void Promise.all([import('hls.js'), import('dashjs')]).then(
     ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
   );
 }
 ```
 
-The platform check matters more here than it does in React Native: the same JS
-bundle runs inside the native WebView, so without it an iOS or Android build
-ships both libraries and never calls them - AVPlayer and ExoPlayer handle these
-formats natively. A dynamic `import()` behind the check keeps them out of the
-initial chunk either way.
+The check matters more here than it does in React Native: the same JS bundle
+runs inside the native WebView, so without it a native-engine build ships both
+libraries and never calls them - AVPlayer and ExoPlayer handle these formats
+natively. iOS never needs them: its WebView has no `MediaSource`, so the JS
+engine cannot stream adaptive video there at all. A dynamic `import()` behind
+the check keeps them out of the initial chunk either way.
 
-Once registered, `createPlayer()` plays HLS and DASH sources through the same
-path as progressive media; the format is detected from the URL. Without them,
-an adaptive source fails with a message saying which library is missing.
+Once registered, `<media-cache-player>` and `cache.stream()` play HLS and DASH
+sources on the JS engine through the same path as progressive media; the
+format is detected from the URL. Without them, an adaptive source fails with a
+message saying which library is missing.
 
 <!-- docs:/platforms -->
 
@@ -11619,10 +11633,8 @@ see [Native Video Playback](#native-video-playback-datasource--resource-loader):
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
 > `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
-> shape and an options bundle** on web/JS core, React Native, Flutter,
-> iOS/Swift and Android/Kotlin. Ionic/Capacitor takes the same fields as one
-> object - `prefetchStream({ url, options })`, `warmVideoSection({ url, ... })` -
-> like every other Capacitor plugin call.
+> shape and an options bundle** on every binding: web/JS core, React Native,
+> Flutter, Ionic/Capacitor, iOS/Swift and Android/Kotlin.
 >
 > > **Gotcha - a manifest URL is "just a file" to `cache.prefetch(...)`.** Passing
 > > an `.m3u8`/`.mpd` URL to the *file* `prefetch` verb caches only the **manifest
@@ -11730,8 +11742,8 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 ```
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (cacheKey lives in options).
-await cache.prefetchStream({ url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
+// Ionic / Capacitor
+await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000 });
 ```
 
 <!-- docs:/tabs -->
@@ -11804,8 +11816,8 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 ```
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (storeId optional).
-await cache.warmVideoSection({ url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
+// Ionic / Capacitor
+await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 <!-- docs:/tabs -->
@@ -11916,19 +11928,20 @@ path (which we also ship) gives you the exact window when you need it.
 <!-- docs:platforms ionic -->
 
 **Capacitor / Ionic only.** The `<media-cache-player>` web component ships
-with `media-cache-capacitor` and provides an **inline** native video player
-inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
-and on web a `<video>` element fed by the core's `cache.stream()` (MSE or
-Service Worker, hls.js/dash.js for adaptive) - all backed by the media cache.
-This is the same native playback pipeline used by the React Native and Flutter
-SDKs (`<StreamingVideo>` / `VideoPlayerController.cached`).
+with `media-cache-capacitor` and provides an **inline** video player inside
+your Capacitor/Ionic app, backed by the media cache. What it plays through
+follows the engine behind its `cache`:
 
-> **No `cache.stream()` on Capacitor.** The plugin crosses a native bridge, so
-> instead of returning a stream handle it exposes the player itself:
-> `<media-cache-player>` (or `createPlayer`) plays while caching,
-> `prefetchStream` / `warmVideoSection` warm without playing, and
-> `createStreamingSession` feeds your own player. On web the plugin calls
-> `cache.stream()` for you.
+| Engine | Player | Streams |
+|--------|--------|---------|
+| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `VideoPlayerController.cached` | Always |
+| `JsMediaCache` in the browser or on Android | A `<video>` inside the element, fed by the core's `cache.stream()` (MSE or Service Worker; hls.js/dash.js for adaptive) | Yes |
+| `JsMediaCache` on iOS | A `<video>` inside the element | No - WKWebView has no `MediaSource`, so a progressive video downloads, then plays. HLS / DASH are refused with a `player-error` pointing at the native engine. |
+
+Everything below about the fundamental challenge, position modes and
+clipping is about the **native engine's** view. A JS engine's `<video>` is
+ordinary page content: CSS lays it out and clips it, and it scrolls with the
+page, with no lag and no presentation to manage.
 
 ### The fundamental challenge
 
@@ -11954,8 +11967,8 @@ WebView's compositor by at least one frame.
 
 ### Player position modes
 
-The `playerPosition` option controls where the native view sits relative to the
-WebView:
+The `player-position` attribute controls where the native view sits relative
+to the WebView (native engine only):
 
 | Mode | Default | View position | Best for |
 |------|---------|---------------|----------|
@@ -12020,16 +12033,17 @@ any hybrid framework (Capacitor, Cordova, etc.):
 > separation between native views and the WebView means edge cases are possible.
 
 **The developer doesn't need to do anything special** - setting
-`player-position="behind"` on the web component (or `playerPosition: 'behind'`
-in `createPlayer`) activates all of the above automatically. The component
-injects CSS to make the content area transparent so the player is visible
-through the WebView.
+`player-position="behind"` on the web component activates all of the above
+automatically. The component injects CSS to make the content area transparent
+so the player is visible through the WebView, and removes it when the player
+goes away or switches back to `overlay`. On the JS engine the attribute has no
+effect.
 
 ### Usage
 
 ```html
-<!-- Size with CSS - native player matches automatically. Which cache it reads
-     from is the `cache` property, set in JS: el.cache = cache; -->
+<!-- Size with CSS - a native player matches automatically. Which cache it
+     reads from is the `cache` property, set in JS: el.cache = cache; -->
 <media-cache-player
   url="https://cdn.example.com/video.mp4"
   prefetch-strategy="progressive"
@@ -12040,103 +12054,121 @@ through the WebView.
 
 ### Programmatic control
 
+The element's own methods work on both engines:
+
 ```typescript
-// Create the player (native AVPlayer / ExoPlayer is instantiated)
-const { playerId, cacheKey } = await cache.createPlayer({
-  url: 'https://cdn.example.com/video.mp4',
-  playerPosition: 'overlay',     // or 'behind' for stacked layout (see trade-offs above)
-  options: { downloadMode: 'progressive' }, // or 'full'
-});
+import type { MediaCachePlayerElement } from 'media-cache-capacitor';
 
-// Bind it to a <media-cache-player> element: the element sizes and positions
-// the native view. Without one the view has no frame and nothing is visible.
-playerElement.setAttribute('player-position', 'overlay'); // set before player-id
-playerElement.setAttribute('player-id', playerId);
+const el = document.querySelector('media-cache-player') as MediaCachePlayerElement;
+el.cache = cache;                 // required before the first play()
 
-// Control playback
-await cache.playerPlay({ playerId });
-await cache.playerPause({ playerId });
-await cache.playerSeek({ playerId, positionMs: 30000 });
-await cache.playerSetFullscreen({ playerId, fullscreen: true });
-await cache.destroyPlayer({ playerId });
+await el.play();                  // creates the player on first use
+await el.pause();
+await el.seek(30000);             // ms
+await el.setFullscreen(true);
+await el.destroy();
 ```
 
 ### Playback events
 
+The element's events carry only its own player's playback, so there is
+nothing to filter:
+
 ```typescript
-cache.addListener('videoPlaybackEvent', (event) => {
-  if (event.playerId === playerId) {
-    console.log(`${event.currentTime}s / ${event.duration}s`);
-    if (event.error) console.error(event.error);
-  }
+el.addEventListener('player-update', (e) => {
+  const { currentTime, duration } = e.detail;
+  console.log(`${currentTime}s / ${duration}s`);
+});
+el.addEventListener('player-error', (e) => console.error(e.detail.error));
+el.addEventListener('player-cache-progress', (e) => {
+  const { cachedBytes, totalSize, ranges } = e.detail;  // stream tier: a buffer bar feed
 });
 ```
 
 ### Cache key
 
-The player caches under the **video URL** unless you pass
-`options: { cacheKey }` to `createPlayer` (or `stream-options` on the element).
-When polling `getTotalSize` or `getBufferedRanges`, use the `cacheKey` that
-`createPlayer` returns - it is whichever of the two was used:
+The player caches under the **video URL** unless you name a key in the
+`stream-options` bundle - on either tier. `el.cacheKey` is whichever of the
+two was used, for polling `getTotalSize` or `getBufferedRanges`:
+
+```html
+<media-cache-player url="https://cdn.example.com/video.mp4" stream-options='{"cacheKey":"hero-v2"}'></media-cache-player>
+```
 
 ```typescript
-const size = await cache.getTotalSize(cacheKey);
-const ranges = await cache.getBufferedRanges(cacheKey);
+const size = await cache.getTotalSize(el.cacheKey!);
+const ranges = await cache.getBufferedRanges(el.cacheKey!);
 ```
 
 ### Fullscreen
 
-Call `playerSetFullscreen` to move the native player in front of the WebView and
-expand it to full screen. Call again with `fullscreen: false` to return to inline.
+Call `el.setFullscreen(true)` to take the player full screen - on the native
+engine that moves the native view in front of the WebView. Call it again with
+`false` to return to inline.
 
-### Streaming Sessions (advanced)
+### A native player you manage yourself
 
-For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
-streaming sessions directly:
+`NativeMediaCache` also exposes the plugin's player calls. The native view
+still gets its frame from a `<media-cache-player>` bound with `player-id`;
+without one it has no frame and nothing is visible:
 
 ```typescript
-const { sessionId } = await cache.createStreamingSession({
-  key: 'hero-video',
-  url: 'https://cdn.example.com/video.mp4',
-  // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
-  options: {
+if (cache instanceof NativeMediaCache) {
+  const { playerId, cacheKey } = await cache.createPlayer({
+    url: 'https://cdn.example.com/video.mp4',
+    playerPosition: 'overlay',       // or 'behind' for a stacked layout (see trade-offs above)
+    options: { downloadMode: 'progressive' },
+  });
+  playerElement.setAttribute('player-position', 'overlay'); // set before player-id
+  playerElement.setAttribute('player-id', playerId);
+  playerElement.cache = cache;
+
+  await cache.playerPlay({ playerId });
+  await cache.playerSeek({ playerId, positionMs: 30000 });
+  await cache.destroyPlayer({ playerId });
+}
+```
+
+### Streaming sessions (advanced)
+
+For a player of your own, `cache.stream()` opens a streaming session. It is
+optional on the interface - present on the native engine, and on the JS
+engine where the WebView has `MediaSource`:
+
+```typescript
+if (cache.stream) {
+  const session = await cache.stream('https://cdn.example.com/video.mp4', {
+    cacheKey: 'hero-video',
     downloadMode: 'progressive',
     strategy: 'cache-first',
     fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  },
-});
-
-await cache.requestRange({ sessionId, fromBytes: 0, toBytes: 5_000_000 });
-const ranges = await cache.getBufferedRanges('hero-video');
-await cache.destroyStreamingSession({ sessionId });
+  });
+  const ranges = await session.getBufferedRanges();
+  await session.destroy();
+}
 ```
+
+On the native engine the session is a `NativeStreamHandle`, which adds
+`requestRange(fromBytes, toBytes)` and `playerIdle()` for driving the fetch
+window yourself.
 
 For social-feed warming - register the entry + warm just the head, then forget
-the session - use `prefetchStream` (the native analogue of web `cache.stream()`
-without attaching a player). It always creates a first-class cache entry (so the
-warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
-`createPlayer` for the same key resumes from the cached head:
+the session - use `prefetchStream`. It always creates a first-class cache
+entry (so the warmed bytes obey TTL/tags/eviction); a later session or player
+for the same key resumes from the cached head:
 
 ```typescript
-await cache.prefetchStream({
-  url: 'https://cdn.example.com/video.mp4',
-  // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
-  options: {
-    cacheKey: 'feed-item-1',        // optional - defaults to the URL
-    prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
-    strategy: 'stale-while-revalidate',
-    tags: ['feed'],
-  },
+await cache.prefetchStream('https://cdn.example.com/video.mp4', {
+  cacheKey: 'feed-item-1',        // optional - defaults to the URL
+  prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
+  strategy: 'stale-while-revalidate',
+  tags: ['feed'],
 });
 ```
 
-On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
-native it warms the head and auto-releases the session. `prefetchBytes` wins over
-`prefetchSeconds`.
+`prefetchBytes` wins over `prefetchSeconds`.
 
 <!-- docs:/platforms -->
-
----
 
 ## Chunk-Level Video Eviction
 
@@ -12231,7 +12263,7 @@ const cache = await MediaCache.create({
 
 ```typescript
 // Ionic / Capacitor
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
   name: 'my-cache',
   videoEvictionMode: 'chunk',        // storage is promoted to 'chunk' to match
   chunkSizeBytes: 4 * 1024 * 1024,
@@ -12301,15 +12333,12 @@ const session = await cache.createStreamingSession(
 ```
 
 ```typescript
-// Ionic / Capacitor - the same options on createPlayer, createStreamingSession
-// or prefetchStream (or stream-options on <media-cache-player>)
-const { playerId } = await cache.createPlayer({
-  url: 'https://cdn.example.com/podcast-ep42.mp4',
-  options: {
-    cacheKey: 'podcast-ep42.mp4',
-    videoEvictionMode: 'chunk',
-    chunkSizeBytes: 8 * 1024 * 1024,
-  },
+// Ionic / Capacitor - the same options on stream() or prefetchStream(),
+// or in stream-options on <media-cache-player>
+const session = await cache.stream?.('https://cdn.example.com/podcast-ep42.mp4', {
+  cacheKey: 'podcast-ep42.mp4',
+  videoEvictionMode: 'chunk',
+  chunkSizeBytes: 8 * 1024 * 1024,
 });
 ```
 
@@ -13438,17 +13467,21 @@ Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `test
 - **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](test-app-ionic/ios/App/App/MainViewController.swift).
 - **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`test-app-ionic/android/…/MainActivity.kt`](test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
-For the web build of the same app, pass the JS plugin objects under `web.plugins` - the field exists because there is no registry in a browser for a type name to resolve against, so this side takes the implementations themselves (just as `web.storage` takes an adapter and `web.evictionPolicy` takes a policy object):
+The JS engine takes the plugin objects themselves - there is no registry in a JS runtime for a type name to resolve against (just as its `storage` takes an adapter and its `evictionPolicy` takes a policy object). So each engine's config says it its own way:
 
 ```ts
-await MediaCache.create({
+const native = () => NativeMediaCache.create({
   name: "my-cache",
-  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
-  web: { plugins: [myJsPlugin] },                 // JS instance, web only
+  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name
+});
+await MediaCache.create({
+  ios: native,
+  android: native,
+  web: () => JsMediaCache.create({ name: "my-cache", plugins: [myJsPlugin] }),  // JS instance
 });
 ```
 
-Neither field implies the other, and nothing checks that the two implementations agree: set only the first and your browser build runs without the plugin.
+Neither config implies the other, and nothing checks that the two implementations agree: configure only the native one and your browser build runs without the plugin.
 
 The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework - they're the closest thing to copy-paste templates for writing your own. The Ionic and RN test apps also carry JS twins of the same four demo plugins, so the `plugins-*` ops assert the same behaviour in a browser as they do on a device.
 

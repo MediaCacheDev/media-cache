@@ -134,7 +134,7 @@ zero opinions about the player.
 `bitrate` is a single **string** that controls both which rendition the cache
 warms/prefetches **and** how high the player is allowed to climb during ABR - so
 warmed bytes match played bytes. It's accepted on `cache.stream()` /
-`<StreamingVideo>` / `createPlayer` / `createAdaptiveStream` options, on the
+`<StreamingVideo>` / `<media-cache-player>` `stream-options` / `createAdaptiveStream` options, on the
 `composite` warm path, and on `warmSection` / `warmVideoSection`. Forms:
 `"highest"` (default / `"auto"`), `"lowest"`, or a bits/sec cap - plain digits or
 a `k`/`M`/`G` suffix (`"2500000"` / `"2500k"` / `"2.5M"`).
@@ -225,7 +225,7 @@ through the cache via hls.js / dash.js, falling back to progressive otherwise.
 |---|---|---|---|
 | **Native HLS** | ✅ `<StreamingVideo>` (ExoPlayer / AVPlayer) | ✅ `VideoPlayerController.cached` | ✅ `<media-cache-player>` |
 | **Native DASH** | ✅ Android only | ✅ Android only | ✅ Android only |
-| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ Capacitor web player - supply hls.js / dash.js (below) |
+| **Web HLS/DASH** | ✅ RN-web `<StreamingVideo>` - supply hls.js / dash.js (below) | N/A (no Flutter Web) | ✅ `<media-cache-player>` on the JS engine (browser, Android) - supply hls.js / dash.js (below). Not on iOS: no `MediaSource` |
 
 - **Format auto-detection.** The components sniff the URL extension
   (`.m3u8`/`.m3u` → HLS, `.mpd` → DASH) and route the stream tier through
@@ -290,31 +290,36 @@ adaptive playback throws with a message saying so.
 `<CachedVideo>` is download-then-play and refuses a manifest URL by design -
 adaptive sources belong to `<StreamingVideo>`.
 
-### Capacitor / Ionic web: supplying hls.js / dash.js
+### Capacitor / Ionic JS engine: supplying hls.js / dash.js
 
 Same reasoning, one function instead of a provider. Install the libraries in
-your app (`npm i hls.js dashjs`) and register them once at startup:
+your app (`npm i hls.js dashjs`) and register them once at startup, wherever
+the JS engine streams - the browser, and Android if you give it a
+`JsMediaCache`:
 
 ```ts
 import { Capacitor } from '@capacitor/core';
 import { setAdaptiveLibs } from 'media-cache-capacitor';
 
-if (Capacitor.getPlatform() === 'web') {
+const platform = Capacitor.getPlatform();
+if (platform === 'web' || (platform === 'android' && usesJsEngine)) {
   void Promise.all([import('hls.js'), import('dashjs')]).then(
     ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
   );
 }
 ```
 
-The platform check matters more here than it does in React Native: the same JS
-bundle runs inside the native WebView, so without it an iOS or Android build
-ships both libraries and never calls them - AVPlayer and ExoPlayer handle these
-formats natively. A dynamic `import()` behind the check keeps them out of the
-initial chunk either way.
+The check matters more here than it does in React Native: the same JS bundle
+runs inside the native WebView, so without it a native-engine build ships both
+libraries and never calls them - AVPlayer and ExoPlayer handle these formats
+natively. iOS never needs them: its WebView has no `MediaSource`, so the JS
+engine cannot stream adaptive video there at all. A dynamic `import()` behind
+the check keeps them out of the initial chunk either way.
 
-Once registered, `createPlayer()` plays HLS and DASH sources through the same
-path as progressive media; the format is detected from the URL. Without them,
-an adaptive source fails with a message saying which library is missing.
+Once registered, `<media-cache-player>` and `cache.stream()` play HLS and DASH
+sources on the JS engine through the same path as progressive media; the
+format is detected from the URL. Without them, an adaptive source fails with a
+message saying which library is missing.
 
 
 </PlatformSection>

@@ -98,7 +98,7 @@ val media = handles.map { it.await() }
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - one plugin call per URL, all in flight at once
+// Ionic / Capacitor - every get() is a Handle, all in flight at once
 const media = await Promise.all(
   urls.map((url) => cache.get(url)),
 )
@@ -124,7 +124,7 @@ and the download stops only when nobody else is waiting on it.
 its partial bytes are discarded, and every caller sharing it gets a cancelled
 result. `cache.cancelAllDownloads()` does that for everything running or
 queued. All three exist on every binding, including the JS core and both React
-Native engines. Capacitor takes the key as `cancelDownload({ key })`.
+Native engines, and both Capacitor engines.
 
 ## Cross-platform shape
 

@@ -843,7 +843,7 @@ build-aar:
 		echo "✅ media-cache-android AAR up-to-date → $(AAR_PATH)"; \
 	else \
 		echo "📦 Building & publishing media-cache-android AAR → mavenLocal (dev.mediacache:media-cache:1.0.0)..."; \
-		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q; \
+		GRADLE_USER_HOME=$${GRADLE_USER_HOME:-$$HOME/.gradle} ./gradlew :media-cache:publishToMavenLocal -q && \
 		echo "✅ $(AAR_PATH)"; \
 	fi
 

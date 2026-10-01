@@ -60,6 +60,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(compositeEvictMember, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(compositeWriteChunk, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(compositeReadChunk, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(readRange, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(compositeGetRanges, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(compositeEvictChunk, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(createVideoMemberStore, CAPPluginReturnPromise);

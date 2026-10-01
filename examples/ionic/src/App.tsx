@@ -21,8 +21,7 @@ import {
 } from 'ionicons/icons';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp, type URLOpenListenerEvent } from '@capacitor/app';
-import { MediaCache, setAdaptiveLibs } from 'media-cache-capacitor';
-import type { CacheConfig, CacheInstance } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache, setAdaptiveLibs } from 'media-cache-capacitor';
 import { DecayEvictionPolicy } from 'media-cache';
 
 import BasicCachePage from './pages/BasicCachePage';
@@ -32,79 +31,83 @@ import EventsPage from './pages/EventsPage';
 import VideoPage from './pages/VideoPage';
 import TestRunnerPage from './pages/TestRunnerPage';
 import { parseMcTestUrl, testRegistry } from './testRegistry';
+import { currentEngine, parseEngineUrl, switchEngine, type Engine } from './engine';
 
 interface CacheContextValue {
-  cache: CacheInstance;
+  cache: MediaCache;
+  engine: Engine;
 }
 
 const CacheContext = createContext<CacheContextValue | null>(null);
 
-export function useCache(): CacheInstance {
+export function useCache(): MediaCache {
   const ctx = useContext(CacheContext);
   if (!ctx) throw new Error('CacheContext not initialized');
   return ctx.cache;
 }
 
+/** The engine the app cache runs on: always `'js'` in the browser. */
+export function useEngine(): Engine {
+  const ctx = useContext(CacheContext);
+  if (!ctx) throw new Error('CacheContext not initialized');
+  return ctx.engine;
+}
+
 /**
- * Cache configuration - pluggable per platform.
+ * The app cache, on the engine chosen for this device (see `./engine`).
  *
- * Shared fields apply to all platforms. Platform sections override:
- *   - `web`     → JS engine: pluggable storage, eviction policy, fetcher
- *   - `native`  → C++ core: filesystem-backed, config via serialized params
- *   - `ios`     → iOS-specific overrides (wins over `native`)
- *   - `android` → Android-specific overrides (wins over `native`)
+ * The shared fields mean the same on both engines. Each engine's own fields
+ * stay with its factory: the native core takes the eviction policy as a
+ * string plus parameters, the JS core takes the policy object.
  */
-function buildCacheConfig(): CacheConfig {
+function createAppCache(engine: Engine): Promise<MediaCache> {
   const decayConfig = {
     decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000, // 7 days
     sizeWeight: 0.3,
     ageWeight: 0.2,
   };
-
-  const config: CacheConfig = {
+  const shared = {
     name: 'mediacache_ionic',
     maxSizeBytes: 100 * 1024 * 1024,
     defaultStrategy: 'cache-first',
     logLevel: 'debug',
+  } as const;
 
-    // Native (iOS/Android): string shorthand + serializable params → C++ core
-    evictionPolicy: 'decay',
-    ...decayConfig,
+  const native = () => NativeMediaCache.create({ ...shared, evictionPolicy: 'decay', ...decayConfig });
+  const js = async () => {
+    // The Service Worker fronts only the JS engine, and only in the browser:
+    // a Capacitor WebView has none for its app scheme.
+    if (Capacitor.getPlatform() === 'web') {
+      const { registerMediaCacheSW } = await import('media-cache/sw-register');
+      await registerMediaCacheSW('/media-cache-sw.js', { waitForControl: true }).catch((err: unknown) =>
+        console.warn('[demo] Service Worker registration failed; streaming falls back to MSE', err),
+      );
+    }
+    return JsMediaCache.create({ ...shared, evictionPolicy: new DecayEvictionPolicy(decayConfig) });
   };
-
-  if (!Capacitor.isNativePlatform()) {
-    config.web = {
-      storageType: 'cache-api',
-      cacheName: 'media-cache',
-      evictionPolicy: new DecayEvictionPolicy(decayConfig),
-      serviceWorker: {
-        scriptUrl: '/media-cache-sw.js',
-        waitForControl: true,
-      },
-    };
-  }
-
-  return config;
+  const device = engine === 'js' ? js : native;
+  return MediaCache.create({ ios: device, android: device, web: js });
 }
 
 export default function App() {
-  const [cache, setCache] = useState<CacheInstance | null>(null);
+  const [cache, setCache] = useState<MediaCache | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
-  const cacheConfig = useMemo(() => buildCacheConfig(), []);
+  const engine = useMemo(() => currentEngine(), []);
 
   useEffect(() => {
-    let created: CacheInstance | null = null;
+    let created: MediaCache | null = null;
     // hls.js / dash.js are not bundled by the plugin and cannot be loaded on
-    // its behalf, so the app supplies them. Web only: on Capacitor iOS /
-    // Android `createPlayer` routes to AVPlayer / ExoPlayer, which parse these
-    // formats themselves, and the guard keeps ~1.4 MB of player code out of the
-    // native WebView bundle. Dynamic so the guard actually elides it.
-    if (Capacitor.getPlatform() === 'web') {
+    // its behalf, so the app supplies them. Only where the JS engine streams -
+    // the browser and Android: the native engine's AVPlayer / ExoPlayer parse
+    // these formats themselves, and the JS engine on iOS downloads instead. The
+    // guard keeps ~1.4 MB of player code out of the other bundles. Dynamic so
+    // the guard actually elides it.
+    if (engine === 'js' && Capacitor.getPlatform() !== 'ios') {
       void Promise.all([import('hls.js'), import('dashjs')]).then(
         ([hls, dashjs]) => setAdaptiveLibs({ hls: hls.default, dash: dashjs }),
       );
     }
-    MediaCache.create(cacheConfig)
+    createAppCache(engine)
       .then((instance) => {
         created = instance;
         setCache(instance);
@@ -119,9 +122,10 @@ export default function App() {
     return () => {
       if (created) created.destroy().catch(() => {});
     };
-  }, [cacheConfig]);
+  }, [engine]);
 
-  // Deep-link dispatch for Maestro e2e: mctest://run/<op-id>.
+  // Deep-link dispatch for Maestro e2e: mctest://run/<op-id>, and
+  // mctest://engine/<native|js> to rebuild the app cache on the other engine.
   // Bypasses UI scroll/tap so test ops run reliably regardless of
   // button position, label case/wrap, or WKWebView tap races.
   //
@@ -135,6 +139,10 @@ export default function App() {
     let sub: { remove: () => void } | null = null;
     const dispatch = (url: string | null | undefined) => {
       if (cancelled) return;
+      // A no-op when already on that engine, so the launch URL that caused
+      // the reload does not cause another.
+      const nextEngine = parseEngineUrl(url);
+      if (nextEngine) switchEngine(nextEngine);
       const opId = parseMcTestUrl(url);
       if (opId) testRegistry.enqueue(opId);
     };
@@ -170,7 +178,7 @@ export default function App() {
   }
 
   return (
-    <CacheContext.Provider value={{ cache }}>
+    <CacheContext.Provider value={{ cache, engine }}>
       <IonApp>
         <IonReactRouter>
           <IonTabs>

@@ -98,7 +98,7 @@ export const API_PACKAGES = [
     kind: "docs",
     route: "media-cache-capacitor",
     position: 3,
-    blurb: "Capacitor plugin backed by the C++ core.",
+    blurb: "Capacitor plugin: the C++ core over the bridge, or the JS core in the WebView.",
     aliases: ["js-capacitor", "capacitor", "ionic"],
   },
   {

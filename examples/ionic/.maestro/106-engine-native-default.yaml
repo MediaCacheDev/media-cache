@@ -1,0 +1,16 @@
+# Engine selection: with no choice stored (setup clears app state) the
+# picker gives a device the native engine - the app cache is a
+# NativeMediaCache and the Test tab says so.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- assertVisible: "engine: native"
+- openLink: "mctest://run/engine-info"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 15000
+- assertVisible: "RESULT OK"

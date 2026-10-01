@@ -211,9 +211,10 @@ await cache.get(url, { negativeCache: { consult: false } });
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { NativeMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
+  name: 'media',
   negativeCache: {
     enabled: false,            // master switch - nothing happens until true
     consult: true,             // read records, i.e. actually suppress

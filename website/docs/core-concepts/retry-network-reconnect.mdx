@@ -192,9 +192,10 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { NativeMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
+  name: 'media',
   retry: {
     transport: {                 // connectivity lane - ON by default
       enabled: true,

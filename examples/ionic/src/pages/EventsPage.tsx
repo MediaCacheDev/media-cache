@@ -7,7 +7,7 @@ import {
   IonContent,
   IonButton,
 } from '@ionic/react';
-import type { CacheSubscription, EventType } from 'media-cache-capacitor';
+import type { EventType } from 'media-cache-capacitor';
 import { useCache } from '../App';
 import { DemoConfig } from '../config';
 
@@ -78,11 +78,11 @@ const EventsPage: React.FC = () => {
   const [listening, setListening] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef(0);
-  const subscriptionsRef = useRef<CacheSubscription[]>([]);
+  const subscriptionsRef = useRef<Array<() => void>>([]);
 
-  const subscribe = useCallback(async () => {
+  const subscribe = useCallback(() => {
     for (const eventType of EVENT_TYPES) {
-      const sub = await cache.on(eventType, (event) => {
+      const off = cache.on(eventType, (event) => {
         const id = counterRef.current++;
         setEvents((prev) => [
           ...prev.slice(-200),
@@ -96,14 +96,12 @@ const EventsPage: React.FC = () => {
           },
         ]);
       });
-      subscriptionsRef.current.push(sub);
+      subscriptionsRef.current.push(off);
     }
   }, [cache]);
 
-  const unsubscribe = useCallback(async () => {
-    for (const sub of subscriptionsRef.current) {
-      await sub.remove().catch(() => {});
-    }
+  const unsubscribe = useCallback(() => {
+    for (const off of subscriptionsRef.current) off();
     subscriptionsRef.current = [];
   }, []);
 

@@ -68,20 +68,23 @@ On iOS / Android / desktop both surfaces live in the C++ core and are **swappabl
 
 ## Capacitor pluggable web storage
 
-On native platforms (Android/iOS), storage is handled by the C++ core's filesystem layer. On **web**, storage is pluggable - you pass a `WebStorageAdapter` (or a `storageType` shorthand) in the `web` config section. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
+On the native engine (`NativeMediaCache`), storage is handled by the C++ core's filesystem layer. On the JS engine (`JsMediaCache` - the browser, or the WebView if you choose it on a device), storage is pluggable - you pass a `StorageAdapter` as `storage`. If omitted, the Cache API is used, or IndexedDB where the Cache API is unavailable (non-secure contexts).
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 import { OPFSStorageAdapter } from 'media-cache/web';
 
-const cache = await MediaCache.create({
-  name: 'media',
-  maxSizeBytes: 500 * 1024 * 1024,
+const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024 };
 
-  web: {
-    // Use OPFS instead of the default Cache API
-    storage: new OPFSStorageAdapter({ directoryName: 'media' }),
-  },
+const cache = await MediaCache.create({
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
+  web: () =>
+    JsMediaCache.create({
+      ...shared,
+      // Use OPFS instead of the default Cache API
+      storage: new OPFSStorageAdapter({ directoryName: 'media' }),
+    }),
 });
 ```
 

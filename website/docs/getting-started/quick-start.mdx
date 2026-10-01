@@ -904,19 +904,21 @@ npm install media-cache media-cache-capacitor
 npx cap sync
 ```
 
-The `media-cache-capacitor` Capacitor plugin provides a unified TypeScript API across web, Android, and iOS. On the web it delegates to the `media-cache` npm package (Cache API storage by default, MSE or Service Worker video streaming). On native platforms it wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer.
+The `media-cache-capacitor` Capacitor plugin gives you one TypeScript interface, `MediaCache`, with two engines behind it. `NativeMediaCache` wraps the same Android and iOS SDKs used by the standalone apps - full C++ core, ExoPlayer / AVPlayer integration, streaming sessions, and TeeBuffer. `JsMediaCache` runs the `media-cache` npm package in the page (Cache API storage by default, MSE or Service Worker video streaming) - in the browser, or in the WebView on a device if you choose it there. `MediaCache.create` picks one per platform.
 
 ### Basic Usage
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
-// Create a cache once at app startup. Every operation is a method on the
-// instance it resolves to, so several independent caches can coexist.
+// Create a cache once at app startup. Only the entry for the running
+// platform is called; every operation is a method on the instance it
+// resolves to, so several independent caches can coexist.
+const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
-  name: 'media',
-  maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: 'cache-first',
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
+  web: () => JsMediaCache.create(shared),
 });
 
 // Fetch a resource
@@ -924,15 +926,15 @@ const result = await cache.get('https://cdn.example.com/image.jpg', {
   strategy: 'cache-first',
   tags: ['hero'],
 });
-console.log(result.src, result.fromCache);   // src goes straight into <img src>
+console.log(result?.src, result?.fromCache);   // src goes straight into <img src>
 
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
 const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
-const config = await api.json<{ version: number }>();
+const config = await api?.json<{ version: number }>();
 
 // Check existence
-const value = await cache.has('image.jpg');
+const isCached = await cache.has('image.jpg');
 
 // Invalidation
 await cache.invalidate('image.jpg');
@@ -952,15 +954,15 @@ await cache.destroy();
 ```
 
 Video plays through the `<media-cache-player>` element that ships with the
-plugin - a real AVPlayer / ExoPlayer on native, a `<video>` element on the
-web, both reading through the cache:
+plugin - a real AVPlayer / ExoPlayer on the native engine, a `<video>`
+element on the JS engine, both reading through the cache:
 
 ```tsx
 // The element reads from whichever instance you hand it - a property, not an
 // attribute, because an instance can't be spelled in HTML. Stream-while-cache
 // is the default: playback starts immediately and the cache fills behind the
 // playhead. prefetch-strategy="full" caches the whole file for offline
-// instead. Size it with CSS - the native view follows the element's rect.
+// instead. Size it with CSS - a native view follows the element's rect.
 <media-cache-player
   ref={(el) => { if (el) el.cache = cache; }}
   url="https://cdn.example.com/movie.mp4"
@@ -970,14 +972,14 @@ web, both reading through the cache:
 ```
 
 Eviction policies, proactive sweep, idle decay, and chunk-level video eviction
-are all configured through the same shared config shape shown above and behave
-identically on every platform - see [Eviction & Expiry](/eviction-cleanup/eviction-expiry),
+are configured on each engine's config and behave identically on every
+platform - see [Eviction & Expiry](/eviction-cleanup/eviction-expiry),
 [Proactive Storage Sweep](/eviction-cleanup/proactive-storage-sweep), [Idle Cache
 Decay](/eviction-cleanup/idle-cache-decay), and [Chunk-Level Video
-Eviction](/video/chunk-level-video-eviction). On **web** the `web` config section
-additionally accepts object-style eviction policies (including custom
-implementations), exactly like the core JS library. For the inline native
-video player component, see [Inline Video Player (Capacitor /
+Eviction](/video/chunk-level-video-eviction). `JsMediaCache` takes
+object-style eviction policies (including custom implementations), exactly
+like the core JS library; `NativeMediaCache` takes a policy name. For the
+inline video player component, see [Inline Video Player (Capacitor /
 Ionic)](/video/inline-video-player).
 
 The Capacitor deep dives live in their own chapters:

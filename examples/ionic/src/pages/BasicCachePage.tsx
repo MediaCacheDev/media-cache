@@ -10,7 +10,6 @@ import {
 } from '@ionic/react';
 import type {
   CacheStats,
-  CacheSubscription,
   CachedMediaWire,
   EventType,
 } from 'media-cache-capacitor';
@@ -48,7 +47,7 @@ const BasicCachePage: React.FC = () => {
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [fetchingAll, setFetchingAll] = useState(false);
 
-  const subscriptionsRef = useRef<CacheSubscription[]>([]);
+  const subscriptionsRef = useRef<Array<() => void>>([]);
 
   const refreshStats = useCallback(async () => {
     const s = await cache.stats();
@@ -59,23 +58,21 @@ const BasicCachePage: React.FC = () => {
   // event fires (from this tab or any other). No polling timer.
   useEffect(() => {
     let cancelled = false;
-    const subscribe = async () => {
+    const subscribe = () => {
       // One subscription per event type, each already scoped to this cache -
       // nothing to filter on delivery.
       for (const eventType of STATS_EVENTS) {
-        const sub = await cache.on(eventType, () => {
+        const off = cache.on(eventType, () => {
           if (!cancelled) refreshStats().catch(() => {});
         });
-        subscriptionsRef.current.push(sub);
+        subscriptionsRef.current.push(off);
       }
     };
     refreshStats().catch(() => {});
     subscribe();
     return () => {
       cancelled = true;
-      for (const sub of subscriptionsRef.current) {
-        sub.remove().catch(() => {});
-      }
+      for (const off of subscriptionsRef.current) off();
       subscriptionsRef.current = [];
     };
   }, [cache, refreshStats]);

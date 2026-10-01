@@ -18,7 +18,7 @@
  * ```ts
  * import { MediaCache, watchMedia } from 'media-cache-capacitor';
  *
- * const cache = await MediaCache.create();
+ * const cache = await MediaCache.create({ default: () => JsMediaCache.create() });
  * const watcher = watchMedia(cache, 'https://cdn/photo.jpg');
  * const unsub = watcher.subscribe(() => {
  *   const { src, version, loading, error } = watcher.getSnapshot();
@@ -40,7 +40,7 @@
  * ```
  */
 
-import type { CacheInstance, CacheSubscription } from './cache-instance';
+import type { MediaCache } from './contract';
 import type {
   CachedMedia,
   CachedMediaWire,
@@ -175,7 +175,7 @@ export function deriveVersion(
  * to its own entry.
  */
 export function watchMedia(
-  cache: CacheInstance,
+  cache: MediaCache,
   url: string | null | undefined,
   options?: GetOptions,
 ): MediaWatcher {
@@ -185,7 +185,7 @@ export function watchMedia(
   let observedKey: string | null = null;
   let observedUri: string | null = null;
   let lastVersion: string | null = null;
-  let subscription: CacheSubscription | null = null;
+  let unsubscribe: (() => void) | null = null;
   let destroyed = false;
   let emitting = false;
 
@@ -339,30 +339,17 @@ export function watchMedia(
     }
   }
 
-  async function attachNativeListener(): Promise<void> {
-    if (destroyed || subscription) return;
-    try {
-      // `cache.on` installs both halves - the native-side filter (without
-      // which the C++ core never surfaces `entryRevalidated`) and the
-      // broadcast handler, pre-scoped to this cache. Only the key filter is
-      // left to do here.
-      const sub = await cache.on('entryRevalidated', (evt) => {
-        if (destroyed) return;
-        if (!observedKey || evt.key !== observedKey) return;
-        // Fire-and-forget - emit() handles its own errors.
-        void emitRevalidated();
-      });
-      if (destroyed) {
-        // Race: destroy() called before we finished registering.
-        void sub.remove();
-        return;
-      }
-      subscription = sub;
-    } catch {
-      // Registration failed - the watcher stays usable for its initial
-      // resolution and `refresh()`, just not event-driven. Best-effort by
-      // design, so no error is surfaced.
-    }
+  function attachListener(): void {
+    if (destroyed || unsubscribe) return;
+    // `cache.on` is already scoped to this cache, and on the native engine
+    // installs the native-side filter without which the C++ core never
+    // surfaces `entryRevalidated`. Only the key filter is left to do here.
+    unsubscribe = cache.on('entryRevalidated', (evt) => {
+      if (destroyed) return;
+      if (!observedKey || evt.key !== observedKey) return;
+      // Fire-and-forget - emit() handles its own errors.
+      void emitRevalidated();
+    });
   }
 
   if (url) {
@@ -371,7 +358,7 @@ export function watchMedia(
     // observedKey is populated before any event filtering runs.
     void (async () => {
       await emitInitial();
-      await attachNativeListener();
+      attachListener();
     })();
   }
 
@@ -396,19 +383,12 @@ export function watchMedia(
       if (destroyed) return;
       destroyed = true;
       listeners.clear();
-      if (subscription) {
-        try {
-          await subscription.remove();
-        } catch {
-          /* swallow - teardown is best-effort */
-        }
-        subscription = null;
-      }
-      // Release the resolved src's backing resources. Web-only effect: in a
-      // PWA without a Service Worker the plugin minted a blob URL for this
-      // key; revoking it frees the pinned bytes. No-op on iOS/Android
-      // (file:// path) and in SW mode. Guarded so older plugin builds
-      // without release() degrade gracefully.
+      unsubscribe?.();
+      unsubscribe = null;
+      // Release the resolved src's backing resources. JS-engine-only effect:
+      // without a service worker the engine minted a blob URL for this key;
+      // revoking it frees the pinned bytes. A no-op on the native engine
+      // (file:// path) and in service worker mode.
       if (observedKey) {
         try {
           await cache.release(observedKey);

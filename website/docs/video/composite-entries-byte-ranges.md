@@ -157,7 +157,7 @@ the `bitrate` string is exposed everywhere:
 | Kotlin SDK | `warmVideoSection(store, url, …, bitrate = "highest" \| "lowest" \| "2500k")` |
 | React Native | `store.warmSection(url, fromSeconds, toSeconds, bitrate)` where `bitrate: "highest" \| "lowest" \| "auto" \| "2500k"` |
 | Flutter | `store.warmSection(url, bitrate: "highest" \| "lowest" \| "2500k")` |
-| Ionic/Capacitor | `warmVideoSection({ …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
+| Ionic/Capacitor | `warmVideoSection(url, { …, bitrate: "highest" \| "lowest" \| "auto" \| "2500k" })` |
 
 ## Manifest-aware warm (no new verb)
 

@@ -100,7 +100,7 @@ export interface TransportRetryConfig {
 
 /**
  * Two-lane retry policy, identical shape at the cache level
- * ([CacheConfig.retry]) and per-request ([GetOptions.retry]). See README
+ * ([NativeMediaCacheConfig.retry]) and per-request ([GetOptions.retry]). See README
  * §Retry for the full design. The lanes are fully independent:
  * - `transport` - connectivity failures with optional wait-for-online.
  *   **On by default.**
@@ -279,90 +279,7 @@ export interface VideoPrefetchConfig {
   fetchAheadSeconds?: number;
 }
 
-// ── Web-only pluggable interfaces ─────────────────────────────────────
-
-/**
- * Storage adapter interface for the web implementation.
- * Matches the `StorageAdapter` contract from the `media-cache` package.
- * On native (Android/iOS), storage is handled by the C++ core's filesystem
- * layer, so this is not needed.
- */
-export interface WebStorageAdapter {
-  read(key: string): Promise<ArrayBuffer | null>;
-  write(key: string, data: ArrayBuffer): Promise<void>;
-  delete(key: string): Promise<void>;
-  exists(key: string): Promise<boolean>;
-  getSize(key: string): Promise<number | null>;
-  listKeys(prefix?: string): Promise<string[]>;
-  getTotalSize(): Promise<number>;
-}
-
-/**
- * Eviction policy interface for web - matches the `EvictionPolicy` contract
- * from the `media-cache` package. Implement this to create a custom policy.
- *
- * On native (Android/iOS) custom eviction policies are provided through the
- * platform SDK's own interface, so this is web-only.
- *
- * ```ts
- * class FIFOEvictionPolicy implements WebEvictionPolicy {
- *   readonly type = 'fifo';
- *   onAccess(entry: any, now: number) { entry.lastAccessedAt = now; }
- *   getEvictionCandidates(entries: any[]) {
- *     return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
- *   }
- * }
- * ```
- */
-export interface WebEvictionPolicy {
-  readonly type: string;
-  onAccess(entry: any, now: number): void;
-  getEvictionCandidates(entries: any[]): any[];
-}
-
-/**
- * Cache plugin interface for web - matches `MediaCachePlugin` from the
- * `media-cache` package, which in turn carries the same six hooks under the
- * same names as the C++ `CachePlugin` a native build registers. So a plugin
- * is one concept with two implementations, and [CacheConfig.plugins] and
- * [WebPlatformConfig.plugins] are the two ways of naming it: a factory type
- * name for the native registry, an object for the JS engine.
- *
- * Every hook is optional; implement the ones you need. `cacheKeyWillResolve`,
- * `cacheWillRead` and `cacheWillWrite` chain - each plugin sees the previous
- * one's output. `cacheWillEvict` returning `false` vetoes the eviction, and
- * the first veto wins. `handlerDidError` returning a value recovers the
- * failed `get()`; returning `null` lets the error propagate.
- *
- * ```ts
- * const xor: WebCachePlugin = {
- *   name: 'xor-encrypt',
- *   cacheWillWrite: (_ctx, data) => xorBytes(data, 0x42),
- *   cacheWillRead: (_ctx, data) => xorBytes(data, 0x42),
- * };
- * ```
- *
- * The two implementations of a plugin are paired by intent only - nothing
- * checks that the C++ `xor-encrypt` and the JS one agree. Configure both, or
- * accept that the platforms behave differently.
- */
-export interface WebCachePlugin {
-  name: string;
-  requestWillStart?(context: any): Promise<void> | void;
-  cacheKeyWillResolve?(context: any, key: string): Promise<string> | string;
-  cacheWillRead?(
-    context: any,
-    data: ArrayBuffer,
-  ): Promise<ArrayBuffer> | ArrayBuffer;
-  cacheWillWrite?(
-    context: any,
-    data: ArrayBuffer,
-  ): Promise<ArrayBuffer> | ArrayBuffer;
-  cacheWillEvict?(context: any, key: string): Promise<boolean> | boolean;
-  handlerDidError?(context: any, error: Error): Promise<any> | any;
-}
-
-// ── Shared config fields ──────────────────────────────────────────────
+// ── Native engine config ──────────────────────────────────────────────
 
 /**
  * Where on the device the cache keeps its bytes.
@@ -389,21 +306,24 @@ export interface WebCachePlugin {
  * it is visible in the Files app when the app sets `UIFileSharingEnabled`
  * (usually the reason to pick it), while on Android it lands on app-specific
  * external storage, which may be a removable volume.
- *
- * Ignored on web, where the browser owns storage placement.
  */
 export type CacheLocation = 'cache' | 'files' | 'documents';
 
-/** Fields shared across all platforms (serializable over the native bridge). */
-export interface CacheConfigBase {
+/**
+ * Config for {@link NativeMediaCache.create} - the iOS / Android engine.
+ *
+ * Everything here crosses the bridge except {@link logger} and
+ * {@link resolveSignedUrl}, which are functions and stay in the WebView. The
+ * JS engine takes its own config, `JsMediaCacheConfig`, which is the core
+ * `media-cache` config - storage adapters, eviction policy objects, plugin
+ * objects and the rest.
+ */
+export interface NativeMediaCacheConfig {
   /** Cache directory name (resolved under the chosen {@link location}). */
   name?: string;
   /** Storage location on device. Default: `'cache'`. See {@link CacheLocation}. */
   location?: CacheLocation;
-  /**
-   * Absolute path override (ignores `name` and `location`). Native only -
-   * ignored on web.
-   */
+  /** Absolute path override (ignores `name` and `location`). */
   basePath?: string;
   maxSizeBytes?: number;
   defaultStrategy?: CacheStrategy;
@@ -603,16 +523,8 @@ export interface CacheConfigBase {
    * `Cookie` header you pass yourself is honoured either way and takes
    * precedence over the store.
    *
-   * On web the browser owns the store, so this becomes the request's
-   * credentials mode - and the default is deliberately *not* the native one.
-   * Leaving it unset means "whatever fetch does", which carries cookies to
-   * your own origin and not to others; an explicit `true` means `include`,
-   * which carries them cross-origin too but requires the server to answer
-   * with `Access-Control-Allow-Credentials: true` and a specific origin (a
-   * wildcard `Access-Control-Allow-Origin` makes the browser reject the
-   * response outright, which is why on is not the default here). `false`
-   * means `omit`. A `Cookie` header of your own is not an option on web at
-   * all - fetch forbids the name and drops it silently.
+   * The JS engine's equivalent is `JsMediaCacheConfig.credentials`, the fetch
+   * credentials mode, since there the browser owns the store.
    */
   cookies?: boolean;
 
@@ -632,11 +544,10 @@ export interface CacheConfigBase {
    * Object: `{ type: 'my-encrypt', key: 42, mode: 'xor' }` - forwards
    * scalar params to the factory.
    *
-   * Ignored on web, where there is no C++ registry for a name to resolve
-   * against: pass the plugin objects themselves as
-   * [WebPlatformConfig.plugins] (`web: { plugins: [...] }`). The hooks are
-   * the same six under the same names on both sides, so the two are
-   * implementations of one plugin rather than two different features.
+   * The JS engine has no C++ registry for a name to resolve against, so its
+   * config takes the plugin objects themselves (`JsMediaCacheConfig.plugins`).
+   * The hooks are the same six under the same names on both sides, so the two
+   * are implementations of one plugin rather than two different features.
    *
    * See README § "Cache Plugins" for how to register plugin factories
    * in your native code.
@@ -679,8 +590,8 @@ export interface CacheConfigBase {
   indexCoherence?: IndexCoherenceConfig;
 
   /**
-   * Opt-in storage-pressure eviction (storage-pressure design). Native-only;
-   * ignored on web. When enabled, the native layer evicts low-importance
+   * Opt-in storage-pressure eviction (storage-pressure design). When
+   * enabled, the native layer evicts low-importance
    * entries when device free space drops below `thresholdBytes` -
    * event-driven on Android (`ACTION_DEVICE_STORAGE_LOW` broadcast),
    * foreground-check + background-poll on iOS. Omitted = off.
@@ -692,6 +603,8 @@ export interface CacheConfigBase {
    * Omitted = a repair-only pass shortly after init. See {@link SyncConfig}.
    */
   sync?: SyncConfig;
+  /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
+  resolveSignedUrl?: SignedUrlResolver;
 }
 
 /**
@@ -773,157 +686,6 @@ export interface StoragePressureConfig {
   cooldownMs?: number;
 }
 
-// ── Per-platform overrides ────────────────────────────────────────────
-
-/**
- * Web-specific overrides. Merged on top of the shared config when
- * running in the browser.
- *
- * Accepts two web-only pluggable fields:
- * - `storage` - custom storage adapter (falls back to IndexedDB)
- * - `evictionPolicy` - can be a string shorthand OR an `WebEvictionPolicy`
- *   object instance (including custom implementations)
- *
- * ```ts
- * web: {
- *   storage: new CacheAPIStorageAdapter({ cacheName: 'media' }),
- *   evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),
- * }
- * ```
- */
-export type WebStorageType = 'cache-api' | 'indexeddb' | 'opfs';
-
-export interface ServiceWorkerConfig {
-  /** URL of the compiled Service Worker script (e.g. '/media-cache-sw.js'). */
-  scriptUrl: string;
-  /** SW registration scope. Default: '/' */
-  scope?: string;
-  /**
-   * Block until the SW has claimed this client so fetch events are
-   * intercepted from the very first render. Default: true
-   */
-  waitForControl?: boolean;
-}
-
-export interface WebPlatformConfig
-  extends Omit<Partial<CacheConfigBase>, 'evictionPolicy' | 'plugins'> {
-  /** Pluggable storage adapter. Falls back to `storageType` if omitted. */
-  storage?: WebStorageAdapter;
-  /**
-   * Convenience shorthand for storage backend selection.
-   * Ignored when an explicit `storage` adapter is provided.
-   *
-   * - `'cache-api'` (default) - `CacheApiStorageAdapter` (pairs with Service
-   *   Worker for zero-blob-URL image serving). Where the Cache API is
-   *   unavailable (non-secure contexts) the default is `'indexeddb'` instead.
-   * - `'indexeddb'` - `IndexedDBStorageAdapter`
-   * - `'opfs'` - `OPFSStorageAdapter` (best for large files and video range
-   *   serving via SW)
-   */
-  storageType?: WebStorageType;
-  /**
-   * Cache API bucket name - used when `storageType` is `'cache-api'` or when
-   * a `CacheApiStorageAdapter` is provided without an explicit name.
-   * Must match the `cacheName` in the Service Worker handler config.
-   * Default: `'media-cache'`
-   */
-  cacheName?: string;
-  /**
-   * Register a media-cache Service Worker during `create()`.
-   * The SW intercepts fetch requests and serves cached responses directly
-   * from the Cache API or OPFS, avoiding blob URL overhead for images and
-   * enabling zero-copy range serving for video.
-   */
-  serviceWorker?: ServiceWorkerConfig;
-  /**
-   * Eviction policy - a string shorthand ('lru', 'lfu', 'decay') or an
-   * object implementing `WebEvictionPolicy`. On web, object instances are
-   * passed directly to the JS engine. On native, only strings are supported
-   * (objects are not serializable over the bridge).
-   */
-  evictionPolicy?: EvictionPolicyType | WebEvictionPolicy;
-  /**
-   * Cache plugins for the JS engine - the web half of
-   * [CacheConfig.plugins].
-   *
-   * The native field takes factory type names, because a C++ plugin is
-   * registered in your app's native code and only its name can cross the
-   * bridge. There is no registry on web and nothing to cross, so this one
-   * takes the objects themselves, exactly as `MediaCache` does. Same
-   * reasoning as `evictionPolicy` above, and the same split: strings on
-   * native, instances on web.
-   *
-   * Set both to get a plugin on every platform. Neither field implies the
-   * other, and nothing checks that the two implementations agree - a cache
-   * with `plugins: [{ type: 'xor-encrypt', key: 0x42 }]` and no
-   * `web.plugins` encrypts on device and stores plaintext in the browser.
-   *
-   * ```ts
-   * await MediaCache.create({
-   *   name: 'media',
-   *   plugins: [{ type: 'xor-encrypt', key: 0x42 }],  // C++ factory name
-   *   web: { plugins: [xorEncryptJs(0x42)] },          // JS instance
-   * });
-   * ```
-   */
-  plugins?: WebCachePlugin[];
-}
-
-/**
- * Native-platform overrides.  Merged on top of shared config for the
- * matching platform.  iOS/Android-specific keys win over `native`.
- */
-export type NativePlatformConfig = Partial<CacheConfigBase>;
-
-// ── Top-level config ──────────────────────────────────────────────────
-
-/**
- * Full cache configuration.
- *
- * Top-level fields are the shared defaults. Per-platform sections override
- * individual fields for that platform:
- *
- * ```ts
- * MediaCache.create({
- *   name: 'media',
- *   maxSizeBytes: 500 * 1024 * 1024,
- *   defaultStrategy: 'cache-first',
- *   evictionPolicy: 'decay',
- *
- *   web: {
- *     storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
- *   },
- *   native: {
- *     maxSizeBytes: 200 * 1024 * 1024,
- *   },
- *   ios: {
- *     basePath: '/custom/ios/path',
- *   },
- * });
- * ```
- *
- * Resolution order per platform:
- *   - Web:     shared ← web
- *   - iOS:     shared ← native ← ios
- *   - Android: shared ← native ← android
- */
-export interface CacheConfig extends CacheConfigBase {
-  /**
-   * Web-specific overrides (browser / PWA). Holds live objects - adapters,
-   * policies, plugin instances - so the binding drops it before the native
-   * bridge rather than asking a serializer to carry a function.
-   */
-  web?: WebPlatformConfig;
-  /** Shared native overrides (applied to both iOS and Android). */
-  native?: NativePlatformConfig;
-  /** iOS-specific overrides (wins over `native`). */
-  ios?: NativePlatformConfig;
-  /** Android-specific overrides (wins over `native`). */
-  android?: NativePlatformConfig;
-  /** Config-level signed URL resolver. Called when `get()` has no per-request resolver. Resolution runs in JS. */
-  resolveSignedUrl?: SignedUrlResolver;
-}
-
 // ── Other types ───────────────────────────────────────────────────────
 
 export interface GetOptions {
@@ -963,12 +725,12 @@ export interface GetOptions {
   includeQueryString?: boolean;
   /**
    * Per-request retry override. Shallow-merged on top of the cache-level
-   * [CacheConfig.retry] - omitted fields inherit the cache default.
+   * [NativeMediaCacheConfig.retry] - omitted fields inherit the cache default.
    */
   retry?: RetryConfig;
   /**
    * Per-request negative-cache override, sparse-merged onto the cache-level
-   * [CacheConfig.negativeCache]. `{ consult: false }` is the escape hatch that
+   * [NativeMediaCacheConfig.negativeCache]. `{ consult: false }` is the escape hatch that
    * forces one request through an active suppression window - what a "try
    * again" button should send.
    */
@@ -1062,7 +824,7 @@ export interface StreamingSessionOptions extends GetOptions {
    */
   videoStorageMode?: VideoShape;
   videoEvictionMode?: VideoShape;
-  /** Omitted/0 inherits the cache-level [CacheConfigBase.chunkSizeBytes]. */
+  /** Omitted/0 inherits the cache-level [NativeMediaCacheConfig.chunkSizeBytes]. */
   chunkSizeBytes?: number;
   /**
    * Adaptive streaming format. On **web**, `'hls'` / `'dash'` routes playback
@@ -1333,10 +1095,10 @@ export interface VideoMemberStoreConfig {
   /**
    * Adaptive members are always chunk-stored - the manifest has already split
    * them into separate objects - so only the eviction unit is a choice here.
-   * Omitted inherits the cache-level [CacheConfigBase.videoEvictionMode].
+   * Omitted inherits the cache-level [NativeMediaCacheConfig.videoEvictionMode].
    */
   videoEvictionMode?: VideoShape;
-  /** Omitted/0 inherits the cache-level [CacheConfigBase.chunkSizeBytes]. */
+  /** Omitted/0 inherits the cache-level [NativeMediaCacheConfig.chunkSizeBytes]. */
   chunkSizeBytes?: number;
   /** `'hls'` | `'dash'` | undefined (informational). */
   format?: string;
@@ -1418,11 +1180,9 @@ export interface CacheEvent {
 // (Swift / Kotlin / RN / JS / Flutter). Same field names, same
 // throttling semantics, same terminal-event teardown rules - so
 // cross-platform tests and Configurator snippets compare without
-// translation. The Capacitor binding chooses the "additive" rollout:
-// `cache.get(...)` keeps its `Promise<CachedMedia | null>` shape (the
-// idiomatic Capacitor API), and `cache.getLive(...)` returns a
-// {@link Handle} for callers who want live progress, cancel, or
-// per-item events.
+// translation. `cache.get(...)` returns a {@link Handle} on both engines:
+// awaitable for the `CachedMedia | null`, observable for live progress,
+// cancel and per-item events.
 
 export type HandleStatus = 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
 
@@ -1465,15 +1225,16 @@ export interface SubscribeOptions {
 
 export interface MediaCachePlugin {
   // Lifecycle
-  create(options: { config: CacheConfig }): Promise<{ cacheId: string }>;
+  create(options: {
+    config: Omit<NativeMediaCacheConfig, 'logger' | 'resolveSignedUrl'> & { forwardLogs?: boolean };
+  }): Promise<{ cacheId: string }>;
   destroy(options: { cacheId: string }): Promise<void>;
 
   // Get / Has
   /**
-   * `requestId` is an opaque per-call identity set by {@link MediaCache.getLive}
+   * `requestId` is an opaque per-call identity set by `NativeMediaCache.get`
    * so that the handle it returns can cancel *its own* caller without stopping a
-   * download that sibling handles on the same key are still waiting for. Omitted
-   * for a plain `get`, which has no handle to cancel through.
+   * download that sibling handles on the same key are still waiting for.
    */
   get(options: {
     cacheId: string;
@@ -1520,10 +1281,7 @@ export interface MediaCachePlugin {
    * cache's storage tree. Default storage filename is the basename of
    * `srcPath` unless `options.filename` overrides.
    *
-   * NOTE: native-only. The web shim throws `UnsupportedError` because
-   * browsers have no concept of an absolute on-disk file path that the
-   * cache can rename / copy from. JS callers normally hit this path via
-   * the `MediaCacheClient.put({ data: { path, move? } })` proxy.
+   * JS callers reach this through `cache.put(url, { path, move? })`.
    */
   putFromPath(options: {
     cacheId: string;
@@ -1601,25 +1359,6 @@ export interface MediaCachePlugin {
     requestId?: number;
   }): Promise<void>;
   cancelAllDownloads(options: { cacheId: string }): Promise<void>;
-
-  /**
-   * Release the local resources backing `key`'s resolved `src`.
-   *
-   * **Web-only effect.** In a browser without a Service Worker, `get()`
-   * materialises cached bytes into a `blob:` URL that pins the payload in
-   * memory until revoked; `release()` revokes every blob URL minted for
-   * this key so the browser can free the bytes. With a SW (src is the
-   * original URL) and on iOS/Android (src is a `file://` path) this is a
-   * no-op - safe to call unconditionally from cross-platform code.
-   *
-   * Call it when no element uses the resolved `src` anymore (the
-   * `watchMedia` watcher calls it from `destroy()`). Caveat: the release
-   * scope is per `(cacheId, key)` - if two live consumers resolved the
-   * same key in a PWA, releasing one revokes the other's blob URL too
-   * (an already-loaded `<img>` keeps displaying; new loads need a fresh
-   * `get()`).
-   */
-  release(options: { cacheId: string; key: string }): Promise<void>;
 
   /**
    * Reprioritise an in-flight download. `priority` uses the same
@@ -1915,13 +1654,24 @@ export interface MediaCachePlugin {
   requestRange(options: { cacheId: string; sessionId: string; fromBytes: number; toBytes: number }): Promise<void>;
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;
   getBufferedRanges(options: { cacheId: string; key: string }): Promise<{ ranges: ByteRange[] }>;
+  /**
+   * `[fromBytes, toBytes)` of an entry's bytes (base64), across chunk
+   * boundaries. Waits up to 10 s for bytes a download is still writing;
+   * `data` is null if the window is not complete by then.
+   */
+  readRange(options: {
+    cacheId: string;
+    key: string;
+    fromBytes: number;
+    toBytes: number;
+  }): Promise<{ data: string | null }>;
 
   // ── Inline video player (hole-punch pattern) ─────────────────────
   //
-  // On native, creates an AVPlayer (iOS) or ExoPlayer (Android) behind
-  // the transparent WebView.  The `<media-cache-player>` web component
-  // calls updatePlayerBounds automatically on scroll/resize.
-  // On web, embeds an HTML <video> with optional MSE caching.
+  // Creates an AVPlayer (iOS) or ExoPlayer (Android) above or behind the
+  // WebView. The `<media-cache-player>` web component calls
+  // updatePlayerBounds automatically on scroll/resize. A JS-engine cache
+  // never reaches these: the element plays it in an HTML <video>.
 
   createPlayer(options: {
     cacheId: string;

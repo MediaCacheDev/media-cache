@@ -18,10 +18,8 @@ sidebar_position: 8
 > **Two verbs, one shape everywhere.** `prefetchStream(url, options?)` (everyday,
 > progressive *and* adaptive) and `warmVideoSection(url, options?)` (explicit
 > `[fromSeconds, toSeconds)` window of an adaptive rendition) take the **same url-first
-> shape and an options bundle** on web/JS core, React Native, Flutter,
-> iOS/Swift and Android/Kotlin. Ionic/Capacitor takes the same fields as one
-> object - `prefetchStream({ url, options })`, `warmVideoSection({ url, ... })` -
-> like every other Capacitor plugin call.
+> shape and an options bundle** on every binding: web/JS core, React Native,
+> Flutter, Ionic/Capacitor, iOS/Swift and Android/Kotlin.
 >
 > > **Gotcha - a manifest URL is "just a file" to `cache.prefetch(...)`.** Passing
 > > an `.m3u8`/`.mpd` URL to the *file* `prefetch` verb caches only the **manifest
@@ -156,8 +154,8 @@ cache.prefetchStream("https://cdn/feed/clip.mp4", StreamingSessionOptions(prefet
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (cacheKey lives in options).
-await cache.prefetchStream({ url: "https://cdn/feed/clip.mp4", options: { prefetchBytes: 1_000_000 } });
+// Ionic / Capacitor
+await cache.prefetchStream("https://cdn/feed/clip.mp4", { prefetchBytes: 1_000_000 });
 ```
 
 </TabItem>
@@ -247,8 +245,8 @@ cache.warmVideoSection("https://cdn/vod/master.m3u8",
 <TabItem value="ionic" label="Ionic / Capacitor">
 
 ```typescript
-// Ionic / Capacitor - url-first wire form (storeId optional).
-await cache.warmVideoSection({ url: "https://cdn/vod/master.m3u8", fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
+// Ionic / Capacitor
+await cache.warmVideoSection("https://cdn/vod/master.m3u8", { fromSeconds: 0, toSeconds: 30, bitrate: "lowest" });
 ```
 
 </TabItem>

@@ -17,14 +17,21 @@ import {
   IonText,
 } from '@ionic/react';
 import {
+  JsMediaCache,
   MediaCache,
+  NativeMediaCache,
   watchMedia,
-  type CacheInstance,
   type CachedMediaState,
-  type CacheSubscription,
+  type JsMediaCacheConfig,
+  type MediaCachePlayerElement,
+  type NativeMediaCacheConfig,
+  type VideoCacheProgressEvent,
+  type VideoPlaybackEvent,
 } from 'media-cache-capacitor';
+import { MemoryStorageAdapter } from 'media-cache';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { useCache } from '../App';
+import { useCache, useEngine } from '../App';
+import { currentEngine, switchEngine } from '../engine';
 import { testRegistry } from '../testRegistry';
 import { DemoPluginCounters } from '../demoPluginCounters';
 import { demoWebPlugins } from '../demoPluginsWeb';
@@ -229,7 +236,7 @@ async function ctlCountContains(needle: string): Promise<number> {
  * no - a rejection or a null - so a negative-cache op can assert on the
  * origin's request counter without pinning which one the platform used. */
 async function failingGet(
-  cache: CacheInstance,
+  cache: MediaCache,
   url: string,
   options?: Record<string, unknown>,
 ): Promise<void> {
@@ -243,10 +250,10 @@ async function failingGet(
 /** The composite (per-video) member ids cached under `parentKey` - the JS
  * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
  * segments land as members of ONE entry. */
-async function compositeMemberIds(cache: CacheInstance, parentKey: string): Promise<string[]> {
+async function compositeMemberIds(cache: MediaCache, parentKey: string): Promise<string[]> {
   try {
-    const { members } = await cache.compositeListMembers({ parentKey });
-    return (members ?? []).filter((m) => m.present).map((m) => m.id);
+    const members = await cache.composite(parentKey).list();
+    return members.filter((m) => m.present).map((m) => m.id);
   } catch {
     return [];
   }
@@ -254,7 +261,7 @@ async function compositeMemberIds(cache: CacheInstance, parentKey: string): Prom
 
 /** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
 async function waitCachedBytes(
-  cache: CacheInstance,
+  cache: MediaCache,
   key: string,
   min: number,
   timeoutMs = 30000,
@@ -285,7 +292,7 @@ type QueueShape = { activeDownloads: number; queuedDownloads: number };
  * was actually doing instead of just that it timed out.
  */
 async function waitForQueue(
-  cache: CacheInstance,
+  cache: MediaCache,
   pred: (s: QueueShape) => boolean,
   timeoutMs = 5000,
 ): Promise<QueueShape & { ok: boolean }> {
@@ -331,78 +338,98 @@ type VideoEvents = {
   error: string | null;
 };
 
-/**
- * Loose `createPlayer` call - same Verdaccio-lag rationale as [callGetLive]:
- * `downloadMode` lives inside the `options` bundle (StreamingSessionOptions) in
- * the canonical source, but the installed `.d.ts` may lag. Casting keeps the op
- * table compiling against whatever version the test app is pinned to.
- */
-function callCreatePlayer(cache: CacheInstance, args: {
-  url: string;
-  mimeType?: string;
-  playbackMode?: 'stream' | 'download';
-  playerPosition?: 'overlay' | 'behind';
-  localSrc?: string;
-  muted?: boolean;
-  options?: { downloadMode?: 'progressive' | 'full'; format?: 'hls' | 'dash'; bitrate?: string; cacheKey?: string };
-}): Promise<{ playerId: string; cacheKey: string }> {
-  return (cache as unknown as {
-    createPlayer: (a: typeof args) => Promise<{ playerId: string; cacheKey: string }>;
-  }).createPlayer(args);
+// Ad-hoc caches an op needs for its own config (a tiny `maxSizeBytes` to
+// force eviction, a non-default `defaultStrategy`, ...) rather than the app
+// cache from the provider.
+//
+// This goes through `MediaCache.create` - the call App.tsx makes - so an op
+// written once runs on either engine unchanged, and follows the engine the
+// app runs on: the browser always has the JS engine, a device the one picked
+// on this tab. Storage differs by necessity (native keeps its own store; the
+// JS engine gets an in-memory adapter so ad-hoc instances can't collide with
+// the app cache's store) but nothing above the storage adapter is
+// engine-aware.
+//
+// Ops about the C++ registries (named plugins and eviction policies, the
+// SQLite adapters) are native by nature and call `NativeMediaCache.create`.
+
+/** The settings both engines take under the same name and meaning. */
+type SharedConfigKey =
+  | 'name'
+  | 'maxSizeBytes'
+  | 'defaultStrategy'
+  | 'defaultTTL'
+  | 'maxConcurrentDownloads'
+  | 'cleanupIntervalMs'
+  | 'downloadProgressIntervalMs'
+  | 'downloadProgressMinBytes'
+  | 'cacheProgressIntervalMs'
+  | 'cacheProgressMinBytes'
+  | 'logLevel'
+  | 'retry'
+  | 'negativeCache'
+  | 'includeQueryString'
+  | 'staleIfError'
+  | 'ignoreServerHeaders'
+  | 'resolveSignedUrl'
+  | 'videoPrefetch'
+  | 'indexPersistence'
+  | 'indexCoherence';
+type SharedCacheConfig = Pick<NativeMediaCacheConfig, SharedConfigKey> &
+  Pick<JsMediaCacheConfig, SharedConfigKey> & { name: string };
+
+// Same-name native caches share one directory on disk; same-name JS caches
+// share one of these, so ops about a second instance seeing the first's
+// writes mean the same thing on both engines. Each cache gets its own adapter
+// object over that store, as a second tab or worker would: the core refuses
+// two live caches on one adapter object.
+const jsStorageByName = new Map<string, MemoryStorageAdapter>();
+function jsStorageFor(name: string): MemoryStorageAdapter {
+  let storage = jsStorageByName.get(name);
+  if (!storage) {
+    storage = new MemoryStorageAdapter();
+    jsStorageByName.set(name, storage);
+  }
+  return new Proxy(storage, {});
 }
 
-/**
- * Minimal local mirror of `media-cache-capacitor`'s `Handle` so the
- * Handle E2E ops below compile against whatever version of the package
- * the test app is currently pinned to from Verdaccio. The runtime
- * shape is the canonical `Handle` (see
- * `media-cache-capacitor/src/Handle.ts`); this interface is *only*
- * here to stop `tsc` from complaining when the installed `.d.ts` lags
- * behind the local source. After `make install-test-app-ionic`
- * republishes the package, the cast becomes redundant but harmless.
- */
-type HandleLike = PromiseLike<{
-  src: string;
-  fromCache: boolean;
-  sizeBytes: number;
-  key: string;
-} | null> & {
-  readonly key: string;
-  readonly status: 'idle' | 'loading' | 'cached' | 'failed' | 'cancelled';
-  on(
-    eventType: string,
-    listener: (event: {
-      type: string;
-      key: string;
-      sizeBytes: number;
-      percent: number;
-      bytesReceived?: number;
-      totalBytes?: number;
-    }) => void,
-    options?: { everyMs?: number; deltaPercent?: number; deltaBytes?: number; leading?: boolean; trailing?: boolean },
-  ): () => void;
-  once(
-    eventType: string,
-    options?: { timeoutMs?: number; signal?: AbortSignal },
-  ): Promise<{ type: string; key: string; sizeBytes: number; percent: number; bytesReceived?: number; totalBytes?: number }>;
-  onChange(listener: (state: { status: string; src: string | null; error: Error | null }) => void): () => void;
-  cancel(): void;
-  setPriority(p: 'high' | 'normal' | 'low' | 'background'): void;
-};
-
-/**
- * Resolve the instance's `getLive(...)`. Cast through `unknown` for the same
- * Verdaccio-lag reason as [HandleLike] - the runtime method exists on the
- * installed instance regardless of whether its `.d.ts` advertises it.
- */
-function callGetLive(cache: CacheInstance, url: string, options?: unknown): HandleLike {
-  return (cache as unknown as {
-    getLive: (u: string, o?: unknown) => HandleLike;
-  }).getLive(url, options);
+async function createTestCache(
+  config: SharedCacheConfig & {
+    cookies?: boolean;
+    /**
+     * Cache plugins, said once per engine - the shape the two engines force.
+     * Native takes factory type names resolved against the C++ registry the
+     * app links in; the JS engine takes the plugin objects themselves.
+     * Nothing pairs them but intent: set both, or the engines behave
+     * differently.
+     */
+    plugins?: NativeMediaCacheConfig['plugins'];
+    jsPlugins?: JsMediaCacheConfig['plugins'];
+  },
+): Promise<MediaCache> {
+  const { cookies, plugins, jsPlugins, ...common } = config;
+  const native = () => NativeMediaCache.create({ ...common, cookies, plugins });
+  const js = () =>
+    JsMediaCache.create({
+      ...common,
+      // The one setting whose name differs by engine. Native says "attach the
+      // app's cookie store"; in a WebView the browser owns the store and all
+      // a request can say is whether it may carry it. Only an explicit `true`
+      // becomes `include`: a credentialed request is rejected outright when
+      // the origin answers `Access-Control-Allow-Origin: *`. Unset leaves
+      // fetch's default, which still carries same-origin cookies.
+      credentials: cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
+      plugins: jsPlugins,
+      storage: jsStorageFor(common.name),
+    });
+  const device = currentEngine() === 'js' ? js : native;
+  return MediaCache.create({ ios: device, android: device, web: js });
 }
 
 const TestRunnerPage: React.FC = () => {
   const cache = useCache();
+  const engine = useEngine();
+  const platform = Capacitor.getPlatform();
   const [result, setResult] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const contentRef = useRef<HTMLIonContentElement>(null);
@@ -430,12 +457,14 @@ const TestRunnerPage: React.FC = () => {
     [addLog],);
 
   // ── Video harness ──────────────────────────────────────────────────────────
-  // Drives a REAL native player (ExoPlayer / AVPlayer) via createPlayer + the
-  // push-based videoCacheProgress / videoPlaybackEvent listeners, then returns a
-  // JSON verdict (video-e2e-test-plan §3.3). No <media-cache-player> element is
-  // needed - createPlayer builds its own player view (added off-screen at 0×0),
-  // which still decodes, advances the playhead, and pushes cache progress.
-  // Guarantees destroyPlayer + listener removal before the op returns.
+  // Drives a REAL player through a `<media-cache-player>` element, then returns
+  // a JSON verdict (video-e2e-test-plan §3.3). On the native engine that is an
+  // ExoPlayer / AVPlayer view the element lines up with itself; on the JS
+  // engine a `<video>` inside it. The element sits in a corner a few pixels
+  // square - enough to decode, advance the playhead and push cache progress -
+  // and its events are its own player's, so nothing needs filtering.
+  // Guarantees the player is destroyed and the element removed before the op
+  // returns.
   const withVideoPlayer = useCallback(
     async function <T>(
       spec: {
@@ -446,7 +475,6 @@ const TestRunnerPage: React.FC = () => {
         format?: 'hls' | 'dash';
         bitrate?: string;
         cacheKey?: string;
-        localSrc?: string;
       },
       driver: (h: {
         events: VideoEvents;
@@ -466,23 +494,34 @@ const TestRunnerPage: React.FC = () => {
         percentInRange: true,
         error: null,
       };
-      // `playerId` is filled once createPlayer resolves; listeners are attached
-      // first (so no early push is missed) and filter on it once known.
-      let playerId = '';
-      const playbackH = await cache.addListener('videoPlaybackEvent', (e) => {
-        if (!playerId || e.playerId !== playerId) return;
-        if (e.error) {
-          events.error = e.error;
-          return;
-        }
+      const el = document.createElement('media-cache-player') as MediaCachePlayerElement;
+      el.setAttribute('url', spec.url);
+      if (spec.mimeType) el.setAttribute('mime-type', spec.mimeType);
+      el.setAttribute('playback-mode', spec.playbackMode ?? 'stream');
+      el.setAttribute('muted', '');
+      el.setAttribute(
+        'stream-options',
+        JSON.stringify({
+          ...(spec.downloadMode ? { downloadMode: spec.downloadMode } : {}),
+          ...(spec.format ? { format: spec.format } : {}),
+          ...(spec.bitrate ? { bitrate: spec.bitrate } : {}),
+          ...(spec.cacheKey ? { cacheKey: spec.cacheKey } : {}),
+        }),
+      );
+      el.style.cssText = 'position:fixed;right:0;bottom:0;width:8px;height:8px;pointer-events:none;';
+      el.addEventListener('player-update', (evt) => {
+        const e = (evt as CustomEvent<VideoPlaybackEvent>).detail;
         if (e.duration != null && e.duration > 0) {
           events.loaded = true;
           events.duration = e.duration;
         }
         if (e.currentTime != null) events.maxTime = Math.max(events.maxTime, e.currentTime);
       });
-      const progressH = await cache.addListener('videoCacheProgress', (e) => {
-        if (!playerId || e.playerId !== playerId) return;
+      el.addEventListener('player-error', (evt) => {
+        events.error = (evt as CustomEvent<{ error?: string }>).detail.error ?? 'player error';
+      });
+      el.addEventListener('player-cache-progress', (evt) => {
+        const e = (evt as CustomEvent<VideoCacheProgressEvent>).detail;
         events.progressCount += 1;
         // Compare against the previously stored value *before* overwriting.
         if (e.cachedBytes < events.cachedBytes) events.progressMonotonic = false;
@@ -491,6 +530,9 @@ const TestRunnerPage: React.FC = () => {
         if (e.totalSize > 0) events.totalSize = e.totalSize;
         events.cachedBytes = e.cachedBytes;
       });
+      el.cache = cache;
+      document.body.appendChild(el);
+
       const waitFor = async (pred: () => boolean, timeoutMs: number) => {
         const start = Date.now();
         while (Date.now() - start < timeoutMs) {
@@ -500,36 +542,18 @@ const TestRunnerPage: React.FC = () => {
         return pred();
       };
       try {
-        const created = await callCreatePlayer(cache, {
-          url: spec.url,
-          mimeType: spec.mimeType,
-          playbackMode: spec.playbackMode ?? 'stream',
-          playerPosition: 'overlay',
-          localSrc: spec.localSrc,
-          muted: true,
-          options:
-            spec.downloadMode || spec.format || spec.bitrate || spec.cacheKey
-              ? {
-                  ...(spec.downloadMode ? { downloadMode: spec.downloadMode } : {}),
-                  ...(spec.format ? { format: spec.format } : {}),
-                  ...(spec.bitrate ? { bitrate: spec.bitrate } : {}),
-                  ...(spec.cacheKey ? { cacheKey: spec.cacheKey } : {}),
-                }
-              : undefined,
-        });
-        playerId = created.playerId;
-        await cache.playerPlay({ playerId });
+        // Creates the player on first use; a failure lands in `events.error`.
+        await el.play();
         return await driver({
           events,
           seekTo: async (s) => {
-            await cache.playerSeek({ playerId, positionMs: Math.round(s * 1000) });
+            await el.seek(Math.round(s * 1000));
           },
           waitFor,
         });
       } finally {
-        if (playerId) await cache.destroyPlayer({ playerId }).catch(() => {});
-        await playbackH.remove();
-        await progressH.remove();
+        await el.destroy().catch(() => {});
+        el.remove();
       }
     },
     [cache],);
@@ -794,11 +818,11 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await cache.clear();
         let delivered = 0;
-        const sub = await cache.on('downloadCompleted', () => {
+        const sub = cache.on('downloadCompleted', () => {
           delivered += 1;
         });
         await cache.get(TEST_URL_A);
-        await sub.remove();
+        sub();
         return { ok: delivered >= 1, data: { delivered } };
       },
     },
@@ -816,16 +840,18 @@ const TestRunnerPage: React.FC = () => {
       label: 'streaming session',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const { sessionId } = await cache.createStreamingSession({ key: TEST_URL_A, url: TEST_URL_A });
-        await cache.destroyStreamingSession({ sessionId });
-        return { ok: true, data: { sessionId } };
+        // Absent where the engine cannot stream (the JS engine on iOS).
+        if (!cache.stream) return { ok: true, data: { skipped: 'no-stream' } };
+        const session = await cache.stream(TEST_URL_A);
+        await session.destroy();
+        return { ok: session.key === TEST_URL_A, data: { key: session.key } };
       },
     },
     {
       id: 'eviction',
       label: 'eviction',
       fn: async (): Promise<Result> => {
-        const smallCache = await MediaCache.create({ name: 'eviction_test', maxSizeBytes: 50 * 1024 });
+        const smallCache = await createTestCache({ name: 'eviction_test', maxSizeBytes: 50 * 1024 });
         try {
           await smallCache.get(TEST_URL_A);
           await smallCache.get(TEST_URL_B);
@@ -1081,7 +1107,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'signedUrl: config resolver on bare gets',
       fn: async (): Promise<Result> => {
         let configCalls = 0;
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: 'signed_config_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1108,7 +1134,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         let configCalls = 0;
         let perReqCalls = 0;
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: 'signed_override_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1143,7 +1169,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'signedUrl: config resolver retries after 403',
       fn: async (): Promise<Result> => {
         let configCalls = 0;
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: 'signed_config_403_ionic',
             resolveSignedUrl: async () => {
               configCalls++;
@@ -1189,7 +1215,7 @@ const TestRunnerPage: React.FC = () => {
         // is the only way to say it - the flag is what the shim turns into a
         // credentialed request, and without it the browser sends no cookie to
         // another origin no matter what the jar holds.
-        const cookiesOnCache = await MediaCache.create({ name: `cookies_on_ionic_${Date.now()}`, cookies: true });
+        const cookiesOnCache = await createTestCache({ name: `cookies_on_ionic_${Date.now()}`, cookies: true });
         try {
           const r = await cookiesOnCache.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`);
           return {
@@ -1216,7 +1242,7 @@ const TestRunnerPage: React.FC = () => {
         if ((await waitForSession(session)) !== session) {
           return { ok: false, error: 'the app never established a session to opt out of' };
         }
-        const cookiesOffCache = await MediaCache.create({ name: `cookies_off_ionic_${Date.now()}`, cookies: false });
+        const cookiesOffCache = await createTestCache({ name: `cookies_off_ionic_${Date.now()}`, cookies: false });
         try {
           let failed = false;
           let error: string | undefined;
@@ -1242,7 +1268,7 @@ const TestRunnerPage: React.FC = () => {
       // beside the other two, which do run there now.
       fn: async (): Promise<Result> => {
         const session = await loginSession();
-        const cookiesOffCache = await MediaCache.create({ name: `cookies_explicit_ionic_${Date.now()}`, cookies: false });
+        const cookiesOffCache = await createTestCache({ name: `cookies_explicit_ionic_${Date.now()}`, cookies: false });
         try {
           const r = await cookiesOffCache.get(`${TEST_SERVER}/auth/protected?t=${Date.now()}`, { headers: { Cookie: `mcsession=${session}` } });
           return { ok: r !== null && r.sizeBytes === 8192, data: { sizeBytes: r?.sizeBytes, session } };
@@ -1405,7 +1431,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'default-strategy',
       label: 'defaultStrategy config at create',
       fn: async (): Promise<Result> => {
-        const networkFirstCache = await MediaCache.create({ name: 'default_strategy_test', defaultStrategy: 'network-first' });
+        const networkFirstCache = await createTestCache({ name: 'default_strategy_test', defaultStrategy: 'network-first' });
         try {
           await networkFirstCache.clear();
           const r1 = await networkFirstCache.get(TEST_URL_A);
@@ -1431,11 +1457,11 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         const seen = new Set<string>();
         const required = ['cacheMiss', 'downloadStarted', 'downloadCompleted', 'cacheHit', 'cacheCleared'];
-        const subs: CacheSubscription[] = [];
+        const subs: Array<() => void> = [];
         try {
           for (const t of required) {
             subs.push(
-              await cache.on(t as any, (evt) => {
+              cache.on(t as any, (evt) => {
                 if (evt?.type) seen.add(evt.type);
               }),
             );
@@ -1451,7 +1477,7 @@ const TestRunnerPage: React.FC = () => {
           };
         } finally {
           for (const sub of subs) {
-            await sub.remove();
+            sub();
           }
         }
       },
@@ -1462,7 +1488,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await cache.clear();
         let syncCount = 0;
-        const sub = await cache.on('cacheSyncCompleted' as any, () => {
+        const sub = cache.on('cacheSyncCompleted' as any, () => {
           syncCount++;
         });
         try {
@@ -1474,7 +1500,7 @@ const TestRunnerPage: React.FC = () => {
             data: { syncCount },
           };
         } finally {
-          await sub.remove();
+          sub();
         }
       },
     },
@@ -1499,7 +1525,7 @@ const TestRunnerPage: React.FC = () => {
 
         const events: Array<{ type: string; key: string }> = [];
 
-        const subscriptions: CacheSubscription[] = [];
+        const subscriptions: Array<() => void> = [];
         try {
           for (let i = 0; i < M; i++) {
             for (const t of ['downloadStarted', 'downloadCompleted', 'cacheHit']) {
@@ -1509,7 +1535,7 @@ const TestRunnerPage: React.FC = () => {
               // per-subscriber.
               const records = i === 0;
               subscriptions.push(
-                await cache.on(t as any, (evt) => {
+                cache.on(t as any, (evt) => {
                   if (records) events.push({ type: evt.type, key: evt.key });
                 }),
               );
@@ -1524,7 +1550,7 @@ const TestRunnerPage: React.FC = () => {
             urls.map((u) => cache.get(u)),);
           const phase1Hits = phase1.filter((r) => r?.fromCache).length;
 
-          const hitCalls: Promise<any>[] = [];
+          const hitCalls: ReturnType<MediaCache['get']>[] = [];
           for (let k = 0; k < K - 1; k++) {
             for (const u of urls) hitCalls.push(cache.get(u));
           }
@@ -1597,7 +1623,7 @@ const TestRunnerPage: React.FC = () => {
           };
         } finally {
           for (const sub of subscriptions) {
-            await sub.remove();
+            sub();
           }
         }
       },
@@ -1640,7 +1666,7 @@ const TestRunnerPage: React.FC = () => {
           cacheHit: 0,
           cacheStored: 0,
         };
-        const subscriptions: CacheSubscription[] = [];
+        const subscriptions: Array<() => void> = [];
         try {
           for (const t of [
             'mediaRequested',
@@ -1651,7 +1677,7 @@ const TestRunnerPage: React.FC = () => {
             'cacheStored',
           ]) {
             subscriptions.push(
-              await cache.on(t as any, (evt) => {
+              cache.on(t as any, (evt) => {
                 if (evt && typeof evt.type === 'string' && evt.type in counters) {
                   counters[evt.type as keyof typeof counters]++;
                 }
@@ -1708,7 +1734,7 @@ const TestRunnerPage: React.FC = () => {
           };
         } finally {
           for (const sub of subscriptions) {
-            await sub.remove();
+            sub();
           }
         }
       },
@@ -1737,7 +1763,7 @@ const TestRunnerPage: React.FC = () => {
         // Structural proof that all four factories are registered: a
         // cache that references each of them will fail to construct if
         // any is missing from the C++ registry.
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `plugins_loaded_${Date.now()}`,
             plugins: [
               { type: 'xor-encrypt', key: 0x42 },
@@ -1746,17 +1772,15 @@ const TestRunnerPage: React.FC = () => {
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
             ],
             // The same four said the other way. Native resolves the names
-            // against the C++ registry; web has no registry, so it takes the
-            // objects. Neither field implies the other - this is what
-            // configuring a plugin on every platform looks like.
-            web: {
-              plugins: [
-                demoWebPlugins.xorEncrypt(0x42),
-                demoWebPlugins.hookCounter(),
-                demoWebPlugins.keyPrefix('probe/'),
-                demoWebPlugins.evictVeto('pinned/'),
-              ],
-            },
+            // against the C++ registry; the JS engine has no registry, so it
+            // takes the objects. Neither field implies the other - this is
+            // what configuring a plugin on both engines looks like.
+            jsPlugins: [
+              demoWebPlugins.xorEncrypt(0x42),
+              demoWebPlugins.hookCounter(),
+              demoWebPlugins.keyPrefix('probe/'),
+              demoWebPlugins.evictVeto('pinned/'),
+            ],
           });
         try {
           return { ok: loaded, data: { loaded, createdWithAllFactories: true } };
@@ -1770,18 +1794,16 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: xor-encrypt round-trip',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `plugins_xor_${Date.now()}`,
             plugins: [
               { type: 'xor-encrypt', key: 0x42 },
               'hook-counter',
             ],
-            web: {
-              plugins: [
-                demoWebPlugins.xorEncrypt(0x42),
-                demoWebPlugins.hookCounter(),
-              ],
-            },
+            jsPlugins: [
+              demoWebPlugins.xorEncrypt(0x42),
+              demoWebPlugins.hookCounter(),
+            ],
           });
         try {
           const first = await scopedCache.get(TEST_URL_A, { cacheKey: 'plugins/xor' });
@@ -1813,18 +1835,16 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: key-prefix rewrites key',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `plugins_prefix_${Date.now()}`,
             plugins: [
               { type: 'key-prefix', prefix: 'demo/' },
               'hook-counter',
             ],
-            web: {
-              plugins: [
-                demoWebPlugins.keyPrefix('demo/'),
-                demoWebPlugins.hookCounter(),
-              ],
-            },
+            jsPlugins: [
+              demoWebPlugins.keyPrefix('demo/'),
+              demoWebPlugins.hookCounter(),
+            ],
           });
         try {
           const r = await scopedCache.get(TEST_URL_B);
@@ -1845,7 +1865,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: evict-veto protects keys',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.reset();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `plugins_veto_${Date.now()}`,
             // Budget sized below (pinned/a 20KB + pinned/b 25KB + one free/* 30KB)
             // so a 4th get forces eviction. With pinned/* vetoed, free/* is
@@ -1855,12 +1875,10 @@ const TestRunnerPage: React.FC = () => {
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
               'hook-counter',
             ],
-            web: {
-              plugins: [
-                demoWebPlugins.evictVeto('pinned/'),
-                demoWebPlugins.hookCounter(),
-              ],
-            },
+            jsPlugins: [
+              demoWebPlugins.evictVeto('pinned/'),
+              demoWebPlugins.hookCounter(),
+            ],
           });
         try {
           await scopedCache.get(TEST_URL_A, { cacheKey: 'pinned/a' });
@@ -1909,11 +1927,11 @@ const TestRunnerPage: React.FC = () => {
 
         // Structural proof: a cache referencing each factory must
         // succeed or the C++ registry is missing the factory.
-        const scoped: CacheInstance[] = [];
+        const scoped: MediaCache[] = [];
         try {
           for (const type of ['fifo', 'priority-prefix', 'evict-none']) {
             scoped.push(
-              await MediaCache.create({
+              await NativeMediaCache.create({
                 name: `policy_loaded_${type}_${Date.now()}`,
                 evictionPolicy: { type },
               }),
@@ -1935,7 +1953,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'policy: priority-prefix protects pinned/ on forced eviction',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetPolicyCounters();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await NativeMediaCache.create({
             name: `policy_priority_${Date.now()}`,
             maxSizeBytes: 50 * 1024,
             evictionPolicy: {
@@ -2000,10 +2018,7 @@ const TestRunnerPage: React.FC = () => {
         const url = `${TEST_URL_A}?sqlite-index=${Date.now()}`;
         // First instance caches through the SQLite index, then is destroyed
         // so the index flushes to disk.
-        // `as any`: indexAdapterType/storageAdapterType land in CacheConfig
-        // after the next `make install-test-app-ionic` repack of
-        // media-cache-capacitor (whose source already declares them).
-        const cache1 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        const cache1 = await NativeMediaCache.create({ name, indexAdapterType: 'sqlite' });
         let firstMiss = false;
         try {
           const r1 = await cache1.get(url);
@@ -2013,7 +2028,7 @@ const TestRunnerPage: React.FC = () => {
         }
         // Cold reopen on the same name (same basePath) + same backend: the
         // entry must rehydrate from index.sqlite without re-downloading.
-        const cache2 = await MediaCache.create({ name, indexAdapterType: 'sqlite' } as any);
+        const cache2 = await NativeMediaCache.create({ name, indexAdapterType: 'sqlite' });
         try {
           const persisted = await cache2.has(url);
           const indexCreated = (await DemoPluginCounters.sqliteIndexCreatedCount()).value;
@@ -2031,7 +2046,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'sqlite: bytes round-trip through the C++ storage adapter',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetSqliteCounters();
-        const scopedCache = await MediaCache.create({ name: `sqlite_storage_${Date.now()}`, storageAdapterType: 'sqlite' } as any);
+        const scopedCache = await NativeMediaCache.create({ name: `sqlite_storage_${Date.now()}`, storageAdapterType: 'sqlite' });
         try {
           const url = `${TEST_URL_A}?sqlite-storage=${Date.now()}`;
           const r1 = await scopedCache.get(url);
@@ -2051,11 +2066,11 @@ const TestRunnerPage: React.FC = () => {
       label: 'sqlite: both surfaces (index + storage) via C++ adapters',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetSqliteCounters();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await NativeMediaCache.create({
             name: `sqlite_both_${Date.now()}`,
             indexAdapterType: 'sqlite',
             storageAdapterType: 'sqlite',
-          } as any);
+          });
         try {
           const url = `${TEST_URL_A}?sqlite-both=${Date.now()}`;
           const r1 = await scopedCache.get(url);
@@ -2087,9 +2102,7 @@ const TestRunnerPage: React.FC = () => {
         const url = `${TEST_URL_A}?idx-flush=${Date.now()}`;
         // Writer with through-mode persistence: every index mutation lands in
         // the backing store immediately - no debounce window to lose.
-        // `as any`: indexPersistence/flushIndex land in the packed plugin
-        // types after the next `make install-test-app-ionic`.
-        const cacheA = await MediaCache.create({ name, indexPersistence: { mode: 'through' } } as any);
+        const cacheA = await createTestCache({ name, indexPersistence: { mode: 'through' } });
         try {
           const r1 = await cacheA.get(url);
           const miss = !!r1 && !r1.fromCache;
@@ -2097,7 +2110,7 @@ const TestRunnerPage: React.FC = () => {
           // Second instance on the same name - WITHOUT destroying A first.
           // Seeing the entry from a fresh load proves the records are already
           // in the shared store rather than only durable via destroy().
-          const cacheB = await MediaCache.create({ name } as any);
+          const cacheB = await createTestCache({ name });
           try {
             const visible = await cacheB.has(url);
             return { ok: miss && visible === true, data: { miss, visible } };
@@ -2116,10 +2129,10 @@ const TestRunnerPage: React.FC = () => {
         const name = `idx_coh_${Date.now()}`;
         const url = `${TEST_URL_A}?idx-coh=${Date.now()}`;
         // Realm A: writer (default coalesced persistence).
-        const cacheA = await MediaCache.create({ name } as any);
+        const cacheA = await createTestCache({ name });
         // Realm B: reader with read-through - loaded BEFORE A's write, so it
         // can only see the entry by consulting the shared backend per read.
-        const cacheB = await MediaCache.create({ name, indexCoherence: { readThrough: true } } as any);
+        const cacheB = await createTestCache({ name, indexCoherence: { readThrough: true } });
         try {
           const before = await cacheB.has(url);
           const r1 = await cacheA.get(url);
@@ -2156,7 +2169,7 @@ const TestRunnerPage: React.FC = () => {
           url: `${TEST_SERVER}/retry/reset?id=${id}`,
           method: 'POST',
         });
-        const smallCache = await MediaCache.create({
+        const smallCache = await createTestCache({
             name: `retry_recovers_${Date.now()}`,
             maxSizeBytes: 10 * 1024 * 1024,
             retry: {
@@ -2206,10 +2219,10 @@ const TestRunnerPage: React.FC = () => {
         });
         // No retry config → engine default (HTTP lane disabled). A single 503
         // must surface as a fetch failure (no successful cache write).
-        const smallCache = await MediaCache.create({ name: `retry_default_${Date.now()}` });
+        const smallCache = await createTestCache({ name: `retry_default_${Date.now()}` });
         try {
           const url = `${TEST_SERVER}/retry/flaky?fail=1&id=${id}&t=${Date.now()}`;
-          let r: Awaited<ReturnType<CacheInstance['get']>> | null = null;
+          let r: Awaited<ReturnType<MediaCache['get']>> | null = null;
           try {
             r = await smallCache.get(url);
           } catch {
@@ -2234,7 +2247,7 @@ const TestRunnerPage: React.FC = () => {
           url: `${TEST_SERVER}/retry/reset?id=${id}`,
           method: 'POST',
         });
-        const smallCache = await MediaCache.create({
+        const smallCache = await createTestCache({
             name: `retry_override_${Date.now()}`,
             retry: {
               http: {
@@ -2269,7 +2282,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'retry-exhausted',
       label: 'Retry: maxRetries=1 exhausted on /retry/always-fail',
       fn: async (): Promise<Result> => {
-        const smallCache = await MediaCache.create({
+        const smallCache = await createTestCache({
             name: `retry_exhausted_${Date.now()}`,
             retry: {
               http: {
@@ -2282,7 +2295,7 @@ const TestRunnerPage: React.FC = () => {
           });
         try {
           const url = `${TEST_SERVER}/retry/always-fail?t=${Date.now()}`;
-          let r: Awaited<ReturnType<CacheInstance['get']>> | null = null;
+          let r: Awaited<ReturnType<MediaCache['get']>> | null = null;
           try {
             r = await smallCache.get(url);
           } catch {
@@ -2303,7 +2316,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'policy: evict-none preserves every entry past budget',
       fn: async (): Promise<Result> => {
         await DemoPluginCounters.resetPolicyCounters();
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await NativeMediaCache.create({
             name: `policy_none_${Date.now()}`,
             maxSizeBytes: 30 * 1024,
             evictionPolicy: { type: 'evict-none' },
@@ -2355,7 +2368,7 @@ const TestRunnerPage: React.FC = () => {
         // Budget sized so /image/a (20 KB, pinned) + one /image/c
         // (30 KB) fits but a 4th get forces eviction. With pinned/a
         // protected, only free/* should be evicted.
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `getopts_pinned_${Date.now()}`,
             maxSizeBytes: 60 * 1024,
           });
@@ -2401,7 +2414,7 @@ const TestRunnerPage: React.FC = () => {
         // order. We park the slot on a slow blocker first, then enqueue
         // three siblings at low/normal/high so the queue must re-order
         // them before the blocker finishes.
-        const scopedCache = await MediaCache.create({
+        const scopedCache = await createTestCache({
             name: `getopts_prio_${Date.now()}`,
             maxConcurrentDownloads: 1,
           });
@@ -2469,7 +2482,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-with-url',
       label: 'put: stores entry against url and key is round-trippable',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `put_url_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_url_${Date.now()}` });
         try {
           const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
           const key = await scopedCache.put(`${TEST_URL_A}?put=${Date.now()}`, data);
@@ -2496,7 +2509,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-without-url',
       label: 'put: cacheKey-only entry (no refetch URL)',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `put_keyless_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_keyless_${Date.now()}` });
         try {
           const data = new Uint8Array([10, 20, 30, 40]);
           const key = await scopedCache.put(null, data, { cacheKey: 'put-keyless' });
@@ -2526,7 +2539,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-persists-defaults',
       label: 'put: PutOptions persist as entry.requestDefaults',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `put_defaults_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_defaults_${Date.now()}` });
         try {
           const key = await scopedCache.put(`${TEST_URL_A}?put-defaults=${Date.now()}`, new Uint8Array([1, 2, 3]), {
               strategy: 'stale-while-revalidate',
@@ -2558,7 +2571,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-missing-cache-key-rejects',
       label: 'put: rejects when url is null and no cacheKey is given',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `put_nokey_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_nokey_${Date.now()}` });
         try {
           // Nothing would identify the entry, so this has to fail rather
           // than invent a key.
@@ -2578,7 +2591,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'put-then-get-cache-only',
       label: 'put + get(cache-only): returns stored bytes without a fetch',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `put_then_get_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_then_get_${Date.now()}` });
         try {
           const data = new Uint8Array([99, 98, 97, 96, 95]);
           const key = await scopedCache.put(null, data, { cacheKey: 'put-then-get' });
@@ -2614,7 +2627,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'range-get-window',
       label: 'get({ range }): returns exactly the window',
       fn: async (): Promise<Result> => {
-        const rangeCache = await MediaCache.create({ name: `range_get_${Date.now()}` });
+        const rangeCache = await createTestCache({ name: `range_get_${Date.now()}` });
         try {
           // A `/media/` fixture, because those are the Range-aware routes: the
           // `/image/` ones answer 200 with the whole body, which sends the
@@ -2643,7 +2656,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'range-get-offset-window',
       label: 'get({ range }): honours a non-zero start',
       fn: async (): Promise<Result> => {
-        const rangeCache = await MediaCache.create({ name: `range_off_${Date.now()}` });
+        const rangeCache = await createTestCache({ name: `range_off_${Date.now()}` });
         try {
           const url = mediaUrl(MEDIA.long.file);
           const START = 1024 * 1024;
@@ -2676,12 +2689,12 @@ const TestRunnerPage: React.FC = () => {
       id: 'config-include-query-string-off',
       label: 'config: includeQueryString false is honoured',
       fn: async (): Promise<Result> => {
-        const noQueryCache = await MediaCache.create({ name: `inc_qs_${Date.now()}`, includeQueryString: false });
+        const noQueryCache = await createTestCache({ name: `inc_qs_${Date.now()}`, includeQueryString: false });
         try {
           const signed = `${TEST_URL_A}?token=abc&v=1`;
           const resigned = `${TEST_URL_A}?token=zzz&v=9`;
           const first = await noQueryCache.get(signed);
-          const { key } = await noQueryCache.resolveCacheKey({ url: signed });
+          const key = await noQueryCache.resolveCacheKey(signed);
           const stored = await noQueryCache.has(key);
           // A re-signed URL for the same asset is what this setting exists for.
           const second = await noQueryCache.get(resigned);
@@ -2702,7 +2715,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-data',
       label: 'CachedMedia.data(): returns binary bytes',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `body_data_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `body_data_${Date.now()}` });
         try {
           const r = await scopedCache.get(TEST_URL_A);
           if (!r) return { ok: false, error: 'get returned null' };
@@ -2723,7 +2736,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-text',
       label: 'CachedMedia.text(): decodes UTF-8 incl. multibyte',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `body_text_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `body_text_${Date.now()}` });
         try {
           const r = await scopedCache.get(`${TEST_SERVER}/text/sample`);
           if (!r) return { ok: false, error: 'get returned null' };
@@ -2745,7 +2758,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'CachedMedia.json<T>(): parses JSON payload',
       fn: async (): Promise<Result> => {
         type Sample = { ok: boolean; n: number; msg: string; items: string[] };
-        const scopedCache = await MediaCache.create({ name: `body_json_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `body_json_${Date.now()}` });
         try {
           const r = await scopedCache.get(`${TEST_SERVER}/json/sample`);
           if (!r) return { ok: false, error: 'get returned null' };
@@ -2769,7 +2782,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'body-cache-hit-bytes-match',
       label: 'CachedMedia: same bytes across miss + hit',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `body_consistency_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `body_consistency_${Date.now()}` });
         try {
           const r1 = await scopedCache.get(TEST_URL_B);
           if (!r1) return { ok: false, error: 'first get returned null' };
@@ -2805,7 +2818,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'image-src-loads',
       label: 'image: src loads through <img>',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `image_src_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `image_src_${Date.now()}` });
         try {
           const r = await scopedCache.get(`${TEST_SERVER}/image/png`);
           if (!r) return { ok: false, error: 'get returned null' };
@@ -2828,7 +2841,7 @@ const TestRunnerPage: React.FC = () => {
       id: 'image-src-loads-with-version-fragment',
       label: 'image: src#v= loads through <img>',
       fn: async (): Promise<Result> => {
-        const scopedCache = await MediaCache.create({ name: `image_stamp_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `image_stamp_${Date.now()}` });
         try {
           const r = await scopedCache.get(`${TEST_SERVER}/image/png`);
           if (!r) return { ok: false, error: 'get returned null' };
@@ -2852,7 +2865,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         const { Filesystem, Directory, Encoding } = await import(
           '@capacitor/filesystem');
-        const scopedCache = await MediaCache.create({ name: `put_file_copy_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_file_copy_${Date.now()}` });
         try {
           const filename = `mc_put_src_${Date.now()}_c.bin`;
           // base64 for "hello-file-copy" (15 bytes).
@@ -2909,7 +2922,7 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         const { Filesystem, Directory } = await import(
           '@capacitor/filesystem');
-        const scopedCache = await MediaCache.create({ name: `put_file_move_${Date.now()}` });
+        const scopedCache = await createTestCache({ name: `put_file_move_${Date.now()}` });
         try {
           const filename = `mc_put_src_${Date.now()}_m.bin`;
           // base64 for "move-me" (7 bytes).
@@ -2965,7 +2978,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'Handle (getLive): await resolves to CachedMedia',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const handle = callGetLive(cache, TEST_URL_A);
+        const handle = cache.get(TEST_URL_A);
         // `key` is sync from creation - the Capacitor Handle resolves
         // it on the JS side before kicking off the native fetch so
         // listener attachment is race-free.
@@ -2992,7 +3005,7 @@ const TestRunnerPage: React.FC = () => {
         // events get a window to fire even on fast loopback. /image/c
         // is 30 KB.
         const url = `${TEST_URL_C}?__delay_ms=200`;
-        const handle = callGetLive(cache, url);
+        const handle = cache.get(url);
         const events: Array<{
           type: string;
           percent: number;
@@ -3034,7 +3047,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'Handle.once(downloadCompleted) resolves',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=50`);
+        const handle = cache.get(`${TEST_URL_A}?__delay_ms=50`);
         const oncePromise = handle.once('downloadCompleted', { timeoutMs: 10000 });
         const [entry, completedEvent] = await Promise.all([
           handle,
@@ -3058,7 +3071,7 @@ const TestRunnerPage: React.FC = () => {
         // 2-second artificial delay so cancel actually races. The
         // Capacitor JS-side Handle flips `status` synchronously even
         // before the native cancellation lands.
-        const handle = callGetLive(cache, `${TEST_URL_C}?__delay_ms=2000`);
+        const handle = cache.get(`${TEST_URL_C}?__delay_ms=2000`);
         const initialStatus = handle.status;
         handle.cancel();
         const afterStatus = handle.status;
@@ -3131,7 +3144,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `lane-cancel-${Date.now()}`;
         const url = `${TEST_URL_B}?${token}=1&__delay_ms=1500`;
         const startedAt = Date.now();
-        const handles = Array.from({ length: K }, () => callGetLive(cache, url));
+        const handles = Array.from({ length: K }, () => cache.get(url));
         // Give them a moment to reach the core, then all but the last leaves.
         await sleep(250);
         const leaving = handles.slice(0, K - 1);
@@ -3184,9 +3197,9 @@ const TestRunnerPage: React.FC = () => {
         const K = 3;
         const url = `${TEST_URL_B}?cache-cancel=${Date.now()}&__delay_ms=3000`;
         const startedAt = Date.now();
-        const handles = Array.from({ length: K }, () => callGetLive(cache, url));
+        const handles = Array.from({ length: K }, () => cache.get(url));
         await sleep(250);
-        await cache.cancelDownload({ key: handles[0].key });
+        await cache.cancelDownload(handles[0].key);
         const settled = await Promise.all(
           handles.map(async (h) => {
             try {
@@ -3217,7 +3230,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `cache-cancel-all=${Date.now()}`;
         const startedAt = Date.now();
         const handles = [TEST_URL_A, TEST_URL_B, TEST_URL_C].map((u) =>
-          callGetLive(cache, `${u}?${token}&__delay_ms=3000`),
+          cache.get(`${u}?${token}&__delay_ms=3000`),
         );
         await sleep(250);
         await cache.cancelAllDownloads();
@@ -3276,7 +3289,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'Handle.setPriority does not throw',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=300`);
+        const handle = cache.get(`${TEST_URL_A}?__delay_ms=300`);
         // No-throw across all four priorities. On web, this routes
         // through the JS core's `Handle.setPriority` (in-flight
         // index lookup, see `media-cache-capacitor/src/web.ts`); on
@@ -3296,7 +3309,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'Handle.on every:200 caps progress rate',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const handle = callGetLive(cache, `${TEST_URL_C}?__delay_ms=400`);
+        const handle = cache.get(`${TEST_URL_C}?__delay_ms=400`);
         const stamps: number[] = [];
         const off = handle.on(
           'downloadProgress',
@@ -3343,7 +3356,7 @@ const TestRunnerPage: React.FC = () => {
         // default collapses the un-retuned baseline to leading + terminal, so
         // fine (≈ 70) ≫ baseline (≈ 2). Distinct `__cad` tokens → distinct keys
         // → each phase re-downloads cold.
-        const cadenceCache = await MediaCache.create({
+        const cadenceCache = await createTestCache({
             name: `cadence_ionic_${Date.now()}`,
             maxSizeBytes: 64 * 1024 * 1024,
             downloadProgressIntervalMs: 5000,
@@ -3359,21 +3372,21 @@ const TestRunnerPage: React.FC = () => {
           let raw = 0;
           // Cache-level raw observer (no cadence options) - a pure window into
           // the producer emit rate, catching every key's downloadProgress.
-          const rawSub = await cadenceCache.on('downloadProgress', () => {
+          const rawSub = cadenceCache.on('downloadProgress', () => {
             raw += 1;
           });
           // Fine keyless cadence floor - retunes the producer to ≈ 1 ms. Its
           // own deliveries are irrelevant; the floor is what we're measuring.
-          let fineSub: CacheSubscription | null = null;
+          let fineSub: (() => void) | null = null;
           if (withFine) {
-            fineSub = await cadenceCache.on('downloadProgress', () => {}, { everyMs: 1 });
+            fineSub = cadenceCache.on('downloadProgress', () => {}, { everyMs: 1 });
           }
           // Land the native on() + setProgressCadence before the download starts.
           await settle();
           await cadenceCache.get(url);
           await settle(); // drain trailing producer ticks
-          await rawSub.remove();
-          await fineSub?.remove();
+          rawSub();
+          fineSub?.();
           return raw;
         };
 
@@ -3396,7 +3409,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'Handle.onChange fires for status transitions',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const handle = callGetLive(cache, `${TEST_URL_A}?__delay_ms=50`);
+        const handle = cache.get(`${TEST_URL_A}?__delay_ms=50`);
         const transitions: string[] = [];
         const off = handle.onChange((s) => transitions.push(s.status));
         const entry = await handle;
@@ -3633,7 +3646,6 @@ const TestRunnerPage: React.FC = () => {
             url,
             mimeType: MEDIA.faststart.mimeType,
             playbackMode: 'download',
-            localSrc: media?.src,
           },
           async ({ events, waitFor }) => {
             const loaded = await waitFor(() => events.loaded, 30000);
@@ -3663,11 +3675,11 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
-        // Key by URL: createPlayer keys by URL, so a shared head requires it.
+        // Key by URL: the player keys by URL, so a shared head requires it.
         const key = url;
         const fileBytes = MEDIA.long.bytes;
         const TARGET = 256 * 1024;
-        await cache.prefetchStream({ url, options: { prefetchBytes: TARGET } });
+        await cache.prefetchStream(url, { prefetchBytes: TARGET });
         const cached = await waitCachedBytes(cache, key, TARGET);
         const ranges = await cache.getBufferedRanges(key);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3700,7 +3712,7 @@ const TestRunnerPage: React.FC = () => {
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await cache.prefetchStream({ url, options: { prefetchSeconds: SECONDS } });
+        await cache.prefetchStream(url, { prefetchSeconds: SECONDS });
         const cached = await waitCachedBytes(cache, key, minExpected);
         const ranges = await cache.getBufferedRanges(key);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3723,7 +3735,7 @@ const TestRunnerPage: React.FC = () => {
       label: 'video: prefetch cfg default (V5.3)',
       fn: async (): Promise<Result> => {
         const TARGET = 256 * 1024;
-        const cfgCache = await MediaCache.create({
+        const cfgCache = await createTestCache({
             name: `v5_3_${Date.now()}`,
             maxSizeBytes: 100 * 1024 * 1024,
             videoPrefetch: { prefetchBytes: TARGET },
@@ -3734,7 +3746,7 @@ const TestRunnerPage: React.FC = () => {
           const key = url;
           const fileBytes = MEDIA.long.bytes;
           // No per-call opts → inherit the cache-level default.
-          await cfgCache.prefetchStream({ url });
+          await cfgCache.prefetchStream(url);
           const cached = await waitCachedBytes(cfgCache, key, TARGET);
           const ranges = await cfgCache.getBufferedRanges(key);
           const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
@@ -3765,7 +3777,7 @@ const TestRunnerPage: React.FC = () => {
         const url = mediaUrl(MEDIA.long.file);
         const key = url;
         const HEAD = 512 * 1024;
-        await cache.prefetchStream({ url, options: { prefetchBytes: HEAD } });
+        await cache.prefetchStream(url, { prefetchBytes: HEAD });
         const warmed = await waitCachedBytes(cache, key, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play
@@ -4140,7 +4152,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negoff-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({ name: `neg_off_ionic_${Date.now()}` });
+        const negCache = await createTestCache({ name: `neg_off_ionic_${Date.now()}` });
         try {
           await failingGet(negCache, url);
           await failingGet(negCache, url);
@@ -4158,7 +4170,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negsup-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({
+        const negCache = await createTestCache({
             name: `neg_sup_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
           });
@@ -4186,7 +4198,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negevt-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({
+        const negCache = await createTestCache({
             name: `neg_evt_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
           });
@@ -4194,8 +4206,8 @@ const TestRunnerPage: React.FC = () => {
         const record = (evt: Record<string, any>) => {
           seen.push(evt);
         };
-        const remSub = await negCache.on('failureRemembered', record);
-        const supSub = await negCache.on('fetchSuppressed', record);
+        const remSub = negCache.on('failureRemembered', record);
+        const supSub = negCache.on('fetchSuppressed', record);
         try {
           await failingGet(negCache, url);
           await failingGet(negCache, url);
@@ -4214,8 +4226,8 @@ const TestRunnerPage: React.FC = () => {
             suppressed.suppressUntil > now;
           return { ok, data: { remembered, suppressed } };
         } finally {
-          await remSub.remove();
-          await supSub.remove();
+          remSub();
+          supSub();
           await negCache.destroy();
         }
       },
@@ -4227,7 +4239,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negcon-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({
+        const negCache = await createTestCache({
             name: `neg_con_ionic_${Date.now()}`,
             negativeCache: { enabled: true, consult: false },
           });
@@ -4248,7 +4260,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negclr-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({
+        const negCache = await createTestCache({
             name: `neg_clr_ionic_${Date.now()}`,
             negativeCache: { enabled: true },
           });
@@ -4278,7 +4290,7 @@ const TestRunnerPage: React.FC = () => {
         await ctlReset();
         await CapacitorHttp.request({ url: `${TEST_SERVER}/auth/reset`, method: 'POST' });
         const url = `${TEST_SERVER}/auth/protected?t=${token}`;
-        const negCache = await MediaCache.create({
+        const negCache = await createTestCache({
             name: `neg_auth_ionic_${Date.now()}`,
             cookies: false,
             negativeCache: { enabled: true },
@@ -4303,7 +4315,7 @@ const TestRunnerPage: React.FC = () => {
         const token = `negreq-${Date.now()}`;
         const url = `${TEST_SERVER}/negative-cache/${token}`;
         await ctlReset();
-        const negCache = await MediaCache.create({ name: `neg_req_ionic_${Date.now()}` });
+        const negCache = await createTestCache({ name: `neg_req_ionic_${Date.now()}` });
         try {
           const options = { negativeCache: { enabled: true } };
           await failingGet(negCache, url, options);
@@ -4317,6 +4329,148 @@ const TestRunnerPage: React.FC = () => {
         } finally {
           await negCache.destroy();
         }
+      },
+    },
+    // ── Engine selection + the JS engine's player (Capacitor API redesign) ──
+    {
+      // Which engine the picker gave the app cache - the switch is only
+      // proven if the instance is the one the Test tab asked for.
+      id: 'engine-info',
+      label: 'engine: app cache runs on the selected engine',
+      fn: async (): Promise<Result> => {
+        const instance = cache instanceof NativeMediaCache ? 'native' : cache instanceof JsMediaCache ? 'js' : 'other';
+        return {
+          ok: instance === engine,
+          data: { engine, instance, platform, stream: typeof cache.stream === 'function' },
+        };
+      },
+    },
+    {
+      // The JS engine streams through MSE where the WebView has MediaSource
+      // (the browser, Android): playback advances and cache progress arrives
+      // from the stream, before the file is whole.
+      id: 'video-js-stream',
+      label: 'video: JS engine streams via MSE',
+      fn: async (): Promise<Result> => {
+        if (platform === 'ios') {
+          return { ok: true, data: { _skipped: 'ios (WKWebView has no MediaSource - see video-js-ios-fallback)' } };
+        }
+        if (engine !== 'js') return { ok: false, error: `needs the JS engine (engine=${engine})` };
+        await cache.clear();
+        await ctlReset();
+        const url = mediaUrl(MEDIA.long.file, 800);
+        return withVideoPlayer(
+          { url, mimeType: MEDIA.long.mimeType, downloadMode: 'progressive' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1 || events.error != null, 30000);
+            const streamed = await waitFor(() => events.progressCount > 0, 10000);
+            const partial = events.totalSize > 0 && events.cachedBytes < events.totalSize;
+            return {
+              ok: live && events.error == null && streamed && events.progressMonotonic && events.percentInRange,
+              data: {
+                stream: typeof cache.stream === 'function',
+                maxTime: events.maxTime,
+                progressCount: events.progressCount,
+                cachedBytes: events.cachedBytes,
+                totalSize: events.totalSize,
+                partialWhilePlaying: partial,
+                error: events.error,
+              },
+            };
+          },
+        );
+      },
+    },
+    {
+      // iOS's WebView has no MediaSource, so the JS engine has no `stream`:
+      // a stream-mode progressive video downloads, then plays (no cache
+      // progress - there is no stream), and an adaptive one is refused up
+      // front with a player-error rather than downloading a playlist.
+      id: 'video-js-ios-fallback',
+      label: 'video: JS engine on iOS downloads, then plays',
+      fn: async (): Promise<Result> => {
+        if (platform !== 'ios') {
+          return { ok: true, data: { _skipped: `${platform} (has MediaSource - see video-js-stream)` } };
+        }
+        if (engine !== 'js') return { ok: false, error: `needs the JS engine (engine=${engine})` };
+        await cache.clear();
+        await ctlReset();
+        const url = mediaUrl(MEDIA.faststart.file);
+        const progressive = await withVideoPlayer(
+          { url, mimeType: MEDIA.faststart.mimeType, playbackMode: 'stream' },
+          async ({ events, waitFor }) => {
+            const live = await waitFor(() => events.maxTime >= 1 || events.error != null, 30000);
+            return { live, error: events.error, progressCount: events.progressCount };
+          },
+        );
+        const cached = await cache.has(url);
+        const hls = await withVideoPlayer(
+          { url: mediaUrl(MEDIA.hls.file), playbackMode: 'stream' },
+          async ({ events, waitFor }) => {
+            await waitFor(() => events.error != null, 5000);
+            return { error: events.error };
+          },
+        );
+        return {
+          ok:
+            typeof cache.stream !== 'function' &&
+            progressive.live &&
+            progressive.error == null &&
+            progressive.progressCount === 0 &&
+            cached &&
+            /^HLS needs MediaSource/.test(hls.error ?? ''),
+          data: { stream: typeof cache.stream === 'function', progressive, cached, hls },
+        };
+      },
+    },
+    {
+      // Inline presentation: on the native engine the element turns
+      // transparent so the native view shows through, and `behind` injects
+      // the cut-out stylesheet; on the JS engine the `<video>` is the
+      // element's own child, clipped by its overflow, and nothing is
+      // injected. Both positions, one after the other.
+      id: 'player-presentation',
+      label: 'player: inline overlay + cut-out presentation',
+      fn: async (): Promise<Result> => {
+        const url = mediaUrl(MEDIA.faststart.file);
+        const check = async (position: 'overlay' | 'behind') => {
+          const scroller = document.createElement('div');
+          scroller.style.cssText = 'position:fixed;left:0;top:0;width:120px;height:60px;overflow:auto;';
+          const el = document.createElement('media-cache-player') as MediaCachePlayerElement;
+          el.setAttribute('url', url);
+          el.setAttribute('mime-type', MEDIA.faststart.mimeType);
+          el.setAttribute('player-position', position);
+          el.setAttribute('muted', '');
+          el.style.cssText = 'display:block;width:120px;height:120px;';
+          el.cache = cache;
+          scroller.appendChild(el);
+          document.body.appendChild(scroller);
+          try {
+            await el.create();
+            const sheet = document.head.querySelector('[data-media-cache-behind]') != null;
+            return {
+              created: el.playerId != null,
+              error: el.error,
+              transparent: el.style.backgroundColor === 'transparent',
+              overflowHidden: getComputedStyle(el).overflow === 'hidden',
+              videoChild: el.querySelector('video') != null,
+              cutOutSheet: sheet,
+            };
+          } finally {
+            await el.destroy().catch(() => {});
+            scroller.remove();
+          }
+        };
+        const overlay = await check('overlay');
+        const behind = await check('behind');
+        const leftover = document.head.querySelector('[data-media-cache-behind]') != null;
+        const native = cache instanceof NativeMediaCache;
+        const ok = native
+          ? overlay.created && overlay.transparent && !overlay.videoChild && !overlay.cutOutSheet &&
+            behind.created && behind.transparent && !behind.videoChild && behind.cutOutSheet && !leftover
+          : overlay.created && overlay.videoChild && overlay.overflowHidden && !overlay.transparent &&
+            behind.created && behind.videoChild && !behind.cutOutSheet && !leftover;
+        return { ok, data: { engine, overlay, behind, leftover } };
       },
     },
   ];
@@ -4342,6 +4496,35 @@ const TestRunnerPage: React.FC = () => {
         </IonToolbar>
       </IonHeader>
       <IonContent ref={contentRef} className="ion-padding">
+        {/* The browser has only the JS engine; a device can run either, and
+            switching reloads the app so every cache is rebuilt on it. */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <IonText color="medium">
+            <span data-testid="engine" style={{ fontSize: 12, fontFamily: 'monospace' }}>
+              {`engine: ${engine}`}
+            </span>
+          </IonText>
+          {platform !== 'web' && (
+            <>
+              <IonButton
+                data-testid="btn-engine-native"
+                size="small"
+                fill={engine === 'native' ? 'solid' : 'outline'}
+                onClick={() => switchEngine('native')}
+              >
+                Native engine
+              </IonButton>
+              <IonButton
+                data-testid="btn-engine-js"
+                size="small"
+                fill={engine === 'js' ? 'solid' : 'outline'}
+                onClick={() => switchEngine('js')}
+              >
+                JS engine
+              </IonButton>
+            </>
+          )}
+        </div>
         {result ? (
           <IonButton
             data-testid="status"

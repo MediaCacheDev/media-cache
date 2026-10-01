@@ -1,0 +1,26 @@
+# JS engine on Android: `<media-cache-player>` streams through MSE into a
+# `<video>` inside the element - playback advances and cache progress
+# arrives from the stream while the file is still partial. Self-skips on
+# iOS (RESULT OK with `_skipped`), whose WebView has no MediaSource - see 110.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+# Rebuild the app on the JS engine: the link stores the choice and reloads,
+# so every cache - the app's and each op's - is a JsMediaCache from here on.
+- openLink: "mctest://engine/js"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "engine: js"
+    timeout: 15000
+- openLink: "mctest://run/video-js-stream"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 60000
+- assertVisible: "RESULT OK"

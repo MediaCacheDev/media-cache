@@ -125,11 +125,11 @@ const PER_ITEM_EXPECT: Record<string, { has: RegExp[]; hasNot: RegExp[] }> = {
     hasNot: [],
   },
   "react-native": {
-    has: [/retry: \{/, /range: \{ start: 0/],
+    has: [/retry: \{/, /range: \{ fromBytes: 0/],
     hasNot: [/naming:/, /credentials:/, /filename:/, /method:/],
   },
   ionic: {
-    has: [/retry: \{/, /range: \{ start: 0/],
+    has: [/retry: \{/, /range: \{ fromBytes: 0/],
     hasNot: [/naming:/, /credentials:/, /method:/],
   },
   flutter: {
@@ -552,7 +552,7 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
 
   for (const [platform, spec] of Object.entries(SYNC_EXPECT)) {
     const bare = generateCode(syncCtx(platform) as never, { verbose: false });
-    if (/sync[ :=]|sync_skip_on_startup|sync_periodic|sync_remove_orphaned/i.test(bare.init.replace(/\/\/.*$/gm, ""))) {
+    if (/\bsync[ :=]|sync_skip_on_startup|sync_periodic|sync_remove_orphaned/i.test(bare.init.replace(/\/\/.*$/gm, ""))) {
       console.error(`✗ sync ${platform}: minimal mode emitted a sync group while every switch is at its default`);
       failures++;
     }

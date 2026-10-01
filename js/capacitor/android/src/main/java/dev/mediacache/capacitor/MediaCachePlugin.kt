@@ -695,6 +695,28 @@ class MediaCachePlugin : Plugin() {
         }
     }
 
+    /**
+     * `[fromBytes, toBytes)` of an entry's bytes, across chunk boundaries. Waits
+     * up to 10 s for bytes a download is still writing; `data` is null if the
+     * window is not complete by then.
+     */
+    @PluginMethod
+    fun readRange(call: PluginCall) {
+        val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
+        val key = call.getString("key") ?: return call.reject("key required")
+        val fromBytes = call.getLong("fromBytes") ?: -1L
+        val toBytes = call.getLong("toBytes") ?: -1L
+        if (fromBytes < 0 || toBytes <= fromBytes) {
+            return call.reject("fromBytes >= 0 and toBytes > fromBytes required")
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = cache.readRange(key, fromBytes, toBytes)
+                call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
+            } catch (e: Exception) { call.reject(e.message ?: "readRange failed") }
+        }
+    }
+
     @PluginMethod
     fun compositeGetRanges(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")

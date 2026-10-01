@@ -1,22 +1,14 @@
-import type { PluginListenerHandle } from '@capacitor/core';
-
 import type {
   CachedMedia,
   CacheEvent,
+  DownloadPriority,
   EventType,
-  GetOptions,
   HandleState,
   HandleStatus,
-  MediaCachePlugin,
   SubscribeOptions,
 } from './definitions';
 import { asError, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
-
-// `GetOptions` is referenced via `HandleInit.options` for callers that
-// need to re-read the original request options off the handle, but the
-// Handle implementation itself never inspects them - keep the type
-// import so the public `HandleInit` shape stays inferrable.
 
 // ─── Handle for media-cache-capacitor ──────────────────────────────────────
 //
@@ -26,19 +18,10 @@ import { LogEvent } from './log-vocabulary';
 // teardown rules - Configurator snippets and cross-platform tests
 // compare without translation.
 //
-// Two design notes specific to Capacitor:
-//
-//   1. `cache.getLive(...)` returns a Handle (NOT `cache.get(...)` like
-//      RN / Swift / Kotlin). The Capacitor binding follows the
-//      Promise-based plugin convention; making `cache.get(...)` return
-//      a Handle would break every existing caller. `getLive` is the
-//      additive opt-in.
-//   2. Per-key event filtering is JS-side. The Capacitor event channel
-//      delivers cache-level events, and the Handle filters them by
-//      `key`. Once the C++ engine's per-key index is wired through the
-//      Capacitor bridge (parity with `eventEmitter().onForKey` on
-//      Swift/Kotlin), this can upgrade to an O(1) native dispatch
-//      without changing the JS API.
+// Both engines return this class from `cache.get(...)`. What differs between
+// them - how a fetch is cancelled, reprioritised, and how cache events arrive -
+// comes in through `HandleInit`. Per-key filtering happens here: both event
+// channels deliver cache-level events, and the handle keeps its own key's.
 
 const TERMINAL_EVENTS: ReadonlySet<string> = new Set<string>([
   'downloadCompleted',
@@ -46,14 +29,8 @@ const TERMINAL_EVENTS: ReadonlySet<string> = new Set<string>([
   'downloadCancelled',
 ]);
 
-const PRIORITY_MAP: Record<string, number> = {
-  high: 0,
-  normal: 1,
-  low: 2,
-  background: 3,
-};
-
-function makeThrottled(
+/** @internal */
+export function makeThrottled(
   listener: (event: CacheEvent) => void,
   opts: SubscribeOptions | undefined,
 ): (event: CacheEvent) => void {
@@ -109,36 +86,34 @@ function makeThrottled(
   };
 }
 
+/** What an engine hands a {@link Handle}. @internal */
 export interface HandleInit {
-  plugin: MediaCachePlugin;
-  cacheId: string;
   /** The owning cache's logger. Optional so test doubles can omit it. */
   log?: Log;
   url: string;
   key: string;
-  options: GetOptions;
   promise: Promise<CachedMedia | null>;
   /**
-   * Identity of this handle's fetch, used by `cancel()` so that withdrawing one
-   * handle does not abort a download that sibling handles on the same key are
-   * still waiting for. Omitted (0) for handles with no fetch of their own.
+   * Withdraw this handle's caller from its fetch. A download that other
+   * handles on the same key are still waiting for must keep going.
    */
-  requestId?: number;
+  cancelFetch: () => Promise<void>;
+  /** Reprioritise the in-flight download. */
+  setPriority: (priority: DownloadPriority) => Promise<void>;
   /**
-   * Cache-level event subscription used to drive per-handle listeners
-   * on the JS side. Capacitor's plugin event API is async (each
-   * subscription is a Promise<PluginListenerHandle>), so we accept it
-   * pre-bound to keep the Handle synchronous.
+   * Subscribe to one cache-level event type. Resolves once the subscription is
+   * live - on the native engine that takes a bridge round-trip - with its
+   * remover.
    */
   subscribe: (
     eventType: EventType,
     cb: (event: CacheEvent) => void,
-  ) => Promise<PluginListenerHandle>;
+  ) => Promise<{ remove: () => Promise<void> }>;
   /**
-   * Retune the native producer cadence for this handle's key when a
+   * Retune the producer cadence for this handle's key when a
    * `handle.on(type, …, { everyMs })` subscription asks for a specific rate
    * (progress events only; a no-op otherwise). Returns a disposer that relaxes
-   * the producer on unsubscribe. Implemented by `getLive` so the ref-count / min
+   * the producer on unsubscribe. Owned by the cache so the ref-count / min
    * aggregation is shared across every handle + cache-level subscriber of the
    * same cache (design §10).
    */
@@ -146,34 +121,30 @@ export interface HandleInit {
 }
 
 /**
- * Awaitable + observable handle returned by `cache.getLive(url)` on
- * Capacitor. Implements `PromiseLike<CachedMedia | null>` so callers
- * can `await cache.getLive(url)` directly; richer consumers use
- * `.on(...)`, `.onChange(...)`, `.cancel()`, `.setPriority(...)`,
- * `.state`, etc.
- *
- * See the file header for the Capacitor-specific design notes.
+ * Awaitable + observable handle returned by `cache.get(url)`. Implements
+ * `PromiseLike<CachedMedia | null>` so callers can `await cache.get(url)`
+ * directly; richer consumers use `.on(...)`, `.onChange(...)`, `.cancel()`,
+ * `.setPriority(...)`, `.state`, etc.
  */
 export class Handle implements PromiseLike<CachedMedia | null> {
   readonly url: string;
   readonly key: string;
 
-  private _plugin: MediaCachePlugin;
-  private _cacheId: string;
   /**
    * The promise actually exposed via {@link then} - a race between the
-   * native plugin's `get()` promise and a cancellation deferred that is
-   * resolved by {@link cancel}. Mirrors the RN Handle: `cancelDownload`
-   * is best-effort on both Capacitor backends (Android can finish the
-   * underlying socket anyway, iOS can take a few hundred ms to surface
-   * URLSession cancellation), so without the race `await handle` after
-   * `handle.cancel()` could block until the native side caught up. The
-   * deferred always wins on cancel and resolves to `null`, mirroring
-   * the cache-only-miss shape so callers branch on `handle.status ===
-   * 'cancelled'` rather than the resolved value.
+   * engine's fetch and a cancellation deferred that is resolved by
+   * {@link cancel}. Cancelling a download is best-effort on every engine
+   * (Android can finish the underlying socket anyway, iOS can take a few
+   * hundred ms to surface URLSession cancellation), so without the race
+   * `await handle` after `handle.cancel()` could block until the engine
+   * caught up. The deferred always wins on cancel and resolves to `null`,
+   * mirroring the soft-miss shape so callers branch on
+   * `handle.status === 'cancelled'` rather than the resolved value.
    */
   private _promise: Promise<CachedMedia | null>;
   private _resolveCancelled: (() => void) | null = null;
+  private _cancelFetch: HandleInit['cancelFetch'];
+  private _setPriority: HandleInit['setPriority'];
   private _subscribe: HandleInit['subscribe'];
   private _registerCadence: HandleInit['registerCadence'];
 
@@ -186,8 +157,6 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   };
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
-  /** See {@link HandleInit.requestId}. */
-  private _requestId: number;
   /** Silent under a partial test double that supplied no logger. */
   private _log: Log = silentLog;
 
@@ -203,14 +172,11 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this.src = this.src.bind(this);
     this.entry = this.entry.bind(this);
 
-    this._plugin = init.plugin;
-    this._cacheId = init.cacheId;
     if (init.log) this._log = init.log;
     this.url = init.url;
     this.key = init.key;
-    this._requestId = init.requestId ?? 0;
-    // `init.options` is captured by the caller (`getLive`) for the
-    // underlying fetch; the Handle itself doesn't re-read it.
+    this._cancelFetch = init.cancelFetch;
+    this._setPriority = init.setPriority;
     this._subscribe = init.subscribe;
     this._registerCadence = init.registerCadence;
 
@@ -218,8 +184,8 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       this._resolveCancelled = () => resolve(null);
     });
     this._promise = Promise.race([init.promise, cancelDeferred]);
-    // Swallow the native promise's unhandled-rejection if cancel() wins
-    // the race - consumers observe failures via handle.error / state.
+    // Swallow the fetch's unhandled-rejection if cancel() wins the race -
+    // consumers observe failures via handle.error / state.
     init.promise.catch(() => {});
 
     this._setState({ status: 'loading' });
@@ -244,7 +210,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         } else {
           // `null` from `cache.get` is a SOFT miss only (e.g. an
           // unresolvable seconds-range window) - hard failures, including
-          // cache-only misses, reject with the real native error and land
+          // cache-only misses, reject with the engine's error and land
           // in the rejection branch below. Mirrors the web core's
           // handle null path (settles idle, no synthetic error).
           this._setState({ status: 'idle' });
@@ -315,19 +281,14 @@ export class Handle implements PromiseLike<CachedMedia | null> {
   /**
    * Cancel this caller's fetch. The handle reports `cancelled` immediately; the
    * *download* stops only if no other caller is still waiting on it - several
-   * `getLive()` calls for one key share a single transfer, so closing one screen
+   * `get()` calls for one key share a single transfer, so closing one screen
    * must not abandon the same asset for the rest of the UI. Use
-   * `MediaCache.cancelDownload` to stop a download regardless of who is waiting.
+   * `cache.cancelDownload(key)` to stop a download regardless of who is waiting.
    */
   cancel(): void {
     if (this._cancelled) return;
     this._cancelled = true;
-    void this._plugin
-      .cancelDownload({
-        cacheId: this._cacheId,
-        key: this.key,
-        ...(this._requestId !== 0 ? { requestId: this._requestId } : {}),
-      })
+    void this._cancelFetch()
       .catch((error: unknown) => {
         // The handle is cancelled from the caller's point of view either way -
         // most of these are a download that finalised first. Worth a line for
@@ -343,7 +304,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   /**
    * Settle a still-loading handle as cancelled without touching the download.
-   * For the cache's `cancelDownload({ key })`, which stops the download itself
+   * For the cache's `cancelDownload(key)`, which stops the download itself
    * and would otherwise leave this handle to report the engine's abort as a
    * failure.
    *
@@ -365,25 +326,9 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     this._resolveCancelled = null;
   }
 
-  /**
-   * Reprioritise an in-flight download. No-op when the bridge is too
-   * old to expose `setPriority` - calls fall through silently to keep
-   * app code forward-compatible.
-   */
-  setPriority(priority: 'high' | 'normal' | 'low' | 'background'): void {
-    const fn = this._plugin.setPriority;
-    if (typeof fn !== 'function') {
-      this._log.debug(LogEvent.configOptionDowngraded, {
-        field: 'priority',
-        reason: 'plugin-too-old',
-      });
-      return;
-    }
-    void fn({
-      cacheId: this._cacheId,
-      key: this.key,
-      priority: PRIORITY_MAP[priority] ?? 1,
-    }).catch((error: unknown) => {
+  /** Reprioritise an in-flight download. No-op once it has finished. */
+  setPriority(priority: DownloadPriority): void {
+    void this._setPriority(priority).catch((error: unknown) => {
       // Priority is advisory, so the download continues at its old one. The
       // symptom - a "high" request that never overtakes anything - is
       // otherwise invisible.
@@ -405,9 +350,8 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    * short-lived handles don't accumulate dead subscribers on the
    * cache-level event channel.
    *
-   * Returns a synchronous unsubscribe - the underlying Capacitor
-   * `PluginListenerHandle.remove` is async and runs in the
-   * background.
+   * Returns a synchronous unsubscribe - the underlying removal is async
+   * and runs in the background.
    */
   on(
     eventType: EventType,
@@ -417,7 +361,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     const throttled = makeThrottled(listener, options);
 
     let removed = false;
-    let listenerHandle: PluginListenerHandle | null = null;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
     const wrapped = (event: CacheEvent) => {
       if (event.key !== this.key) return;
       throttled(event);

@@ -1,6 +1,6 @@
 ---
 title: "Inline Video Player"
-description: "Capacitor / Ionic only. The <media-cache-player> web component ships with media-cache-capacitor and provides an inline native video player inside your…"
+description: "Capacitor / Ionic only. The <media-cache-player> web component ships with media-cache-capacitor and provides an inline video player inside your…"
 sidebar_position: 9
 sidebar_custom_props:
   platforms: ["ionic"]
@@ -12,19 +12,20 @@ sidebar_custom_props:
 
 
 **Capacitor / Ionic only.** The `<media-cache-player>` web component ships
-with `media-cache-capacitor` and provides an **inline** native video player
-inside your Capacitor/Ionic app. On iOS it uses **AVPlayer**, on Android **ExoPlayer**,
-and on web a `<video>` element fed by the core's `cache.stream()` (MSE or
-Service Worker, hls.js/dash.js for adaptive) - all backed by the media cache.
-This is the same native playback pipeline used by the React Native and Flutter
-SDKs (`<StreamingVideo>` / `VideoPlayerController.cached`).
+with `media-cache-capacitor` and provides an **inline** video player inside
+your Capacitor/Ionic app, backed by the media cache. What it plays through
+follows the engine behind its `cache`:
 
-> **No `cache.stream()` on Capacitor.** The plugin crosses a native bridge, so
-> instead of returning a stream handle it exposes the player itself:
-> `<media-cache-player>` (or `createPlayer`) plays while caching,
-> `prefetchStream` / `warmVideoSection` warm without playing, and
-> `createStreamingSession` feeds your own player. On web the plugin calls
-> `cache.stream()` for you.
+| Engine | Player | Streams |
+|--------|--------|---------|
+| `NativeMediaCache` (iOS, Android) | A native **AVPlayer** / **ExoPlayer** view the element positions over or behind itself - the same native pipeline as React Native's `<StreamingVideo>` and Flutter's `VideoPlayerController.cached` | Always |
+| `JsMediaCache` in the browser or on Android | A `<video>` inside the element, fed by the core's `cache.stream()` (MSE or Service Worker; hls.js/dash.js for adaptive) | Yes |
+| `JsMediaCache` on iOS | A `<video>` inside the element | No - WKWebView has no `MediaSource`, so a progressive video downloads, then plays. HLS / DASH are refused with a `player-error` pointing at the native engine. |
+
+Everything below about the fundamental challenge, position modes and
+clipping is about the **native engine's** view. A JS engine's `<video>` is
+ordinary page content: CSS lays it out and clips it, and it scrolls with the
+page, with no lag and no presentation to manage.
 
 ## The fundamental challenge
 
@@ -50,8 +51,8 @@ WebView's compositor by at least one frame.
 
 ## Player position modes
 
-The `playerPosition` option controls where the native view sits relative to the
-WebView:
+The `player-position` attribute controls where the native view sits relative
+to the WebView (native engine only):
 
 | Mode | Default | View position | Best for |
 |------|---------|---------------|----------|
@@ -116,16 +117,17 @@ any hybrid framework (Capacitor, Cordova, etc.):
 > separation between native views and the WebView means edge cases are possible.
 
 **The developer doesn't need to do anything special** - setting
-`player-position="behind"` on the web component (or `playerPosition: 'behind'`
-in `createPlayer`) activates all of the above automatically. The component
-injects CSS to make the content area transparent so the player is visible
-through the WebView.
+`player-position="behind"` on the web component activates all of the above
+automatically. The component injects CSS to make the content area transparent
+so the player is visible through the WebView, and removes it when the player
+goes away or switches back to `overlay`. On the JS engine the attribute has no
+effect.
 
 ## Usage
 
 ```html
-<!-- Size with CSS - native player matches automatically. Which cache it reads
-     from is the `cache` property, set in JS: el.cache = cache; -->
+<!-- Size with CSS - a native player matches automatically. Which cache it
+     reads from is the `cache` property, set in JS: el.cache = cache; -->
 <media-cache-player
   url="https://cdn.example.com/video.mp4"
   prefetch-strategy="progressive"
@@ -136,99 +138,119 @@ through the WebView.
 
 ## Programmatic control
 
+The element's own methods work on both engines:
+
 ```typescript
-// Create the player (native AVPlayer / ExoPlayer is instantiated)
-const { playerId, cacheKey } = await cache.createPlayer({
-  url: 'https://cdn.example.com/video.mp4',
-  playerPosition: 'overlay',     // or 'behind' for stacked layout (see trade-offs above)
-  options: { downloadMode: 'progressive' }, // or 'full'
-});
+import type { MediaCachePlayerElement } from 'media-cache-capacitor';
 
-// Bind it to a <media-cache-player> element: the element sizes and positions
-// the native view. Without one the view has no frame and nothing is visible.
-playerElement.setAttribute('player-position', 'overlay'); // set before player-id
-playerElement.setAttribute('player-id', playerId);
+const el = document.querySelector('media-cache-player') as MediaCachePlayerElement;
+el.cache = cache;                 // required before the first play()
 
-// Control playback
-await cache.playerPlay({ playerId });
-await cache.playerPause({ playerId });
-await cache.playerSeek({ playerId, positionMs: 30000 });
-await cache.playerSetFullscreen({ playerId, fullscreen: true });
-await cache.destroyPlayer({ playerId });
+await el.play();                  // creates the player on first use
+await el.pause();
+await el.seek(30000);             // ms
+await el.setFullscreen(true);
+await el.destroy();
 ```
 
 ## Playback events
 
+The element's events carry only its own player's playback, so there is
+nothing to filter:
+
 ```typescript
-cache.addListener('videoPlaybackEvent', (event) => {
-  if (event.playerId === playerId) {
-    console.log(`${event.currentTime}s / ${event.duration}s`);
-    if (event.error) console.error(event.error);
-  }
+el.addEventListener('player-update', (e) => {
+  const { currentTime, duration } = e.detail;
+  console.log(`${currentTime}s / ${duration}s`);
+});
+el.addEventListener('player-error', (e) => console.error(e.detail.error));
+el.addEventListener('player-cache-progress', (e) => {
+  const { cachedBytes, totalSize, ranges } = e.detail;  // stream tier: a buffer bar feed
 });
 ```
 
 ## Cache key
 
-The player caches under the **video URL** unless you pass
-`options: { cacheKey }` to `createPlayer` (or `stream-options` on the element).
-When polling `getTotalSize` or `getBufferedRanges`, use the `cacheKey` that
-`createPlayer` returns - it is whichever of the two was used:
+The player caches under the **video URL** unless you name a key in the
+`stream-options` bundle - on either tier. `el.cacheKey` is whichever of the
+two was used, for polling `getTotalSize` or `getBufferedRanges`:
+
+```html
+<media-cache-player url="https://cdn.example.com/video.mp4" stream-options='{"cacheKey":"hero-v2"}'></media-cache-player>
+```
 
 ```typescript
-const size = await cache.getTotalSize(cacheKey);
-const ranges = await cache.getBufferedRanges(cacheKey);
+const size = await cache.getTotalSize(el.cacheKey!);
+const ranges = await cache.getBufferedRanges(el.cacheKey!);
 ```
 
 ## Fullscreen
 
-Call `playerSetFullscreen` to move the native player in front of the WebView and
-expand it to full screen. Call again with `fullscreen: false` to return to inline.
+Call `el.setFullscreen(true)` to take the player full screen - on the native
+engine that moves the native view in front of the WebView. Call it again with
+`false` to return to inline.
 
-## Streaming Sessions (advanced)
+## A native player you manage yourself
 
-For custom player integration (e.g. your own ExoPlayer or AVPlayer setup), use
-streaming sessions directly:
+`NativeMediaCache` also exposes the plugin's player calls. The native view
+still gets its frame from a `<media-cache-player>` bound with `player-id`;
+without one it has no frame and nothing is visible:
 
 ```typescript
-const { sessionId } = await cache.createStreamingSession({
-  key: 'hero-video',
-  url: 'https://cdn.example.com/video.mp4',
-  // Single StreamingSessionOptions bundle (extends GetOptions + streaming knobs):
-  options: {
+if (cache instanceof NativeMediaCache) {
+  const { playerId, cacheKey } = await cache.createPlayer({
+    url: 'https://cdn.example.com/video.mp4',
+    playerPosition: 'overlay',       // or 'behind' for a stacked layout (see trade-offs above)
+    options: { downloadMode: 'progressive' },
+  });
+  playerElement.setAttribute('player-position', 'overlay'); // set before player-id
+  playerElement.setAttribute('player-id', playerId);
+  playerElement.cache = cache;
+
+  await cache.playerPlay({ playerId });
+  await cache.playerSeek({ playerId, positionMs: 30000 });
+  await cache.destroyPlayer({ playerId });
+}
+```
+
+## Streaming sessions (advanced)
+
+For a player of your own, `cache.stream()` opens a streaming session. It is
+optional on the interface - present on the native engine, and on the JS
+engine where the WebView has `MediaSource`:
+
+```typescript
+if (cache.stream) {
+  const session = await cache.stream('https://cdn.example.com/video.mp4', {
+    cacheKey: 'hero-video',
     downloadMode: 'progressive',
     strategy: 'cache-first',
     fetchAheadSeconds: 10,   // sliding window kept buffered AHEAD of the playhead
-  },
-});
-
-await cache.requestRange({ sessionId, fromBytes: 0, toBytes: 5_000_000 });
-const ranges = await cache.getBufferedRanges('hero-video');
-await cache.destroyStreamingSession({ sessionId });
+  });
+  const ranges = await session.getBufferedRanges();
+  await session.destroy();
+}
 ```
+
+On the native engine the session is a `NativeStreamHandle`, which adds
+`requestRange(fromBytes, toBytes)` and `playerIdle()` for driving the fetch
+window yourself.
 
 For social-feed warming - register the entry + warm just the head, then forget
-the session - use `prefetchStream` (the native analogue of web `cache.stream()`
-without attaching a player). It always creates a first-class cache entry (so the
-warmed bytes obey TTL/tags/eviction); a later `createStreamingSession`/
-`createPlayer` for the same key resumes from the cached head:
+the session - use `prefetchStream`. It always creates a first-class cache
+entry (so the warmed bytes obey TTL/tags/eviction); a later session or player
+for the same key resumes from the cached head:
 
 ```typescript
-await cache.prefetchStream({
-  url: 'https://cdn.example.com/video.mp4',
-  // Same StreamingSessionOptions bundle; head size from prefetchBytes/prefetchSeconds:
-  options: {
-    cacheKey: 'feed-item-1',        // optional - defaults to the URL
-    prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
-    strategy: 'stale-while-revalidate',
-    tags: ['feed'],
-  },
+await cache.prefetchStream('https://cdn.example.com/video.mp4', {
+  cacheKey: 'feed-item-1',        // optional - defaults to the URL
+  prefetchBytes: 1_000_000,       // ~1 MB head (or `prefetchSeconds: 3`)
+  strategy: 'stale-while-revalidate',
+  tags: ['feed'],
 });
 ```
 
-On web this maps to `cache.stream()` without `attach()` (prefetch-only); on
-native it warms the head and auto-releases the session. `prefetchBytes` wins over
-`prefetchSeconds`.
+`prefetchBytes` wins over `prefetchSeconds`.
 
 
 </PlatformSection>

@@ -8,6 +8,8 @@ export default [
         name: 'capacitorMediaCache',
         globals: {
           '@capacitor/core': 'capacitorExports',
+          // The core's own script-tag build (`media-cache/global`).
+          'media-cache': 'MediaCache',
         },
         sourcemap: true,
         inlineDynamicImports: true,

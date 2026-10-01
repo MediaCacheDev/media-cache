@@ -302,8 +302,6 @@ function rnJsOnMobile(ctx: ConfigContext): boolean {
 // the single `storage` key).
 
 const WEB_STORAGE_IDS = ["cache-api", "indexeddb", "opfs", "memory", "custom-storage"];
-/** Capacitor's `web.storageType` is a fixed enum - no memory / custom adapters. */
-const IONIC_WEB_STORAGE_IDS = ["cache-api", "indexeddb", "opfs"];
 const RN_MOBILE_STORAGE_IDS = ["rnfs", "expo-fs", "blob-util", "custom-storage"];
 
 /** Derive a target-scoped picker section from the base storage section. */
@@ -420,9 +418,7 @@ const JS_FEATURES: FeatureSection[] = [
       { id: "opfs", label: "OPFS", icon: LuFolderLock, showWhen: usesWebJsCore, importLine: 'import { OPFSStorageAdapter } from "media-cache/web";', configEntry: "storage: new OPFSStorageAdapter()", description: "Origin Private File System - real files, random-access writes (keeps video 'sparse' mode)" },
       {
         id: "memory", label: "Memory", icon: LuMemoryStick,
-        // WebStorageType on the Capacitor bridge has no "memory" option, so
-        // hide it for Ionic builds.
-        showWhen: (ctx) => usesWebJsCore(ctx) && ctx.platform !== "ionic",
+        showWhen: usesWebJsCore,
         disabledWhen: (ctx) => ctx.toggles.serviceWorker === true,
         disabledMessage: "Not available with a Service Worker - the SW runs in its own realm and can't read page memory; pick a persistent adapter",
         importLine: 'import { MemoryStorageAdapter } from "media-cache";', configEntry: "storage: new MemoryStorageAdapter()", description: "In-memory only - fastest reads, lost on refresh (non-SW only)",
@@ -476,9 +472,9 @@ class MyStorageAdapter implements StorageAdapter {
     mode: "one",
     description:
       "Where entry metadata lives (JS core). Default: a companion index on the same backend as your storage adapter, in a separate bucket/db/dir",
-    // The Capacitor web plugin exposes no indexStorage passthrough - Ionic's
-    // native index is picked in the C++ core section instead.
-    showWhen: (ctx) => ctx.platform !== "ionic",
+    // Ionic's native index is picked in the C++ core section; this one is
+    // its JS engine's, so it only applies with a web target.
+    showWhen: (ctx) => ctx.platform !== "ionic" || ctx.targetPlatforms.includes("web"),
     choices: [
       {
         id: "same-as-storage",
@@ -1826,8 +1822,8 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     icon: LuMemoryStick,
     enabled: false,
     description: "RAM LRU over the storage adapter - repeat whole-blob reads (images, short clips) skip the storage round-trip. Most useful without a Service Worker.",
-    disabledWhen: (ctx) => !isJsCore(ctx) || ctx.platform === "ionic",
-    disabledMessage: "JS core (media-cache npm) only - the C++ core reads straight from the filesystem, and the Capacitor bridge doesn't expose it",
+    disabledWhen: (ctx) => !isJsCore(ctx),
+    disabledMessage: "JS core (media-cache npm) only - the C++ core reads straight from the filesystem",
     children: [
       { id: "memoryReadCacheMB", label: "Memory Budget (MB)", icon: LuGauge, value: 50, min: 5, max: 500, step: 5, unit: "MB" },
     ],
@@ -4848,11 +4844,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     const items = v.headers.map(([k, val]) => `${JSON.stringify(k)}: ${JSON.stringify(val)}`).join(", ");
     opts.push(`  headers: { ${items} },`);
   }
-  // Range request shape differs between the web JS core (fromBytes/toBytes)
-  // and the RN / Capacitor bindings (ByteRange { fromBytes, toBytes }).
-  const jsByteRange = caps.methodBody
-    ? (from: number, to: number) => `{ fromBytes: ${from}, toBytes: ${to} }`
-    : (from: number, to: number) => `{ start: ${from}, end: ${to} }`;
+  const jsByteRange = (from: number, to: number) => `{ fromBytes: ${from}, toBytes: ${to} }`;
   if (v.range.kind === "bytes") {
     opts.push(`  range: ${jsByteRange(v.range.from, v.range.to)}, // half-open byte window - gap-fills only what's missing`);
   }
@@ -4896,29 +4888,19 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
-  // Ionic / Capacitor: every operation is a method on the instance
-  // `MediaCache.create(...)` resolved, and every one returns a Promise.
-  // `cache.get(...)` keeps the simple Promise shape - perfect for
-  // one-shot reads. `cache.getLive(...)` returns a Handle for
-  // live progress, cancel, setPriority, and per-item events. On
-  // iOS / Android this delegates to the native SDKs; on the web it
-  // delegates to the `media-cache` JS core.
+  // Ionic / Capacitor: `cache.get(...)` returns a Handle on both engines -
+  // awaitable for the entry, and carrying per-item events, cancel and
+  // setPriority.
   if (p === "ionic") {
     const optsIndented = opts.join("\n");
     const ionicUrlArg = urlSrc === "resolver"
       ? `${JSON.stringify(keyArg)}`       // stable cache key - the resolver mints the URL
       : `"https://cdn.example.com/photo.jpg"`;
-    return `// One-shot: same Promise shape as every other Capacitor method.
-const result = await cache.get(${ionicUrlArg}, {
-${optsIndented}
-});
-console.log(result?.fromCache);
-
-// Live + observable: Handle is awaitable + exposes per-item events,
-// cancel, setPriority, and live state - same shape used on Swift /
-// Kotlin / RN / JS. Per-key event filtering is handled inside the
-// Handle, so no key comparison runs in your code:
-const handle = cache.getLive(${ionicUrlArg}, {
+    return `// The Handle is awaitable and carries per-item events, cancel,
+// setPriority and live state - the same shape as Swift / Kotlin / RN / JS.
+// Events are already filtered to this item, so no key comparison runs in
+// your code:
+const handle = cache.get(${ionicUrlArg}, {
 ${optsIndented}
 });
 
@@ -4926,8 +4908,8 @@ const off = handle.on("downloadProgress", (event) => {
   console.log(\`\${event.percent}% - \${event.bytesReceived}/\${event.totalBytes} bytes\`);
 }, { everyMs: 100 });
 
-const entry = await handle;    // Handle is thenable
-console.log(entry?.src);
+const entry = await handle;
+console.log(entry?.src, entry?.fromCache);
 off();${wantPrefetch ? `
 
 // ── Warm ahead of first use (opt-in) ─────────────────────────────
@@ -6395,28 +6377,33 @@ await controller.initialize();
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
     const maxConcurrent = ctx.numbers.maxConcurrent ?? 0;
+    const webActive = ctx.targetPlatforms.includes("web");
+    const deviceTargets = ctx.targetPlatforms.filter((t) => t === "ios" || t === "android");
+    // Both engines take these; each engine's own fields go in its factory.
     const ionicLines: string[] = [];
+    const nativeLines: string[] = [];
+    const jsLines: string[] = [];
+    const jsImports: string[] = [];
     if (cacheName) {
       ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
     } else if (opts.verbose) {
       ionicLines.push(`  // name: undefined, // default - only needed when several caches share storage`);
     }
-    // Native only, and ignored on web where the browser owns placement.
     if (!mobileLocationAtDefault) {
-      ionicLines.push(`  location: '${mobileLocation}', // native only - ignored on web`);
+      nativeLines.push(`    location: '${mobileLocation}',`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // location: 'cache', // default - reclaimable by the OS (native only)`);
+      nativeLines.push(`    // location: 'cache', // default - reclaimable by the OS`);
     }
-    if (userBasePath) ionicLines.push(`  basePath: ${JSON.stringify(userBasePath)},`);
+    if (userBasePath) nativeLines.push(`    basePath: ${JSON.stringify(userBasePath)},`);
     if (customNativeStorage) {
-      ionicLines.push(`  storageAdapterType: 'my-store', // native only - registered via registerStorageAdapterFactory() in your app's C++`);
+      nativeLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // storageAdapterType: default - built-in filesystem store (native only)`);
+      nativeLines.push(`    // storageAdapterType: default - built-in filesystem store`);
     }
     if (nativeIndexType) {
-      ionicLines.push(`  indexAdapterType: '${nativeIndexType.type}', // native only - ${nativeIndexType.comment}`);
+      nativeLines.push(`    indexAdapterType: '${nativeIndexType.type}', // ${nativeIndexType.comment}`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // indexAdapterType: default - flat-file index next to the data (native only)`);
+      nativeLines.push(`    // indexAdapterType: default - flat-file index next to the data`);
     }
     if (!maxSizeAtDefault) {
       ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
@@ -6470,10 +6457,13 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  includeQueryString: true, // default`);
     }
+    // The JS engine's fetch-level equivalent of `cookies` is `credentials`.
     if (!cookiesOn(ctx)) {
-      ionicLines.push(`  cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+      nativeLines.push(`    cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
+      jsLines.push(`    credentials: 'omit', // no cookies on the cache's own requests`);
     } else if (opts.verbose) {
-      ionicLines.push(`  cookies: true, // default - the app's cookie store on both platforms`);
+      nativeLines.push(`    cookies: true, // default - the app's cookie store`);
+      jsLines.push(`    // credentials: 'same-origin', // default - the fetch default`);
     }
     if (!(ctx.toggles.staleIfError ?? true)) {
       ionicLines.push(`  staleIfError: false, // never serve expired bytes - even as an offline fallback`);
@@ -6483,7 +6473,7 @@ await controller.initialize();
     if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
       ionicLines.push(`  logLevel: '${logLevelOf(ctx)}',`);
     } else if (opts.verbose) {
-      ionicLines.push(`  logLevel: 'warn', // default - one sink covers the JS bridge and the native core beneath it`);
+      ionicLines.push(`  logLevel: 'warn', // default - on native one sink covers the bridge and the C++ core beneath it`);
     }
     if (customLoggerOn(ctx)) {
       ionicLines.push(`  logger: myLogger,`);
@@ -6491,9 +6481,9 @@ await controller.initialize();
       ionicLines.push(`  // logger: myLogger, // default - a console sink`);
     }
     if (forwardTraceOn(ctx)) {
-      ionicLines.push(`  forwardTrace: true, // trace records cross the bridge too`);
+      nativeLines.push(`    forwardTrace: true, // trace records cross the bridge too`);
     } else if (opts.verbose) {
-      ionicLines.push(`  forwardTrace: false, // default - trace stays native-side; it arrives at chunk frequency`);
+      nativeLines.push(`    forwardTrace: false, // default - trace stays native-side; it arrives at chunk frequency`);
     }
     if (!redactUrlsOn(ctx)) {
       ionicLines.push(`  redactUrls: false, // logs full URLs - signed URLs included`);
@@ -6501,14 +6491,14 @@ await controller.initialize();
       ionicLines.push(`  redactUrls: true, // default - strip query strings and credentials from logged URLs`);
     }
     if (ctx.toggles.proactiveSweep) {
-      ionicLines.push(`  proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} }, // native only`);
+      nativeLines.push(`    proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} },`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // proactiveSweep: off by default - background sweep towards a target fill (native only)`);
+      nativeLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
-      ionicLines.push(`  idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 }, // native only`);
+      nativeLines.push(`    idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // idleCacheDecay: off by default - shrink the budget while the app is idle (native only)`);
+      nativeLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -6530,8 +6520,8 @@ await controller.initialize();
     if (cacheResolverOn(ctx)) {
       ionicLines.push(
         `  // Signed URLs: requests pass a STABLE CACHE KEY as \`url\` - the resolver`,
-        `  // (runs in JS, invoked from native too) asks your backend for a short-lived`,
-        `  // URL. Re-resolved on expiry / 403.`,
+        `  // (runs in JS; the native engine calls back over the bridge) asks your`,
+        `  // backend for a short-lived URL. Re-resolved on expiry / 403.`,
         `  resolveSignedUrl: async (key) => {`,
         `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
         `    return await res.json(); // { url, expiresAt? }`,
@@ -6541,71 +6531,134 @@ await controller.initialize();
       ionicLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
     }
     ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
-    // Service Worker (web builds only): `MediaCache.create()` registers it
-    // when `web.serviceWorker` is set - cached bytes are then served at the
-    // original URL with no blob URL memory overhead. Native ignores it.
-    const ionicSw = ctx.targetPlatforms.includes("web") && ctx.toggles.serviceWorker;
-    const ionicSwEntry = ionicSw
-      ? `\n    // Recommended: the SW serves cached bytes at the original URL -\n    // no blob URLs pinning payloads in memory (everything works without it too).\n    serviceWorker: { scriptUrl: '/media-cache-sw.js', waitForControl: true },`
-      : "";
+
+    // The JS engine takes the core's adapter and policy objects themselves.
+    const jsChoice = (sectionId: string, id: string) =>
+      JS_FEATURES.find((sec) => sec.id === sectionId)?.choices.find((c) => c.id === id);
+    const entryOf = (c: { configEntry?: string | ((ctx: ConfigContext) => string) } | undefined) =>
+      typeof c?.configEntry === "function" ? c.configEntry(ctx) : c?.configEntry;
+    if (webActive) {
+      const webSel = ctx.singleSelections.storageWeb ?? "cache-api";
+      const storageChoice = jsChoice("storage", webSel);
+      if (webSel !== "cache-api" && storageChoice) {
+        if (storageChoice.importLine) jsImports.push(storageChoice.importLine);
+        jsLines.push(`    ${entryOf(storageChoice)},`);
+      } else if (opts.verbose) {
+        jsLines.push(`    // storage: default - the Cache API, in the "media-cache" bucket`);
+      }
+      const indexSel = ctx.singleSelections.index ?? "same-as-storage";
+      const indexChoice = indexSel === "same-as-storage" ? undefined : jsChoice("index", indexSel);
+      if (indexChoice && entryOf(indexChoice)) {
+        if (indexChoice.importLine) jsImports.push(indexChoice.importLine);
+        jsLines.push(`    ${entryOf(indexChoice)},`);
+      } else if (opts.verbose) {
+        jsLines.push(`    // indexStorage: default - companion index on the storage backend`);
+      }
+      if (ctx.toggles.memoryReadCache) {
+        const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
+        jsLines.push(
+          memMb === 50
+            ? `    memoryReadCache: true, // RAM LRU over storage (default 50 MB)`
+            : `    memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
+        );
+      }
+    }
+
+    // Service Worker (web only): the app registers it, before the first
+    // request, so cached bytes are served at the original URL with no blob
+    // URL memory overhead. Without it the JS engine streams through MSE.
+    const ionicSw = webActive && ctx.toggles.serviceWorker;
     const ionicSwFile = ionicSw
       ? `import { createMediaCacheSWHandler } from "media-cache/sw";
 
 const handler = createMediaCacheSWHandler({
-  cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")}, // must match web.cacheName
+  cacheName: "media-cache", // the JS engine's default Cache API bucket
 });
 
 self.addEventListener("fetch", handler);
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
       : undefined;
+    if (ionicSw) jsImports.push(`import { registerMediaCacheSW } from 'media-cache/sw-register';`);
+
+    const capSymbols = [
+      "MediaCache",
+      ...(deviceTargets.length > 0 ? ["NativeMediaCache"] : []),
+      ...(webActive ? ["JsMediaCache"] : []),
+      "type MediaCachePlayerElement",
+    ];
+    const hasShared = ionicLines.length > 0;
+    // Engine lines are written for a factory nested one level deep (inside
+    // the async SW wrapper); `nested: false` pulls them back out to the top.
+    const factoryBody = (lines: string[], nested: boolean) => {
+      const body = [...(hasShared ? ["    ...shared,"] : []), ...lines];
+      if (body.length === 0) return "";
+      if (lines.length === 0) return "shared";
+      const shift = (l: string) => (nested ? l : l.replace(/^ {2}/, ""));
+      return `{\n${body.map(shift).join("\n")}\n${nested ? "  " : ""}}`;
+    };
+    const factories: string[] = [];
+    if (deviceTargets.length > 0) {
+      factories.push(`const native = () => NativeMediaCache.create(${factoryBody(nativeLines, false)});`);
+    }
+    if (webActive) {
+      factories.push(
+        ionicSw
+          ? `const js = async () => {
+  // Recommended: the SW serves cached bytes at the original URL - no blob
+  // URLs pinning payloads in memory (everything works without it too).
+  await registerMediaCacheSW('/media-cache-sw.js', { waitForControl: true });
+  return JsMediaCache.create(${factoryBody(jsLines, true)});
+};`
+          : `const js = () => JsMediaCache.create(${factoryBody(jsLines, false)});`,
+      );
+    }
+    const pickerEntries = [
+      ...deviceTargets.map((t) => `  ${t}: native,`),
+      ...(webActive ? ["  web: js,"] : []),
+    ];
     return {
-      // `media-cache` is a required peer of `media-cache-capacitor` (the web
-      // adapter imports the JS core lazily), so the app installs both - the
-      // same shape as the React Native line above. `cap sync` is what copies
-      // the plugin's native halves into the iOS / Android projects, so the
-      // snippet is only copy-paste complete with it.
+      // `media-cache` is a required peer of `media-cache-capacitor` (the JS
+      // engine is the core itself), so the app installs both - the same shape
+      // as the React Native line above. `cap sync` is what copies the plugin's
+      // native halves into the iOS / Android projects, so the snippet is only
+      // copy-paste complete with it.
       install: `npm install media-cache media-cache-capacitor${customLoggerOn(ctx) ? " pino" : ""}
 npx cap sync`,
-      // The Capacitor binding follows the plugin convention: every
-      // method returns a Promise. `MediaCache.create(config)` resolves to
-      // the instance every operation hangs off - there is no `cacheId` in
-      // app code. On iOS / Android this delegates to the native SDKs
-      // (MediaCacheKit / media-cache-android); on the web (PWA, Android
-      // WebView, browser preview) it delegates to the `media-cache`
-      // JS core via the bundled `MediaCacheWeb` adapter.
-      init: `import { MediaCache, type MediaCachePlayerElement } from 'media-cache-capacitor';${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
+      // `MediaCache.create` calls the factory for the running platform only:
+      // `NativeMediaCache` drives the iOS / Android SDKs over the plugin
+      // bridge, `JsMediaCache` runs the `media-cache` core in the page. Both
+      // implement one `MediaCache` interface, so the rest of the app is the
+      // same either way.
+      init: `import { ${capSymbols.join(", ")} } from 'media-cache-capacitor';${jsImports.length ? `\n${jsImports.join("\n")}` : ""}${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
-const cache = await MediaCache.create({
+${hasShared ? `const shared = {
 ${ionicLines.join("\n")}
-  // Web-only platform overrides - ignored on iOS / Android, which
-  // route through the native SDKs and pick storage from the
-  // CacheConfig basePath instead.
-  web: {
-    storageType: '${["cache-api", "indexeddb", "opfs"].includes(ctx.singleSelections.storageWeb ?? "") ? ctx.singleSelections.storageWeb : "cache-api"}',
-    cacheName: ${JSON.stringify(cacheName ?? "ionic-cache")},${ionicSwEntry}
-  },
-});`,
-      // Two flavours: plain `get()` (Promise - idiomatic Capacitor) for
-      // one-shot reads, and `getLive()` (returns a Handle) for live
-      // progress, cancel, setPriority, and per-item events.
-      usage: `// Image / file, one-shot: same Promise shape every other Capacitor plugin uses.
-const result = await cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});${cacheResolverOn(ctx) ? " // stable cache key - resolveSignedUrl mints the URL" : ""}
-console.log(result?.fromCache);
+} as const;
+` : ""}${factories.join("\n")}
 
-// Live + observable: same Handle shape exposed on Swift / Kotlin / RN / JS.
-const handle = cache.getLive(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});
+// Only the running platform's factory is called.
+const cache = await MediaCache.create({
+${pickerEntries.join("\n")}
+});`,
+      usage: `// Image / file: cache.get returns a Handle - await it for the entry.
+const result = await cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});${cacheResolverOn(ctx) ? " // stable cache key - resolveSignedUrl mints the URL" : ""}
+console.log(result?.src, result?.fromCache);
+
+// Or keep the Handle for progress, cancel and setPriority - the same shape
+// as Swift / Kotlin / RN / JS:
+const handle = cache.get(${cacheResolverOn(ctx) ? `'${SIGNED_KEY_EXAMPLE}'` : `'https://cdn.example.com/image.jpg'`});
 const off = handle.on('downloadProgress', (e) => {
   console.log(\`\${e.percent}% - \${e.bytesReceived}/\${e.totalBytes} bytes\`);
 }, { everyMs: 100 });
-const entry = await handle;  // Handle is awaitable
+const entry = await handle;
 off();
 
-// Video, stream-while-cache \u2014 native AVPlayer / ExoPlayer plays behind the
-// WebView while the cache fills (on web the JS core's cache.stream() drives
-// it). The element sizes and tracks the native view:${opts.verbose ? `
+// Video, stream-while-cache. On the native engine an AVPlayer / ExoPlayer
+// view tracks the element's box and is clipped to it, so it sits inline with
+// your content; on the JS engine the element plays a <video> of its own.${opts.verbose ? `
 // playback-mode "stream" is the default - "download" plays a finished local file;
-// player-position "overlay" is the default - or "behind" (hole-punch layout).` : ""}
+// player-position "overlay" is the default - or "behind" (cut-out layout, native only).` : ""}
 //   <media-cache-player url="https://cdn.example.com/movie.mp4"${opts.verbose ? `
 //     playback-mode="stream" player-position="overlay"` : ""}${opts.verbose || ionVnum.anyChanged ? `
 //     stream-options='{"prefetchSeconds":${ionVnum.prefetch},"fetchAheadSeconds":${ionVnum.fetchAhead}}'` : ""}
@@ -6613,13 +6666,11 @@ off();
 const player = document.querySelector<MediaCachePlayerElement>('media-cache-player')!;
 player.cache = cache;  // an instance can't be named in an attribute
 await player.play();
-// For direct control, cache.createPlayer() returns a playerId - set it as the
-// element's player-id attribute, which is what gives the native view a frame.
 
-// Feed warm without keeping a session open (native cache.stream() analogue):
-await cache.prefetchStream({
-  url: 'https://cdn.example.com/movie.mp4',
-  options: { cacheKey: 'movie', prefetchSeconds: ${ionVnum.prefetch} },
+// Feed warm without keeping a session open:
+await cache.prefetchStream('https://cdn.example.com/movie.mp4', {
+  cacheKey: 'movie',
+  prefetchSeconds: ${ionVnum.prefetch},
 });`,
       perItem: generatePerItemCode(ctx, opts),
       sw: ionicSwFile,
@@ -8638,7 +8689,7 @@ export function ConfiguratorPage() {
         strategy: "(defaultStrategy|default_strategy|MC_STRATEGY_)",
         "native-strategy": "(defaultStrategy|default_strategy|MC_STRATEGY_)",
         storage: "(StorageAdapter|storage[: =])",
-        storageWeb: "(StorageAdapter|storage[: =]|storageType)",
+        storageWeb: "(StorageAdapter|storage[: =])",
         storageIos: "(StorageAdapter|storage[: =])",
         storageAndroid: "(StorageAdapter|storage[: =])",
         "native-storage": "(storageAdapterType|storage_adapter_type)",
@@ -9554,7 +9605,6 @@ export function ConfiguratorPage() {
                       targetPlatforms.includes(t.id) &&
                       !(platform === "react-native" && singleSelections[`${t.id}Backend`] === "js"),
                   );
-                  const webIds = platform === "ionic" ? IONIC_WEB_STORAGE_IDS : WEB_STORAGE_IDS;
                   if (!webTarget && !iosJs && !androidJs && nativeTargets.length === 0) return null;
                   return (
                     // Match the parent .cfg-pickers rhythm (flex column, 16px gap)
@@ -9565,9 +9615,9 @@ export function ConfiguratorPage() {
                           section={storageSubsection(
                             "Storage \u2014 Web",
                             platform === "ionic"
-                              ? "Adapter for the browser build - maps to the plugin's web.storageType"
+                              ? "Adapter for the browser build - the JsMediaCache storage"
                               : "Adapter for the browser build (JS core)",
-                            webIds,
+                            WEB_STORAGE_IDS,
                           )}
                           selected={singleSelections.storageWeb ?? "cache-api"}
                           onSelect={(id) => handleSingleSelect("storageWeb", id)}

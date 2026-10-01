@@ -1,32 +1,18 @@
 // @vitest-environment jsdom
 /**
- * Tests for the Capacitor MediaCache facade (`src/index.ts` +
- * `src/cache-instance.ts`).
+ * `NativeMediaCache` over a fake plugin: the orchestration between consumer
+ * code and the iOS / Android bridge.
  *
- * This is the Capacitor equivalent of RN's `MediaCache.test.ts`: it mocks
- * `@capacitor/core.registerPlugin` to return a controllable fake native
- * plugin, then exercises the instance + signed-URL-resolver orchestration
- * layer that sits between consumer code and the native iOS/Android bridge.
- *
- * What we're covering here (no real native bridge):
  *  - `create` takes a flat config, nests it into the `{ config }` wire shape,
- *    and resolves with an instance rather than the plugin's `cacheId`.
- *  - `create` strips `resolveSignedUrl` before crossing the bridge and keeps
- *    the resolver on the instance.
- *  - The instance supplies the `cacheId` on every call, for both the
- *    hand-written methods and the long tail served by the Proxy.
- *  - `destroy` forwards to native and drops the resolver with the instance.
- *  - `get` passes through unchanged when no resolver is configured.
- *  - `get` with a per-request resolver swaps the URL, strips the function,
- *    and forwards a derived `cacheKey` so native can still dedupe.
- *  - `get` with a config-level resolver does the same.
- *  - Per-request resolver overrides the config-level one.
+ *    strips what cannot cross (`resolveSignedUrl`, `logger`), and resolves an
+ *    instance rather than the plugin's `cacheId`. It rejects on the web.
+ *  - The instance supplies the `cacheId` on every call.
+ *  - `get` passes through when no resolver is configured; with one it swaps
+ *    the URL, strips the function, and forwards a derived `cacheKey`.
  *  - Signed-URL 403 retry: when native returns null (or a 403-shaped error)
- *    and strategy allows it, the resolver is called a second time and the
- *    fresh URL is retried. `cache-only` skips the retry.
+ *    and the strategy allows it, the fresh URL is retried.
  *  - Native "empty placeholder" result (`{ key: '' }`) is normalised to null.
- *  - `on` installs both halves of a subscription and its disposer undoes both.
- *  - `setPluginRef` is wired up at module init.
+ *  - `on` installs both halves of a subscription and its unsubscribe undoes both.
  */
 import {
   describe,
@@ -58,37 +44,24 @@ const hoisted = vi.hoisted(() => {
     removeCacheListener: vi.fn(),
     setProgressCadence: vi.fn(),
     clearProgressCadence: vi.fn(),
-  };
-  // Mutable so a test can put the facade on the web platform, where the
-  // `web` config section is the one thing that must NOT be stripped.
+  } as Record<string, ReturnType<typeof vi.fn>>;
+  // Mutable so a test can put the instance on the web platform, where there
+  // is no native engine to create.
   const platform = { value: 'ios' };
   return { native, platform };
 });
 
 vi.mock('@capacitor/core', () => ({
   registerPlugin: vi.fn(() => hoisted.native),
-  // The player module (transitively imported by ./index) references `Capacitor`.
   Capacitor: {
     isNativePlatform: vi.fn(() => false),
     getPlatform: vi.fn(() => hoisted.platform.value),
   },
-  WebPlugin: class {
-    notifyListeners(_name: string, _data: unknown) {}
-  },
 }));
 
-// Stub `./media-cache-player` so module init doesn't register a custom element
-// and doesn't pull in the whole player implementation we don't care about here.
-vi.mock('../media-cache-player', () => ({
-  MediaCachePlayerElement: class {},
-}));
-
-// Import AFTER mocks are declared. The mocks are hoisted by Vitest regardless,
-// but keeping the import here makes the data flow obvious.
-import { MediaCache } from '../index';
-import type { CacheInstance } from '../cache-instance';
-import { getPluginRef } from '../plugin-ref';
-import type { CacheConfig, SignedUrlResolver } from '../definitions';
+import { NativeMediaCache } from '../native-media-cache';
+import { attachBodyMethods } from '../attach-body-methods';
+import type { NativeMediaCacheConfig, SignedUrlResolver } from '../definitions';
 
 const { native: mockNative, platform } = hoisted;
 
@@ -107,35 +80,24 @@ function stubCreate(cacheId: string) {
 
 function createCache(
   cacheId: string,
-  config: Partial<CacheConfig> = {},
+  config: Partial<NativeMediaCacheConfig> = {},
   resolveSignedUrl?: SignedUrlResolver,
-): Promise<CacheInstance> {
+): Promise<NativeMediaCache> {
   stubCreate(cacheId);
-  return MediaCache.create({ name: cacheId, ...config, resolveSignedUrl });
+  return NativeMediaCache.create({ name: cacheId, ...config, resolveSignedUrl });
+}
+
+/** Wait for queued microtasks - background bridge calls - to run. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
-describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
+describe('NativeMediaCache', () => {
   beforeEach(() => {
     resetNative();
     platform.value = 'ios';
-  });
-
-  // ── Module init ────────────────────────────────────────────────────────────
-
-  describe('module init', () => {
-    it('registers the raw native plugin via plugin-ref after load', () => {
-      // The element's player verbs go through this ref, so it must be the
-      // plugin itself - the facade above it has no `playerId` surface.
-      const ref = getPluginRef();
-      expect(ref).toBe(mockNative);
-    });
-
-    it('exposes create and nothing else that needs a cacheId', () => {
-      expect(typeof MediaCache.create).toBe('function');
-      expect(Object.keys(MediaCache)).toEqual(['create']);
-    });
   });
 
   // ── create ────────────────────────────────────────────────────────────────
@@ -143,7 +105,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   describe('create', () => {
     it('takes a flat config, nests it for the wire, and resolves an instance', async () => {
       stubCreate('cache-create');
-      const cache = await MediaCache.create({
+      const cache = await NativeMediaCache.create({
         name: 'cache-create',
         maxSizeBytes: 1_000,
       });
@@ -160,7 +122,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
 
     it('defaults to an empty config', async () => {
       stubCreate('cache-bare');
-      await MediaCache.create();
+      await NativeMediaCache.create();
       expect(mockNative.create).toHaveBeenCalledWith({ config: {} });
     });
 
@@ -175,9 +137,9 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
 
     it('gives two caches their own handles', async () => {
       mockNative.create.mockResolvedValueOnce({ cacheId: 'cache-1' });
-      const first = await MediaCache.create({ name: 'first' });
+      const first = await NativeMediaCache.create({ name: 'first' });
       mockNative.create.mockResolvedValueOnce({ cacheId: 'cache-2' });
-      const second = await MediaCache.create({ name: 'second' });
+      const second = await NativeMediaCache.create({ name: 'second' });
 
       mockNative.clear.mockResolvedValue(undefined);
       await first.clear();
@@ -193,11 +155,11 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       stubCreate('cache-create');
       const resolver = vi.fn();
 
-      await MediaCache.create({
+      await NativeMediaCache.create({
         name: 'cache-create',
         maxSizeBytes: 1_000,
         resolveSignedUrl: resolver,
-      } as CacheConfig);
+      } as NativeMediaCacheConfig);
 
       const passed = mockNative.create.mock.calls[0][0].config;
       expect(passed.name).toBe('cache-create');
@@ -227,44 +189,44 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
           reconnectWaitMs: -1,
         },
       };
-      await MediaCache.create({ name: 'cache-create', retry });
+      await NativeMediaCache.create({ name: 'cache-create', retry });
       const forwarded = mockNative.create.mock.calls[0][0].config;
       expect(forwarded.retry).toEqual(retry);
     });
 
     it('sends native a config that can survive the iOS bridge', async () => {
       stubCreate('cache-create');
-      // `web.plugins` holds live objects. On iOS the payload is structured-
-      // cloned by `postMessage`, which throws on a function - and Capacitor
-      // swallows that throw, so the call never lands and `create` never
-      // settles. Native drops the whole `web` section on arrival anyway.
-      await MediaCache.create({
+      const logger = { log: vi.fn() };
+      await NativeMediaCache.create({
         name: 'cache-create',
         plugins: [{ type: 'xor-encrypt', key: 0x42 }],
-        web: {
-          plugins: [{ cacheWillWrite: async (ctx) => ctx }],
-          storage: { get: async () => null } as never,
-        },
-      } as CacheConfig);
+        logger,
+        resolveSignedUrl: vi.fn(),
+      });
 
       const forwarded = mockNative.create.mock.calls[0][0].config;
-      expect(forwarded.web).toBeUndefined();
-      // The native half of the same pair still crosses.
       expect(forwarded.plugins).toEqual([{ type: 'xor-encrypt', key: 0x42 }]);
+      expect(forwarded.logger).toBeUndefined();
+      expect(forwarded.forwardLogs).toBe(true);
+      // On iOS the payload is structured-cloned by `postMessage`, which throws
+      // on a function - and Capacitor swallows that throw, so `create` would
+      // never settle.
       expect(() => structuredClone(forwarded)).not.toThrow();
     });
 
-    it('keeps the web section on web, where the shim is the one reading it', async () => {
+    it('encodes staleIfError for the C ABI', async () => {
+      stubCreate('cache-sie');
+      await NativeMediaCache.create({ staleIfError: true });
+      await NativeMediaCache.create({ staleIfError: false });
+      await NativeMediaCache.create({ staleIfError: 30 });
+      expect(mockNative.create.mock.calls.map((c) => c[0].config.staleIfError)).toEqual([-1, 0, 30]);
+    });
+
+    it('rejects on the web, which has no native engine', async () => {
       platform.value = 'web';
-      stubCreate('cache-create');
-      const storage = { get: async () => null };
-
-      await MediaCache.create({
-        name: 'cache-create',
-        web: { storage } as never,
-      } as CacheConfig);
-
-      expect(mockNative.create.mock.calls[0][0].config.web.storage).toBe(storage);
+      stubCreate('cache-web');
+      await expect(NativeMediaCache.create()).rejects.toThrow(/JsMediaCache/);
+      expect(mockNative.create).not.toHaveBeenCalled();
     });
   });
 
@@ -307,7 +269,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   // ── get - no resolver ─────────────────────────────────────────────────────
 
   describe('get (no resolver)', () => {
-    let cache: CacheInstance;
+    let cache: NativeMediaCache;
 
     beforeEach(async () => {
       cache = await createCache('cache-plain');
@@ -328,6 +290,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
         cacheId: 'cache-plain',
         url: 'https://cdn.test/a',
         options: { strategy: 'network-first', ttl: 60 },
+        requestId: expect.any(Number),
       });
     });
 
@@ -406,6 +369,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
             },
           },
         },
+        requestId: expect.any(Number),
       });
     });
   });
@@ -413,7 +377,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   // ── get - per-request resolver ────────────────────────────────────────────
 
   describe('get (per-request resolver)', () => {
-    let cache: CacheInstance;
+    let cache: NativeMediaCache;
 
     beforeEach(async () => {
       cache = await createCache('cache-req-resolver');
@@ -697,7 +661,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   // ── put - JS proxy: bytes → base64 + cacheKey guard ──────────────────────
 
   describe('put', () => {
-    let cache: CacheInstance;
+    let cache: NativeMediaCache;
 
     beforeEach(async () => {
       cache = await createCache('cache-put');
@@ -816,7 +780,8 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
     it('installs both halves and delivers only this cache own events of this type', async () => {
       const cache = await createCache('cad-a');
       const seen: string[] = [];
-      await cache.on('downloadCompleted', (e) => seen.push(e.key));
+      cache.on('downloadCompleted', (e) => seen.push(e.key));
+      await flush();
 
       expect(mockNative.on).toHaveBeenCalledWith({
         cacheId: 'cad-a',
@@ -833,12 +798,14 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       expect(seen).toEqual(['ours']);
     });
 
-    it('detaches the broadcast handler and the native filter on remove', async () => {
+    it('detaches the broadcast handler and the native filter on unsubscribe', async () => {
       const cache = await createCache('cad-off');
       mockNative.on.mockResolvedValue({ listenerId: 'L-off' });
 
-      const sub = await cache.on('downloadCompleted', () => {});
-      await sub.remove();
+      const off = cache.on('downloadCompleted', () => {});
+      await flush();
+      off();
+      await flush();
 
       expect(removeBroadcast).toHaveBeenCalledTimes(1);
       expect(mockNative.removeCacheListener).toHaveBeenCalledWith({
@@ -846,25 +813,60 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
         listenerId: 'L-off',
       });
 
-      // Idempotent: a second remove (or an `off` after one) is a no-op.
-      await sub.remove();
-      await cache.off(sub);
+      // Idempotent.
+      off();
+      await flush();
       expect(mockNative.removeCacheListener).toHaveBeenCalledTimes(1);
     });
 
-    it('takes the broadcast handler back off if the native filter fails', async () => {
-      const cache = await createCache('cad-fail');
+    it('detaches cleanly when unsubscribed before registration lands', async () => {
+      const cache = await createCache('cad-early');
+      const off = cache.on('downloadCompleted', () => {});
+      off();
+      await flush();
+      expect(removeBroadcast).toHaveBeenCalledTimes(1);
+      expect(mockNative.removeCacheListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes the broadcast handler back off if the native filter fails, and logs it', async () => {
+      const log = vi.fn();
+      const cache = await createCache('cad-fail', { logger: { log } });
       mockNative.on.mockRejectedValue(new Error('no such event'));
 
-      await expect(cache.on('downloadCompleted', () => {})).rejects.toThrow(
-        'no such event',
-      );
+      expect(() => cache.on('downloadCompleted', () => {})).not.toThrow();
+      await flush();
+
       expect(removeBroadcast).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(
+        'error',
+        'bridge.call_failed',
+        expect.objectContaining({ method: 'on', event: 'downloadCompleted' }),
+      );
+    });
+
+    it('does not let a throwing listener reach the bridge handler', async () => {
+      const cache = await createCache('cad-throw');
+      cache.on('downloadCompleted', () => {
+        throw new Error('listener bug');
+      });
+      await flush();
+      const handler = mockNative.addListener.mock.calls[0][1];
+      expect(() => handler({ cacheId: 'cad-throw', type: 'downloadCompleted', key: 'k' })).not.toThrow();
+    });
+
+    it('once resolves with the next event', async () => {
+      const cache = await createCache('cad-once');
+      const next = cache.once('downloadCompleted');
+      await flush();
+      const handler = mockNative.addListener.mock.calls[0][1];
+      handler({ cacheId: 'cad-once', type: 'downloadCompleted', key: 'k1' });
+      await expect(next).resolves.toMatchObject({ key: 'k1' });
     });
 
     it('registers a global (kind 0, key "*") floor for downloadProgress everyMs', async () => {
       const cache = await createCache('cad-b');
-      await cache.on('downloadProgress', () => {}, { everyMs: 40 });
+      cache.on('downloadProgress', () => {}, { everyMs: 40 });
+      await flush();
 
       // Native filter still installed exactly once, with everyMs stripped.
       expect(mockNative.on).toHaveBeenCalledWith({
@@ -883,22 +885,26 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
 
     it('does not register a cadence when everyMs is omitted', async () => {
       const cache = await createCache('cad-c');
-      await cache.on('downloadProgress', () => {});
+      cache.on('downloadProgress', () => {});
+      await flush();
       expect(mockNative.setProgressCadence).not.toHaveBeenCalled();
     });
 
     it('ignores everyMs for non-progress event types', async () => {
       const cache = await createCache('cad-d');
-      await cache.on('downloadCompleted', () => {}, { everyMs: 40 });
+      cache.on('downloadCompleted', () => {}, { everyMs: 40 });
+      await flush();
       expect(mockNative.setProgressCadence).not.toHaveBeenCalled();
     });
 
     it('relaxes the global floor when its subscription is removed', async () => {
       const cache = await createCache('cad-e');
-      const sub = await cache.on('downloadProgress', () => {}, { everyMs: 40 });
+      const off = cache.on('downloadProgress', () => {}, { everyMs: 40 });
+      await flush();
       expect(mockNative.setProgressCadence).toHaveBeenCalledTimes(1);
 
-      await sub.remove();
+      off();
+      await flush();
 
       // Producer relaxes (no live subscriber left) + native filter detached.
       expect(mockNative.clearProgressCadence).toHaveBeenCalledWith({
@@ -914,23 +920,24 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
 
     it('takes the finest everyMs across two keyless subscribers', async () => {
       const cache = await createCache('cad-f');
-      const coarse = await cache.on('downloadProgress', () => {}, { everyMs: 200 });
-      const fine = await cache.on('downloadProgress', () => {}, { everyMs: 50 });
+      const coarse = cache.on('downloadProgress', () => {}, { everyMs: 200 });
+      const fine = cache.on('downloadProgress', () => {}, { everyMs: 50 });
+      await flush();
 
       // Diff-suppressed: first push 200, then re-push 50 (the new min).
-      const pushes = mockNative.setProgressCadence.mock.calls.map(
-        (c) => c[0].intervalMs,
-      );
+      const pushes = mockNative.setProgressCadence.mock.calls.map((c) => c[0].intervalMs);
       expect(pushes).toEqual([200, 50]);
 
       // Removing the fine one relaxes back up to the coarse floor (200).
-      await fine.remove();
+      fine();
+      await flush();
       const last = mockNative.setProgressCadence.mock.calls.at(-1)?.[0];
       expect(last).toMatchObject({ key: '*', intervalMs: 200 });
       // The coarse floor is still live, so nothing is cleared yet.
       expect(mockNative.clearProgressCadence).not.toHaveBeenCalled();
 
-      await coarse.remove();
+      coarse();
+      await flush();
       expect(mockNative.clearProgressCadence).toHaveBeenCalledTimes(1);
     });
 
@@ -938,43 +945,44 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       const a = await createCache('cad-g');
       const b = await createCache('cad-h');
 
-      await a.on('downloadProgress', () => {}, { everyMs: 200 });
-      await b.on('downloadProgress', () => {}, { everyMs: 50 });
+      a.on('downloadProgress', () => {}, { everyMs: 200 });
+      b.on('downloadProgress', () => {}, { everyMs: 50 });
+      await flush();
 
       // Two independent floors, not one aggregate: the second cache's finer
       // interval must not be suppressed as a duplicate of the first's.
-      expect(
-        mockNative.setProgressCadence.mock.calls.map((c) => [
-          c[0].cacheId,
-          c[0].intervalMs,
-        ]),
-      ).toEqual([
+      expect(mockNative.setProgressCadence.mock.calls.map((c) => [c[0].cacheId, c[0].intervalMs])).toEqual([
         ['cad-g', 200],
         ['cad-h', 50],
       ]);
     });
   });
 
-  // ── The long tail, served by the Proxy ────────────────────────────────────
+  // ── Unwrapped bridge envelopes ────────────────────────────────────────────
 
-  describe('long-tail methods', () => {
-    it('supplies the handle and forwards the rest of the options verbatim', async () => {
-      const cache = await createCache('cache-tail');
+  describe('bridge envelopes', () => {
+    it('composite members: supplies the handle and unwraps the answer', async () => {
+      const cache = await createCache('cache-composite');
       mockNative.compositeHasMember = vi.fn().mockResolvedValue({ value: true });
 
-      const res = await cache.compositeHasMember({
-        parentKey: 'video-1',
-        memberId: 'seg-3',
-      });
-
-      // Bridge shape kept as-is out here: the envelope is only unwrapped for
-      // the hand-written day-to-day methods.
-      expect(res).toEqual({ value: true });
+      expect(await cache.composite('video-1').has('seg-3')).toBe(true);
       expect(mockNative.compositeHasMember).toHaveBeenCalledWith({
-        cacheId: 'cache-tail',
+        cacheId: 'cache-composite',
         parentKey: 'video-1',
         memberId: 'seg-3',
       });
+    });
+
+    it('readRange decodes the window, and maps a missing one to null', async () => {
+      const cache = await createCache('cache-range');
+      mockNative.readRange = vi
+        .fn()
+        .mockResolvedValueOnce({ data: 'AQID' })
+        .mockResolvedValueOnce({ data: null });
+
+      expect(new Uint8Array((await cache.readRange('k', 0, 3))!)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(mockNative.readRange).toHaveBeenCalledWith({ cacheId: 'cache-range', key: 'k', fromBytes: 0, toBytes: 3 });
+      expect(await cache.readRange('k', 3, 6)).toBeNull();
     });
 
     it('calls a no-argument method with just the handle', async () => {
@@ -1001,10 +1009,16 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
       expect(mockNative.invalidateMany).toHaveBeenCalledTimes(1);
     });
 
+    it('release is a no-op that never reaches the bridge', async () => {
+      const cache = await createCache('cache-release');
+      mockNative.release = vi.fn();
+      await expect(cache.release('k')).resolves.toBeUndefined();
+      expect(mockNative.release).not.toHaveBeenCalled();
+    });
+
     it('does not answer `then`, so an instance is never mistaken for a promise', async () => {
       const cache = await createCache('cache-thenable');
       expect((cache as unknown as { then?: unknown }).then).toBeUndefined();
-      // The real test: awaiting one resolves to the instance rather than hanging.
       await expect(Promise.resolve(cache)).resolves.toBe(cache);
     });
   });
@@ -1018,7 +1032,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
   // contract. `overrides.get` normalises a native placeholder to null, so a
   // default `{ key: '' }` mock is enough - the return value is discarded anyway.
   describe('prefetch', () => {
-    let cache: CacheInstance;
+    let cache: NativeMediaCache;
 
     beforeEach(async () => {
       cache = await createCache('cache-prefetch');
@@ -1136,7 +1150,7 @@ describe('Capacitor MediaCache facade (index.ts + cache-instance.ts)', () => {
 
 // A loose GetOptions-ish shape for the "shared cacheKey" negative test, which
 // deliberately passes a field the public type discourages.
-type GetOptionsLike = Parameters<CacheInstance['get']>[1];
+type GetOptionsLike = Parameters<NativeMediaCache['get']>[1];
 
 describe('attachBodyMethods (capacitor)', () => {
   let originalFetch: typeof fetch;
@@ -1160,7 +1174,6 @@ describe('attachBodyMethods (capacitor)', () => {
   };
 
   it('preserves wire fields verbatim', async () => {
-    const { attachBodyMethods } = await import('../index');
     const result = attachBodyMethods(wire);
     expect(result.src).toBe(wire.src);
     expect(result.fromCache).toBe(wire.fromCache);
@@ -1176,7 +1189,6 @@ describe('attachBodyMethods (capacitor)', () => {
       arrayBuffer: () => Promise.resolve(buffer),
     });
 
-    const { attachBodyMethods } = await import('../index');
     const result = attachBodyMethods(wire);
     const got = await result.data();
     expect(fetchMock).toHaveBeenCalledWith(wire.src);
@@ -1190,7 +1202,6 @@ describe('attachBodyMethods (capacitor)', () => {
       text: () => Promise.resolve('hello world'),
     });
 
-    const { attachBodyMethods } = await import('../index');
     const result = attachBodyMethods(wire);
     expect(await result.text()).toBe('hello world');
   });
@@ -1202,7 +1213,6 @@ describe('attachBodyMethods (capacitor)', () => {
       json: () => Promise.resolve({ a: 1, b: 'two' }),
     });
 
-    const { attachBodyMethods } = await import('../index');
     const result = attachBodyMethods(wire);
     const parsed = await result.json<{ a: number; b: string }>();
     expect(parsed).toEqual({ a: 1, b: 'two' });
@@ -1210,7 +1220,6 @@ describe('attachBodyMethods (capacitor)', () => {
 
   it('throws a descriptive error on non-2xx fetch', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
-    const { attachBodyMethods } = await import('../index');
     const result = attachBodyMethods(wire);
     await expect(result.data()).rejects.toThrow(/media-cache-capacitor.*Failed to read cached body.*photo\.jpg.*500/);
   });

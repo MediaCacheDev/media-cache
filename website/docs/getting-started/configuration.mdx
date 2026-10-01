@@ -493,21 +493,22 @@ final cache = await MediaCache.create(CacheConfig(
 </TabItem>
 <TabItem value="ionic" label="Ionic / Capacitor">
 
-The complete `CacheConfig` (`CacheConfigBase` + per-platform override
-sections), with every field at its default and annotated. Top-level fields
-are shared defaults; `web` / `native` / `ios` / `android` sections override
-them for that platform (resolution: shared ← native ← ios|android, and
-shared ← web).
+Capacitor has two engines, each with its own config, and
+`MediaCache.create({ ios, android, web })` picks one per platform (see
+[Capacitor per-platform configuration](#capacitor-per-platform-configuration)).
+The shared fields mean the same on both.
+
+The complete `NativeMediaCacheConfig` - the native engine on iOS and
+Android - with every field at its default and annotated:
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor'
-// import { CacheApiStorageAdapter, DecayEvictionPolicy } from 'media-cache/web'
+import { NativeMediaCache } from 'media-cache-capacitor'
 
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
   name: 'mediacache',                                  // cache directory name, under the resolved location
-  location: 'cache',                                   // 'cache' | 'files' | 'documents' (native only - ignored on web)
-  basePath: undefined,                                 // absolute path override (native only - ignored on web)
+  location: 'cache',                                   // 'cache' | 'files' | 'documents'
+  basePath: undefined,                                 // absolute path override
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
@@ -518,7 +519,7 @@ const cache = await MediaCache.create({
   defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
   defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
-  cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
+  cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
@@ -574,7 +575,7 @@ const cache = await MediaCache.create({
   },
 
   // ── Eviction ──────────────────────────────────────────────────────
-  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } / new XEvictionPolicy(...)
+  evictionPolicy: 'decay',                             // 'lru' | 'lfu' | 'decay' - or { type: 'priority', threshold: 0.5 } (a C++ factory by name)
   decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000,            // 7 days
   sizeWeight: 0,
   ageWeight: 0,
@@ -591,7 +592,7 @@ const cache = await MediaCache.create({
     removeOrphanedFiles: false,                        // let automatic passes delete; off = they only repair
   },
 
-  // ── Storage pressure (native-only; opt-in - see § Storage Pressure Eviction) ──
+  // ── Storage pressure (opt-in - see § Storage Pressure Eviction) ──
   storagePressure: {                                   // omit entirely to leave disabled
     enabled: false,                                    // default false - device-low-storage eviction
     thresholdBytes: 1024 * 1024 * 1024,                // react when device free < 1 GiB
@@ -610,55 +611,54 @@ const cache = await MediaCache.create({
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
   plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
 
-  // ── Per-platform overrides (each shape mirrors the keys above) ────
-  web: {
-    // storage: new CacheApiStorageAdapter({ cacheName: 'media' }),
-    // storageType: 'cache-api',                       // 'cache-api' | 'indexeddb' | 'opfs'; IndexedDB where the Cache API is unavailable
-    // cacheName: 'media-cache',
-    // serviceWorker: { scriptUrl: '/media-cache-sw.js', scope: '/', waitForControl: true },
-    // evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 86_400_000 }),  // class instance allowed on web
-  },
-  native: {
-    // maxSizeBytes: 200 * 1024 * 1024,                // applies to both iOS and Android
-    // location: 'files',                              // keep media when the OS reclaims caches
-  },
-  ios: {
-    // basePath: '/custom/ios/path',                   // wins over `native`
-    // location: 'documents',                          // visible in Files.app with UIFileSharingEnabled
-  },
-  android: {
-    // maxConcurrentDownloads: 4,                      // wins over `native`
-  },
+})
+```
+
+The JS engine (`JsMediaCache`, in the browser or the WebView) takes the core
+`media-cache` config - the same fields as the **Web** tab, including object
+eviction policies, plugin objects, `credentials` and a `storage` adapter:
+
+```typescript
+import { JsMediaCache } from 'media-cache-capacitor'
+import { DecayEvictionPolicy } from 'media-cache'
+import { CacheApiStorageAdapter } from 'media-cache/web'
+
+const cache = await JsMediaCache.create({
+  name: 'mediacache',
+  maxSizeBytes: 500 * 1024 * 1024,
+  evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000 }),
+  storage: new CacheApiStorageAdapter({ cacheName: 'media' }),  // default: Cache API, else IndexedDB
 })
 ```
 
 ### Configuration reference table (Ionic / Capacitor)
 
-| Field | Type | Default | Platforms | Description |
+| Field | Type | Default | Engine | Description |
 |-------|------|---------|-----------|-------------|
-| `name` | `string` | `'mediacache'` | All | Cache directory name, under the resolved `location` |
+| `name` | `string` | `'mediacache'` | Both | Cache directory name, under the resolved `location` |
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Native | Which platform directory holds the cache. See the table under [Capacitor per-platform configuration](#capacitor-per-platform-configuration). |
 | `basePath` | `string` | - | Native | Full path override (ignores `name` and `location`) |
-| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | All | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](/storage/storage-layout-filenaming). |
-| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | All | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
-| `maxSizeBytes` | `number` | `500MB` | All | Maximum cache size |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | All | Default get() strategy |
-| `defaultTTL` | `number \| null` | `null` | All | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
-| `maxConcurrentDownloads` | `number` | `0` | All | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
-| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | All | Minimum severity to emit. See [Logging & Error Handling](/core-concepts/logging-error-handling). |
-| `logger` | `Logger` | console sink | All | Where records go - one `log(level, event, context)` method |
-| `forwardTrace` | `boolean` | `false` | All | Let `trace` records from the native core cross into `logger` |
-| `redactUrls` | `boolean` | `true` | All | Strip query strings and credentials from logged URLs |
-| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` | `'decay'` | All | Eviction policy type |
-| `decayHalfLifeMs` | `number` | `604800000` | All | Decay half-life (7 days) |
-| `sizeWeight` | `number` | `0` | All | Size influence on decay scoring |
-| `ageWeight` | `number` | `0` | All | Age influence on decay scoring |
-| `retry` | `RetryConfig` | see §Retry | All | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/core-concepts/retry-network-reconnect). |
-| `negativeCache` | `NegativeCacheConfig` | off | All | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](/core-concepts/negative-caching). |
-| `cookies` | `boolean` | `true` native, unset web | All | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. On web the browser owns the store, so this becomes the request's credentials mode and only an explicit value applies: `true` → `'include'`, `false` → `'omit'`, unset → whatever `fetch` does, which carries same-origin cookies and no cross-origin ones. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
-| `includeQueryString` | `boolean` | `true` | All | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
-| `web.storage` | `WebStorageAdapter` | Cache API (IndexedDB where unavailable) | Web | Pluggable web storage |
-| `web.evictionPolicy` | `string \| WebEvictionPolicy` | - | Web | Object-style eviction (web only) |
+| `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | Both | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](/storage/storage-layout-filenaming). |
+| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
+| `maxSizeBytes` | `number` | `500MB` | Both | Maximum cache size |
+| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
+| `defaultTTL` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
+| `maxConcurrentDownloads` | `number` | `0` | Both | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
+| `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Both | Minimum severity to emit. See [Logging & Error Handling](/core-concepts/logging-error-handling). |
+| `logger` | `Logger` | console sink | Both | Where records go - one `log(level, event, context)` method |
+| `forwardTrace` | `boolean` | `false` | Both | Let `trace` records from the native core cross into `logger` |
+| `redactUrls` | `boolean` | `true` | Both | Strip query strings and credentials from logged URLs |
+| `evictionPolicy` | `'lru' \| 'lfu' \| 'decay'` or an object | `'decay'` | Both | Native: a policy name (or `{ type, ...params }` naming a C++ factory). JS: a policy object such as `new DecayEvictionPolicy(...)`, including your own |
+| `decayHalfLifeMs` | `number` | `604800000` | Native | Decay half-life (7 days) |
+| `sizeWeight` | `number` | `0` | Native | Size influence on decay scoring |
+| `ageWeight` | `number` | `0` | Native | Age influence on decay scoring |
+| `retry` | `RetryConfig` | see §Retry | Both | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](/core-concepts/retry-network-reconnect). |
+| `negativeCache` | `NegativeCacheConfig` | off | Both | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](/core-concepts/negative-caching). |
+| `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](/platform-integration/networking-http-adapters#cookies-and-sessions). |
+| `credentials` | `RequestCredentials` | unset | JS | The JS engine's counterpart: in a WebView the browser owns the cookie store, so all a request can say is whether it carries it - `'include'` or `'omit'`. Unset leaves `fetch`'s default, which carries same-origin cookies and no cross-origin ones. |
+| `includeQueryString` | `boolean` | `true` | Both | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
+| `storage` | `StorageAdapter` | Cache API (IndexedDB where unavailable) | JS | Pluggable storage for the JS engine |
+| `plugins` | `string[]` / `{ type }[]` or plugin objects | `[]` | Both | Native: C++ factory names. JS: the plugin objects themselves |
 
 </TabItem>
 <TabItem value="ios" label="iOS / Swift">
@@ -935,48 +935,48 @@ Call `destroy()` to release native resources when a cache instance is no longer 
 
 ## Capacitor per-platform configuration
 
-Like React Native, the Capacitor plugin supports per-platform config overrides. Top-level fields are shared defaults. The `web`, `native`, `ios`, and `android` sections override individual fields for that platform.
-
-Resolution order:
-- **Web**: shared ← `web`
-- **iOS**: shared ← `native` ← `ios`
-- **Android**: shared ← `native` ← `android`
+Each platform gets its own factory. Only the one for the platform the app is
+running on is called, so a platform's settings are simply the config you pass
+there:
 
 ```typescript
-import { MediaCache } from 'media-cache-capacitor';
+import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
-const cache = await MediaCache.create({
-  // ── Shared defaults (all platforms) ──────────────────────
+const shared = {
   name: 'media',
-  location: 'cache',                                // 'cache' | 'files' | 'documents' - see the table below
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: 'cache-first',
-  evictionPolicy: 'decay',
-  decayHalfLifeMs: 604_800_000,  // 7 days
-  maxConcurrentDownloads: 0,                        // 0 = unlimited; override per-platform below to cap
+} as const;
 
-  // ── Web overrides ────────────────────────────────────────
-  web: {
-    maxSizeBytes: 100 * 1024 * 1024,  // smaller budget on web
-  },
-
-  // ── Shared native overrides (iOS + Android) ──────────────
-  native: {
-    maxSizeBytes: 200 * 1024 * 1024,
-    location: 'files',              // keep media when the OS reclaims caches
-  },
-
-  // ── iOS-only overrides (wins over `native`) ──────────────
-  ios: {
-    basePath: '/custom/ios/path',   // absolute path; ignores name + location
-  },
-
-  // ── Android-only overrides (wins over `native`) ──────────
-  android: {
-    maxConcurrentDownloads: 4,
-  },
+const cache = await MediaCache.create({
+  ios: () =>
+    NativeMediaCache.create({
+      ...shared,
+      location: 'files',              // keep media when the OS reclaims caches
+      evictionPolicy: 'decay',
+      decayHalfLifeMs: 604_800_000,   // 7 days
+    }),
+  android: () =>
+    NativeMediaCache.create({
+      ...shared,
+      location: 'files',
+      maxConcurrentDownloads: 4,
+    }),
+  web: () =>
+    JsMediaCache.create({
+      ...shared,
+      maxSizeBytes: 100 * 1024 * 1024,  // smaller budget in the browser
+    }),
 });
 ```
+
+`default` stands in for any platform without an entry. A platform with
+neither rejects, naming the platforms that are configured.
+
+The JS engine runs on a device too - it is plain JavaScript in the WebView.
+Give `ios` or `android` a `JsMediaCache` factory to use it there. It streams
+video through MSE on Android; iOS's WebView has no `MediaSource`, so there it
+downloads a video before playing it.
 
 `location` decides which platform directory the cache lives in, and takes the same three values with the same meanings as on React Native and Flutter:
 
@@ -988,7 +988,7 @@ const cache = await MediaCache.create({
 
 `cache` is the default and the honest choice: both systems reclaim it when the device runs low on space, which is correct for content that can be re-fetched. Choose one of the others when re-fetching is expensive enough to justify holding space the system wants back. `basePath` is the escape hatch for a directory these three do not cover, and ignores both `name` and `location`.
 
-Neither persistent location is backed up - see [React Native native cache configuration](#react-native-native-cache-configuration) for why, and for what `documents` means on each platform. Ignored on web, where the browser owns storage placement.
+Neither persistent location is backed up - see [React Native native cache configuration](#react-native-native-cache-configuration) for why, and for what `documents` means on each platform. `location` and `basePath` are native-engine settings: the JS engine's storage belongs to the browser.
 
 
 </PlatformSection>

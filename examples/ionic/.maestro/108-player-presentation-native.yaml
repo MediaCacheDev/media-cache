@@ -1,0 +1,16 @@
+# Inline player, native engine: `overlay` puts the native view above the
+# WebView and `behind` shows it through a transparent cut-out. The op checks
+# the element's side of both - transparent element, cut-out stylesheet only
+# while `behind` is live - on a player inside a clipping scroller.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/player-presentation"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

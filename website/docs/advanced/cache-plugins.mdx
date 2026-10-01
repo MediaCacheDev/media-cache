@@ -324,17 +324,21 @@ Same `.cpp` + `CMakeLists.txt` + `DemoPlugins.podspec` pattern as RN - see `test
 - **iOS:** Capacitor only auto-registers plugins whose class name appears in the generated `capacitor.config.json` `packageClassList`, and local Podfile pods don't make it in there. Subclass `CAPBridgeViewController` and register your plugin in `capacitorDidLoad()` - there's a worked example at [`test-app-ionic/ios/App/App/MainViewController.swift`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/ios/App/App/MainViewController.swift).
 - **Android:** mirror the same registration in `MainActivity.onCreate` via `registerPlugin(YourPlugin::class.java)` - see [`test-app-ionic/android/…/MainActivity.kt`](https://github.com/MediaCacheDev/media-cache/tree/main/test-app-ionic/android/app/src/main/java/dev/mediacache/demo/ionic/android/MainActivity.kt).
 
-For the web build of the same app, pass the JS plugin objects under `web.plugins` - the field exists because there is no registry in a browser for a type name to resolve against, so this side takes the implementations themselves (just as `web.storage` takes an adapter and `web.evictionPolicy` takes a policy object):
+The JS engine takes the plugin objects themselves - there is no registry in a JS runtime for a type name to resolve against (just as its `storage` takes an adapter and its `evictionPolicy` takes a policy object). So each engine's config says it its own way:
 
 ```ts
-await MediaCache.create({
+const native = () => NativeMediaCache.create({
   name: "my-cache",
-  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name, native only
-  web: { plugins: [myJsPlugin] },                 // JS instance, web only
+  plugins: [{ type: "my-plugin", key: 0x42 }],   // C++ factory name
+});
+await MediaCache.create({
+  ios: native,
+  android: native,
+  web: () => JsMediaCache.create({ name: "my-cache", plugins: [myJsPlugin] }),  // JS instance
 });
 ```
 
-Neither field implies the other, and nothing checks that the two implementations agree: set only the first and your browser build runs without the plugin.
+Neither config implies the other, and nothing checks that the two implementations agree: configure only the native one and your browser build runs without the plugin.
 
 The `DemoPluginCounters*` plugins in the test apps demonstrate this end-to-end and are exercised by the e2e suites in every framework - they're the closest thing to copy-paste templates for writing your own. The Ionic and RN test apps also carry JS twins of the same four demo plugins, so the `plugins-*` ops assert the same behaviour in a browser as they do on a device.
 

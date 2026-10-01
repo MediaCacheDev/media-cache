@@ -1,0 +1,25 @@
+# Inline player, JS engine: the `<video>` is the element's own child,
+# clipped by its overflow like any page content, so neither position injects
+# anything - no transparency, no cut-out stylesheet.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+# Rebuild the app on the JS engine: the link stores the choice and reloads,
+# so every cache - the app's and each op's - is a JsMediaCache from here on.
+- openLink: "mctest://engine/js"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "engine: js"
+    timeout: 15000
+- openLink: "mctest://run/player-presentation"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 30000
+- assertVisible: "RESULT OK"

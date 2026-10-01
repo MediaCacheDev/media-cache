@@ -133,7 +133,7 @@ val media = cache.get("user-avatars/alice").await()
 
 ```typescript
 // Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
-const cache = await MediaCache.create({
+const cache = await NativeMediaCache.create({
   name: "media",
   resolveSignedUrl: async (key) => {
     const res = await fetch(`https://api.example.com/signed-url?key=${key}`);

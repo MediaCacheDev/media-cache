@@ -142,11 +142,11 @@ final videos = await MediaCache.create(CacheConfig(
 
 ```typescript
 // Ionic / Capacitor - each create() returns an independent instance
-import { MediaCache } from "media-cache-capacitor"
+import { NativeMediaCache } from "media-cache-capacitor"
 
-const thumbs = await MediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
+const thumbs = await NativeMediaCache.create({ name: "thumbs", maxSizeBytes: 50 * 1024 * 1024 })
 
-const videos = await MediaCache.create({
+const videos = await NativeMediaCache.create({
   name: "videos",
   location: "files",            // survives OS cache-dir purges
   maxSizeBytes: 2 * 1024 * 1024 * 1024,
