@@ -96,7 +96,19 @@ const cache = await MediaCache.create({
 ```
 
 The JS engine also runs on a device - it is plain JavaScript in the WebView.
-Give `ios` / `android` a `JsMediaCache` factory to use it there.
+Give `ios` / `android` a `JsMediaCache` factory to use it there. Its requests
+are the WebView's, so browser rules apply to them where the native engine's
+are exempt:
+
+- **CORS.** Requests come from the app's origin (`capacitor://localhost` on
+  iOS, `https://localhost` on Android). The media host must allow it, and for
+  video allow the `Range` header and expose `Content-Range`.
+- **Mixed content on Android.** The page is `https://`, so the WebView blocks
+  `http://` URLs and the fetch fails with "Failed to fetch". Serve media over
+  HTTPS, or set `android: { allowMixedContent: true }` in
+  `capacitor.config.ts`.
+- **Storage is the WebView's**, with its quota and clearing rules, not the
+  app's files.
 
 ### Service Worker (web)
 

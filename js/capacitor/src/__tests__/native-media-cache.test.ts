@@ -798,6 +798,39 @@ describe('NativeMediaCache', () => {
       expect(seen).toEqual(['ours']);
     });
 
+    it('sends both halves before on() returns, ahead of a call made straight after it', async () => {
+      const cache = await createCache('cad-order');
+      const sent: string[] = [];
+      mockNative.addListener.mockImplementation(async () => {
+        sent.push('addListener');
+        return { remove: removeBroadcast };
+      });
+      mockNative.on.mockImplementation(async () => {
+        sent.push('on');
+        return { listenerId: 'L1' };
+      });
+      mockNative.has.mockImplementation(async () => {
+        sent.push('has');
+        return { value: false };
+      });
+
+      cache.on('downloadStarted', () => {});
+      void cache.has('k');
+
+      expect(sent).toEqual(['addListener', 'on', 'has']);
+    });
+
+    it('takes the native filter back off if the broadcast handler fails', async () => {
+      const cache = await createCache('cad-bfail');
+      mockNative.addListener.mockRejectedValue(new Error('bridge down'));
+      mockNative.on.mockResolvedValue({ listenerId: 'L-b' });
+
+      cache.on('downloadCompleted', () => {});
+      await flush();
+
+      expect(mockNative.removeCacheListener).toHaveBeenCalledWith({ cacheId: 'cad-bfail', listenerId: 'L-b' });
+    });
+
     it('detaches the broadcast handler and the native filter on unsubscribe', async () => {
       const cache = await createCache('cad-off');
       mockNative.on.mockResolvedValue({ listenerId: 'L-off' });

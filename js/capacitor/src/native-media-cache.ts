@@ -876,25 +876,34 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
   /**
    * One event type on this cache: the broadcast handler first, the native
    * filter second - the filter is what makes the core emit, so nothing slips
-   * through the gap. A filter that fails to register takes the handler back off.
+   * through the gap. Both calls are sent before the first await: the plugin
+   * runs calls in arrival order, so a call the app makes straight after
+   * `on()` reaches native behind the filter and its events are not missed.
+   * If either half fails to register, the other is taken back off.
    */
   private async _subscribe(
     eventType: EventType,
     cb: (event: CacheEvent) => void,
   ): Promise<{ remove: () => Promise<void> }> {
-    const broadcast = await this._plugin.addListener('MediaCacheEvent', (event) => {
+    const broadcastCall = this._plugin.addListener('MediaCacheEvent', (event) => {
       // Sibling caches share the channel.
       if (event.cacheId && event.cacheId !== this._cacheId) return;
       if (event.type !== eventType) return;
       cb(event);
     });
-    let registration: { listenerId: string };
-    try {
-      registration = await this._plugin.on({ cacheId: this._cacheId, eventType });
-    } catch (error) {
-      await broadcast.remove().catch(() => {});
-      throw error;
+    const registrationCall = this._plugin.on({ cacheId: this._cacheId, eventType });
+    const [broadcastResult, registrationResult] = await Promise.allSettled([broadcastCall, registrationCall]);
+    if (broadcastResult.status === 'rejected' || registrationResult.status === 'rejected') {
+      if (broadcastResult.status === 'fulfilled') await broadcastResult.value.remove().catch(() => {});
+      if (registrationResult.status === 'fulfilled') {
+        await this._plugin
+          .removeCacheListener({ cacheId: this._cacheId, listenerId: registrationResult.value.listenerId })
+          .catch(() => {});
+      }
+      throw broadcastResult.status === 'rejected' ? broadcastResult.reason : (registrationResult as PromiseRejectedResult).reason;
     }
+    const broadcast = broadcastResult.value;
+    const registration = registrationResult.value;
     let removed = false;
     return {
       remove: async () => {
