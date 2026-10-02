@@ -67,6 +67,8 @@ export interface PackageDef {
   id: string;
   label: string;
   registry: string;
+  /** The package's page on its registry - or the repo, where the git URL is the identity. */
+  url: string;
   /** Newest first. releases[0] is the default selection. */
   releases: PackageRelease[];
 }
@@ -76,6 +78,10 @@ export const FAMILIES: Array<{ id: Family; label: string }> = [
   { id: "hybrid", label: "Hybrid" },
   { id: "native", label: "Native" },
 ];
+
+const REPO = "https://github.com/MediaCacheDev/media-cache";
+const npm = (name: string) => `https://www.npmjs.com/package/${name}`;
+const pub = (name: string) => `https://pub.dev/packages/${name}`;
 
 /**
  * Every publishable package, newest release first.
@@ -103,12 +109,14 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media-cache",
     label: "media-cache",
     registry: "npm",
+    url: npm("media-cache"),
     releases: [{ version: CURRENT_VERSIONS["media-cache"] }],
   },
   "media-cache-react-native": {
     id: "media-cache-react-native",
     label: "media-cache-react-native",
     registry: "npm",
+    url: npm("media-cache-react-native"),
     releases: [
       {
         version: CURRENT_VERSIONS["media-cache-react-native"],
@@ -124,6 +132,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media-cache-capacitor",
     label: "media-cache-capacitor",
     registry: "npm",
+    url: npm("media-cache-capacitor"),
     releases: [
       {
         version: CURRENT_VERSIONS["media-cache-capacitor"],
@@ -139,6 +148,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "MediaCacheKit",
     label: "MediaCacheKit",
     registry: "SwiftPM / CocoaPods",
+    url: REPO, // SwiftPM: the git URL is the package
     releases: [
       {
         version: CURRENT_VERSIONS.MediaCacheKit,
@@ -150,6 +160,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "CMediaCache",
     label: "CMediaCache",
     registry: "CocoaPods (binary xcframework)",
+    url: "https://cocoapods.org/pods/CMediaCache",
     releases: [{ version: CURRENT_VERSIONS.CMediaCache }],
   },
   "media-cache-android": {
@@ -160,6 +171,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media-cache-android",
     label: "dev.mediacache:media-cache",
     registry: "Maven Central",
+    url: "https://central.sonatype.com/artifact/dev.mediacache/media-cache",
     // The AAR embeds the C++ core directly - no published dependency.
     releases: [{ version: CURRENT_VERSIONS["media-cache-android"] }],
   },
@@ -167,12 +179,14 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media_cache",
     label: "media_cache",
     registry: "pub.dev",
+    url: pub("media_cache"),
     releases: [{ version: CURRENT_VERSIONS.media_cache }],
   },
   media_cache_video_player: {
     id: "media_cache_video_player",
     label: "media_cache_video_player",
     registry: "pub.dev",
+    url: pub("media_cache_video_player"),
     releases: [
       {
         // Already at 2.x: the fork split into a federated plugin - app-facing
@@ -191,12 +205,14 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "media_cache_video_player_android",
     label: "media_cache_video_player_android",
     registry: "pub.dev",
+    url: pub("media_cache_video_player_android"),
     releases: [{ version: CURRENT_VERSIONS.media_cache_video_player_android }],
   },
   media_cache_video_player_avfoundation: {
     id: "media_cache_video_player_avfoundation",
     label: "media_cache_video_player_avfoundation",
     registry: "pub.dev",
+    url: pub("media_cache_video_player_avfoundation"),
     releases: [
       { version: CURRENT_VERSIONS.media_cache_video_player_avfoundation },
     ],
@@ -205,6 +221,7 @@ export const PACKAGES: Record<string, PackageDef> = {
     id: "libmediacache",
     label: "libmediacache",
     registry: "C++ / C ABI (GitHub releases)",
+    url: `${REPO}/releases`,
     releases: [{ version: CURRENT_VERSIONS.libmediacache }],
   },
 };

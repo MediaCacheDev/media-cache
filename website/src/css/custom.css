@@ -565,6 +565,20 @@ button.mc-selector-group-btn--active::after {
   white-space: nowrap;
 }
 
+/* Package names link out to their registry page; the group header and dep
+   rows are user-select: none / cursor: default, so restore both here. */
+a.mc-selector-pkg-link {
+  color: inherit;
+  cursor: pointer;
+  user-select: text;
+  text-decoration: none;
+}
+
+a.mc-selector-pkg-link:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: underline;
+}
+
 /* Registry hint under the package name (own line keeps columns narrow). */
 .mc-selector-group-registry {
   display: block;

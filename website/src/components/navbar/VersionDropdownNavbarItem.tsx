@@ -53,6 +53,22 @@ import {
 import { usePlatform, usePackageVersion } from "@site/src/lib/platform-context";
 import { SelectorDropdown, useSelectorDropdown } from "./SelectorDropdown";
 
+function PackageName({ pkgId, className }: { pkgId: string; className: string }): ReactNode {
+  const pkg = PACKAGES[pkgId];
+  if (!pkg) return <span className={className}>{pkgId}</span>;
+  return (
+    <a
+      className={clsx(className, "mc-selector-pkg-link")}
+      href={pkg.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`${pkg.label} on ${pkg.registry}`}
+    >
+      {pkg.label}
+    </a>
+  );
+}
+
 function DepRows({ nodes, depth, mobile }: { nodes: DepNode[]; depth: number; mobile: boolean }): ReactNode {
   return (
     <>
@@ -63,9 +79,7 @@ function DepRows({ nodes, depth, mobile }: { nodes: DepNode[]; depth: number; mo
               className="mc-selector-dep"
               style={{ paddingLeft: `${0.75 + depth * 0.8}rem` }}
             >
-              <span className="mc-selector-dep-name">
-                {PACKAGES[node.pkgId]?.label ?? node.pkgId}
-              </span>
+              <PackageName pkgId={node.pkgId} className="mc-selector-dep-name" />
               <span className="mc-selector-dep-version">v{node.version}</span>
             </div>
           </li>
@@ -107,7 +121,7 @@ function PackageVersionGroup({
   return (
     <>
       <li className={clsx("mc-selector-group", "mc-selector-group--pkg", { "menu__list-item": mobile })}>
-        <span className="mc-selector-group-name">{pkg.label}</span>
+        <PackageName pkgId={pkgId} className="mc-selector-group-name" />
         <span className="mc-selector-group-registry">({pkg.registry})</span>
       </li>
       {pkg.releases.map((release, i) => (
