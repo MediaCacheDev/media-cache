@@ -1988,11 +1988,13 @@ html.docs-doc-id-configurator .footer {
   position: relative;
 }
 
+/* The theme's diamond, like the engine indicators and the unseen-tab marker. */
 .tpl-marked::after,
 .cfg-tpl-mark-legend {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg-surface);
 }
