@@ -84,9 +84,9 @@ export const MediaCache = {
    * import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
    *
    * const cache = await MediaCache.create({
-   *   ios:     () => NativeMediaCache.create({ name: 'media', location: 'cache' }),
-   *   android: () => NativeMediaCache.create({ name: 'media', location: 'cache' }),
-   *   web:     () => JsMediaCache.create({ name: 'media' }),
+   *   ios:     () => NativeMediaCache.create({ name: 'mediacache', location: 'cache' }),
+   *   android: () => NativeMediaCache.create({ name: 'mediacache', location: 'cache' }),
+   *   web:     () => JsMediaCache.create({ name: 'mediacache' }),
    * });
    * ```
    */

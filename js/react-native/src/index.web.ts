@@ -17,9 +17,9 @@
  * import { JsMediaCache } from "media-cache/react-native";
  *
  * const cache = await MediaCache.create({
- *   ios:     () => NativeMediaCache.create({ name: "media" }),
- *   android: () => NativeMediaCache.create({ name: "media" }),
- *   web:     () => JsMediaCache.create({ name: "media", storage: ... }),
+ *   ios:     () => NativeMediaCache.create({ name: "mediacache" }),
+ *   android: () => NativeMediaCache.create({ name: "mediacache" }),
+ *   web:     () => JsMediaCache.create({ name: "mediacache", storage: ... }),
  * });
  * ```
  *

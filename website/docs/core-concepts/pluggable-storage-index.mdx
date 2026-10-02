@@ -74,7 +74,7 @@ On the native engine (`NativeMediaCache`), storage is handled by the C++ core's 
 import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 import { OPFSStorageAdapter } from 'media-cache/web';
 
-const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024 };
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024 };
 
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
@@ -83,7 +83,7 @@ const cache = await MediaCache.create({
     JsMediaCache.create({
       ...shared,
       // Use OPFS instead of the default Cache API
-      storage: new OPFSStorageAdapter({ directoryName: 'media' }),
+      storage: new OPFSStorageAdapter({ directoryName: 'mediacache' }),
     }),
 });
 ```

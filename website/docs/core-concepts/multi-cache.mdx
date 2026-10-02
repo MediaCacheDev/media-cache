@@ -56,7 +56,7 @@ not:
 // module scope - survives hot reloads, re-renders, and re-mounts
 let cachePromise: Promise<MediaCache> | null = null;
 export const getCache = () =>
-  (cachePromise ??= MediaCache.create({ name: "media", storage /* … */ }));
+  (cachePromise ??= MediaCache.create({ name: "mediacache", storage /* … */ }));
 ```
 
 The pattern is identical with every factory - swap in
@@ -80,14 +80,14 @@ if (import.meta.hot) {
 
 ```typescript
 // Web / JS - `name` isolates index + data, even on a shared adapter
-import { MediaCache } from "media-cache"
+import { MediaCache, LRUEvictionPolicy } from "media-cache"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const thumbs = MediaCache.create({
   name: "thumbs",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 50 * 1024 * 1024,
-  evictionPolicy: "lru",
+  evictionPolicy: new LRUEvictionPolicy(),
 })
 
 const videos = MediaCache.create({

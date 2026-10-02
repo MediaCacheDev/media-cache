@@ -3,10 +3,11 @@ import type { IndexAdapter } from "../../index-storage.js";
 import { asError } from "../../errors.js";
 import { silentLog, type Log } from "../../logging/index.js";
 import { keyToUrl } from "../../sw/key-to-url.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 import { CacheApiIndexAdapter } from "./cache-api-index.js";
 
 export interface CacheApiStorageConfig {
-  /** Name of the Cache storage bucket. Default: "media-cache" */
+  /** Name of the Cache storage bucket. Default: "mediacache" */
   cacheName?: string;
   /**
    * Layout for synthetic URLs in the Cache API bucket. Defaults to
@@ -48,7 +49,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
   private onQuotaExceeded?: () => Promise<void>;
 
   constructor(config: CacheApiStorageConfig = {}) {
-    this.cacheName = config.cacheName ?? "media-cache";
+    this.cacheName = config.cacheName ?? DEFAULT_CACHE_NAME;
     this.layout = config.layout ?? "mirror";
     this.onQuotaExceeded = config.onQuotaExceeded;
   }

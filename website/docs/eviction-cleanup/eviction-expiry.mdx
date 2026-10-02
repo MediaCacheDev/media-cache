@@ -69,13 +69,9 @@ const lfuCache = MediaCache.create({
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LFUEvictionPolicy(),
 })
-
-// String shorthand for the built-in policies
-const shorthandCache = MediaCache.create({
-  storage,
-  evictionPolicy: "decay",
-})
 ```
+
+The type strings `"decay"`, `"lru"` and `"lfu"` are accepted too, but a string has nowhere to put tuning, so the policy objects are the form to reach for.
 
 
 </PlatformSection>

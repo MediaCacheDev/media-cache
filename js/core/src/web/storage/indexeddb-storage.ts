@@ -2,8 +2,9 @@ import type { StorageAdapter, StorageLayout } from "../../types.js";
 import type { IndexAdapter } from "../../index-storage.js";
 import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
 import { IndexedDBIndexAdapter } from "./indexeddb-index.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 
-const DEFAULT_DB_NAME = "media-cache";
+const DEFAULT_DB_NAME = DEFAULT_CACHE_NAME;
 const DEFAULT_STORE_NAME = "files";
 const DB_VERSION = 1;
 

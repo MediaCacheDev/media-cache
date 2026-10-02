@@ -47,7 +47,7 @@ export default function App() {
   const [cache, setCache] = useState<NativeMediaCache | null>(null)
 
   useEffect(() => {
-    NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }).then(setCache)
+    NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }).then(setCache)
   }, [])
 
   if (!cache) return null

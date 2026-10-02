@@ -69,8 +69,8 @@ Prefetching is the optional second half - warm content the user hasn't opened ye
 import { MediaCache, NativeMediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({
-  ios:     () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios:     () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
 });
 
 // Prefetch critical content on first launch or app startup

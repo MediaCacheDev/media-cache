@@ -27,7 +27,7 @@ import { CacheApiStorageAdapter } from "media-cache/web"
 const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
-  storage: new CacheApiStorageAdapter({ cacheName: "media" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
+  storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
   indexStorage: undefined,                             // optional IndexAdapter for the metadata index (CacheApiIndexAdapter / IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } - index write-back cadence
   indexCoherence: undefined,                           // optional { shared, readThrough, staleMs } - cross-realm index sharing (granular backends only)
@@ -190,11 +190,11 @@ import { MediaCache, JsMediaCache } from "media-cache/react-native"
 import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await MediaCache.create({
-  ios:     () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios:     () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
   web:     () => {
     const { CacheApiStorageAdapter } = require("media-cache/web")
-    return JsMediaCache.create({ name: "media", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
+    return JsMediaCache.create({ name: "mediacache", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
   },
 })
 ```
@@ -211,7 +211,7 @@ import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await NativeMediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
-  name: "media",                                       // required - subdirectory under the resolved location
+  name: "mediacache",                                       // required - subdirectory under the resolved location
   location: "cache",                                   // "cache" | "files" | "documents"
   basePath: undefined,                                 // absolute path override (ignores location+name)
 
@@ -334,7 +334,7 @@ applies verbatim. Only the `location` mapping is platform-specific:
 import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Application Support/<name> · "documents" → Documents/<name>
   // basePath: "/absolute/override",   // ignores location + name entirely
   maxSizeBytes: 500 * 1024 * 1024,
@@ -355,7 +355,7 @@ import { JsMediaCache } from "media-cache/react-native"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = await JsMediaCache.create({
-  name: "media",
+  name: "mediacache",
   storage: new CacheApiStorageAdapter(),   // the default on web; named here to show where it goes
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -483,7 +483,7 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
-  webCacheName: 'media-cache',
+  webCacheName: 'mediacache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
 ));
 ```
@@ -625,7 +625,7 @@ const cache = await JsMediaCache.create({
   name: 'mediacache',
   maxSizeBytes: 500 * 1024 * 1024,
   evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000 }),
-  storage: new CacheApiStorageAdapter({ cacheName: 'media' }),  // default: Cache API, else IndexedDB
+  storage: new CacheApiStorageAdapter({ cacheName: 'mediacache' }),  // default: Cache API, else IndexedDB
 })
 ```
 
@@ -941,7 +941,7 @@ there:
 import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
 const shared = {
-  name: 'media',
+  name: 'mediacache',
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: 'cache-first',
 } as const;

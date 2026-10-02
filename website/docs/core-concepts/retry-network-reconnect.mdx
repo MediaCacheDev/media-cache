@@ -155,7 +155,7 @@ fields like `backoff` or `backoffJitter` only make sense on the parent
 import { NativeMediaCache } from "media-cache-react-native";
 
 await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   retry: {
     transport: {                   // connectivity lane - ON by default
       enabled: true,
@@ -195,7 +195,7 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 import { NativeMediaCache } from 'media-cache-capacitor';
 
 const cache = await NativeMediaCache.create({
-  name: 'media',
+  name: 'mediacache',
   retry: {
     transport: {                 // connectivity lane - ON by default
       enabled: true,

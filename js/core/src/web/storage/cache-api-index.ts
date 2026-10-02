@@ -1,7 +1,8 @@
 import type { CacheEntry, ChunkMeta } from "../../types.js";
 import type { IndexAdapter, IndexCapabilities } from "../../index-storage.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 
-const DEFAULT_CACHE_NAME = "media-cache-index";
+const DEFAULT_INDEX_CACHE_NAME = `${DEFAULT_CACHE_NAME}-index`;
 
 /**
  * Synthetic origin for index records. `.invalid` is an RFC 2606 reserved TLD,
@@ -47,7 +48,7 @@ export class CacheApiIndexAdapter implements IndexAdapter {
   private cachePromise: Promise<Cache> | null = null;
 
   constructor(config: CacheApiIndexConfig = {}) {
-    this.cacheName = config.cacheName ?? DEFAULT_CACHE_NAME;
+    this.cacheName = config.cacheName ?? DEFAULT_INDEX_CACHE_NAME;
   }
 
   private getCache(): Promise<Cache> {

@@ -1039,7 +1039,7 @@ class CacheConfig {
 
   /// Cache API bucket name (used when [webStorageType] is [WebStorageType.cacheApi]).
   /// Must match the `cacheName` in the Service Worker handler config.
-  /// Defaults to `'media-cache'`.
+  /// Defaults to [defaultCacheName], the Service Worker handler's default too.
   final String webCacheName;
 
   /// URL of a media-cache Service Worker script to register on Flutter web.
@@ -1095,7 +1095,7 @@ class CacheConfig {
     this.storagePressure,
     this.sync = const SyncConfig(),
     this.webStorageType = WebStorageType.cacheApi,
-    this.webCacheName = 'media-cache',
+    this.webCacheName = defaultCacheName,
     this.webServiceWorkerUrl,
   });
 }

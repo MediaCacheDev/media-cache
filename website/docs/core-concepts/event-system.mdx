@@ -369,7 +369,7 @@ When using the C++ native backend on iOS/Android, the cache index lives in nativ
 import { NativeMediaCache } from "media-cache-react-native";
 import { createBackendCacheStore, useCachedEntry } from "media-cache/react-native";
 
-const cache = await NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const cache = await NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 });
 const store = createBackendCacheStore(cache);
 
 function CachedImage({ url }: { url: string }) {
@@ -468,8 +468,8 @@ import { MediaCache, JsMediaCache, createBackendCacheStore } from "media-cache/r
 import { NativeMediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({
-  ios: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
   default: () => JsMediaCache.create({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
 });
 const store = createBackendCacheStore(cache);

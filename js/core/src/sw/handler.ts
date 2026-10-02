@@ -4,6 +4,7 @@ import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
 import { asError } from "../errors.js";
 import { createLog, type Log } from "../logging/index.js";
 import { RangeStore } from "../range-store.js";
+import { DEFAULT_CACHE_NAME } from "../namespaced-storage.js";
 import { MCK_QS_PARAM, isSyntheticStreamUrl } from "../stream-tags.js";
 import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
@@ -694,7 +695,6 @@ async function serveFromGenericStorage(
  * import { OPFSStorageAdapter } from "media-cache/web";
  *
  * const handler = createMediaCacheSWHandler({
- *   cacheName: "media-cache",
  *   rangeStorage: {
  *     adapter: () => new OPFSStorageAdapter({ directoryName: "mc-video" }),
  *     resolveKey: (url) => new URL(url).pathname,
@@ -709,10 +709,10 @@ async function serveFromGenericStorage(
  * ```
  */
 export function createMediaCacheSWHandler(
-  config: SWHandlerConfig,
+  config: SWHandlerConfig = {},
 ): (event: FetchEvent) => void {
   const {
-    cacheName,
+    cacheName = DEFAULT_CACHE_NAME,
     storage,
     urlPatterns,
     excludePatterns,

@@ -4,11 +4,12 @@ import { asError } from "../../errors.js";
 import { silentLog, type Log } from "../../logging/index.js";
 import { mirrorPath, hashedPath, flatPath } from "../../cache-key.js";
 import { OPFSIndexAdapter } from "./opfs-index.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 
-const DEFAULT_DIR_NAME = "media-cache";
+const DEFAULT_DIR_NAME = DEFAULT_CACHE_NAME;
 
 export interface OPFSStorageConfig {
-  /** Name of the OPFS subdirectory to store files in. Default: "media-cache" */
+  /** Name of the OPFS subdirectory to store files in. Default: "mediacache" */
   directoryName?: string;
   /**
    * On-disk layout for cached entries inside the OPFS root. Defaults to

@@ -186,7 +186,7 @@ await cache.get(url, { negativeCache: { consult: false } });
 import { NativeMediaCache } from "media-cache-react-native";
 
 await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   negativeCache: {
     enabled: false,              // master switch - nothing happens until true
     consult: true,               // read records, i.e. actually suppress
@@ -214,7 +214,7 @@ await cache.get(url, { negativeCache: { consult: false } });
 import { NativeMediaCache } from 'media-cache-capacitor';
 
 const cache = await NativeMediaCache.create({
-  name: 'media',
+  name: 'mediacache',
   negativeCache: {
     enabled: false,            // master switch - nothing happens until true
     consult: true,             // read records, i.e. actually suppress

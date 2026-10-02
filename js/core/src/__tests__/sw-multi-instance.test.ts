@@ -72,6 +72,20 @@ describe("SW multi-instance routing", () => {
     expect(mockCaches.open).toHaveBeenCalledWith("mc-default");
   });
 
+  it("with no config reads the CacheApiStorageAdapter's default bucket", async () => {
+    const handler = createMediaCacheSWHandler();
+
+    const cacheKey = "https://cdn.example.com/img.jpg";
+    cacheStore.set(keyToUrl(cacheKey), new Response("cached-data"));
+
+    const fe = makeFetchEvent(cacheKey);
+    handler(fe.event as any);
+
+    const resp = await fe.responsePromise!;
+    expect(await resp.text()).toBe("cached-data");
+    expect(mockCaches.open).toHaveBeenCalledWith("mediacache");
+  });
+
   it("request without __mc uses top-level config", async () => {
     const handler = createMediaCacheSWHandler({
       cacheName: "mc-default",

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { keyToUrl } from "./key-to-url.js";
+import { DEFAULT_CACHE_NAME } from "../namespaced-storage.js";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -15,8 +16,9 @@ export interface NavigationFallbackConfig {
    * Cache API bucket containing the fallback document. Must match the
    * `cacheName` of the `CacheApiStorageAdapter` used by the media-cache
    * instance that cached the document via `cache.prefetch()`.
+   * Default: `"mediacache"`, the adapter's own default.
    */
-  cacheName: string;
+  cacheName?: string;
   /**
    * Transform the fallback URL into the cache key. Must match the
    * `resolveKey` on the SW handler config if one is set.
@@ -80,7 +82,7 @@ export interface FetchHandlerConfig {
  *     cacheName: "app-shell",
  *     instances: {
  *       shell: { cacheName: "app-shell" },
- *       media: { cacheName: "media" },
+ *       mediacache: { cacheName: "mediacache" },
  *     },
  *   }),
  * }));
@@ -90,6 +92,7 @@ export function createFetchHandler(config: FetchHandlerConfig) {
   const navConfig = config.navigationFallback;
   const navStrategy = navConfig?.strategy ?? "network-first";
   const navResolveKey = navConfig?.resolveKey ?? ((u: string) => u);
+  const navCacheName = navConfig?.cacheName ?? DEFAULT_CACHE_NAME;
 
   return (event: FetchEvent) => {
     if (event.request.method !== "GET") return;
@@ -98,13 +101,13 @@ export function createFetchHandler(config: FetchHandlerConfig) {
     if (navConfig && event.request.mode === "navigate") {
       if (navStrategy === "cache-first") {
         event.respondWith(
-          lookupInMediaCache(navConfig.url, navConfig.cacheName, navResolveKey).then(
+          lookupInMediaCache(navConfig.url, navCacheName, navResolveKey).then(
             (cached) =>
               cached ??
               fetchNavigationWithFallback(
                 event.request,
                 navConfig.url,
-                navConfig.cacheName,
+                navCacheName,
                 navResolveKey,
               ),
           ),
@@ -114,7 +117,7 @@ export function createFetchHandler(config: FetchHandlerConfig) {
           fetchNavigationWithFallback(
             event.request,
             navConfig.url,
-            navConfig.cacheName,
+            navCacheName,
             navResolveKey,
           ),
         );

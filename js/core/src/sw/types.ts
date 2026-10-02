@@ -133,8 +133,9 @@ export interface SWHandlerConfig {
   /**
    * Cache API bucket name. Used by the native Cache API fast path when
    * `storage` is not provided. Must match `CacheApiStorageAdapter`'s `cacheName`.
+   * Default: `"mediacache"`, the adapter's own default.
    */
-  cacheName: string;
+  cacheName?: string;
   /**
    * Optional generic storage adapter for serving cached data. When provided,
    * the handler reads via `storage.read(key)` and wraps the result in a

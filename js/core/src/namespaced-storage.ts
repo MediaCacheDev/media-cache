@@ -20,7 +20,10 @@ import type { IndexAdapter } from "./index-storage.js";
 export const NAMESPACE_SEPARATOR = "::";
 
 /**
- * The namespace a cache takes when `config.name` is not set.
+ * The namespace a cache takes when `config.name` is not set - and the default
+ * name of every web store (Cache API bucket, IndexedDB database, OPFS
+ * directory, with `-index` for the index stores), so that a reader looking in
+ * DevTools finds the same word the keys are prefixed with.
  *
  * Shared with the native bindings, which use the same word for the directory
  * they create under the OS cache location. The value has no meaning to the

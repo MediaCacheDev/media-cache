@@ -76,7 +76,7 @@ import {
   type TimelineRange,
 } from "media-cache-react-native";
 
-const config: NativeMediaCacheConfig = { name: "media", maxSizeBytes: 500 * 1024 * 1024 };
+const config: NativeMediaCacheConfig = { name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 };
 const opts: GetOptions = { strategy: "cache-first", priority: "high" };
 
 export async function boot(): Promise<Handle> {

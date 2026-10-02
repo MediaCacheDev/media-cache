@@ -98,9 +98,9 @@ export const MediaCache = {
    * import { CacheApiStorageAdapter } from "media-cache/web";
    *
    * const cache = await MediaCache.create({
-   *   ios:     () => NativeMediaCache.create({ name: "media", location: "cache" }),
-   *   android: () => NativeMediaCache.create({ name: "media", location: "cache" }),
-   *   web:     () => JsMediaCache.create({ name: "media", storage: new CacheApiStorageAdapter() }),
+   *   ios:     () => NativeMediaCache.create({ name: "mediacache", location: "cache" }),
+   *   android: () => NativeMediaCache.create({ name: "mediacache", location: "cache" }),
+   *   web:     () => JsMediaCache.create({ name: "mediacache", storage: new CacheApiStorageAdapter() }),
    * });
    * ```
    */

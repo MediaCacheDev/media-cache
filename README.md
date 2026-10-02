@@ -1419,12 +1419,12 @@ export default function App() {
   useEffect(() => {
     MediaCache.create({
       ios: () => NativeMediaCache.create({
-        name: "media",            // subdirectory under the resolved location
+        name: "mediacache",            // subdirectory under the resolved location
         location: "cache",        // "cache" | "files" | "documents" (default: "cache")
         maxSizeBytes: 500 * 1024 * 1024,
       }),
       android: () => NativeMediaCache.create({
-        name: "media",
+        name: "mediacache",
         location: "cache",
         maxSizeBytes: 500 * 1024 * 1024,
       }),
@@ -1437,7 +1437,7 @@ export default function App() {
         // not tree-shake and ships it either way.
         const { CacheApiStorageAdapter } = require("media-cache/web");
         return JsMediaCache.create({
-          name: "media",
+          name: "mediacache",
           storage: new CacheApiStorageAdapter(),  // browser Cache API → durable, range-friendly
           maxSizeBytes: 500 * 1024 * 1024,
         });
@@ -1682,7 +1682,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 // Create a cache once at app startup. Only the entry for the running
 // platform is called; every operation is a method on the instance it
 // resolves to, so several independent caches can coexist.
-const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
   android: () => NativeMediaCache.create(shared),
@@ -1999,7 +1999,7 @@ import { CacheApiStorageAdapter } from "media-cache/web"
 const cache = MediaCache.create({
   // ── Identity & storage ──────────────────────────────────────────────
   name: "mediacache",                                  // namespace for index keys when sharing storage
-  storage: new CacheApiStorageAdapter({ cacheName: "media" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
+  storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }), // default: Cache API (in-memory where unavailable) - pluggable: CacheAPI / IndexedDB / OPFS / memory
   indexStorage: undefined,                             // optional IndexAdapter for the metadata index (CacheApiIndexAdapter / IndexedDBIndexAdapter / OPFSIndexAdapter / custom); falls back to `storage`. See §"The Metadata Index"
   indexPersistence: undefined,                         // optional { mode, debounceMs, maxDelayMs, maxBatch, flushOnHidden } - index write-back cadence
   indexCoherence: undefined,                           // optional { shared, readThrough, staleMs } - cross-realm index sharing (granular backends only)
@@ -2161,11 +2161,11 @@ import { MediaCache, JsMediaCache } from "media-cache/react-native"
 import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await MediaCache.create({
-  ios:     () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios:     () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
   web:     () => {
     const { CacheApiStorageAdapter } = require("media-cache/web")
-    return JsMediaCache.create({ name: "media", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
+    return JsMediaCache.create({ name: "mediacache", storage: new CacheApiStorageAdapter(), maxSizeBytes: 500 * 1024 * 1024 })
   },
 })
 ```
@@ -2182,7 +2182,7 @@ import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await NativeMediaCache.create({
   // ── Identity & location ───────────────────────────────────────────
-  name: "media",                                       // required - subdirectory under the resolved location
+  name: "mediacache",                                       // required - subdirectory under the resolved location
   location: "cache",                                   // "cache" | "files" | "documents"
   basePath: undefined,                                 // absolute path override (ignores location+name)
 
@@ -2305,7 +2305,7 @@ applies verbatim. Only the `location` mapping is platform-specific:
 import { NativeMediaCache } from "media-cache-react-native"
 
 const cache = await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   location: "cache",     // iOS: Library/Caches/<name> · "files" → Library/Application Support/<name> · "documents" → Documents/<name>
   // basePath: "/absolute/override",   // ignores location + name entirely
   maxSizeBytes: 500 * 1024 * 1024,
@@ -2326,7 +2326,7 @@ import { JsMediaCache } from "media-cache/react-native"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const cache = await JsMediaCache.create({
-  name: "media",
+  name: "mediacache",
   storage: new CacheApiStorageAdapter(),   // the default on web; named here to show where it goes
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: "cache-first",
@@ -2453,7 +2453,7 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
-  webCacheName: 'media-cache',
+  webCacheName: 'mediacache',
   webServiceWorkerUrl: null,                        // register a SW for fetch interception on Flutter web
 ));
 ```
@@ -2594,7 +2594,7 @@ const cache = await JsMediaCache.create({
   name: 'mediacache',
   maxSizeBytes: 500 * 1024 * 1024,
   evictionPolicy: new DecayEvictionPolicy({ decayHalfLifeMs: 7 * 24 * 60 * 60 * 1000 }),
-  storage: new CacheApiStorageAdapter({ cacheName: 'media' }),  // default: Cache API, else IndexedDB
+  storage: new CacheApiStorageAdapter({ cacheName: 'mediacache' }),  // default: Cache API, else IndexedDB
 })
 ```
 
@@ -2904,7 +2904,7 @@ there:
 import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 
 const shared = {
-  name: 'media',
+  name: 'mediacache',
   maxSizeBytes: 500 * 1024 * 1024,
   defaultStrategy: 'cache-first',
 } as const;
@@ -3942,7 +3942,7 @@ On the native engine (`NativeMediaCache`), storage is handled by the C++ core's 
 import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacitor';
 import { OPFSStorageAdapter } from 'media-cache/web';
 
-const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024 };
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024 };
 
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
@@ -3951,7 +3951,7 @@ const cache = await MediaCache.create({
     JsMediaCache.create({
       ...shared,
       // Use OPFS instead of the default Cache API
-      storage: new OPFSStorageAdapter({ directoryName: 'media' }),
+      storage: new OPFSStorageAdapter({ directoryName: 'mediacache' }),
     }),
 });
 ```
@@ -4391,7 +4391,7 @@ await cache.get({ cacheKey: "user-avatars/alice" });
 ```typescript
 // React Native - the resolver stays in JS; the bridge calls it before fetching
 const cache = await MediaCache.create({
-  name: "media",
+  name: "mediacache",
   resolveSignedUrl: async (key) => {
     const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
     return res.json();                        // { url, expiresAt? }
@@ -4432,7 +4432,7 @@ let media = try await cache.get("user-avatars/alice").value
 ```kotlin
 // Android / Kotlin - SignedUrlResolver is a SAM interface, and resolves *synchronously*
 val cache = MediaCache.create(context, CacheConfig(
-    name = "media",
+    name = "mediacache",
     resolveSignedUrl = SignedUrlResolver { key ->
         SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
     },
@@ -4444,7 +4444,7 @@ val media = cache.get("user-avatars/alice").await()
 ```typescript
 // Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
 const cache = await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   resolveSignedUrl: async (key) => {
     const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
     return res.json();                      // { url, expiresAt? }
@@ -4981,7 +4981,7 @@ not:
 // module scope - survives hot reloads, re-renders, and re-mounts
 let cachePromise: Promise<MediaCache> | null = null;
 export const getCache = () =>
-  (cachePromise ??= MediaCache.create({ name: "media", storage /* … */ }));
+  (cachePromise ??= MediaCache.create({ name: "mediacache", storage /* … */ }));
 ```
 
 The pattern is identical with every factory - swap in
@@ -5003,14 +5003,14 @@ if (import.meta.hot) {
 
 ```typescript
 // Web / JS - `name` isolates index + data, even on a shared adapter
-import { MediaCache } from "media-cache"
+import { MediaCache, LRUEvictionPolicy } from "media-cache"
 import { CacheApiStorageAdapter } from "media-cache/web"
 
 const thumbs = MediaCache.create({
   name: "thumbs",
   storage: new CacheApiStorageAdapter(),
   maxSizeBytes: 50 * 1024 * 1024,
-  evictionPolicy: "lru",
+  evictionPolicy: new LRUEvictionPolicy(),
 })
 
 const videos = MediaCache.create({
@@ -5643,7 +5643,7 @@ When using the C++ native backend on iOS/Android, the cache index lives in nativ
 import { NativeMediaCache } from "media-cache-react-native";
 import { createBackendCacheStore, useCachedEntry } from "media-cache/react-native";
 
-const cache = await NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const cache = await NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 });
 const store = createBackendCacheStore(cache);
 
 function CachedImage({ url }: { url: string }) {
@@ -5742,8 +5742,8 @@ import { MediaCache, JsMediaCache, createBackendCacheStore } from "media-cache/r
 import { NativeMediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({
-  ios: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
   default: () => JsMediaCache.create({ storage, maxSizeBytes: 500 * 1024 * 1024 }),
 });
 const store = createBackendCacheStore(cache);
@@ -5904,7 +5904,7 @@ fields like `backoff` or `backoffJitter` only make sense on the parent
 import { NativeMediaCache } from "media-cache-react-native";
 
 await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   retry: {
     transport: {                   // connectivity lane - ON by default
       enabled: true,
@@ -5943,7 +5943,7 @@ await cache.get(url, { retry: { http: { enabled: true, maxRetries: 2 } } });
 import { NativeMediaCache } from 'media-cache-capacitor';
 
 const cache = await NativeMediaCache.create({
-  name: 'media',
+  name: 'mediacache',
   retry: {
     transport: {                 // connectivity lane - ON by default
       enabled: true,
@@ -6292,7 +6292,7 @@ await cache.get(url, { negativeCache: { consult: false } });
 import { NativeMediaCache } from "media-cache-react-native";
 
 await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   negativeCache: {
     enabled: false,              // master switch - nothing happens until true
     consult: true,               // read records, i.e. actually suppress
@@ -6319,7 +6319,7 @@ await cache.get(url, { negativeCache: { consult: false } });
 import { NativeMediaCache } from 'media-cache-capacitor';
 
 const cache = await NativeMediaCache.create({
-  name: 'media',
+  name: 'mediacache',
   negativeCache: {
     enabled: false,            // master switch - nothing happens until true
     consult: true,             // read records, i.e. actually suppress
@@ -7127,7 +7127,7 @@ final cache = await MediaCache.create(CacheConfig(
 ```typescript
 // React Native - one sink for the JS bridge *and* the native core beneath it
 const cache = await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   logLevel: "debug",
   logger: { log: (level, event, context) => myLogger[level](event, context) },
 });
@@ -7136,7 +7136,7 @@ const cache = await NativeMediaCache.create({
 ```typescript
 // Ionic / Capacitor - one sink for the JS bridge *and* the native core beneath it
 const cache = await NativeMediaCache.create({
-  name: "media",
+  name: "mediacache",
   logLevel: "debug",
   logger: { log: (level, event, context) => myLogger[level](event, context) },
 });
@@ -7372,13 +7372,9 @@ const lfuCache = MediaCache.create({
   maxSizeBytes: 200 * 1024 * 1024,
   evictionPolicy: new LFUEvictionPolicy(),
 })
-
-// String shorthand for the built-in policies
-const shorthandCache = MediaCache.create({
-  storage,
-  evictionPolicy: "decay",
-})
 ```
+
+The type strings `"decay"`, `"lru"` and `"lfu"` are accepted too, but a string has nowhere to put tuning, so the policy objects are the form to reach for.
 
 <!-- docs:/platforms -->
 
@@ -9391,7 +9387,8 @@ For web apps, media-cache supports optional Service Worker integration that elim
 import { createMediaCacheSWHandler } from "media-cache/sw";
 
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",      // must match CacheApiStorageAdapter config
+  // cacheName defaults to "mediacache", CacheApiStorageAdapter's own default -
+  // set it only if you gave the adapter a different one
   urlPatterns: [/^https:\/\/cdn\.example\.com/],  // optional filter
 });
 
@@ -9419,7 +9416,7 @@ import { MediaCache } from "media-cache";
 import { CacheApiStorageAdapter } from "media-cache/web";
 
 const cache = MediaCache.create({
-  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
+  storage: new CacheApiStorageAdapter(),
 });
 
 // Now images can use the direct URL - no blob URLs needed
@@ -9463,7 +9460,6 @@ if (isServiceWorkerControlling()) {
 
 ```typescript
 const storage = new CacheApiStorageAdapter({
-  cacheName: "media-cache",
   onQuotaExceeded: async () => {
     await cache.sync();  // or custom eviction logic
   },
@@ -9540,7 +9536,6 @@ By default, the SW handler uses the native **Cache API** fast path (`caches.matc
 
 ```typescript
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
   storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
 });
 ```
@@ -9564,11 +9559,10 @@ import { createMediaCacheSWHandler } from "media-cache/sw";
 import { OPFSStorageAdapter } from "media-cache/web";
 
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
   rangeStorage: {
     // Worker-side adapter factory - any persistent adapter (OPFS, IndexedDB,
     // Cache API, custom). MUST point at the same store the page writes to.
-    adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
+    adapter: () => new OPFSStorageAdapter(),
     urlPatterns: [/\.mp4$/, /\.webm$/], // optional pre-filter; routing stays manifest-driven
     resolveKey: (url) => new URL(url).pathname,
   },
@@ -9672,7 +9666,7 @@ img.src = handle.src;
 | Scenario | `config.name` | `handle.src` | SW routing |
 |---|---|---|---|
 | Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
-| Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
+| Single cache, named | `"mediacache"` | `url?__mc=mediacache` | Routes to `instances.mediacache` or falls back to top-level |
 | Multiple caches | `"images"` / `"video"` | `url?__mc=images` / `url?__mc=video` | Each routes to its own `cacheName` and storage |
 
 **Key points:**
@@ -9713,8 +9707,8 @@ const shellCache = MediaCache.create({
 
 // Media: cache-first with 500MB eviction budget
 const mediaCache = MediaCache.create({
-  name: "media",
-  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
+  name: "mediacache",
+  storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }),
   defaultStrategy: "cache-first",
   maxSizeBytes: 500 * 1024 * 1024,
   serviceWorkerControlled: true,
@@ -9750,6 +9744,7 @@ import {
   createFetchHandler,
   createMediaCacheSWHandler,
 } from "media-cache/sw";
+import { CacheApiStorageAdapter } from "media-cache/web";
 
 self.addEventListener("activate", activateAndClaim());
 
@@ -9765,10 +9760,10 @@ self.addEventListener("fetch", createFetchHandler({
     cacheName: "shell",
     instances: {
       shell: { cacheName: "shell" },
-      media: {
-        cacheName: "media",
+      mediacache: {
+        cacheName: "mediacache",
         rangeStorage: {
-          adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
+          adapter: () => new CacheApiStorageAdapter({ cacheName: "mediacache" }), // mediaCache's store
           urlPatterns: [/\.mp4$/, /\.webm$/],
         },
       },
@@ -9844,7 +9839,7 @@ synchronously from RAM.
 
 ```ts
 const cache = MediaCache.create({
-  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
+  storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }),
   memoryReadCache: true,                      // defaults: 50 MB budget
   // or configure the budget:
   memoryReadCache: { maxBytes: 20 * 1024 * 1024 },
@@ -10567,7 +10562,7 @@ For advanced control, the streaming session API provides direct access to downlo
 ```typescript
 import { MediaCache } from "media-cache-react-native";
 
-const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const cache = await MediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 });
 const session = await cache.createStreamingSession("video-key", videoUrl);
 
 // …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the
@@ -12950,8 +12945,8 @@ Prefetching is the optional second half - warm content the user hasn't opened ye
 import { MediaCache, NativeMediaCache } from "media-cache-react-native";
 
 const cache = await MediaCache.create({
-  ios:     () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
-  android: () => NativeMediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 }),
+  ios:     () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
+  android: () => NativeMediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 }),
 });
 
 // Prefetch critical content on first launch or app startup

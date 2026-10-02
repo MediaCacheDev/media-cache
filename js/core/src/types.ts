@@ -618,7 +618,7 @@ export interface MediaCacheConfig {
    * cache picks a sensible default for the runtime:
    *
    *   - Browser / Service Worker: {@link CacheApiStorageAdapter} (Cache API
-   *     bucket named `"media-cache"`).
+   *     bucket named `"mediacache"`).
    *   - Anywhere else (Node, React Native, tests with no Cache API): an
    *     in-memory adapter is used and a one-time warning is logged. Pass
    *     an explicit adapter (`FileSystemStorageAdapter`,

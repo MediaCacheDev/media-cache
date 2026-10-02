@@ -588,7 +588,7 @@ For advanced control, the streaming session API provides direct access to downlo
 ```typescript
 import { MediaCache } from "media-cache-react-native";
 
-const cache = await MediaCache.create({ name: "media", maxSizeBytes: 500 * 1024 * 1024 });
+const cache = await MediaCache.create({ name: "mediacache", maxSizeBytes: 500 * 1024 * 1024 });
 const session = await cache.createStreamingSession("video-key", videoUrl);
 
 // …or with the full StreamingSessionOptions bundle. It extends GetOptions, so the

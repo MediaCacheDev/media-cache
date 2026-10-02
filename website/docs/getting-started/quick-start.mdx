@@ -650,12 +650,12 @@ export default function App() {
   useEffect(() => {
     MediaCache.create({
       ios: () => NativeMediaCache.create({
-        name: "media",            // subdirectory under the resolved location
+        name: "mediacache",            // subdirectory under the resolved location
         location: "cache",        // "cache" | "files" | "documents" (default: "cache")
         maxSizeBytes: 500 * 1024 * 1024,
       }),
       android: () => NativeMediaCache.create({
-        name: "media",
+        name: "mediacache",
         location: "cache",
         maxSizeBytes: 500 * 1024 * 1024,
       }),
@@ -668,7 +668,7 @@ export default function App() {
         // not tree-shake and ships it either way.
         const { CacheApiStorageAdapter } = require("media-cache/web");
         return JsMediaCache.create({
-          name: "media",
+          name: "mediacache",
           storage: new CacheApiStorageAdapter(),  // browser Cache API → durable, range-friendly
           maxSizeBytes: 500 * 1024 * 1024,
         });
@@ -915,7 +915,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 // Create a cache once at app startup. Only the entry for the running
 // platform is called; every operation is a method on the instance it
 // resolves to, so several independent caches can coexist.
-const shared = { name: 'media', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
   android: () => NativeMediaCache.create(shared),

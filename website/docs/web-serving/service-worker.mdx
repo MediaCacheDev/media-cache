@@ -23,7 +23,8 @@ For web apps, media-cache supports optional Service Worker integration that elim
 import { createMediaCacheSWHandler } from "media-cache/sw";
 
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",      // must match CacheApiStorageAdapter config
+  // cacheName defaults to "mediacache", CacheApiStorageAdapter's own default -
+  // set it only if you gave the adapter a different one
   urlPatterns: [/^https:\/\/cdn\.example\.com/],  // optional filter
 });
 
@@ -51,7 +52,7 @@ import { MediaCache } from "media-cache";
 import { CacheApiStorageAdapter } from "media-cache/web";
 
 const cache = MediaCache.create({
-  storage: new CacheApiStorageAdapter({ cacheName: "media-cache" }),
+  storage: new CacheApiStorageAdapter(),
 });
 
 // Now images can use the direct URL - no blob URLs needed
@@ -95,7 +96,6 @@ if (isServiceWorkerControlling()) {
 
 ```typescript
 const storage = new CacheApiStorageAdapter({
-  cacheName: "media-cache",
   onQuotaExceeded: async () => {
     await cache.sync();  // or custom eviction logic
   },
@@ -172,7 +172,6 @@ By default, the SW handler uses the native **Cache API** fast path (`caches.matc
 
 ```typescript
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
   storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
 });
 ```
@@ -196,11 +195,10 @@ import { createMediaCacheSWHandler } from "media-cache/sw";
 import { OPFSStorageAdapter } from "media-cache/web";
 
 const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache",
   rangeStorage: {
     // Worker-side adapter factory - any persistent adapter (OPFS, IndexedDB,
     // Cache API, custom). MUST point at the same store the page writes to.
-    adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
+    adapter: () => new OPFSStorageAdapter(),
     urlPatterns: [/\.mp4$/, /\.webm$/], // optional pre-filter; routing stays manifest-driven
     resolveKey: (url) => new URL(url).pathname,
   },
@@ -304,7 +302,7 @@ img.src = handle.src;
 | Scenario | `config.name` | `handle.src` | SW routing |
 |---|---|---|---|
 | Single cache, unnamed | not set | original URL | Top-level config, zero overhead |
-| Single cache, named | `"media"` | `url?__mc=media` | Routes to `instances.media` or falls back to top-level |
+| Single cache, named | `"mediacache"` | `url?__mc=mediacache` | Routes to `instances.mediacache` or falls back to top-level |
 | Multiple caches | `"images"` / `"video"` | `url?__mc=images` / `url?__mc=video` | Each routes to its own `cacheName` and storage |
 
 **Key points:**
@@ -345,8 +343,8 @@ const shellCache = MediaCache.create({
 
 // Media: cache-first with 500MB eviction budget
 const mediaCache = MediaCache.create({
-  name: "media",
-  storage: new CacheApiStorageAdapter({ cacheName: "media" }),
+  name: "mediacache",
+  storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }),
   defaultStrategy: "cache-first",
   maxSizeBytes: 500 * 1024 * 1024,
   serviceWorkerControlled: true,
@@ -382,6 +380,7 @@ import {
   createFetchHandler,
   createMediaCacheSWHandler,
 } from "media-cache/sw";
+import { CacheApiStorageAdapter } from "media-cache/web";
 
 self.addEventListener("activate", activateAndClaim());
 
@@ -397,10 +396,10 @@ self.addEventListener("fetch", createFetchHandler({
     cacheName: "shell",
     instances: {
       shell: { cacheName: "shell" },
-      media: {
-        cacheName: "media",
+      mediacache: {
+        cacheName: "mediacache",
         rangeStorage: {
-          adapter: () => new OPFSStorageAdapter({ directoryName: "media-cache" }),
+          adapter: () => new CacheApiStorageAdapter({ cacheName: "mediacache" }), // mediaCache's store
           urlPatterns: [/\.mp4$/, /\.webm$/],
         },
       },

@@ -1,7 +1,8 @@
 import type { CacheEntry, ChunkMeta } from "../../types.js";
 import type { IndexAdapter, IndexCapabilities } from "../../index-storage.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 
-const DEFAULT_DB_NAME = "media-cache-index";
+const DEFAULT_DB_NAME = `${DEFAULT_CACHE_NAME}-index`;
 const BLOBS_STORE = "blobs";
 const ENTRIES_STORE = "entries";
 const CHUNKS_STORE = "chunks";

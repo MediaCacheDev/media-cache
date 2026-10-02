@@ -88,9 +88,10 @@ async function defaultStorage(name: string): Promise<StorageAdapter> {
   const web = await import('media-cache/web');
   const hasCacheApi = typeof (globalThis as { caches?: { open?: unknown } }).caches?.open === 'function';
   // One bucket for every cache: the core namespaces keys by cache name inside
-  // it, and a service worker handler is configured with this bucket name.
+  // it, and it is the adapter's default - the one a service worker handler
+  // reads when it is not given a `cacheName`.
   return hasCacheApi
-    ? new web.CacheApiStorageAdapter({ cacheName: 'media-cache' })
+    ? new web.CacheApiStorageAdapter()
     : new web.IndexedDBStorageAdapter({ dbName: name });
 }
 

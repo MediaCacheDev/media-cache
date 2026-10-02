@@ -1,8 +1,9 @@
 import type { CacheEntry, ChunkMeta, StorageLayout } from "../../types.js";
 import type { IndexAdapter, IndexCapabilities } from "../../index-storage.js";
 import { fnv1a64Hex, mirrorPath, flatPathSafe, sanitizeKeySegment } from "../../cache-key.js";
+import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 
-const DEFAULT_DIR_NAME = "media-cache-index";
+const DEFAULT_DIR_NAME = `${DEFAULT_CACHE_NAME}-index`;
 const BLOBS_DIR = "blobs";
 const ENTRIES_DIR = "entries";
 const CHUNKS_DIR = "chunks";
