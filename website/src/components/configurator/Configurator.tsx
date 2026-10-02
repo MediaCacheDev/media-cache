@@ -1,4 +1,5 @@
 import { usePrismTheme } from "@docusaurus/theme-common";
+import useBaseUrl from "@docusaurus/useBaseUrl";
 import { Highlight } from "prism-react-renderer";
 import { createContext, useState, useCallback, useContext, useMemo, useEffect, useRef } from "react";
 import type { IconType } from "react-icons";
@@ -27,6 +28,7 @@ import {
   LuAlarmClock,
   LuArchive,
   LuArrowLeftRight,
+  LuArrowUpRight,
   LuArrowUpToLine,
   LuBan,
   LuBlocks,
@@ -123,6 +125,7 @@ import {
   LuZap,
 } from "react-icons/lu";
 
+import { docsPath } from "./docsLinks";
 import { ConfiguratorHero } from "./Hero";
 import { useSplitPane } from "./useSplitPane";
 
@@ -7089,6 +7092,86 @@ await cache.prefetchStream('https://cdn.example.com/movie.mp4', {
 
 // ─── Sub-Components ─────────────────────────────────────────────────────────
 
+/**
+ * The docs URL for the first of `keys` with an entry in `DOCS_LINKS`, for the
+ * configured platform unless `platform` names another.
+ */
+function useDocsHref(keys: Array<string | undefined>, platform?: string): string | undefined {
+  const configured = useContext(DocsPlatformContext);
+  const path = docsPath(keys, platform ?? configured);
+  const href = useBaseUrl(path ?? "/");
+  return path ? href : undefined;
+}
+
+// Docs links open in a new tab: nothing on this page is persisted, so
+// navigating away would throw the configuration away.
+
+/** A heading's text as a link to its docs, or the plain text when it has none. */
+function TitleLink({ docs, children }: { docs: string; children: React.ReactNode }) {
+  const href = useDocsHref([docs]);
+  if (!href) return <>{children}</>;
+  return (
+    <a className="cfg-title-link" href={href} target="_blank" rel="noopener" title="Open in the docs">
+      {children}
+      <LuArrowUpRight className="cfg-title-link-icon" aria-hidden />
+    </a>
+  );
+}
+
+function SectionTitle({ docs, badge, children }: { docs: string; badge?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <h3 className="cfg-section-title">
+      <TitleLink docs={docs}>{children}</TitleLink>
+      {badge && <> {badge}</>}
+    </h3>
+  );
+}
+
+/**
+ * A control's docs link, as its own small element: the pills, switches and
+ * cards it sits beside already own their clicks, so it stops its click from
+ * reaching them.
+ */
+function DocLink({ docs, fallback, label, platform }: { docs: string; fallback?: string; label: string; platform?: string }) {
+  const href = useDocsHref([docs, fallback], platform);
+  if (!href) return null;
+  return (
+    <a
+      className="cfg-doc-link"
+      href={href}
+      target="_blank"
+      rel="noopener"
+      title="Open in the docs"
+      aria-label={`${label} - open in the docs`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <LuArrowUpRight aria-hidden />
+    </a>
+  );
+}
+
+/** A pill and its docs link, which sits on the pill's corner. */
+function PillSlot({
+  docs,
+  fallback,
+  label,
+  platform,
+  children,
+}: {
+  docs: string;
+  fallback?: string;
+  label: string;
+  platform?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span className="cfg-pill-slot">
+      {children}
+      <DocLink docs={docs} fallback={fallback} label={label} platform={platform} />
+    </span>
+  );
+}
+
 function PillPicker({
   section,
   selected,
@@ -7119,7 +7202,7 @@ function PillPicker({
       <div className="cfg-section-header">
         <span className="cfg-section-icon"><Glyph icon={section.icon} /></span>
         <div>
-          <h3 className="cfg-section-title">{section.label}</h3>
+          <SectionTitle docs={section.id}>{section.label}</SectionTitle>
           {section.description && (
             <p className="cfg-section-desc">{section.description}</p>
           )}
@@ -7130,17 +7213,18 @@ function PillPicker({
         {visible.map((c) => {
           const disabled = !!ctx && !!c.disabledWhen && c.disabledWhen(ctx);
           return (
-            <button
-              key={c.id}
-              className={`cfg-pill${isSel(c.id) ? ` selected${tplMark(markKey ?? section.id)}` : ""}${disabled ? " disabled" : ""}`}
-              onClick={() => { if (!disabled) onSelect(c.id); }}
-              disabled={disabled}
-              style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
-              title={disabled && c.disabledMessage ? c.disabledMessage : c.description}
-            >
-              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-              <span>{c.label}</span>
-            </button>
+            <PillSlot key={c.id} docs={`${section.id}.${c.id}`} fallback={section.id} label={c.label}>
+              <button
+                className={`cfg-pill${isSel(c.id) ? ` selected${tplMark(markKey ?? section.id)}` : ""}${disabled ? " disabled" : ""}`}
+                onClick={() => { if (!disabled) onSelect(c.id); }}
+                disabled={disabled}
+                style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+                title={disabled && c.disabledMessage ? c.disabledMessage : c.description}
+              >
+                {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                <span>{c.label}</span>
+              </button>
+            </PillSlot>
           );
         })}
       </div>
@@ -7161,12 +7245,15 @@ function NumberStepper({
   value,
   onChange,
   disabled,
+  docs,
 }: {
   opt: NumberOption;
   value: number;
   onChange: (v: number) => void;
   /** Greyed out and inert - used when a paired switch says "not specified". */
   disabled?: boolean;
+  /** The docs entry to use when `opt.id` has none of its own. */
+  docs?: string;
 }) {
   const tplMark = useTemplateMark();
   return (
@@ -7174,6 +7261,7 @@ function NumberStepper({
       <label className="cfg-number-label">
         <span className="cfg-number-icon"><Glyph icon={opt.icon} /></span>
         {opt.label}
+        <DocLink docs={opt.id} fallback={docs} label={opt.label} />
       </label>
       <div className={`cfg-number-control${tplMark(opt.id)}`}>
         {/* The bar and cross are drawn in CSS (see .cfg-stepper-btn), so the
@@ -7232,7 +7320,10 @@ function ToggleSwitch({
       <div className="cfg-toggle-header" onClick={disabled ? undefined : onToggle} style={disabled ? { cursor: "default", opacity: 0.5 } : undefined}>
         <span className="cfg-toggle-icon"><Glyph icon={option.icon} /></span>
         <div className="cfg-toggle-info">
-          <span className="cfg-toggle-label">{option.label}</span>
+          <span className="cfg-toggle-label">
+            {option.label}
+            <DocLink docs={option.id} label={option.label} />
+          </span>
           {disabled && disabledMessage ? (
             <span className="cfg-toggle-desc cfg-toggle-disabled-msg">{disabledMessage}</span>
           ) : option.description ? (
@@ -7275,6 +7366,7 @@ function TextInput({
       <label className={`cfg-text-label${tplMark(opt.id)}`}>
         <span className="cfg-text-icon"><Glyph icon={opt.icon} /></span>
         <span>{opt.label}</span>
+        <DocLink docs={opt.id} label={opt.label} />
       </label>
       {isMulti ? (
         <textarea
@@ -7343,15 +7435,16 @@ function RetrySection({
         </p>
         <div className="cfg-pills">
           {RETRY_BACKOFF_CHOICES.map((c) => (
-            <button
-              key={c.id}
-              className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
-              onClick={() => onSelect(selectId, c.id)}
-              title={c.description}
-            >
-              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-              <span>{c.label}</span>
-            </button>
+            <PillSlot key={c.id} docs="retryBackoff" label={c.label}>
+              <button
+                className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+                onClick={() => onSelect(selectId, c.id)}
+                title={c.description}
+              >
+                {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                <span>{c.label}</span>
+              </button>
+            </PillSlot>
           ))}
         </div>
         <div className="cfg-numbers-grid">
@@ -7359,16 +7452,19 @@ function RetrySection({
             opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: LuTimer, value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
             value={numbers[delayId] ?? defaults.backoffDelayMs}
             onChange={(v) => onNumberChange(delayId, v)}
+            docs="retryBackoff"
           />
           <NumberStepper
             opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: LuArrowUpToLine, value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
             value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
             onChange={(v) => onNumberChange(maxDelayId, v)}
+            docs="retryBackoff"
           />
           <NumberStepper
             opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: LuDices, value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
             value={jitter}
             onChange={(v) => onNumberChange(jitterId, v)}
+            docs="retryBackoff"
           />
         </div>
       </>
@@ -7380,7 +7476,7 @@ function RetrySection({
       <div className="cfg-section-header">
         <span className="cfg-section-icon"><Glyph icon={LuRepeat} /></span>
         <div>
-          <h3 className="cfg-section-title">Retry</h3>
+          <SectionTitle docs="section:retry">Retry</SectionTitle>
           <p className="cfg-section-desc">
             Two fully independent retry objects, each with its own <code>enabled</code> switch and its own backoff
             curve. <strong>Transport</strong> (<code>retry.transport</code>) covers requests that never completed
@@ -7408,7 +7504,7 @@ function RetrySection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>enabled</code> - retry connectivity failures</span>
+              <span><code>enabled</code> - retry connectivity failures<DocLink docs="transportRetryEnabled" label="Transport retry enabled" /></span>
               <p className="cfg-toggle-desc">When off, transport failures surface immediately - no reconnect handling.</p>
             </div>
           </div>
@@ -7420,7 +7516,7 @@ function RetrySection({
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span><code>waitForReconnect</code> - park on the <code>online</code> event</span>
+                  <span><code>waitForReconnect</code> - park on the <code>online</code> event<DocLink docs="transportWaitForReconnect" label="waitForReconnect" /></span>
                   <p className="cfg-toggle-desc">When off, retries skip the online-wait and just sleep the backoff curve.</p>
                 </div>
               </div>
@@ -7466,7 +7562,7 @@ function RetrySection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>enabled</code> - retry HTTP error statuses</span>
+              <span><code>enabled</code> - retry HTTP error statuses<DocLink docs="httpRetryEnabled" label="HTTP retry enabled" /></span>
               <p className="cfg-toggle-desc">Off (default): 4xx / 5xx surface immediately on the first attempt.</p>
             </div>
           </div>
@@ -7486,7 +7582,7 @@ function RetrySection({
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span><code>perStatusCode</code> - include an example map</span>
+                  <span><code>perStatusCode</code> - include an example map<DocLink docs="httpPerStatusExample" label="HTTP retry perStatusCode" /></span>
                   <p className="cfg-toggle-desc">
                     Per-status overrides: each code takes <code>{"{ retry?, backoffMs?, maxRetries? }"}</code>.
                     Adds an illustrative <code>429</code> / <code>404</code> entry to the generated config.
@@ -7539,7 +7635,7 @@ function NegativeCacheSection({
       <div className="cfg-section-header">
         <span className="cfg-section-icon"><Glyph icon={LuBan} /></span>
         <div>
-          <h3 className="cfg-section-title">Negative Cache</h3>
+          <SectionTitle docs="section:negativeCache">Negative Cache</SectionTitle>
           <p className="cfg-section-desc">
             Remembers that a fetch <em>failed</em>, so a permanently broken asset stops being re-requested on every
             render. Composes with Retry in series rather than competing with it: retry decides how hard to try
@@ -7554,7 +7650,7 @@ function NegativeCacheSection({
           <div className="cfg-switch-thumb" />
         </div>
         <div>
-          <span><code>enabled</code> - remember failures</span>
+          <span><code>enabled</code> - remember failures<DocLink docs="negativeCacheEnabled" label="Negative cache enabled" /></span>
           <p className="cfg-toggle-desc">
             Off by default, and deliberately so: suppression swallows errors, and in development you want to see them.
             Switch it on for production traffic - <code>{"{ enabled: true }"}</code> is the whole opt-in, since every
@@ -7570,7 +7666,7 @@ function NegativeCacheSection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>consult</code> - actually suppress</span>
+              <span><code>consult</code> - actually suppress<DocLink docs="negativeCacheConsult" label="consult" /></span>
               <p className="cfg-toggle-desc">
                 Turn this <strong>off</strong> for rollout mode: records and logs every failure, suppresses nothing. Watch
                 <code> suppressedRequests</code> climb for a day to see what <em>would</em> have been suppressed, then
@@ -7584,7 +7680,7 @@ function NegativeCacheSection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>remember</code> - write new records</span>
+              <span><code>remember</code> - write new records<DocLink docs="negativeCacheRemember" label="remember" /></span>
               <p className="cfg-toggle-desc">Off with <code>consult</code> on drains the existing records without adding any.</p>
             </div>
           </div>
@@ -7594,7 +7690,7 @@ function NegativeCacheSection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>honorServerHeaders</code> - the origin gets the last word</span>
+              <span><code>honorServerHeaders</code> - the origin gets the last word<DocLink docs="negativeCacheHonorServerHeaders" label="honorServerHeaders" /></span>
               <p className="cfg-toggle-desc">
                 <code>Retry-After</code> / <code>Cache-Control</code> on the <em>error</em> response beats the policy below.
                 RFC 9111 already makes 404 and 410 cacheable, so an origin with an opinion about its own errors should win.
@@ -7608,7 +7704,7 @@ function NegativeCacheSection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>transport</code> - remember offline / DNS failures too</span>
+              <span><code>transport</code> - remember offline / DNS failures too<DocLink docs="negativeCacheTransport" label="Negative cache transport" /></span>
               <p className="cfg-toggle-desc">
                 Off by default, and the default worth keeping: a transport failure describes <em>your network</em>, not the
                 asset, so remembering one lets a train tunnel poison the cache for every asset you touched underground.
@@ -7646,15 +7742,16 @@ function NegativeCacheSection({
           </p>
           <div className="cfg-pills">
             {RETRY_BACKOFF_CHOICES.map((c) => (
-              <button
-                key={c.id}
-                className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
-                onClick={() => onSelect("negativeCacheBackoff", c.id)}
-                title={c.description}
-              >
-                {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-                <span>{c.label}</span>
-              </button>
+              <PillSlot key={c.id} docs="negativeCacheBackoff" label={c.label}>
+                <button
+                  className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+                  onClick={() => onSelect("negativeCacheBackoff", c.id)}
+                  title={c.description}
+                >
+                  {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                  <span>{c.label}</span>
+                </button>
+              </PillSlot>
             ))}
           </div>
 
@@ -7682,7 +7779,7 @@ function NegativeCacheSection({
               <div className="cfg-switch-thumb" />
             </div>
             <div>
-              <span><code>perStatusCode</code> - include an example map</span>
+              <span><code>perStatusCode</code> - include an example map<DocLink docs="negativeCachePerStatusExample" label="Negative cache perStatusCode" /></span>
               <p className="cfg-toggle-desc">
                 Per-status overrides: each code takes <code>{"{ remember?, after?, ttlSeconds?, maxTtlSeconds? }"}</code>.
                 Same key space as the retry map, different question - that one asks &ldquo;is this worth re-attempting
@@ -7731,14 +7828,15 @@ function PerItemRetrySection({
   const modePills = (sectionId: string, current: string) => (
     <div className="cfg-pills">
       {PER_ITEM_RETRY_MODE_CHOICES.map((c) => (
-        <button
-          key={c.id}
-          className={`cfg-pill${current === c.id ? " selected" : ""}`}
-          onClick={() => onSelect(sectionId, c.id)}
-          title={c.description}
-        >
-          <span>{c.label}</span>
-        </button>
+        <PillSlot key={c.id} docs="perItemRetryMode" label={c.label}>
+          <button
+            className={`cfg-pill${current === c.id ? " selected" : ""}`}
+            onClick={() => onSelect(sectionId, c.id)}
+            title={c.description}
+          >
+            <span>{c.label}</span>
+          </button>
+        </PillSlot>
       ))}
     </div>
   );
@@ -7757,15 +7855,16 @@ function PerItemRetrySection({
       <>
         <div className="cfg-pills">
           {RETRY_BACKOFF_CHOICES.map((c) => (
-            <button
-              key={c.id}
-              className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
-              onClick={() => onSelect(selectId, c.id)}
-              title={c.description}
-            >
-              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-              <span>{c.label}</span>
-            </button>
+            <PillSlot key={c.id} docs="retryBackoff" label={c.label}>
+              <button
+                className={`cfg-pill${backoff === c.id ? " selected" : ""}`}
+                onClick={() => onSelect(selectId, c.id)}
+                title={c.description}
+              >
+                {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                <span>{c.label}</span>
+              </button>
+            </PillSlot>
           ))}
         </div>
         <div className="cfg-numbers-grid">
@@ -7773,16 +7872,19 @@ function PerItemRetrySection({
             opt={{ id: delayId, label: "backoffDelayMs - base delay", icon: LuTimer, value: defaults.backoffDelayMs, min: 100, max: 30_000, step: 100, unit: "ms" }}
             value={numbers[delayId] ?? defaults.backoffDelayMs}
             onChange={(v) => onNumberChange(delayId, v)}
+            docs="retryBackoff"
           />
           <NumberStepper
             opt={{ id: maxDelayId, label: "maxBackoffDelayMs - delay ceiling", icon: LuArrowUpToLine, value: defaults.maxBackoffDelayMs, min: 1000, max: 600_000, step: 1000, unit: "ms" }}
             value={numbers[maxDelayId] ?? defaults.maxBackoffDelayMs}
             onChange={(v) => onNumberChange(maxDelayId, v)}
+            docs="retryBackoff"
           />
           <NumberStepper
             opt={{ id: jitterId, label: "backoffJitter (0\u20131)", icon: LuDices, value: defaults.backoffJitter, min: 0, max: 1, step: 0.05 }}
             value={jitter}
             onChange={(v) => onNumberChange(jitterId, v)}
+            docs="retryBackoff"
           />
         </div>
       </>
@@ -7794,7 +7896,7 @@ function PerItemRetrySection({
       <div className="cfg-section-header">
         <span className="cfg-section-icon"><Glyph icon={LuRepeat} /></span>
         <div>
-          <h3 className="cfg-section-title">Per-Item Retry Override</h3>
+          <SectionTitle docs="section:perItemRetry">Per-Item Retry Override</SectionTitle>
           <p className="cfg-section-desc">
             <code>GetOptions.retry</code> has the same two-lane shape as the cache-level policy and merges
             <strong> per-lane, per-field</strong> onto it - <code>{"{ transport: { maxRetries: 5 } }"}</code> overrides only
@@ -7818,7 +7920,7 @@ function PerItemRetrySection({
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span><code>enabled</code> - retry connectivity failures for this request</span>
+                  <span><code>enabled</code> - retry connectivity failures for this request<DocLink docs="perItemTransportRetryEnabled" label="Per-item transport retry enabled" /></span>
                   <p className="cfg-toggle-desc">Always emitted when overriding - turn it off to make this one request fail fast while the cache keeps reconnect handling on.</p>
                 </div>
               </div>
@@ -7829,7 +7931,7 @@ function PerItemRetrySection({
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
-                      <span><code>waitForReconnect</code> - park on the <code>online</code> event</span>
+                      <span><code>waitForReconnect</code> - park on the <code>online</code> event<DocLink docs="perItemTransportWaitForReconnect" label="Per-item waitForReconnect" /></span>
                       <p className="cfg-toggle-desc">When off, retries skip the online-wait and just sleep the backoff curve.</p>
                     </div>
                   </div>
@@ -7866,7 +7968,7 @@ function PerItemRetrySection({
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span><code>enabled</code> - retry HTTP error statuses for this request</span>
+                  <span><code>enabled</code> - retry HTTP error statuses for this request<DocLink docs="perItemHttpRetryEnabled" label="Per-item HTTP retry enabled" /></span>
                   <p className="cfg-toggle-desc">Always emitted when overriding - e.g. enable 408/429/5xx retries for just this call (or disable them when the cache has them on).</p>
                 </div>
               </div>
@@ -7885,7 +7987,7 @@ function PerItemRetrySection({
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
-                      <span><code>perStatusCode</code> - include an example map</span>
+                      <span><code>perStatusCode</code> - include an example map<DocLink docs="perItemHttpPerStatusExample" label="Per-item HTTP retry perStatusCode" /></span>
                       <p className="cfg-toggle-desc">Adds the illustrative <code>429</code> / <code>404</code> per-status entries to this request's override.</p>
                     </div>
                   </div>
@@ -7941,7 +8043,7 @@ function IndexTuningSection({
       <div className="cfg-section-header">
         <span className="cfg-section-icon"><Glyph icon={LuPenLine} /></span>
         <div>
-          <h3 className="cfg-section-title">Index Persistence, Coherence &amp; Sync</h3>
+          <SectionTitle docs="section:indexTuning">Index Persistence, Coherence &amp; Sync</SectionTitle>
           <p className="cfg-section-desc">
             When in-memory index mutations reach the backing store, whether the
             index is shared across realms (tab + Service Worker, app + extension),
@@ -7955,15 +8057,16 @@ function IndexTuningSection({
       {/* ── Write cadence (indexPersistence) ──────────── */}
       <div className="cfg-pills" style={{ marginTop: 12 }}>
         {INDEX_MODE_CHOICES.map((c) => (
-          <button
-            key={c.id}
-            className={`cfg-pill${mode === c.id ? " selected" : ""}`}
-            onClick={() => onSelect("indexPersistenceMode", c.id)}
-            title={c.description}
-          >
-            {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-            <span>{c.label}</span>
-          </button>
+          <PillSlot key={c.id} docs="indexPersistenceMode" label={c.label}>
+            <button
+              className={`cfg-pill${mode === c.id ? " selected" : ""}`}
+              onClick={() => onSelect("indexPersistenceMode", c.id)}
+              title={c.description}
+            >
+              {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+              <span>{c.label}</span>
+            </button>
+          </PillSlot>
         ))}
       </div>
       <p className="cfg-text-helper">
@@ -7996,7 +8099,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>flushOnHidden</code> <em>(web only)</em></span>
+            <span><code>flushOnHidden</code> <em>(web only)</em><DocLink docs="indexFlushOnHidden" label="flushOnHidden" /></span>
             <p className="cfg-toggle-desc">
               Also flush pending index writes on <code>pagehide</code> / tab hidden / destroy. On by default.
             </p>
@@ -8007,7 +8110,7 @@ function IndexTuningSection({
       {/* ── Cross-realm coherence (indexCoherence) ────── */}
       <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
         <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
-          <strong>Cross-realm coherence</strong> - share one backing index across
+          <strong><TitleLink docs="section:indexCoherence">Cross-realm coherence</TitleLink></strong> - share one backing index across
           realms. Requires a <em>granular</em> index backend (IndexedDB / OPFS /
           Cache API index on web, SQLite on native); both off by default.
         </p>
@@ -8016,7 +8119,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>readThrough</code></span>
+            <span><code>readThrough</code><DocLink docs="indexReadThrough" label="readThrough" /></span>
             <p className="cfg-toggle-desc">
               Consult the backing index on public reads so cross-realm creates / updates /
               deletes are visible. The designated eviction owner uses this <em>without</em> "shared".
@@ -8028,7 +8131,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>shared</code> (secondary realm)</span>
+            <span><code>shared</code> (secondary realm)<DocLink docs="indexShared" label="shared" /></span>
             <p className="cfg-toggle-desc">
               Marks this holder as a secondary realm: implies read-through and turns local
               periodic sweeps off - exactly one realm should own eviction.
@@ -8047,7 +8150,7 @@ function IndexTuningSection({
       {/* ── Index sync ────────────────────────────────── */}
       <div className="cfg-section cfg-optin-section" style={{ marginTop: 12 }}>
         <p className="cfg-section-desc" style={{ margin: "0 0 8px" }}>
-          <strong>Index sync</strong> - the index says what the cache believes it
+          <strong><TitleLink docs="section:indexSync">Index sync</TitleLink></strong> - the index says what the cache believes it
           has; the disk is what it actually has. They drift when the OS purges a
           directory or a process dies mid-write. A pass reconciles them, and by
           default it <em>repairs without deleting</em>.
@@ -8057,7 +8160,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>onStartup</code> <span className="cfg-explainer-default">on by default</span></span>
+            <span><code>onStartup</code><DocLink docs="syncOnStartup" label="Sync onStartup" /> <span className="cfg-explainer-default">on by default</span></span>
             <p className="cfg-toggle-desc">
               Reconcile shortly after init, off the calling thread - a large cache
               never delays your first frame. Turn it off and nothing runs
@@ -8070,7 +8173,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>periodic</code></span>
+            <span><code>periodic</code><DocLink docs="syncPeriodic" label="Sync periodic" /></span>
             <p className="cfg-toggle-desc">
               Reconcile on a timer as well. Off by default - once per launch is
               truthful enough, and a repeating background walk is a decision worth
@@ -8092,7 +8195,7 @@ function IndexTuningSection({
             <div className="cfg-switch-thumb" />
           </div>
           <div>
-            <span><code>removeOrphanedFiles</code></span>
+            <span><code>removeOrphanedFiles</code><DocLink docs="syncRemoveOrphanedFiles" label="removeOrphanedFiles" /></span>
             <p className="cfg-toggle-desc">
               Let the automatic passes delete as well as repair: rows whose bytes are
               gone, and files no entry claims. Off by default, because on the one
@@ -8567,7 +8670,7 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
       <div className="cfg-sim-header">
         <span className="cfg-section-icon"><Glyph icon={LuChartColumn} /></span>
         <div>
-          <h3 className="cfg-section-title">Live Eviction Preview</h3>
+          <SectionTitle docs="section:evictionPreview">Live Eviction Preview</SectionTitle>
           <p className="cfg-section-desc">
             {totalMB.toFixed(0)} MB cached, {maxSizeMB} MB budget{overBudget ? ` - ${evictedMB.toFixed(0)} MB across ${evictedCount} file${evictedCount !== 1 ? "s" : ""} would be evicted` : " - within budget, no eviction needed"}.
             Sorted by {policyLabel}.
@@ -8628,6 +8731,27 @@ function EvictionSimulation({ policy, halfLifeDays, sizeWeight, ageWeight, maxSi
 }
 
 // ─── Main Page ──────────────────────────────────────────────────────────────
+
+/**
+ * The ids the generic controls look up in `DOCS_LINKS` - every picker
+ * section, toggle card, number and text option - so the smoke script can
+ * hold each to having an entry. Choices are left out because they fall back
+ * to their section's.
+ */
+export function controlDocsKeys(): string[] {
+  const sections = [
+    ...JS_FEATURES, ...NATIVE_FEATURES,
+    VIDEO_STORAGE_MODE, VIDEO_EVICTION_MODE, STORAGE_LAYOUT, DEFAULT_NAMING, MOBILE_LOCATION, URL_SOURCE,
+    PER_ITEM_STRATEGIES, PER_ITEM_NAMING, PER_ITEM_PRIORITY, PER_ITEM_CREDENTIALS, PER_ITEM_URL_SOURCE,
+    PER_ITEM_METHOD, PER_ITEM_RANGE,
+  ];
+  const numbers = [
+    ...NUMBER_OPTIONS, ...VIDEO_NUMBER_OPTIONS, DECAY_HALFLIFE_OPTION, ...DECAY_WEIGHT_OPTIONS,
+    ...TOGGLE_FEATURES.flatMap((t) => t.children ?? []),
+  ];
+  const texts = [...CACHE_TEXT_OPTIONS, ...PER_ITEM_TEXT_OPTIONS, PER_ITEM_BODY_OPTION];
+  return [...sections, ...TOGGLE_FEATURES, ...numbers, ...texts].map((o) => o.id);
+}
 
 // ─── Default state builders ─────────────────────────────────────────────────
 //
@@ -9080,6 +9204,9 @@ function useTemplateMark(): (id: string) => string {
   return (id) => (marks.has(id) ? " tpl-marked" : "");
 }
 
+/** The configured platform, which every docs link selects on the docs site. */
+const DocsPlatformContext = createContext<string | undefined>(undefined);
+
 export function ConfiguratorPage() {
   const [platform, setPlatform] = useState(DEFAULT_PLATFORM);
   const [targetPlatforms, setTargetPlatforms] = useState<string[]>([...DEFAULT_TARGET_PLATFORMS]);
@@ -9463,6 +9590,7 @@ export function ConfiguratorPage() {
 
   return (
     <TemplateMarksContext.Provider value={marks}>
+    <DocsPlatformContext.Provider value={platform}>
     <div className="cfg-page" data-pane-mode={pane.mode} data-narrow={pane.narrow}>
       <div
         ref={pane.layoutRef}
@@ -9541,20 +9669,23 @@ export function ConfiguratorPage() {
             <div className="cfg-section cfg-platform-section">
               {PLATFORM_GROUPS.map((group) => (
                 <div key={group} className="cfg-platform-group">
-                  <div className="cfg-platform-group-label">{group}</div>
+                  <div className="cfg-platform-group-label">
+                    <TitleLink docs={`platformGroup:${group}`}>{group}</TitleLink>
+                  </div>
                   <div className="cfg-pills">
                     {PLATFORMS.filter((p) => p.group === group).map((p) => (
-                      <button
-                        key={p.id}
-                        className={`cfg-pill cfg-pill-platform${platform === p.id ? ` selected${tplMark("platform")}` : ""}`}
-                        onClick={() => handlePlatformSwitch(p.id)}
-                        title={p.description}
-                      >
-                        <span className="cfg-pill-icon cfg-pill-logo">
-                          <PlatformLogo id={p.id} />
-                        </span>
-                        <span>{p.label}</span>
-                      </button>
+                      <PillSlot key={p.id} docs="platform" label={p.label} platform={p.id}>
+                        <button
+                          className={`cfg-pill cfg-pill-platform${platform === p.id ? ` selected${tplMark("platform")}` : ""}`}
+                          onClick={() => handlePlatformSwitch(p.id)}
+                          title={p.description}
+                        >
+                          <span className="cfg-pill-icon cfg-pill-logo">
+                            <PlatformLogo id={p.id} />
+                          </span>
+                          <span>{p.label}</span>
+                        </button>
+                      </PillSlot>
                     ))}
                   </div>
                 </div>
@@ -9567,23 +9698,24 @@ export function ConfiguratorPage() {
                 <div className="cfg-section-header">
                   <span className="cfg-section-icon"><Glyph icon={LuTarget} /></span>
                   <div>
-                    <h3 className="cfg-section-title">Target Platforms</h3>
+                    <SectionTitle docs="section:targetPlatforms">Target Platforms</SectionTitle>
                     <p className="cfg-section-desc">Which platforms will your {platform === "react-native" ? "React Native" : platform === "flutter" ? "Flutter" : "Ionic"} app run on?</p>
                   </div>
                   <span className="cfg-section-mode">pick many</span>
                 </div>
                 <div className="cfg-pills">
                   {allowedHybridTargets(platform).map((t) => (
-                    <button
-                      key={t.id}
-                      className={`cfg-pill${targetPlatforms.includes(t.id) ? ` selected${tplMark("targetPlatforms")}` : ""}`}
-                      onClick={() => handleTargetToggle(t.id)}
-                    >
-                      <span className="cfg-pill-icon cfg-pill-logo">
-                        <Glyph icon={t.icon} />
-                      </span>
-                      <span>{t.label}</span>
-                    </button>
+                    <PillSlot key={t.id} docs="section:targetPlatforms" label={t.label}>
+                      <button
+                        className={`cfg-pill${targetPlatforms.includes(t.id) ? ` selected${tplMark("targetPlatforms")}` : ""}`}
+                        onClick={() => handleTargetToggle(t.id)}
+                      >
+                        <span className="cfg-pill-icon cfg-pill-logo">
+                          <Glyph icon={t.icon} />
+                        </span>
+                        <span>{t.label}</span>
+                      </button>
+                    </PillSlot>
                   ))}
                 </div>
                 {(platform === "react-native" || platform === "ionic") && (targetPlatforms.includes("ios") || targetPlatforms.includes("android")) && (
@@ -9595,12 +9727,16 @@ export function ConfiguratorPage() {
                           iOS backend:
                         </span>
                         <div className="cfg-pills cfg-pills-compact">
-                          <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
-                            C++ Core
-                          </button>
-                          <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
-                            JS Core
-                          </button>
+                          <PillSlot docs="backend" label="iOS C++ Core">
+                            <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "native")}>
+                              C++ Core
+                            </button>
+                          </PillSlot>
+                          <PillSlot docs="backend" label="iOS JS Core">
+                            <button className={`cfg-pill cfg-pill-sm${singleSelections.iosBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("iosBackend", "js")}>
+                              JS Core
+                            </button>
+                          </PillSlot>
                         </div>
                       </div>
                     )}
@@ -9611,12 +9747,16 @@ export function ConfiguratorPage() {
                           Android backend:
                         </span>
                         <div className="cfg-pills cfg-pills-compact">
-                          <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
-                            C++ Core
-                          </button>
-                          <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
-                            JS Core
-                          </button>
+                          <PillSlot docs="backend" label="Android C++ Core">
+                            <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend !== "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "native")}>
+                              C++ Core
+                            </button>
+                          </PillSlot>
+                          <PillSlot docs="backend" label="Android JS Core">
+                            <button className={`cfg-pill cfg-pill-sm${singleSelections.androidBackend === "js" ? " selected" : ""}`} onClick={() => handleSingleSelect("androidBackend", "js")}>
+                              JS Core
+                            </button>
+                          </PillSlot>
                         </div>
                       </div>
                     )}
@@ -9653,7 +9793,7 @@ export function ConfiguratorPage() {
                 <div className="cfg-section-header">
                   <span className="cfg-section-icon"><Glyph icon={LuZap} /></span>
                   <div>
-                    <h3 className="cfg-section-title">Service Worker</h3>
+                    <SectionTitle docs="section:serviceWorker">Service Worker</SectionTitle>
                     <p className="cfg-section-desc">
                       <strong>Strongly recommended</strong> for web builds - serves cached bytes at the
                       original URL with no blob URL memory overhead
@@ -9664,7 +9804,7 @@ export function ConfiguratorPage() {
                   <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}${tplMark("serviceWorker")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
-                  <span>Service Worker enabled (recommended)</span>
+                  <span>Service Worker enabled (recommended)<DocLink docs="serviceWorker" label="Service Worker enabled" /></span>
                 </div>
                 <div className="cfg-sw-details">
                   {toggles.serviceWorker ? (
@@ -9720,7 +9860,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-section-header">
                     <span className="cfg-section-icon"><Glyph icon={PLATFORM_LOGOS[ctx.platform] ?? SiReact} /></span>
                     <div>
-                      <h3 className="cfg-section-title">Hooks</h3>
+                      <SectionTitle docs="section:hooks">Hooks</SectionTitle>
                       <p className="cfg-section-desc">
                         Reactive primitives for {ctx.platform} - these power the Usage
                         snippet on the right. Lazy emission + per-key fan-out under the hood
@@ -9736,7 +9876,7 @@ export function ConfiguratorPage() {
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
-                      <span>Use framework hooks (recommended)</span>
+                      <span>Use framework hooks (recommended)<DocLink docs="hooksEnabled" label="Use framework hooks" /></span>
                       <p className="cfg-toggle-desc">
                         On by default - the Usage snippet shows the idiomatic reactive
                         primitives. Flip off for the imperative <code>cache.get(url)</code>{" "}
@@ -9762,15 +9902,16 @@ export function ConfiguratorPage() {
                             )}
                             <div className="cfg-pills">
                               {row.items.map((h) => (
-                                <button
-                                  key={h.id}
-                                  className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
-                                  onClick={() => toggleHook(h.id)}
-                                  title={h.description}
-                                >
-                                  <span className="cfg-pill-icon cfg-pill-logo"><Glyph icon={PLATFORM_LOGOS[ctx.platform] ?? SiReact} /></span>
-                                  <span>{h.label}</span>
-                                </button>
+                                <PillSlot key={h.id} docs={h.kind === "hoc" ? "hocs" : "hooks"} label={h.label}>
+                                  <button
+                                    className={`cfg-pill${chosen.includes(h.id) ? " selected" : ""}`}
+                                    onClick={() => toggleHook(h.id)}
+                                    title={h.description}
+                                  >
+                                    <span className="cfg-pill-icon cfg-pill-logo"><Glyph icon={PLATFORM_LOGOS[ctx.platform] ?? SiReact} /></span>
+                                    <span>{h.label}</span>
+                                  </button>
+                                </PillSlot>
                               ))}
                             </div>
                           </div>
@@ -9797,7 +9938,7 @@ export function ConfiguratorPage() {
               <div className="cfg-section-header">
                 <span className="cfg-section-icon"><Glyph icon={LuTag} /></span>
                 <div>
-                  <h3 className="cfg-section-title">Identity &amp; Path</h3>
+                  <SectionTitle docs="section:identity">Identity &amp; Path</SectionTitle>
                   <p className="cfg-section-desc">Cache name (used as a namespace) and where files live on disk.</p>
                 </div>
               </div>
@@ -9846,7 +9987,7 @@ export function ConfiguratorPage() {
               <div className="cfg-section-header">
                 <span className="cfg-section-icon"><Glyph icon={LuSettings} /></span>
                 <div>
-                  <h3 className="cfg-section-title">General</h3>
+                  <SectionTitle docs="section:general">General</SectionTitle>
                   <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
                 </div>
               </div>
@@ -9867,7 +10008,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Default TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                  <span>Default TTL not specified<DocLink docs="defaultTtlUnset" label="Default TTL not specified" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">
                     Emits <code>null</code> - the cache has no lifetime of its own, so <code>Cache-Control</code> / <code>Expires</code> decide, and entries with no headers live until eviction. Turn this off to name a lifetime with the picker above; a picker left at <strong>0 days</strong> then emits a literal <code>0</code>, which means <em>expire immediately</em> - still cached, but every read revalidates.
                   </p>
@@ -9884,7 +10025,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Ignore Server Cache Headers</span>
+                  <span>Ignore Server Cache Headers<DocLink docs="ignoreServerHeaders" label="Ignore Server Cache Headers" /></span>
                   <p className="cfg-toggle-desc">Bypass Cache-Control / Expires headers globally. Content is cached indefinitely unless you set an explicit TTL.</p>
                 </div>
               </div>
@@ -9894,7 +10035,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                  <span>Include query string in cache key<DocLink docs="includeQueryString" label="Include query string in cache key" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing.</p>
                 </div>
               </div>
@@ -9905,7 +10046,7 @@ export function ConfiguratorPage() {
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
-                    <span>App cookie store <span className="cfg-explainer-default">default on</span></span>
+                    <span>App cookie store<DocLink docs="cookies" label="App cookie store" /> <span className="cfg-explainer-default">default on</span></span>
                     <p className="cfg-toggle-desc">Cache requests take part in the session the rest of your app already has - <code>HTTPCookieStorage</code> on iOS, the WebView store on Android - so a login performed anywhere is presented here, and a <code>Set-Cookie</code> is stored for the next request. The cache never keeps a cookie itself. Turn off for a public or shared origin that should never see ambient credentials; a <code>Cookie</code> header you pass yourself still works either way.</p>
                   </div>
                 </div>
@@ -9916,7 +10057,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-section-header">
                     <span className="cfg-section-icon"><Glyph icon={LuCookie} /></span>
                     <div>
-                      <h3 className="cfg-section-title">Credentials Mode <span className="cfg-explainer-default">default unset</span></h3>
+                      <SectionTitle docs="cacheCredentials" badge={<span className="cfg-explainer-default">default unset</span>}>Credentials Mode</SectionTitle>
                       <p className="cfg-section-desc">
                         Whether cache requests carry the user's cookies. The
                         browser owns the jar - there is no store to opt into the
@@ -9929,15 +10070,16 @@ export function ConfiguratorPage() {
                   </div>
                   <div className="cfg-pills" style={{ marginTop: 12 }}>
                     {CACHE_CREDENTIALS_CHOICES.map((c) => (
-                      <button
-                        key={c.id}
-                        className={`cfg-pill${(singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS) === c.id ? " selected" : ""}`}
-                        onClick={() => handleSingleSelect("cacheCredentials", c.id)}
-                        title={c.description}
-                      >
-                        {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-                        <span>{c.label}</span>
-                      </button>
+                      <PillSlot key={c.id} docs={`cacheCredentials.${c.id}`} fallback="cacheCredentials" label={c.label}>
+                        <button
+                          className={`cfg-pill${(singleSelections.cacheCredentials ?? DEFAULT_CACHE_CREDENTIALS) === c.id ? " selected" : ""}`}
+                          onClick={() => handleSingleSelect("cacheCredentials", c.id)}
+                          title={c.description}
+                        >
+                          {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                          <span>{c.label}</span>
+                        </button>
+                      </PillSlot>
                     ))}
                   </div>
                   <p className="cfg-text-helper">
@@ -9952,7 +10094,7 @@ export function ConfiguratorPage() {
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
-                    <span>Share cookies with Dart's HTTP client <span className="cfg-explainer-default">default on</span></span>
+                    <span>Share cookies with Dart's HTTP client<DocLink docs="shareDartCookies" label="Share cookies with Dart's HTTP client" /> <span className="cfg-explainer-default">default on</span></span>
                     <p className="cfg-toggle-desc">Flutter is the one SDK where the app's HTTP client is not the cache's: <code>dart:io</code> - and so <code>package:http</code> and dio - keeps its cookies in the VM, where <code>URLSession</code> and OkHttp cannot see them, so a login would leave cache requests unauthenticated. Creating the cache installs a global <code>HttpOverrides</code> that carries cookies both ways, and <code>dispose()</code> takes it back out. Turn off if a process-wide override is too much reach - every <code>dart:io</code> request passes through it - and either scope it yourself with <code>MediaCacheHttpOverrides.install(cache.cookies, shouldSync: ...)</code> or hand each login over through <code>cache.cookies</code>.</p>
                   </div>
                 </div>
@@ -9963,7 +10105,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Stale-if-error fallback <span className="cfg-explainer-default">default on</span></span>
+                  <span>Stale-if-error fallback<DocLink docs="staleIfError" label="Stale-if-error fallback" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">Serve <em>expired</em> cached bytes as a last resort when the refetch fails (RFC 5861) - great for flaky networks and offline. When off, a failed fetch with only expired bytes throws instead. Accepts a window in seconds via <code>staleIfError</code>; overridable per request.</p>
                 </div>
               </div>
@@ -9972,7 +10114,7 @@ export function ConfiguratorPage() {
                 <div className="cfg-section-header">
                   <span className="cfg-section-icon"><Glyph icon={LuScrollText} /></span>
                   <div>
-                    <h3 className="cfg-section-title">Log Level <span className="cfg-explainer-default">default warn</span></h3>
+                    <SectionTitle docs="logLevel" badge={<span className="cfg-explainer-default">default warn</span>}>Log Level</SectionTitle>
                     <p className="cfg-section-desc">
                       Minimum severity the cache emits. Records are structured -
                       a stable event name plus typed fields - and go to the
@@ -9984,15 +10126,16 @@ export function ConfiguratorPage() {
                 </div>
                 <div className="cfg-pills" style={{ marginTop: 12 }}>
                   {LOG_LEVEL_CHOICES.map((c) => (
-                    <button
-                      key={c.id}
-                      className={`cfg-pill${(singleSelections.logLevel ?? DEFAULT_LOG_LEVEL) === c.id ? " selected" : ""}`}
-                      onClick={() => handleSingleSelect("logLevel", c.id)}
-                      title={c.description}
-                    >
-                      {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
-                      <span>{c.label}</span>
-                    </button>
+                    <PillSlot key={c.id} docs={`logLevel.${c.id}`} fallback="logLevel" label={c.label}>
+                      <button
+                        className={`cfg-pill${(singleSelections.logLevel ?? DEFAULT_LOG_LEVEL) === c.id ? " selected" : ""}`}
+                        onClick={() => handleSingleSelect("logLevel", c.id)}
+                        title={c.description}
+                      >
+                        {c.icon && <span className="cfg-pill-icon"><Glyph icon={c.icon} /></span>}
+                        <span>{c.label}</span>
+                      </button>
+                    </PillSlot>
                   ))}
                 </div>
                 <p className="cfg-text-helper">
@@ -10004,7 +10147,7 @@ export function ConfiguratorPage() {
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
-                    <span>Custom logger <span className="cfg-explainer-default">default off</span></span>
+                    <span>Custom logger<DocLink docs="customLogger" label="Custom logger" /> <span className="cfg-explainer-default">default off</span></span>
                     <p className="cfg-toggle-desc">Install your own sink - one method, called with a level, a stable event name and typed fields. Off, records go to the platform log (<code>console</code>, <code>os_log</code>, logcat, <code>dart:developer</code>). Filtering already happened, so the sink never re-checks the level.</p>
                   </div>
                 </div>
@@ -10015,7 +10158,7 @@ export function ConfiguratorPage() {
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
-                      <span>Forward trace from native <span className="cfg-explainer-default">default off</span></span>
+                      <span>Forward trace from native<DocLink docs="forwardTrace" label="Forward trace from native" /> <span className="cfg-explainer-default">default off</span></span>
                       <p className="cfg-toggle-desc">Let <code>trace</code> records from the C++ core reach your logger too. They arrive at chunk frequency, so the bridge holds them back unless you ask - turn this on while debugging a single playback session, not in production.</p>
                     </div>
                   </div>
@@ -10026,7 +10169,7 @@ export function ConfiguratorPage() {
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
-                    <span>Redact URLs <span className="cfg-explainer-default">default on</span></span>
+                    <span>Redact URLs<DocLink docs="redactUrls" label="Redact URLs" /> <span className="cfg-explainer-default">default on</span></span>
                     <p className="cfg-toggle-desc">Strip the query string and any credentials before a URL is logged - a signed S3 or CloudFront URL carries its authorisation there, and log aggregators keep what you send them. Turn off only against a local origin.</p>
                   </div>
                 </div>
@@ -10036,19 +10179,19 @@ export function ConfiguratorPage() {
                 <div className="cfg-section-header">
                   <span className="cfg-section-icon"><Glyph icon={LuTimer} /></span>
                   <div>
-                    <h3 className="cfg-section-title">TTL Resolution</h3>
+                    <SectionTitle docs="section:ttl">TTL Resolution</SectionTitle>
                     <p className="cfg-section-desc">How freshness is determined - click a mode to configure</p>
                   </div>
                 </div>
                 <div className="cfg-explainer-grid">
                   <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
-                    <strong>Server-Driven</strong> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
+                    <strong>Server-Driven</strong><DocLink docs="ttlMode.server-driven" label="Server-driven TTL" /> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
                   </div>
                   <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
-                    <strong>Explicit</strong> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
+                    <strong>Explicit</strong><DocLink docs="ttlMode.explicit" label="Explicit TTL" /> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
                   </div>
                   <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
-                    <strong>Cache-Everything</strong> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
+                    <strong>Cache-Everything</strong><DocLink docs="ttlMode.cache-everything" label="Cache-everything TTL" /> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
                   </div>
                 </div>
                 <div className="cfg-ttl-cascade">
@@ -10076,7 +10219,7 @@ export function ConfiguratorPage() {
               <div className="cfg-section-header">
                 <span className="cfg-section-icon"><Glyph icon={LuClapperboard} /></span>
                 <div>
-                  <h3 className="cfg-section-title">Video Streaming Defaults</h3>
+                  <SectionTitle docs="section:videoStreaming">Video Streaming Defaults</SectionTitle>
                   <p className="cfg-section-desc">
                     Per-session streaming knobs shown in the Usage snippet - the one-shot head warm
                     before playback and the sliding fetch-ahead window kept buffered ahead of the
@@ -10120,7 +10263,7 @@ export function ConfiguratorPage() {
                       <div className="cfg-section-header">
                         <span className="cfg-section-icon"><Glyph icon={section.icon} /></span>
                         <div>
-                          <h3 className="cfg-section-title">{section.label}</h3>
+                          <SectionTitle docs={section.id}>{section.label}</SectionTitle>
                           <p className="cfg-section-desc">{section.description}</p>
                         </div>
                       </div>
@@ -10132,7 +10275,7 @@ export function ConfiguratorPage() {
                           <div className="cfg-switch-thumb" />
                         </div>
                         <div>
-                          <span>Bind cache to a state manager</span>
+                          <span>Bind cache to a state manager<DocLink docs="stateEnabled" label="Bind cache to a state manager" /></span>
                           <p className="cfg-toggle-desc">
                             Off by default - the cache works without one. Pick a
                             binding here only if your app already lives in Redux,
@@ -10353,13 +10496,13 @@ export function ConfiguratorPage() {
                       <div className="cfg-eviction-explainer">
                         <div className="cfg-explainer-grid">
                           <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "decay")}>
-                            <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns - an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
+                            <strong>Decay</strong><DocLink docs="eviction.decay" fallback="eviction" label="Decay" /> <span className="cfg-explainer-default">default</span> - Combines recency and frequency using exponential decay. Each access boosts the entry's score, but that score naturally fades over time (controlled by the half-life). Adapts to changing usage patterns - an item that was popular last week but unused this week will gracefully lose priority. Optional size and age weights let you further tune the trade-off.
                           </div>
                           <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lru")}>
-                            <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
+                            <strong>LRU</strong><DocLink docs="eviction.lru" fallback="eviction" label="LRU" /> - Evicts the entry that was <em>accessed longest ago</em>. Simple and predictable. Works well when recent access is a good predictor of future access. No configuration needed.
                           </div>
                           <div className={`cfg-explainer-card${ctx.singleSelections.eviction === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("eviction", "lfu")}>
-                            <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
+                            <strong>LFU</strong><DocLink docs="eviction.lfu" fallback="eviction" label="LFU" /> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently popular items. Can be slow to adapt if access patterns change, since old popular items hold their counts.
                           </div>
                         </div>
                       </div>
@@ -10370,7 +10513,7 @@ export function ConfiguratorPage() {
                         <div className="cfg-section-header">
                           <span className="cfg-section-icon"><Glyph icon={LuSlidersHorizontal} /></span>
                           <div>
-                            <h3 className="cfg-section-title">Decay Settings</h3>
+                            <SectionTitle docs="section:decay">Decay Settings</SectionTitle>
                             <p className="cfg-section-desc">
                               The decay algorithm computes <code>score × exp(weight × value)</code> per entry.
                               Lowest score = evicted first. Weights multiply the score: positive protects, negative penalizes.
@@ -10433,16 +10576,16 @@ export function ConfiguratorPage() {
                       <div className="cfg-eviction-explainer">
                         <div className="cfg-explainer-grid">
                           <div className={`cfg-explainer-card${nativePolicy === "decay" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "decay")}>
-                            <strong>Decay</strong> <span className="cfg-explainer-default">default</span> - C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
+                            <strong>Decay</strong><DocLink docs="native-eviction.decay" fallback="native-eviction" label="Decay" /> <span className="cfg-explainer-default">default</span> - C++ core mirrors the JS algorithm: time-weighted decay with a configurable half-life. Each access boosts the score; size/age weights tune the trade-off.
                           </div>
                           <div className={`cfg-explainer-card${nativePolicy === "lru" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lru")}>
-                            <strong>LRU</strong> - Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
+                            <strong>LRU</strong><DocLink docs="native-eviction.lru" fallback="native-eviction" label="LRU" /> - Evicts the entry that was <em>accessed longest ago</em>. Fast, predictable, no tuning needed.
                           </div>
                           <div className={`cfg-explainer-card${nativePolicy === "lfu" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "lfu")}>
-                            <strong>LFU</strong> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
+                            <strong>LFU</strong><DocLink docs="native-eviction.lfu" fallback="native-eviction" label="LFU" /> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
                           </div>
                           <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
-                            <strong>Custom</strong> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                            <strong>Custom</strong><DocLink docs="native-eviction.custom" fallback="native-eviction" label="Custom" /> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
                           </div>
                         </div>
                       </div>
@@ -10452,7 +10595,7 @@ export function ConfiguratorPage() {
                         <div className="cfg-section-header">
                           <span className="cfg-section-icon"><Glyph icon={LuSlidersHorizontal} /></span>
                           <div>
-                            <h3 className="cfg-section-title">Decay Settings (C++ core)</h3>
+                            <SectionTitle docs="section:decay">Decay Settings (C++ core)</SectionTitle>
                             <p className="cfg-section-desc">
                               Same algorithm as the JS core - <code>score × exp(weight × value)</code>.
                               Lowest score evicts first; weights multiply the score (positive protects, negative penalises).
@@ -10694,7 +10837,7 @@ export function ConfiguratorPage() {
               <div className="cfg-section-header">
                 <span className="cfg-section-icon"><Glyph icon={LuKey} /></span>
                 <div>
-                  <h3 className="cfg-section-title">Identity Overrides &amp; Headers</h3>
+                  <SectionTitle docs="section:perItemIdentity">Identity Overrides &amp; Headers</SectionTitle>
                   <p className="cfg-section-desc">Custom cacheKey{itemCaps.identity ? ", filename" : ""}, tags and request headers - leave blank to skip.</p>
                 </div>
               </div>
@@ -10727,7 +10870,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>TTL not specified <span className="cfg-explainer-default">default on</span></span>
+                  <span>TTL not specified<DocLink docs="perItemTtlUnset" label="Per-item TTL not specified" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">
                     Emits <code>null</code> - this request inherits the cache's <code>defaultTTL</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
                   </p>
@@ -10743,7 +10886,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Force through an active suppression window</span>
+                  <span>Force through an active suppression window<DocLink docs="perItemNegativeCacheBypass" label="Force through an active suppression window" /></span>
                   <p className="cfg-toggle-desc">
                     Emits <code>{"negativeCache: { consult: false }"}</code> - the escape hatch a &ldquo;try again&rdquo;
                     button sends. Only meaningful with the Negative Cache section switched on above.
@@ -10755,7 +10898,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Pin entry (exclude from eviction &amp; sweeps)</span>
+                  <span>Pin entry (exclude from eviction &amp; sweeps)<DocLink docs="perItemPinned" label="Pin entry" /></span>
                   <p className="cfg-toggle-desc">Pinned entries are kept regardless of size pressure.</p>
                 </div>
               </div>
@@ -10764,7 +10907,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Prefetch this URL (warm ahead of first use)</span>
+                  <span>Prefetch this URL (warm ahead of first use)<DocLink docs="perItemPrefetch" label="Prefetch this URL" /></span>
                   <p className="cfg-toggle-desc">Fetches the entry into the cache before it's first needed, fire-and-forget at low priority so it stays behind foreground requests. Idempotent - a no-op if it's already cached.</p>
                 </div>
               </div>
@@ -10773,7 +10916,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Ignore server cache headers (this entry only)</span>
+                  <span>Ignore server cache headers (this entry only)<DocLink docs="perItemIgnoreHeaders" label="Ignore server cache headers for this entry" /></span>
                   <p className="cfg-toggle-desc">Overrides the cache-level <code>ignoreServerHeaders</code> for this single call.</p>
                 </div>
               </div>
@@ -10782,7 +10925,7 @@ export function ConfiguratorPage() {
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
-                  <span>Include query string in cache key <span className="cfg-explainer-default">default on</span></span>
+                  <span>Include query string in cache key<DocLink docs="perItemIncludeQueryString" label="Per-item include query string in cache key" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">When off, <code>?v=2</code> and <code>?t=cached</code> hit the same cache entry - the query is stripped before hashing. Per-item override of the cache-level setting.</p>
                 </div>
               </div>
@@ -10868,6 +11011,7 @@ export function ConfiguratorPage() {
         </button>
       )}
     </div>
+    </DocsPlatformContext.Provider>
     </TemplateMarksContext.Provider>
   );
 }

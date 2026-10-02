@@ -15,8 +15,13 @@ import {
   generateCode,
   templateEngineLine,
   templateMarks,
+  controlDocsKeys,
   type ConfigTemplate,
 } from "../src/components/configurator/Configurator.js";
+import { DOCS_LINKS } from "../src/components/configurator/docsLinks.js";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import GithubSlugger from "github-slugger";
 
 function ctxFor(t: ConfigTemplate) {
   return {
@@ -973,6 +978,66 @@ for (const platform of Object.keys(NEGATIVE_ON)) {
     }
   }
   console.log(`✓ negative-cache per-item`);
+}
+
+// Docs links: every control resolves to a page and heading that exist.
+// Docusaurus only warns about a broken anchor, and could not see these
+// anyway - the configurator builds them at runtime.
+{
+  const docsDir = fileURLToPath(new URL("../docs/", import.meta.url));
+  const configuratorSrc = readFileSync(
+    fileURLToPath(new URL("../src/components/configurator/Configurator.tsx", import.meta.url)),
+    "utf8",
+  );
+  const anchorsByPage = new Map<string, Set<string> | null>();
+  // The ids Docusaurus gives a page's headings: github-slugger over the
+  // heading's text, deduplicated per page, skipping fenced code.
+  const anchorsOf = (page: string): Set<string> | null => {
+    if (anchorsByPage.has(page)) return anchorsByPage.get(page)!;
+    const file = [".mdx", ".md"].map((ext) => `${docsDir}${page}${ext}`).find(existsSync);
+    let anchors: Set<string> | null = null;
+    if (file) {
+      anchors = new Set();
+      const slugger = new GithubSlugger();
+      let fence: string | null = null;
+      for (const line of readFileSync(file, "utf8").split("\n")) {
+        const marker = line.match(/^\s*(```|~~~)/)?.[1];
+        if (marker) fence = fence === marker ? null : (fence ?? marker);
+        if (fence || marker) continue;
+        const heading = line.match(/^#{2,6}\s+(.+?)\s*$/)?.[1];
+        if (!heading) continue;
+        const text = heading
+          .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/<[^>]+>/g, "")
+          .replace(/[`*]/g, "");
+        anchors.add(slugger.slug(text));
+      }
+    }
+    anchorsByPage.set(page, anchors);
+    return anchors;
+  };
+
+  const broken: string[] = [];
+  for (const [key, target] of Object.entries(DOCS_LINKS)) {
+    const [page, anchor] = target.split("#");
+    const anchors = anchorsOf(page);
+    if (!anchors) broken.push(`${key}: no doc ${page}`);
+    else if (anchor && !anchors.has(anchor)) broken.push(`${key}: no heading #${anchor} in ${page}`);
+  }
+
+  // Choice keys (`section.choice`) fall back to their section's entry, so
+  // only the rest have to exist.
+  const sourceKeys = [...configuratorSrc.matchAll(/\b(?:docs|fallback)="([^"]+)"|opt=\{\{ id: "([^"]+)"/g)]
+    .map((m) => m[1] ?? m[2]);
+  const missing = [...new Set([...controlDocsKeys(), ...sourceKeys])]
+    .filter((key) => !key.includes(".") && !(key in DOCS_LINKS));
+
+  for (const b of broken) console.error(`✗ docs link ${b}`);
+  for (const key of missing) console.error(`✗ docs link: no entry for control "${key}"`);
+  failures += broken.length + missing.length;
+  if (broken.length + missing.length === 0) {
+    console.log(`✓ docs links (${Object.keys(DOCS_LINKS).length} entries)`);
+  }
 }
 
 if (failures > 0) {
