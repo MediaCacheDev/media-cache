@@ -21,7 +21,7 @@ non-media asset where you need the raw bytes.
 const result = await cache.get("https://api.example.com/config.json")
 
 // Parse as JSON
-const config = await result.json<{ version: number }>()
+const config = await result.json()
 
 // Or read as a UTF-8 string
 const readme = await (await cache.get("https://cdn.example.com/readme.txt")).text()
@@ -77,7 +77,7 @@ JSI install completing after JS startup is picked up automatically):
 ```typescript
 // React Native - reading JSON through the cache (any of these work):
 const result = await cache.get("https://api.example.com/config.json")
-const config = await result.json<{ version: number }>()
+const config = await result.json()
 ```
 
 </TabItem>
@@ -114,7 +114,7 @@ const result = await cache.get("https://api.example.com/config.json");
 
 const buf:    ArrayBuffer = await result.data();
 const body:   string      = await result.text();
-const config: { version: number } = await result.json<{ version: number }>();
+const config: { version: number } = await result.json();
 ```
 
 All three are async and read the cached file once per call. On the JS engine

@@ -1257,7 +1257,7 @@ videoElement.src = stream.src  // MSE object URL, or SW-served src
 // URL involved, and nothing to release.
 const config = await (await cache.get("https://api.example.com/config.json", {
   strategy: "stale-while-revalidate",   // render the cached copy, refresh behind it
-})).json<{ version: number }>()
+})).json()
 ```
 
 The framework hooks above call `release()` for you on unmount - in vanilla JS
@@ -1698,7 +1698,7 @@ console.log(result?.src, result?.fromCache);   // src goes straight into <img sr
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
 const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
-const config = await api?.json<{ version: number }>();
+const config = await api?.json();
 
 // Check existence
 const isCached = await cache.has('image.jpg');
@@ -1965,8 +1965,7 @@ const result = await cache.get("https://cdn.example.com/image.jpg");
 
 // Not only media: a JSON API response is an entry like any other, and the
 // resolved CachedMedia carries the body readers.
-const config = await (await cache.get("https://api.example.com/config.json"))
-  .json<{ version: number }>();
+const config = await (await cache.get("https://api.example.com/config.json")).json();
 ```
 
 For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](#electron-integration).
@@ -2126,8 +2125,6 @@ const cache = MediaCache.create({
   // ── Signed URLs & plugins ───────────────────────────────────────────
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult> - config-level resolver
   plugins: [],                                         // MediaCachePlugin[] - encrypt / sign / namespace / veto-evict
-
-  // ── Strategies (already covered above) ──────────────────────────────
 })
 ```
 
@@ -3209,7 +3206,7 @@ non-media asset where you need the raw bytes.
 const result = await cache.get("https://api.example.com/config.json")
 
 // Parse as JSON
-const config = await result.json<{ version: number }>()
+const config = await result.json()
 
 // Or read as a UTF-8 string
 const readme = await (await cache.get("https://cdn.example.com/readme.txt")).text()
@@ -3264,7 +3261,7 @@ JSI install completing after JS startup is picked up automatically):
 ```typescript
 // React Native - reading JSON through the cache (any of these work):
 const result = await cache.get("https://api.example.com/config.json")
-const config = await result.json<{ version: number }>()
+const config = await result.json()
 ```
 
 ### Reading cached data directly (Flutter)
@@ -3299,7 +3296,7 @@ const result = await cache.get("https://api.example.com/config.json");
 
 const buf:    ArrayBuffer = await result.data();
 const body:   string      = await result.text();
-const config: { version: number } = await result.json<{ version: number }>();
+const config: { version: number } = await result.json();
 ```
 
 All three are async and read the cached file once per call. On the JS engine

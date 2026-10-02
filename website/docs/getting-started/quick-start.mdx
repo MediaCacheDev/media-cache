@@ -487,7 +487,7 @@ videoElement.src = stream.src  // MSE object URL, or SW-served src
 // URL involved, and nothing to release.
 const config = await (await cache.get("https://api.example.com/config.json", {
   strategy: "stale-while-revalidate",   // render the cached copy, refresh behind it
-})).json<{ version: number }>()
+})).json()
 ```
 
 The framework hooks above call `release()` for you on unmount - in vanilla JS
@@ -931,7 +931,7 @@ console.log(result?.src, result?.fromCache);   // src goes straight into <img sr
 // Not only media: a JSON API response is an entry like any other, and the
 // returned CachedMedia carries the body readers.
 const api = await cache.get('https://api.example.com/config.json', { strategy: 'stale-while-revalidate' });
-const config = await api?.json<{ version: number }>();
+const config = await api?.json();
 
 // Check existence
 const isCached = await cache.has('image.jpg');
@@ -1202,8 +1202,7 @@ const result = await cache.get("https://cdn.example.com/image.jpg");
 
 // Not only media: a JSON API response is an entry like any other, and the
 // resolved CachedMedia carries the body readers.
-const config = await (await cache.get("https://api.example.com/config.json"))
-  .json<{ version: number }>();
+const config = await (await cache.get("https://api.example.com/config.json")).json();
 ```
 
 For IPC bridging between main and renderer, hybrid patterns, and a full feature compatibility matrix, see [Electron Integration](/web-serving/electron).
