@@ -244,6 +244,64 @@ html {
   box-shadow: inset var(--otoe-rule) 0 0 var(--otoe-gold);
 }
 
+/* Rail and hover tint run out to the window edge. Infima indents the menu
+   and each nested list, which leaves the rail floating in from the edge, so
+   the indent moves into the link's own padding instead - the label lands
+   where it did, the link's box starts at the edge. */
+.theme-doc-sidebar-container .menu,
+.theme-doc-sidebar-container .menu__list {
+  padding-left: 0;
+}
+
+.theme-doc-sidebar-container .menu__link {
+  padding-left: calc(0.5rem + var(--mc-sidebar-level, 1) * var(--ifm-menu-link-padding-horizontal));
+}
+
+.theme-doc-sidebar-container [class*="-level-2"] { --mc-sidebar-level: 2; }
+.theme-doc-sidebar-container [class*="-level-3"] { --mc-sidebar-level: 3; }
+.theme-doc-sidebar-container [class*="-level-4"] { --mc-sidebar-level: 4; }
+
+/* The same in the hamburger drawer, out to both edges. Its main-menu panel
+   has no level classes, so depth is counted from how deeply lists nest. */
+.navbar-sidebar__item.menu {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.navbar-sidebar .menu__list .menu__list {
+  padding-left: 0;
+  --mc-sidebar-level: 2;
+}
+
+.navbar-sidebar .menu__list .menu__list .menu__list { --mc-sidebar-level: 3; }
+.navbar-sidebar .menu__list .menu__list .menu__list .menu__list { --mc-sidebar-level: 4; }
+
+.navbar-sidebar .menu__link {
+  padding-left: calc(0.5rem + var(--mc-sidebar-level, 1) * var(--ifm-menu-link-padding-horizontal));
+  padding-right: calc(0.5rem + var(--ifm-menu-link-padding-horizontal));
+}
+
+/* A category row is a link plus a caret button; the row carries the hover
+   tint, so the caret keeps its inset here rather than on the panel. */
+.navbar-sidebar .menu__list-item-collapsible {
+  padding-right: 0.5rem;
+}
+
+.navbar-sidebar .menu__list-item-collapsible > .menu__link {
+  padding-right: var(--ifm-menu-link-padding-horizontal);
+}
+
+.navbar-sidebar__back {
+  margin-left: 0;
+  width: 100%;
+}
+
+/* The platform checklist keeps its two hover pills where they were. */
+.navbar-sidebar .mc-selector-row {
+  padding-left: calc(0.3rem + 0.5rem + var(--ifm-menu-link-padding-horizontal));
+  padding-right: calc(0.3rem + 0.5rem);
+}
+
 /* ── Selection and caret ───────────────────────────────────────────────────
    Selected text is the ground colour on a gold fill - how the Configurator
    draws a selected template - rather than the browser's blue, the one colour
