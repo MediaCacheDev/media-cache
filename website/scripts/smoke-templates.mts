@@ -13,6 +13,8 @@ import {
   buildDefaultToggles,
   buildDefaultNumbers,
   generateCode,
+  templateEngineLine,
+  templateMarks,
   type ConfigTemplate,
 } from "../src/components/configurator/Configurator.js";
 
@@ -21,71 +23,272 @@ function ctxFor(t: ConfigTemplate) {
     platform: t.platform ?? DEFAULT_PLATFORM,
     targetPlatforms: t.targetPlatforms ? [...t.targetPlatforms] : [...DEFAULT_TARGET_PLATFORMS],
     singleSelections: { ...buildDefaultSingleSelections(), ...t.singleSelections },
-    multiSelections: { video: [], ...t.multiSelections },
+    multiSelections: { video: [], hooks: ["useCachedMedia"], ...t.multiSelections },
     toggles: { ...buildDefaultToggles(), ...t.toggles },
     numbers: { ...buildDefaultNumbers(), ...t.numbers },
     texts: { ...t.texts },
   };
 }
 
-const EXPECT: Record<string, { all: RegExp[]; verboseOnly?: RegExp[] }> = {
-  "cross-platform-mobile": {
+const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnly?: RegExp[] }> = {
+  "short-video-feed": {
     all: [
-      /stale.?while.?revalidate|STALE_WHILE_REVALIDATE/i,
-      /through/, // write-through index persistence
-      /proactive.?sweep/i,
-      /resolveSignedUrl/, // signed URLs via config-level resolver
-      /user-avatars\/alice/, // usage + per-item go by stable cache key
-      /prefetchSeconds[:= ]+10/,
-      /fetchAheadSeconds[:= ]+5/,
-      /Authorization/,
-      /pinned/i,
-      /defaultTTL|default_ttl/i,
+      /web: \(\) => JsMediaCache\.create\(\{[^}]*videoEvictionMode: "chunk"/, // chunked on the JS core too
+      /ios: \(\) => NativeMediaCache\.create\(\{[^}]*videoEvictionMode: "chunk"/,
+      /proactiveSweep: \{ enabled: true, targetPercent: 40, intervalHours: 6 \}/,
+      /defaultTTL: 2 \* 86_400/,
+      /prefetchSeconds: 2/,
+      /fetchAheadSeconds: 8/,
+      /priority: "low"/,
+      /cache\.prefetch\(/,
     ],
   },
-  "offline-first-pwa": {
-    // Cache API is the default adapter, so minimal mode correctly omits
-    // the storage line - only require it in verbose output.
-    all: [/registerMediaCacheSW|serviceWorker/i, /1000 \* 1024 \* 1024|maxSizeBytes: 1000/],
-    verboseOnly: [/CacheApiStorageAdapter/],
-  },
-  "video-streaming-web": {
-    all: [/hls/i, /LRUEvictionPolicy/, /maxConcurrentDownloads: 4/, /prefetchSeconds[:= ]+5/, /fetchAheadSeconds[:= ]+15/],
-  },
-  "native-video-feed": {
+  "offline-social-feed": {
     all: [
-      /videoEvictionMode: \.chunk/,
-      /chunkSizeBytes: \d+/,
-      /proactiveSweep|ProactiveSweepConfig/,
-      /1000/,
+      /CacheStrategy\.NETWORK_FIRST/,
+      /indexAdapterType = "sqlite"/,
+      /IndexPersistenceConfig\(mode = "through"\)/,
+      /negativeCache = NegativeCacheConfig\(/,
+      /http = HttpRetryConfig\(/,
+      /"Authorization" to "Bearer <token>"/,
     ],
   },
-  "vanilla-image-cache": {
-    all: [/memoryReadCache/, /release\(\)/, /200/],
+  "music-streaming": {
+    all: [
+      /location: \.files/,
+      /DecayEvictionPolicy\(DecayEvictionConfig\(decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000/,
+      /idleCacheDecay: IdleCacheDecayConfig\(enabled: true/,
+      /storagePressure: StoragePressureConfig\(enabled: true/,
+      /ignoreServerHeaders: true/,
+      /pinned: true/,
+    ],
+  },
+  "shopping-catalogue": {
+    all: [
+      /defaultStrategy: CacheStrategy\.staleWhileRevalidate/,
+      /defaultTTL: 604800/,
+      /maxConcurrentDownloads: 6/,
+      /idleCacheDecay: const IdleCacheDecayConfig\(enabled: true/,
+      /priority: DownloadPriority\.low/,
+      /prefetchUrl\(/,
+    ],
+  },
+  "field-service": {
+    all: [
+      /web: async \(\) => \{/,
+      /ios: \(\) => NativeMediaCache\.create\(/,
+      /location: 'files'/,
+      /resolveSignedUrl/,
+      /cookies: false/,
+      /credentials: 'omit'/,
+      /logger: myLogger/,
+      /pinned: true/,
+    ],
+  },
+  "video-streaming-site": {
+    all: [
+      /hlsLib: Hls/,
+      /maxConcurrentDownloads: 4/,
+      /videoEvictionMode: "chunk"/,
+      /prefetchSeconds: 5/,
+      /fetchAheadSeconds: 30/,
+      /registerMediaCacheSW/,
+    ],
+  },
+  "knowledge-base-pwa": {
+    all: [
+      /storage: new OPFSStorageAdapter\(\)/,
+      /indexStorage: new IndexedDBIndexAdapter/,
+      /defaultStrategy: "stale-while-revalidate"/,
+      /createPiniaCacheStore\(cache\)/,
+      /periodic: true/,
+      /pinned: true/,
+      // The worker reads the page's OPFS store - the Cache API fast path would find nothing,
+      // so the bucket name it would use is left out in both modes.
+      /createMediaCacheSWHandler\(\{\n  storage: new OPFSStorageAdapter\(\),.*\n\}\);/,
+    ],
+  },
+  "news-site": {
+    all: [
+      /request: kyFetcher/,
+      /const kyFetcher: Fetcher = /,
+      /import ky from "ky";/,
+      /defaultStrategy: "stale-while-revalidate"/,
+      /perStatusCode: \{/,
+      /negativeCache: \{/,
+    ],
+  },
+  "enterprise-dashboard": {
+    all: [
+      /storage: new MyStorageAdapter\(\)/,
+      /indexStorage: new MyIndexAdapter\(\)/,
+      /request: axiosFetcher/,
+      /const axiosFetcher: Fetcher = /,
+      /defaultStrategy: "network-first"/,
+      /logger: myLogger/,
+      /resolveSignedUrl/,
+      /plugins: \[keepAvatars\]/,
+      /storage: new MyStorageAdapter\(\), \/\/ the page's adapter - import it into the worker too/,
+    ],
+  },
+  "image-gallery": {
+    all: [/new LFUEvictionPolicy\(\)/, /300 \* 1024 \* 1024/, /registerMediaCacheSW/, /priority: "low"/, /cache\.prefetch\(/],
+    // The worker's bucket is the adapter's default, so only the full output names it.
+    minimalOnly: [/const handler = createMediaCacheSWHandler\(\);/],
+    verboseOnly: [/createMediaCacheSWHandler\(\{\n  cacheName: "mediacache", \/\/ default - /],
+  },
+  "digital-signage": {
+    all: [
+      /config\.default_strategy = MC_STRATEGY_SWR;/,
+      /config\.max_size_bytes = 5000LL \* 1024 \* 1024;/,
+      /config\.storage_pressure_enabled = 1;/,
+      /createCachePluginFromFactory\("my-encrypt"\)/,
+      /config\.sync_periodic = 1;/,
+      /config\.sync_remove_orphaned_files = 1;/,
+      /opts\.pinned = 1;/,
+    ],
   },
 };
 
 let failures = 0;
+const defaults = {
+  singleSelections: buildDefaultSingleSelections(),
+  toggles: buildDefaultToggles(),
+  numbers: buildDefaultNumbers(),
+} as Record<string, Record<string, unknown>>;
 for (const t of TEMPLATES) {
   const ctx = ctxFor(t);
+  // An override equal to its default changes nothing and would carry no marker.
+  for (const group of ["singleSelections", "toggles", "numbers"] as const) {
+    for (const [id, value] of Object.entries(t[group] ?? {})) {
+      if (defaults[group][id] === value) {
+        console.error(`✗ ${t.id}: ${group}.${id} repeats the default (${String(value)})`);
+        failures++;
+      }
+    }
+  }
+  if (templateMarks(t, ctx as never).size === 0) {
+    console.error(`✗ ${t.id}: applying it marks no control`);
+    failures++;
+  }
+  if (!templateEngineLine(t)) {
+    console.error(`✗ ${t.id}: empty engine line`);
+    failures++;
+  }
   for (const verbose of [false, true]) {
     const code = generateCode(ctx as never, { verbose });
-    const blob = [code.install, code.init, code.usage, code.perItem].join("\n\n");
+    const blob = [code.install, code.init, code.usage, code.perItem, code.sw ?? ""].join("\n\n");
     const spec = EXPECT[t.id];
     if (!spec) {
       console.error(`✗ ${t.id}: no expectations defined`);
       failures++;
       continue;
     }
-    const patterns = verbose ? [...spec.all, ...(spec.verboseOnly ?? [])] : spec.all;
+    const patterns = [...spec.all, ...((verbose ? spec.verboseOnly : spec.minimalOnly) ?? [])];
     for (const re of patterns) {
       if (!re.test(blob)) {
         console.error(`✗ ${t.id} (verbose=${verbose}): missing ${re}`);
         failures++;
       }
     }
+    // A top-level class or const the config names is unusable until its
+    // declaration has run, so it has to come before the create call.
+    const createAt = code.init.indexOf("MediaCache.create(");
+    for (const [, name] of code.init.matchAll(/(?:new |request: |logger: )([A-Za-z]\w+)/g)) {
+      const declaredAt = code.init.search(new RegExp(`(?:class|const) ${name}\\b`));
+      if (declaredAt > createAt) {
+        console.error(`✗ ${t.id} (verbose=${verbose}): ${name} is declared after MediaCache.create`);
+        failures++;
+      }
+    }
   }
   console.log(`✓ ${t.id}`);
+}
+
+// ─── Hybrid stacks without a JS-core target read the C++ core's pickers ─────
+//
+// Flutter, and RN / Ionic on devices only, show the C++ core's strategy and
+// eviction pickers - the shared JS ones are hidden, yet always hold a value.
+
+for (const [platform, targets] of [["flutter", ["ios", "android"]], ["react-native", ["ios", "android"]], ["ionic", ["ios", "android"]]] as const) {
+  const ctx = { ...defaultCtx(platform), targetPlatforms: [...targets] };
+  ctx.singleSelections = { ...ctx.singleSelections, "native-strategy": "network-first", "native-eviction": "lru" };
+  const { init } = generateCode(ctx as never, { verbose: false });
+  if (!/network.?first|networkFirst/i.test(init) || !/lru/i.test(init)) {
+    console.error(`✗ hybrid native pickers ${platform}: strategy / eviction picker ignored`);
+    failures++;
+  } else {
+    console.log(`✓ hybrid native pickers ${platform}`);
+  }
+}
+
+// ─── Decay tuning reaches every C++-core generator ──────────────────────────
+
+{
+  const DECAY_EXPECT: Record<string, RegExp> = {
+    ios: /DecayEvictionConfig\(decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000, sizeWeight: 0\.25, ageWeight: 0\)/,
+    android: /DecayEvictionConfig\(decayHalfLifeMs = 14L \* 24 \* 60 \* 60 \* 1000, sizeWeight = 0\.25, ageWeight = 0\.0\)/,
+    "desktop-cpp": /config\.decay_half_life_ms = 14LL \* 24 \* 60 \* 60 \* 1000;[\s\S]*config\.size_weight = 0\.25;/,
+    flutter: /decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000,[\s\S]*sizeWeight: 0\.25,/,
+    "react-native": /decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000, sizeWeight: 0\.25, ageWeight: 0/,
+    ionic: /decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000, sizeWeight: 0\.25, ageWeight: 0/,
+  };
+  for (const [platform, re] of Object.entries(DECAY_EXPECT)) {
+    const ctx = defaultCtx(platform);
+    if (platform === "flutter" || platform === "react-native" || platform === "ionic") ctx.targetPlatforms = ["ios", "android"];
+    ctx.numbers = { ...ctx.numbers, decayHalfLife: 14, decaySizeWeight: 0.25 };
+    const { init } = generateCode(ctx as never, { verbose: false });
+    if (!re.test(init)) {
+      console.error(`✗ decay tuning ${platform}: missing ${re}`);
+      failures++;
+    } else {
+      console.log(`✓ decay tuning ${platform}`);
+    }
+  }
+}
+
+// A hybrid stack's JS-core factory takes the policy object - the type string
+// the native factories take has nowhere to put the half-life.
+for (const platform of ["react-native", "ionic"]) {
+  const ctx = defaultCtx(platform);
+  ctx.numbers = { ...ctx.numbers, decayHalfLife: 14 };
+  const { init } = generateCode(ctx as never, { verbose: false });
+  const problems = [
+    ...(/web: (async )?\(\) => \{?[\s\S]*?JsMediaCache\.create\(\{\n\s+evictionPolicy: new DecayEvictionPolicy\(\{\n\s+decayHalfLifeMs: 14 \* 24 \* 60 \* 60 \* 1000, \/\/ 14 days/.test(init) ? [] : ["web factory lacks the tuned DecayEvictionPolicy"]),
+    ...(/import \{ DecayEvictionPolicy \} from ["']media-cache["'];/.test(init) ? [] : ["DecayEvictionPolicy not imported"]),
+    ...(/evictionPolicy: ["']decay["']/.test(init) ? ["a factory still takes the type string"] : []),
+  ];
+  for (const p of problems) {
+    console.error(`✗ hybrid JS-core eviction ${platform}: ${p}`);
+    failures++;
+  }
+  if (problems.length === 0) console.log(`✓ hybrid JS-core eviction ${platform}`);
+}
+
+// ─── Plugins + storage pressure: on every generator that has them ───────────
+
+{
+  const PLUGIN_PRESSURE: Record<string, RegExp[]> = {
+    vanilla: [/plugins: \[keepAvatars\]/, /const keepAvatars: MediaCachePlugin/],
+    ios: [/plugins: \[NativeCustomCachePlugin\(type: "my-encrypt"/, /storagePressure: StoragePressureConfig\(enabled: true/],
+    android: [/plugins = listOf\(NativeCustomCachePlugin\("my-encrypt"/, /storagePressure = StoragePressureConfig\(enabled = true/],
+    "desktop-cpp": [/config\.plugin_count = 1;/, /config\.storage_pressure_enabled = 1;/],
+    flutter: [/plugins: const \[CachePluginConfig\('my-encrypt'/, /storagePressure: const StoragePressureConfig\(/],
+    "react-native": [/plugins: \[\{ type: "my-encrypt", key: 42 \}\]/, /plugins: \[keepAvatars\]/, /storagePressure: \{ enabled: true/],
+    ionic: [/plugins: \[\{ type: 'my-encrypt', key: 42 \}\]/, /plugins: \[keepAvatars\]/, /storagePressure: \{ enabled: true/],
+  };
+  for (const [platform, patterns] of Object.entries(PLUGIN_PRESSURE)) {
+    const ctx = defaultCtx(platform);
+    ctx.toggles = { ...ctx.toggles, cachePlugins: true, storagePressure: true };
+    const { init } = generateCode(ctx as never, { verbose: false });
+    const missing = patterns.filter((re) => !re.test(init));
+    if (missing.length > 0) {
+      console.error(`✗ plugins + pressure ${platform}: missing ${missing.join(", ")}`);
+      failures++;
+    } else {
+      console.log(`✓ plugins + pressure ${platform}`);
+    }
+  }
 }
 
 // ─── Per-item option smoke: retry override / range / method / caps gating ───

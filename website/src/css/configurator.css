@@ -1936,11 +1936,8 @@ html.docs-doc-id-configurator .footer {
   border: 1px solid var(--border);
   border-radius: var(--otoe-radius);
   padding: 12px 14px;
-  /* Chips never wrap mid-label, so a narrow pane scrolls rather than spills. */
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  overflow-wrap: anywhere;
 }
 
 .cfg-template-head {
@@ -1971,30 +1968,50 @@ html.docs-doc-id-configurator .footer {
   border-radius: var(--otoe-radius);
 }
 
-.cfg-template-tagline {
+.cfg-template-engine {
+  font-size: var(--cfg-fs-note);
+  font-weight: 600;
+  color: var(--accent);
+  margin: 0;
+}
+
+.cfg-template-description {
   font-size: var(--cfg-fs-note);
   color: var(--text-secondary);
   margin: 0;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
-.cfg-template-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 4px;
-  margin-top: auto;
+/* Marks a control the applied template set: a small square on its corner,
+   ringed in the surface colour so it reads on an accent-filled control too. */
+.tpl-marked {
+  position: relative;
 }
 
-.cfg-template-chip {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--otoe-radius);
-  padding: 1px 7px;
-  white-space: nowrap;
+.tpl-marked::after,
+.cfg-tpl-mark-legend {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.tpl-marked::after {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  pointer-events: none;
+}
+
+.cfg-text-label.tpl-marked::after {
+  position: static;
+  margin-left: 2px;
+}
+
+.cfg-tpl-mark-legend {
+  display: inline-block;
+  vertical-align: middle;
 }
 
 

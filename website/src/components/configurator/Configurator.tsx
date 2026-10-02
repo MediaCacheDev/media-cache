@@ -1,6 +1,6 @@
 import { usePrismTheme } from "@docusaurus/theme-common";
 import { Highlight } from "prism-react-renderer";
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { createContext, useState, useCallback, useContext, useMemo, useEffect, useRef } from "react";
 import type { IconType } from "react-icons";
 import {
   SiReact,
@@ -30,6 +30,7 @@ import {
   LuArrowUpToLine,
   LuBan,
   LuBlocks,
+  LuBookOpen,
   LuBoxes,
   LuBug,
   LuCalendar,
@@ -77,14 +78,17 @@ import {
   LuKey,
   LuKeyRound,
   LuLayers,
+  LuLayoutDashboard,
   LuLink,
   LuList,
   LuListTree,
   LuListVideo,
   LuMemoryStick,
   LuMicroscope,
+  LuMonitor,
   LuMonitorPlay,
   LuMoon,
+  LuNewspaper,
   LuOctagonX,
   LuPackage,
   LuPawPrint,
@@ -100,6 +104,7 @@ import {
   LuSend,
   LuSettings,
   LuShieldCheck,
+  LuShoppingBag,
   LuSlidersHorizontal,
   LuSmartphone,
   LuSparkles,
@@ -140,6 +145,8 @@ interface Choice {
    */
   configEntry?: string | ((ctx: ConfigContext) => string);
   interfaceCode?: string;
+  /** Code the config entry refers to, so it is declared before the cache is created. */
+  definitionCode?: string;
   setupCode?: string;
   nativeCode?: string;
   /** If true, the configEntry is dynamic and built from numbers state */
@@ -493,7 +500,7 @@ const JS_FEATURES: FeatureSection[] = [
 }
 
 class MyStorageAdapter implements StorageAdapter {
-  async read(key: string) { /* ... */ }
+  async read(key: string) { /* ... */ return null; }
   async write(key: string, data: ArrayBuffer) { /* ... */ }
   async delete(key: string) { /* ... */ }
   async exists(key: string) { return false; }
@@ -618,8 +625,39 @@ class MyEvictionPolicy implements EvictionPolicy {
     description: "How network requests are made",
     choices: [
       { id: "fetch", label: "fetch (default)", icon: LuGlobe, isDefault: true, description: "Built-in Fetch API - zero dependencies" },
-      { id: "axios", label: "Axios", icon: SiAxios, packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client" },
-      { id: "ky", label: "ky", icon: LuFeather, packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus" },
+      {
+        id: "axios", label: "Axios", icon: SiAxios, packages: ["axios"], configEntry: "request: axiosFetcher", description: "Axios HTTP client",
+        importLine: 'import axios from "axios";\nimport type { Fetcher } from "media-cache";',
+        definitionCode: `// axios behind the Fetcher contract: the cache wants a Response back, and
+// takes byte progress from axios's download events.
+const axiosFetcher: Fetcher = async (url, init) => {
+  const res = await axios.request<ArrayBuffer>({
+    url,
+    method: init?.method ?? "GET",
+    headers: init?.headers as Record<string, string> | undefined,
+    data: init?.body,
+    signal: init?.signal ?? undefined,
+    responseType: "arraybuffer",
+    validateStatus: () => true, // the cache reads the status itself
+    onDownloadProgress: (e) => init?.onProgress?.({ bytesReceived: e.loaded, totalBytes: e.total ?? null }),
+  });
+  const bodyless = [204, 205, 304].includes(res.status);
+  return new Response(bodyless ? null : res.data, { status: res.status, headers: res.headers as Record<string, string> });
+};`,
+      },
+      {
+        id: "ky", label: "ky", icon: LuFeather, packages: ["ky"], configEntry: "request: kyFetcher", description: "Tiny HTTP client by Sindre Sorhus",
+        importLine: 'import ky from "ky";\nimport type { Fetcher } from "media-cache";',
+        definitionCode: `// ky already returns a Response. Its own retries and HTTP errors are off:
+// the cache retries by its own policy and reads the status itself.
+const kyFetcher: Fetcher = (url, { onProgress, ...init } = {}) =>
+  ky(url, {
+    ...init,
+    retry: 0,
+    throwHttpErrors: false,
+    onDownloadProgress: (p) => onProgress?.({ bytesReceived: p.transferredBytes, totalBytes: p.totalBytes || null }),
+  });`,
+      },
       // No `got`: it is built on node:http, so it has no browser or React
       // Native build, and every stack this picker offers is one or the other.
       // "Custom" covers a server-side fetcher for anyone on Node.
@@ -1842,6 +1880,29 @@ const TOGGLE_FEATURES: ToggleOption[] = [
     ],
   },
   {
+    id: "storagePressure",
+    label: "Storage Pressure Eviction",
+    icon: LuHardDrive,
+    enabled: false,
+    description: "Evict when the device itself runs low on space, not only when the cache is over its budget",
+    disabledWhen: (ctx) => isWebOnly(ctx),
+    disabledMessage: "Native only - the C++ core reads the device's free space",
+    children: [
+      { id: "pressureThresholdGb", label: "React Below (GB free)", icon: LuGauge, value: 1, min: 0.5, max: 16, step: 0.5, unit: "GB" },
+      { id: "pressureTargetFreeGb", label: "Free Up To (GB)", icon: LuTarget, value: 2, min: 0.5, max: 32, step: 0.5, unit: "GB" },
+      { id: "pressureMinBudgetMb", label: "Never Below (MB)", icon: LuHardDrive, value: 10, min: 0, max: 1000, step: 10, unit: "MB" },
+    ],
+  },
+  {
+    id: "cachePlugins",
+    label: "Cache Plugins",
+    icon: LuPuzzle,
+    enabled: false,
+    description:
+      "Hook into key resolution, reads, writes and eviction - encrypt at rest, rewrite keys, veto evictions. " +
+      "The JS core takes plugin objects; the C++ core takes factories your app registers in C++.",
+  },
+  {
     id: "videoShape",
     label: "Video Shape (storage & eviction)",
     icon: LuBlocks,
@@ -2110,6 +2171,50 @@ const forwardTraceOn = (ctx: ConfigContext): boolean => ctx.toggles.forwardTrace
 /** On by default - signed URLs carry their authorisation in the query string. */
 const redactUrlsOn = (ctx: ConfigContext): boolean => ctx.toggles.redactUrls !== false;
 const cookiesOn = (ctx: ConfigContext): boolean => ctx.toggles.cookies !== false;
+const cachePluginsOn = (ctx: ConfigContext): boolean => ctx.toggles.cachePlugins === true;
+const storagePressureOn = (ctx: ConfigContext): boolean => ctx.toggles.storagePressure === true;
+
+type ByteLang = "js" | "swift" | "kotlin" | "dart" | "c";
+/** A byte count as source: `n * 1024 …` when whole, else a literal, so no
+ *  typed language is asked to turn a float into an integer. */
+function bytesExpr(value: number, unit: "gib" | "mib", lang: ByteLang): string {
+  const suffix = lang === "kotlin" ? "L" : lang === "c" ? "LL" : "";
+  const factor = unit === "gib" ? " * 1024 * 1024 * 1024" : " * 1024 * 1024";
+  if (Number.isInteger(value)) return `${value}${suffix}${factor}`;
+  return `${Math.round(value * (unit === "gib" ? 1024 ** 3 : 1024 ** 2))}${suffix}`;
+}
+
+function storagePressureValues(ctx: ConfigContext) {
+  return {
+    threshold: ctx.numbers.pressureThresholdGb ?? 1,
+    targetFree: ctx.numbers.pressureTargetFreeGb ?? 2,
+    minBudget: ctx.numbers.pressureMinBudgetMb ?? 10,
+  };
+}
+
+/** `thresholdBytes: …, targetFreeBytes: …, minBudgetBytes: …` with `sep` between name and value. */
+function storagePressureArgs(ctx: ConfigContext, lang: ByteLang, sep: string): string {
+  const v = storagePressureValues(ctx);
+  return [
+    `thresholdBytes${sep}${bytesExpr(v.threshold, "gib", lang)}`,
+    `targetFreeBytes${sep}${bytesExpr(v.targetFree, "gib", lang)}`,
+    `minBudgetBytes${sep}${bytesExpr(v.minBudget, "mib", lang)}`,
+  ].join(", ");
+}
+
+/** The JS core takes plugin objects; this is the one the snippets define. */
+const JS_PLUGIN_EXAMPLE = [
+  "// Cache plugin - hooks around key resolution, reads, writes and eviction.",
+  "// This one vetoes evicting avatars: tiny, on every screen, cheap to keep.",
+  "const keepAvatars: MediaCachePlugin = {",
+  '  name: "keep-avatars",',
+  '  cacheWillEvict: (_ctx, key) => !key.includes("/avatars/"),',
+  "};",
+];
+const JS_PLUGIN_IMPORT = 'import type { MediaCachePlugin } from "media-cache";';
+/** The C++ core takes factories the app registered in its own C++. */
+const NATIVE_PLUGIN_NOTE =
+  "registered in your app's C++ with registerCachePluginFactory() - it runs on the file, so no bytes cross the bridge";
 /**
  * Flutter only, and on by default: every other SDK's HTTP client is already the
  * cache's, while `dart:io` keeps its cookies in the VM until something joins
@@ -2218,7 +2323,7 @@ const KOTLIN_SDK_NAMES = [
   "IdleCacheDecayConfig", "IndexCoherenceConfig", "IndexPersistenceConfig", "LFUEvictionPolicy",
   "LRUEvictionPolicy", "LogLevel", "MediaCache", "MediaCacheLogger", "NegativeCacheConfig",
   "ProactiveSweepConfig", "PutOptions", "RetryBackoff", "RetryConfig", "SecondsRange",
-  "SignedUrlResult", "StatusCodeRetryConfig", "StatusNegativeCacheConfig", "StoragePressureConfig",
+  "NativeCustomCachePlugin", "SignedUrlResult", "StatusCodeRetryConfig", "StatusNegativeCacheConfig", "StoragePressureConfig",
   "StreamingSessionOptions", "SubscribeOptions", "SyncConfig", "TransportRetryConfig",
   "VideoDownloadMode", "VideoPrefetchConfig", "VideoShape", "toAndroidPriority",
 ];
@@ -3705,13 +3810,99 @@ function isDecayAtDefault(ctx: ConfigContext): boolean {
   );
 }
 
+/**
+ * A half-life in days as milliseconds, written the same way on every
+ * platform: `14 * 24 * 60 * 60 * 1000`. Digit separators would not do -
+ * Dart below 3.6 has none, and C++ spells them `'`.
+ */
+function halfLifeMsExpr(days: number, lang: ByteLang): string {
+  const suffix = lang === "kotlin" ? "L" : lang === "c" ? "LL" : "";
+  return Number.isInteger(days)
+    ? `${days}${suffix} * 24 * 60 * 60 * 1000`
+    : `${Math.round(days * 86_400_000)}${suffix}`;
+}
+
+/**
+ * A tuned decay policy for the C++ core - half-life plus the two weights -
+ * or null when decay is not the policy or sits at its defaults.
+ */
+function nativeDecayTuning(ctx: ConfigContext, eviction: string, lang: ByteLang) {
+  if (eviction !== "decay" || isDecayAtDefault(ctx)) return null;
+  const days = ctx.numbers.decayHalfLife ?? DECAY_DEFAULT_HALFLIFE_DAYS;
+  const double = (n: number) => (lang === "kotlin" && Number.isInteger(n) ? `${n}.0` : String(n));
+  return {
+    days,
+    halfLifeMs: halfLifeMsExpr(days, lang),
+    sizeWeight: double(ctx.numbers.decaySizeWeight ?? DECAY_DEFAULT_SIZE_WEIGHT),
+    ageWeight: double(ctx.numbers.decayAgeWeight ?? DECAY_DEFAULT_AGE_WEIGHT),
+  };
+}
+
+/**
+ * The Service Worker file. A page that keeps its bytes outside the Cache API
+ * hands the worker the same adapter - otherwise the worker finds nothing to
+ * serve and every request falls through to the network.
+ */
+function swHandlerFile(storageId: string | undefined, cacheApiNote: string, verbose: boolean): string {
+  const choice = JS_FEATURES.find((s) => s.id === "storage")?.choices.find((c) => c.id === storageId);
+  const entry = storageId !== "cache-api" && typeof choice?.configEntry === "string" ? choice.configEntry : null;
+  const adapterImport = entry && storageId !== "custom-storage" ? choice?.importLine : undefined;
+  const storageLine = !entry
+    ? []
+    : storageId === "custom-storage"
+      ? [`  ${entry}, // the page's adapter - import it into the worker too`]
+      : [`  ${entry}, // the page's adapter, so the worker reads the same bytes`];
+  const bucketLine = verbose && !entry ? [`  cacheName: "mediacache", // default - ${cacheApiNote}`] : [];
+  const configLines = [...bucketLine, ...storageLine];
+  return [
+    'import { createMediaCacheSWHandler } from "media-cache/sw";',
+    ...(adapterImport ? [adapterImport] : []),
+    "",
+    ...(configLines.length
+      ? ["const handler = createMediaCacheSWHandler({", ...configLines, "});"]
+      : ["const handler = createMediaCacheSWHandler();"]),
+    "",
+    'self.addEventListener("fetch", handler);',
+    'self.addEventListener("install", () => self.skipWaiting());',
+    'self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));',
+  ].join("\n");
+}
+
+/**
+ * The eviction entry for a hybrid stack's JS-core factory, as a policy
+ * object: the type string the native factories take cannot carry decay
+ * tuning. `policy` is the class to import from `media-cache`, if any.
+ */
+function jsCoreEvictionEntry(
+  ctx: ConfigContext,
+  eviction: string,
+  indent: string,
+  verbose: boolean,
+): { lines: string[]; policy: string | null } {
+  if (eviction === "custom" || eviction === "custom-eviction") {
+    return { lines: [`${indent}evictionPolicy: new MyEvictionPolicy(), // your EvictionPolicy implementation`], policy: null };
+  }
+  if (eviction === "lru" || eviction === "lfu") {
+    const policy = eviction === "lru" ? "LRUEvictionPolicy" : "LFUEvictionPolicy";
+    return { lines: [`${indent}evictionPolicy: new ${policy}(),`], policy };
+  }
+  if (!isDecayAtDefault(ctx)) {
+    // buildDecayConfigEntry is laid out for a two-space config; shift it to this one.
+    const entry = buildDecayConfigEntry(ctx).split("\n").map((l, i) => (i === 0 ? indent + l : indent + l.slice(2)));
+    entry[entry.length - 1] += ",";
+    return { lines: entry, policy: "DecayEvictionPolicy" };
+  }
+  return verbose
+    ? { lines: [`${indent}evictionPolicy: new DecayEvictionPolicy(), // default`], policy: "DecayEvictionPolicy" }
+    : { lines: [], policy: null };
+}
+
 function buildDecayConfigEntry(ctx: ConfigContext): string {
   const halfLifeDays = ctx.numbers.decayHalfLife ?? DECAY_DEFAULT_HALFLIFE_DAYS;
-  const halfLifeMs = halfLifeDays * 24 * 60 * 60 * 1000;
   const sizeWeight = ctx.numbers.decaySizeWeight ?? DECAY_DEFAULT_SIZE_WEIGHT;
   const ageWeight = ctx.numbers.decayAgeWeight ?? DECAY_DEFAULT_AGE_WEIGHT;
   return `evictionPolicy: new DecayEvictionPolicy({
-    decayHalfLifeMs: ${halfLifeMs.toLocaleString("en-US").replace(/,/g, "_")},
+    decayHalfLifeMs: ${halfLifeMsExpr(halfLifeDays, "js")}, // ${halfLifeDays} day${halfLifeDays === 1 ? "" : "s"}
     sizeWeight: ${sizeWeight},
     ageWeight: ${ageWeight},
   })`;
@@ -3804,6 +3995,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   const configLines: string[] = [];
   const setupLines: string[] = [];
   const interfaces: string[] = [];
+  const definitions: string[] = [];
 
   for (const section of JS_FEATURES) {
     // Honour per-section visibility gates (e.g. State Management hides
@@ -3862,6 +4054,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       }
       if (choice.setupCode) setupLines.push(choice.setupCode);
       if (choice.interfaceCode) interfaces.push(choice.interfaceCode);
+      if (choice.definitionCode) definitions.push(choice.definitionCode);
     } else {
       const sels = ctx.multiSelections[section.id] ?? [];
       for (const selId of sels) {
@@ -4061,23 +4254,32 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   } else if (opts.verbose) {
     configLines.push(`  memoryReadCache: false, // default - true | { maxBytes } opts into a RAM LRU over storage`);
   }
+  if (cachePluginsOn(ctx)) {
+    imports.push(JS_PLUGIN_IMPORT);
+    configLines.push(`  plugins: [keepAvatars],`);
+  } else if (opts.verbose) {
+    configLines.push(`  plugins: [], // default - MediaCachePlugin objects: encrypt / sign / rewrite keys / veto evictions`);
+  }
 
   const install = `npm install ${[...pkgs].join(" ")}`;
 
   // When every option is at its default, collapse to the bare call -
   // matches what users actually write at the top of a fresh project.
-  const loggerDef = customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.js] : [];
+  // Everything the config refers to is declared before the create call - a
+  // top-level class or const is unusable until its declaration has run.
+  const loggerDef = [
+    ...(customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.js] : []),
+    ...(cachePluginsOn(ctx) ? ["", ...JS_PLUGIN_EXAMPLE] : []),
+    ...definitions.flatMap((d) => ["", d]),
+    ...(interfaces.length > 0
+      ? ["", "// \u2500\u2500 Custom Implementations \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500", ...interfaces.flatMap((i) => ["", i])]
+      : []),
+  ];
   const initLines = configLines.length === 0
     ? [...imports, ...loggerDef, "", "const cache = MediaCache.create();"]
     : [...imports, ...loggerDef, "", "const cache = MediaCache.create({", ...configLines, "});"];
   if (setupLines.length > 0) {
     initLines.push("", ...setupLines);
-  }
-  if (interfaces.length > 0) {
-    initLines.push("", "// \u2500\u2500 Custom Implementations \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500");
-    for (const iface of interfaces) {
-      initLines.push("", iface);
-    }
   }
 
   let sw: string | undefined;
@@ -4089,15 +4291,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       'import { registerMediaCacheSW } from "media-cache/sw-register";',
       'await registerMediaCacheSW("/media-cache-sw.js", { waitForControl: true });',
     );
-    sw = `import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache", // must match the CacheApiStorageAdapter bucket
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
+    sw = swHandlerFile(ctx.singleSelections.storage, "must match the CacheApiStorageAdapter bucket", opts.verbose);
   }
 
   // Provider wiring - frameworks with a provider always wrap the app in it
@@ -5128,7 +5322,10 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    defaultNaming: "original", // default - keep server file names`);
     }
-    if (!evictionAtDefault) {
+    const swiftDecay = nativeDecayTuning(ctx, eviction, "swift");
+    if (swiftDecay) {
+      swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs: ${swiftDecay.halfLifeMs}, sizeWeight: ${swiftDecay.sizeWeight}, ageWeight: ${swiftDecay.ageWeight})), // half-life ${swiftDecay.days} days`);
+    } else if (!evictionAtDefault) {
       swiftLines.push(`    evictionPolicy: ${swiftEviction[eviction] ?? "DecayEvictionPolicy()"},`);
     } else if (opts.verbose) {
       swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(), // default`);
@@ -5192,6 +5389,16 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    idleCacheDecay: IdleCacheDecayConfig(enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024),`);
     } else if (opts.verbose) {
       swiftLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+    }
+    if (storagePressureOn(ctx)) {
+      swiftLines.push(`    storagePressure: StoragePressureConfig(enabled: true, ${storagePressureArgs(ctx, "swift", ": ")}),`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // storagePressure: nil, // default off - evict when the device runs low on space`);
+    }
+    if (cachePluginsOn(ctx)) {
+      swiftLines.push(`    plugins: [NativeCustomCachePlugin(type: "my-encrypt", config: ["key": 42])], // ${NATIVE_PLUGIN_NOTE}`);
+    } else if (opts.verbose) {
+      swiftLines.push(`    // plugins: [], // default - NativeCustomCachePlugin(type:config:) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -5341,7 +5548,10 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    defaultNaming = "original", // default - keep server file names`);
     }
-    if (!evictionAtDefault) {
+    const ktDecay = nativeDecayTuning(ctx, eviction, "kotlin");
+    if (ktDecay) {
+      ktLines.push(`    evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs = ${ktDecay.halfLifeMs}, sizeWeight = ${ktDecay.sizeWeight}, ageWeight = ${ktDecay.ageWeight})), // half-life ${ktDecay.days} days`);
+    } else if (!evictionAtDefault) {
       ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
     } else if (opts.verbose) {
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
@@ -5405,6 +5615,16 @@ player.play()`,
       ktLines.push(`    idleCacheDecay = IdleCacheDecayConfig(enabled = true, halfLifeDays = ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes = ${(ctx.numbers.idleMinBudget ?? 50)}L * 1024 * 1024),`);
     } else if (opts.verbose) {
       ktLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+    }
+    if (storagePressureOn(ctx)) {
+      ktLines.push(`    storagePressure = StoragePressureConfig(enabled = true, ${storagePressureArgs(ctx, "kotlin", " = ")}),`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // storagePressure: off by default - evict when the device runs low on space`);
+    }
+    if (cachePluginsOn(ctx)) {
+      ktLines.push(`    plugins = listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42L))), // ${NATIVE_PLUGIN_NOTE}`);
+    } else if (opts.verbose) {
+      ktLines.push(`    // plugins = emptyList(), // default - NativeCustomCachePlugin(type, config) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -5565,6 +5785,30 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`// config.idle_decay_enabled - off by default - shrink the budget while the app is idle`);
   }
+  if (storagePressureOn(ctx)) {
+    const sp = storagePressureValues(ctx);
+    cppExtras.push(
+      `config.storage_pressure_enabled = 1; // evict when the device runs low on space`,
+      `config.storage_pressure_threshold_bytes = ${bytesExpr(sp.threshold, "gib", "c")};`,
+      `config.storage_pressure_target_free_bytes = ${bytesExpr(sp.targetFree, "gib", "c")};`,
+      `config.storage_pressure_min_budget_bytes = ${bytesExpr(sp.minBudget, "mib", "c")};`,
+    );
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.storage_pressure_enabled - off by default - evict when the device runs low on space`);
+  }
+  if (cachePluginsOn(ctx)) {
+    cppExtras.push(
+      `// Cache plugin: a factory your app registered with registerCachePluginFactory().`,
+      `// mc_create takes ownership of each handle.`,
+      `void* plugins[] = {`,
+      `    new std::shared_ptr<mediacache::CachePlugin>(mediacache::createCachePluginFromFactory("my-encrypt")),`,
+      `};`,
+      `config.plugins = plugins;`,
+      `config.plugin_count = 1;`,
+    );
+  } else if (opts.verbose) {
+    cppExtras.push(`// config.plugins / plugin_count - none by default - handles for C++-registered plugin factories`);
+  }
   {
     const vc = resolveVideoShape(ctx);
     if (vc.on) {
@@ -5628,12 +5872,20 @@ player.play()`,
   } else if (opts.verbose) {
     cppCore.push(`config.eviction_policy = MC_EVICTION_DECAY; // default`);
   }
+  const cDecay = nativeDecayTuning(ctx, eviction, "c");
+  if (cDecay) {
+    cppCore.push(
+      `config.decay_half_life_ms = ${cDecay.halfLifeMs}; // half-life ${cDecay.days} days`,
+      `config.size_weight = ${cDecay.sizeWeight};`,
+      `config.age_weight = ${cDecay.ageWeight};`,
+    );
+  }
   const cppCoreBlock = cppCore.join("\n");
   const cppExtrasBlock = cppExtras.length > 0 ? "\n" + cppExtras.join("\n") : "";
   // Desktop C++
   return {
     install: "# Build libmediacache from source\ncmake -B build && cmake --build build",
-    init: `#include "mediacache/mediacache.h"
+    init: `#include "mediacache/mediacache.h"${cachePluginsOn(ctx) ? `\n#include "mediacache/cache_plugin.h"\n#include <memory>` : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.c.join("\n")}\n` : ""}
 mc_config_t config;
 mc_config_init(&config); // zeroes it, then default_ttl = MC_TTL_UNSET (0 would mean "expire immediately")
@@ -5668,10 +5920,16 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const maxSize = ctx.numbers.maxSize ?? DEFAULT_MAX_CACHE_SIZE_MB;
   const mobileLocation = ctx.singleSelections.mobileLocation ?? "cache";
   const mobileLocationAtDefault = mobileLocation === "cache";
-  const eviction = ctx.singleSelections.eviction ?? ctx.singleSelections["native-eviction"] ?? "decay";
-  const strategy = ctx.singleSelections.strategy ?? ctx.singleSelections["native-strategy"] ?? "cache-first";
+  // The picker on screen decides: the shared JS-core one whenever a target
+  // runs the JS core, otherwise (Flutter, RN / Ionic on devices only) the
+  // C++ core's own - both always hold a value, so `??` cannot choose.
+  const jsPickers = isJsCore(ctx);
+  const eviction = (jsPickers ? ctx.singleSelections.eviction : ctx.singleSelections["native-eviction"]) ?? "decay";
+  const strategy = (jsPickers ? ctx.singleSelections.strategy : ctx.singleSelections["native-strategy"]) ?? "cache-first";
   const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
   const evictionAtDefault = eviction === "decay";
+  const customEviction = eviction === "custom" || eviction === "custom-eviction";
+  const CUSTOM_EVICTION_NOTE = "// registered with registerEvictionPolicyFactory() in your app's C++";
   const strategyAtDefault = strategy === "cache-first";
   // Data store for C++-core backends: default filesystem, or a custom
   // adapter registered from the app's own C++ (registerStorageAdapterFactory).
@@ -5705,6 +5963,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       ...(jsBackendUsed ? ["JsMediaCache"] : []),
     ];
     coreImports.push(`import { ${coreSymbols.join(", ")} } from "${coreRN}";`);
+    if (cachePluginsOn(ctx) && jsBackendUsed) coreImports.push(JS_PLUGIN_IMPORT);
+    const rnJsEviction = jsCoreEvictionEntry(ctx, eviction, "    ", opts.verbose);
+    if (jsBackendUsed && rnJsEviction.policy) {
+      coreImports.push(`import { ${rnJsEviction.policy} } from "media-cache";`);
+    }
 
     // On web, `NativeMediaCache` resolves to a throwing stub via the
     // package's `"browser"` field, so this import is safe to make
@@ -5869,17 +6132,22 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (ctx.toggles.idleDecay) {
         lines.push(`${indent}idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
       }
-      {
-        const vc = resolveVideoShape(ctx);
-        if (vc.on) {
-          if (vc.storage !== "auto") lines.push(`${indent}videoStorageMode: "${vc.storage}",`);
-          if (vc.eviction !== "auto") lines.push(`${indent}videoEvictionMode: "${vc.eviction}",`);
-          lines.push(
-            `${indent}chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
-          );
-        } else if (opts.verbose) {
-          lines.push(`${indent}// videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
-        }
+      if (customEviction) {
+        lines.push(`${indent}evictionPolicy: "my-policy", ${CUSTOM_EVICTION_NOTE}`);
+      } else if (!evictionAtDefault) {
+        lines.push(`${indent}evictionPolicy: "${eviction}",`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}evictionPolicy: "decay", // default`);
+      }
+      const rnDecay = nativeDecayTuning(ctx, eviction, "js");
+      if (rnDecay) {
+        lines.push(`${indent}decayHalfLifeMs: ${rnDecay.halfLifeMs}, sizeWeight: ${rnDecay.sizeWeight}, ageWeight: ${rnDecay.ageWeight}, // decay half-life ${rnDecay.days} days`);
+      }
+      if (storagePressureOn(ctx)) {
+        lines.push(`${indent}storagePressure: { enabled: true, ${storagePressureArgs(ctx, "js", ": ")} },`);
+      }
+      if (cachePluginsOn(ctx)) {
+        lines.push(`${indent}plugins: [{ type: "my-encrypt", key: 42 }], // ${NATIVE_PLUGIN_NOTE}`);
       }
       return lines;
     };
@@ -5896,10 +6164,17 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}defaultStrategy: "cache-first", // default`);
       }
-      if (!evictionAtDefault) {
-        lines.push(`${indent}evictionPolicy: "${eviction}",`);
-      } else if (opts.verbose) {
-        lines.push(`${indent}evictionPolicy: "decay", // default`);
+      {
+        const vc = resolveVideoShape(ctx);
+        if (vc.on) {
+          if (vc.storage !== "auto") lines.push(`${indent}videoStorageMode: "${vc.storage}",`);
+          if (vc.eviction !== "auto") lines.push(`${indent}videoEvictionMode: "${vc.eviction}",`);
+          lines.push(
+            `${indent}chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
+          );
+        } else if (opts.verbose) {
+          lines.push(`${indent}// videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
+        }
       }
       return lines;
     };
@@ -5985,7 +6260,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         inner.push(`    // indexStorage: default - companion index on the storage backend`);
       }
-      inner.push(...coreInner("    "), ...sharedExtras("    ", false));
+      inner.push(...coreInner("    "), ...rnJsEviction.lines, ...sharedExtras("    ", false));
       // JS-core-only extras (RAM read cache) - never emitted on native backends.
       if (ctx.toggles.memoryReadCache) {
         const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
@@ -5995,6 +6270,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
             : `    memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
         );
       }
+      if (cachePluginsOn(ctx)) inner.push(`    plugins: [keepAvatars],`);
       if (inner.length === 0) return `  ${platform}: () => JsMediaCache.create({}),`;
       return `  ${platform}: () => JsMediaCache.create({\n${inner.join("\n")}\n  }),`;
     }
@@ -6030,15 +6306,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         `  await registerMediaCacheSW("/media-cache-sw.js", { waitForControl: true });`,
         `}`,
       );
-      rnSwFile = `import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache", // must match the web storage bucket
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
+      rnSwFile = swHandlerFile(ctx.singleSelections.storageWeb, "must match the web storage bucket", opts.verbose);
     }
 
     // State binding (opt-in). `createBackendCacheStore` bridges backend
@@ -6101,6 +6369,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`;
     const initCode = [
       ...coreImports,
       ...(customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.rn] : []),
+      ...(cachePluginsOn(ctx) && jsBackendUsed ? ["", ...JS_PLUGIN_EXAMPLE] : []),
       "",
       "// Each per-platform factory only runs on the matching platform,",
       "// so the native engine is never created on web (and vice versa).",
@@ -6254,10 +6523,20 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    defaultNaming: 'original', // default - keep server file names`);
     }
-    if (!evictionAtDefault) {
+    if (customEviction) {
+      flutterLines.push(`    evictionPolicy: 'my-policy', ${CUSTOM_EVICTION_NOTE}`);
+    } else if (!evictionAtDefault) {
       flutterLines.push(`    evictionPolicy: EvictionPolicyType.${eviction},`);
     } else if (opts.verbose) {
       flutterLines.push(`    evictionPolicy: EvictionPolicyType.decay, // default`);
+    }
+    const dartDecay = nativeDecayTuning(ctx, eviction, "dart");
+    if (dartDecay) {
+      flutterLines.push(
+        `    decayHalfLifeMs: ${dartDecay.halfLifeMs}, // half-life ${dartDecay.days} days`,
+        `    sizeWeight: ${dartDecay.sizeWeight},`,
+        `    ageWeight: ${dartDecay.ageWeight},`,
+      );
     }
     if (!strategyAtDefault) {
       flutterLines.push(`    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
@@ -6330,6 +6609,16 @@ function Player({ url }) {
       flutterLines.push(`    idleCacheDecay: const IdleCacheDecayConfig(enabled: true, halfLifeDays: ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50) * 1024 * 1024}),`);
     } else if (opts.verbose) {
       flutterLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+    }
+    if (storagePressureOn(ctx)) {
+      flutterLines.push(`    storagePressure: const StoragePressureConfig(enabled: true, ${storagePressureArgs(ctx, "dart", ": ")}),`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // storagePressure: null, // default off - evict when the device runs low on space`);
+    }
+    if (cachePluginsOn(ctx)) {
+      flutterLines.push(`    plugins: const [CachePluginConfig('my-encrypt', {'key': 42})], // ${NATIVE_PLUGIN_NOTE}`);
+    } else if (opts.verbose) {
+      flutterLines.push(`    // plugins: const [], // default - CachePluginConfig(type, config) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -6468,10 +6757,12 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  defaultStrategy: "cache-first", // default`);
     }
-    if (!evictionAtDefault) {
-      ionicLines.push(`  evictionPolicy: "${eviction}",`);
+    if (customEviction) {
+      nativeLines.push(`    evictionPolicy: "my-policy", ${CUSTOM_EVICTION_NOTE}`);
+    } else if (!evictionAtDefault) {
+      nativeLines.push(`    evictionPolicy: "${eviction}",`);
     } else if (opts.verbose) {
-      ionicLines.push(`  evictionPolicy: "decay", // default`);
+      nativeLines.push(`    evictionPolicy: "decay", // default`);
     }
     if (cacheTtl.kind === "days") {
       ionicLines.push(`  defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
@@ -6538,6 +6829,20 @@ await controller.initialize();
     } else if (opts.verbose) {
       nativeLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
     }
+    const ionicDecay = nativeDecayTuning(ctx, eviction, "js");
+    if (ionicDecay) {
+      nativeLines.push(`    decayHalfLifeMs: ${ionicDecay.halfLifeMs}, sizeWeight: ${ionicDecay.sizeWeight}, ageWeight: ${ionicDecay.ageWeight}, // decay half-life ${ionicDecay.days} days`);
+    }
+    if (storagePressureOn(ctx)) {
+      nativeLines.push(`    storagePressure: { enabled: true, ${storagePressureArgs(ctx, "js", ": ")} },`);
+    } else if (opts.verbose) {
+      nativeLines.push(`    // storagePressure: off by default - evict when the device runs low on space`);
+    }
+    if (cachePluginsOn(ctx)) {
+      nativeLines.push(`    plugins: [{ type: 'my-encrypt', key: 42 }], // ${NATIVE_PLUGIN_NOTE}`);
+    } else if (opts.verbose) {
+      nativeLines.push(`    // plugins: [], // default - { type, ...scalars } for C++-registered factories`);
+    }
     {
       const vc = resolveVideoShape(ctx);
       if (vc.on) {
@@ -6601,6 +6906,13 @@ await controller.initialize();
             : `    memoryReadCache: { maxBytes: ${memMb} * 1024 * 1024 },`,
         );
       }
+      if (cachePluginsOn(ctx)) {
+        jsImports.push(JS_PLUGIN_IMPORT);
+        jsLines.push(`    plugins: [keepAvatars],`);
+      }
+      const ionicJsEviction = jsCoreEvictionEntry(ctx, eviction, "    ", opts.verbose);
+      jsLines.push(...ionicJsEviction.lines);
+      if (ionicJsEviction.policy) jsImports.push(`import { ${ionicJsEviction.policy} } from 'media-cache';`);
     }
     const storageLines = (t: string): string[] => {
       const sel = t === "web" ? ctx.singleSelections.storageWeb ?? "cache-api" : ionicDeviceStorage(ctx, t);
@@ -6609,7 +6921,7 @@ await controller.initialize();
         if (choice.importLine && !jsImports.includes(choice.importLine)) jsImports.push(choice.importLine);
         return [`    ${entryOf(choice)},`];
       }
-      return opts.verbose ? [`    // storage: default - the Cache API, in the "media-cache" bucket`] : [];
+      return opts.verbose ? [`    // storage: default - the Cache API, in the "mediacache" bucket`] : [];
     };
 
     // Service Worker (web only): the app registers it, before the first
@@ -6617,15 +6929,7 @@ await controller.initialize();
     // URL memory overhead. Without it the JS engine streams through MSE.
     const ionicSw = webActive && ctx.toggles.serviceWorker;
     const ionicSwFile = ionicSw
-      ? `import { createMediaCacheSWHandler } from "media-cache/sw";
-
-const handler = createMediaCacheSWHandler({
-  cacheName: "media-cache", // the JS engine's default Cache API bucket
-});
-
-self.addEventListener("fetch", handler);
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));`
+      ? swHandlerFile(ctx.singleSelections.storageWeb, "must match the web storage bucket", opts.verbose)
       : undefined;
     if (ionicSw) jsImports.push(`import { registerMediaCacheSW } from 'media-cache/sw-register';`);
 
@@ -6681,7 +6985,7 @@ npx cap sync`,
       // implement one `MediaCache` interface, so the rest of the app is the
       // same either way.
       init: `import { ${capSymbols.join(", ")} } from 'media-cache-capacitor';${jsImports.length ? `\n${jsImports.join("\n")}` : ""}${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
-${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}
+${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}${cachePluginsOn(ctx) && jsTargets.length > 0 ? `\n${JS_PLUGIN_EXAMPLE.join("\n")}\n` : ""}
 // Each per-platform factory only runs on the matching platform,
 // so the native engine is never created on web (and vice versa).
 const cache = await MediaCache.create({
@@ -6734,14 +7038,18 @@ function PillPicker({
   onSelect,
   multi,
   ctx,
+  markKey,
 }: {
   section: FeatureSection;
   selected: string | string[];
   onSelect: (id: string) => void;
   multi?: boolean;
+  /** The selection key a template sets, when it is not the section's own id. */
+  markKey?: string;
   /** Needed only when the section carries per-choice showWhen/disabledWhen gates. */
   ctx?: ConfigContext;
 }) {
+  const tplMark = useTemplateMark();
   const isSel = (id: string) =>
     multi ? (selected as string[]).includes(id) : selected === id;
 
@@ -6767,7 +7075,7 @@ function PillPicker({
           return (
             <button
               key={c.id}
-              className={`cfg-pill${isSel(c.id) ? " selected" : ""}${disabled ? " disabled" : ""}`}
+              className={`cfg-pill${isSel(c.id) ? ` selected${tplMark(markKey ?? section.id)}` : ""}${disabled ? " disabled" : ""}`}
               onClick={() => { if (!disabled) onSelect(c.id); }}
               disabled={disabled}
               style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
@@ -6803,13 +7111,14 @@ function NumberStepper({
   /** Greyed out and inert - used when a paired switch says "not specified". */
   disabled?: boolean;
 }) {
+  const tplMark = useTemplateMark();
   return (
     <div className={`cfg-number${disabled ? " disabled" : ""}`}>
       <label className="cfg-number-label">
         <span className="cfg-number-icon"><Glyph icon={opt.icon} /></span>
         {opt.label}
       </label>
-      <div className="cfg-number-control">
+      <div className={`cfg-number-control${tplMark(opt.id)}`}>
         {/* The bar and cross are drawn in CSS (see .cfg-stepper-btn), so the
             label has to come from aria rather than the button's text. */}
         <button
@@ -6860,6 +7169,7 @@ function ToggleSwitch({
   disabled?: boolean;
   disabledMessage?: string;
 }) {
+  const tplMark = useTemplateMark();
   return (
     <div className={`cfg-toggle-card${enabled && !disabled ? " enabled" : ""}${disabled ? " disabled" : ""}`}>
       <div className="cfg-toggle-header" onClick={disabled ? undefined : onToggle} style={disabled ? { cursor: "default", opacity: 0.5 } : undefined}>
@@ -6872,7 +7182,7 @@ function ToggleSwitch({
             <span className="cfg-toggle-desc">{option.description}</span>
           ) : null}
         </div>
-        <div className={`cfg-switch${enabled && !disabled ? " on" : ""}`}>
+        <div className={`cfg-switch${enabled && !disabled ? " on" : ""}${tplMark(option.id)}`}>
           <div className="cfg-switch-thumb" />
         </div>
       </div>
@@ -6901,10 +7211,11 @@ function TextInput({
   value: string;
   onChange: (v: string) => void;
 }) {
+  const tplMark = useTemplateMark();
   const isMulti = opt.placeholder.includes("\n");
   return (
     <div className="cfg-text-input">
-      <label className="cfg-text-label">
+      <label className={`cfg-text-label${tplMark(opt.id)}`}>
         <span className="cfg-text-icon"><Glyph icon={opt.icon} /></span>
         <span>{opt.label}</span>
       </label>
@@ -6947,6 +7258,7 @@ function RetrySection({
   onNumberChange: (id: string, v: number) => void;
   onSelect: (sectionId: string, choiceId: string) => void;
 }) {
+  const tplMark = useTemplateMark();
   const httpEnabled = toggles.httpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled;
   const httpMaxRetries = numbers.httpMaxRetries ?? HTTP_RETRY_DEFAULTS.maxRetries;
   const httpPerStatus = toggles.httpPerStatusExample ?? false;
@@ -7035,7 +7347,7 @@ function RetrySection({
           </p>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("transportRetryEnabled")}>
-            <div className={`cfg-switch small${transportEnabled ? " on" : ""}`}>
+            <div className={`cfg-switch small${transportEnabled ? " on" : ""}${tplMark("transportRetryEnabled")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7047,7 +7359,7 @@ function RetrySection({
           {transportEnabled && (
             <>
               <div className="cfg-toggle-inline" onClick={() => onToggle("transportWaitForReconnect")}>
-                <div className={`cfg-switch small${waitForReconnect ? " on" : ""}`}>
+                <div className={`cfg-switch small${waitForReconnect ? " on" : ""}${tplMark("transportWaitForReconnect")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -7093,7 +7405,7 @@ function RetrySection({
           </p>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("httpRetryEnabled")}>
-            <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+            <div className={`cfg-switch small${httpEnabled ? " on" : ""}${tplMark("httpRetryEnabled")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7113,7 +7425,7 @@ function RetrySection({
               </div>
               {backoffEditor("http")}
               <div className="cfg-toggle-inline" onClick={() => onToggle("httpPerStatusExample")}>
-                <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                <div className={`cfg-switch small${httpPerStatus ? " on" : ""}${tplMark("httpPerStatusExample")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -7152,6 +7464,7 @@ function NegativeCacheSection({
   onNumberChange: (id: string, v: number) => void;
   onSelect: (sectionId: string, choiceId: string) => void;
 }) {
+  const tplMark = useTemplateMark();
   const d = NEGATIVE_CACHE_DEFAULTS;
   const enabled = toggles.negativeCacheEnabled ?? d.enabled;
   const consult = toggles.negativeCacheConsult ?? d.consult;
@@ -7180,7 +7493,7 @@ function NegativeCacheSection({
       </div>
 
       <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheEnabled")}>
-        <div className={`cfg-switch small${enabled ? " on" : ""}`}>
+        <div className={`cfg-switch small${enabled ? " on" : ""}${tplMark("negativeCacheEnabled")}`}>
           <div className="cfg-switch-thumb" />
         </div>
         <div>
@@ -7196,7 +7509,7 @@ function NegativeCacheSection({
       {enabled && (
         <>
           <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheConsult")}>
-            <div className={`cfg-switch small${consult ? " on" : ""}`}>
+            <div className={`cfg-switch small${consult ? " on" : ""}${tplMark("negativeCacheConsult")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7210,7 +7523,7 @@ function NegativeCacheSection({
           </div>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheRemember")}>
-            <div className={`cfg-switch small${remember ? " on" : ""}`}>
+            <div className={`cfg-switch small${remember ? " on" : ""}${tplMark("negativeCacheRemember")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7220,7 +7533,7 @@ function NegativeCacheSection({
           </div>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheHonorServerHeaders")}>
-            <div className={`cfg-switch small${honorHeaders ? " on" : ""}`}>
+            <div className={`cfg-switch small${honorHeaders ? " on" : ""}${tplMark("negativeCacheHonorServerHeaders")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7234,7 +7547,7 @@ function NegativeCacheSection({
           </div>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCacheTransport")}>
-            <div className={`cfg-switch small${transport ? " on" : ""}`}>
+            <div className={`cfg-switch small${transport ? " on" : ""}${tplMark("negativeCacheTransport")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7308,7 +7621,7 @@ function NegativeCacheSection({
           </p>
 
           <div className="cfg-toggle-inline" onClick={() => onToggle("negativeCachePerStatusExample")}>
-            <div className={`cfg-switch small${perStatus ? " on" : ""}`}>
+            <div className={`cfg-switch small${perStatus ? " on" : ""}${tplMark("negativeCachePerStatusExample")}`}>
               <div className="cfg-switch-thumb" />
             </div>
             <div>
@@ -7348,6 +7661,7 @@ function PerItemRetrySection({
   onNumberChange: (id: string, v: number) => void;
   onSelect: (sectionId: string, choiceId: string) => void;
 }) {
+  const tplMark = useTemplateMark();
   const httpMode = singleSelections.perItemHttpRetryMode ?? "inherit";
   const transportMode = singleSelections.perItemTransportRetryMode ?? "inherit";
   const httpEnabled = toggles.perItemHttpRetryEnabled ?? HTTP_RETRY_DEFAULTS.enabled;
@@ -7443,7 +7757,7 @@ function PerItemRetrySection({
           {transportMode === "override" && (
             <>
               <div className="cfg-toggle-inline" onClick={() => onToggle("perItemTransportRetryEnabled")}>
-                <div className={`cfg-switch small${transportEnabled ? " on" : ""}`}>
+                <div className={`cfg-switch small${transportEnabled ? " on" : ""}${tplMark("perItemTransportRetryEnabled")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -7454,7 +7768,7 @@ function PerItemRetrySection({
               {transportEnabled && (
                 <>
                   <div className="cfg-toggle-inline" onClick={() => onToggle("perItemTransportWaitForReconnect")}>
-                    <div className={`cfg-switch small${waitForReconnect ? " on" : ""}`}>
+                    <div className={`cfg-switch small${waitForReconnect ? " on" : ""}${tplMark("perItemTransportWaitForReconnect")}`}>
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
@@ -7491,7 +7805,7 @@ function PerItemRetrySection({
           {httpMode === "override" && (
             <>
               <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpRetryEnabled")}>
-                <div className={`cfg-switch small${httpEnabled ? " on" : ""}`}>
+                <div className={`cfg-switch small${httpEnabled ? " on" : ""}${tplMark("perItemHttpRetryEnabled")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -7510,7 +7824,7 @@ function PerItemRetrySection({
                   </div>
                   {backoffEditor("perItemHttp")}
                   <div className="cfg-toggle-inline" onClick={() => onToggle("perItemHttpPerStatusExample")}>
-                    <div className={`cfg-switch small${httpPerStatus ? " on" : ""}`}>
+                    <div className={`cfg-switch small${httpPerStatus ? " on" : ""}${tplMark("perItemHttpPerStatusExample")}`}>
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
@@ -7556,6 +7870,7 @@ function IndexTuningSection({
   onNumberChange: (id: string, v: number) => void;
   onSelect: (sectionId: string, choiceId: string) => void;
 }) {
+  const tplMark = useTemplateMark();
   const mode = singleSelections.indexPersistenceMode ?? INDEX_TUNING_DEFAULTS.mode;
   const coalesced = mode !== "through";
   const shared = toggles.indexShared ?? INDEX_TUNING_DEFAULTS.shared;
@@ -7620,7 +7935,7 @@ function IndexTuningSection({
 
       {usesWebJsCore(ctx) && (
         <div className="cfg-toggle-inline" onClick={() => onToggle("indexFlushOnHidden")}>
-          <div className={`cfg-switch small${(toggles.indexFlushOnHidden ?? true) ? " on" : ""}`}>
+          <div className={`cfg-switch small${(toggles.indexFlushOnHidden ?? true) ? " on" : ""}${tplMark("indexFlushOnHidden")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -7640,7 +7955,7 @@ function IndexTuningSection({
           Cache API index on web, SQLite on native); both off by default.
         </p>
         <div className="cfg-toggle-inline" onClick={() => onToggle("indexReadThrough")}>
-          <div className={`cfg-switch small${readThrough ? " on" : ""}`}>
+          <div className={`cfg-switch small${readThrough ? " on" : ""}${tplMark("indexReadThrough")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -7652,7 +7967,7 @@ function IndexTuningSection({
           </div>
         </div>
         <div className="cfg-toggle-inline" onClick={() => onToggle("indexShared")}>
-          <div className={`cfg-switch small${shared ? " on" : ""}`}>
+          <div className={`cfg-switch small${shared ? " on" : ""}${tplMark("indexShared")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -7681,7 +7996,7 @@ function IndexTuningSection({
           default it <em>repairs without deleting</em>.
         </p>
         <div className="cfg-toggle-inline" onClick={() => onToggle("syncOnStartup")}>
-          <div className={`cfg-switch small${syncOnStartup ? " on" : ""}`}>
+          <div className={`cfg-switch small${syncOnStartup ? " on" : ""}${tplMark("syncOnStartup")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -7694,7 +8009,7 @@ function IndexTuningSection({
           </div>
         </div>
         <div className="cfg-toggle-inline" onClick={() => onToggle("syncPeriodic")}>
-          <div className={`cfg-switch small${syncPeriodic ? " on" : ""}`}>
+          <div className={`cfg-switch small${syncPeriodic ? " on" : ""}${tplMark("syncPeriodic")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -7716,7 +8031,7 @@ function IndexTuningSection({
           </div>
         )}
         <div className="cfg-toggle-inline" onClick={() => onToggle("syncRemoveOrphanedFiles")}>
-          <div className={`cfg-switch small${syncRemoveOrphans ? " on" : ""}`}>
+          <div className={`cfg-switch small${syncRemoveOrphans ? " on" : ""}${tplMark("syncRemoveOrphanedFiles")}`}>
             <div className="cfg-switch-thumb" />
           </div>
           <div>
@@ -8446,10 +8761,8 @@ export interface ConfigTemplate {
   id: string;
   icon: IconType;
   label: string;
-  /** One-liner shown on the card. */
-  tagline: string;
-  /** Human-readable list of what the template dials in. */
-  chips: string[];
+  /** The scenario first, then why these settings fit it - two or three sentences. */
+  description: string;
   platform?: string;
   targetPlatforms?: string[];
   singleSelections?: Record<string, string>;
@@ -8460,124 +8773,255 @@ export interface ConfigTemplate {
 }
 
 export const TEMPLATES: ConfigTemplate[] = [
+  // ── Mobile ──
   {
-    id: "cross-platform-mobile",
-    icon: LuSmartphone,
-    label: "Cross-Platform Mobile App",
-    tagline:
-      "React Native on iOS + Android (C++ core) - offline-friendly media with short-lived, auth-protected content.",
-    chips: [
-      "Stale-while-revalidate",
-      "Write-through index (precise accounting)",
-      "Periodic proactive sweep",
-      "OS cache dir (evictable under storage pressure)",
-      "1-day TTL (short-lived content)",
-      "Pinned entries for offline",
-      "Video: 10s prefetch / 5s ahead",
-      "Signed URLs via resolveSignedUrl(key)",
-      "Auth headers per request",
-    ],
+    id: "short-video-feed",
+    icon: LuFilm,
+    label: "Short-Video Feed",
+    description:
+      "A swipeable feed of short clips on iOS, Android and the web from one codebase. The next clips are prefetched at low " +
+      "priority so a swipe starts instantly, and chunked storage lets a half-watched clip shrink instead of vanishing. " +
+      "Feed content is stale within days, so a 2-day lifetime and a sweep every 6 hours keep the cache well inside its 1 GB.",
     platform: "react-native",
-    targetPlatforms: ["ios", "android"],
-    singleSelections: {
-      strategy: "stale-while-revalidate",
-      indexPersistenceMode: "through",
-      mobileLocation: "cache",
-      urlSource: "resolver",
-    },
-    toggles: {
-      proactiveSweep: true,
-      perItemPinned: true,
-      defaultTtlUnset: false,
-    },
+    singleSelections: { perItemPriority: "low" },
+    toggles: { videoShape: true, proactiveSweep: true, perItemPrefetch: true, defaultTtlUnset: false },
     numbers: {
-      defaultTTL: 1,
-      videoPrefetchSeconds: 10,
-      videoFetchAheadSeconds: 5,
-    },
-    texts: {
-      perItemHeaders: "Authorization: Bearer <token>",
+      maxSize: 1000,
+      maxConcurrent: 3,
+      defaultTTL: 2,
+      sweepInterval: 6,
+      sweepTarget: 40,
+      videoPrefetchSeconds: 2,
+      videoFetchAheadSeconds: 8,
     },
   },
   {
-    id: "offline-first-pwa",
+    id: "offline-social-feed",
     icon: LuWifiOff,
-    label: "Offline-First Web App (PWA)",
-    tagline:
-      "React + Service Worker - cached media served zero-copy at the original URLs, app usable offline.",
-    chips: [
-      "Service Worker (no blob URLs, nothing to release)",
-      "Cache API storage",
-      "Cache-first strategy",
-      "React hooks for components",
-      "1 GB cache budget",
-    ],
-    platform: "react",
-    singleSelections: { storage: "cache-api" },
-    toggles: { serviceWorker: true, hooksEnabled: true },
-    numbers: { maxSize: 1000 },
-  },
-  {
-    id: "video-streaming-web",
-    icon: LuClapperboard,
-    label: "Video Streaming Site (Web)",
-    tagline:
-      "Stream-while-cache playback with HLS support - big budget, LRU eviction, parallel downloads capped.",
-    chips: [
-      "Service Worker serve-and-fill",
-      "HLS via hls.js peer integration",
-      "2 GB budget, LRU eviction",
-      "4 concurrent downloads",
-      "Video: 5s prefetch / 15s ahead",
-    ],
-    platform: "react",
-    singleSelections: { eviction: "lru" },
-    multiSelections: { video: ["hls"] },
-    toggles: { serviceWorker: true },
-    numbers: {
-      maxSize: 2000,
-      maxConcurrent: 4,
-      videoPrefetchSeconds: 5,
-      videoFetchAheadSeconds: 15,
+    label: "Offline-Ready Social Feed",
+    description:
+      "A professional-network app whose feed and profile API responses are cached as they arrive. Network-first always tries " +
+      "for fresh content; when the train goes underground, stale-if-error serves the last good response instead of an error, " +
+      "and downloads resume once the connection is back. A negative cache stops a dead endpoint being hammered, and a SQLite " +
+      "index with write-through persistence keeps thousands of small JSON entries cheap to track.",
+    platform: "android",
+    singleSelections: {
+      "native-strategy": "network-first",
+      "native-index": "sqlite-index",
+      indexPersistenceMode: "through",
     },
+    toggles: { negativeCacheEnabled: true, httpRetryEnabled: true },
+    numbers: { maxSize: 250 },
+    texts: { perItemHeaders: "Authorization: Bearer <token>" },
   },
   {
-    id: "native-video-feed",
-    icon: SiApple,
-    label: "Short-Video Feed (iOS)",
-    tagline:
-      "Swift + AVPlayer feed - chunked video storage so half-watched clips free space at chunk granularity.",
-    chips: [
-      "Chunk-level video eviction",
-      "Decay eviction (recency + frequency + size)",
-      "Proactive sweep",
-      "1 GB budget",
-      "Quick 3s head warm",
-    ],
+    id: "music-streaming",
+    icon: LuHeadphones,
+    label: "Music Streaming with Offline Playlists",
+    description:
+      "A music player that keeps the tracks you play and lets the rest fade. Decay eviction scores each track by how " +
+      "recently and how often it was played, with a 14-day half-life, so last month's obsession drifts out gradually - " +
+      "not LRU's hard cut-off, nor LFU's favourites that never leave. Offline playlists are pinned and stored where iOS " +
+      "won't purge them, and the cache gives space back when the device runs low or the app goes unused.",
     platform: "ios",
-    toggles: { videoShape: true, proactiveSweep: true },
-    // Only the eviction mode is stated: leaving storage unset lets the core
-    // promote it to chunks, which is exactly what chunk eviction needs.
-    singleSelections: { videoEvictionMode: "chunk", videoStorageMode: "auto" },
-    numbers: { maxSize: 1000, chunkSize: 4 },
+    singleSelections: { mobileLocation: "files" },
+    toggles: { perItemPinned: true, ignoreServerHeaders: true, idleDecay: true, storagePressure: true },
+    numbers: { maxSize: 4000, decayHalfLife: 14 },
   },
   {
-    id: "vanilla-image-cache",
+    id: "shopping-catalogue",
+    icon: LuShoppingBag,
+    label: "Shopping Catalogue",
+    description:
+      "Product photos and catalogue JSON for a shopping app on iOS and Android. Stale-while-revalidate paints the cached " +
+      "image at once and refreshes it in the background, so prices and photos catch up without a spinner, while the next " +
+      "page of products is prefetched at low priority. A 7-day lifetime bounds how stale a listing can get, and idle decay " +
+      "shrinks the cache for shoppers who haven't opened the app in weeks.",
+    platform: "flutter",
+    targetPlatforms: ["ios", "android"],
+    singleSelections: { "native-strategy": "stale-while-revalidate", perItemPriority: "low" },
+    toggles: { perItemPrefetch: true, idleDecay: true, defaultTtlUnset: false },
+    numbers: { maxSize: 750, maxConcurrent: 6, defaultTTL: 7 },
+  },
+  {
+    id: "field-service",
+    icon: LuWrench,
+    label: "Field-Service Toolkit",
+    description:
+      "Technicians take manuals, schematics and job photos into basements with no signal. One MediaCache.create call runs " +
+      "the C++ core on the devices and the JS core in the browser build. Assets are pinned and stored where the OS won't " +
+      "purge them, a resolver mints fresh signed URLs behind stable cache keys, the app's cookies stay off the asset CDN, " +
+      "and a custom logger forwards cache events to your telemetry.",
+    platform: "ionic",
+    singleSelections: { mobileLocation: "files", urlSource: "resolver" },
+    toggles: { perItemPinned: true, cookies: false, customLogger: true },
+    numbers: { maxSize: 2000 },
+  },
+  // ── Web ──
+  {
+    id: "video-streaming-site",
+    icon: LuClapperboard,
+    label: "Video Streaming Site",
+    description:
+      "A catalogue of films and trailers in the browser. The Service Worker serves cached bytes and fills the cache while " +
+      "the player streams, with no blob URLs held in memory. Progressive MP4 starts once 5 seconds are warm and keeps 30 " +
+      "seconds ahead of the playhead (HLS titles buffer through hls.js), four downloads run in parallel, and chunked " +
+      "storage lets a 2 GB budget reclaim the unwatched tail of a film rather than the whole film.",
+    platform: "react",
+    multiSelections: { video: ["hls"] },
+    toggles: { videoShape: true },
+    numbers: { maxSize: 2000, maxConcurrent: 4, videoPrefetchSeconds: 5, videoFetchAheadSeconds: 30 },
+  },
+  {
+    id: "knowledge-base-pwa",
+    icon: LuBookOpen,
+    label: "Offline Knowledge Base (PWA)",
+    description:
+      "Docs, manuals and their diagrams in an installable app that reads offline. OPFS holds the bytes as real files and " +
+      "IndexedDB holds the index, and stale-while-revalidate shows the cached article at once while a fresh copy loads. " +
+      "Pinned reference material survives eviction, an hourly sync reconciles the index with storage, and cache state " +
+      "lives in a Pinia store your components already read.",
+    platform: "vue",
+    singleSelections: {
+      storage: "opfs",
+      index: "indexeddb-index",
+      strategy: "stale-while-revalidate",
+      state: "pinia",
+    },
+    toggles: { stateEnabled: true, perItemPinned: true, syncPeriodic: true },
+    numbers: { maxSize: 1500 },
+  },
+  {
+    id: "news-site",
+    icon: LuNewspaper,
+    label: "News Front Page",
+    description:
+      "Article images and the headlines API for a busy news site, fetched through ky. Stale-while-revalidate with the " +
+      "server's Cache-Control in charge means editors set freshness at the origin and readers never wait on a refresh. " +
+      "Transient server errors are retried with backoff and per-status rules, and a negative cache stops a broken image " +
+      "being re-requested on every page view.",
+    platform: "svelte",
+    singleSelections: { strategy: "stale-while-revalidate", http: "ky" },
+    toggles: { httpRetryEnabled: true, httpPerStatusExample: true, negativeCacheEnabled: true },
+    numbers: { maxSize: 300 },
+  },
+  {
+    id: "enterprise-dashboard",
+    icon: LuLayoutDashboard,
+    label: "Enterprise Dashboard",
+    description:
+      "An internal analytics app where storage, requests and logs all go through infrastructure you already own. Custom " +
+      "storage and index adapters put bytes and index wherever policy says, axios carries your interceptors, and a " +
+      "resolver signs each URL at request time. A custom logger ships redacted cache events to your observability stack, " +
+      "a plugin hooks reads, writes and eviction, and network-first keeps charts current with the last good copy as a fallback.",
+    platform: "angular",
+    singleSelections: {
+      storage: "custom-storage",
+      index: "custom-index",
+      http: "axios",
+      urlSource: "resolver",
+      strategy: "network-first",
+    },
+    toggles: { customLogger: true, cachePlugins: true },
+  },
+  {
+    id: "image-gallery",
     icon: LuImage,
-    label: "Lightweight Image Cache (Vanilla JS)",
-    tagline:
-      "No framework, no Service Worker - blob URLs with explicit release(), RAM read cache for snappy repeats.",
-    chips: [
-      "No Service Worker (release() shown in Usage)",
-      "In-memory read cache (50 MB)",
-      "200 MB cache budget",
-      "Cache-first strategy",
-    ],
+    label: "Image Gallery",
+    description:
+      "A photo gallery with no framework at all. The Service Worker serves cached images at their original URLs, so a " +
+      "plain <img src> works with no blob URLs to create or release, and the next photos are prefetched at low priority " +
+      "while the user looks at the current one. LFU eviction keeps the photos people come back to, which suits a gallery " +
+      "better than recency alone.",
     platform: "vanilla",
-    toggles: { memoryReadCache: true, serviceWorker: false },
-    numbers: { maxSize: 200, memoryReadCacheMB: 50 },
+    singleSelections: { eviction: "lfu", perItemPriority: "low" },
+    toggles: { perItemPrefetch: true },
+    numbers: { maxSize: 300 },
+  },
+  // ── Native & Desktop ──
+  {
+    id: "digital-signage",
+    icon: LuMonitor,
+    label: "Digital Signage Player",
+    description:
+      "An in-store screen that has to keep playing when the network drops. Stale-while-revalidate plays every asset from " +
+      "disk and refreshes it in the background, playlists are pinned, and downloads resume when the link returns. An " +
+      "hourly sync reconciles the index with the disk and removes orphaned files, storage pressure protects the player's " +
+      "small disk, and a plugin registered in your C++ can encrypt content at rest.",
+    platform: "desktop-cpp",
+    singleSelections: { "native-strategy": "stale-while-revalidate" },
+    toggles: {
+      perItemPinned: true,
+      syncPeriodic: true,
+      syncRemoveOrphanedFiles: true,
+      storagePressure: true,
+      cachePlugins: true,
+    },
+    numbers: { maxSize: 5000 },
   },
 ];
+
+/** Which core runs where, for the template's own stack - e.g. "React Native · iOS + Android on the C++ core · Web on the JS core". */
+export function templateEngineLine(t: ConfigTemplate): string {
+  const platform = t.platform ?? DEFAULT_PLATFORM;
+  const label = PLATFORMS.find((p) => p.id === platform)?.label ?? platform;
+  const singles = { ...buildDefaultSingleSelections(), ...t.singleSelections };
+  const serviceWorker = { ...buildDefaultToggles(), ...t.toggles }.serviceWorker === true;
+  if (["ios", "android", "desktop-cpp"].includes(platform)) return `${label} · C++ core`;
+  if (!["react-native", "ionic", "flutter"].includes(platform)) {
+    return `${label} · JS core in the browser${serviceWorker ? " · Service Worker" : ""}`;
+  }
+  const targets = (t.targetPlatforms ?? DEFAULT_TARGET_PLATFORMS).filter((id) =>
+    allowedHybridTargets(platform).some((a) => a.id === id),
+  );
+  const onJsCore = (id: string) =>
+    id === "web" || (platform !== "flutter" && singles[`${id}Backend`] === "js");
+  const names = (ids: string[]) => ids.map((id) => HYBRID_TARGETS.find((h) => h.id === id)?.label ?? id).join(" + ");
+  const native = targets.filter((id) => !onJsCore(id));
+  const js = targets.filter(onJsCore);
+  return [
+    label,
+    native.length > 0 ? `${names(native)} on the C++ core` : null,
+    js.length > 0 ? `${names(js)} on the JS core${js.includes("web") && serviceWorker ? " + Service Worker" : ""}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Controls a template set that still hold the template's value and differ
+ * from the default. Tweaking one afterwards clears only that control's mark.
+ */
+export function templateMarks(t: ConfigTemplate, ctx: ConfigContext): Set<string> {
+  const marks = new Set<string>();
+  const check = <V,>(overrides: Record<string, V> | undefined, defaults: Record<string, V>, current: Record<string, V>) => {
+    for (const [id, value] of Object.entries(overrides ?? {})) {
+      if (value !== defaults[id] && current[id] === value) marks.add(id);
+    }
+  };
+  if (t.platform && t.platform !== DEFAULT_PLATFORM && ctx.platform === t.platform) marks.add("platform");
+  const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  if (t.targetPlatforms && !sameList(t.targetPlatforms, DEFAULT_TARGET_PLATFORMS) && sameList(t.targetPlatforms, ctx.targetPlatforms)) {
+    marks.add("targetPlatforms");
+  }
+  check(t.singleSelections, buildDefaultSingleSelections(), ctx.singleSelections);
+  check(t.toggles, buildDefaultToggles(), ctx.toggles);
+  check(t.numbers, buildDefaultNumbers(), ctx.numbers);
+  check(t.texts, {}, ctx.texts);
+  for (const [id, value] of Object.entries(t.multiSelections ?? {})) {
+    if (value.length > 0 && sameList(value, ctx.multiSelections[id] ?? [])) marks.add(id);
+  }
+  return marks;
+}
+
+/** The marks for the applied template, read by every control that can carry one. */
+const TemplateMarksContext = createContext<ReadonlySet<string>>(new Set());
+
+/** `" tpl-marked"` for a control the applied template set, otherwise `""`. */
+function useTemplateMark(): (id: string) => string {
+  const marks = useContext(TemplateMarksContext);
+  return (id) => (marks.has(id) ? " tpl-marked" : "");
+}
 
 export function ConfiguratorPage() {
   const [platform, setPlatform] = useState(DEFAULT_PLATFORM);
@@ -8603,8 +9047,11 @@ export function ConfiguratorPage() {
   // template's overrides; manually touching any control afterwards
   // detaches the badge (the settings themselves are kept).
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
-  // Which template's pills show in the detail pane: hover/focus preview
-  // wins, then the applied one, then the first in the catalog.
+  // The last template applied, kept after the badge detaches: its marks stay
+  // on every control that still holds the template's value.
+  const [markedTemplate, setMarkedTemplate] = useState<string | null>(null);
+  // Which template the detail pane describes: hover/focus preview wins,
+  // then the applied one, then the first in the catalog.
   const [previewTemplate, setPreviewTemplate] = useState<string | null>(null);
   const shownTemplate =
     TEMPLATES.find((t) => t.id === (previewTemplate ?? activeTemplate)) ?? TEMPLATES[0];
@@ -8613,6 +9060,12 @@ export function ConfiguratorPage() {
     () => ({ platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts }),
     [platform, targetPlatforms, singleSelections, multiSelections, toggles, numbers, texts],
   );
+
+  const marks = useMemo(() => {
+    const t = TEMPLATES.find((x) => x.id === markedTemplate);
+    return t ? templateMarks(t, ctx) : new Set<string>();
+  }, [markedTemplate, ctx]);
+  const tplMark = (id: string) => (marks.has(id) ? " tpl-marked" : "");
 
   const jsActive = isJsCore(ctx);
   const nativeActive = isCppCore(ctx);
@@ -8789,6 +9242,11 @@ export function ConfiguratorPage() {
         idleDecay: "(idleCacheDecay|idle_cache_decay)",
         idleHalfLife: "(halfLifeDays|half_life_days)",
         idleMinBudget: "(minBudgetBytes|min_budget_bytes)",
+        storagePressure: "(storagePressure|storage_pressure)",
+        pressureThresholdGb: "(thresholdBytes|storage_pressure_threshold)",
+        pressureTargetFreeGb: "(targetFreeBytes|storage_pressure_target_free)",
+        pressureMinBudgetMb: "(storagePressure|storage_pressure_min_budget)",
+        cachePlugins: "(plugins|keepAvatars|MediaCachePlugin|plugin_count|CachePlugin)",
         videoShape: "(chunkSizeBytes|chunk_size_bytes)",
         chunkSize: "(chunkSizeBytes|chunk_size_bytes)",
         videoEvictionMode: "(videoEvictionMode|video_eviction_mode)",
@@ -8902,6 +9360,7 @@ export function ConfiguratorPage() {
     setNumbers({ ...buildDefaultNumbers(), ...t.numbers });
     setTexts({ ...t.texts });
     setActiveTemplate(t.id);
+    setMarkedTemplate(t.id);
     markChange("init");
   }, [markChange]);
 
@@ -8946,6 +9405,7 @@ export function ConfiguratorPage() {
   const langs = useMemo(() => panelLanguages(platform), [platform]);
 
   return (
+    <TemplateMarksContext.Provider value={marks}>
     <div className="cfg-page" data-pane-mode={pane.mode} data-narrow={pane.narrow}>
       <div
         ref={pane.layoutRef}
@@ -9002,17 +9462,15 @@ export function ConfiguratorPage() {
                       <span className="cfg-template-badge">applied</span>
                     )}
                   </div>
-                  <p className="cfg-template-tagline">{shownTemplate.tagline}</p>
-                  <div className="cfg-template-chips">
-                    {shownTemplate.chips.map((c) => (
-                      <span key={c} className="cfg-template-chip">{c}</span>
-                    ))}
-                  </div>
+                  <p className="cfg-template-engine">{templateEngineLine(shownTemplate)}</p>
+                  <p className="cfg-template-description">{shownTemplate.description}</p>
                 </div>
               </div>
               <p className="cfg-template-footnote">
                 Applying a template first resets every option to its default, then applies the
-                template's settings - so templates are repeatable, never additive.
+                template's settings - so templates are repeatable, never additive. Each control it
+                set carries a <span className="cfg-tpl-mark-legend" aria-hidden="true" /> marker
+                until you change it.
               </p>
             </div>
 
@@ -9031,7 +9489,7 @@ export function ConfiguratorPage() {
                     {PLATFORMS.filter((p) => p.group === group).map((p) => (
                       <button
                         key={p.id}
-                        className={`cfg-pill cfg-pill-platform${platform === p.id ? " selected" : ""}`}
+                        className={`cfg-pill cfg-pill-platform${platform === p.id ? ` selected${tplMark("platform")}` : ""}`}
                         onClick={() => handlePlatformSwitch(p.id)}
                         title={p.description}
                       >
@@ -9061,7 +9519,7 @@ export function ConfiguratorPage() {
                   {allowedHybridTargets(platform).map((t) => (
                     <button
                       key={t.id}
-                      className={`cfg-pill${targetPlatforms.includes(t.id) ? " selected" : ""}`}
+                      className={`cfg-pill${targetPlatforms.includes(t.id) ? ` selected${tplMark("targetPlatforms")}` : ""}`}
                       onClick={() => handleTargetToggle(t.id)}
                     >
                       <span className="cfg-pill-icon cfg-pill-logo">
@@ -9146,7 +9604,7 @@ export function ConfiguratorPage() {
                   </div>
                 </div>
                 <div className="cfg-toggle-inline" onClick={() => handleToggle("serviceWorker")}>
-                  <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}`}>
+                  <div className={`cfg-switch small${toggles.serviceWorker ? " on" : ""}${tplMark("serviceWorker")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <span>Service Worker enabled (recommended)</span>
@@ -9217,7 +9675,7 @@ export function ConfiguratorPage() {
                     className="cfg-toggle-inline"
                     onClick={() => handleToggle("hooksEnabled")}
                   >
-                    <div className={`cfg-switch small${on ? " on" : ""}`}>
+                    <div className={`cfg-switch small${on ? " on" : ""}${tplMark("hooksEnabled")}`}>
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
@@ -9348,7 +9806,7 @@ export function ConfiguratorPage() {
               </div>
 
               <div className="cfg-toggle-inline" data-cfg-control="defaultTtlUnset" onClick={() => handleToggle("defaultTtlUnset")}>
-                <div className={`cfg-switch small${toggles.defaultTtlUnset !== false ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.defaultTtlUnset !== false ? " on" : ""}${tplMark("defaultTtlUnset")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -9365,7 +9823,7 @@ export function ConfiguratorPage() {
               )}
 
               <div className="cfg-toggle-inline" onClick={() => handleToggle("ignoreServerHeaders")}>
-                <div className={`cfg-switch small${toggles.ignoreServerHeaders ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.ignoreServerHeaders ? " on" : ""}${tplMark("ignoreServerHeaders")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -9375,7 +9833,7 @@ export function ConfiguratorPage() {
               </div>
 
               <div className="cfg-toggle-inline" onClick={() => handleToggle("includeQueryString")}>
-                <div className={`cfg-switch small${toggles.includeQueryString ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.includeQueryString ? " on" : ""}${tplMark("includeQueryString")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -9386,7 +9844,7 @@ export function ConfiguratorPage() {
 
               {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
                 <div className="cfg-toggle-inline" data-cfg-control="cookies" onClick={() => handleToggle("cookies")}>
-                  <div className={`cfg-switch small${toggles.cookies !== false ? " on" : ""}`}>
+                  <div className={`cfg-switch small${toggles.cookies !== false ? " on" : ""}${tplMark("cookies")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
@@ -9433,7 +9891,7 @@ export function ConfiguratorPage() {
 
               {platform === "flutter" && toggles.cookies !== false && (
                 <div className="cfg-toggle-inline" data-cfg-control="shareDartCookies" onClick={() => handleToggle("shareDartCookies")}>
-                  <div className={`cfg-switch small${toggles.shareDartCookies !== false ? " on" : ""}`}>
+                  <div className={`cfg-switch small${toggles.shareDartCookies !== false ? " on" : ""}${tplMark("shareDartCookies")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
@@ -9444,7 +9902,7 @@ export function ConfiguratorPage() {
               )}
 
               <div className="cfg-toggle-inline" onClick={() => handleToggle("staleIfError")}>
-                <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.staleIfError ? " on" : ""}${tplMark("staleIfError")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -9485,7 +9943,7 @@ export function ConfiguratorPage() {
                 </p>
 
                 <div className="cfg-toggle-inline" data-cfg-control="customLogger" onClick={() => handleToggle("customLogger")}>
-                  <div className={`cfg-switch small${toggles.customLogger ? " on" : ""}`}>
+                  <div className={`cfg-switch small${toggles.customLogger ? " on" : ""}${tplMark("customLogger")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
@@ -9496,7 +9954,7 @@ export function ConfiguratorPage() {
 
                 {["react-native", "flutter", "ionic", "ios", "android"].includes(platform) && (
                   <div className="cfg-toggle-inline" data-cfg-control="forwardTrace" onClick={() => handleToggle("forwardTrace")}>
-                    <div className={`cfg-switch small${toggles.forwardTrace ? " on" : ""}`}>
+                    <div className={`cfg-switch small${toggles.forwardTrace ? " on" : ""}${tplMark("forwardTrace")}`}>
                       <div className="cfg-switch-thumb" />
                     </div>
                     <div>
@@ -9507,7 +9965,7 @@ export function ConfiguratorPage() {
                 )}
 
                 <div className="cfg-toggle-inline" data-cfg-control="redactUrls" onClick={() => handleToggle("redactUrls")}>
-                  <div className={`cfg-switch small${toggles.redactUrls !== false ? " on" : ""}`}>
+                  <div className={`cfg-switch small${toggles.redactUrls !== false ? " on" : ""}${tplMark("redactUrls")}`}>
                     <div className="cfg-switch-thumb" />
                   </div>
                   <div>
@@ -9613,7 +10071,7 @@ export function ConfiguratorPage() {
                         className="cfg-toggle-inline"
                         onClick={() => handleToggle("stateEnabled")}
                       >
-                        <div className={`cfg-switch small${on ? " on" : ""}`}>
+                        <div className={`cfg-switch small${on ? " on" : ""}${tplMark("stateEnabled")}`}>
                           <div className="cfg-switch-thumb" />
                         </div>
                         <div>
@@ -9669,6 +10127,7 @@ export function ConfiguratorPage() {
                               : "Adapter for the browser build (JS core)",
                             WEB_STORAGE_IDS,
                           )}
+                          markKey="storageWeb"
                           selected={singleSelections.storageWeb ?? "cache-api"}
                           onSelect={(id) => handleSingleSelect("storageWeb", id)}
                           ctx={ctx}
@@ -9681,6 +10140,7 @@ export function ConfiguratorPage() {
                             "Native-FS adapter for the JS core on iOS",
                             RN_MOBILE_STORAGE_IDS,
                           )}
+                          markKey="storageIos"
                           selected={singleSelections.storageIos ?? "rnfs"}
                           onSelect={(id) => handleSingleSelect("storageIos", id)}
                           ctx={ctx}
@@ -9693,6 +10153,7 @@ export function ConfiguratorPage() {
                             "Native-FS adapter for the JS core on Android",
                             RN_MOBILE_STORAGE_IDS,
                           )}
+                          markKey="storageAndroid"
                           selected={singleSelections.storageAndroid ?? "rnfs"}
                           onSelect={(id) => handleSingleSelect("storageAndroid", id)}
                           ctx={ctx}
@@ -10205,7 +10666,7 @@ export function ConfiguratorPage() {
                 />
               </div>
               <div className="cfg-toggle-inline" data-cfg-control="perItemTtlUnset" onClick={() => handleToggle("perItemTtlUnset")}>
-                <div className={`cfg-switch small${toggles.perItemTtlUnset !== false ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemTtlUnset !== false ? " on" : ""}${tplMark("perItemTtlUnset")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10221,7 +10682,7 @@ export function ConfiguratorPage() {
                 </div>
               )}
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemNegativeCacheBypass")}>
-                <div className={`cfg-switch small${toggles.perItemNegativeCacheBypass ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemNegativeCacheBypass ? " on" : ""}${tplMark("perItemNegativeCacheBypass")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10233,7 +10694,7 @@ export function ConfiguratorPage() {
                 </div>
               </div>
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPinned")}>
-                <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemPinned ? " on" : ""}${tplMark("perItemPinned")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10242,7 +10703,7 @@ export function ConfiguratorPage() {
                 </div>
               </div>
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemPrefetch")}>
-                <div className={`cfg-switch small${toggles.perItemPrefetch ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemPrefetch ? " on" : ""}${tplMark("perItemPrefetch")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10251,7 +10712,7 @@ export function ConfiguratorPage() {
                 </div>
               </div>
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIgnoreHeaders")}>
-                <div className={`cfg-switch small${toggles.perItemIgnoreHeaders ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemIgnoreHeaders ? " on" : ""}${tplMark("perItemIgnoreHeaders")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10260,7 +10721,7 @@ export function ConfiguratorPage() {
                 </div>
               </div>
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemIncludeQueryString")}>
-                <div className={`cfg-switch small${toggles.perItemIncludeQueryString ? " on" : ""}`}>
+                <div className={`cfg-switch small${toggles.perItemIncludeQueryString ? " on" : ""}${tplMark("perItemIncludeQueryString")}`}>
                   <div className="cfg-switch-thumb" />
                 </div>
                 <div>
@@ -10350,5 +10811,6 @@ export function ConfiguratorPage() {
         </button>
       )}
     </div>
+    </TemplateMarksContext.Provider>
   );
 }
