@@ -477,7 +477,8 @@ handle.release()
 // Video streaming (stream-while-cache) - one call, auto-selects the path:
 // MSE feed, or SW serve-and-fill when a Service Worker controls the page.
 const stream = cache.stream("https://cdn.example.com/video.mp4", {
-  prefetchSeconds: 3,          // warm a few seconds of the head
+  prefetchSeconds: 3,          // before playback: warm the first 3s, once
+  fetchAheadSeconds: 10,       // during playback: keep ~10s cached ahead of the playhead (default 10)
 })
 await stream.ready             // probed + manifest registered → serveable
 videoElement.src = stream.src  // MSE object URL, or SW-served src

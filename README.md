@@ -1247,7 +1247,8 @@ handle.release()
 // Video streaming (stream-while-cache) - one call, auto-selects the path:
 // MSE feed, or SW serve-and-fill when a Service Worker controls the page.
 const stream = cache.stream("https://cdn.example.com/video.mp4", {
-  prefetchSeconds: 3,          // warm a few seconds of the head
+  prefetchSeconds: 3,          // before playback: warm the first 3s, once
+  fetchAheadSeconds: 10,       // during playback: keep ~10s cached ahead of the playhead (default 10)
 })
 await stream.ready             // probed + manifest registered → serveable
 videoElement.src = stream.src  // MSE object URL, or SW-served src
@@ -9583,7 +9584,10 @@ self.addEventListener("activate", (e: any) =>
 **2. Stream from the main thread, then bind the handle to a plain `<video>`:**
 
 ```typescript
-const handle = cache.stream("/videos/example.mp4", { prefetchSeconds: 3 });
+const handle = cache.stream("/videos/example.mp4", {
+  prefetchSeconds: 3,        // warm the first 3s before playback
+  fetchAheadSeconds: 10,     // window ahead of the playhead - approximate here, the browser paces its Range requests
+});
 await handle.ready;          // manifest registered → the SW can serve this key
 video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 ```
@@ -9952,7 +9956,8 @@ what is still missing.
 | Concern | Knob | Where |
 |---|---|---|
 | How much downloads beyond the playhead | `downloadMode: "progressive"` (sliding window) vs `"full"` (grab everything) | [Video Prefetch Strategies](#video-prefetch-strategies) |
-| Head-warming before playback | `prefetchSeconds` / `prefetchStream()` | [Video Prefetch Strategies](#video-prefetch-strategies) |
+| Head-warming before playback | `prefetchSeconds` / `prefetchBytes` / `prefetchStream()` | [Video Prefetch Strategies](#video-prefetch-strategies) |
+| How far ahead of the playhead stays cached while playing | `fetchAheadSeconds` - the progressive sliding window (default 10s; a buffering hint on iOS AVPlayer) | [Controlling *when* a stream caches](#controlling-when-a-stream-caches-prefetch-fetch-ahead-and-autostart) |
 | Adaptive streams | HLS / DASH manifest + segment caching, variant pinning | [HLS & DASH Streaming](#hls--dash-streaming) |
 | Storage reclamation | Chunk-level eviction keeps heads, drops tails | [Chunk-Level Video Eviction](#chunk-level-video-eviction) |
 | Expiring / signed CDN URLs | Custom cache keys + smart resolve | [Custom Cache Keys & Signed URLs for Streamed Video](#custom-cache-keys--signed-urls-for-streamed-video) |
@@ -9965,7 +9970,7 @@ what is still missing.
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` - auto-selected | [Web quick start](#quick-start) |
 | **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](#react-native) |
 | **Flutter** | `VideoPlayerController.cached` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](#flutter) |
-| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](#ionic--capacitor) |
+| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players on the C++ core, or a `<video>` on the JS core | [Ionic quick start](#ionic--capacitor) |
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](#ios) |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](#android) |
 | **C++ / Desktop** | `mc_create_session()` | Any player that reads ranges | [C++ quick start](#c--desktop) |
@@ -10061,7 +10066,8 @@ opens its session over a bridge and one that does not.
 ```ts
 const handle = cache.stream("/api/media/manta.mp4", {
   downloadMode: "progressive",   // or "full"
-  prefetchSeconds: 3,            // warm a few seconds of the head
+  prefetchSeconds: 3,            // before playback: warm the first 3s, once
+  fetchAheadSeconds: 10,         // during playback: keep ~10s cached ahead of the playhead (default 10)
 });
 
 await handle.ready;             // probed + manifest registered → serveable
@@ -10075,6 +10081,17 @@ await handle.prefetched;        // initial head-warm finished (runs in backgroun
 - **`handle.ready`** resolves once the stream is probed and its manifest is
   registered (serveable); **`handle.prefetched`** resolves when the initial
   head-warm completes - you do **not** wait for it before setting `video.src`.
+- **Prefetch vs fetch-ahead** - two separate downloads. `prefetchSeconds` (or
+  `prefetchBytes`, which wins) is a one-shot warm of the head before playback,
+  so the first frames are ready when the user presses play. `fetchAheadSeconds`
+  is a sliding window that applies *while the stream plays*: the session keeps
+  roughly that many seconds cached ahead of the playhead, so a slow network
+  doesn't stall playback, without downloading the whole file up front. It
+  defaults to 10s, or `videoPrefetch.fetchAheadSeconds` on the cache. The MSE
+  feed holds the window exactly; under a Service Worker the browser paces its
+  own Range requests, so it is approximate. With `downloadMode: "full"` the
+  whole file downloads anyway. See [Controlling *when* a stream
+  caches](#controlling-when-a-stream-caches-prefetch-fetch-ahead-and-autostart).
 - **Transport + robustness** - `play()` / `pause()` / `seek()` plus stall
   detection and seek recovery are available on the handle for both MSE and SW
   paths (robustness logic only engages where MSE needs it).
@@ -10631,7 +10648,9 @@ await cache.prefetchStream(url, { prefetchSeconds: 3 });
 `prefetchStream(url, options?)` takes the **same options bundle** as
 `stream()`/`createStreamingSession` (strategy/ttl/tags/headers/priority/retry/
 pinned/`videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`); the head size
-is the `prefetchBytes`/`prefetchSeconds` part of it. The only difference from
+is the `prefetchBytes`/`prefetchSeconds` part of it (`fetchAheadSeconds` has
+no effect here - nothing is playing, so there is no playhead to stay ahead of).
+The only difference from
 `createStreamingSession` is lifecycle: no handle is returned and the session is
 auto-released once the warm is in flight. Precedence: `prefetchBytes` wins over
 `prefetchSeconds`; with neither set the entry is registered and only a cheap
@@ -11204,6 +11223,8 @@ const handle = cache.stream("https://cdn.example.com/movie/master.m3u8", {
   bitrate: "2500k",       // cap ABR + warm the ≤2.5 Mbps rendition
   hlsLib: Hls,            // pass the peer lib (or dashLib for DASH)
 });
+// No fetchAheadSeconds here: during playback hls.js / dash.js decide how far
+// ahead to buffer (their own buffer settings), and the cache stores what they fetch.
 await handle.attach(video);
 await handle.play();
 handle.cancel();

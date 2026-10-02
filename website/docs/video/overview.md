@@ -36,7 +36,8 @@ what is still missing.
 | Concern | Knob | Where |
 |---|---|---|
 | How much downloads beyond the playhead | `downloadMode: "progressive"` (sliding window) vs `"full"` (grab everything) | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
-| Head-warming before playback | `prefetchSeconds` / `prefetchStream()` | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
+| Head-warming before playback | `prefetchSeconds` / `prefetchBytes` / `prefetchStream()` | [Video Prefetch Strategies](/video/video-prefetch-strategies) |
+| How far ahead of the playhead stays cached while playing | `fetchAheadSeconds` - the progressive sliding window (default 10s; a buffering hint on iOS AVPlayer) | [Controlling *when* a stream caches](/video/video-prefetch-strategies#controlling-when-a-stream-caches-prefetch-fetch-ahead-and-autostart) |
 | Adaptive streams | HLS / DASH manifest + segment caching, variant pinning | [HLS & DASH Streaming](/video/hls-dash-streaming) |
 | Storage reclamation | Chunk-level eviction keeps heads, drops tails | [Chunk-Level Video Eviction](/video/chunk-level-video-eviction) |
 | Expiring / signed CDN URLs | Custom cache keys + smart resolve | [Custom Cache Keys & Signed URLs for Streamed Video](/video/video-signed-urls) |
@@ -49,7 +50,7 @@ what is still missing.
 | **Web** | `cache.stream()` | MSE `<video>` or SW-served `<video src>` - auto-selected | [Web quick start](/getting-started/quick-start) |
 | **React Native** | `<StreamingVideo>` component | ExoPlayer / AVPlayer native views | [React Native quick start](/getting-started/quick-start) |
 | **Flutter** | `VideoPlayerController.cached` | Forked `video_player` (ExoPlayer / AVPlayer) | [Flutter quick start](/getting-started/quick-start) |
-| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players over the C++ core | [Ionic quick start](/getting-started/quick-start) |
+| **Ionic / Capacitor** | `<media-cache-player>` inline player | Native players on the C++ core, or a `<video>` on the JS core | [Ionic quick start](/getting-started/quick-start) |
 | **iOS** | `cache.playerItem(for:)` | AVPlayer | [iOS quick start](/getting-started/quick-start) |
 | **Android** | `cache.dataSourceFactory()` | ExoPlayer | [Android quick start](/getting-started/quick-start) |
 | **C++ / Desktop** | `mc_create_session()` | Any player that reads ranges | [C++ quick start](/getting-started/quick-start) |

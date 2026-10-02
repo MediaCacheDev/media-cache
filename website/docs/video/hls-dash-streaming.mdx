@@ -95,6 +95,8 @@ const handle = cache.stream("https://cdn.example.com/movie/master.m3u8", {
   bitrate: "2500k",       // cap ABR + warm the ≤2.5 Mbps rendition
   hlsLib: Hls,            // pass the peer lib (or dashLib for DASH)
 });
+// No fetchAheadSeconds here: during playback hls.js / dash.js decide how far
+// ahead to buffer (their own buffer settings), and the cache stores what they fetch.
 await handle.attach(video);
 await handle.play();
 handle.cancel();

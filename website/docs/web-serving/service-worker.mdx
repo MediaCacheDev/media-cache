@@ -216,7 +216,10 @@ self.addEventListener("activate", (e: any) =>
 **2. Stream from the main thread, then bind the handle to a plain `<video>`:**
 
 ```typescript
-const handle = cache.stream("/videos/example.mp4", { prefetchSeconds: 3 });
+const handle = cache.stream("/videos/example.mp4", {
+  prefetchSeconds: 3,        // warm the first 3s before playback
+  fetchAheadSeconds: 10,     // window ahead of the playhead - approximate here, the browser paces its Range requests
+});
 await handle.ready;          // manifest registered → the SW can serve this key
 video.src = handle.src;      // a same-origin URL the SW intercepts (no MSE)
 ```
