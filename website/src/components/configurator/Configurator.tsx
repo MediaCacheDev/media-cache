@@ -1515,7 +1515,7 @@ function selectedHooks(ctx: ConfigContext): HookDef[] {
  * newlines (some HookDef importLines do).
  */
 function mergeImportLines(lines: string[]): string[] {
-  const NAMED = /^import \{ ([^}]+) \} from ("[^"]+");$/;
+  const NAMED = /^import \{ ([^}]+) \} from ("[^"]+"|'[^']+');$/;
   const named = new Map<string, { order: number; names: string[] }>();
   const passthrough: Array<{ order: number; line: string }> = [];
   let order = 0;
@@ -2924,12 +2924,12 @@ interface RetryLaneField {
   value: string | number | boolean;
   comment?: string;
   /**
-   * Verbose-only row rendered as a commented-out line. Used by the
-   * per-item override where emitting a default-valued field as real code
-   * would change semantics (it would pin the value instead of inheriting
-   * the cache-level one). Skipped on the C ABI (JSON must stay valid).
+   * Verbose-only row passed as the target's empty value (undefined / nil /
+   * null). Used by the per-item override, where the default value itself
+   * would pin the field instead of inheriting the cache-level one. Left out
+   * of the C ABI's JSON doc, where an absent field already inherits.
    */
-  commentedOut?: boolean;
+  inherit?: boolean;
 }
 
 /**
@@ -3556,14 +3556,19 @@ function renderRetryEntryFromLanes(
   target: "js" | "swift" | "kotlin" | "cpp" | "dart",
   indentSpaces = 2,
   cppReceiver = "config",
+  spellInheritedLanes = false,
 ): string | null {
   const indent = " ".repeat(indentSpaces);
   const inner = " ".repeat(indentSpaces + 2);
   const inner2 = " ".repeat(indentSpaces + 4);
   if (http.length === 0 && transport.length === 0) return null;
+  const empty = { js: "undefined", swift: "nil", kotlin: "null", cpp: "null", dart: "null" }[target];
+  const inheritedLane = (name: string, assign: string, comma: string) =>
+    `${inner}${name}${assign}${empty}${comma} // inherits the cache-level lane`;
 
   // Per-target value renderers (backoff enum spelling differs).
   const renderValue = (f: RetryLaneField): string => {
+    if (f.inherit) return empty;
     if (f.key !== "backoff") return String(f.value);
     const b = String(f.value);
     switch (target) {
@@ -3582,7 +3587,7 @@ function renderRetryEntryFromLanes(
     // The C ABI takes retry config as a JSON string (mc_config_t.retry_config_json).
     // Commented-out rows are dropped - the raw string must stay valid JSON.
     const jsonLane = (fields: RetryLaneField[]): string[] => {
-      const rows = scalars(fields).filter((f) => !f.commentedOut).map(
+      const rows = scalars(fields).filter((f) => !f.inherit).map(
         (f) => `${inner2}"${f.key}": ${typeof f.value === "string" ? `"${f.value}"` : f.value},`,
       );
       if (hasPerStatus(fields)) {
@@ -3602,7 +3607,7 @@ function renderRetryEntryFromLanes(
 
   if (target === "js") {
     const fmt = (f: RetryLaneField) =>
-      `${inner2}${f.commentedOut ? "// " : ""}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
+      `${inner2}${f.key}: ${renderValue(f)},${f.comment ? ` // ${f.comment}` : ""}`;
     const laneBody = (fields: RetryLaneField[]): string[] => {
       const rows = scalars(fields).map(fmt);
       if (hasPerStatus(fields)) rows.push(...renderPerStatusExample("js", inner2));
@@ -3610,22 +3615,19 @@ function renderRetryEntryFromLanes(
     };
     const blocks: string[] = [];
     if (transport.length) blocks.push(`${inner}transport: {\n${laneBody(transport).join("\n")}\n${inner}},`);
+    else if (spellInheritedLanes) blocks.push(inheritedLane("transport", ": ", ","));
     if (http.length) blocks.push(`${inner}http: {\n${laneBody(http).join("\n")}\n${inner}},`);
+    else if (spellInheritedLanes) blocks.push(inheritedLane("http", ": ", ","));
     return `${indent}retry: {\n${blocks.join("\n")}\n${indent}},`;
   }
 
   // Constructor-style targets: swift / kotlin / dart. Commas are placed
-  // before any trailing `// comment` so annotated verbose lines stay valid,
-  // and only real (non-commented-out) rows participate in comma placement.
+  // before any trailing `// comment` so annotated verbose lines stay valid.
   const ctorLane = (fields: RetryLaneField[], fmt: (f: RetryLaneField) => string): string => {
     const sc = scalars(fields);
     const withPs = hasPerStatus(fields);
-    const lastRealIdx = sc.reduce((acc, f, i) => (f.commentedOut ? acc : i), -1);
     const rows = sc.map((f, i) => {
-      if (f.commentedOut) {
-        return `${inner2}// ${fmt(f).trimStart()},${f.comment ? ` // ${f.comment}` : ""}`;
-      }
-      const comma = i < lastRealIdx || withPs ? "," : "";
+      const comma = i < sc.length - 1 || withPs ? "," : "";
       return `${fmt(f)}${comma}${f.comment ? ` // ${f.comment}` : ""}`;
     });
     if (withPs) {
@@ -3637,29 +3639,33 @@ function renderRetryEntryFromLanes(
 
   if (target === "swift") {
     const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
-    const blocks: string[] = [];
-    if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
-    if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
-    return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
+    return ctorEntry("retry: RetryConfig(", "transport: TransportRetryConfig(", "http: HttpRetryConfig(", fmt, ": ");
   }
 
   if (target === "kotlin") {
     const fmt = (f: RetryLaneField) => {
-      const suffix = (f.key === "backoffDelayMs" || f.key === "maxBackoffDelayMs" || f.key === "reconnectWaitMs") ? "L" : "";
+      const suffix = !f.inherit && (f.key === "backoffDelayMs" || f.key === "maxBackoffDelayMs" || f.key === "reconnectWaitMs") ? "L" : "";
       return `${inner2}${f.key} = ${renderValue(f)}${suffix}`;
     };
-    const blocks: string[] = [];
-    if (transport.length) blocks.push(`${inner}transport = TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
-    if (http.length) blocks.push(`${inner}http = HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
-    return `${indent}retry = RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
+    return ctorEntry("retry = RetryConfig(", "transport = TransportRetryConfig(", "http = HttpRetryConfig(", fmt, " = ");
   }
 
   // dart
   const fmt = (f: RetryLaneField) => `${inner2}${f.key}: ${renderValue(f)}`;
-  const blocks: string[] = [];
-  if (transport.length) blocks.push(`${inner}transport: TransportRetryConfig(\n${ctorLane(transport, fmt)}\n${inner})`);
-  if (http.length) blocks.push(`${inner}http: HttpRetryConfig(\n${ctorLane(http, fmt)}\n${inner})`);
-  return `${indent}retry: RetryConfig(\n${blocks.join(",\n")}\n${indent})`;
+  return ctorEntry("retry: RetryConfig(", "transport: TransportRetryConfig(", "http: HttpRetryConfig(", fmt, ": ");
+
+  function ctorEntry(open: string, transportOpen: string, httpOpen: string, fmt: (f: RetryLaneField) => string, assign: string): string {
+    // Each block carries its own comma: an inherited lane's comment has to
+    // come after it, and Swift rejects one after the last argument.
+    const blocks: string[] = [];
+    if (transport.length) blocks.push(`${inner}${transportOpen}\n${ctorLane(transport, fmt)}\n${inner})`);
+    else if (spellInheritedLanes) blocks.push(inheritedLane("transport", assign, ""));
+    if (http.length) blocks.push(`${inner}${httpOpen}\n${ctorLane(http, fmt)}\n${inner})`);
+    else if (spellInheritedLanes) blocks.push(inheritedLane("http", assign, ""));
+    const withCommas = blocks.map((b, i) =>
+      i === blocks.length - 1 ? b : b.replace(/( \/\/ inherits the cache-level lane)?$/, (_m, c?: string) => `,${c ?? ""}`));
+    return `${indent}${open}\n${withCommas.join("\n")}\n${indent})`;
+  }
 }
 
 // ─── Per-item retry override ─────────────────────────────────────────────────
@@ -3711,9 +3717,9 @@ function resolvePerItemRetry(ctx: ConfigContext): PerItemRetryResolved {
  * canonical default), plus every other field the user moved off the
  * canonical defaults. Inherited lanes emit nothing.
  *
- * In verbose mode, untouched fields of an overridden lane surface as
- * commented-out rows: emitting them as real code would pin the value on
- * this request instead of inheriting the cache-level one per-field.
+ * In verbose mode, untouched fields of an overridden lane are passed empty:
+ * their default value would pin the field on this request instead of
+ * inheriting the cache-level one per-field.
  */
 function buildPerItemRetryLanes(r: PerItemRetryResolved, verbose = false): {
   http: RetryLaneField[];
@@ -3730,7 +3736,7 @@ function buildPerItemRetryLanes(r: PerItemRetryResolved, verbose = false): {
     comment?: string,
   ) => {
     if (value !== def) lane.push({ key, value, comment });
-    else if (verbose) lane.push({ key, value: def, commentedOut: true, comment: "default - inherits the cache-level value unless set" });
+    else if (verbose) lane.push({ key, value: def, inherit: true, comment: "default - inherits the cache-level value" });
   };
 
   if (r.httpOverride) {
@@ -3763,7 +3769,7 @@ function buildPerItemRetryLanes(r: PerItemRetryResolved, verbose = false): {
         const ms = reconnectMs(r.transport.reconnectWaitSec);
         transport.push({ key: "reconnectWaitMs", value: ms, comment: ms < 0 ? "wait forever for the network" : `${r.transport.reconnectWaitSec}s` });
       } else if (verbose) {
-        transport.push({ key: "reconnectWaitMs", value: -1, commentedOut: true, comment: "default - inherits the cache-level value unless set" });
+        transport.push({ key: "reconnectWaitMs", value: -1, inherit: true, comment: "default - inherits the cache-level value" });
       }
       pushDiff(transport, "backoff", r.transport.backoff, TRANSPORT_RETRY_DEFAULTS.backoff);
       pushDiff(transport, "backoffDelayMs", r.transport.backoffDelayMs, TRANSPORT_RETRY_DEFAULTS.backoffDelayMs);
@@ -3789,7 +3795,7 @@ function buildPerItemRetryEntry(
   const r = resolvePerItemRetry(ctx);
   if (!r.httpOverride && !r.transportOverride) return null;
   const { http, transport } = buildPerItemRetryLanes(r, verbose);
-  return renderRetryEntryFromLanes(http, transport, target, indentSpaces, "opts");
+  return renderRetryEntryFromLanes(http, transport, target, indentSpaces, "opts", verbose);
 }
 
 /**
@@ -3836,6 +3842,36 @@ function nativeDecayTuning(ctx: ConfigContext, eviction: string, lang: ByteLang)
     sizeWeight: double(ctx.numbers.decaySizeWeight ?? DECAY_DEFAULT_SIZE_WEIGHT),
     ageWeight: double(ctx.numbers.decayAgeWeight ?? DECAY_DEFAULT_AGE_WEIGHT),
   };
+}
+
+/**
+ * The value a JS-core default with no config entry of its own stands for,
+ * for the full output: the storage adapter's companion index, and fetch.
+ */
+function jsDefaultEntry(
+  sectionId: string,
+  ctx: ConfigContext,
+): { entry: string; note: string; importLine?: string } | null {
+  if (sectionId === "http") return { entry: "request: fetch", note: "the global fetch" };
+  if (sectionId !== "index") return null;
+  return jsCompanionIndex(ctx.singleSelections.storage ?? "cache-api");
+}
+
+/**
+ * The index a JS-core storage adapter pairs itself with when `indexStorage`
+ * is left out. Spelled out only for the web stores: the memory store's
+ * companion is the adapter's own memoised one, which a fresh instance is not.
+ */
+function jsCompanionIndex(storageId: string): { entry: string; note: string; importLine?: string } {
+  const companions: Record<string, { entry: string; importLine: string }> = {
+    "cache-api": { entry: "indexStorage: new CacheApiIndexAdapter()", importLine: 'import { CacheApiIndexAdapter } from "media-cache/web";' },
+    indexeddb: { entry: 'indexStorage: new IndexedDBIndexAdapter({ dbName: "my-cache-index" })', importLine: 'import { IndexedDBIndexAdapter } from "media-cache/web";' },
+    opfs: { entry: "indexStorage: new OPFSIndexAdapter()", importLine: 'import { OPFSIndexAdapter } from "media-cache/web";' },
+  };
+  const companion = companions[storageId];
+  return companion
+    ? { ...companion, note: "the storage adapter's companion index, in its own store" }
+    : { entry: "indexStorage: undefined", note: "the storage adapter's companion index, where it has one" };
 }
 
 /**
@@ -4044,13 +4080,13 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
           `  ${entry},${opts.verbose && isDefault ? " // default" : ""}`,
         );
       } else if (!choice.configEntry && opts.verbose) {
-        // Surface defaults that have no `configEntry` (e.g. fetch / "off"
-        // logger) as commented-out hints so users can see the choice
-        // exists. Skipped for opt-in gated sections (state) since they're
-        // conceptually "off" rather than at a default.
-        configLines.push(
-          `  // ${section.id}: <${choice.id}> // default - no config entry emitted`,
-        );
+        // A default with no config entry of its own still gets spelled out
+        // in the full output, as the value the runtime would pick.
+        const spelled = jsDefaultEntry(section.id, ctx);
+        if (spelled) {
+          if (spelled.importLine) imports.push(spelled.importLine);
+          configLines.push(`  ${spelled.entry}, // default - ${spelled.note}`);
+        }
       }
       if (choice.setupCode) setupLines.push(choice.setupCode);
       if (choice.interfaceCode) interfaces.push(choice.interfaceCode);
@@ -4101,7 +4137,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   } else if (opts.verbose) {
     // `name` is only needed when several caches share a single
     // StorageAdapter and need to namespace their keys. Default: omitted.
-    configLines.unshift(`  // name: undefined, // default - only required when sharing a StorageAdapter across instances`);
+    configLines.unshift(`  name: "mediacache", // default - only needs changing when several caches share a StorageAdapter`);
   }
   // No `basePath` line at all: unlike every native surface, `MediaCacheConfig`
   // has no path field, because the JS core never touches a filesystem itself -
@@ -4175,7 +4211,8 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   if (customLoggerOn(ctx)) {
     configLines.push(`  logger: myLogger,`);
   } else if (opts.verbose) {
-    configLines.push(`  // logger: myLogger, // default - a console sink`);
+    imports.push('import { consoleLogger } from "media-cache";');
+    configLines.push(`  logger: consoleLogger, // default`);
   }
   // No forwardTrace on the web: there is no bridge for trace records to cross.
   if (!redactUrlsOn(ctx)) {
@@ -4197,7 +4234,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
     );
   } else if (opts.verbose) {
     configLines.push(
-      `  // credentials: "include", // default unset - fetch decides; set once here or per get()`,
+      `  credentials: undefined, // default - fetch decides; "include" sends cookies cross-origin`,
     );
   }
 
@@ -4212,7 +4249,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       `  },`,
     );
   } else if (opts.verbose) {
-    configLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs (S3 / CloudFront / GCS)`);
+    configLines.push(`  resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
   }
 
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
@@ -4239,8 +4276,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
         `  chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
       );
     } else if (opts.verbose) {
-      configLines.push(`  // videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
-      configLines.push(`  // chunkSizeBytes: 4 * 1024 * 1024,`);
+      configLines.push(
+        `  videoStorageMode: undefined, // default - one whole file per video`,
+        `  videoEvictionMode: undefined, // default - evicted as one unit`,
+        `  chunkSizeBytes: 4 * 1024 * 1024, // default - only read once a mode is "chunk"`,
+      );
     }
   }
 
@@ -4275,9 +4315,10 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       ? ["", "// \u2500\u2500 Custom Implementations \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500", ...interfaces.flatMap((i) => ["", i])]
       : []),
   ];
+  const allImports = mergeImportLines(imports);
   const initLines = configLines.length === 0
-    ? [...imports, ...loggerDef, "", "const cache = MediaCache.create();"]
-    : [...imports, ...loggerDef, "", "const cache = MediaCache.create({", ...configLines, "});"];
+    ? [...allImports, ...loggerDef, "", "const cache = MediaCache.create();"]
+    : [...allImports, ...loggerDef, "", "const cache = MediaCache.create({", ...configLines, "});"];
   if (setupLines.length > 0) {
     initLines.push("", ...setupLines);
   }
@@ -4420,7 +4461,7 @@ function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): s
     vc.on && vc.eviction !== "auto"
       ? `${indent}videoEvictionMode: "${vc.eviction}",${vc.eviction === "chunk" ? "  // reclaim this video chunk-by-chunk" : "   // evict this video as one unit"}`
       : verbose
-        ? `${indent}// videoEvictionMode: "chunk", // reclaim chunk-by-chunk instead of all-or-nothing`
+        ? `${indent}videoEvictionMode: undefined,  // default - the cache-level setting ("chunk" reclaims chunk-by-chunk)`
         : undefined;
   if (!verbose) {
     const lines = [
@@ -4436,12 +4477,12 @@ function jsStreamOptions(ctx: ConfigContext, verbose: boolean, indent = "  "): s
   return [
     `${indent}mimeType: 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"', // required for MSE (ignored under SW)`,
     `${indent}prefetchSeconds: ${v.prefetch},             // one-shot head warm, in seconds`,
-    `${indent}// prefetchBytes: 2 * 1024 * 1024, // byte-based head warm - wins over prefetchSeconds`,
+    `${indent}prefetchBytes: undefined,       // default - a byte-based head warm wins over prefetchSeconds`,
     `${indent}fetchAheadSeconds: ${v.fetchAhead},          // ${v.fetchAheadAtDefault ? "default - " : ""}sliding window ahead of the playhead`,
     `${indent}downloadMode: "progressive",    // default - "full" downloads everything up front`,
     ...(granularityLine ? [granularityLine] : []),
-    `${indent}// bitrate: "2500k",            // HLS/DASH only - caps ABR + picks the warmed rendition`,
-    `${indent}// format: "hls",               // HLS/DASH only - sniffed from .m3u8/.mpd otherwise`,
+    `${indent}bitrate: undefined,             // default - HLS/DASH only: "2500k" caps ABR + picks the warmed rendition`,
+    `${indent}format: undefined,              // default - HLS/DASH only: sniffed from .m3u8/.mpd`,
   ].join("\n");
 }
 
@@ -4670,12 +4711,11 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
   // The download URL / stable key used as the first argument, matching each
   // branch's `get()` example (a resolver source passes the cache key instead).
 
-  // In verbose mode we surface every per-item field, even those left at
-  // their default. Defaults are emitted as *commented-out hints* so the
-  // generated snippet stays valid: a hint line shows the field name plus
-  // its inheritance / behavioural default. When the user has actually set
-  // a value the live line is emitted instead and the hint is skipped.
-  const hint = (line: string): string => `    // ${line}`;
+  // In verbose mode every per-item field is passed, even those left at their
+  // default: the value an omitted field takes, or an empty one (nil / null /
+  // undefined) where omitting it means "inherit". A field the user has set
+  // gets its live line instead.
+  const spelled = (line: string): string => `    ${line}`;
 
   // iOS (Swift)
   if (p === "ios") {
@@ -4714,25 +4754,18 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     const swiftNeg = buildPerItemNegativeCacheEntry(ctx, "swift", 4);
     if (swiftNeg) opts.push(swiftNeg + ",");
     if (verbose) {
-      // Append commented-out defaults for every field the user didn't set.
-      if (!v.strategy) opts.push(hint(`strategy: .cacheFirst,            // default - inherits cache.defaultStrategy`));
-      if (v.ttl.kind === "unset") opts.push(hint(`ttl: nil,                           // default - inherit defaultTTL, then headers (0 = expire immediately)`));
-      if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey: "assets/photo.jpg",     // default - the URL is the key`));
-      if (!perReqResolver) opts.push(hint(`resolveSignedUrl: nil,             // default - inherits the config-level resolver (if any)`));
-      if (!v.priority) opts.push(hint(`priority: .normal,                  // default - scheduler decides`));
-      if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders: false,         // default`));
-      if (v.includeQS === undefined) opts.push(hint(`includeQueryString: true,           // default`));
-      if (!v.pinned) opts.push(hint(`pinned: false,                      // default - evictable`));
-      if (v.tags.length === 0) opts.push(hint(`tags: ["hero", "user-content"],     // default - no tags`));
-      if (v.headers.length === 0) opts.push(hint(`headers: ["Authorization": "..."],  // default - no extra headers`));
-      if (v.range.kind === "none") opts.push(hint(`range: 0..<1_048_576,               // default nil - whole-resource get (rangeSeconds: for MP4 windows)`));
-      if (!swiftRetry) {
-        opts.push(hint(`retry: RetryConfig(...),            // default nil - inherit both cache-level lanes`));
-      } else {
-        const pr = resolvePerItemRetry(ctx);
-        if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
-        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
-      }
+      if (!v.strategy) opts.push(spelled(`strategy: .cacheFirst,       // default`));
+      if (v.ttl.kind === "unset") opts.push(spelled(`ttl: nil,                    // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(spelled(`cacheKey: nil,               // default - the URL is the key`));
+      if (!perReqResolver) opts.push(spelled(`resolveSignedUrl: nil,       // default - inherits the config-level resolver (if any)`));
+      if (!v.priority) opts.push(spelled(`priority: .normal,           // default`));
+      if (!v.ignoreHeaders) opts.push(spelled(`ignoreServerHeaders: false,  // default`));
+      if (v.includeQS === undefined) opts.push(spelled(`includeQueryString: nil,     // default - inherits the cache-level setting`));
+      if (!v.pinned) opts.push(spelled(`pinned: false,               // default - evictable`));
+      if (v.tags.length === 0) opts.push(spelled(`tags: [],                    // default - no tags`));
+      if (v.headers.length === 0) opts.push(spelled(`headers: [:],                // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(spelled(`range: nil,                  // default - whole resource (0..<1_048_576 for a byte window, rangeSeconds: for MP4)`));
+      if (!swiftRetry) opts.push(spelled(`retry: nil,                  // default - inherits both cache-level lanes`));
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     return `let options = GetOptions(
@@ -4793,24 +4826,18 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     const ktNeg = buildPerItemNegativeCacheEntry(ctx, "kotlin", 4);
     if (ktNeg) opts.push(ktNeg);
     if (verbose) {
-      if (!v.strategy) opts.push(hint(`strategy = CacheStrategy.CACHE_FIRST,        // default - inherits cache.defaultStrategy`));
-      if (v.ttl.kind === "unset") opts.push(hint(`ttl = null,                                  // default - inherit defaultTTL, then headers (0L = expire immediately)`));
-      if (!v.cacheKey && urlSrc !== "resolver") opts.push(hint(`cacheKey = "assets/photo.jpg",               // default - the URL is the key`));
-      if (!perReqResolver) opts.push(hint(`resolveSignedUrl = null,                     // default - inherits the config-level resolver (if any)`));
-      if (!v.priority) opts.push(hint(`priority = DownloadPriority.NORMAL,          // default - scheduler decides`));
-      if (!v.ignoreHeaders) opts.push(hint(`ignoreServerHeaders = false,                 // default`));
-      if (v.includeQS === undefined) opts.push(hint(`includeQueryString = true,                   // default`));
-      if (!v.pinned) opts.push(hint(`pinned = false,                              // default - evictable`));
-      if (v.tags.length === 0) opts.push(hint(`tags = listOf("hero"),                       // default - no tags`));
-      if (v.headers.length === 0) opts.push(hint(`headers = mapOf("Authorization" to "..."),   // default - no extra headers`));
-      if (v.range.kind === "none") opts.push(hint(`range = ByteRange(0L, 1_048_576L),           // default null - whole-resource get (rangeSeconds = for MP4 windows)`));
-      if (!ktRetry) {
-        opts.push(hint(`retry = RetryConfig(...),                    // default null - inherit both cache-level lanes`));
-      } else {
-        const pr = resolvePerItemRetry(ctx);
-        if (!pr.transportOverride) opts.push(hint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
-        if (!pr.httpOverride) opts.push(hint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
-      }
+      if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CACHE_FIRST,  // default`));
+      if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits defaultTTL, then headers (0L = expire immediately)`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(spelled(`cacheKey = null,                       // default - the URL is the key`));
+      if (!perReqResolver) opts.push(spelled(`resolveSignedUrl = null,               // default - inherits the config-level resolver (if any)`));
+      if (!v.priority) opts.push(spelled(`priority = DownloadPriority.NORMAL,    // default`));
+      if (!v.ignoreHeaders) opts.push(spelled(`ignoreServerHeaders = false,           // default`));
+      if (v.includeQS === undefined) opts.push(spelled(`includeQueryString = null,             // default - inherits the cache-level setting`));
+      if (!v.pinned) opts.push(spelled(`pinned = false,                        // default - evictable`));
+      if (v.tags.length === 0) opts.push(spelled(`tags = emptyList(),                    // default - no tags`));
+      if (v.headers.length === 0) opts.push(spelled(`headers = emptyMap(),                  // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(spelled(`range = null,                          // default - whole resource (ByteRange(from, to) for a byte window, rangeSeconds = for MP4)`));
+      if (!ktRetry) opts.push(spelled(`retry = null,                          // default - inherits both cache-level lanes`));
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
@@ -4846,7 +4873,6 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       "network-only": "MC_STRATEGY_NETWORK_ONLY",
     };
     const cppPriority: Record<string, number> = { high: 0, normal: 1, low: 2, background: 3 };
-    const cppHint = (line: string): string => `// ${line}`;
     const pre: string[] = [];
     if (v.tags.length > 0) {
       pre.push(`const char* tags[] = {${v.tags.map((t) => JSON.stringify(t)).join(", ")}};`);
@@ -4879,10 +4905,10 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
         `opts.strategy_set = 1; // explicit - overrides the entry-stored strategy`,
       );
     } else if (verbose) {
-      lines.push(cppHint(`opts.strategy + opts.strategy_set = 1 - default: inherit entry / cache strategy`));
+      lines.push(`opts.strategy_set = 0; // default - inherits the entry's / cache's strategy`);
     }
     if (v.cacheKey && urlSrc !== "resolver") lines.push(`opts.cache_key = ${JSON.stringify(v.cacheKey)};`);
-    else if (verbose && urlSrc !== "resolver") lines.push(cppHint(`opts.cache_key = "assets/photo.jpg"; - default NULL - the URL is the key`));
+    else if (verbose && urlSrc !== "resolver") lines.push(`opts.cache_key = NULL; // default - the URL is the key`);
     if (perReqResolver) {
       lines.push(
         `// Per-request signed-URL resolver - wins over the config-level one:`,
@@ -4890,27 +4916,27 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
         `opts.resolve_signed_url_ctx = my_api_ctx;`,
       );
     } else if (verbose) {
-      lines.push(cppHint(`opts.resolve_signed_url - default NULL - inherits the config-level resolver (if any)`));
+      lines.push(`opts.resolve_signed_url = NULL; // default - inherits the config-level resolver (if any)`);
     }
     if (v.credentials) lines.push(`opts.credentials = ${JSON.stringify(v.credentials)}; // "include" | "omit" | "same-origin"`);
-    else if (verbose) lines.push(cppHint(`opts.credentials = "same-origin"; - default NULL - unset`));
+    else if (verbose) lines.push(`opts.credentials = NULL; // default - unset`);
     if (v.naming) lines.push(`opts.naming = ${JSON.stringify(v.naming)}; // "original" | "uuid"`);
-    else if (verbose) lines.push(cppHint(`opts.naming = "original"; - default NULL - inherits config default_naming`));
+    else if (verbose) lines.push(`opts.naming = NULL; // default - inherits config default_naming`);
     if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
-    else if (verbose) lines.push(cppHint(`opts.filename = "photo.jpg"; - default NULL - derived from URL basename`));
+    else if (verbose) lines.push(`opts.filename = NULL; // default - derived from the URL basename`);
     if (v.ignoreHeaders) lines.push(`opts.ignore_server_headers = 1;`);
-    else if (verbose) lines.push(cppHint(`opts.ignore_server_headers = 0; - default`));
+    else if (verbose) lines.push(`opts.ignore_server_headers = 0; // default`);
     if (v.pinned) lines.push(`opts.pinned = 1; // survives eviction & sweeps`);
-    else if (verbose) lines.push(cppHint(`opts.pinned = 0; - default - evictable`));
+    else if (verbose) lines.push(`opts.pinned = 0; // default - evictable`);
     if (v.tags.length > 0) {
       lines.push(`opts.tags = tags;`, `opts.tag_count = ${v.tags.length};`);
     } else if (verbose) {
-      lines.push(cppHint(`opts.tags / opts.tag_count - default NULL / 0 - no tags`));
+      lines.push(`opts.tags = NULL; // default - no tags`, `opts.tag_count = 0;`);
     }
     if (v.headers.length > 0) {
       lines.push(`opts.header_keys = header_keys;`, `opts.header_values = header_values;`, `opts.header_count = ${v.headers.length};`);
     } else if (verbose) {
-      lines.push(cppHint(`opts.header_keys / header_values / header_count - default NULL - no extra headers`));
+      lines.push(`opts.header_keys = NULL; // default - no extra headers`, `opts.header_values = NULL;`, `opts.header_count = 0;`);
     }
     if (v.range.kind === "bytes") {
       lines.push(
@@ -4925,8 +4951,6 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
         `opts.from_seconds = ${v.range.from};`,
         `opts.to_seconds = ${v.range.to};`,
       );
-    } else if (verbose) {
-      lines.push(cppHint(`opts.from_bytes/to_bytes, opts.from_seconds/to_seconds - default -1 - whole-resource get`));
     }
     // C ABI: no verbose flag - the retry JSON doc must stay valid JSON, so
     // untouched fields are described via hints below instead.
@@ -4937,14 +4961,9 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     const cppRetry = buildPerItemRetryEntry(ctx, "cpp", 0);
     if (cppRetry) {
       lines.push(`// Per-request retry override - same JSON schema as the cache-level policy:`, cppRetry);
-      if (verbose) {
-        const pr = resolvePerItemRetry(ctx);
-        if (!pr.transportOverride) lines.push(cppHint(`"transport" lane - inherited - the cache-level lane applies to this request`));
-        if (!pr.httpOverride) lines.push(cppHint(`"http" lane - inherited - the cache-level lane applies to this request`));
-        lines.push(cppHint(`fields left out of the JSON doc inherit the cache-level value per-field`));
-      }
+      if (verbose) lines.push(`// Fields left out of the JSON doc inherit the cache-level value per-field.`);
     } else if (verbose) {
-      lines.push(cppHint(`opts.retry_config_json - default NULL - inherit the cache-level policy`));
+      lines.push(`opts.retry_config_json = NULL; // default - inherits the cache-level policy`);
     }
     return `${pre.length > 0 ? pre.join("\n") + "\n\n" : ""}${lines.join("\n")}
 
@@ -4993,25 +5012,19 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     const dartNeg = buildPerItemNegativeCacheEntry(ctx, "dart", 2);
     if (dartNeg) opts.push(dartNeg);
     if (verbose) {
-      const dartHint = (line: string): string => `  // ${line}`;
-      if (!v.strategy) opts.push(dartHint(`strategy: CacheStrategy.cacheFirst,        // default - inherits cache.defaultStrategy`));
-      if (v.ttl.kind === "unset") opts.push(dartHint(`ttl: null,                                 // default - inherit defaultTTL, then headers (0 = expire immediately)`));
-      if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartHint(`cacheKey: 'assets/photo.jpg',              // default - the URL is the key`));
-      if (!perReqResolver) opts.push(dartHint(`resolveSignedUrl: null,                    // default - inherits the config-level resolver (if any)`));
-      if (!v.priority) opts.push(dartHint(`priority: DownloadPriority.normal,         // default - scheduler decides`));
-      if (!v.ignoreHeaders) opts.push(dartHint(`ignoreServerHeaders: false,                // default`));
-      if (v.includeQS === undefined) opts.push(dartHint(`includeQueryString: true,                  // default`));
-      if (!v.pinned) opts.push(dartHint(`pinned: false,                             // default - evictable`));
-      if (v.tags.length === 0) opts.push(dartHint(`tags: const ['hero'],                      // default - no tags`));
-      if (v.headers.length === 0) opts.push(dartHint(`headers: const {'Authorization': '...'},   // default - no extra headers`));
-      if (v.range.kind === "none") opts.push(dartHint(`range: ByteRange(fromBytes: 0, toBytes: 1048576),  // default null - whole-resource get (rangeSeconds: for MP4)`));
-      if (!dartRetry) {
-        opts.push(dartHint(`retry: RetryConfig(...),                   // default null - inherit both cache-level lanes`));
-      } else {
-        const pr = resolvePerItemRetry(ctx);
-        if (!pr.httpOverride) opts.push(dartHint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
-        if (!pr.transportOverride) opts.push(dartHint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
-      }
+      const dartDefault = (line: string): string => `  ${line}`;
+      if (!v.strategy) opts.push(dartDefault(`strategy: CacheStrategy.cacheFirst,  // default`));
+      if (v.ttl.kind === "unset") opts.push(dartDefault(`ttl: null,                           // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+      if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartDefault(`cacheKey: null,                      // default - the URL is the key`));
+      if (!perReqResolver) opts.push(dartDefault(`resolveSignedUrl: null,              // default - inherits the config-level resolver (if any)`));
+      if (!v.priority) opts.push(dartDefault(`priority: DownloadPriority.normal,   // default`));
+      if (!v.ignoreHeaders) opts.push(dartDefault(`ignoreServerHeaders: false,          // default`));
+      if (v.includeQS === undefined) opts.push(dartDefault(`includeQueryString: null,            // default - inherits the cache-level setting`));
+      if (!v.pinned) opts.push(dartDefault(`pinned: false,                       // default - evictable`));
+      if (v.tags.length === 0) opts.push(dartDefault(`tags: const [],                      // default - no tags`));
+      if (v.headers.length === 0) opts.push(dartDefault(`headers: const {},                   // default - no extra headers`));
+      if (v.range.kind === "none") opts.push(dartDefault(`range: null,                         // default - whole resource (ByteRange(...) for a byte window, rangeSeconds: for MP4)`));
+      if (!dartRetry) opts.push(dartDefault(`retry: null,                         // default - inherits both cache-level lanes`));
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     const dartFirstArg = urlSrc === "resolver"
@@ -5094,30 +5107,24 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   const jsNeg = buildPerItemNegativeCacheEntry(ctx, "js", 2);
   if (jsNeg) opts.push(jsNeg);
   if (verbose) {
-    const jsHint = (line: string): string => `  // ${line}`;
-    if (!v.strategy) opts.push(jsHint(`strategy: "cache-first",            // default - inherits cache.defaultStrategy`));
-    if (v.ttl.kind === "unset") opts.push(jsHint(`ttl: null,                          // default - inherit defaultTTL, then headers (0 = expire immediately)`));
-    if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsHint(`cacheKey: "assets/photo.jpg",       // default - the URL is the key`));
-    if (!perReqResolver) opts.push(jsHint(`resolveSignedUrl: undefined,        // default - inherits the config-level resolver (if any)`));
-    if (caps.identity && !v.filename) opts.push(jsHint(`filename: "photo.jpg",              // default - derived from URL basename`));
-    if (caps.identity && !v.naming) opts.push(jsHint(`naming: "original",                 // default - inherits cache.defaultNaming`));
-    if (!v.priority) opts.push(jsHint(`priority: "normal",                 // default - scheduler decides`));
-    if (caps.identity && !v.credentials) opts.push(jsHint(`credentials: "same-origin",         // default - platform default`));
-    if (caps.methodBody && !v.method) opts.push(jsHint(`method: "GET",                      // default (+ body: for POST/PUT/PATCH)`));
-    if (!v.ignoreHeaders) opts.push(jsHint(`ignoreServerHeaders: false,         // default`));
-    if (v.includeQS === undefined) opts.push(jsHint(`includeQueryString: true,           // default`));
-    if (!v.pinned) opts.push(jsHint(`pinned: false,                      // default - evictable`));
-    if (v.tags.length === 0) opts.push(jsHint(`tags: ["hero"],                     // default - no tags`));
-    if (v.headers.length === 0) opts.push(jsHint(`headers: { Authorization: "..." },  // default - no extra headers`));
-    if (v.range.kind === "none") opts.push(jsHint(`range: ${jsByteRange(0, 1_048_576)},  // default - whole-resource get ({ fromSeconds, toSeconds } for MP4 windows)`));
-    if (!jsRetry) {
-      opts.push(jsHint(`retry: { http: {...}, transport: {...} },  // default - inherit both cache-level lanes`));
-    } else {
-      const pr = resolvePerItemRetry(ctx);
-      if (!pr.httpOverride) opts.push(jsHint(`retry.http - inherited - the cache-level HTTP lane applies to this request`));
-      if (!pr.transportOverride) opts.push(jsHint(`retry.transport - inherited - the cache-level transport lane applies to this request`));
-    }
-    if (caps.methodBody) opts.push(jsHint(`signal: abortController.signal,     // optional - cancel via AbortController (or handle.cancel())`));
+    const jsDefault = (line: string): string => `  ${line}`;
+    if (!v.strategy) opts.push(jsDefault(`strategy: undefined,          // default - inherits cache.defaultStrategy`));
+    if (v.ttl.kind === "unset") opts.push(jsDefault(`ttl: undefined,               // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+    if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsDefault(`cacheKey: undefined,          // default - the URL is the key`));
+    if (!perReqResolver) opts.push(jsDefault(`resolveSignedUrl: undefined,  // default - inherits the config-level resolver (if any)`));
+    if (caps.identity && !v.filename) opts.push(jsDefault(`filename: undefined,          // default - derived from the URL basename`));
+    if (caps.identity && !v.naming) opts.push(jsDefault(`naming: undefined,            // default - inherits cache.defaultNaming`));
+    if (!v.priority) opts.push(jsDefault(`priority: undefined,          // default - the entry's stored priority, else "normal"`));
+    if (caps.identity && !v.credentials) opts.push(jsDefault(`credentials: undefined,       // default - inherits the config-level credentials, else fetch's own`));
+    if (caps.methodBody && !v.method) opts.push(jsDefault(`method: undefined,            // default - inherits the config-level method, else "GET"`));
+    if (!v.ignoreHeaders) opts.push(jsDefault(`ignoreServerHeaders: undefined, // default - inherits the config-level setting, else false`));
+    if (v.includeQS === undefined) opts.push(jsDefault(`includeQueryString: undefined, // default - inherits the config-level setting, else true`));
+    if (!v.pinned) opts.push(jsDefault(`pinned: undefined,            // default - leaves the pin as it is (new entries are evictable)`));
+    if (v.tags.length === 0) opts.push(jsDefault(`tags: [],                     // default - no tags`));
+    if (v.headers.length === 0) opts.push(jsDefault(`headers: {},                  // default - no extra headers`));
+    if (v.range.kind === "none") opts.push(jsDefault(`range: undefined,             // default - whole resource ({ fromBytes, toBytes } or { fromSeconds, toSeconds } for a window)`));
+    if (!jsRetry) opts.push(jsDefault(`retry: undefined,             // default - inherits both cache-level lanes`));
+    if (caps.methodBody) opts.push(jsDefault(`signal: undefined,            // default - cancel via an AbortController's signal (or handle.cancel())`));
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
 
@@ -5383,22 +5390,22 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     if (ctx.toggles.proactiveSweep) {
       swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24}),`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
+      swiftLines.push(`    proactiveSweep: ProactiveSweepConfig(), // default - off: no background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       swiftLines.push(`    idleCacheDecay: IdleCacheDecayConfig(enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024),`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+      swiftLines.push(`    idleCacheDecay: IdleCacheDecayConfig(), // default - off: the budget holds while the app is idle`);
     }
     if (storagePressureOn(ctx)) {
       swiftLines.push(`    storagePressure: StoragePressureConfig(enabled: true, ${storagePressureArgs(ctx, "swift", ": ")}),`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // storagePressure: nil, // default off - evict when the device runs low on space`);
+      swiftLines.push(`    storagePressure: nil, // default - off: no eviction when the device runs low on space`);
     }
     if (cachePluginsOn(ctx)) {
       swiftLines.push(`    plugins: [NativeCustomCachePlugin(type: "my-encrypt", config: ["key": 42])], // ${NATIVE_PLUGIN_NOTE}`);
     } else if (opts.verbose) {
-      swiftLines.push(`    // plugins: [], // default - NativeCustomCachePlugin(type:config:) for C++-registered factories`);
+      swiftLines.push(`    plugins: [], // default - NativeCustomCachePlugin(type:config:) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -5409,8 +5416,11 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
           `    chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
         );
       } else if (opts.verbose) {
-        swiftLines.push(`    // videoStorageMode / videoEvictionMode: nil - one whole file, evicted as one unit`);
-        swiftLines.push(`    // chunkSizeBytes: 4 * 1024 * 1024,`);
+        swiftLines.push(
+          `    videoStorageMode: nil, // default - one whole file per video`,
+          `    videoEvictionMode: nil, // default - evicted as one unit`,
+          `    chunkSizeBytes: 4 * 1024 * 1024, // default - only read once a mode is .chunk`,
+        );
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -5423,7 +5433,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         `    },`,
       );
     } else if (opts.verbose) {
-      swiftLines.push(`    // resolveSignedUrl: nil, // default - @Sendable (String) async throws -> SignedUrlResult, for content behind signed URLs`);
+      swiftLines.push(`    resolveSignedUrl: nil, // default off - @Sendable (String) async throws -> SignedUrlResult, for content behind signed URLs`);
     }
     swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4, opts));
     const retryLine = buildRetryEntry(ctx, "swift", 4, opts);
@@ -5609,22 +5619,22 @@ player.play()`,
     if (ctx.toggles.proactiveSweep) {
       ktLines.push(`    proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours = ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
     } else if (opts.verbose) {
-      ktLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
+      ktLines.push(`    proactiveSweep = ProactiveSweepConfig(), // default - off: no background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       ktLines.push(`    idleCacheDecay = IdleCacheDecayConfig(enabled = true, halfLifeDays = ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes = ${(ctx.numbers.idleMinBudget ?? 50)}L * 1024 * 1024),`);
     } else if (opts.verbose) {
-      ktLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+      ktLines.push(`    idleCacheDecay = IdleCacheDecayConfig(), // default - off: the budget holds while the app is idle`);
     }
     if (storagePressureOn(ctx)) {
       ktLines.push(`    storagePressure = StoragePressureConfig(enabled = true, ${storagePressureArgs(ctx, "kotlin", " = ")}),`);
     } else if (opts.verbose) {
-      ktLines.push(`    // storagePressure: off by default - evict when the device runs low on space`);
+      ktLines.push(`    storagePressure = StoragePressureConfig(), // default - off: no eviction when the device runs low on space`);
     }
     if (cachePluginsOn(ctx)) {
       ktLines.push(`    plugins = listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42L))), // ${NATIVE_PLUGIN_NOTE}`);
     } else if (opts.verbose) {
-      ktLines.push(`    // plugins = emptyList(), // default - NativeCustomCachePlugin(type, config) for C++-registered factories`);
+      ktLines.push(`    plugins = emptyList(), // default - NativeCustomCachePlugin(type, config) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -5635,8 +5645,11 @@ player.play()`,
           `    chunkSizeBytes = ${Math.round(vc.chunkMb * 1024 * 1024)}L, // ${videoShapeNote(vc)}`,
         );
       } else if (opts.verbose) {
-        ktLines.push(`    // videoStorageMode / videoEvictionMode: null - one whole file, evicted as one unit`);
-        ktLines.push(`    // chunkSizeBytes = 4L * 1024 * 1024,`);
+        ktLines.push(
+          `    videoStorageMode = null, // default - one whole file per video`,
+          `    videoEvictionMode = null, // default - evicted as one unit`,
+          `    chunkSizeBytes = 4L * 1024 * 1024, // default - only read once a mode is CHUNK`,
+        );
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -5649,7 +5662,7 @@ player.play()`,
         `    },`,
       );
     } else if (opts.verbose) {
-      ktLines.push(`    // resolveSignedUrl = null, // default - (String) -> SignedUrlResult, for content behind signed URLs`);
+      ktLines.push(`    resolveSignedUrl = null, // default off - (String) -> SignedUrlResult, for content behind signed URLs`);
     }
     ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4, opts));
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4, opts);
@@ -5710,7 +5723,7 @@ player.play()`,
   if (cacheName) {
     cppExtras.push(`config.name = ${JSON.stringify(cacheName)};`);
   } else if (opts.verbose) {
-    cppExtras.push(`// config.name - default (NULL) - only needed when several caches share a base path`);
+    cppExtras.push(`config.name = NULL; // default - unnamed; names the instance in every log record's cacheId`);
   }
   if (maxConcurrent > 0) {
     cppExtras.push(`config.max_concurrent_downloads = ${maxConcurrent};`);
@@ -5722,7 +5735,7 @@ player.play()`,
   } else if (cacheTtl.kind === "immediate") {
     cppExtras.push(`config.default_ttl = 0; // expire immediately - every read revalidates`);
   } else if (opts.verbose) {
-    cppExtras.push(`// config.default_ttl - left at MC_TTL_UNSET by mc_config_init - Cache-Control / Expires decide`);
+    cppExtras.push(`config.default_ttl = MC_TTL_UNSET; // default (set by mc_config_init) - Cache-Control / Expires decide`);
   }
   if (layout !== "mirror") {
     cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
@@ -5747,7 +5760,7 @@ player.play()`,
   if (!(ctx.toggles.staleIfError ?? true)) {
     cppExtras.push("config.stale_if_error = MC_STALE_IF_ERROR_NEVER; // never serve expired bytes - even as an offline fallback");
   } else if (opts.verbose) {
-    cppExtras.push(`// config.stale_if_error - 0 (default) = unlimited stale-if-error window; MC_STALE_IF_ERROR_NEVER, or >0 seconds past expiry`);
+    cppExtras.push(`config.stale_if_error = 0; // default - unlimited stale-if-error window; MC_STALE_IF_ERROR_NEVER, or >0 seconds past expiry`);
   }
   if (!cleanupAtDefault) {
     cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
@@ -5776,14 +5789,14 @@ player.play()`,
     cppExtras.push(`config.proactive_sweep_target_pct = ${ctx.numbers.sweepTarget ?? 50};`);
     cppExtras.push(`config.proactive_sweep_interval_hours = ${ctx.numbers.sweepInterval ?? 24};`);
   } else if (opts.verbose) {
-    cppExtras.push(`// config.proactive_sweep_enabled - off by default - background sweep towards a target fill`);
+    cppExtras.push(`config.proactive_sweep_enabled = 0; // default - no background sweep towards a target fill`);
   }
   if (ctx.toggles.idleDecay) {
     cppExtras.push(`config.idle_decay_enabled = 1;`);
     cppExtras.push(`config.idle_decay_half_life_days = ${ctx.numbers.idleHalfLife ?? 7};`);
     cppExtras.push(`config.idle_decay_min_budget_bytes = ${(ctx.numbers.idleMinBudget ?? 50)}LL * 1024 * 1024;`);
   } else if (opts.verbose) {
-    cppExtras.push(`// config.idle_decay_enabled - off by default - shrink the budget while the app is idle`);
+    cppExtras.push(`config.idle_decay_enabled = 0; // default - the budget holds while the app is idle`);
   }
   if (storagePressureOn(ctx)) {
     const sp = storagePressureValues(ctx);
@@ -5794,7 +5807,7 @@ player.play()`,
       `config.storage_pressure_min_budget_bytes = ${bytesExpr(sp.minBudget, "mib", "c")};`,
     );
   } else if (opts.verbose) {
-    cppExtras.push(`// config.storage_pressure_enabled - off by default - evict when the device runs low on space`);
+    cppExtras.push(`config.storage_pressure_enabled = 0; // default - no eviction when the device runs low on space`);
   }
   if (cachePluginsOn(ctx)) {
     cppExtras.push(
@@ -5807,7 +5820,10 @@ player.play()`,
       `config.plugin_count = 1;`,
     );
   } else if (opts.verbose) {
-    cppExtras.push(`// config.plugins / plugin_count - none by default - handles for C++-registered plugin factories`);
+    cppExtras.push(
+      `config.plugins = NULL; // default - handles for C++-registered plugin factories`,
+      `config.plugin_count = 0;`,
+    );
   }
   {
     const vc = resolveVideoShape(ctx);
@@ -5820,8 +5836,11 @@ player.play()`,
       }
       cppExtras.push(`config.chunk_size_bytes = ${Math.round(vc.chunkMb * 1024 * 1024)}; // ${videoShapeNote(vc)}`);
     } else if (opts.verbose) {
-      cppExtras.push(`// config.video_storage_mode / video_eviction_mode - MC_VIDEO_SHAPE_UNSET: one whole file, evicted as one unit`);
-      cppExtras.push(`// config.chunk_size_bytes - default 4 MB`);
+      cppExtras.push(
+        `config.video_storage_mode = MC_VIDEO_SHAPE_UNSET; // default - one whole file per video`,
+        `config.video_eviction_mode = MC_VIDEO_SHAPE_UNSET; // default - evicted as one unit`,
+        `config.chunk_size_bytes = 4LL * 1024 * 1024; // default - only read once a mode is MC_VIDEO_SHAPE_CHUNK`,
+      );
     }
   }
   if (cacheResolverOn(ctx)) {
@@ -5837,7 +5856,10 @@ player.play()`,
       `config.resolve_signed_url_ctx = nullptr;`,
     );
   } else if (opts.verbose) {
-    cppExtras.push(`// config.resolve_signed_url - default (NULL) - signed-URL resolver callback for content behind signed URLs`);
+    cppExtras.push(
+      `config.resolve_signed_url = NULL; // default off - signed-URL resolver callback for content behind signed URLs`,
+      `config.resolve_signed_url_ctx = NULL;`,
+    );
   }
   cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0, opts));
   const cppRetry = buildRetryEntry(ctx, "cpp", 0, opts);
@@ -5850,12 +5872,12 @@ player.play()`,
   if (customNativeStorage) {
     cppCore.push(`config.storage_adapter_type = "my-store"; // registered via registerStorageAdapterFactory()`);
   } else if (opts.verbose) {
-    cppCore.push(`// config.storage_adapter_type - default (NULL) - built-in filesystem store`);
+    cppCore.push(`config.storage_adapter_type = NULL; // default - the built-in filesystem store`);
   }
   if (nativeIndexType) {
     cppCore.push(`config.index_adapter_type = "${nativeIndexType.type}"; // ${nativeIndexType.comment}`);
   } else if (opts.verbose) {
-    cppCore.push(`// config.index_adapter_type - default (NULL) - flat-file index next to the data`);
+    cppCore.push(`config.index_adapter_type = NULL; // default - a flat-file index next to the data`);
   }
   if (!maxSizeAtDefault) {
     cppCore.push(`config.max_size_bytes = ${maxSize}LL * 1024 * 1024;`);
@@ -6008,7 +6030,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (cacheName) {
         lines.push(`${indent}name: ${JSON.stringify(cacheName)},`);
       } else if (opts.verbose) {
-        lines.push(`${indent}// name: undefined, // default - only needed when several caches share storage`);
+        lines.push(`${indent}name: "mediacache", // default - only needs changing when several caches share storage`);
       }
       // Only the native engine has a path: `JsMediaCache.create` takes the JS
       // core's own config, where the cache root belongs to the storage adapter
@@ -6070,8 +6092,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       }
       if (customLoggerOn(ctx)) {
         lines.push(`${indent}logger: myLogger,`);
+      } else if (opts.verbose && native) {
+        lines.push(`${indent}logger: undefined, // default - native logs stay in the platform log; a logger brings them over the bridge`);
       } else if (opts.verbose) {
-        lines.push(`${indent}// logger: myLogger, // default - a console sink`);
+        coreImports.push(`import { consoleLogger } from "media-cache";`);
+        lines.push(`${indent}logger: consoleLogger, // default`);
       }
       if (native) {
         if (forwardTraceOn(ctx)) {
@@ -6096,7 +6121,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
           `${indent}},`,
         );
       } else if (opts.verbose) {
-        lines.push(`${indent}// resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
+        lines.push(`${indent}resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
       }
       const retryLine = buildRetryEntry(ctx, "js", indent.length, opts);
       if (retryLine) lines.push(retryLine);
@@ -6117,20 +6142,24 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (customNativeStorage) {
         lines.push(`${indent}storageAdapterType: "my-store", // registered via registerStorageAdapterFactory() in your app's C++`);
       } else if (opts.verbose) {
-        lines.push(`${indent}// storageAdapterType: default - built-in filesystem store`);
+        lines.push(`${indent}storageAdapterType: undefined, // default - the built-in filesystem store`);
       }
       if (nativeIndexType) {
         lines.push(`${indent}indexAdapterType: "${nativeIndexType.type}", // ${nativeIndexType.comment}`);
       } else if (opts.verbose) {
-        lines.push(`${indent}// indexAdapterType: default - flat-file index next to the data`);
+        lines.push(`${indent}indexAdapterType: undefined, // default - a flat-file index next to the data`);
       }
       // C++-core-only features - emit them only on native backends (the JS
       // core either ignores them or doesn't have background scheduling).
       if (ctx.toggles.proactiveSweep) {
         lines.push(`${indent}proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} },`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}proactiveSweep: { enabled: false }, // default - no background sweep towards a target fill`);
       }
       if (ctx.toggles.idleDecay) {
         lines.push(`${indent}idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}idleCacheDecay: { enabled: false }, // default - the budget holds while the app is idle`);
       }
       if (customEviction) {
         lines.push(`${indent}evictionPolicy: "my-policy", ${CUSTOM_EVICTION_NOTE}`);
@@ -6145,9 +6174,13 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       }
       if (storagePressureOn(ctx)) {
         lines.push(`${indent}storagePressure: { enabled: true, ${storagePressureArgs(ctx, "js", ": ")} },`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}storagePressure: { enabled: false }, // default - no eviction when the device runs low on space`);
       }
       if (cachePluginsOn(ctx)) {
         lines.push(`${indent}plugins: [{ type: "my-encrypt", key: 42 }], // ${NATIVE_PLUGIN_NOTE}`);
+      } else if (opts.verbose) {
+        lines.push(`${indent}plugins: [], // default - { type, ...scalars } for C++-registered factories`);
       }
       return lines;
     };
@@ -6173,7 +6206,11 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
             `${indent}chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
           );
         } else if (opts.verbose) {
-          lines.push(`${indent}// videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
+          lines.push(
+            `${indent}videoStorageMode: undefined, // default - one whole file per video`,
+            `${indent}videoEvictionMode: undefined, // default - evicted as one unit`,
+            `${indent}chunkSizeBytes: 4 * 1024 * 1024, // default - only read once a mode is "chunk"`,
+          );
         }
       }
       return lines;
@@ -6242,7 +6279,8 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         } else if (webAdapter) {
           inner.push(`    storage: ${webAdapter.entry},`);
         } else if (opts.verbose) {
-          inner.push(`    // storage: default - CacheApiStorageAdapter`);
+          coreImports.push('import { CacheApiStorageAdapter } from "media-cache/web";');
+          inner.push(`    storage: new CacheApiStorageAdapter(), // default - the Cache API where there is one, else memory`);
         }
       } else {
         // iOS / Android with the JS engine: native-FS adapter with the
@@ -6258,7 +6296,9 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       if (jsIndexAdapter && (platform === "web" || !jsIndexAdapter.webOnly)) {
         inner.push(`    indexStorage: ${jsIndexAdapter.entry},`);
       } else if (opts.verbose) {
-        inner.push(`    // indexStorage: default - companion index on the storage backend`);
+        const companion = platform === "web" ? jsCompanionIndex(webSel) : jsCompanionIndex("");
+        if (companion.importLine) coreImports.push(companion.importLine);
+        inner.push(`    ${companion.entry}, // default - ${companion.note}`);
       }
       inner.push(...coreInner("    "), ...rnJsEviction.lines, ...sharedExtras("    ", false));
       // JS-core-only extras (RAM read cache) - never emitted on native backends.
@@ -6271,6 +6311,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         );
       }
       if (cachePluginsOn(ctx)) inner.push(`    plugins: [keepAvatars],`);
+      else if (opts.verbose) inner.push(`    plugins: [], // default`);
       if (inner.length === 0) return `  ${platform}: () => JsMediaCache.create({}),`;
       return `  ${platform}: () => JsMediaCache.create({\n${inner.join("\n")}\n  }),`;
     }
@@ -6367,7 +6408,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     }
 
     const initCode = [
-      ...coreImports,
+      ...mergeImportLines(coreImports),
       ...(customLoggerOn(ctx) ? ["", ...LOGGER_EXAMPLE.rn] : []),
       ...(cachePluginsOn(ctx) && jsBackendUsed ? ["", ...JS_PLUGIN_EXAMPLE] : []),
       "",
@@ -6496,12 +6537,12 @@ function Player({ url }) {
     if (customNativeStorage) {
       flutterLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // storageAdapterType: default - built-in filesystem store`);
+      flutterLines.push(`    storageAdapterType: null, // default - the built-in filesystem store`);
     }
     if (nativeIndexType) {
       flutterLines.push(`    indexAdapterType: '${nativeIndexType.type}', // ${nativeIndexType.comment}`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // indexAdapterType: default - flat-file index next to the data`);
+      flutterLines.push(`    indexAdapterType: null, // default - a flat-file index next to the data`);
     }
     if (!maxSizeAtDefault) {
       flutterLines.push(`    maxSizeBytes: ${maxSize} * 1024 * 1024,`);
@@ -6568,17 +6609,17 @@ function Player({ url }) {
     if (!cookiesOn(ctx)) {
       flutterLines.push(`    cookies: false, // the cache presents no cookies of the app's - an explicit Cookie header still works`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // cookies: true, // default - the app's cookie store on both platforms`);
+      flutterLines.push(`    cookies: true, // default - the app's cookie store on both platforms`);
     }
     if (cookiesOn(ctx) && !shareDartCookiesOn(ctx)) {
       flutterLines.push(`    shareDartCookies: false, // no global HttpOverrides - hand a login over yourself with cache.cookies.storeFromHeaders(...)`);
     } else if (cookiesOn(ctx) && opts.verbose) {
-      flutterLines.push(`    // shareDartCookies: true, // default - package:http / dio logins are presented on cache requests too`);
+      flutterLines.push(`    shareDartCookies: true, // default - package:http / dio logins are presented on cache requests too`);
     }
     if (!(ctx.toggles.staleIfError ?? true)) {
       flutterLines.push(`    staleIfError: 0, // never serve expired bytes - even as an offline fallback`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // staleIfError: null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
+      flutterLines.push(`    staleIfError: null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
     }
     if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
       flutterLines.push(`    logLevel: LogLevel.${logLevelOf(ctx)},`);
@@ -6603,22 +6644,22 @@ function Player({ url }) {
     if (ctx.toggles.proactiveSweep) {
       flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(enabled: true, targetPercent: ${(ctx.numbers.sweepTarget ?? 50).toFixed(1)}, intervalHours: ${(ctx.numbers.sweepInterval ?? 24).toFixed(1)}),`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
+      flutterLines.push(`    proactiveSweep: const ProactiveSweepConfig(), // default - off: no background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       flutterLines.push(`    idleCacheDecay: const IdleCacheDecayConfig(enabled: true, halfLifeDays: ${(ctx.numbers.idleHalfLife ?? 7).toFixed(1)}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50) * 1024 * 1024}),`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+      flutterLines.push(`    idleCacheDecay: const IdleCacheDecayConfig(), // default - off: the budget holds while the app is idle`);
     }
     if (storagePressureOn(ctx)) {
       flutterLines.push(`    storagePressure: const StoragePressureConfig(enabled: true, ${storagePressureArgs(ctx, "dart", ": ")}),`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // storagePressure: null, // default off - evict when the device runs low on space`);
+      flutterLines.push(`    storagePressure: null, // default - off: no eviction when the device runs low on space`);
     }
     if (cachePluginsOn(ctx)) {
       flutterLines.push(`    plugins: const [CachePluginConfig('my-encrypt', {'key': 42})], // ${NATIVE_PLUGIN_NOTE}`);
     } else if (opts.verbose) {
-      flutterLines.push(`    // plugins: const [], // default - CachePluginConfig(type, config) for C++-registered factories`);
+      flutterLines.push(`    plugins: const [], // default - CachePluginConfig(type, config) for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -6629,8 +6670,11 @@ function Player({ url }) {
           `    chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
         );
       } else if (opts.verbose) {
-        flutterLines.push(`    // videoStorageMode / videoEvictionMode: null - one whole file, evicted as one unit`);
-        flutterLines.push(`    // chunkSizeBytes: 4 * 1024 * 1024,`);
+        flutterLines.push(
+          `    videoStorageMode: null, // default - one whole file per video`,
+          `    videoEvictionMode: null, // default - evicted as one unit`,
+          `    chunkSizeBytes: 4 * 1024 * 1024, // default - only read once a mode is VideoShape.chunk`,
+        );
       }
     }
     if (cacheResolverOn(ctx)) {
@@ -6643,7 +6687,7 @@ function Player({ url }) {
         `    },`,
       );
     } else if (opts.verbose) {
-      flutterLines.push(`    // resolveSignedUrl: null, // default - Future<SignedUrlResult> Function(String key), for content behind signed URLs`);
+      flutterLines.push(`    resolveSignedUrl: null, // default off - Future<SignedUrlResult> Function(String key), for content behind signed URLs`);
     }
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
@@ -6680,8 +6724,8 @@ print(result?.src);
 final controller = VideoPlayerController.cached(
   cache,
   Uri.parse('https://cdn.example.com/movie.mp4'),${opts.verbose ? `
-  // downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
-  ${flVnum.anyChanged ? "" : "// "}getOptions: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : flVnum.anyChanged ? `
+  downloadMode: VideoDownloadMode.progressive, // default - .full downloads up front
+  getOptions: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),${flVnum.anyChanged ? "" : " // default"}` : flVnum.anyChanged ? `
   getOptions: StreamingSessionOptions(prefetchSeconds: ${flVnum.prefetch}, fetchAheadSeconds: ${flVnum.fetchAhead}),` : ""}
 );
 await controller.initialize();
@@ -6714,23 +6758,23 @@ await controller.initialize();
     if (cacheName) {
       ionicLines.push(`  name: ${JSON.stringify(cacheName)},`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // name: undefined, // default - only needed when several caches share storage`);
+      ionicLines.push(`  name: 'mediacache', // default - only needs changing when several caches share storage`);
     }
     if (!mobileLocationAtDefault) {
       nativeLines.push(`    location: '${mobileLocation}',`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // location: 'cache', // default - reclaimable by the OS`);
+      nativeLines.push(`    location: 'cache', // default - reclaimable by the OS`);
     }
     if (userBasePath) nativeLines.push(`    basePath: ${JSON.stringify(userBasePath)},`);
     if (customNativeStorage) {
       nativeLines.push(`    storageAdapterType: 'my-store', // registered via registerStorageAdapterFactory() in your app's C++`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // storageAdapterType: default - built-in filesystem store`);
+      nativeLines.push(`    storageAdapterType: undefined, // default - the built-in filesystem store`);
     }
     if (nativeIndexType) {
       nativeLines.push(`    indexAdapterType: '${nativeIndexType.type}', // ${nativeIndexType.comment}`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // indexAdapterType: default - flat-file index next to the data`);
+      nativeLines.push(`    indexAdapterType: undefined, // default - a flat-file index next to the data`);
     }
     if (!maxSizeAtDefault) {
       ionicLines.push(`  maxSizeBytes: ${maxSize} * 1024 * 1024,`);
@@ -6792,7 +6836,7 @@ await controller.initialize();
       jsLines.push(`    credentials: 'omit', // no cookies on the cache's own requests`);
     } else if (opts.verbose) {
       nativeLines.push(`    cookies: true, // default - the app's cookie store`);
-      jsLines.push(`    // credentials: 'same-origin', // default - the fetch default`);
+      jsLines.push(`    credentials: undefined, // default - fetch decides (same-origin)`);
     }
     if (!(ctx.toggles.staleIfError ?? true)) {
       ionicLines.push(`  staleIfError: false, // never serve expired bytes - even as an offline fallback`);
@@ -6807,7 +6851,9 @@ await controller.initialize();
     if (customLoggerOn(ctx)) {
       ionicLines.push(`  logger: myLogger,`);
     } else if (opts.verbose) {
-      ionicLines.push(`  // logger: myLogger, // default - a console sink`);
+      nativeLines.push(`    logger: undefined, // default - native logs stay in the platform log; a logger brings them over the bridge`);
+      jsImports.push(`import { consoleLogger } from 'media-cache';`);
+      jsLines.push(`    logger: consoleLogger, // default`);
     }
     if (forwardTraceOn(ctx)) {
       nativeLines.push(`    forwardTrace: true, // trace records cross the bridge too`);
@@ -6822,12 +6868,12 @@ await controller.initialize();
     if (ctx.toggles.proactiveSweep) {
       nativeLines.push(`    proactiveSweep: { enabled: true, targetPercent: ${ctx.numbers.sweepTarget ?? 50}, intervalHours: ${ctx.numbers.sweepInterval ?? 24} },`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // proactiveSweep: off by default - background sweep towards a target fill`);
+      nativeLines.push(`    proactiveSweep: { enabled: false }, // default - no background sweep towards a target fill`);
     }
     if (ctx.toggles.idleDecay) {
       nativeLines.push(`    idleCacheDecay: { enabled: true, halfLifeDays: ${ctx.numbers.idleHalfLife ?? 7}, minBudgetBytes: ${(ctx.numbers.idleMinBudget ?? 50)} * 1024 * 1024 },`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // idleCacheDecay: off by default - shrink the budget while the app is idle`);
+      nativeLines.push(`    idleCacheDecay: { enabled: false }, // default - the budget holds while the app is idle`);
     }
     const ionicDecay = nativeDecayTuning(ctx, eviction, "js");
     if (ionicDecay) {
@@ -6836,12 +6882,12 @@ await controller.initialize();
     if (storagePressureOn(ctx)) {
       nativeLines.push(`    storagePressure: { enabled: true, ${storagePressureArgs(ctx, "js", ": ")} },`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // storagePressure: off by default - evict when the device runs low on space`);
+      nativeLines.push(`    storagePressure: { enabled: false }, // default - no eviction when the device runs low on space`);
     }
     if (cachePluginsOn(ctx)) {
       nativeLines.push(`    plugins: [{ type: 'my-encrypt', key: 42 }], // ${NATIVE_PLUGIN_NOTE}`);
     } else if (opts.verbose) {
-      nativeLines.push(`    // plugins: [], // default - { type, ...scalars } for C++-registered factories`);
+      nativeLines.push(`    plugins: [], // default - { type, ...scalars } for C++-registered factories`);
     }
     {
       const vc = resolveVideoShape(ctx);
@@ -6852,8 +6898,11 @@ await controller.initialize();
           `  chunkSizeBytes: ${Math.round(vc.chunkMb * 1024 * 1024)}, // ${videoShapeNote(vc)}`,
         );
       } else if (opts.verbose) {
-        ionicLines.push(`  // videoStorageMode / videoEvictionMode: unset - one whole file, evicted as one unit`);
-        ionicLines.push(`  // chunkSizeBytes: 4 * 1024 * 1024,`);
+        ionicLines.push(
+          `  videoStorageMode: undefined, // default - one whole file per video`,
+          `  videoEvictionMode: undefined, // default - evicted as one unit`,
+          `  chunkSizeBytes: 4 * 1024 * 1024, // default - only read once a mode is "chunk"`,
+        );
       }
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
@@ -6871,7 +6920,7 @@ await controller.initialize();
         `  },`,
       );
     } else if (opts.verbose) {
-      ionicLines.push(`  // resolveSignedUrl: async (key) => ({ url, expiresAt }), // default off - for content behind signed URLs`);
+      ionicLines.push(`  resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
     }
     ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
 
@@ -6895,8 +6944,6 @@ await controller.initialize();
       if (indexChoice && entryOf(indexChoice)) {
         if (indexChoice.importLine) jsImports.push(indexChoice.importLine);
         jsLines.push(`    ${entryOf(indexChoice)},`);
-      } else if (opts.verbose) {
-        jsLines.push(`    // indexStorage: default - companion index on the storage backend`);
       }
       if (ctx.toggles.memoryReadCache) {
         const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
@@ -6917,11 +6964,21 @@ await controller.initialize();
     const storageLines = (t: string): string[] => {
       const sel = t === "web" ? ctx.singleSelections.storageWeb ?? "cache-api" : ionicDeviceStorage(ctx, t);
       const choice = jsChoice("storage", sel);
+      const lines: string[] = [];
       if (sel !== "cache-api" && choice) {
-        if (choice.importLine && !jsImports.includes(choice.importLine)) jsImports.push(choice.importLine);
-        return [`    ${entryOf(choice)},`];
+        if (choice.importLine) jsImports.push(choice.importLine);
+        lines.push(`    ${entryOf(choice)},`);
+      } else if (opts.verbose) {
+        jsImports.push('import { CacheApiStorageAdapter } from "media-cache/web";');
+        lines.push(`    storage: new CacheApiStorageAdapter(), // default - the Cache API, in the "mediacache" bucket (IndexedDB where there is none)`);
       }
-      return opts.verbose ? [`    // storage: default - the Cache API, in the "mediacache" bucket`] : [];
+      const indexSel = ctx.singleSelections.index ?? "same-as-storage";
+      if (opts.verbose && indexSel === "same-as-storage") {
+        const companion = jsCompanionIndex(sel);
+        if (companion.importLine) jsImports.push(companion.importLine);
+        lines.push(`    ${companion.entry}, // default - ${companion.note}`);
+      }
+      return lines;
     };
 
     // Service Worker (web only): the app registers it, before the first
@@ -6984,7 +7041,7 @@ npx cap sync`,
       // bridge, `JsMediaCache` runs the `media-cache` core in the page. Both
       // implement one `MediaCache` interface, so the rest of the app is the
       // same either way.
-      init: `import { ${capSymbols.join(", ")} } from 'media-cache-capacitor';${jsImports.length ? `\n${jsImports.join("\n")}` : ""}${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
+      init: `import { ${capSymbols.join(", ")} } from 'media-cache-capacitor';${jsImports.length ? `\n${mergeImportLines(jsImports).join("\n")}` : ""}${customLoggerOn(ctx) ? "\nimport pino from 'pino';" : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.js.join("\n")}\n` : ""}${cachePluginsOn(ctx) && jsTargets.length > 0 ? `\n${JS_PLUGIN_EXAMPLE.join("\n")}\n` : ""}
 // Each per-platform factory only runs on the matching platform,
 // so the native engine is never created on web (and vice versa).

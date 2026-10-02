@@ -486,17 +486,17 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
   console.log(`✓ full-view ${platform}`);
 }
 
-// Per-item Full view: an overridden lane surfaces its untouched fields as
-// commented-out rows (real code would pin the value instead of inheriting
-// per-field), and the lane left on Inherit gets an explanatory hint.
+// Per-item Full view: an overridden lane passes its untouched fields empty
+// (the default value would pin them instead of inheriting per-field), and
+// the lane left on Inherit is passed empty too.
 {
   const ctx = perItemCtx("vanilla");
   ctx.singleSelections.perItemTransportRetryMode = "inherit";
   const full = generateCode(ctx as never, { verbose: true });
   for (const re of [
-    /\/\/ backoff: "exponential", \/\/ default - inherits the cache-level value unless set/,
+    /^\s+backoff: undefined, \/\/ default - inherits the cache-level value$/m,
     /maxRetries: 5/,
-    /retry\.transport - inherited/,
+    /^\s+transport: undefined, \/\/ inherits the cache-level lane$/m,
   ]) {
     if (!re.test(full.perItem)) {
       console.error(`✗ per-item full-view: missing ${re}`);
