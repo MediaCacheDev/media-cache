@@ -1058,7 +1058,7 @@ html.docs-doc-id-configurator .footer {
    content-sized boxes would misalign the titles. */
 .cfg-sticky-numeral {
   flex: none;
-  width: 2.9em;
+  width: 3.4em;
   text-align: right;
   white-space: nowrap;
   font-family: var(--otoe-font-serif);
@@ -1069,11 +1069,12 @@ html.docs-doc-id-configurator .footer {
   line-height: 1;
 }
 
-/* `letter-spacing` on the parent puts a gap after the dot too, which is why
-   there is no right margin here to match the left one. */
+/* The dot sits centred between numeral and title. Its right side already
+   gets the parent's `letter-spacing` plus the bar's gap to the title, so
+   the left margin is sized to make up the same distance. */
 .cfg-sticky-numeral::after {
   content: "\00b7";
-  margin-left: 0.3em;
+  margin-left: 0.77em;
 }
 
 /* Single-line header: title + inline description, ellipsized when the
