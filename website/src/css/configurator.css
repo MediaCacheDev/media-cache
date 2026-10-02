@@ -1878,14 +1878,22 @@ html.docs-doc-id-configurator .footer {
    the changed-from-default pills on the right. */
 .cfg-template-split {
   display: grid;
-  grid-template-columns: minmax(200px, 260px) 1fr;
+  /* minmax(0, …): a bare 1fr can't shrink below its longest unwrapped chip,
+     which pushed the detail pane out past the card. */
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
   gap: 10px;
   align-items: stretch;
 }
 
-@media (max-width: 640px) {
+/* Stacks on the card's own width, not the viewport's: the pickers column
+   also narrows when the code pane is dragged wider. */
+.cfg-templates {
+  container-type: inline-size;
+}
+
+@container (max-width: 580px) {
   .cfg-template-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1928,6 +1936,11 @@ html.docs-doc-id-configurator .footer {
   border: 1px solid var(--border);
   border-radius: var(--otoe-radius);
   padding: 12px 14px;
+  /* Chips never wrap mid-label, so a narrow pane scrolls rather than spills. */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 .cfg-template-head {
