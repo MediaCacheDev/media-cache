@@ -1760,6 +1760,12 @@ export interface Handle extends Promise<CachedMedia> {
    * off();
    * ```
    */
+  on<K extends CacheEventType>(
+    type: K,
+    listener: CacheEventListener<CacheEventMap[K]>,
+    opts?: HandleSubscribeOptions,
+  ): () => void;
+  /** Explicit event type: `on<CacheDownloadProgressEvent>("downloadProgress", …)`. */
   on<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
     listener: CacheEventListener<T>,
@@ -1771,6 +1777,10 @@ export interface Handle extends Promise<CachedMedia> {
    * given type **for this handle's key**, or rejects on
    * timeout / abort signal.
    */
+  once<K extends CacheEventType>(
+    type: K,
+    opts?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<CacheEventMap[K]>;
   once<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
     opts?: { timeoutMs?: number; signal?: AbortSignal },
@@ -2299,6 +2309,34 @@ export interface CacheInvalidatedEvent extends CacheEvent {
   type: "cacheInvalidated";
   mode: InvalidationMode;
   tags?: string[];
+}
+
+/**
+ * The event each {@link CacheEventType} delivers, so `on("downloadProgress", …)`
+ * hands its listener a {@link CacheDownloadProgressEvent}. Types that carry
+ * nothing beyond the base shape map to {@link CacheEvent}.
+ */
+export interface CacheEventMap {
+  mediaRequested: CacheEvent;
+  downloadStarted: CacheEvent;
+  downloadProgress: CacheDownloadProgressEvent;
+  downloadCompleted: CacheDownloadCompletedEvent;
+  downloadFailed: CacheDownloadFailedEvent;
+  downloadCancelled: CacheEvent;
+  cacheHit: CacheHitEvent;
+  cacheMiss: CacheMissEvent;
+  cacheStored: CacheEvent;
+  cacheEvicted: CacheEvictedEvent;
+  cacheExpired: CacheEvent;
+  cacheInvalidated: CacheInvalidatedEvent;
+  cacheCleared: CacheEvent;
+  cacheSyncOrphaned: CacheEvent;
+  cacheSyncCompleted: CacheEvent;
+  entryRevalidated: CacheEvent;
+  fetchSuppressed: CacheFetchSuppressedEvent;
+  failureRemembered: CacheFailureRememberedEvent;
+  failureCleared: CacheFailureClearedEvent;
+  error: CacheEvent;
 }
 
 /** Event listener callback. */

@@ -2,6 +2,7 @@ import type {
   ByteRange,
   CacheEvent,
   CacheEventListener,
+  CacheEventMap,
   CacheEventType,
   CacheEntry,
   CacheMetrics,
@@ -2739,6 +2740,12 @@ export interface MediaCache {
    * streams (`downloadProgress` / `cacheProgress`) at the cache level - same
    * {@link HandleSubscribeOptions} semantics as `handle.on(...)`.
    */
+  on<K extends CacheEventType>(
+    type: K,
+    listener: CacheEventListener<CacheEventMap[K]>,
+    opts?: HandleSubscribeOptions,
+  ): () => void;
+  /** Explicit event type: `on<CacheDownloadProgressEvent>("downloadProgress", …)`. */
   on<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
     listener: CacheEventListener<T>,
@@ -2748,6 +2755,10 @@ export interface MediaCache {
    * Promise-based companion to `on()` - resolves with the next matching event.
    * Supports optional `timeoutMs` and `AbortSignal` for cancellation.
    */
+  once<K extends CacheEventType>(
+    type: K,
+    options?: { timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<CacheEventMap[K]>;
   once<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
     options?: { timeoutMs?: number; signal?: AbortSignal }

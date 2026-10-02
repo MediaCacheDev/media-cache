@@ -246,6 +246,7 @@ export type {
   PluginContext,
   CacheEventType,
   CacheEvent,
+  CacheEventMap,
   CacheDownloadProgressEvent,
   CacheDownloadFailedEvent,
   CacheHitEvent,
