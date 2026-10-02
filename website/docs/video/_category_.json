@@ -2,10 +2,6 @@
   "label": "Video",
   "position": 8,
   "collapsed": true,
-  "link": {
-    "type": "doc",
-    "id": "video/overview"
-  },
   "customProps": {
     "generated": true
   }

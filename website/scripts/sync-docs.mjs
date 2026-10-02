@@ -527,7 +527,6 @@ for (const cat of MAP.categories) {
     label: cat.label,
     position: catIndex++,
     collapsed: cat.collapsed ?? true,
-    ...(cat.link ? { link: { type: "doc", id: cat.link } } : {}),
     customProps: { generated: true },
   };
   outputs.set(`${cat.dir}/_category_.json`, JSON.stringify(meta, null, 2) + "\n");

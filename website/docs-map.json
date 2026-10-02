@@ -77,7 +77,6 @@
     {
       "dir": "video",
       "label": "Video",
-      "link": "video/overview",
       "pages": [
         { "h2": "Video & Streaming Overview", "slug": "overview", "title": "Video & Streaming Overview" },
         { "h2": "Video Streaming", "slug": "video-streaming" },
