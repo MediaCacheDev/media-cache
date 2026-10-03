@@ -2291,16 +2291,11 @@ html.docs-doc-id-configurator .theme-doc-footer {
   content: "";
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 50%;
   width: 7px;
   height: 7px;
-  transform: rotate(45deg);
+  transform: translateX(-50%) rotate(45deg);
   background: var(--accent);
-}
-
-.cfg-pane-tab[data-target="pickers"][data-unseen="true"]::after {
-  right: auto;
-  left: 7px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
