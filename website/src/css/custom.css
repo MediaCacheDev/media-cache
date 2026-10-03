@@ -397,17 +397,22 @@ html {
    Beside the GitHub mark, since both are about the project rather than the
    docs. In the bar's own link colour, with an outline heart that only fills
    on hover: findable, without asking for attention while someone reads.
-   Below the breakpoint it is left to Infima, which moves it into the
-   sidebar, rather than kept in the bar like the mark - the bar has no slot
-   to spare, and a request for money is the one item that should give way. */
+   Kept in the bar below the breakpoint like the mark, as the heart alone -
+   the link's `aria-label` still names it once the word is gone. */
 .navbar-sponsor-link {
+  display: flex;
   align-items: center;
   gap: 0.35rem;
 }
 
-@media (min-width: 997px) {
-  .navbar-sponsor-link {
-    display: flex;
+@media (max-width: 996px) {
+  .navbar__items--right > .navbar-sponsor-link > span {
+    display: none;
+  }
+
+  .navbar__items--right > .navbar-sponsor-link .navbar-sponsor-heart {
+    width: 1.4rem;
+    height: 1.4rem;
   }
 }
 
@@ -422,13 +427,13 @@ html {
   transition: fill 0.2s, color 0.2s;
 }
 
-.navbar-sponsor-link:hover .navbar-sponsor-heart {
-  color: var(--otoe-gold);
-  fill: currentColor;
-}
-
-.navbar-sidebar .navbar-sponsor-link {
-  display: flex;
+/* Touch screens keep `:hover` after a tap, which would leave the heart
+   filled once the reader came back from GitHub. */
+@media (hover: hover) {
+  .navbar-sponsor-link:hover .navbar-sponsor-heart {
+    color: var(--otoe-gold);
+    fill: currentColor;
+  }
 }
 
 /* ── Narrow navbar ────────────────────────────────────────────────────────
@@ -454,10 +459,28 @@ html {
     display: flex;
   }
 
-  /* The pinned field had no neighbours, so the theme leaves it flush against
-     the edge. In the row the icons need the gap every other item has. */
-  .navbar__items--right > .navbar-github-link {
-    margin-right: 0.25rem;
+  /* One even 1rem gap between every glyph in the row - mark, heart, theme
+     switch, the field's edge - each item bringing half of it. The links
+     bring it as padding. The switch's button already holds a third of a rem
+     either side of its icon, so it makes up the rest as margin. The field's
+     own markup sets a 16px margin inside its container, which is replaced
+     rather than added to. */
+  .navbar__items--right > .navbar-github-link,
+  .navbar__items--right > .navbar-sponsor-link {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .navbar__items--right > [class*="colorModeToggle"] {
+    margin: 0 calc(0.5rem - 1rem / 3);
+  }
+
+  .navbar__items--right > [class*="navbarSearchContainer"] {
+    margin-left: 0.5rem;
+  }
+
+  .navbar__items--right > [class*="navbarSearchContainer"] .navbar__search {
+    margin-left: 0;
   }
 }
 
@@ -466,6 +489,15 @@ html {
    home, in the sidebar's header. */
 @media (max-width: 480px) {
   .navbar__items--right > [class*="colorModeToggle"] {
+    display: none;
+  }
+}
+
+/* Narrower still, the wordmark no longer fits whole beside the icons and the
+   field, and "Media…" is worse than none: the logo carries the brand alone,
+   and its `alt` keeps the link named. 380px is the narrowest it fits. */
+@media (max-width: 379px) {
+  .navbar__items .navbar__brand .navbar__title {
     display: none;
   }
 }
