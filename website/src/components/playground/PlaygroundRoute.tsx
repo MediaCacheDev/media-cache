@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import Layout from "@theme/Layout";
 import NotFoundContent from "@theme/NotFound/Content";
 import { useHistory, useLocation } from "@docusaurus/router";
+import Colophon from "@site/src/components/Colophon";
 
 import Playground from "./index";
 import { STAGES, stageFromPath, stagePath, type StageId } from "./routes";
@@ -69,6 +70,7 @@ export default function PlaygroundRoute() {
     <Layout title={meta.title} description={meta.description}>
       <main className="container margin-vert--lg">
         <Playground stage={stage} onStage={onStage} />
+        <Colophon />
       </main>
     </Layout>
   );

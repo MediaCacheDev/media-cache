@@ -69,9 +69,9 @@ html.docs-doc-id-configurator .theme-doc-markdown > header {
 
 /* The pane owns the viewport below the navbar and scrolls internally, so a
    footer under it is unreachable - and a page scrollbar next to two scrolling
-   columns is just confusing. */
-html.docs-doc-id-configurator .theme-doc-footer,
-html.docs-doc-id-configurator .footer {
+   columns is just confusing. The colophon goes at the end of the pickers
+   column instead. */
+html.docs-doc-id-configurator .theme-doc-footer {
   display: none;
 }
 
@@ -337,6 +337,14 @@ html.docs-doc-id-configurator .footer {
 
 .cfg-pickers-body > * {
   flex-shrink: 0;
+}
+
+/* The column's gap already separates it from the last card, and with
+   `min-height: 100%` on the sheet, `auto` sinks it to the bottom when the
+   stack is short. */
+.cfg-pickers-body > .cfg-colophon {
+  margin-top: auto;
+  padding: var(--otoe-space-3) 4px var(--otoe-space-4);
 }
 
 .cfg-hero-title {

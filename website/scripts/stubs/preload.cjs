@@ -28,6 +28,8 @@ const STUBS = {
   "@docusaurus/theme-common": path.join(__dirname, "theme-common.cjs"),
   // Virtual for the same reason, and reached through `Hero.tsx`.
   "@docusaurus/useBaseUrl": path.join(__dirname, "use-base-url.cjs"),
+  // Reached through `Colophon.tsx`.
+  "@docusaurus/Link": path.join(__dirname, "link.cjs"),
 };
 
 const originalResolve = Module._resolveFilename;

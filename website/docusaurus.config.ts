@@ -306,38 +306,22 @@ const config: Config = {
           className: "navbar-github-link",
           position: "right",
         },
-      ],
-    },
-    footer: {
-      style: "dark",
-      links: [
         {
-          title: "Docs",
-          items: [
-            { label: "Configurator", to: "/" },
-            { label: "Introduction", to: "/introduction" },
-            { label: "Quick Start", to: "/getting-started/quick-start" },
-            { label: "API reference", to: "/api" },
-          ],
-        },
-        {
-          title: "Platforms",
-          items: [
-            { label: "Web / JS", to: "/getting-started/quick-start?platform=react" },
-            { label: "React Native", to: "/getting-started/quick-start?platform=react-native" },
-            { label: "Flutter", to: "/getting-started/quick-start?platform=flutter" },
-            { label: "iOS / Android", to: "/getting-started/quick-start?platform=ios" },
-          ],
-        },
-        {
-          title: "More",
-          items: [
-            { label: "GitHub", href: "https://github.com/MediaCacheDev/media-cache" },
-          ],
+          href: "https://github.com/sponsors/MediaCacheDev",
+          // `html` rather than `label`: a label gets the external-link arrow,
+          // and the heart already says where this goes. Lucide's `heart`.
+          html:
+            '<svg class="navbar-sponsor-heart" viewBox="0 0 24 24" aria-hidden="true">' +
+            '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>' +
+            "</svg><span>Sponsor</span>",
+          className: "navbar-sponsor-link",
+          position: "right",
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} MediaCache.`,
     },
+    // No `footer`: its links repeated the navbar and sidebar, and below the
+    // docs layout it made pages scroll twice. Copyright, licence and privacy
+    // close each page's content instead - see src/components/Colophon.tsx.
     prism: {
       /**
        * Deliberately empty, both of them. A `prism-react-renderer` theme is a

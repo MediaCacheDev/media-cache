@@ -198,23 +198,28 @@ html {
   font-size: var(--otoe-size-caption);
 }
 
-/* The footer. The theme maps `--ifm-footer-background-color`, but Infima's
-   `.footer--dark` - which `themeConfig.footer.style: "dark"` asks for -
-   redefines it on the footer element itself, so the theme's value never gets
-   a look and the footer stays Infima's slate blue, #303846, under a gold and
-   parchment page. The title and link colours come from the same block and
-   have the same problem: `--ifm-color-white` and `--ifm-color-secondary`.
-
-   Overridden rather than switching the config to `style: "light"`, because
-   the footer being a darker ground than the page is right in both variants -
-   it is the sunk colour the theme provides for exactly this. */
-.footer--dark {
-  --ifm-footer-background-color: var(--otoe-bg-sunk);
-  --ifm-footer-color: var(--otoe-ink-3);
-  --ifm-footer-link-color: var(--otoe-ink-2);
-  --ifm-footer-link-hover-color: var(--otoe-gold);
-  --ifm-footer-title-color: var(--otoe-ink);
+/* The colophon (src/components/Colophon.tsx): the last line of a page's
+   content, set as small print so it closes the page without competing with
+   the previous / next cards above it. */
+.mc-colophon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--otoe-space-2);
+  margin-top: var(--otoe-space-6);
+  padding-top: var(--otoe-space-4);
   border-top: var(--otoe-hairline) solid var(--otoe-line);
+  font-family: var(--otoe-font-sans);
+  font-size: var(--otoe-size-caption);
+  color: var(--otoe-ink-3);
+}
+
+.mc-colophon a {
+  color: inherit;
+}
+
+.mc-colophon a:hover {
+  color: var(--otoe-gold);
 }
 
 /* Controls get the ink edge - see `--mc-control-edge`. Bare elements only;
@@ -362,9 +367,7 @@ html {
    keeps its padding so the hit target matches the neighbouring items.
 
    The external-link arrow needs no rule to suppress: Docusaurus renders it
-   beside the label text, so omitting `label` in the navbar config drops it.
-   The footer's GitHub link still has both, which is right - it is a list of
-   words, not icons. */
+   beside the label text, so omitting `label` in the navbar config drops it. */
 .navbar-github-link {
   display: flex;
   align-items: center;
@@ -388,6 +391,44 @@ html {
 
 .navbar-github-link:hover::before {
   opacity: 0.75;
+}
+
+/* ── Navbar Sponsor link ───────────────────────────────────────────────────
+   Beside the GitHub mark, since both are about the project rather than the
+   docs. In the bar's own link colour, with an outline heart that only fills
+   on hover: findable, without asking for attention while someone reads.
+   Below the breakpoint it is left to Infima, which moves it into the
+   sidebar, rather than kept in the bar like the mark - the bar has no slot
+   to spare, and a request for money is the one item that should give way. */
+.navbar-sponsor-link {
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (min-width: 997px) {
+  .navbar-sponsor-link {
+    display: flex;
+  }
+}
+
+.navbar-sponsor-heart {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: fill 0.2s, color 0.2s;
+}
+
+.navbar-sponsor-link:hover .navbar-sponsor-heart {
+  color: var(--otoe-gold);
+  fill: currentColor;
+}
+
+.navbar-sidebar .navbar-sponsor-link {
+  display: flex;
 }
 
 /* ── Narrow navbar ────────────────────────────────────────────────────────

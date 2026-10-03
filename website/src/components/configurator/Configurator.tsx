@@ -125,6 +125,7 @@ import {
   LuZap,
 } from "react-icons/lu";
 
+import Colophon from "../Colophon";
 import { docsPath } from "./docsLinks";
 import { ConfiguratorHero } from "./Hero";
 import { useSplitPane } from "./useSplitPane";
@@ -10930,6 +10931,8 @@ export function ConfiguratorPage() {
                 </div>
               </div>
             </div>
+
+            <Colophon className="cfg-colophon" />
           </div>
         </div>
 
