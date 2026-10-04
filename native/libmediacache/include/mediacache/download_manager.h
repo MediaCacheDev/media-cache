@@ -35,6 +35,8 @@ struct DownloadRequest {
      *  the DownloadManager's default policy for this request - hosts are
      *  expected to merge cache-level and item-level configs before enqueuing. */
     std::optional<RetryPolicy> retryOverride;
+    /** Per-request transport timeouts; unset fields inherit the manager's default. */
+    TransportTimeouts timeouts;
 };
 
 /**
@@ -111,6 +113,9 @@ public:
      * standalone use of it (and most of the test suite) wants.
      */
     void setLog(log::Logger log) { log_ = std::move(log); }
+    /** Cache-level transport timeouts that requests' unset fields fall back to. */
+    void setDefaultTimeouts(TransportTimeouts timeouts) { defaultTimeouts_ = timeouts; }
+    const TransportTimeouts& defaultTimeouts() const { return defaultTimeouts_; }
     /**
      * Internal safety ceiling applied when the caller passes `maxConcurrent <= 0`
      * ("unlimited"). Worker threads are pre-spawned, so an unbounded value would
@@ -176,7 +181,8 @@ public:
                          ProgressCallback onProgress = nullptr,
                          CompletionCallback onComplete = nullptr,
                          const std::unordered_map<std::string, std::string>& headers = {},
-                         std::optional<RetryPolicy> retryOverride = std::nullopt);
+                         std::optional<RetryPolicy> retryOverride = std::nullopt,
+                         TransportTimeouts timeouts = {});
 
     void start();
     void stop();
@@ -253,6 +259,7 @@ private:
     std::shared_ptr<PlatformHttp> http_;
     int maxConcurrent_;
     RetryPolicy retryPolicy_;
+    TransportTimeouts defaultTimeouts_;
     ConnectivityObserver* connectivity_ = nullptr;
 
     mutable std::mutex mutex_;

@@ -54,7 +54,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             // shape). The bundle's downloadMode and request.strategy win over
             // the positional args.
             self.downloadMode = options.downloadMode
-            self.cacheStrategy = options.request.strategy
+            self.cacheStrategy = options.request.strategy ?? cache.strategy
             let cPrefetch: Int32 = (options.downloadMode == .full) ? 1 : 0
             let mcOpts = cache.makeMCStreamingOptions(options)
             self.session = cache.nativeWrapper.createSession(

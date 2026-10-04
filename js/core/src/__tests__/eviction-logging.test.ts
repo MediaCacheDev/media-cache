@@ -83,7 +83,7 @@ describe("eviction logging", () => {
 
   it("names the plugin veto when that is what stopped the pass", async () => {
     const plugins = new PluginRunner([
-      { name: "keeper", cacheWillEvict: () => false },
+      { type: "keeper", cacheWillEvict: () => false },
     ]);
     const { manager, logger } = setup({
       totalSize: 5000,
@@ -113,7 +113,7 @@ describe("eviction logging", () => {
     const now = Date.now();
     const older = { ...entry("pinned/a", 2000), lastAccessedAt: now - 60_000 };
     const plugins = new PluginRunner([
-      { name: "keeper", cacheWillEvict: (_ctx, key) => !key.startsWith("pinned/") },
+      { type: "keeper", cacheWillEvict: (_ctx, key) => !key.startsWith("pinned/") },
     ]);
     const { manager, metadata } = setup({
       totalSize: 5000,

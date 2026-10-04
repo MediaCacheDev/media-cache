@@ -44,7 +44,7 @@ TEST(ConfigJson, EmptyObjectLeavesEverythingAlone) {
 // field this parser writes unconditionally is one the caller silently loses.
 TEST(ConfigJson, PartialDocumentDoesNotResetUnmentionedFields) {
     MediaCacheConfig cfg;
-    cfg.defaultStrategy = CacheStrategy::NetworkFirst;
+    cfg.strategy = CacheStrategy::NetworkFirst;
     cfg.layout = StorageLayout::Hashed;
     cfg.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU);
 
@@ -52,7 +52,7 @@ TEST(ConfigJson, PartialDocumentDoesNotResetUnmentionedFields) {
         R"({"sync":{"onStartup":false},"indexCoherence":{"shared":true}})", cfg,
         nullptr));
 
-    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::NetworkFirst);
+    EXPECT_EQ(cfg.strategy, CacheStrategy::NetworkFirst);
     EXPECT_EQ(cfg.layout, StorageLayout::Hashed);
     ASSERT_NE(cfg.evictionPolicy, nullptr);
     EXPECT_EQ(cfg.evictionPolicy->type(), "lru");
@@ -62,15 +62,15 @@ TEST(ConfigJson, PartialDocumentDoesNotResetUnmentionedFields) {
 
 TEST(ConfigJson, MentionedFieldsStillApply) {
     MediaCacheConfig cfg;
-    cfg.defaultStrategy = CacheStrategy::NetworkFirst;
+    cfg.strategy = CacheStrategy::NetworkFirst;
     cfg.layout = StorageLayout::Hashed;
     cfg.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU);
 
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"defaultStrategy":0,"layout":"flat","evictionPolicy":{"type":"lfu"}})",
+        R"({"strategy":0,"layout":"flat","evictionPolicy":{"type":"lfu"}})",
         cfg, nullptr));
 
-    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::CacheFirst);
+    EXPECT_EQ(cfg.strategy, CacheStrategy::CacheFirst);
     EXPECT_EQ(cfg.layout, StorageLayout::Flat);
     ASSERT_NE(cfg.evictionPolicy, nullptr);
     EXPECT_EQ(cfg.evictionPolicy->type(), "lfu");
@@ -123,8 +123,8 @@ TEST(ConfigJson, CoreScalars) {
     const char* j = R"({
         "basePath": "/tmp/mc",
         "maxSizeBytes": 12345678,
-        "defaultStrategy": 2,
-        "defaultTTL": 60,
+        "strategy": 2,
+        "ttl": 60,
         "maxConcurrentDownloads": 4,
         "cleanupIntervalMs": 999,
         "logLevel": "debug",
@@ -132,13 +132,13 @@ TEST(ConfigJson, CoreScalars) {
         "ignoreServerHeaders": true,
         "includeQueryString": false,
         "layout": "hashed",
-        "defaultNaming": "uuid"
+        "naming": "uuid"
     })";
     ASSERT_TRUE(parseMediaCacheConfigJson(j, cfg, nullptr));
     EXPECT_EQ(cfg.basePath, "/tmp/mc");
     EXPECT_EQ(cfg.maxSizeBytes, 12345678);
-    EXPECT_EQ(cfg.defaultStrategy, CacheStrategy::StaleWhileRevalidate);
-    EXPECT_EQ(cfg.defaultTTL, 60);
+    EXPECT_EQ(cfg.strategy, CacheStrategy::StaleWhileRevalidate);
+    EXPECT_EQ(cfg.ttl, 60);
     EXPECT_EQ(cfg.maxConcurrentDownloads, 4);
     EXPECT_EQ(cfg.cleanupIntervalMs, 999);
     EXPECT_EQ(cfg.logLevel, MC_LOG_DEBUG);
@@ -146,7 +146,7 @@ TEST(ConfigJson, CoreScalars) {
     EXPECT_TRUE(cfg.ignoreServerHeaders);
     EXPECT_FALSE(cfg.includeQueryString);
     EXPECT_EQ(cfg.layout, StorageLayout::Hashed);
-    EXPECT_EQ(cfg.defaultNaming, "uuid");
+    EXPECT_EQ(cfg.naming, "uuid");
 }
 
 TEST(ConfigJson, NumbersAcceptedAsIntOrDouble) {
@@ -191,11 +191,11 @@ TEST(ConfigJson, LayoutVariants) {
     }
 }
 
-TEST(ConfigJson, EmptyDefaultNamingKeepsDefault) {
+TEST(ConfigJson, EmptyNamingKeepsDefault) {
     MediaCacheConfig cfg;
     const MediaCacheConfig defaults;
-    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"defaultNaming":""})", cfg, nullptr));
-    EXPECT_EQ(cfg.defaultNaming, defaults.defaultNaming);
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"naming":""})", cfg, nullptr));
+    EXPECT_EQ(cfg.naming, defaults.naming);
 }
 
 // ── Eviction policy ─────────────────────────────────────────────────────────
@@ -313,7 +313,7 @@ TEST(ConfigJson, VideoShapeUnknownWordIsIgnored) {
 TEST(ConfigJson, VideoPrefetch) {
     MediaCacheConfig cfg;
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"videoPrefetchBytes":2000,"videoPrefetchSeconds":5,"videoFetchAheadSeconds":12,"videoDefaultDownloadMode":1})",
+        R"({"videoPrefetchBytes":2000,"videoPrefetchSeconds":5,"videoFetchAheadSeconds":12,"videoDownloadMode":1})",
         cfg, nullptr));
     EXPECT_EQ(cfg.videoPrefetch.prefetchBytes, 2000);
     EXPECT_EQ(cfg.videoPrefetch.prefetchSeconds, 5);
@@ -323,7 +323,16 @@ TEST(ConfigJson, VideoPrefetch) {
 
 TEST(ConfigJson, VideoDownloadModeProgressiveDefault) {
     MediaCacheConfig cfg;
-    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"videoDefaultDownloadMode":0})", cfg, nullptr));
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"videoDownloadMode":0})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Progressive);
+}
+
+TEST(ConfigJson, VideoDownloadModeByName) {
+    MediaCacheConfig cfg;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"videoDownloadMode":"full"})", cfg, nullptr));
+    EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Full);
+
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"videoDownloadMode":"progressive"})", cfg, nullptr));
     EXPECT_EQ(cfg.videoPrefetch.downloadMode, DownloadMode::Progressive);
 }
 

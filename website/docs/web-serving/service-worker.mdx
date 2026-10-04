@@ -337,7 +337,7 @@ await registerMediaCacheSW("/sw.js");
 const shellCache = MediaCache.create({
   name: "shell",
   storage: new CacheApiStorageAdapter({ cacheName: "shell" }),
-  defaultStrategy: "stale-while-revalidate",
+  strategy: "stale-while-revalidate",
   serviceWorkerControlled: true,
 });
 
@@ -345,7 +345,7 @@ const shellCache = MediaCache.create({
 const mediaCache = MediaCache.create({
   name: "mediacache",
   storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }),
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   maxSizeBytes: 500 * 1024 * 1024,
   serviceWorkerControlled: true,
 });

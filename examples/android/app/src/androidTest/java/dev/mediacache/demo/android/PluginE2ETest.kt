@@ -176,7 +176,7 @@ class PluginE2ETest {
             CacheConfig(
                 basePath = tmpDir.absolutePath,
                 maxSizeBytes = maxSizeBytes,
-                defaultTTL = null,
+                ttl = null,
                 plugins = plugins
             )
         )

@@ -267,7 +267,7 @@ class HandleE2ETest {
             CacheConfig(
                 basePath = root.absolutePath,
                 maxSizeBytes = 50L * 1024 * 1024,
-                defaultTTL = null,
+                ttl = null,
             ),
         )
         caches += cache to root

@@ -476,7 +476,7 @@ TEST(Logging, PerCacheSinkAndLevelAreChangeableAtRuntime) {
     mc_config_t c{};
     std::string basePath = tempDir("runtime");
     c.base_path = basePath.c_str();
-    c.default_ttl = MC_TTL_UNSET;
+    c.ttl = MC_TTL_UNSET;
     mc_cache_t cache = mc_create(&c);
     ASSERT_NE(cache, nullptr);
 
@@ -529,6 +529,35 @@ TEST(Logging, AnUnrecognisedLevelIsReportedRatherThanGuessed) {
     EXPECT_EQ(r.field(MC_LOG_FIELD_MESSAGE), "verbose");
 }
 
+TEST(Logging, AnUnknownConfigKeyIsReportedOnce) {
+    Recorder recorder;
+    ProcessSinkGuard guard(recorder);
+
+    MediaCacheConfig config;
+    ASSERT_TRUE(parseMediaCacheConfigJson(R"({"defaultTTL":60,"maxSizeBytes":4096})", config,
+                                          nullptr));
+    // The renamed key is not read under its old name.
+    EXPECT_EQ(config.ttl, kTtlUnset);
+
+    EXPECT_EQ(recorder.count(MC_LOG_EVENT_CONFIG_UNKNOWN_KEY), 1u);
+    Record r;
+    ASSERT_TRUE(recorder.find(MC_LOG_EVENT_CONFIG_UNKNOWN_KEY, &r));
+    EXPECT_EQ(r.field(MC_LOG_FIELD_FIELD), "defaultTTL");
+}
+
+TEST(Logging, KeysTheBridgesForwardAreNotReportedAsUnknown) {
+    Recorder recorder;
+    ProcessSinkGuard guard(recorder);
+
+    MediaCacheConfig config;
+    ASSERT_TRUE(parseMediaCacheConfigJson(
+        R"({"name":"posters","location":"cache","forwardLogs":true,"forwardTrace":false,)"
+        R"("logStreamId":3,"cookies":"none","configIgnoreServerHeaders":true,)"
+        R"("strategy":1,"ttl":60,"naming":"uuid","timeouts":{"stallMs":100}})",
+        config, nullptr));
+    EXPECT_EQ(recorder.count(MC_LOG_EVENT_CONFIG_UNKNOWN_KEY), 0u);
+}
+
 // ── ABI boundary ────────────────────────────────────────────────────────────
 
 TEST(Boundary, RejectedConfigSaysWhy) {
@@ -538,7 +567,7 @@ TEST(Boundary, RejectedConfigSaysWhy) {
     mc_config_t c{};
     std::string basePath = tempDir("rejected");
     c.base_path = basePath.c_str();
-    c.default_ttl = MC_TTL_UNSET;
+    c.ttl = MC_TTL_UNSET;
     // An adapter type no factory is registered for: the core throws, and this
     // used to surface as a bare NULL with no explanation (design doc D3).
     c.storage_adapter_type = "not-a-real-adapter";
@@ -563,7 +592,7 @@ TEST(Boundary, LastErrorIsClearedBySucceedingCalls) {
     mc_config_t good{};
     std::string basePath = tempDir("cleared");
     good.base_path = basePath.c_str();
-    good.default_ttl = MC_TTL_UNSET;
+    good.ttl = MC_TTL_UNSET;
     mc_cache_t cache = mc_create(&good);
     ASSERT_NE(cache, nullptr);
     // Otherwise a host that checks mc_last_error after a *successful* call

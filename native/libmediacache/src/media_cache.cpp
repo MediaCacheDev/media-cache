@@ -257,17 +257,17 @@ static std::string urlExtension(const std::string& url) {
 //   1. Explicit `opts.filename` - wins.
 //   2. Per-call `opts.naming` - `"uuid"` mints a UUID with the URL's
 //      extension; `"original"` falls through.
-//   3. Cache-config `defaultNaming` - same semantics, fallback when
+//   3. Cache-config `naming` - same semantics, fallback when
 //      per-call `naming` is empty.
 //   4. URL basename.
 //
 // Mirrors `resolveFilename()` in `packages/media-cache/src/cache-key.ts`.
 static std::string resolveFilenameForPut(const std::string& url,
                                          const GetOptions& opts,
-                                         const std::string& defaultNaming) {
+                                         const std::string& cacheNaming) {
     if (!opts.filename.empty()) return opts.filename;
 
-    const std::string& naming = !opts.naming.empty() ? opts.naming : defaultNaming;
+    const std::string& naming = !opts.naming.empty() ? opts.naming : cacheNaming;
     if (naming == "uuid") {
         return generateUuidV4() + urlExtension(url);
     }
@@ -375,6 +375,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     downloads_ = std::make_unique<DownloadManager>(
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
         config.retryPolicy, config.connectivity.get());
+    downloads_->setDefaultTimeouts(config.timeouts);
     // Lets the DownloadManager fan per-chunk progress out to the
     // EventEmitter - gated on `hasListenersFor` so it's a single hash
     // lookup when no SDK listener is attached (the common case).
@@ -434,12 +435,12 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_ = std::make_unique<StrategyEngine>(
         *index_, *store_, *downloads_, *eviction_, events_.get());
     strategy_->setLog(log_);
-    strategy_->setDefaultStrategy(config.defaultStrategy);
-    strategy_->setDefaultTTL(config.defaultTTL);
+    strategy_->setStrategy(config.strategy);
+    strategy_->setTtl(config.ttl);
     strategy_->setStaleIfError(config.staleIfError);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
-    strategy_->setDefaultNaming(config.defaultNaming);
+    strategy_->setNaming(config.naming);
     strategy_->setRetryPolicy(config.retryPolicy);
     strategy_->setNegativeCachePolicy(config.negativeCache);
     if (config.resolveSignedUrl) {
@@ -723,8 +724,8 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
     // TTL: a set opts.ttl wins; 0 means "expire immediately".
     if (ttlIsSet(opts.ttl)) {
         entry.expiresAt = now + opts.ttl * 1000;
-    } else if (ttlIsSet(config_.defaultTTL)) {
-        entry.expiresAt = now + config_.defaultTTL * 1000;
+    } else if (ttlIsSet(config_.ttl)) {
+        entry.expiresAt = now + config_.ttl * 1000;
     } else {
         entry.expiresAt = 0;  // no expiry
     }
@@ -774,9 +775,9 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
 
     // Resolve the on-disk filename via the same precedence the JS surface
     // uses (`resolveFilename` in `cache-key.ts`):
-    //   opts.filename > opts.naming > config.defaultNaming > URL basename.
+    //   opts.filename > opts.naming > config.naming > URL basename.
     std::string filename = resolveFilenameForPut(urlOrEmpty, opts,
-                                                  config_.defaultNaming);
+                                                  config_.naming);
 
     // Filename has to land on the RangeStore BEFORE the write so the file
     // gets created at the right path (writeRange resolves dataPath via
@@ -812,7 +813,7 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
         filename = opts.filename;
     } else {
         const std::string& naming =
-            !opts.naming.empty() ? opts.naming : config_.defaultNaming;
+            !opts.naming.empty() ? opts.naming : config_.naming;
         if (naming == "uuid") {
             // Prefer URL extension when available so the UUID file keeps the
             // right type; fall back to the source's extension.
@@ -979,8 +980,8 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             // to the cache default only when no expiry is set yet.
             if (ttlIsSet(opts.ttl)) {
                 entry->expiresAt = now + opts.ttl * 1000;
-            } else if (ttlIsSet(config_.defaultTTL) && entry->expiresAt == 0) {
-                entry->expiresAt = now + config_.defaultTTL * 1000;
+            } else if (ttlIsSet(config_.ttl) && entry->expiresAt == 0) {
+                entry->expiresAt = now + config_.ttl * 1000;
             }
 
             // tags / pinned / priority / credentials / requestHeaders / retry /
@@ -1317,6 +1318,7 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     if (!config.resolveSignedUrl) {
         config.resolveSignedUrl = config_.resolveSignedUrl;
     }
+    config.timeouts = config.timeouts.over(config_.timeouts);
     auto store = std::make_unique<VideoMemberStore>(*composite_, *store_,
                                                     config_.http, config);
     store->setLog(log_);
@@ -1376,11 +1378,11 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     // absent, so plain arithmetic is right: a TTL of 0 lands on `now`, which
     // reads as expired. Note 0 means the opposite as an *expiresAt* - that is
     // the sentinel for no expiry - and conflating the two let a manifest cached
-    // under `defaultTTL: 0` outlive the revalidation it was meant to force.
+    // under `ttl: 0` outlive the revalidation it was meant to force.
     if (ttlIsSet(config.ttl)) {
         entry->expiresAt = now + config.ttl * 1000;
-    } else if (ttlIsSet(config_.defaultTTL) && entry->expiresAt == 0) {
-        entry->expiresAt = now + config_.defaultTTL * 1000;
+    } else if (ttlIsSet(config_.ttl) && entry->expiresAt == 0) {
+        entry->expiresAt = now + config_.ttl * 1000;
     }
 
     applyRequestDefaultsToEntry(*entry, opts);
@@ -1607,6 +1609,7 @@ bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
     vmsCfg.priority = req.priority;
     vmsCfg.prioritySet = req.prioritySet;
     vmsCfg.retry = req.retry;
+    vmsCfg.timeouts = req.timeouts;
     vmsCfg.credentials = req.credentials;
     vmsCfg.ignoreServerHeadersTri = req.ignoreServerHeadersTri;
     vmsCfg.version = req.version;

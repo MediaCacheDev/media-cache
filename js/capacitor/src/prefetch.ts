@@ -14,6 +14,9 @@ export function mergePrefetchOptions(shared: GetOptions, item: GetOptions = {}):
   if (shared.tags || item.tags) {
     merged.tags = Array.from(new Set([...(shared.tags ?? []), ...(item.tags ?? [])]));
   }
+  if (shared.timeouts || item.timeouts) {
+    merged.timeouts = { ...shared.timeouts, ...item.timeouts };
+  }
   merged.priority = merged.priority ?? 'low';
   return merged;
 }

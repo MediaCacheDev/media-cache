@@ -339,7 +339,7 @@ type VideoEvents = {
 };
 
 // Ad-hoc caches an op needs for its own config (a tiny `maxSizeBytes` to
-// force eviction, a non-default `defaultStrategy`, ...) rather than the app
+// force eviction, a non-default `strategy`, ...) rather than the app
 // cache from the provider.
 //
 // This goes through `MediaCache.create` - the call App.tsx makes - so an op
@@ -357,8 +357,8 @@ type VideoEvents = {
 type SharedConfigKey =
   | 'name'
   | 'maxSizeBytes'
-  | 'defaultStrategy'
-  | 'defaultTTL'
+  | 'strategy'
+  | 'ttl'
   | 'maxConcurrentDownloads'
   | 'cleanupIntervalMs'
   | 'downloadProgressIntervalMs'
@@ -374,7 +374,9 @@ type SharedConfigKey =
   | 'resolveSignedUrl'
   | 'videoPrefetch'
   | 'indexPersistence'
-  | 'indexCoherence';
+  | 'indexCoherence'
+  | 'layout'
+  | 'naming';
 type SharedCacheConfig = Pick<NativeMediaCacheConfig, SharedConfigKey> &
   Pick<JsMediaCacheConfig, SharedConfigKey> & { name: string };
 
@@ -1429,9 +1431,9 @@ const TestRunnerPage: React.FC = () => {
     },
     {
       id: 'default-strategy',
-      label: 'defaultStrategy config at create',
+      label: 'cache-level strategy config at create',
       fn: async (): Promise<Result> => {
-        const networkFirstCache = await createTestCache({ name: 'default_strategy_test', defaultStrategy: 'network-first' });
+        const networkFirstCache = await createTestCache({ name: 'default_strategy_test', strategy: 'network-first' });
         try {
           await networkFirstCache.clear();
           const r1 = await networkFirstCache.get(TEST_URL_A);
@@ -1447,6 +1449,33 @@ const TestRunnerPage: React.FC = () => {
           };
         } finally {
           await networkFirstCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'cache-layout-naming',
+      label: 'layout: flat + naming: uuid applied at cache level',
+      fn: async (): Promise<Result> => {
+        // The JS engine keeps entries in a memory adapter and hands back a blob
+        // URL, so there is no on-disk path to inspect.
+        if (currentEngine() === 'js' || platform === 'web') {
+          return { ok: true, data: { _skipped: 'js engine' } };
+        }
+        // The defaults (mirror + original) would store /image/a as
+        // <root>/<host>/image/a, so both checks fail if either setting is
+        // dropped on the way to the native cache.
+        const lnCache = await createTestCache({ name: 'layout_naming_test', layout: 'flat', naming: 'uuid' });
+        try {
+          await lnCache.clear();
+          const r = await lnCache.get(TEST_URL_A);
+          if (!r) return { ok: false, error: 'get returned null' };
+          const path = decodeURIComponent(new URL(r.src).pathname);
+          const filename = path.slice(path.lastIndexOf('/') + 1);
+          const uuidNamed = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filename);
+          const flat = !path.includes('/image/');
+          return { ok: uuidNamed && flat, data: { path, uuidNamed, flat } };
+        } finally {
+          await lnCache.destroy();
         }
       },
     },

@@ -315,6 +315,21 @@ static inline int64_t ttlFromDict(NSDictionary *dict, NSString *key) {
     return sec >= 0 ? sec : mediacache::kTtlUnset;
 }
 
+// `timeouts: {connectMs, stallMs}`. A missing or non-positive field stays unset
+// and inherits the cache-level value inside the core.
+static mediacache::TransportTimeouts timeoutsFromDict(NSDictionary *dict) {
+    mediacache::TransportTimeouts t;
+    NSDictionary *src = dict[@"timeouts"];
+    if (![src isKindOfClass:[NSDictionary class]]) return t;
+    id connect = src[@"connectMs"];
+    if ([connect isKindOfClass:[NSNumber class]] && [connect longLongValue] > 0)
+        t.connectMs = [connect longLongValue];
+    id stall = src[@"stallMs"];
+    if ([stall isKindOfClass:[NSNumber class]] && [stall longLongValue] > 0)
+        t.stallMs = [stall longLongValue];
+    return t;
+}
+
 static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::MediaCache *cache) {
     mediacache::GetOptions opts;
     if (!options || (id)options == [NSNull null]) return opts;
@@ -392,6 +407,7 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
             }
         }
     }
+    opts.timeouts = timeoutsFromDict(options);
 
     {
         NSString *negJson = options[@"negativeCacheJson"];
@@ -710,7 +726,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             // cache. Every consumer (JSI fast path, imperative calls, player)
             // borrows `kit.cppHandle`. The cache-level signed-URL resolver was
             // never set here (RN signs per VideoMemberStore), so pass nil.
-            int strategyInt = config[@"defaultStrategy"] ? [config[@"defaultStrategy"] intValue] : 0;
+            int strategyInt = config[@"strategy"] ? [config[@"strategy"] intValue] : 0;
 
             NSMutableDictionary *cfgDict = [config mutableCopy];
             cfgDict[@"basePath"] = basePath;
@@ -727,7 +743,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
                                                          encoding:NSUTF8StringEncoding];
 
             MCKitCache *kit = [[MCKitCache alloc] initWithConfigJSON:configJSON
-                                                    defaultStrategy:static_cast<int32_t>(strategyInt)];
+                                                            strategy:static_cast<int32_t>(strategyInt)];
             if (!kit) {
                 reject(@"CREATE_ERROR", @"invalid cache config", nil);
                 return;
@@ -1630,6 +1646,7 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                     cfg.retry = merged;
                 }
             }
+            cfg.timeouts = timeoutsFromDict(config);
 
             // Reserve the id BEFORE building the resolver so the round-trip
             // event can carry it (the resolver only fires after creation).

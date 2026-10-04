@@ -126,6 +126,14 @@ describe('NativeMediaCache', () => {
       expect(mockNative.create).toHaveBeenCalledWith({ config: {} });
     });
 
+    it('carries transport timeouts to native as the nested object', async () => {
+      stubCreate('cache-timeouts');
+      await NativeMediaCache.create({ name: 'cache-timeouts', timeouts: { stallMs: 45_000 } });
+      expect(mockNative.create).toHaveBeenCalledWith({
+        config: { name: 'cache-timeouts', timeouts: { stallMs: 45_000 } },
+      });
+    });
+
     it('supplies the handle on every call the app makes', async () => {
       const cache = await createCache('cache-bound');
       mockNative.clear.mockResolvedValue(undefined);
@@ -292,6 +300,21 @@ describe('NativeMediaCache', () => {
         options: { strategy: 'network-first', ttl: 60 },
         requestId: expect.any(Number),
       });
+    });
+
+    it('passes per-request timeouts through untouched', async () => {
+      mockNative.get.mockResolvedValue({
+        src: 'file:///x',
+        key: 'https://cdn.test/a',
+        sizeBytes: 5,
+        fromCache: false,
+      });
+
+      await cache.get('https://cdn.test/a', { timeouts: { connectMs: 2_000 } });
+
+      expect(mockNative.get).toHaveBeenCalledWith(
+        expect.objectContaining({ options: { timeouts: { connectMs: 2_000 } } }),
+      );
     });
 
     it('returns the wire fields plus body-reader methods on success', async () => {

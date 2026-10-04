@@ -9,12 +9,12 @@ sidebar_position: 4
 **Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
 
 A TTL is a number of **seconds**, and it has exactly three states - the same
-three on every platform, for the cache-wide `defaultTTL` and the per-request
+three on every platform, for the cache-wide `ttl` and the per-request
 `ttl` alike:
 
 | Value | Meaning |
 |-------|---------|
-| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: `defaultTTL`, then `Cache-Control` / `Expires`, then no expiry at all. |
+| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: the cache-level `ttl`, then `Cache-Control` / `Expires`, then no expiry at all. |
 | **`0`** | Expire immediately. The entry is written and still readable, but starts out stale, so every read revalidates. |
 | **`> 0`** | An explicit lifetime. Server headers are not consulted at all. |
 
@@ -26,7 +26,7 @@ await serverDriven.get(url);                    // Cache-Control / Expires apply
 await serverDriven.get(url, { ttl: null });     // still server-driven
 
 // Positive - an explicit lifetime, whatever the server says.
-const oneHour = MediaCache.create({ storage, defaultTTL: 3600 });
+const oneHour = MediaCache.create({ storage, ttl: 3600 });
 await oneHour.get(url);                         // fresh for an hour
 await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
@@ -34,8 +34,8 @@ await oneHour.get(url, { ttl: 60 });            // …but 60s for this one reque
 // that happens. Stored, readable, just never fresh.
 const alwaysRevalidate = MediaCache.create({
   storage,
-  defaultTTL: 0,
-  defaultStrategy: "stale-while-revalidate",
+  ttl: 0,
+  strategy: "stale-while-revalidate",
 });
 ```
 
@@ -63,7 +63,7 @@ indefinitely.
 When the library needs to decide a TTL, it checks in this order and stops at the first match:
 
 1. **Per-request `ttl`** - if set, use it (headers ignored)
-2. **Config `defaultTTL`** - if set, use it (headers ignored)
+2. **Config `ttl`** - if set, use it (headers ignored)
 3. **`ignoreServerHeaders: true`** - cache indefinitely
 4. **Server headers** - `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
 5. **No TTL, no headers** - cache indefinitely (eviction by size/policy)
@@ -73,7 +73,7 @@ exactly as `3600` would. Server headers only matter when you have not set a TTL
 at either tier; if you have, they are never consulted.
 
 The same cascade applies to everything that writes an entry, not just `get()`:
-`put()` and `putFromPath()` inherit `defaultTTL` (they have no response headers
+`put()` and `putFromPath()` inherit the cache-level `ttl` (they have no response headers
 to fall back on, so the cascade ends at step 2), and a streaming or HLS/DASH
 parent entry takes its TTL from the same two tiers.
 
@@ -81,7 +81,7 @@ Three modes fall out of the cascade, and it is worth naming them:
 
 | Mode | How to enable | What happens |
 |------|---------------|--------------|
-| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Explicit** | Set `ttl` on the cache or per request | You control freshness. Server headers are completely ignored. |
 | **Server-Driven** *(default)* | Leave TTL absent | `Cache-Control` / `Expires` headers drive freshness. |
 | **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
 
@@ -117,14 +117,16 @@ These directives tell MediaCache: "you may cache this, but always check with the
 
 To fetch **without** persisting, choose the `network-only` strategy - that is the explicit, predictable way to opt out of storage. This keeps read/write behaviour driven entirely by the chosen strategy rather than by origin headers.
 
+On the native bindings a result is always a file, so a `network-only` body is written to a scratch folder inside the cache directory (`.network-only/`). It never becomes a cache entry: it doesn't count toward `maxSizeBytes`, an existing entry for the same key keeps its own bytes, and a later read won't find it. The path stays valid until the next `network-only` get for the same key, `clear()`, or the cache being opened again. On the JS core nothing is written; the result reads the response body directly.
+
 ## `pin` vs TTL
 
 `pinned: true` prevents an entry from being evicted by size/policy pressure, but it is **orthogonal to TTL**. A pinned entry can still expire (become stale) based on its TTL - it simply won't be removed to make room for other content. See [Pinned Entries](/eviction-cleanup/pinned-entries).
 
 ## Common pitfalls
 
-- **"My app never caches!"** - The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit `defaultTTL` / per-request `ttl`, or enable `ignoreServerHeaders: true`.
-- **"My app caches forever and shows stale content!"** - The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) `defaultTTL`; your explicit TTL always overrides headers.
+- **"My app never caches!"** - The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit cache-level or per-request `ttl`, or enable `ignoreServerHeaders: true`.
+- **"My app caches forever and shows stale content!"** - The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) cache-level `ttl`; your explicit TTL always overrides headers.
 - **"I set `ignoreServerHeaders` but it still fetches from the network!"** - `ignoreServerHeaders` only affects **TTL resolution**; it doesn't change the **fetching strategy**. To avoid network fetches entirely, use `strategy: 'cache-only'`.
 - **"I set `ttl: 0` to disable caching, and it cached anyway."** - `0` is a freshness window of zero, not an opt-out: the entry is written and every read revalidates. Use `strategy: 'network-only'` to skip storage.
 - **"I passed `ttl: null` to clear an inherited TTL, and it kept the old one."** - Absent means "not specifying", so it inherits rather than clears. Pass `0` for "expire immediately", or a positive number for a new lifetime.

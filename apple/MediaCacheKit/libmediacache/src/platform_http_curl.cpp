@@ -127,6 +127,24 @@ CurlPlatformHttp::~CurlPlatformHttp() {
     curl_global_cleanup();
 }
 
+namespace {
+
+// No total-duration cap: a long transfer that keeps moving is never cut off.
+// LOW_SPEED_TIME has one-second granularity, so the stall limit rounds up.
+void setTimeouts(CURL* curl, const HttpRequest& request) {
+    const int64_t connectMs = request.connectTimeoutMs > 0
+        ? request.connectTimeoutMs : kDefaultConnectTimeoutMs;
+    const int64_t stallMs = request.stallTimeoutMs > 0
+        ? request.stallTimeoutMs : kDefaultStallTimeoutMs;
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectMs));
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME,
+                     static_cast<long>(std::max<int64_t>(1, (stallMs + 999) / 1000)));
+}
+
+}  // namespace
+
 HttpResponse CurlPlatformHttp::execute(const HttpRequest& request) {
     HttpResponse response;
 
@@ -138,8 +156,7 @@ HttpResponse CurlPlatformHttp::execute(const HttpRequest& request) {
 
     curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    setTimeouts(curl, request);
 
     if (request.method == "HEAD") {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
@@ -211,8 +228,7 @@ void CurlPlatformHttp::executeStreaming(
 
     curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    setTimeouts(curl, request);
 
     if (request.method == "HEAD") {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);

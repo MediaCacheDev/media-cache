@@ -22,7 +22,7 @@ function createFailingFetcher() {
 }
 
 function makeCache(storage: MemoryStorageAdapter, fetcher: ReturnType<typeof createMockFetcher>, strategy?: CacheStrategy) {
-  return new MediaCache({ storage, request: fetcher, defaultStrategy: strategy });
+  return new MediaCache({ storage, request: fetcher, strategy: strategy });
 }
 
 describe("Strategy lifecycle - storage side-effects", () => {

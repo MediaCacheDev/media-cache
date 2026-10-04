@@ -59,7 +59,7 @@ class RetryInstrumentedTest {
         MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.NETWORK_FIRST,
+            strategy = CacheStrategy.NETWORK_FIRST,
             retry = retry,
         ))
 

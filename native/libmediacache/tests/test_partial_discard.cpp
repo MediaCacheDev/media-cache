@@ -47,7 +47,7 @@ protected:
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
         config.maxSizeBytes = 128 * 1024 * 1024;
-        config.defaultStrategy = CacheStrategy::CacheFirst;
+        config.strategy = CacheStrategy::CacheFirst;
         config.http = mockHttp;
         cache = std::make_unique<MediaCache>(config);
     }

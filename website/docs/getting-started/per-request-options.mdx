@@ -23,8 +23,8 @@ of the `retry` block sparse-merges onto the matching lane of
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Resolution & freshness ────────────────────────────────────────
-  strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately; >0 = explicit
+  strategy: "cache-first",                             // overrides MediaCacheConfig.strategy
+  ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
   includeQueryString: undefined,                       // override the cache-level setting for this call
 
@@ -73,8 +73,8 @@ cache-level `retry`.
 
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
-  strategy: "cache-first",                             // overrides defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
+  strategy: "cache-first",                             // overrides the cache strategy
+  ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately
   cacheKey: undefined,                                 // override derived key
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   ignoreServerHeaders: false,
@@ -97,8 +97,8 @@ cache-level `retry`.
 
 ```dart
 final result = await cache.get(url, options: GetOptions(
-  strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
-  ttl: null,                                          // seconds; null = inherit defaultTTL; 0 = expire immediately
+  strategy: CacheStrategy.cacheFirst,                 // overrides the cache strategy
+  ttl: null,                                          // seconds; null = inherit the cache ttl; 0 = expire immediately
   cacheKey: null,                                     // override derived key
   version: null,                                      // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
   ignoreServerHeaders: false,
@@ -121,8 +121,8 @@ cache-level `retry`.
 
 ```typescript
 const result = await cache.get('https://cdn.example.com/hero.jpg', {
-    strategy: 'cache-first',                             // overrides defaultStrategy
-    ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
+    strategy: 'cache-first',                             // overrides the cache strategy
+    ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key
     version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -145,8 +145,8 @@ cache-level `retry`.
 
 ```swift
 let result = try cache.get(url, options: GetOptions(
-    strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: nil,                                           // seconds; nil = inherit defaultTTL; 0 = expire immediately
+    strategy: .cacheFirst,                              // overrides CacheConfig.strategy
+    ttl: nil,                                           // seconds; nil = inherit the cache ttl; 0 = expire immediately
     cacheKey: nil,                                      // override derived key
     version: nil,                                       // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -169,8 +169,8 @@ cache-level `retry`.
 
 ```kotlin
 val result = cache.get(url, GetOptions(
-    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = null,                                         // seconds; null = inherit defaultTTL; 0 = expire immediately
+    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.strategy
+    ttl = null,                                         // seconds; null = inherit the cache ttl; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders = false,

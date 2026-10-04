@@ -1,6 +1,6 @@
 import { asError } from "./errors.js";
 import { silentLog, type Log } from "./logging/index.js";
-import type { Fetcher, ByteRange } from "./types.js";
+import type { Fetcher, ByteRange, TransportTimeouts } from "./types.js";
 
 /**
  * Header added to all MSE session fetches so that the SW handler
@@ -45,7 +45,12 @@ export async function probeRangeSupport(
   url: string,
   fetcher: Fetcher,
   signal?: AbortSignal,
-  opts?: { headers?: Record<string, string>; credentials?: RequestCredentials; log?: Log }
+  opts?: {
+    headers?: Record<string, string>;
+    credentials?: RequestCredentials;
+    timeouts?: TransportTimeouts;
+    log?: Log;
+  }
 ): Promise<{ supportsRanges: boolean; totalSize: number | null }> {
   const log = opts?.log ?? silentLog;
   try {
@@ -54,6 +59,7 @@ export async function probeRangeSupport(
       headers: { ...opts?.headers, [MSE_BYPASS_HEADER]: "1" },
       signal,
       credentials: opts?.credentials,
+      timeouts: opts?.timeouts,
     });
 
     if (!response.ok) {
@@ -106,6 +112,7 @@ export async function fetchRange(
     headers?: Record<string, string>;
     credentials?: RequestCredentials;
     signal?: AbortSignal;
+    timeouts?: TransportTimeouts;
   } = {}
 ): Promise<RangeFetchResult> {
   if (toBytes <= fromBytes) {
@@ -125,6 +132,7 @@ export async function fetchRange(
     headers,
     signal: options.signal,
     credentials: options.credentials,
+    timeouts: options.timeouts,
   });
 
   if (response.status === 206) {
@@ -184,6 +192,7 @@ export async function fetchRanges(
     headers?: Record<string, string>;
     credentials?: RequestCredentials;
     signal?: AbortSignal;
+    timeouts?: TransportTimeouts;
     onRangeFetched?: (result: RangeFetchResult) => void;
   } = {}
 ): Promise<RangeFetchResult[]> {

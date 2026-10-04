@@ -36,7 +36,7 @@ class MediaCacheInstrumentedTest {
         cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
         ))
     }
 
@@ -137,6 +137,31 @@ class MediaCacheInstrumentedTest {
         assertTrue(r2.fromCache)
 
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun explicitCacheFirstOverridesNetworkFirstDefault() {
+        val nfPath = "${basePath}_nf_cf"
+        val nfCache = MediaCache(CacheConfig(
+            basePath = nfPath,
+            maxSizeBytes = 10L * 1024 * 1024,
+            strategy = CacheStrategy.NETWORK_FIRST,
+        ))
+        try {
+            repeat(2) {
+                server.enqueue(MockResponse().setBody("cf").setResponseCode(200)
+                    .setHeader("Cache-Control", "max-age=3600"))
+            }
+            val u = url("/nf-explicit-cf.txt")
+            assertNotNull(nfCache.getBlocking(u))
+            val second = nfCache.getBlocking(u, GetOptions(strategy = CacheStrategy.CACHE_FIRST))
+
+            assertEquals("explicit cache-first must beat the network-first default", 1, server.requestCount)
+            assertTrue(second!!.fromCache)
+        } finally {
+            nfCache.destroy()
+            File(nfPath).deleteRecursively()
+        }
     }
 
     @Test
@@ -983,7 +1008,7 @@ class MediaCacheInstrumentedTest {
         val priorityCache = MediaCache(CacheConfig(
             basePath = priorityBasePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
             maxConcurrentDownloads = 1,
         ))
 
@@ -1072,7 +1097,7 @@ class MediaCacheInstrumentedTest {
             cache = MediaCache(CacheConfig(
                 basePath = basePath,
                 maxSizeBytes = 10L * 1024 * 1024,
-                defaultStrategy = CacheStrategy.CACHE_FIRST,
+                strategy = CacheStrategy.CACHE_FIRST,
             ))
         }
     }

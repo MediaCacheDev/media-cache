@@ -49,62 +49,28 @@ describe("downloadProgress streaming producer", () => {
     const chunks = [new Uint8Array(100), new Uint8Array(150), new Uint8Array(50)];
     const total = 300;
 
-    // Spy on getReader so we can assert the streaming path was skipped.
-    let getReaderCalls = 0;
-    fetcher = vi.fn(async () => {
-      const resp = streamingResponse(chunks, total);
-      // Wrap body so we can detect getReader() vs arrayBuffer() consumption.
-      const originalBody = resp.body!;
-      Object.defineProperty(resp, "body", {
-        get() {
-          // Returning a wrapped stream lets us count getReader() invocations.
-          return new ReadableStream({
-            async start(controller) {
-              const reader = originalBody.getReader();
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                controller.enqueue(value);
-              }
-              controller.close();
-            },
-            // Patch getReader on the wrapper so we can spy.
-          });
-        },
-      });
-      const proxied = new Proxy(resp, {
-        get(target, prop, receiver) {
-          if (prop === "body") {
-            const real = (target as any).body;
-            return new Proxy(real, {
-              get(t, p, r) {
-                if (p === "getReader") {
-                  getReaderCalls++;
-                  return t.getReader.bind(t);
-                }
-                return Reflect.get(t, p, r);
-              },
-            });
-          }
-          return Reflect.get(target, prop, receiver);
-        },
-      });
-      return proxied;
-    });
+    // The transport-timeout layer always streams the fetcher's body, so the
+    // fast path is observed on the cache-facing Response instead.
+    const arrayBuffer = vi.spyOn(Response.prototype, "arrayBuffer");
+    fetcher = vi.fn(async () => streamingResponse(chunks, total));
 
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
     cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
-    // No `handle.on("downloadProgress", …)` - gate must short-circuit to
-    // arrayBuffer().
-    const handle = cache.get(URL_A);
-    const result = await handle;
+    try {
+      // No `handle.on("downloadProgress", …)` - gate must short-circuit to
+      // arrayBuffer().
+      const handle = cache.get(URL_A);
+      const result = await handle;
 
-    expect(result.metadata.size).toBe(total);
-    // The producer must NOT have invoked getReader() - it took the
-    // arrayBuffer() fast path because nobody was listening.
-    expect(getReaderCalls).toBe(0);
+      expect(result.metadata.size).toBe(total);
+      // The producer took the arrayBuffer() fast path because nobody was
+      // listening, rather than running its own stream reader.
+      expect(arrayBuffer).toHaveBeenCalled();
+    } finally {
+      arrayBuffer.mockRestore();
+    }
   });
 
   // ─── Streaming with listener ────────────────────────────────────────────
@@ -247,54 +213,40 @@ describe("downloadProgress streaming producer", () => {
     // Response (single Uint8Array body) - exactly what XHR-shimmed adapters
     // do. The cache must short-circuit to arrayBuffer() and not re-emit
     // its own per-chunk events.
-    let getReaderCalls = 0;
+    // The transport-timeout layer always streams the fetcher's body, so the
+    // fast path is observed on the cache-facing Response instead.
+    const arrayBuffer = vi.spyOn(Response.prototype, "arrayBuffer");
     fetcher = vi.fn(async (_url, init) => {
       const total = 300;
       // Fire three progress updates synthesised by the adapter.
       init?.onProgress?.({ bytesReceived: 100, totalBytes: total });
       init?.onProgress?.({ bytesReceived: 200, totalBytes: total });
       init?.onProgress?.({ bytesReceived: 300, totalBytes: total });
-      const body = new Uint8Array(total);
-      const resp = new Response(body, {
+      return new Response(new Uint8Array(total), {
         status: 200,
         headers: { "Content-Length": String(total) },
       });
-      // Spy that getReader was NOT called by the cache's own stream loop.
-      Object.defineProperty(resp, "body", {
-        get() {
-          // Intentionally return a real stream - but if getReader is hit,
-          // we'll know the cache fell back to streaming.
-          const original = (resp as any).clone?.();
-          if (original) {
-            const r = original.body as ReadableStream<Uint8Array>;
-            return new Proxy(r, {
-              get(t, p, recv) {
-                if (p === "getReader") getReaderCalls++;
-                return Reflect.get(t, p, recv);
-              },
-            });
-          }
-          return null;
-        },
-      });
-      return resp;
     });
 
     // Per-chunk assertions below opt out of the default 100 ms source-side
     // coalescing (a dedicated test covers coalescing separately).
     cache = new MediaCache({ storage, request: fetcher, downloadProgressIntervalMs: 0 });
 
-    const events: CacheDownloadProgressEvent[] = [];
-    const handle = cache.get(URL_A);
-    handle.on<CacheDownloadProgressEvent>("downloadProgress", (e) => events.push(e));
-    await handle;
+    try {
+      const events: CacheDownloadProgressEvent[] = [];
+      const handle = cache.get(URL_A);
+      handle.on<CacheDownloadProgressEvent>("downloadProgress", (e) => events.push(e));
+      await handle;
 
-    // The three adapter-driven events were forwarded by the cache.
-    expect(events.length).toBe(3);
-    expect(events.map((e) => e.bytesReceived)).toEqual([100, 200, 300]);
-    expect(events[2].percent).toBeCloseTo(1, 5);
-    // The cache must NOT have run its own stream reader.
-    expect(getReaderCalls).toBe(0);
+      // The three adapter-driven events were forwarded by the cache, and
+      // nothing more: the cache did not run its own stream reader.
+      expect(events.length).toBe(3);
+      expect(events.map((e) => e.bytesReceived)).toEqual([100, 200, 300]);
+      expect(events[2].percent).toBeCloseTo(1, 5);
+      expect(arrayBuffer).toHaveBeenCalled();
+    } finally {
+      arrayBuffer.mockRestore();
+    }
   });
 
   it("falls back to streaming when the fetcher ignores init.onProgress", async () => {

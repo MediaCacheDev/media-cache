@@ -75,6 +75,7 @@ HttpResponse MockPlatformHttp::execute(const HttpRequest& request) {
         std::lock_guard<std::mutex> lock(mockMutex_);
         requestCounts_[request.url]++;
         requestHeaders_[request.url].push_back(request.headers);
+        lastRequests_[request.url] = request;
         auto it = requestDelaysMs_.find(request.url);
         if (it != requestDelaysMs_.end()) delayMs = it->second;
     }
@@ -209,6 +210,13 @@ std::vector<std::unordered_map<std::string, std::string>> MockPlatformHttp::getR
     std::lock_guard<std::mutex> lock(mockMutex_);
     auto it = requestHeaders_.find(url);
     return (it != requestHeaders_.end()) ? it->second : std::vector<std::unordered_map<std::string, std::string>>{};
+}
+
+std::optional<HttpRequest> MockPlatformHttp::lastRequest(const std::string& url) const {
+    std::lock_guard<std::mutex> lock(mockMutex_);
+    auto it = lastRequests_.find(url);
+    if (it == lastRequests_.end()) return std::nullopt;
+    return it->second;
 }
 
 }  // namespace mediacache

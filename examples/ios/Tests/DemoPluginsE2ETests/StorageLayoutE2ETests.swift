@@ -183,10 +183,10 @@ final class StorageLayoutE2ETests: XCTestCase {
         }
     }
 
-    // MARK: - defaultNaming = "uuid"
+    // MARK: - naming = "uuid"
 
-    func testDefaultNamingUuid_picksUuidShapedFilenameInFlatLayout() throws {
-        let (cache, _, dataDir) = makeCache(layout: "flat", defaultNaming: "uuid")
+    func testCacheNamingUuid_picksUuidShapedFilenameInFlatLayout() throws {
+        let (cache, _, dataDir) = makeCache(layout: "flat", naming: "uuid")
 
         _ = try cache.put(
             nil,
@@ -194,7 +194,7 @@ final class StorageLayoutE2ETests: XCTestCase {
             options: PutOptions(cacheKey: "user/avatar.png")
         )
 
-        // `defaultNaming = "uuid"` means: when neither `naming` nor an
+        // A cache-level `naming = "uuid"` means: when neither `naming` nor an
         // explicit `filename` is supplied, the engine mints a UUID-shaped
         // basename instead of falling through to the URL/cacheKey leaf.
         // We pin the shape (UUIDv4: 8-4-4-4-12 hex), not the value
@@ -229,7 +229,7 @@ final class StorageLayoutE2ETests: XCTestCase {
     /// on-disk assertion in this suite walks `dataDir`, not `root`.
     private func makeCache(
         layout: String,
-        defaultNaming: String = "original"
+        naming: String = "original"
     ) -> (MediaCache, URL, URL) {
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("media-cache-layout-tests-\(UUID().uuidString)")
@@ -238,9 +238,9 @@ final class StorageLayoutE2ETests: XCTestCase {
         let cache = MediaCache(config: CacheConfig(
             basePath: root.path,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultTTL: nil,
+            ttl: nil,
             layout: layout,
-            defaultNaming: defaultNaming
+            naming: naming
         ))
         let dataDir = root.appendingPathComponent("data")
         roots.append(root)

@@ -184,6 +184,19 @@ static inline std::optional<mediacache::VideoShape> videoShapeFromWire(id val) {
     return std::nullopt;
 }
 
+// An absent or non-positive value stays unset, so it inherits the cache-level
+// timeout inside the core.
+static mediacache::TransportTimeouts timeoutsFromArgs(NSDictionary *args) {
+    mediacache::TransportTimeouts t;
+    id connect = args[@"connectTimeoutMs"];
+    if ([connect isKindOfClass:[NSNumber class]] && [connect longLongValue] > 0)
+        t.connectMs = [connect longLongValue];
+    id stall = args[@"stallTimeoutMs"];
+    if ([stall isKindOfClass:[NSNumber class]] && [stall longLongValue] > 0)
+        t.stallMs = [stall longLongValue];
+    return t;
+}
+
 static NSString *toJSON(id obj) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
     return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
@@ -637,6 +650,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     }
                 }
             }
+            opts.timeouts = timeoutsFromArgs(args);
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
             sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
@@ -710,6 +724,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     }
                 }
             }
+            opts.timeouts = timeoutsFromArgs(args);
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
             sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
@@ -980,6 +995,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                     }
                 }
             }
+            cfg.timeouts = timeoutsFromArgs(args);
             auto* boxed = new std::unique_ptr<mediacache::VideoMemberStore>(
                 cache->createVideoMemberStore(std::move(cfg)));
             result(@(reinterpret_cast<intptr_t>(boxed)));
@@ -1317,7 +1333,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     NSString *url = strArg(args, @"url");
 
     mediacache::GetOptions opts;
-    opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+    // Absent ⇒ unset: the engine uses the entry's strategy, then the cache default.
+    id strategyVal = args[@"strategy"];
+    if (strategyVal && strategyVal != [NSNull null]) {
+        opts.strategy = static_cast<mediacache::CacheStrategy>([strategyVal intValue]);
+        opts.strategySet = true;
+    }
     {
         id ttlVal = args[@"ttl"];
         opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
@@ -1412,6 +1433,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             }
         }
     }
+    opts.timeouts = timeoutsFromArgs(args);
 
     // Per-request negative cache override - same shallow-merge shape as retry
     // above, so a caller passing only `enabled` keeps the cache's TTLs.

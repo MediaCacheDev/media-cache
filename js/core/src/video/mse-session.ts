@@ -1,4 +1,11 @@
-import type { Fetcher, ByteRange, CacheStrategy, SignedUrlResolver, RetryConfig } from "../types.js";
+import type {
+  Fetcher,
+  ByteRange,
+  CacheStrategy,
+  SignedUrlResolver,
+  RetryConfig,
+  TransportTimeouts,
+} from "../types.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { physicalStorageMode, resolveVideoShape } from "../video-shape.js";
@@ -113,6 +120,8 @@ export interface VideoSessionConfig {
    * run as a single attempt (plus the default transport/reconnect lane).
    */
   retry?: RetryConfig;
+  /** Per-request transport timeouts; unset fields inherit the cache-level `timeouts`. */
+  timeouts?: TransportTimeouts;
   /** External abort signal - cancels in-flight fetches + retry backoff. */
   signal?: AbortSignal;
   /**
@@ -490,12 +499,13 @@ export function createVideoSession(
     {
       log,
       prefetchWindowMs: bufferAheadMs,
-      strategy: config.strategy ?? cacheInstance.defaultStrategy,
+      strategy: config.strategy ?? cacheInstance.strategy,
       headers: config.headers ?? cacheInstance._config?.headers,
       credentials: config.credentials ?? cacheInstance._config?.credentials,
       resolveSignedUrl: config.resolveSignedUrl,
       resolverScope: config.resolverScope,
       retryOptions: resolveRetryOptions(config.retry, cacheInstance._config?.retry) ?? undefined,
+      timeouts: config.timeouts,
       signal: config.signal,
       onMetadataUpdate(key, sessionUrl, totalSize) {
         config.onMetadataUpdate?.(key, sessionUrl, totalSize);

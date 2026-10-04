@@ -89,7 +89,8 @@ VideoMemberStore::VideoMemberStore(CompositeStore& composite, RangeStore& store,
       urlSession_(config_.resolveSignedUrl, urlStore_),
       shouldReadCache_(config_.strategy != CacheStrategy::NetworkFirst &&
                        config_.strategy != CacheStrategy::NetworkOnly),
-      shouldWriteCache_(config_.strategy != CacheStrategy::CacheOnly) {}
+      shouldWriteCache_(config_.strategy != CacheStrategy::CacheOnly &&
+                        config_.strategy != CacheStrategy::NetworkOnly) {}
 
 void VideoMemberStore::note(const std::string& url, bool isManifest) {
     if (isManifest && masterManifestUrl_.empty()) masterManifestUrl_ = url;
@@ -247,6 +248,7 @@ std::vector<uint8_t> VideoMemberStore::fetchOnce(const std::string& url,
     req.url = fetchUrl;
     req.method = "GET";
     req.headers = config_.headers;
+    req.applyTimeouts(config_.timeouts);
     for (const auto& [k, v] : opts.headers) req.headers[k] = v;
     if (opts.range.has_value()) {
         const auto& r = *opts.range;

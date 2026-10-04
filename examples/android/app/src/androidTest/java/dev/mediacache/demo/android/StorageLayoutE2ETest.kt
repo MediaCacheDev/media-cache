@@ -171,11 +171,11 @@ class StorageLayoutE2ETest {
         }
     }
 
-    // ─── defaultNaming = "uuid" ────────────────────────────────────────
+    // ─── naming = "uuid" ────────────────────────────────────────
 
     @Test
-    fun defaultNamingUuid_picksUuidShapedFilenameInFlatLayout() = runBlocking {
-        val (cache, _, dataDir) = makeCache(layout = "flat", defaultNaming = "uuid")
+    fun cacheNamingUuid_picksUuidShapedFilenameInFlatLayout() = runBlocking {
+        val (cache, _, dataDir) = makeCache(layout = "flat", naming = "uuid")
 
         cache.put(
             url = null,
@@ -183,7 +183,7 @@ class StorageLayoutE2ETest {
             options = PutOptions(cacheKey = "user/avatar.png"),
         )
 
-        // `defaultNaming = "uuid"` means: when neither `naming` nor an
+        // `naming = "uuid"` means: when neither `naming` nor an
         // explicit `filename` is supplied, the engine mints a UUID-shaped
         // basename instead of falling through to the URL/cacheKey leaf.
         // We don't pin the exact UUID (it's random by design) - we pin
@@ -222,7 +222,7 @@ class StorageLayoutE2ETest {
      */
     private fun makeCache(
         layout: String,
-        defaultNaming: String = "original",
+        naming: String = "original",
     ): Triple<MediaCache, File, File> {
         val root = File(
             InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
@@ -233,9 +233,9 @@ class StorageLayoutE2ETest {
             CacheConfig(
                 basePath = root.absolutePath,
                 maxSizeBytes = 10L * 1024 * 1024,
-                defaultTTL = null,
+                ttl = null,
                 layout = layout,
-                defaultNaming = defaultNaming,
+                naming = naming,
             )
         )
         val dataDir = File(root, "data")

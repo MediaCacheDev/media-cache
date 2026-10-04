@@ -326,10 +326,10 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         // Persisted request defaults - surfaced 1:1 from the C++ side.
         // -1 / nil means "unset"; the Swift facade maps these to optional
         // properties on the public `CacheEntry` struct.
-        _defaultStrategy = e.strategy;
-        _defaultPriority = e.priority;
-        _defaultIgnoreServerHeaders = e.ignoreServerHeaders;
-        _defaultIncludeQueryString = e.includeQueryString;
+        _requestStrategy = e.strategy;
+        _requestPriority = e.priority;
+        _requestIgnoreServerHeaders = e.ignoreServerHeaders;
+        _requestIncludeQueryString = e.includeQueryString;
         _refetchable = !e.url.empty();
         if (!e.credentials.empty()) {
             _credentials = [NSString stringWithUTF8String:e.credentials.c_str()];
@@ -694,8 +694,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 
 - (instancetype)initWithBasePath:(NSString *)basePath
                     maxSizeBytes:(int64_t)maxSize
-                 defaultStrategy:(int32_t)strategy
-                      defaultTTL:(int64_t)ttl
+                        strategy:(int32_t)strategy
+                             ttl:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
        downloadProgressIntervalMs:(int)downloadProgressIntervalMs
@@ -725,10 +725,10 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
               videoPrefetchBytes:(int64_t)videoPrefetchBytes
             videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
           videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
-        videoDefaultDownloadMode:(int)videoDefaultDownloadMode
+        videoDownloadMode:(int)videoDownloadMode
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
-                  defaultNaming:(NSString *)defaultNaming
+                         naming:(NSString *)naming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
                         cookies:(BOOL)cookies
           resolveSignedUrl:(MCSignedUrlResolverBlock)resolveSignedUrl
@@ -738,20 +738,22 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
                 indexAdapterType:(nullable NSString *)indexAdapterType
           indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
                  indexTuningJson:(nullable NSString *)indexTuningJson
-               negativeCacheJson:(nullable NSString *)negativeCacheJson {
+               negativeCacheJson:(nullable NSString *)negativeCacheJson
+                connectTimeoutMs:(int64_t)connectTimeoutMs
+                  stallTimeoutMs:(int64_t)stallTimeoutMs {
     self = [super init];
     if (!self) return nil;
 
     mediacache::MediaCacheConfig cfg;
     cfg.basePath = basePath.UTF8String;
     if (maxSize > 0) cfg.maxSizeBytes = maxSize;
-    cfg.defaultStrategy = static_cast<mediacache::CacheStrategy>(strategy);
-    cfg.defaultTTL = ttl;
+    cfg.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    cfg.ttl = ttl;
     cfg.includeQueryString = includeQueryString;
     if ([layout isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
     else if ([layout isEqualToString:@"hashed"]) cfg.layout = mediacache::StorageLayout::Hashed;
     else cfg.layout = mediacache::StorageLayout::Mirror;
-    if (defaultNaming.length > 0) cfg.defaultNaming = std::string(defaultNaming.UTF8String);
+    if (naming.length > 0) cfg.naming = std::string(naming.UTF8String);
     if (maxDownloads > 0) cfg.maxConcurrentDownloads = maxDownloads;
     if (cleanupMs > 0) cfg.cleanupIntervalMs = cleanupMs;
     if (downloadProgressIntervalMs >= 0) cfg.downloadProgressIntervalMs = downloadProgressIntervalMs;
@@ -783,6 +785,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     if (negativeCacheJson && negativeCacheJson.length > 0) {
         parseNegativeCacheJsonNS(negativeCacheJson, cfg.negativeCache);
     }
+    if (connectTimeoutMs > 0) cfg.timeouts.connectMs = connectTimeoutMs;
+    if (stallTimeoutMs > 0) cfg.timeouts.stallMs = stallTimeoutMs;
 
     // The C++ engine treats the transport lane as "on" by default, so always
     // seed a ConnectivityObserver when the resolved policy wants it. This
@@ -834,7 +838,7 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     cfg.videoPrefetch.prefetchSeconds = videoPrefetchSeconds;
     if (videoFetchAheadSeconds > 0)
         cfg.videoPrefetch.bufferAheadMs = videoFetchAheadSeconds * 1000;
-    cfg.videoPrefetch.downloadMode = (videoDefaultDownloadMode == 1)
+    cfg.videoPrefetch.downloadMode = (videoDownloadMode == 1)
         ? mediacache::DownloadMode::Full
         : mediacache::DownloadMode::Progressive;
 
@@ -1028,6 +1032,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     } else {
         cOpts.prioritySet = (opts.prioritySet != 0);
     }
+    if (opts.connectTimeoutMs > 0) cOpts.timeouts.connectMs = opts.connectTimeoutMs;
+    if (opts.stallTimeoutMs > 0) cOpts.timeouts.stallMs = opts.stallTimeoutMs;
     if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
         mediacache::RetryPolicy merged = cache->retryPolicy();
         if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {
@@ -1644,6 +1650,8 @@ toNativeListener(MCEventHandler handler) {
                 cfg.retry = merged;
             }
         }
+        if (config.connectTimeoutMs > 0) cfg.timeouts.connectMs = config.connectTimeoutMs;
+        if (config.stallTimeoutMs > 0) cfg.timeouts.stallMs = config.stallTimeoutMs;
         if (config.resolveSignedUrl) {
             MCSignedUrlResolverBlock block = [config.resolveSignedUrl copy];
             cfg.resolveSignedUrl =

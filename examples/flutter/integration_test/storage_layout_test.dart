@@ -47,17 +47,17 @@ void main() {
   // assertion below walks `dataDir`, not `root`.
   Future<(MediaCache, Directory, Directory)> makeCache({
     String layout = 'mirror',
-    String defaultNaming = 'original',
+    String naming = 'original',
   }) async {
     final root =
-        '$basePath/${DateTime.now().microsecondsSinceEpoch}-${layout}-${defaultNaming}';
+        '$basePath/${DateTime.now().microsecondsSinceEpoch}-${layout}-${naming}';
     final cache = await MediaCache.create(
       CacheConfig(
         basePath: root,
         maxSizeBytes: 10 * 1024 * 1024,
-        defaultTTL: -1,
+        ttl: -1,
         layout: layout,
-        defaultNaming: defaultNaming,
+        naming: naming,
       ),
     );
     return (cache, Directory(root), Directory('$root/data'));
@@ -202,12 +202,12 @@ void main() {
     },
   );
 
-  // ── defaultNaming = "uuid" mints a UUID-shaped basename ──
+  // ── cache-level naming = "uuid" mints a UUID-shaped basename ──
   testWidgets(
-    'defaultNaming=uuid picks a UUID-shaped filename in flat layout',
+    'naming=uuid picks a UUID-shaped filename in flat layout',
     (tester) async {
       final (cache, _, dataDir) =
-          await makeCache(layout: 'flat', defaultNaming: 'uuid');
+          await makeCache(layout: 'flat', naming: 'uuid');
       try {
         await cache.put(
           null,
@@ -215,7 +215,7 @@ void main() {
           options: const PutOptions(cacheKey: 'user/avatar.png'),
         );
 
-        // `defaultNaming: "uuid"` means: when neither `naming` nor an
+        // `naming: "uuid"` means: when neither `naming` nor an
         // explicit `filename` is supplied, the engine mints a UUID-shaped
         // basename instead of falling through to the URL/cacheKey leaf.
         // We pin the shape (UUIDv4: 8-4-4-4-12 hex), not the value

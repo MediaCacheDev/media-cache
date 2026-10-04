@@ -38,6 +38,7 @@ import dev.mediacache.NativeCustomEvictionPolicy
 import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.RetryConfig
 import dev.mediacache.SecondsRange
+import dev.mediacache.TransportTimeouts
 import dev.mediacache.VideoShape
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoPrefetchConfig
@@ -320,10 +321,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 val maxSizeBytes = if (config.hasKey("maxSizeBytes")) config.getDouble("maxSizeBytes").toLong()
                     else 500L * 1024 * 1024
-                val defaultStrategy = if (config.hasKey("defaultStrategy")) {
-                    CacheStrategy.entries.getOrElse(config.getInt("defaultStrategy")) { CacheStrategy.CACHE_FIRST }
+                val strategy = if (config.hasKey("strategy")) {
+                    CacheStrategy.entries.getOrElse(config.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
                 } else CacheStrategy.CACHE_FIRST
-                val defaultTTL: Long? = if (config.hasKey("defaultTTL")) config.getDouble("defaultTTL").toLong() else null
+                val ttl: Long? = if (config.hasKey("ttl")) config.getDouble("ttl").toLong() else null
                 val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
                     config.getInt("maxConcurrentDownloads") else 0
                 val cleanupIntervalMs = if (config.hasKey("cleanupIntervalMs"))
@@ -472,6 +473,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val negativeCacheConfig =
                     if (config.hasKey("negativeCacheJson") && !config.isNull("negativeCacheJson"))
                         NegativeCacheConfig.fromJsonString(config.getString("negativeCacheJson")) else null
+                val timeouts = requestTimeouts(config)
 
                 // Pluggable storage/index backends (design §11). The JS layer
                 // sends a type name + a scalar JSON object string; flatten it to
@@ -548,9 +550,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 val cache = MediaCache(CacheConfig(
                     basePath = basePath,
+                    layout = if (config.hasKey("layout")) config.getString("layout") ?: "mirror" else "mirror",
+                    naming = if (config.hasKey("naming")) config.getString("naming") ?: "original" else "original",
                     maxSizeBytes = maxSizeBytes,
-                    defaultStrategy = defaultStrategy,
-                    defaultTTL = defaultTTL,
+                    strategy = strategy,
+                    ttl = ttl,
                     maxConcurrentDownloads = maxConcurrentDownloads,
                     cleanupIntervalMs = cleanupIntervalMs,
                     downloadProgressIntervalMs = downloadProgressIntervalMs,
@@ -564,6 +568,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ignoreServerHeaders = ignoreServerHeaders,
                     cookies = cookies,
                     retry = retryConfig,
+                    timeouts = timeouts,
                     negativeCache = negativeCacheConfig,
                     evictionPolicy = evictionPolicy,
                     proactiveSweep = ProactiveSweepConfig(pSweepEnabled, pSweepTarget, pSweepInterval),
@@ -577,7 +582,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     chunkSizeBytes = if (config.hasKey("chunkSizeBytes"))
                         config.getDouble("chunkSizeBytes").toLong() else 4L * 1024 * 1024,
                     videoPrefetch = VideoPrefetchConfig(
-                        downloadMode = if (config.getString("videoDefaultDownloadMode") == "full")
+                        downloadMode = if (config.getString("videoDownloadMode") == "full")
                             VideoDownloadMode.FULL else VideoDownloadMode.PROGRESSIVE,
                         prefetchBytes = if (config.hasKey("videoPrefetchBytes")) config.getDouble("videoPrefetchBytes").toLong() else 0L,
                         prefetchSeconds = if (config.hasKey("videoPrefetchSeconds")) config.getDouble("videoPrefetchSeconds").toLong() else 0L,
@@ -724,11 +729,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     override fun get(instanceId: Double, url: String, options: ReadableMap, promise: Promise) {
         getLane.execute {
             try {
-                val strategyEnum = CacheStrategy.entries.getOrElse(
-                    if (options.hasKey("strategy")) options.getInt("strategy") else 0
-                ) { CacheStrategy.CACHE_FIRST }
                 val opts = GetOptions(
-                    strategy = strategyEnum,
+                    strategy = requestStrategy(options),
                     ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else null,
                     cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null,
                     ignoreServerHeaders = options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders"),
@@ -750,6 +752,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     includeQueryString = if (options.hasKey("includeQueryString")) options.getBoolean("includeQueryString") else null,
                     retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
+                    timeouts = requestTimeouts(options),
                     negativeCache =
                         if (options.hasKey("negativeCacheJson") && !options.isNull("negativeCacheJson"))
                             NegativeCacheConfig.fromJsonString(options.getString("negativeCacheJson")) else null,
@@ -1103,9 +1106,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     } else null
 
                 val vmsConfig = dev.mediacache.VideoMemberStoreConfig(
-                    strategy = CacheStrategy.entries.getOrElse(
-                        if (config.hasKey("strategy")) config.getInt("strategy") else 0,
-                    ) { CacheStrategy.CACHE_FIRST },
+                    strategy = requestStrategy(config) ?: cache.strategy,
                     manifestTtl = if (config.hasKey("manifestTtl")) config.getDouble("manifestTtl").toLong().takeIf { it >= 0 } else null,
                     segmentTtl = if (config.hasKey("segmentTtl")) config.getDouble("segmentTtl").toLong().takeIf { it >= 0 } else null,
                     keyTtl = if (config.hasKey("keyTtl")) config.getDouble("keyTtl").toLong().takeIf { it >= 0 } else null,
@@ -1134,6 +1135,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     retry = if (config.hasKey("retryConfigJson")) {
                         config.getString("retryConfigJson")?.let { dev.mediacache.RetryConfig.fromJsonString(it) }
                     } else null,
+                    timeouts = requestTimeouts(config),
                 )
 
                 val store = cache.createVideoMemberStore(vmsConfig)
@@ -1749,6 +1751,21 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         DownloadPriority.BACKGROUND -> "background"
     }
 
+    /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
+    private fun requestStrategy(options: ReadableMap): CacheStrategy? =
+        if (options.hasKey("strategy")) {
+            CacheStrategy.entries.getOrElse(options.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
+        } else null
+
+    // `{connectMs, stallMs}`; a missing or non-positive field stays null and inherits.
+    private fun requestTimeouts(options: ReadableMap): TransportTimeouts? {
+        if (!options.hasKey("timeouts") || options.getType("timeouts") != ReadableType.Map) return null
+        val t = options.getMap("timeouts")!!
+        fun ms(key: String): Long? =
+            if (t.hasKey(key) && !t.isNull(key)) t.getDouble(key).toLong().takeIf { it > 0 } else null
+        return TransportTimeouts(ms("connectMs"), ms("stallMs"))
+    }
+
     // Build a Kotlin [PutOptions] from the JS bridge's `ReadableMap`. Mirrors
     // the field set marshalled by `serializeRequestOptions` in MediaCache.ts.
     private fun putOptionsFromMap(options: ReadableMap?): dev.mediacache.PutOptions {
@@ -2064,10 +2081,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     ) {
         executor.execute {
             try {
-                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+                val cache = getInstance(instanceId.toInt())
+                val ptr = cache.getNativePtr()
 
-                val strategy = if (options.hasKey("strategy")) options.getInt("strategy")
-                               else CacheStrategy.CACHE_FIRST.value
+                val strategy = (requestStrategy(options) ?: cache.strategy).value
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2098,6 +2115,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val retryConfigJson =
                     if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         options.getString("retryConfigJson") else null
+                val timeouts = requestTimeouts(options)
                 val priority = if (options.hasKey("priority")) options.getInt("priority")
                                else DownloadPriority.NORMAL.value
                 val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
@@ -2126,7 +2144,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,
                     prefetchBytes, prefetchSeconds, videoStorageMode, chunkSizeBytes,
-                    fetchAheadSeconds
+                    fetchAheadSeconds,
+                    timeouts?.connectMs ?: 0L, timeouts?.stallMs ?: 0L,
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -2147,10 +2166,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     ) {
         executor.execute {
             try {
-                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+                val cache = getInstance(instanceId.toInt())
+                val ptr = cache.getNativePtr()
 
-                val strategy = if (options.hasKey("strategy")) options.getInt("strategy")
-                               else CacheStrategy.CACHE_FIRST.value
+                val strategy = (requestStrategy(options) ?: cache.strategy).value
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2181,6 +2200,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val retryConfigJson =
                     if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         options.getString("retryConfigJson") else null
+                val timeouts = requestTimeouts(options)
                 val priority = if (options.hasKey("priority")) options.getInt("priority")
                                else DownloadPriority.NORMAL.value
                 val credentials = if (options.hasKey("credentials")) options.getString("credentials") else null
@@ -2212,7 +2232,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (bytes > 0.0) bytes.toLong() else optBytes,
                     if (seconds > 0.0) seconds.toLong() else optSeconds,
                     videoStorageMode, chunkSizeBytes, fetchAheadSeconds,
-                    bitrate.preference, bitrate.maxBitrate
+                    bitrate.preference, bitrate.maxBitrate,
+                    timeouts?.connectMs ?: 0L, timeouts?.stallMs ?: 0L,
                 )
                 promise.resolve(null)
             } catch (e: Exception) {

@@ -43,7 +43,7 @@ void main() {
       CacheConfig(
         basePath: runDir,
         maxSizeBytes: 50 * 1024 * 1024,
-        defaultTTL: -1,
+        ttl: -1,
         logLevel: LogLevel.debug,
       ),
     );

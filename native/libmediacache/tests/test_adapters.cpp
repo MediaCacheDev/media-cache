@@ -516,7 +516,7 @@ TEST(SqliteCapiTest, CreateWithSqliteAdaptersAndRoundTrip) {
     std::memset(&cfg, 0, sizeof(cfg));
     std::string base = tmp.string();
     cfg.base_path = base.c_str();
-    cfg.default_ttl = MC_TTL_UNSET;
+    cfg.ttl = MC_TTL_UNSET;
     cfg.index_adapter_type = "sqlite";
     cfg.storage_adapter_type = "sqlite";
     cfg.storage_adapter_config_json = "{\"someParam\":1}";  // flattened, ignored by sqlite
@@ -547,7 +547,7 @@ TEST(SqliteCapiTest, UnknownAdapterTypeReturnsNull) {
     std::memset(&cfg, 0, sizeof(cfg));
     std::string base = tmp.string();
     cfg.base_path = base.c_str();
-    cfg.default_ttl = MC_TTL_UNSET;
+    cfg.ttl = MC_TTL_UNSET;
     cfg.index_adapter_type = "definitely-not-registered";
     EXPECT_EQ(mc_create(&cfg), nullptr);
     fs::remove_all(tmp);

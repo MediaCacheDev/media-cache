@@ -1,5 +1,7 @@
 #include "mediacache/config_json.h"
 #include <cstdint>
+#include <string>
+#include <unordered_set>
 
 #include "mediacache/eviction_policy.h"
 #include "mediacache/cache_plugin.h"
@@ -135,6 +137,48 @@ void parseEviction(const json& j, MediaCacheConfig& out) {
     }
 }
 
+// Every top-level key `parseMediaCacheConfigJson` reads. Adding a key to the
+// parser without listing it here makes every create warn about it.
+const std::unordered_set<std::string>& coreConfigKeys() {
+    static const std::unordered_set<std::string> keys = {
+        "basePath", "maxSizeBytes", "strategy", "ttl", "maxConcurrentDownloads",
+        "cleanupIntervalMs", "logLevel", "name", "ignoreServerHeaders",
+        "includeQueryString", "redactUrls", "staleIfError", "layout", "naming",
+        "retryConfigJson", "timeouts", "negativeCache", "negativeCacheJson",
+        "evictionPolicy", "decayHalfLifeMs", "sizeWeight", "ageWeight",
+        "proactiveSweepEnabled", "proactiveSweepTargetPct", "proactiveSweepIntervalHours",
+        "idleDecayEnabled", "idleDecayHalfLifeDays", "idleDecayMinBudgetBytes",
+        "idleDecaySweepIntervalHours", "storagePressure", "videoStorageMode",
+        "videoEvictionMode", "chunkSizeBytes", "cacheProgressIntervalMs",
+        "cacheProgressMinBytes", "downloadProgressIntervalMs", "downloadProgressMinBytes",
+        "videoPrefetchBytes", "videoPrefetchSeconds", "videoFetchAheadSeconds",
+        "videoDownloadMode", "plugins", "storageAdapterType", "storageAdapterConfigJson",
+        "indexAdapterType", "indexAdapterConfigJson", "sync", "indexPersistence",
+        "indexCoherence",
+    };
+    return keys;
+}
+
+// Consumed by the bindings before the config reaches the core. They arrive
+// here anyway because the Flutter and React Native bridges forward the
+// caller's whole config map.
+const std::unordered_set<std::string>& hostConfigKeys() {
+    static const std::unordered_set<std::string> keys = {
+        "location", "cookies", "forwardLogs", "forwardTrace", "logStreamId",
+        "configIgnoreServerHeaders",
+    };
+    return keys;
+}
+
+void warnUnknownKeys(const json& j) {
+    for (auto it = j.begin(); it != j.end(); ++it) {
+        const std::string& key = it.key();
+        if (coreConfigKeys().count(key) || hostConfigKeys().count(key)) continue;
+        MC_WARN(log::Logger(), MC_LOG_EVENT_CONFIG_UNKNOWN_KEY,
+                log::str(MC_LOG_FIELD_FIELD, key));
+    }
+}
+
 }  // namespace
 
 bool parseMediaCacheConfigJson(std::string_view json_sv,
@@ -152,6 +196,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         if (errorOut) *errorOut = "config JSON is not a parseable object";
         return false;
     }
+    warnUnknownKeys(j);
 
     // ── Core scalars ───────────────────────────────────────────────────────
     if (auto it = j.find("basePath"); it != j.end() && it->is_string())
@@ -164,12 +209,12 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     // an overlay - some hosts send the whole config through it, others only a
     // group or two on top of a struct they already filled in - so writing a
     // default for a key nobody mentioned silently undoes the caller's choice.
-    if (jHas(j, "defaultStrategy")) {
-        out.defaultStrategy = static_cast<CacheStrategy>(
-            static_cast<int>(jInt(j, "defaultStrategy", 0)));
+    if (jHas(j, "strategy")) {
+        out.strategy = static_cast<CacheStrategy>(
+            static_cast<int>(jInt(j, "strategy", 0)));
     }
 
-    if (jHas(j, "defaultTTL")) out.defaultTTL = jInt(j, "defaultTTL", -1);
+    if (jHas(j, "ttl")) out.ttl = jInt(j, "ttl", -1);
 
     int mcd = static_cast<int>(jInt(j, "maxConcurrentDownloads", 0));
     if (mcd > 0) out.maxConcurrentDownloads = mcd;
@@ -219,8 +264,8 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     }
 
     {
-        std::string naming = jStr(j, "defaultNaming", "");
-        if (!naming.empty()) out.defaultNaming = naming;
+        std::string naming = jStr(j, "naming", "");
+        if (!naming.empty()) out.naming = naming;
     }
 
     // ── Retry policy (JSON string, shallow-merged over defaults) ────────────
@@ -228,6 +273,11 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         std::string retryJson = jStr(j, "retryConfigJson", "");
         if (!retryJson.empty())
             parseRetryPolicyJson(std::string_view(retryJson), out.retryPolicy);
+    }
+
+    if (auto it = j.find("timeouts"); it != j.end() && it->is_object()) {
+        if (int64_t v = jInt(*it, "connectMs", 0); v > 0) out.timeouts.connectMs = v;
+        if (int64_t v = jInt(*it, "stallMs", 0); v > 0) out.timeouts.stallMs = v;
     }
 
     // Negative cache. Accepted both as a nested object (the natural shape for a
@@ -308,12 +358,19 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         int64_t fas = jInt(j, "videoFetchAheadSeconds", 0);
         if (fas > 0) out.videoPrefetch.bufferAheadMs = fas * 1000;
     }
-    const int64_t currentMode =
-        out.videoPrefetch.downloadMode == DownloadMode::Full ? 1 : 0;
-    out.videoPrefetch.downloadMode =
-        (jInt(j, "videoDefaultDownloadMode", currentMode) == 1)
-            ? DownloadMode::Full
-            : DownloadMode::Progressive;
+    // React Native sends the mode by name; the other hosts send the ABI int.
+    if (auto it = j.find("videoDownloadMode"); it != j.end() && it->is_string()) {
+        const std::string mode = it->get<std::string>();
+        if (mode == "full") out.videoPrefetch.downloadMode = DownloadMode::Full;
+        else if (mode == "progressive") out.videoPrefetch.downloadMode = DownloadMode::Progressive;
+    } else {
+        const int64_t currentMode =
+            out.videoPrefetch.downloadMode == DownloadMode::Full ? 1 : 0;
+        out.videoPrefetch.downloadMode =
+            (jInt(j, "videoDownloadMode", currentMode) == 1)
+                ? DownloadMode::Full
+                : DownloadMode::Progressive;
+    }
 
     // ── Cache plugins (factory name + scalar config) ────────────────────────
     if (auto it = j.find("plugins"); it != j.end() && it->is_array()) {

@@ -41,7 +41,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
       /web: \(\) => JsMediaCache\.create\(\{[^}]*videoEvictionMode: "chunk"/, // chunked on the JS core too
       /ios: \(\) => NativeMediaCache\.create\(\{[^}]*videoEvictionMode: "chunk"/,
       /proactiveSweep: \{ enabled: true, targetPercent: 40, intervalHours: 6 \}/,
-      /defaultTTL: 2 \* 86_400/,
+      /ttl: 2 \* 86_400/,
       /prefetchSeconds: 2/,
       /fetchAheadSeconds: 8/,
       /priority: "low"/,
@@ -70,8 +70,8 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
   },
   "shopping-catalogue": {
     all: [
-      /defaultStrategy: CacheStrategy\.staleWhileRevalidate/,
-      /defaultTTL: 604800/,
+      /strategy: CacheStrategy\.staleWhileRevalidate/,
+      /ttl: 604800/,
       /maxConcurrentDownloads: 6/,
       /idleCacheDecay: const IdleCacheDecayConfig\(enabled: true/,
       /priority: DownloadPriority\.low/,
@@ -104,7 +104,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
     all: [
       /storage: new OPFSStorageAdapter\(\)/,
       /indexStorage: new IndexedDBIndexAdapter/,
-      /defaultStrategy: "stale-while-revalidate"/,
+      /strategy: "stale-while-revalidate"/,
       /createPiniaCacheStore\(cache\)/,
       /periodic: true/,
       /pinned: true/,
@@ -118,7 +118,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
       /request: kyFetcher/,
       /const kyFetcher: Fetcher = /,
       /import ky from "ky";/,
-      /defaultStrategy: "stale-while-revalidate"/,
+      /strategy: "stale-while-revalidate"/,
       /perStatusCode: \{/,
       /negativeCache: \{/,
     ],
@@ -129,7 +129,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
       /indexStorage: new MyIndexAdapter\(\)/,
       /request: axiosFetcher/,
       /const axiosFetcher: Fetcher = /,
-      /defaultStrategy: "network-first"/,
+      /strategy: "network-first"/,
       /logger: myLogger/,
       /resolveSignedUrl/,
       /plugins: \[keepAvatars\]/,
@@ -144,7 +144,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
   },
   "digital-signage": {
     all: [
-      /config\.default_strategy = MC_STRATEGY_SWR;/,
+      /config\.strategy = MC_STRATEGY_SWR;/,
       /config\.max_size_bytes = 5000LL \* 1024 \* 1024;/,
       /config\.storage_pressure_enabled = 1;/,
       /createCachePluginFromFactory\("my-encrypt"\)/,
@@ -680,20 +680,20 @@ for (const platform of Object.keys(FULL_VIEW_RETRY)) {
   // `days` / `immediate` are matched against the init (cache config) panel,
   // `itemDays` / `itemImmediate` against the per-item panel.
   const TTL_EXPECT: Record<string, { days: RegExp; immediate: RegExp; itemDays: RegExp; itemImmediate: RegExp }> = {
-    vanilla: { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
-    "react-native": { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
-    ionic: { days: /defaultTTL: 7 \* 86_400/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
-    flutter: { days: /defaultTTL: 604800,/, immediate: /defaultTTL: 0,/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
+    vanilla: { days: /ttl: 7 \* 86_400/, immediate: /ttl: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    "react-native": { days: /ttl: 7 \* 86_400/, immediate: /ttl: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    ionic: { days: /ttl: 7 \* 86_400/, immediate: /ttl: 0,/, itemDays: /ttl: 7 \* 86_400/, itemImmediate: /ttl: 0,/ },
+    flutter: { days: /ttl: 604800,/, immediate: /ttl: 0,/, itemDays: /ttl: 604800,/, itemImmediate: /ttl: 0,/ },
     // Swift drops the trailing comma on the last argument, so the config
     // lines are matched without one.
-    ios: { days: /defaultTTL: 604800\b/, immediate: /defaultTTL: 0\b/, itemDays: /ttl: 604800\b/, itemImmediate: /ttl: 0\b/ },
-    android: { days: /defaultTTL = 604800L,/, immediate: /defaultTTL = 0L,/, itemDays: /ttl = 604800L,/, itemImmediate: /ttl = 0L,/ },
-    "desktop-cpp": { days: /config\.default_ttl = 604800;/, immediate: /config\.default_ttl = 0;/, itemDays: /opts\.ttl = 604800;/, itemImmediate: /opts\.ttl = 0;/ },
+    ios: { days: /ttl: 604800\b/, immediate: /ttl: 0\b/, itemDays: /ttl: 604800\b/, itemImmediate: /ttl: 0\b/ },
+    android: { days: /ttl = 604800L,/, immediate: /ttl = 0L,/, itemDays: /ttl = 604800L,/, itemImmediate: /ttl = 0L,/ },
+    "desktop-cpp": { days: /config\.ttl = 604800;/, immediate: /config\.ttl = 0;/, itemDays: /opts\.ttl = 604800;/, itemImmediate: /opts\.ttl = 0;/ },
   };
   for (const [platform, spec] of Object.entries(TTL_EXPECT)) {
     const unset = generateCode(ttlCtx(platform, "unset") as never, { verbose: false });
-    if (/default_?ttl/i.test(stripComments(unset.init))) {
-      console.error(`✗ ttl ${platform}: minimal mode emitted a defaultTTL while it is not specified`);
+    if (/(^\s*ttl\s*[:=]|config\.ttl\b)/m.test(stripComments(unset.init))) {
+      console.error(`✗ ttl ${platform}: minimal mode emitted a cache-level ttl while it is not specified`);
       failures++;
     }
     if (/\bttl\b/i.test(stripComments(unset.perItem))) {

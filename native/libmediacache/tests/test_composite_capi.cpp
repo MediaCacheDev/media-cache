@@ -24,7 +24,7 @@ protected:
         std::memset(&cfg, 0, sizeof(cfg));
         std::string base = testDir_.string();
         cfg.base_path = base.c_str();
-        cfg.default_ttl = MC_TTL_UNSET;
+        cfg.ttl = MC_TTL_UNSET;
         cache_ = mc_create(&cfg);
         ASSERT_NE(cache_, nullptr);
     }

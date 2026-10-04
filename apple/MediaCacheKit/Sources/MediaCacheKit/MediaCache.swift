@@ -151,6 +151,39 @@ public struct TransportRetryConfig: Sendable, Codable, Equatable {
 ///
 /// Item-level overrides are sparse-merged per lane on top of the cache-level
 /// policy: any field you leave `nil` inherits from the cache default.
+/// Transport timeouts in milliseconds. There is no total-duration limit: a large
+/// download on a slow link is healthy as long as bytes keep arriving. A timeout
+/// is a retryable network error, so ``RetryConfig`` governs what happens next.
+///
+/// Any field left `nil` inherits - per request from ``CacheConfig/timeouts``,
+/// and from there the native defaults (15 s connect, 30 s stall). URLSession has
+/// no separate connect timeout, so on Apple platforms `stallMs` bounds the
+/// handshake too and `connectMs` is not applied.
+public struct TransportTimeouts: Sendable, Equatable {
+    /// TCP + TLS handshake.
+    public var connectMs: Int64?
+    /// No bytes received for this long aborts the attempt.
+    public var stallMs: Int64?
+
+    public init(connectMs: Int64? = nil, stallMs: Int64? = nil) {
+        self.connectMs = connectMs
+        self.stallMs = stallMs
+    }
+
+    /// Reads a bridged `{connectMs, stallMs}` dictionary. A missing or
+    /// non-positive field stays `nil`; `nil` when neither is set.
+    public init?(dictionary raw: Any?) {
+        guard let dict = raw as? [String: Any] else { return nil }
+        func ms(_ key: String) -> Int64? {
+            guard let v = (dict[key] as? NSNumber)?.int64Value, v > 0 else { return nil }
+            return v
+        }
+        let connect = ms("connectMs"), stall = ms("stallMs")
+        if connect == nil && stall == nil { return nil }
+        self.init(connectMs: connect, stallMs: stall)
+    }
+}
+
 public struct RetryConfig: Sendable, Codable, Equatable {
     public var transport: TransportRetryConfig?
     public var http: HttpRetryConfig?
@@ -594,7 +627,7 @@ public enum CacheLocation: String, Sendable {
 public struct CacheConfig: @unchecked Sendable {
     public let basePath: String
     public let maxSizeBytes: Int64
-    public let defaultStrategy: CacheStrategy
+    public let strategy: CacheStrategy
     /// Default TTL in seconds.
     ///
     /// Your explicit settings always win - server headers are only consulted when no TTL is set.
@@ -606,7 +639,7 @@ public struct CacheConfig: @unchecked Sendable {
     ///
     /// Translated to the C-API sentinel `MC_TTL_UNSET` (`-1`) at the
     /// boundary; `nil` is the public-API representation.
-    public let defaultTTL: Int64?
+    public let ttl: Int64?
     /// Cap on concurrent in-flight downloads.
     ///
     /// `0` (the default) means "unlimited" - the underlying C++ `DownloadManager`
@@ -659,10 +692,12 @@ public struct CacheConfig: @unchecked Sendable {
     /// `nil` means "use native defaults": HTTP lane off, transport lane on
     /// (`waitForReconnect: true`, `maxRetries: 3`).
     public let retry: RetryConfig?
+    /// Transport timeouts for every fetch; see ``TransportTimeouts``.
+    public let timeouts: TransportTimeouts?
     /// Negative caching - stop re-requesting an asset that keeps failing.
     /// Off until `NegativeCacheConfig(enabled: true)`; see ``NegativeCacheConfig``.
     public let negativeCache: NegativeCacheConfig?
-    public let evictionPolicy: EvictionPolicyProtocol
+    public let evictionPolicy: EvictionPolicy
     public let proactiveSweep: ProactiveSweepConfig
     public let idleCacheDecay: IdleCacheDecayConfig
     /// How a streamed video's bytes are laid out. `nil` (default) means "not
@@ -706,9 +741,9 @@ public struct CacheConfig: @unchecked Sendable {
     public let layout: String
     /// Cache-level default ``CacheRequestOptions/naming`` applied when no
     /// per-call override is supplied. Defaults to `"original"` (URL basename).
-    public let defaultNaming: String
+    public let naming: String
     /// When `true`, all server `Cache-Control` / `Expires` headers are ignored for every
-    /// request against this cache; only explicit `defaultTTL` (cache-level) or
+    /// request against this cache; only explicit `ttl` (cache-level) or
     /// `GetOptions.ttl` (per-request) decide how long entries live.
     ///
     /// Equivalent of the JS `MediaCacheConfig.ignoreServerHeaders` flag. Per-request
@@ -780,8 +815,8 @@ public struct CacheConfig: @unchecked Sendable {
         location: CacheLocation = .cache,
         name: String = MCDefaultCacheName,
         maxSizeBytes: Int64 = 500 * 1024 * 1024,
-        defaultStrategy: CacheStrategy = .cacheFirst,
-        defaultTTL: Int64? = nil,
+        strategy: CacheStrategy = .cacheFirst,
+        ttl: Int64? = nil,
         maxConcurrentDownloads: Int = 0,
         cleanupIntervalMs: Int64 = 3_600_000,
         downloadProgressIntervalMs: Int = 100,
@@ -793,8 +828,9 @@ public struct CacheConfig: @unchecked Sendable {
         forwardTrace: Bool = false,
         redactUrls: Bool = true,
         retry: RetryConfig? = nil,
+        timeouts: TransportTimeouts? = nil,
         negativeCache: NegativeCacheConfig? = nil,
-        evictionPolicy: EvictionPolicyProtocol = DecayEvictionPolicy(),
+        evictionPolicy: EvictionPolicy = DecayEvictionPolicy(),
         proactiveSweep: ProactiveSweepConfig = ProactiveSweepConfig(),
         idleCacheDecay: IdleCacheDecayConfig = IdleCacheDecayConfig(),
         videoStorageMode: VideoShape? = nil,
@@ -803,7 +839,7 @@ public struct CacheConfig: @unchecked Sendable {
         videoPrefetch: VideoPrefetchConfig = VideoPrefetchConfig(),
         includeQueryString: Bool = true,
         layout: String = "mirror",
-        defaultNaming: String = "original",
+        naming: String = "original",
         ignoreServerHeaders: Bool = false,
         cookies: Bool = true,
         staleIfError: Int64? = nil,
@@ -823,8 +859,8 @@ public struct CacheConfig: @unchecked Sendable {
         // somewhere the three names do not cover.
         self.basePath = basePath ?? CacheLocation.resolveBasePath(location: location, name: name)
         self.maxSizeBytes = maxSizeBytes
-        self.defaultStrategy = defaultStrategy
-        self.defaultTTL = defaultTTL
+        self.strategy = strategy
+        self.ttl = ttl
         self.maxConcurrentDownloads = maxConcurrentDownloads
         self.cleanupIntervalMs = cleanupIntervalMs
         self.downloadProgressIntervalMs = downloadProgressIntervalMs
@@ -836,6 +872,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.forwardTrace = forwardTrace
         self.redactUrls = redactUrls
         self.retry = retry
+        self.timeouts = timeouts
         self.negativeCache = negativeCache
         self.evictionPolicy = evictionPolicy
         self.proactiveSweep = proactiveSweep
@@ -846,7 +883,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.videoPrefetch = videoPrefetch
         self.includeQueryString = includeQueryString
         self.layout = layout
-        self.defaultNaming = defaultNaming
+        self.naming = naming
         self.ignoreServerHeaders = ignoreServerHeaders
         self.cookies = cookies
         self.staleIfError = staleIfError
@@ -1084,12 +1121,15 @@ internal func bridgeAsyncResolver(
 }
 
 public struct GetOptions: Sendable {
-    public let strategy: CacheStrategy
-    /// TTL in seconds for this request. Overrides ``CacheConfig/defaultTTL``.
+    /// `nil` (default) = unset: the strategy stored on the entry, else
+    /// ``CacheConfig/strategy``. Any non-`nil` value - `.cacheFirst`
+    /// included - overrides both.
+    public let strategy: CacheStrategy?
+    /// TTL in seconds for this request. Overrides ``CacheConfig/ttl``.
     ///
     /// Your explicit settings always win - server headers are only consulted when no TTL is set.
     ///
-    /// - `nil` (default) - fall through to ``CacheConfig/defaultTTL``, then server headers.
+    /// - `nil` (default) - fall through to ``CacheConfig/ttl``, then server headers.
     /// - `0` - expire immediately (forces revalidation every time).
     /// - `> 0` - explicit TTL in seconds. Server headers are completely ignored.
     ///
@@ -1117,6 +1157,9 @@ public struct GetOptions: Sendable {
     /// cache-level ``CacheConfig/retry`` (per-lane sparse merge performed in
     /// the native layer).
     public let retry: RetryConfig?
+    /// Per-request transport timeouts; `nil` fields inherit
+    /// ``CacheConfig/timeouts``.
+    public let timeouts: TransportTimeouts?
     /// Per-request negative cache override, sparse-merged over the cache
     /// policy. `NegativeCacheConfig(consult: false)` is the escape hatch behind
     /// a user-facing "try again": it bypasses an active suppression window for
@@ -1159,7 +1202,7 @@ public struct GetOptions: Sendable {
     public let requestId: UInt64
 
     public init(
-        strategy: CacheStrategy = .cacheFirst,
+        strategy: CacheStrategy? = nil,
         ttl: Int64? = nil,
         cacheKey: String? = nil,
         ignoreServerHeaders: Bool = false,
@@ -1170,6 +1213,7 @@ public struct GetOptions: Sendable {
         includeQueryString: Bool? = nil,
         version: String? = nil,
         retry: RetryConfig? = nil,
+        timeouts: TransportTimeouts? = nil,
         negativeCache: NegativeCacheConfig? = nil,
         priority: DownloadPriority = .normal,
         range: Range<Int64>? = nil,
@@ -1187,6 +1231,7 @@ public struct GetOptions: Sendable {
         self.includeQueryString = includeQueryString
         self.version = version
         self.retry = retry
+        self.timeouts = timeouts
         self.negativeCache = negativeCache
         self.priority = priority
         self.range = range
@@ -1572,7 +1617,7 @@ public final class MediaCache: @unchecked Sendable {
     private var nextCancelId = 0
     /// Guards ``destroy()`` so the second call is a no-op. Under `lock`.
     private var destroyed = false
-    public let defaultStrategy: CacheStrategy
+    public let strategy: CacheStrategy
     /// `didBecomeActive` observer driving foreground storage-pressure checks;
     /// non-nil only when `storagePressure.enabled`. Removed in `deinit`.
     private var storagePressureObserver: NSObjectProtocol?
@@ -1738,8 +1783,8 @@ public final class MediaCache: @unchecked Sendable {
         native = MCNativeCache(
             basePath: config.basePath,
             maxSizeBytes: config.maxSizeBytes,
-            defaultStrategy: config.defaultStrategy.rawValue,
-            defaultTTL: config.defaultTTL ?? -1,
+            strategy: config.strategy.rawValue,
+            ttl: config.ttl ?? -1,
             maxConcurrentDownloads: Int32(config.maxConcurrentDownloads),
             cleanupIntervalMs: config.cleanupIntervalMs,
             downloadProgressIntervalMs: Int32(config.downloadProgressIntervalMs),
@@ -1769,10 +1814,10 @@ public final class MediaCache: @unchecked Sendable {
             videoPrefetchBytes: config.videoPrefetch.prefetchBytes,
             videoPrefetchSeconds: config.videoPrefetch.prefetchSeconds,
             videoFetchAheadSeconds: config.videoPrefetch.fetchAheadSeconds,
-            videoDefaultDownloadMode: config.videoPrefetch.downloadMode == .full ? 1 : 0,
+            videoDownloadMode: config.videoPrefetch.downloadMode == .full ? 1 : 0,
             includeQueryString: config.includeQueryString,
             layout: config.layout,
-            defaultNaming: config.defaultNaming,
+            naming: config.naming,
             ignoreServerHeaders: config.ignoreServerHeaders,
             cookies: config.cookies,
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
@@ -1788,9 +1833,11 @@ public final class MediaCache: @unchecked Sendable {
             indexAdapterType: (config.indexAdapterType?.isEmpty == false) ? config.indexAdapterType : nil,
             indexAdapterConfigJson: adapterConfigJson("indexAdapterConfig", config.indexAdapterConfig),
             indexTuningJson: indexTuningJson,
-            negativeCacheJson: config.negativeCache?.toJsonString()
+            negativeCacheJson: config.negativeCache?.toJsonString(),
+            connectTimeoutMs: config.timeouts?.connectMs ?? 0,
+            stallTimeoutMs: config.timeouts?.stallMs ?? 0
         )
-        defaultStrategy = config.defaultStrategy
+        self.strategy = config.strategy
         progressCadence = MediaCache.makeProgressCadence(native: native)
 
         // Foreground checkpoint (storage-pressure design §5.1): iOS has no
@@ -1825,13 +1872,13 @@ public final class MediaCache: @unchecked Sendable {
     /// a framework bridge). The bridge keeps its rich ObjC++ config logic and
     /// transfers ownership of the native cache to MediaCacheKit, so all consumers
     /// (JSI fast path, imperative API, player) borrow one shared handle. The
-    /// `defaultStrategy` mirrors the value the bridge configured on the C++ cache.
+    /// `strategy` mirrors the value the bridge configured on the C++ cache.
     /// - Parameter logSink: where this SDK's own records go. A bridge that
     ///   forwards the core's records to its host passes the same destination
     ///   here, so the host sees one stream rather than two thirds of one; with
     ///   nil they go to the unified log.
     init(adopting native: MCNativeCache,
-         defaultStrategy: CacheStrategy = .cacheFirst,
+         strategy: CacheStrategy = .cacheFirst,
          logSink: MediaCacheLogger? = nil) {
         self.native = native
         // The bridge configured logging from JSON that never passed through
@@ -1842,7 +1889,7 @@ public final class MediaCache: @unchecked Sendable {
             threshold: LogLevel(rawValue: Int(native.logLevel)) ?? .warn,
             redactUrls: native.redactsUrls
         )
-        self.defaultStrategy = defaultStrategy
+        self.strategy = strategy
         self.progressCadence = MediaCache.makeProgressCadence(native: native)
     }
 
@@ -1904,11 +1951,11 @@ public final class MediaCache: @unchecked Sendable {
     ///
     /// Mirrors the JS `cache.get()` shape - same return type role across
     /// every SDK (`Promise<CachedMedia>` in JS, `Handle` here).
-    public func get(_ url: String, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> Handle {
+    public func get(_ url: String, strategy: CacheStrategy? = nil, ttl: Int64? = nil) -> Handle {
         get(url, options: GetOptions(strategy: strategy, ttl: ttl))
     }
 
-    public func get(_ url: URL, strategy: CacheStrategy = .cacheFirst, ttl: Int64? = nil) -> Handle {
+    public func get(_ url: URL, strategy: CacheStrategy? = nil, ttl: Int64? = nil) -> Handle {
         get(url.absoluteString, strategy: strategy, ttl: ttl)
     }
 
@@ -1973,12 +2020,11 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     /// Build the ObjC bridge options for a prefetch layer. Same as
-    /// ``makeMCGetOptions(_:strategySet:)`` but defaults the download priority to
+    /// ``makeMCGetOptions(_:)`` but defaults the download priority to
     /// ``DownloadPriority/low`` (prefetch's natural background priority) unless
-    /// the caller explicitly picked a non-default one. A non-`.cacheFirst`
-    /// strategy is marked explicit so it's honored.
+    /// the caller explicitly picked a non-default one.
     private func makePrefetchMCOptions(_ options: GetOptions) -> MCGetOptions {
-        let mc = makeMCGetOptions(options, strategySet: options.strategy != .cacheFirst)
+        let mc = makeMCGetOptions(options)
         if options.priority == .normal {
             mc.priority = DownloadPriority.low.rawValue
         }
@@ -2012,7 +2058,10 @@ public final class MediaCache: @unchecked Sendable {
                                      requestId: UInt64 = 0) throws -> CachedMedia? {
         let mcOpts = MCGetOptions()
         mcOpts.requestId = requestId
-        mcOpts.strategy = options.strategy.rawValue
+        if let strategy = options.strategy {
+            mcOpts.strategy = strategy.rawValue
+            mcOpts.strategySet = 1
+        }
         mcOpts.ttl = options.ttl ?? -1
         mcOpts.cacheKey = options.cacheKey
         mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
@@ -2024,6 +2073,8 @@ public final class MediaCache: @unchecked Sendable {
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
+        mcOpts.connectTimeoutMs = options.timeouts?.connectMs ?? 0
+        mcOpts.stallTimeoutMs = options.timeouts?.stallMs ?? 0
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp - the C++ core writes it onto the
         // entry via `applyRequestDefaultsToEntry` on every resolve (hit or
@@ -2528,7 +2579,7 @@ public final class MediaCache: @unchecked Sendable {
     /// when background revalidation completes. For other strategies: yields once.
     public func getStream(
         _ url: String,
-        strategy: CacheStrategy = .cacheFirst,
+        strategy: CacheStrategy? = nil,
         ttl: Int64? = nil
     ) -> AsyncThrowingStream<CachedMedia, Error> {
         getStream(url, options: GetOptions(strategy: strategy, ttl: ttl))
@@ -2902,7 +2953,7 @@ public final class MediaCache: @unchecked Sendable {
     public func createSession(key: String, url: String,
                               downloadMode: VideoDownloadMode,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
-        let resolvedStrategy = strategy ?? defaultStrategy
+        let resolvedStrategy = strategy ?? self.strategy
         let ps: Int32 = downloadMode == .full ? 1 : 0
         return StreamingSession(native: native, key: key, url: url,
                                 downloadMode: ps, cacheStrategy: resolvedStrategy)
@@ -2948,10 +2999,12 @@ public final class MediaCache: @unchecked Sendable {
     /// Build the ObjC bridge options struct from the Swift `GetOptions`.
     /// Shared by `performBlockingGet`, `put`, and the streaming path (which
     /// layers the streaming-only fields on top via ``makeMCStreamingOptions``).
-    internal func makeMCGetOptions(_ options: GetOptions, strategySet: Bool) -> MCGetOptions {
+    internal func makeMCGetOptions(_ options: GetOptions) -> MCGetOptions {
         let mcOpts = MCGetOptions()
-        mcOpts.strategy = options.strategy.rawValue
-        mcOpts.strategySet = strategySet ? 1 : 0
+        if let strategy = options.strategy {
+            mcOpts.strategy = strategy.rawValue
+            mcOpts.strategySet = 1
+        }
         mcOpts.ttl = options.ttl ?? -1
         mcOpts.cacheKey = options.cacheKey
         mcOpts.ignoreServerHeaders = options.ignoreServerHeaders
@@ -2963,6 +3016,8 @@ public final class MediaCache: @unchecked Sendable {
         }
         mcOpts.retryConfigJson = options.retry?.toJsonString()
         mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
+        mcOpts.connectTimeoutMs = options.timeouts?.connectMs ?? 0
+        mcOpts.stallTimeoutMs = options.timeouts?.stallMs ?? 0
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp (parity with `performBlockingGet`);
         // carried through the streaming path too so a streamed entry re-stamps.
@@ -2985,10 +3040,13 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     /// Build the ObjC bridge options struct for a streaming session: the base
-    /// per-request bundle (strategy marked explicit) plus the streaming-only
-    /// knobs that live on ``StreamingSessionOptions``.
+    /// per-request bundle plus the streaming-only knobs that live on
+    /// ``StreamingSessionOptions``. A session has no entry to inherit a
+    /// strategy from, so an unset one resolves to the cache default here.
     internal func makeMCStreamingOptions(_ options: StreamingSessionOptions) -> MCGetOptions {
-        let mcOpts = makeMCGetOptions(options.request, strategySet: true)
+        let mcOpts = makeMCGetOptions(options.request)
+        mcOpts.strategy = (options.request.strategy ?? self.strategy).rawValue
+        mcOpts.strategySet = 1
         mcOpts.prefetchBytes = options.prefetchBytes
         mcOpts.prefetchSeconds = options.prefetchSeconds
         mcOpts.videoStorageMode = options.videoStorageMode.abiValue
@@ -3314,6 +3372,8 @@ public struct VideoMemberStoreConfig: Sendable {
     public var ignoreServerHeaders: Bool?
     /// Per-video retry override; nil = inherit the cache policy.
     public var retry: RetryConfig?
+    /// Member-fetch transport timeouts; `nil` fields inherit ``CacheConfig/timeouts``.
+    public var timeouts: TransportTimeouts?
 
     public init(
         strategy: CacheStrategy = .cacheFirst,
@@ -3334,7 +3394,8 @@ public struct VideoMemberStoreConfig: Sendable {
         credentials: String? = nil,
         version: String? = nil,
         ignoreServerHeaders: Bool? = nil,
-        retry: RetryConfig? = nil
+        retry: RetryConfig? = nil,
+        timeouts: TransportTimeouts? = nil
     ) {
         self.strategy = strategy
         self.manifestTtl = manifestTtl
@@ -3355,6 +3416,7 @@ public struct VideoMemberStoreConfig: Sendable {
         self.version = version
         self.ignoreServerHeaders = ignoreServerHeaders
         self.retry = retry
+        self.timeouts = timeouts
     }
 }
 
@@ -3463,6 +3525,8 @@ extension MediaCache {
         mc.version = config.version
         mc.ignoreServerHeaders = (config.ignoreServerHeaders == true) ? 1 : -1
         mc.retryConfigJson = config.retry?.toJsonString()
+        mc.connectTimeoutMs = config.timeouts?.connectMs ?? 0
+        mc.stallTimeoutMs = config.timeouts?.stallMs ?? 0
         if let resolver = config.resolveSignedUrl {
             let log = self.log
             mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key, log: log) }
@@ -3508,7 +3572,7 @@ extension MediaCache {
         let req = options.request
         let store = options.store ?? createVideoMemberStore(
             VideoMemberStoreConfig(
-                strategy: req.strategy,
+                strategy: req.strategy ?? self.strategy,
                 headers: req.headers,
                 includeQueryString: req.includeQueryString ?? true,
                 cacheKey: req.cacheKey,
@@ -3520,7 +3584,8 @@ extension MediaCache {
                 priority: req.priority,
                 version: req.version,
                 ignoreServerHeaders: req.ignoreServerHeaders,
-                retry: req.retry))
+                retry: req.retry,
+                timeouts: req.timeouts))
         return warmVideoSection(store, url: url,
                                 fromSeconds: options.fromSeconds, toSeconds: options.toSeconds,
                                 bitrate: options.bitrate)
@@ -3609,14 +3674,14 @@ public struct WarmSectionResult: Sendable {
 // MARK: - Private Helpers
 
 private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
-    let strategy: CacheStrategy? = (e.defaultStrategy >= 0)
-        ? CacheStrategy(rawValue: e.defaultStrategy) : nil
-    let priority: DownloadPriority? = (e.defaultPriority >= 0)
-        ? DownloadPriority(rawValue: e.defaultPriority) : nil
-    let ignoreServerHeaders: Bool? = (e.defaultIgnoreServerHeaders >= 0)
-        ? (e.defaultIgnoreServerHeaders != 0) : nil
-    let includeQueryString: Bool? = (e.defaultIncludeQueryString >= 0)
-        ? (e.defaultIncludeQueryString != 0) : nil
+    let strategy: CacheStrategy? = (e.requestStrategy >= 0)
+        ? CacheStrategy(rawValue: e.requestStrategy) : nil
+    let priority: DownloadPriority? = (e.requestPriority >= 0)
+        ? DownloadPriority(rawValue: e.requestPriority) : nil
+    let ignoreServerHeaders: Bool? = (e.requestIgnoreServerHeaders >= 0)
+        ? (e.requestIgnoreServerHeaders != 0) : nil
+    let includeQueryString: Bool? = (e.requestIncludeQueryString >= 0)
+        ? (e.requestIncludeQueryString != 0) : nil
     let defaults = RequestDefaults(
         strategy: strategy,
         priority: priority,

@@ -33,7 +33,7 @@ final class VideoShapeTests: XCTestCase {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 50 * 1024 * 1024,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             videoStorageMode: storage,
             videoEvictionMode: eviction,
             chunkSizeBytes: chunkSizeBytes

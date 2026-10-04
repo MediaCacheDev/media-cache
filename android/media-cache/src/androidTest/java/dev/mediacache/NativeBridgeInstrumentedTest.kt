@@ -26,13 +26,13 @@ class NativeBridgeInstrumentedTest {
         val json = JSONObject().apply {
             put("basePath", path)
             put("maxSizeBytes", maxSize)
-            put("defaultStrategy", 0)
-            put("defaultTTL", -1L)
+            put("strategy", 0)
+            put("ttl", -1L)
             put("maxConcurrentDownloads", maxConcurrent)
             put("cleanupIntervalMs", 3_600_000L)
             put("includeQueryString", true)
             put("layout", "mirror")
-            put("defaultNaming", "original")
+            put("naming", "original")
             put("evictionPolicy", "decay")
         }.toString()
         return NativeBridge.createCacheFromJson(
@@ -289,13 +289,13 @@ class NativeBridgeInstrumentedTest {
         val json = JSONObject().apply {
             put("basePath", File(basePath, "with_zero_plugins").absolutePath)
             put("maxSizeBytes", 5L * 1024 * 1024)
-            put("defaultStrategy", 0)
-            put("defaultTTL", -1L)
+            put("strategy", 0)
+            put("ttl", -1L)
             put("maxConcurrentDownloads", 2)
             put("cleanupIntervalMs", 3_600_000L)
             put("includeQueryString", true)
             put("layout", "mirror")
-            put("defaultNaming", "original")
+            put("naming", "original")
             put("evictionPolicy", "decay")
         }.toString()
         val ptr = NativeBridge.createCacheFromJson(

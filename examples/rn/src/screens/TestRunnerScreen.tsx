@@ -84,7 +84,7 @@ import type {
 } from 'media-cache';
 
 // Ad-hoc cache factory for ops that need their own instance (a small
-// `maxSizeBytes` to force eviction, a non-default `defaultStrategy`, …)
+// `maxSizeBytes` to force eviction, a non-default `strategy`, …)
 // rather than the app-wide `backend` from the provider.
 //
 // This goes through `MediaCache.create` - the call App.tsx makes - so an
@@ -107,8 +107,8 @@ function nativeInstanceId(cache: MediaCache): number | undefined {
 type SharedConfigKey =
   | 'name'
   | 'maxSizeBytes'
-  | 'defaultStrategy'
-  | 'defaultTTL'
+  | 'strategy'
+  | 'ttl'
   | 'maxConcurrentDownloads'
   | 'cleanupIntervalMs'
   | 'downloadProgressIntervalMs'
@@ -124,7 +124,9 @@ type SharedConfigKey =
   | 'resolveSignedUrl'
   | 'videoPrefetch'
   | 'indexPersistence'
-  | 'indexCoherence';
+  | 'indexCoherence'
+  | 'layout'
+  | 'naming';
 type SharedCacheConfig = Pick<NativeMediaCacheConfig, SharedConfigKey> &
   Pick<JsMediaCacheConfig, SharedConfigKey>;
 
@@ -1482,7 +1484,7 @@ export function TestRunnerScreen() {
         const inst = makeInstrumentedStorage();
         let transformCalls = 0;
         const plugin: MediaCachePlugin = {
-          name: 'noop-rewriter',
+          type: 'noop-rewriter',
           cacheWillWrite: (_ctx, data) => {
             transformCalls++;
             return data;
@@ -1969,13 +1971,13 @@ export function TestRunnerScreen() {
     },
     {
       id: 'default-strategy',
-      label: 'defaultStrategy: network-first applied at cache level',
+      label: 'strategy: network-first applied at cache level',
       fn: async () => {
-        // A cache created with defaultStrategy 'network-first' should hit
+        // A cache created with strategy 'network-first' should hit
         // the network on every bare get(), even when an entry is cached.
         const nfCache = await createTestCache({
           name: 'default_strategy_test',
-          defaultStrategy: 'network-first',
+          strategy: 'network-first',
         });
         try {
           await nfCache.clear();
@@ -1992,6 +1994,34 @@ export function TestRunnerScreen() {
           };
         } finally {
           await nfCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'cache-layout-naming',
+      label: 'layout: flat + naming: uuid applied at cache level',
+      fn: async (): Promise<Result> => {
+        // On web the entry lives in a memory adapter and src is a blob URL,
+        // so there is no on-disk path to inspect.
+        if (Platform.OS === 'web') return { ok: true, data: { _skipped: 'web' } };
+        // The defaults (mirror + original) would store /image/a as
+        // <root>/<host>/image/a, so both checks fail if either setting is
+        // dropped on the way to the native cache.
+        const lnCache = await createTestCache({
+          name: 'layout_naming_test',
+          layout: 'flat',
+          naming: 'uuid',
+        });
+        try {
+          await lnCache.clear();
+          const r = await lnCache.get(TEST_URL_A);
+          const path = decodeURIComponent(r.src.replace(/^file:\/\//, ''));
+          const filename = path.slice(path.lastIndexOf('/') + 1);
+          const uuidNamed = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filename);
+          const flat = !path.includes('/image/');
+          return { ok: uuidNamed && flat, data: { path, uuidNamed, flat } };
+        } finally {
+          await lnCache.destroy();
         }
       },
     },

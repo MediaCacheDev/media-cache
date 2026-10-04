@@ -188,7 +188,9 @@ object NativeBridge {
         prefetchBytes: Long, prefetchSeconds: Long,
         videoStorageMode: String?,
         chunkSizeBytes: Long,
-        fetchAheadSeconds: Long
+        fetchAheadSeconds: Long,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
     ): Long
     // Detached feed-warm - registers the entry + warms the head, no handle.
     external fun prefetchStream(
@@ -205,7 +207,9 @@ object NativeBridge {
         videoStorageMode: String?,
         chunkSizeBytes: Long,
         fetchAheadSeconds: Long,
-        variantPreference: Int, maxBitrate: Long
+        variantPreference: Int, maxBitrate: Long,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
     )
     external fun destroySession(sessionPtr: Long)
     external fun sessionRequestRange(sessionPtr: Long, fromBytes: Long, toBytes: Long)
@@ -297,7 +301,10 @@ object NativeBridge {
          * Per-request negative cache override (JSON), sparse-merged over the
          * cache policy. `null` = use the cache policy.
          */
-        negativeCacheJson: String?
+        negativeCacheJson: String?,
+        /** Transport timeouts in ms; `0` = inherit the cache-level value. */
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
     ): String
     external fun has(ptr: Long, key: String): Boolean
 
@@ -467,7 +474,9 @@ object NativeBridge {
         includeQueryString: Int, cacheKey: String?, videoEvictionMode: String?, chunkSizeBytes: Long,
         format: String?, ttl: Long, tags: Array<String>, pinned: Int,
         priority: Int, credentials: String?, version: String?, ignoreServerHeaders: Int,
-        retryConfigJson: String?
+        retryConfigJson: String?,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
     ): Long
     external fun destroyVideoMemberStore(storePtr: Long)
     external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)

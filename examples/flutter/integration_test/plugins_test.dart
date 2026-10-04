@@ -55,7 +55,7 @@ void main() {
       CacheConfig(
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
-        defaultTTL: -1,
+        ttl: -1,
         logLevel: LogLevel.debug,
         plugins: plugins,
       ),

@@ -525,7 +525,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<String>("videoStorageMode"),
                         call.argument<Number>("chunkSizeBytes")?.toLong() ?: 0L,
                         // Seconds - the C++ core converts to ms internally.
-                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L
+                        call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
+                        call.long("connectTimeoutMs"),
+                        call.long("stallTimeoutMs"),
                     )
                     result.success(sessionPtr)
                 }
@@ -569,7 +571,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         // Seconds - the C++ core converts to ms internally.
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
                         prefetchBitrate.preference,
-                        prefetchBitrate.maxBitrate
+                        prefetchBitrate.maxBitrate,
+                        call.long("connectTimeoutMs"),
+                        call.long("stallTimeoutMs"),
                     )
                     result.success(null)
                 }
@@ -770,7 +774,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<String>("credentials"),
                         call.argument<String>("version"),
                         call.argument<Int>("ignoreServerHeaders") ?: -1,
-                        call.argument<String>("retryConfigJson"))
+                        call.argument<String>("retryConfigJson"),
+                        call.long("connectTimeoutMs"),
+                        call.long("stallTimeoutMs"))
                     result.success(storePtr)
                 }
                 "destroyVideoMemberStore" -> {
@@ -1062,7 +1068,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun handleGet(call: MethodCall, result: MethodChannel.Result) {
         val cachePtr = call.long("cachePtr")
         val url = call.string("url")
-        val strategy = call.argument<Int>("strategy") ?: 0
+        // Absent ⇒ -1 ⇒ unset: the engine uses the entry's strategy, then the
+        // cache default.
+        val strategy = call.argument<Int>("strategy") ?: -1
         val ttl = call.argument<Number>("ttl")?.toLong() ?: -1L
         val cacheKey = call.argument<String>("cacheKey")
         val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
@@ -1112,7 +1120,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, fromBytes, toBytes,
-                fromSeconds, toSeconds, version, requestId, negativeCacheJson
+                fromSeconds, toSeconds, version, requestId, negativeCacheJson,
+                call.long("connectTimeoutMs"), call.long("stallTimeoutMs")
             )
         }
     }

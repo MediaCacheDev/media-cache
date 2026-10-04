@@ -1,4 +1,10 @@
-import type { Fetcher, ByteRange, CacheStrategy, SignedUrlResolver } from "../types.js";
+import type {
+  Fetcher,
+  ByteRange,
+  CacheStrategy,
+  SignedUrlResolver,
+  TransportTimeouts,
+} from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
@@ -64,6 +70,8 @@ export interface StreamingCacheConfig {
    * When omitted, each fetch runs as a single attempt.
    */
   retryOptions?: RetryOptions;
+  /** Per-request transport timeouts for every fetch; unset fields inherit the cache config. */
+  timeouts?: TransportTimeouts;
   /**
    * External abort signal (e.g. `cache.stream({ signal })`). Aborting it
    * cancels in-flight fetches and any retry/backoff waits, on top of the
@@ -142,9 +150,10 @@ export function createStreamingSession(
     resolveSignedUrl,
     resolverScope,
     retryOptions,
+    timeouts,
     signal: externalSignal,
   } = config;
-  const fetchOpts = { headers: configHeaders, credentials: configCredentials };
+  const fetchOpts = { headers: configHeaders, credentials: configCredentials, timeouts };
   const cacheOnly = strategy === "cache-only";
 
   // ── Signed-URL resolution (resolve-once-and-cache) ──
@@ -719,6 +728,7 @@ export function createStreamingSession(
           headers: { ...configHeaders, "X-MediaCache-MSE": "1" },
           signal: controller.signal,
           credentials: configCredentials,
+          timeouts,
         });
       // One attempt: resolve URL, re-resolve once on 401/403, throw a
       // status-carrying error on any other non-2xx so the retry policy can

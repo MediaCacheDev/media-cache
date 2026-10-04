@@ -99,6 +99,9 @@ export function mergePrefetchOptions(
       new Set([...(shared.tags ?? []), ...(item.tags ?? [])]),
     );
   }
+  if (shared.timeouts || item.timeouts) {
+    merged.timeouts = { ...shared.timeouts, ...item.timeouts };
+  }
   merged.priority = merged.priority ?? 'low';
   return merged;
 }
@@ -380,6 +383,8 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.pinned) nativeOpts.pinned = true;
   if (opts.includeQueryString !== undefined) nativeOpts.includeQueryString = opts.includeQueryString;
   if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
+  const timeouts = (opts as GetOptions).timeouts;
+  if (timeouts) nativeOpts.timeouts = timeouts;
   if (opts.negativeCache) {
     nativeOpts.negativeCacheJson = JSON.stringify(opts.negativeCache);
   }
@@ -446,6 +451,7 @@ export function serializeStreamOptions(
     bundle.includeQueryString = getOpts.includeQueryString;
   }
   if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
+  if (getOpts.timeouts) bundle.timeouts = getOpts.timeouts;
   if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
   if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
@@ -498,6 +504,7 @@ export function serializeVideoMemberStoreConfig(
     bundle.ignoreServerHeaders = c.ignoreServerHeaders;
   }
   if (c.retry) bundle.retryConfigJson = JSON.stringify(c.retry);
+  if (c.timeouts) bundle.timeouts = c.timeouts;
   return bundle;
 }
 
@@ -593,8 +600,8 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
     location: config.location ?? 'cache',
     basePath: config.basePath,
     maxSizeBytes: config.maxSizeBytes ?? 500 * 1024 * 1024,
-    defaultStrategy: STRATEGY_MAP[config.defaultStrategy ?? 'cache-first'],
-    defaultTTL: config.defaultTTL ?? -1,
+    strategy: STRATEGY_MAP[config.strategy ?? 'cache-first'],
+    ttl: config.ttl ?? -1,
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 0,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
     downloadProgressIntervalMs: config.downloadProgressIntervalMs ?? 100,
@@ -609,6 +616,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
     forwardLogs: config.logger !== undefined && config.logLevel !== 'silent',
     forwardTrace: config.forwardTrace ?? false,
     retryConfigJson: config.retry ? JSON.stringify(config.retry) : null,
+    ...(config.timeouts ? { timeouts: config.timeouts } : {}),
     negativeCacheJson: config.negativeCache
       ? JSON.stringify(config.negativeCache)
       : null,
@@ -632,7 +640,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
           ? 0
           : config.staleIfError,
     layout: config.layout ?? 'mirror',
-    defaultNaming: config.defaultNaming ?? 'original',
+    naming: config.naming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,
     cookies: config.cookies ?? true,
     // Null rather than 'whole' for the two shapes: an unset storage mode is
@@ -644,7 +652,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
     videoPrefetchBytes: config.videoPrefetch?.prefetchBytes ?? 0,
     videoPrefetchSeconds: config.videoPrefetch?.prefetchSeconds ?? 0,
     videoFetchAheadSeconds: config.videoPrefetch?.fetchAheadSeconds ?? 0,
-    videoDefaultDownloadMode: config.videoPrefetch?.downloadMode ?? 'progressive',
+    videoDownloadMode: config.videoPrefetch?.downloadMode ?? 'progressive',
     plugins: (config.plugins ?? []).map((p) => {
       if (typeof p === 'string') return { type: p };
       const out: { type: string; [k: string]: number | string | boolean } = {
@@ -1123,11 +1131,11 @@ export class NativeMediaCache implements MediaCache {
     // Strategy + ttl are intentionally NOT force-injected here: the native
     // bridge interprets a present `strategy` key as "caller specified it"
     // and flips `strategySet=true` on the C++ GetOptions, which short-
-    // circuits the 3-tier resolver (call > entry > cache.defaultStrategy).
+    // circuits the 3-tier resolver (call > entry > cache.strategy).
     // Letting `serializeRequestOptions` omit the field when the caller
-    // omitted it lets a cache created with `defaultStrategy: 'network-first'`
+    // omitted it lets a cache created with `strategy: 'network-first'`
     // actually drive bare `get()`s - see the
-    // `defaultStrategy: network-first at cache-creation applies to bare gets`
+    // `strategy: network-first at cache-creation applies to bare gets`
     // e2e case in examples/rn.
     if (resolver) {
       nativeOpts.cacheKey = cacheKey;
@@ -1575,6 +1583,7 @@ export class NativeMediaCache implements MediaCache {
       ignoreServerHeaders: request.ignoreServerHeaders,
       includeQueryString: request.includeQueryString,
       retry: request.retry,
+      timeouts: request.timeouts,
       resolveSignedUrl: request.resolveSignedUrl,
       format,
     });

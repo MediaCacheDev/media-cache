@@ -14,6 +14,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { join, dirname, resolve, sep } from "node:path";
 import { asError } from "../errors.js";
+import { withTransportTimeouts } from "../transport-timeouts.js";
 import { silentLog, type Log } from "../logging/index.js";
 import type {
   StorageAdapter,
@@ -363,7 +364,10 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     const dest = await this.resolveKeyPath(key);
     await mkdir(dirname(dest), { recursive: true });
 
-    const response = await fetch(url, { headers: init.headers, signal: init.signal });
+    const response = await withTransportTimeouts(fetch, init.timeouts)(url, {
+      headers: init.headers,
+      signal: init.signal,
+    });
     // `for…of` rather than `forEach`: with both lib.dom and @types/node in
     // scope the callback overload resolves untyped.
     const headers: Record<string, string> = {};

@@ -41,7 +41,7 @@ class MediaCacheDataSourceInstrumentedTest {
         cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 50L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
         ))
     }
 
@@ -460,7 +460,7 @@ class MediaCacheDataSourceInstrumentedTest {
         val smallCache = MediaCache(CacheConfig(
             basePath = evictionPath,
             maxSizeBytes = 50L * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
         ))
 
         try {

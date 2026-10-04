@@ -815,7 +815,7 @@ import {
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 function App() {
@@ -1103,7 +1103,7 @@ import {
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 function App() {
@@ -1233,7 +1233,7 @@ import { CacheApiStorageAdapter } from "media-cache/web"
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 const handle = cache.get("https://cdn.example.com/hero.jpg")
@@ -1682,7 +1682,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 // Create a cache once at app startup. Only the entry for the running
 // platform is called; every operation is a method on the instance it
 // resolves to, so several independent caches can coexist.
-const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, strategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
   android: () => NativeMediaCache.create(shared),
@@ -1895,7 +1895,7 @@ config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming - see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
-config.defaultNaming = "original";                  // "original" (default) | "uuid"
+config.naming = "original";                         // "original" (default) | "uuid"
 config.http = std::make_shared<CurlPlatformHttp>();
 
 mediacache::MediaCache cache(config);
@@ -1958,7 +1958,7 @@ const cache = MediaCache.create({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
   maxSizeBytes: 1024 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   serviceWorkerControlled: false,
 });
 
@@ -2006,7 +2006,7 @@ const cache = MediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ────
   layout: "mirror",                                    // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid"
+  naming: "original",                                  // "original" (default - URL/cacheKey basename) | "uuid"
 
   // ── Networking ──────────────────────────────────────────────────────
   request: undefined,                                  // custom fetcher (defaults to global `fetch`)
@@ -2015,8 +2015,8 @@ const cache = MediaCache.create({
   credentials: undefined,                              // "omit" | "same-origin" | "include" - default: undefined
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
-  defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
   staleIfError: true,                                  // RFC 5861: serve EXPIRED bytes as a last resort after a FAILED fetch. true (default) = unlimited window | false = never | seconds past expiry. Overridable per request
@@ -2134,8 +2134,8 @@ const cache = MediaCache.create({
 Each engine has its own config type - `NativeMediaCacheConfig` from
 `media-cache-react-native`, `JsMediaCacheConfig` from `media-cache/react-native`
 - and the two share most of their fields under the same names
-(`maxSizeBytes`, `defaultTTL`, `cleanupIntervalMs`, `maxConcurrentDownloads`,
-`retry`, `defaultStrategy`, …). Where they differ:
+(`maxSizeBytes`, `ttl`, `cleanupIntervalMs`, `maxConcurrentDownloads`,
+`retry`, `strategy`, …). Where they differ:
 
   - **`JsMediaCache`** stores bytes through a `storage` adapter. On web it
     defaults to the Cache API; anywhere else it defaults to memory and logs a
@@ -2188,12 +2188,12 @@ const cache = await NativeMediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: "mirror",                                    // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-  defaultNaming: "original",                           // "original" (default - URL/cacheKey basename) | "uuid"
+  naming: "original",                                  // "original" (default - URL/cacheKey basename) | "uuid"
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  defaultStrategy: "cache-first",                      // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
-  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
@@ -2329,7 +2329,7 @@ const cache = await JsMediaCache.create({
   name: "mediacache",
   storage: new CacheApiStorageAdapter(),   // the default on web; named here to show where it goes
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 ```
 
@@ -2349,12 +2349,12 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
   layout: 'mirror',                                 // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-  defaultNaming: 'original',                        // 'original' (default - URL/cacheKey basename) | 'uuid'
+  naming: 'original',                               // 'original' (default - URL/cacheKey basename) | 'uuid'
 
   // ── Limits & strategy ───────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                  // bytes
-  defaultStrategy: CacheStrategy.cacheFirst,        // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
-  defaultTTL: null,                                 // seconds; null = server headers; 0 = expire immediately; >0 = explicit
+  strategy: CacheStrategy.cacheFirst,               // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+  ttl: null,                                        // seconds; null = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
@@ -2479,12 +2479,12 @@ const cache = await NativeMediaCache.create({
 
   // ── Storage layout & naming (see §"Storage Layout & Filenaming") ──
   layout: 'mirror',                                    // 'mirror' (default - slashes in cacheKey become folders) | 'flat' | 'hashed'
-  defaultNaming: 'original',                           // 'original' (default - URL/cacheKey basename) | 'uuid'
+  naming: 'original',                                  // 'original' (default - URL/cacheKey basename) | 'uuid'
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  defaultStrategy: 'cache-first',                      // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
-  defaultTTL: undefined,                               // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
+  strategy: 'cache-first',                             // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+  ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,
@@ -2606,10 +2606,10 @@ const cache = await JsMediaCache.create({
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Native | Which platform directory holds the cache. See the table under [Capacitor per-platform configuration](#capacitor-per-platform-configuration). |
 | `basePath` | `string` | - | Native | Full path override (ignores `name` and `location`) |
 | `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | Both | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
-| `defaultNaming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
+| `naming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | Both | Maximum cache size |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
-| `defaultTTL` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
+| `strategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
+| `ttl` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Both | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Both | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
 | `logger` | `Logger` | console sink | Both | Where records go - one `log(level, event, context)` method |
@@ -2645,8 +2645,8 @@ let cache = MediaCache.create(CacheConfig(
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
-    defaultStrategy: .cacheFirst,                       // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
-    defaultTTL: nil,                                    // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
+    strategy: .cacheFirst,                              // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
+    ttl: nil,                                           // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
 
@@ -2713,14 +2713,14 @@ let cache = MediaCache.create(CacheConfig(
     // ── Keys, layout & behaviour flags (see §"Storage Layout & Filenaming") ─
     includeQueryString: true,
     layout: "mirror",                                   // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming: "original",                          // "original" (default - URL/cacheKey basename) | "uuid"
+    naming: "original",                                 // "original" (default - URL/cacheKey basename) | "uuid"
     ignoreServerHeaders: false,
     cookies: true,                                      // app's cookie store attached to cache requests (iOS HTTPCookieStorage)
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch - nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
-    plugins: [],                                        // [NativeCustomCachePlugin(name: "my-encrypt", config: ["key": 42])]
+    plugins: [],                                        // [NativeCustomCachePlugin(type: "my-encrypt", config: ["key": 42])]
 
     // ── Pluggable backends (see §"The Metadata Index") ──────────────
     storageAdapterType: nil,                            // nil = filesystem store; "sqlite", or a name your C++ registered
@@ -2759,12 +2759,12 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Storage layout & naming (see §"Storage Layout & Filenaming") ─
     layout = "mirror",                                  // "mirror" (default - slashes in cacheKey become folders) | "flat" | "hashed"
-    defaultNaming = "original",                         // "original" (default - URL/cacheKey basename) | "uuid"
+    naming = "original",                                // "original" (default - URL/cacheKey basename) | "uuid"
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
-    defaultStrategy = CacheStrategy.CACHE_FIRST,        // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
-    defaultTTL = null,                                  // seconds; null = server headers; 0 = expire immediately; >0 = explicit
+    strategy = CacheStrategy.CACHE_FIRST,               // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
+    ttl = null,                                         // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
     ignoreServerHeaders = false,
@@ -2864,8 +2864,8 @@ Each `NativeMediaCache.create()` call creates a separate C++ `libmediacache` ins
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
 | `basePath` | `string` | - | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
-| `defaultStrategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
-| `defaultTTL` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
+| `strategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
+| `ttl` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
 | `logger` | `Logger` | console sink | Receives the JS records *and* the native ones forwarded across the bridge |
@@ -2906,7 +2906,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 const shared = {
   name: 'mediacache',
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: 'cache-first',
+  strategy: 'cache-first',
 } as const;
 
 const cache = await MediaCache.create({
@@ -2975,8 +2975,8 @@ of the `retry` block sparse-merges onto the matching lane of
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
   // ── Resolution & freshness ────────────────────────────────────────
-  strategy: "cache-first",                             // overrides MediaCacheConfig.defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately; >0 = explicit
+  strategy: "cache-first",                             // overrides MediaCacheConfig.strategy
+  ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // ignore server Cache-Control / Expires for this call
   includeQueryString: undefined,                       // override the cache-level setting for this call
 
@@ -3024,8 +3024,8 @@ cache-level `retry`.
 
 ```typescript
 const result = await cache.get("https://cdn.example.com/hero.jpg", {
-  strategy: "cache-first",                             // overrides defaultStrategy
-  ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
+  strategy: "cache-first",                             // overrides the cache strategy
+  ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately
   cacheKey: undefined,                                 // override derived key
   version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use cacheKey for variants
   ignoreServerHeaders: false,
@@ -3047,8 +3047,8 @@ cache-level `retry`.
 
 ```dart
 final result = await cache.get(url, options: GetOptions(
-  strategy: CacheStrategy.cacheFirst,                 // overrides defaultStrategy
-  ttl: null,                                          // seconds; null = inherit defaultTTL; 0 = expire immediately
+  strategy: CacheStrategy.cacheFirst,                 // overrides the cache strategy
+  ttl: null,                                          // seconds; null = inherit the cache ttl; 0 = expire immediately
   cacheKey: null,                                     // override derived key
   version: null,                                      // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
   ignoreServerHeaders: false,
@@ -3070,8 +3070,8 @@ cache-level `retry`.
 
 ```typescript
 const result = await cache.get('https://cdn.example.com/hero.jpg', {
-    strategy: 'cache-first',                             // overrides defaultStrategy
-    ttl: undefined,                                      // seconds; undefined = inherit defaultTTL; 0 = expire immediately
+    strategy: 'cache-first',                             // overrides the cache strategy
+    ttl: undefined,                                      // seconds; undefined = inherit the cache ttl; 0 = expire immediately
     cacheKey: undefined,                                 // override derived key
     version: undefined,                                  // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -3093,8 +3093,8 @@ cache-level `retry`.
 
 ```swift
 let result = try cache.get(url, options: GetOptions(
-    strategy: .cacheFirst,                              // overrides CacheConfig.defaultStrategy
-    ttl: nil,                                           // seconds; nil = inherit defaultTTL; 0 = expire immediately
+    strategy: .cacheFirst,                              // overrides CacheConfig.strategy
+    ttl: nil,                                           // seconds; nil = inherit the cache ttl; 0 = expire immediately
     cacheKey: nil,                                      // override derived key
     version: nil,                                       // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders: false,
@@ -3116,8 +3116,8 @@ cache-level `retry`.
 
 ```kotlin
 val result = cache.get(url, GetOptions(
-    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.defaultStrategy
-    ttl = null,                                         // seconds; null = inherit defaultTTL; 0 = expire immediately
+    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.strategy
+    ttl = null,                                         // seconds; null = inherit the cache ttl; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
     ignoreServerHeaders = false,
@@ -3967,12 +3967,12 @@ All built-in web adapters (Cache API, IndexedDB, OPFS, in-memory) work here, and
 **Your explicit settings always win. Server headers are a fallback, never a co-pilot.**
 
 A TTL is a number of **seconds**, and it has exactly three states - the same
-three on every platform, for the cache-wide `defaultTTL` and the per-request
+three on every platform, for the cache-wide `ttl` and the per-request
 `ttl` alike:
 
 | Value | Meaning |
 |-------|---------|
-| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: `defaultTTL`, then `Cache-Control` / `Expires`, then no expiry at all. |
+| **Absent** (`undefined` / `null` / `nil`) | Not specified. Fall through to the next tier: the cache-level `ttl`, then `Cache-Control` / `Expires`, then no expiry at all. |
 | **`0`** | Expire immediately. The entry is written and still readable, but starts out stale, so every read revalidates. |
 | **`> 0`** | An explicit lifetime. Server headers are not consulted at all. |
 
@@ -3984,7 +3984,7 @@ await serverDriven.get(url);                    // Cache-Control / Expires apply
 await serverDriven.get(url, { ttl: null });     // still server-driven
 
 // Positive - an explicit lifetime, whatever the server says.
-const oneHour = MediaCache.create({ storage, defaultTTL: 3600 });
+const oneHour = MediaCache.create({ storage, ttl: 3600 });
 await oneHour.get(url);                         // fresh for an hour
 await oneHour.get(url, { ttl: 60 });            // …but 60s for this one request
 
@@ -3992,8 +3992,8 @@ await oneHour.get(url, { ttl: 60 });            // …but 60s for this one reque
 // that happens. Stored, readable, just never fresh.
 const alwaysRevalidate = MediaCache.create({
   storage,
-  defaultTTL: 0,
-  defaultStrategy: "stale-while-revalidate",
+  ttl: 0,
+  strategy: "stale-while-revalidate",
 });
 ```
 
@@ -4021,7 +4021,7 @@ indefinitely.
 When the library needs to decide a TTL, it checks in this order and stops at the first match:
 
 1. **Per-request `ttl`** - if set, use it (headers ignored)
-2. **Config `defaultTTL`** - if set, use it (headers ignored)
+2. **Config `ttl`** - if set, use it (headers ignored)
 3. **`ignoreServerHeaders: true`** - cache indefinitely
 4. **Server headers** - `Cache-Control` (`immutable`, `no-cache`, `must-revalidate`, `max-age`) then `Expires`
 5. **No TTL, no headers** - cache indefinitely (eviction by size/policy)
@@ -4031,7 +4031,7 @@ exactly as `3600` would. Server headers only matter when you have not set a TTL
 at either tier; if you have, they are never consulted.
 
 The same cascade applies to everything that writes an entry, not just `get()`:
-`put()` and `putFromPath()` inherit `defaultTTL` (they have no response headers
+`put()` and `putFromPath()` inherit the cache-level `ttl` (they have no response headers
 to fall back on, so the cascade ends at step 2), and a streaming or HLS/DASH
 parent entry takes its TTL from the same two tiers.
 
@@ -4039,7 +4039,7 @@ Three modes fall out of the cascade, and it is worth naming them:
 
 | Mode | How to enable | What happens |
 |------|---------------|--------------|
-| **Explicit** | Set `defaultTTL` or per-request `ttl` | You control freshness. Server headers are completely ignored. |
+| **Explicit** | Set `ttl` on the cache or per request | You control freshness. Server headers are completely ignored. |
 | **Server-Driven** *(default)* | Leave TTL absent | `Cache-Control` / `Expires` headers drive freshness. |
 | **Cache-Everything** | Set `ignoreServerHeaders: true` | Content cached indefinitely. Only evicted by size/policy. |
 
@@ -4075,14 +4075,16 @@ These directives tell MediaCache: "you may cache this, but always check with the
 
 To fetch **without** persisting, choose the `network-only` strategy - that is the explicit, predictable way to opt out of storage. This keeps read/write behaviour driven entirely by the chosen strategy rather than by origin headers.
 
+On the native bindings a result is always a file, so a `network-only` body is written to a scratch folder inside the cache directory (`.network-only/`). It never becomes a cache entry: it doesn't count toward `maxSizeBytes`, an existing entry for the same key keeps its own bytes, and a later read won't find it. The path stays valid until the next `network-only` get for the same key, `clear()`, or the cache being opened again. On the JS core nothing is written; the result reads the response body directly.
+
 ### `pin` vs TTL
 
 `pinned: true` prevents an entry from being evicted by size/policy pressure, but it is **orthogonal to TTL**. A pinned entry can still expire (become stale) based on its TTL - it simply won't be removed to make room for other content. See [Pinned Entries](#pinned-entries).
 
 ### Common pitfalls
 
-- **"My app never caches!"** - The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit `defaultTTL` / per-request `ttl`, or enable `ignoreServerHeaders: true`.
-- **"My app caches forever and shows stale content!"** - The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) `defaultTTL`; your explicit TTL always overrides headers.
+- **"My app never caches!"** - The server sends `Cache-Control: no-cache` (or `max-age=0`) and you have no explicit TTL, so entries are marked stale and revalidated on every access. (`no-store` is ignored and does **not** prevent caching.) Fix: set an explicit cache-level or per-request `ttl`, or enable `ignoreServerHeaders: true`.
+- **"My app caches forever and shows stale content!"** - The server sends long `max-age` values or `immutable` and you have no explicit TTL. Fix: set your own (shorter) cache-level `ttl`; your explicit TTL always overrides headers.
 - **"I set `ignoreServerHeaders` but it still fetches from the network!"** - `ignoreServerHeaders` only affects **TTL resolution**; it doesn't change the **fetching strategy**. To avoid network fetches entirely, use `strategy: 'cache-only'`.
 - **"I set `ttl: 0` to disable caching, and it cached anyway."** - `0` is a freshness window of zero, not an opt-out: the entry is written and every read revalidates. Use `strategy: 'network-only'` to skip storage.
 - **"I passed `ttl: null` to clear an inherited TTL, and it kept the old one."** - Absent means "not specifying", so it inherits rather than clears. Pass `0` for "expire immediately", or a positive number for a new lifetime.
@@ -5102,7 +5104,7 @@ val videos = MediaCache.create(context, CacheConfig(
 ```c
 // C API - every mc_create() returns an independent handle
 mc_config_t thumbs_cfg;
-mc_config_init(&thumbs_cfg);   // {0} would ask for default_ttl = "expire immediately"
+mc_config_init(&thumbs_cfg);   // {0} would ask for ttl = "expire immediately"
 thumbs_cfg.base_path = "/var/app/thumbs";
 thumbs_cfg.max_size_bytes = 50 * 1024 * 1024;
 mc_cache_t thumbs = mc_create(&thumbs_cfg);
@@ -6092,6 +6094,109 @@ val cache = MediaCache.create(context, config)
 // Per-request override - sparse-merges per lane onto the cache policy.
 // Here: opt just this one request into HTTP-error retries.
 cache.get(url, GetOptions(retry = RetryConfig(http = HttpRetryConfig(enabled = true, maxRetries = 2))))
+```
+
+<!-- docs:/tabs -->
+
+### Timeouts
+
+`timeouts` bounds how long one network attempt may go without making progress.
+It is set at the cache level (`CacheConfig.timeouts`) and per request
+(`GetOptions.timeouts`, `stream`, prefetch items and video member stores).
+Fields resolve one at a time: the request wins, then the cache config, then the
+defaults. `0` or unset means "inherit".
+
+| Field       | Default  | Bounds                                     |
+|-------------|----------|--------------------------------------------|
+| `connectMs` | `15000`  | TCP + TLS handshake                        |
+| `stallMs`   | `30000`  | The longest gap between received bytes     |
+
+There is no total-duration limit: a large file on a slow but steady connection
+keeps downloading for as long as bytes keep arriving. A timed-out attempt is a
+transport failure (`NetworkTimeoutError` on the web), so the `transport` retry
+lane above decides whether it is retried. A cancelled request is still reported
+as a cancellation, never as a timeout.
+
+On the web the browser does not expose the handshake on its own, so the wait for
+response headers is bounded by `connectMs + stallMs`, and each read of the body
+after that has `stallMs`. Retries cover the wait for headers; a body that stalls
+after the headers arrived fails the request with `NetworkTimeoutError`. A custom
+`request` fetcher that only resolves once the whole body is in (some XHR
+adapters) should call `init.onProgress`: each report counts as progress.
+
+<!-- docs:tabs -->
+
+#### Web / JS
+
+```ts
+const cache = MediaCache.create({
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+// Per request: only `stallMs` changes, `connectMs` stays 10 s.
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+#### React Native
+
+```ts
+import { NativeMediaCache } from "media-cache-react-native";
+
+const cache = await NativeMediaCache.create({
+  name: "mediacache",
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+#### Ionic / Capacitor
+
+```typescript
+import { NativeMediaCache } from 'media-cache-capacitor';
+
+const cache = await NativeMediaCache.create({
+  name: 'mediacache',
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+#### Flutter
+
+```dart
+final cache = await MediaCache.create(CacheConfig(
+  basePath: path,
+  timeouts: const TransportTimeouts(connectMs: 10000, stallMs: 20000),
+));
+
+await cache.get(url, options: GetOptions(
+  timeouts: const TransportTimeouts(stallMs: 60000),
+));
+```
+
+#### iOS / Swift
+
+```swift
+let config = CacheConfig(
+    timeouts: TransportTimeouts(connectMs: 10_000, stallMs: 20_000)
+)
+
+try cache.get(url, options: GetOptions(
+    timeouts: TransportTimeouts(stallMs: 60_000)
+))
+```
+
+#### Android / Kotlin
+
+```kotlin
+val config = CacheConfig(
+    timeouts = TransportTimeouts(connectMs = 10_000, stallMs = 20_000),
+)
+val cache = MediaCache.create(context, config)
+
+cache.get(url, GetOptions(timeouts = TransportTimeouts(stallMs = 60_000)))
 ```
 
 <!-- docs:/tabs -->
@@ -7451,7 +7556,7 @@ config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPol
 
 ```c
 mc_config_t config;
-mc_config_init(&config);              // zeroes, then default_ttl = MC_TTL_UNSET
+mc_config_init(&config);              // zeroes, then ttl = MC_TTL_UNSET
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = 500 * 1024 * 1024;
 config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
@@ -7468,7 +7573,7 @@ mc_cache_t cache = mc_create(&config);
 
 ### Custom Eviction Policies
 
-The eviction policy is pluggable. Implement the interface on any platform to define your own eviction strategy.
+The eviction policy is pluggable. Implement `EvictionPolicy` in TypeScript or `IEvictionPolicy` in C++. Swift, Kotlin, Flutter, React Native and Capacitor run eviction in the C++ core, so they select a C++ policy by its registered type - see [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android).
 
 **TypeScript**
 
@@ -7536,61 +7641,13 @@ mediacache::MediaCacheConfig config;
 config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
 ```
 
-**Kotlin**
-
-```kotlin
-import dev.mediacache.EvictionPolicy
-import dev.mediacache.EvictionEntry
-
-class FIFOEvictionPolicy : EvictionPolicy {
-    override val type = "fifo"
-
-    override fun onAccess(entry: EvictionEntry, nowMs: Long) {
-        // EvictionEntry is a data class - return a mutated copy
-    }
-
-    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> {
-        return entries.sortedBy { it.createdAt }.take(count).map { it.key }
-    }
-}
-
-val cache = MediaCache.create(context, CacheConfig(
-    evictionPolicy = FIFOEvictionPolicy()
-))
-```
-
-**Swift**
-
-```swift
-import MediaCacheKit
-
-final class FIFOEvictionPolicy: EvictionPolicyProtocol {
-    let type = "fifo"
-
-    func onAccess(entry: inout EvictionEntry, now: Int64) {
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
-    }
-
-    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        entries.sorted { $0.createdAt < $1.createdAt }
-               .prefix(count)
-               .map(\.key)
-    }
-}
-
-let cache = MediaCache.create(CacheConfig(
-    evictionPolicy: FIFOEvictionPolicy()
-))
-```
-
 <!-- docs:/platforms -->
 
 <!-- docs:platforms cpp -->
 
 ### Custom C++ Eviction Policies (iOS & Android)
 
-The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
+On iOS and Android eviction runs in the C++ core, so a custom policy is written in C++ and registered with the factory registry. Swift and Kotlin then select it by type with `NativeCustomEvictionPolicy`; their `EvictionPolicy` types are closed to the built-ins and that one. One implementation serves both platforms and survives app process restarts (e.g. background sweep workers).
 
 #### Step 1: Write the C++ policy
 
@@ -8303,7 +8360,7 @@ Two **orthogonal** knobs decide where every cached entry lives on disk:
 | `location` / `name` / `basePath` | *Where the cache root is* | Platform-specific (cache dir, files dir, OPFS bucket, IDB DB, Cache API name). |
 | `layout`      | *How each entry is laid out below the root* | One of `"mirror"` / `"flat"` / `"hashed"`. |
 
-The two layers compose - `location` picks the bucket, `layout` decides the shape inside it. A third knob, `defaultNaming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
+The two layers compose - `location` picks the bucket, `layout` decides the shape inside it. A third knob, `naming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
 
 ### `layout` (cache-level)
 
@@ -8313,20 +8370,20 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
 | `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
 
-### `defaultNaming` (cache-level) and `naming` (per-request)
+### `naming` (cache-level and per-request)
 
 | Naming      | What ends up as the filename                                  |
 | ----------- | ------------------------------------------------------------- |
 | `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
 | `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
 
-Per-request `naming` always wins; otherwise `defaultNaming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+Per-request `naming` always wins; otherwise the cache-level `naming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
 
 ### Layout × Naming matrix
 
-For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
+For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, naming)` pair lands at:
 
-| layout \ defaultNaming | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
+| layout \ naming        | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
 | ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
 | `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
 | `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
@@ -8366,7 +8423,7 @@ import { MediaCache } from 'media-cache';
 const cache = MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default - preserve URL hierarchy
-  defaultNaming: 'original', // default - URL basename
+  naming: 'original', // default - URL basename
 });
 ```
 
@@ -8374,7 +8431,7 @@ const cache = MediaCache.create({
 let cache = MediaCache.create(.init(
     name: "images",
     layout: "mirror",          // default
-    defaultNaming: "original"  // default
+    naming: "original"         // default
 ))
 ```
 
@@ -8382,7 +8439,7 @@ let cache = MediaCache.create(.init(
 val cache = MediaCache.create(ctx, CacheConfig(
     name = "images",
     layout = "mirror",          // default
-    defaultNaming = "original", // default
+    naming = "original", // default
 ))
 ```
 
@@ -8390,7 +8447,7 @@ val cache = MediaCache.create(ctx, CacheConfig(
 final cache = await MediaCache.create(MediaCacheConfig(
   name: 'images',
   layout: 'mirror',          // default
-  defaultNaming: 'original', // default
+  naming: 'original', // default
 ));
 ```
 
@@ -8399,7 +8456,7 @@ final cache = await MediaCache.create(MediaCacheConfig(
 await MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default
-  defaultNaming: 'original', // default
+  naming: 'original', // default
 });
 ```
 
@@ -9701,7 +9758,7 @@ await registerMediaCacheSW("/sw.js");
 const shellCache = MediaCache.create({
   name: "shell",
   storage: new CacheApiStorageAdapter({ cacheName: "shell" }),
-  defaultStrategy: "stale-while-revalidate",
+  strategy: "stale-while-revalidate",
   serviceWorkerControlled: true,
 });
 
@@ -9709,7 +9766,7 @@ const shellCache = MediaCache.create({
 const mediaCache = MediaCache.create({
   name: "mediacache",
   storage: new CacheApiStorageAdapter({ cacheName: "mediacache" }),
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   maxSizeBytes: 500 * 1024 * 1024,
   serviceWorkerControlled: true,
 });
@@ -13091,7 +13148,7 @@ const cache = MediaCache.create({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
   maxSizeBytes: 1024 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   serviceWorkerControlled: false,   // no SW in the main process
 });
 ```
@@ -13205,7 +13262,7 @@ All hooks are **synchronous and blocking** - the cache operation waits for them 
 import { createCache, type MediaCachePlugin } from "media-cache";
 
 const xorEncrypt: MediaCachePlugin = {
-  name: "xor-encrypt",
+  type: "xor-encrypt",
   cacheWillWrite: (url, key, bytes) => {
     // Encrypt before persisting
     const out = new Uint8Array(bytes);
@@ -13634,9 +13691,9 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 | `basePath` / `maxSizeBytes` | N/A (uses storage adapter) | Yes | Yes | Yes | Yes | Yes | Yes (all platforms) |
 | `location` (`cache` / `files` / `documents`) | N/A (browser owns placement) | N/A (takes a resolved path) | Yes (`CacheConfig.location`) | Yes (`CacheConfig.location`, resolved by `MediaCache.create(context, …)`) | Yes (`location`) | Yes (`CacheConfig.location`; desktop needs `basePath`) | Yes (config + per-platform overrides) |
 | `layout` (`mirror` / `flat` / `hashed`) | Yes (FS, OPFS, Cache API, IDB) | Yes (`StorageLayout` enum on `MediaCacheConfig`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (`CacheConfig.layout`) | Yes (config + per-platform overrides) |
-| `defaultNaming` (`original` / `uuid`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`MediaCacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (`CacheConfig.defaultNaming`) | Yes (config + per-platform overrides) |
-| `defaultStrategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `defaultTTL` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `naming` (`original` / `uuid`) | Yes (`MediaCacheConfig.naming`) | Yes (`MediaCacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (`CacheConfig.naming`) | Yes (config + per-platform overrides) |
+| `strategy` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `ttl` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `maxConcurrentDownloads` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `cleanupIntervalMs` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | `logLevel` | Yes | Yes (`mc_config_t.log_level`) | Yes | Yes | Yes | Yes | Yes |
@@ -13687,7 +13744,7 @@ Video prefetch is organized as three separate concerns, with consistent naming o
 |---|---|---|---|
 | **Precache arbitrary files** | Background-download full files at low priority. Not video-specific - goes through the strategy engine, so TTL/eviction/plugins all apply. | `cache.prefetch([url])` | C++ `MediaCache::prefetch()` |
 | **Prefetch first N of a video before playback** | Fetch the first N bytes (or seconds resolved via moov duration) before driving `"prefetching"` → `"prefetchReady"`. | `StreamOptions.prefetchSeconds` / `prefetchBytes` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) with fallback to `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Precedence: stream bytes → stream seconds → cache bytes → cache seconds. | `MediaCacheConfig.videoPrefetch.{prefetchSeconds,prefetchBytes}` (cache-wide default). Per-session prefetch is a post-create call: `mc_session_prefetch_seconds(session, seconds)` - resolves via moov, calls `requestRange(0, bytes)` internally. |
-| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.default_download_mode`. |
+| **Download mode during/after prefetch** | `"progressive"` (default): fetch chunks within `bufferAheadMs` of the playhead, idle when buffer is sufficient, resume when playhead advances. `"full"`: start streaming immediately AND continue downloading the entire file in the background; does **not** block playback. | `StreamOptions.downloadMode` on `cache.stream()` (per-stream; internally `VideoSessionConfig`) / `MediaCacheConfig.videoPrefetch.downloadMode` (cache default). | C API session-creation `download_mode: MC_DOWNLOAD_MODE_PROGRESSIVE \| MC_DOWNLOAD_MODE_FULL \| MC_DOWNLOAD_MODE_DEFAULT`, plus cache-level `mc_config_t.download_mode`. |
 | **Playback buffer size (fetch-ahead window)** | How far ahead of the playhead to keep cached during active streaming. | Per-session `StreamingSessionOptions.fetchAheadSeconds` (seconds; web `StreamOptions.fetchAheadSeconds`), falling back to `MediaCacheConfig.videoPrefetch.fetchAheadSeconds` (seconds). Wired to MSE's `StreamingCacheConfig.prefetchWindowMs` (converted seconds→ms at the entry point). | Per-session `fetchAheadSeconds` (seconds) → C-API `mc_get_options_t.fetch_ahead_seconds` → C++ `StreamingConfig.prefetchWindowMs` (×1000), falling back to the cache-level `mc_config_t.fetch_ahead_seconds`. Android `MediaCacheDataSource` window derives from `fetchAheadSeconds`; iOS maps it to `AVPlayerItem.preferredForwardBufferDuration`. **Default: 10s** on web/C++/Android. |
 
 Cache-level `videoPrefetch` defaults (`downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`) are configurable in every SDK - web `MediaCacheConfig.videoPrefetch`, RN/Capacitor config `videoPrefetch`, Flutter `CacheConfig.videoPrefetch`, Swift/Kotlin `videoPrefetch`/`VideoPrefetchConfig`. A per-session `StreamingSessionOptions` field always wins; when unset, the C++ core (`makeStreamingSession`) and the web SW/MSE paths fall back to the cache-level default, then to the 10s floor.

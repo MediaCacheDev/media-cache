@@ -110,6 +110,8 @@ struct VideoMemberStoreConfig {
     bool prioritySet = false;
     /** Per-video retry override (nullopt = inherit cache policy). */
     std::optional<RetryPolicy> retry;
+    /** Transport timeouts for member fetches; unset fields inherit the cache config. */
+    TransportTimeouts timeouts;
     /** Credentials mode ("include" | "omit" | "same-origin"); empty = unset. */
     std::string credentials;
     /** Tristate ignore-server-headers: -1 unset, 0 false, 1 true. */

@@ -369,7 +369,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   // cachePtr lifetime). Non-owning facade: it must not free the C++ cache.
   MCKitCache *kit =
       [[MCKitCache alloc] initWithBorrowingHandle:(void *)options.cachePtr.longLongValue
-                                  defaultStrategy:(int32_t)cacheStrategy];
+                                         strategy:(int32_t)cacheStrategy];
 
   // HLS detection: an explicit `format` in the stream-options bundle wins
   // (handles signed manifest URLs with no extension); otherwise sniff the path

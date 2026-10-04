@@ -114,6 +114,24 @@ export interface RetryConfig {
   http?: HttpRetryConfig;
 }
 
+/**
+ * How long one download attempt may go without progress before it is
+ * abandoned. A field left `undefined` inherits: per request from
+ * [NativeMediaCacheConfig.timeouts], and from there the native defaults (15 s
+ * connect, 30 s stall).
+ *
+ * A timed-out attempt is a transport failure, so `retry.transport` decides
+ * whether it is tried again. There is no total-duration limit: a long transfer
+ * that keeps receiving bytes is never cut off. iOS has no connect timeout
+ * separate from the stall one, so `connectMs` is ignored there.
+ */
+export interface TransportTimeouts {
+  /** TCP + TLS handshake, in milliseconds. */
+  connectMs?: number;
+  /** The longest gap between received bytes, in milliseconds. */
+  stallMs?: number;
+}
+
 /** Per-status-code negative-cache behaviour. See [NegativeCacheConfig]. */
 export interface StatusNegativeCacheConfig {
   /** Whether this status is remembered at all. */
@@ -326,7 +344,7 @@ export interface NativeMediaCacheConfig {
   /** Absolute path override (ignores `name` and `location`). */
   basePath?: string;
   maxSizeBytes?: number;
-  defaultStrategy?: CacheStrategy;
+  strategy?: CacheStrategy;
   /**
    * Default TTL in seconds.
    *
@@ -338,7 +356,7 @@ export interface NativeMediaCacheConfig {
    * - `0` - expire immediately (forces revalidation every time).
    * - `> 0` - explicit TTL in seconds. Server headers are completely ignored.
    */
-  defaultTTL?: number | null;
+  ttl?: number | null;
   /**
    * Cap on concurrent in-flight downloads.
    *
@@ -410,6 +428,8 @@ export interface NativeMediaCacheConfig {
    * transport lane on (`waitForReconnect: true`, `maxRetries: 3`).
    */
   retry?: RetryConfig;
+  /** Per-attempt transport timeouts. See [TransportTimeouts]. */
+  timeouts?: TransportTimeouts;
   /**
    * Negative caching - remember failures and stop re-requesting a broken
    * asset. Off unless `enabled: true`; see [NegativeCacheConfig].
@@ -498,10 +518,10 @@ export interface NativeMediaCacheConfig {
    * Cache-level default naming strategy applied when no per-call
    * `naming` override is supplied. Defaults to `'original'` (URL basename).
    */
-  defaultNaming?: 'original' | 'uuid';
+  naming?: 'original' | 'uuid';
   /**
    * When `true`, server `Cache-Control` / `Expires` headers are ignored for
-   * every request against this cache; only explicit `defaultTTL` (cache-level)
+   * every request against this cache; only explicit `ttl` (cache-level)
    * or per-request `GetOptions.ttl` decides entry lifetime.
    *
    * Per-request `GetOptions.ignoreServerHeaders` can still override this on a
@@ -691,9 +711,9 @@ export interface StoragePressureConfig {
 export interface GetOptions {
   strategy?: CacheStrategy;
   /**
-   * TTL in seconds for this request. Overrides config-level `defaultTTL`.
+   * TTL in seconds for this request. Overrides config-level `ttl`.
    *
-   * - `undefined` (default) - fall through to `defaultTTL`, then headers.
+   * - `undefined` (default) - fall through to `ttl`, then headers.
    * - `0` - expire immediately.
    * - `> 0` - explicit TTL. Server headers are completely ignored.
    */
@@ -728,6 +748,8 @@ export interface GetOptions {
    * [NativeMediaCacheConfig.retry] - omitted fields inherit the cache default.
    */
   retry?: RetryConfig;
+  /** Per-request transport timeouts; unset fields inherit [NativeMediaCacheConfig.timeouts]. */
+  timeouts?: TransportTimeouts;
   /**
    * Per-request negative-cache override, sparse-merged onto the cache-level
    * [NativeMediaCacheConfig.negativeCache]. `{ consult: false }` is the escape hatch that
@@ -1122,6 +1144,8 @@ export interface VideoMemberStoreConfig {
   ignoreServerHeaders?: boolean;
   /** Per-video retry override; omitted = inherit the cache policy. */
   retry?: RetryConfig;
+  /** Member-fetch transport timeouts; unset fields inherit [NativeMediaCacheConfig.timeouts]. */
+  timeouts?: TransportTimeouts;
 }
 
 export interface SyncResult {

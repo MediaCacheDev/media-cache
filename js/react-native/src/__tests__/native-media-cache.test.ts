@@ -13,8 +13,8 @@ describe("serializeConfig", () => {
     expect(result.name).toBe("test");
     expect(result.location).toBe("cache");
     expect(result.maxSizeBytes).toBe(500 * 1024 * 1024);
-    expect(result.defaultStrategy).toBe(0);
-    expect(result.defaultTTL).toBe(-1);
+    expect(result.strategy).toBe(0);
+    expect(result.ttl).toBe(-1);
     expect(result.maxConcurrentDownloads).toBe(0); // 0 == unlimited
     expect(result.logLevel).toBe("warn");
     expect(result.forwardLogs).toBe(false);
@@ -27,10 +27,10 @@ describe("serializeConfig", () => {
   });
 
   it("maps strategy strings to numbers", () => {
-    expect(serializeConfig({ name: "t", defaultStrategy: "network-first" }).defaultStrategy).toBe(1);
-    expect(serializeConfig({ name: "t", defaultStrategy: "stale-while-revalidate" }).defaultStrategy).toBe(2);
-    expect(serializeConfig({ name: "t", defaultStrategy: "cache-only" }).defaultStrategy).toBe(3);
-    expect(serializeConfig({ name: "t", defaultStrategy: "network-only" }).defaultStrategy).toBe(4);
+    expect(serializeConfig({ name: "t", strategy: "network-first" }).strategy).toBe(1);
+    expect(serializeConfig({ name: "t", strategy: "stale-while-revalidate" }).strategy).toBe(2);
+    expect(serializeConfig({ name: "t", strategy: "cache-only" }).strategy).toBe(3);
+    expect(serializeConfig({ name: "t", strategy: "network-only" }).strategy).toBe(4);
   });
 
   it("serialises the two-lane RetryConfig as a JSON string", () => {
@@ -137,7 +137,7 @@ describe("serializeConfig", () => {
         fetchAheadSeconds: 8,
       },
     });
-    expect(result.videoDefaultDownloadMode).toBe("full");
+    expect(result.videoDownloadMode).toBe("full");
     expect(result.videoPrefetchBytes).toBe(1024);
     expect(result.videoPrefetchSeconds).toBe(3);
     expect(result.videoFetchAheadSeconds).toBe(8);
@@ -145,7 +145,7 @@ describe("serializeConfig", () => {
 
   it("defaults videoPrefetch fields when omitted", () => {
     const result = serializeConfig({ name: "t" });
-    expect(result.videoDefaultDownloadMode).toBe("progressive");
+    expect(result.videoDownloadMode).toBe("progressive");
     expect(result.videoPrefetchBytes).toBe(0);
     expect(result.videoFetchAheadSeconds).toBe(0);
   });

@@ -125,7 +125,7 @@ export class VideoMemberStore {
     this.options = { ...(config.options ?? {}) };
     this.includeQuery = this.options.includeQueryString ?? true;
     this.strategy =
-      this.options.strategy ?? this.cache.defaultStrategy ?? "cache-first";
+      this.options.strategy ?? this.cache.strategy ?? "cache-first";
     // Per-class TTLs accept either the flat `cache.composite` shape or the
     // nested `composite: { … }` get()-sugar shape.
     this.manifestTtl = this.options.manifestTtl ?? this.options.composite?.manifestTtl;
@@ -136,7 +136,8 @@ export class VideoMemberStore {
       this.options.resolveSignedUrl ?? this.cache._config.resolveSignedUrl;
     this.shouldReadCache =
       this.strategy !== "network-first" && this.strategy !== "network-only";
-    this.shouldWriteCache = this.strategy !== "cache-only";
+    this.shouldWriteCache =
+      this.strategy !== "cache-only" && this.strategy !== "network-only";
     this.onMemberWritten = config.onMemberWritten;
   }
 
@@ -214,7 +215,7 @@ export class VideoMemberStore {
     return null;
   }
 
-  /** Persist a member (no-op for cache-only). */
+  /** Persist a member (no-op for cache-only and network-only). */
   async write(
     url: string,
     data: ArrayBuffer,

@@ -454,7 +454,7 @@ describe("MediaCache", () => {
       const c = new MediaCache({
         storage,
         request: fetcher,
-        defaultTTL: 0, // expires immediately
+        ttl: 0, // expires immediately
       });
 
       await c.get("https://cdn.example.com/a.jpg");
@@ -473,7 +473,7 @@ describe("MediaCache", () => {
   describe("plugins", () => {
     it("runs cacheKeyWillResolve hook", async () => {
       const plugin = {
-        name: "test-key-plugin",
+        type: "test-key-plugin",
         cacheKeyWillResolve: vi.fn((_ctx, key: string) => `prefix:${key}`),
       };
 
@@ -490,7 +490,7 @@ describe("MediaCache", () => {
 
     it("runs cacheWillWrite hook to transform data", async () => {
       const plugin = {
-        name: "test-transform-plugin",
+        type: "test-transform-plugin",
         cacheWillWrite: vi.fn((_ctx, data: ArrayBuffer) => {
           // Return the same data (could transform in a real plugin)
           return data;
@@ -510,7 +510,7 @@ describe("MediaCache", () => {
 
     it("runs requestWillStart hook once per get() before network / lookup", async () => {
       const plugin = {
-        name: "test-request-plugin",
+        type: "test-request-plugin",
         requestWillStart: vi.fn(async () => {}),
       };
 
@@ -531,7 +531,7 @@ describe("MediaCache", () => {
 
     it("runs cacheWillRead hook on cache-hit and can transform bytes", async () => {
       const plugin = {
-        name: "test-read-plugin",
+        type: "test-read-plugin",
         cacheWillRead: vi.fn((_ctx, data: ArrayBuffer) => {
           // Rot-13-style reversible transform: XOR each byte with 0xFF.
           // A real plugin might decrypt or verify a signature here.
@@ -604,7 +604,7 @@ describe("MediaCache", () => {
         objectUrl: async () => "fallback://a.jpg",
       };
       const plugin = {
-        name: "test-recover-plugin",
+        type: "test-recover-plugin",
         handlerDidError: vi.fn(async () => fallbackResult),
       };
 
@@ -1668,20 +1668,20 @@ describe("MediaCache", () => {
     });
   });
 
-  // ─── defaultStrategy ────────────────────────────────────
+  // ─── cache-level strategy ────────────────────────────────────
 
-  describe("defaultStrategy", () => {
+  describe("strategy", () => {
     it("defaults to cache-first when not configured", () => {
-      expect(cache.defaultStrategy).toBe("cache-first");
+      expect(cache.strategy).toBe("cache-first");
     });
 
     it("returns configured strategy", () => {
       const custom = new MediaCache({
         storage,
         request: fetcher,
-        defaultStrategy: "network-only",
+        strategy: "network-only",
       });
-      expect(custom.defaultStrategy).toBe("network-only");
+      expect(custom.strategy).toBe("network-only");
       custom.destroy();
     });
   });
@@ -1800,7 +1800,7 @@ describe("MediaCache", () => {
     it("creates with minimal valid config", () => {
       const c = new MediaCache({ storage, request: fetcher });
       expect(c).toBeDefined();
-      expect(c.defaultStrategy).toBe("cache-first");
+      expect(c.strategy).toBe("cache-first");
       c.destroy();
     });
 
@@ -1825,8 +1825,8 @@ describe("MediaCache", () => {
 
     it("creates with all strategy types", () => {
       for (const strategy of ["cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only"] as const) {
-        const c = new MediaCache({ storage, request: fetcher, defaultStrategy: strategy });
-        expect(c.defaultStrategy).toBe(strategy);
+        const c = new MediaCache({ storage, request: fetcher, strategy: strategy });
+        expect(c.strategy).toBe(strategy);
         c.destroy();
       }
     });
@@ -1843,9 +1843,9 @@ describe("MediaCache", () => {
       c.destroy();
     });
 
-    it("honors defaultTTL in config", () => {
-      const c = new MediaCache({ storage, request: fetcher, defaultTTL: 60 });
-      expect(c._config.defaultTTL).toBe(60);
+    it("honors cache-level ttl in config", () => {
+      const c = new MediaCache({ storage, request: fetcher, ttl: 60 });
+      expect(c._config.ttl).toBe(60);
       c.destroy();
     });
 

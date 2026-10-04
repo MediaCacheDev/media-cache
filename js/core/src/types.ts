@@ -16,6 +16,8 @@ export interface DownloadToStorageInit {
   signal?: AbortSignal;
   /** Native byte-progress callback (`total` is null when unknown). */
   onProgress?: (received: number, total: number | null) => void;
+  /** Transport timeouts already resolved against the cache config. */
+  timeouts?: TransportTimeouts;
 }
 
 /** Result of a {@link StorageAdapter.downloadToStorage} call. */
@@ -293,6 +295,11 @@ export type InvalidationMode = "soft" | "hard";
  */
 export interface FetcherInit extends RequestInit {
   onProgress?: (event: { bytesReceived: number; totalBytes: number | null }) => void;
+  /**
+   * Per-request override read by the cache's own timeout layer, which strips
+   * it - a custom `MediaCacheConfig.request` fetcher never receives it.
+   */
+  timeouts?: TransportTimeouts;
 }
 
 export type Fetcher = (
@@ -636,7 +643,7 @@ export interface MediaCacheConfig {
   headers?: Record<string, string>;
   /** Credentials mode for all fetch requests (e.g. "include" for cross-origin cookies). */
   credentials?: RequestCredentials;
-  defaultStrategy?: CacheStrategy;
+  strategy?: CacheStrategy;
   /**
    * How a video's bytes are laid out. Undefined (the default) resolves to
    * `"whole"` - one file - except where the storage adapter cannot do that, or
@@ -680,7 +687,7 @@ export interface MediaCacheConfig {
    * Flutter, Capacitor) and in the C++ core, which spells *absent* as `-1`
    * because `int64_t` has no null. Any other negative also reads as absent.
    */
-  defaultTTL?: number | null;
+  ttl?: number | null;
   /**
    * Soft cap on total cached bytes. Eviction sweeps at the next opportunity
    * once usage exceeds this value. Defaults to **500 MiB** (524_288_000),
@@ -729,6 +736,8 @@ export interface MediaCacheConfig {
   cacheProgressIntervalMs?: number;
   cacheProgressMinBytes?: number;
   retry?: RetryConfig;
+  /** Per-attempt transport timeouts for every fetch. See {@link TransportTimeouts}. */
+  timeouts?: TransportTimeouts;
   /**
    * Negative caching - stop re-requesting an asset that keeps failing.
    * Off until `{ enabled: true }`; see {@link NegativeCacheConfig}.
@@ -805,7 +814,7 @@ export interface MediaCacheConfig {
    * `naming` override is absent. Default: `"original"` (use the URL
    * basename). Per-request `options.naming` always wins.
    */
-  defaultNaming?: NamingStrategy;
+  naming?: NamingStrategy;
   /** Cache synchronisation options. */
   sync?: SyncConfig;
   /**
@@ -937,6 +946,27 @@ export interface RetryConfig {
   transport?: TransportRetryConfig;
   /** HTTP lane - retryable error statuses. Default: disabled. */
   http?: HttpRetryConfig;
+}
+
+/**
+ * How long one download attempt may go without progress before it is
+ * abandoned with a `NetworkTimeoutError`. A field left `undefined` inherits:
+ * per request from `MediaCacheConfig.timeouts`, and from there the defaults
+ * (15 s connect, 30 s stall).
+ *
+ * A timed-out attempt is a transport failure, so `retry.transport` decides
+ * whether it is tried again. There is no total-duration limit: a long transfer
+ * that keeps receiving bytes is never cut off.
+ *
+ * `fetch` does not separate connecting from waiting for the first byte, so in
+ * JavaScript the wait for response headers is bounded by `connectMs + stallMs`
+ * - the longest the native engines allow for the same two phases.
+ */
+export interface TransportTimeouts {
+  /** TCP + TLS handshake, in milliseconds. */
+  connectMs?: number;
+  /** The longest gap between received bytes, in milliseconds. */
+  stallMs?: number;
 }
 
 // ─── Negative caching (remembering a failure) ────────────────────────────
@@ -1239,9 +1269,9 @@ export interface CacheRequestOptions {
   logLevel?: import("./logging/index.js").LogLevel;
   strategy?: CacheStrategy;
   /**
-   * TTL in seconds for this request only, overriding the cache's `defaultTTL`.
+   * TTL in seconds for this request only, overriding the cache's `ttl`.
    *
-   * - `undefined` / `null` - not specified: inherit `defaultTTL`, then server
+   * - `undefined` / `null` - not specified: inherit `ttl`, then server
    *   headers. Passing `null` inherits rather than clears.
    * - `0` - expire immediately; the entry is written but starts out stale, so
    *   every read revalidates.
@@ -1267,6 +1297,8 @@ export interface CacheRequestOptions {
    */
   staleIfError?: boolean | number;
   retry?: RetryConfig;
+  /** Per-request transport timeouts; unset fields inherit {@link MediaCacheConfig.timeouts}. */
+  timeouts?: TransportTimeouts;
   /**
    * Negative-cache override for this request - see
    * {@link MediaCacheConfig.negativeCache}. Fields sparse-merge onto the
@@ -2113,7 +2145,7 @@ export interface StreamEventMap {
  * 6. `handlerDidError` - recover from a thrown error by returning a result.
  */
 export interface MediaCachePlugin {
-  name: string;
+  type: string;
   requestWillStart?(context: PluginContext): Promise<void> | void;
   cacheKeyWillResolve?(
     context: PluginContext,

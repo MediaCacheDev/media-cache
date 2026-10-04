@@ -39,7 +39,7 @@ final class SqliteAdapterE2ETests: XCTestCase {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 4 * 1024 * 1024,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             storageAdapterType: storage,
             indexAdapterType: index
         ))

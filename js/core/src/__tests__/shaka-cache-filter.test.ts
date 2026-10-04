@@ -158,14 +158,15 @@ describe("attachShakaCacheFilter (member-backed)", () => {
 
   // ─── Strategy ───────────────────────────────────────────────
 
-  it("network-only skips cache reads but still writes members", async () => {
+  it("network-only neither reads nor writes members", async () => {
     attachShakaCacheFilter(player, cache, { strategy: "network-only" });
     await startStream();
 
     const segUrl = "https://cdn.example.com/seg_no.m4s";
     await engine.fireResponse(0, res(segUrl, new Uint8Array([2, 3]).buffer as ArrayBuffer));
-    expect(await members().has(segUrl)).toBe(true);
+    expect(await members().has(segUrl)).toBe(false);
 
+    await members().write(segUrl, new Uint8Array([2, 3]).buffer as ArrayBuffer);
     const request = req(segUrl);
     await engine.fireRequest(0, request);
     expect(request.uris[0]).toBe(segUrl); // no blob rewrite
@@ -187,8 +188,8 @@ describe("attachShakaCacheFilter (member-backed)", () => {
     expect(await members().has("https://cdn.example.com/new_seg.m4s")).toBe(false);
   });
 
-  it("inherits defaultStrategy from cache", async () => {
-    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
+  it("inherits the strategy from cache", async () => {
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), strategy: "network-only" });
     const engine2 = makeMockEngine();
     attachShakaCacheFilter(makeMockPlayer(engine2), c2);
     await engine2.fireResponse(0, res(MANIFEST_URL, new TextEncoder().encode("#EXTM3U").buffer as ArrayBuffer));

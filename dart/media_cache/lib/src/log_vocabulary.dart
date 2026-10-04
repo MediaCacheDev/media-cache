@@ -37,6 +37,8 @@ class LogEvents {
   static const String lifecycleConfigRejected = 'lifecycle.config_rejected';
   /// An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour.
   static const String configOptionDowngraded = 'config.option_downgraded';
+  /// The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created.
+  static const String configUnknownKey = 'config.unknown_key';
   /// Served from cache without contacting the network.
   static const String cacheHit = 'cache.hit';
   /// Not in cache; a download will follow unless the strategy forbids it.

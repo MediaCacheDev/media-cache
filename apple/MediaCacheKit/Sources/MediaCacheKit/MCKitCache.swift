@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Ownership model (Android parity): the bridge builds the C++
 /// `mediacache::MediaCache*` itself (keeping its rich ObjC++ config logic), then
-/// **transfers ownership** to this facade via ``init(adoptingHandle:defaultStrategy:)``.
+/// **transfers ownership** to this facade via ``init(adoptingHandle:strategy:)``.
 /// MediaCacheKit then owns the native cache; the bridge stores this facade and
 /// **borrows** ``cppHandle`` for the hot paths (the JSI `InstanceRegistry`, the
 /// imperative C++ calls, and the player). One C++ instance, many borrowers.
@@ -20,12 +20,12 @@ public final class MCKitCache: NSObject {
     public let cache: MediaCache
 
     /// Adopt a C++ `mediacache::MediaCache*` (cast to a raw pointer), taking
-    /// ownership. `defaultStrategy` mirrors the strategy the bridge configured on
+    /// ownership. `strategy` mirrors the strategy the bridge configured on
     /// the C++ cache (used when a per-call strategy isn't supplied).
-    @objc public init(adoptingHandle handle: UnsafeMutableRawPointer, defaultStrategy: Int32) {
+    @objc public init(adoptingHandle handle: UnsafeMutableRawPointer, strategy: Int32) {
         let native = MCNativeCache(adoptingHandle: handle)
         self.cache = MediaCache(adopting: native,
-                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+                                strategy: CacheStrategy(rawValue: strategy) ?? .cacheFirst)
         super.init()
     }
 
@@ -45,16 +45,16 @@ public final class MCKitCache: NSObject {
     /// none need a cache-level resolver here. Callers that genuinely need one can
     /// use `MCNativeCache(configJSON:resolveSignedUrl:)` directly.
     ///
-    /// `defaultStrategy` mirrors the config's `defaultStrategy` so per-call
+    /// `strategy` mirrors the config's `strategy` so per-call
     /// omissions resolve identically to the adopt path. Returns nil if
     /// `configJSON` is non-empty but not a parseable JSON object.
-    @objc public init?(configJSON: String, defaultStrategy: Int32) {
+    @objc public init?(configJSON: String, strategy: Int32) {
         guard let native = MCNativeCache(configJSON: configJSON,
                                          resolveSignedUrl: nil) else {
             return nil
         }
         self.cache = MediaCache(adopting: native,
-                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+                                strategy: CacheStrategy(rawValue: strategy) ?? .cacheFirst)
         super.init()
     }
 
@@ -71,7 +71,7 @@ public final class MCKitCache: NSObject {
     /// survives with modules off. Include a CMediaCache header *before* the
     /// generated one, as the bridges do.
     @objc public init?(configJSON: String,
-                       defaultStrategy: Int32,
+                       strategy: Int32,
                        logHandler: MCLogHandler?,
                        forwardTrace: Bool) {
         guard let native = MCNativeCache(configJSON: configJSON,
@@ -82,7 +82,7 @@ public final class MCKitCache: NSObject {
         }
         self.cache = MediaCache(
             adopting: native,
-            defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst,
+            strategy: CacheStrategy(rawValue: strategy) ?? .cacheFirst,
             // The Swift SDK's records join the core's rather than going only to
             // the unified log, so the host's one sink covers the whole stack.
             logSink: logHandler.map(BlockMediaCacheLogger.init)
@@ -94,10 +94,10 @@ public final class MCKitCache: NSObject {
     /// cross-plugin use where the native cache is owned elsewhere (e.g. Flutter's
     /// cache plugin owns the `cachePtr`; its player plugin borrows it). The caller
     /// must keep `handle` alive for this facade's lifetime.
-    @objc public init(borrowingHandle handle: UnsafeMutableRawPointer, defaultStrategy: Int32) {
+    @objc public init(borrowingHandle handle: UnsafeMutableRawPointer, strategy: Int32) {
         let native = MCNativeCache(borrowingHandle: handle)
         self.cache = MediaCache(adopting: native,
-                                defaultStrategy: CacheStrategy(rawValue: defaultStrategy) ?? .cacheFirst)
+                                strategy: CacheStrategy(rawValue: strategy) ?? .cacheFirst)
         super.init()
     }
 
@@ -121,7 +121,7 @@ public final class MCKitCache: NSObject {
                                      downloadMode: String?,
                                      videoEvictionMode: String?,
                                      optionsJSON: String?) -> AVPlayerItem {
-        let strat = CacheStrategy(rawValue: strategy) ?? cache.defaultStrategy
+        let strat = CacheStrategy(rawValue: strategy) ?? cache.strategy
         let options = MCKitCache.parseOptions(optionsJSON,
                                               strategy: strat,
                                               downloadMode: downloadMode,
@@ -173,7 +173,8 @@ public final class MCKitCache: NSObject {
         // URL (legacy). `hlsAsset` reads it off `options.request.cacheKey`.
         let cacheKey = (obj["cacheKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let req = GetOptions(strategy: strategy, cacheKey: cacheKey,
-                             headers: headers, includeQueryString: includeQS)
+                             headers: headers, includeQueryString: includeQS,
+                             timeouts: TransportTimeouts(dictionary: obj["timeouts"]))
 
         // Explicit args (separate view props) win over anything in the JSON bundle.
         let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"

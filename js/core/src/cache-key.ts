@@ -262,21 +262,21 @@ function percentEncode(s: string, set: string): string {
  * 1. Explicit `options.filename` - wins regardless of `naming`.
  * 2. Per-call `options.naming` - `"uuid"` mints a UUID with the URL's
  *    extension; `"original"` falls through to the URL basename.
- * 3. `cacheConfig.defaultNaming` - same semantics as (2), used only
+ * 3. `cacheConfig.naming` - same semantics as (2), used only
  *    when the per-call `naming` is absent.
  * 4. URL basename (default behaviour).
  */
 export function resolveFilename(
   url: string,
   options?: CacheRequestOptions,
-  cacheConfig?: { defaultNaming?: NamingStrategy }
+  cacheConfig?: { naming?: NamingStrategy }
 ): string {
   if (options?.filename) {
     return options.filename;
   }
 
   const effectiveNaming: NamingStrategy | undefined =
-    options?.naming ?? cacheConfig?.defaultNaming;
+    options?.naming ?? cacheConfig?.naming;
 
   if (effectiveNaming === "uuid") {
     return `${generateUuid()}${getExtension(url)}`;

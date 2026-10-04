@@ -188,7 +188,7 @@ describe("Generic data caching", () => {
       const cache = new MediaCache({
         storage,
         request: fetcher,
-        defaultStrategy: "cache-first",
+        strategy: "cache-first",
       });
 
       await cache.get("https://api.example.com/a");

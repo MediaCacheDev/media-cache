@@ -39,7 +39,7 @@ All hooks are **synchronous and blocking** - the cache operation waits for them 
 import { createCache, type MediaCachePlugin } from "media-cache";
 
 const xorEncrypt: MediaCachePlugin = {
-  name: "xor-encrypt",
+  type: "xor-encrypt",
   cacheWillWrite: (url, key, bytes) => {
     // Encrypt before persisting
     const out = new Uint8Array(bytes);

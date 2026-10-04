@@ -529,6 +529,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     httpReq.url = entry.request.url;
     httpReq.method = "GET";
     httpReq.headers = entry.request.headers;
+    httpReq.applyTimeouts(entry.request.timeouts.over(defaultTimeouts_));
 
     if (entry.request.fromBytes >= 0) {
         std::ostringstream rangeVal;
@@ -1015,7 +1016,8 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                                        ProgressCallback onProgress,
                                        CompletionCallback onComplete,
                                        const std::unordered_map<std::string, std::string>& headers,
-                                       std::optional<RetryPolicy> retryOverride) {
+                                       std::optional<RetryPolicy> retryOverride,
+                                       TransportTimeouts timeouts) {
     auto missing = store_.getMissing(key, fromBytes, toBytes);
 
     if (missing.empty()) {
@@ -1052,6 +1054,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
         req.priority = priority;
         req.headers = headers;
         req.retryOverride = retryOverride;
+        req.timeouts = timeouts;
 
         auto subComplete = [=](const DownloadResult& sub) {
             totalBytes->fetch_add(sub.bytesDownloaded);

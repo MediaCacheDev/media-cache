@@ -161,15 +161,15 @@ describe("attachDashCacheInterceptor (member-backed)", () => {
 
   // ─── Strategy ───────────────────────────────────────────────
 
-  it("network-only skips cache reads but still writes members", async () => {
+  it("network-only neither reads nor writes members", async () => {
     attachDashCacheInterceptor(player, cache, { strategy: "network-only" });
     await startStream(player);
 
     const segUrl = "https://cdn.example.com/seg_no.m4s";
     await player.fireResponse({ url: segUrl, status: 200, data: new Uint8Array([4, 5, 6]).buffer as ArrayBuffer });
-    expect(await members(cache).has(segUrl)).toBe(true);
+    expect(await members(cache).has(segUrl)).toBe(false);
 
-    // ...but the request filter never rewrites to a blob.
+    await members(cache).write(segUrl, new Uint8Array([4, 5, 6]).buffer as ArrayBuffer);
     const req = await player.fireRequest({ url: segUrl });
     expect(req.url).toBe(segUrl);
   });
@@ -190,8 +190,8 @@ describe("attachDashCacheInterceptor (member-backed)", () => {
     expect(await members(cache).has("https://cdn.example.com/other.m4s")).toBe(false);
   });
 
-  it("inherits defaultStrategy from the cache", async () => {
-    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), defaultStrategy: "network-only" });
+  it("inherits the strategy from the cache", async () => {
+    const c2 = new MediaCache({ storage: new MemoryStorageAdapter(), request: vi.fn(), strategy: "network-only" });
     const p2 = makeMockPlayer();
     attachDashCacheInterceptor(p2, c2);
     await p2.fireResponse({ url: MPD_URL, status: 200, data: "<MPD/>" });

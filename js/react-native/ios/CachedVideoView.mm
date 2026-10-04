@@ -181,7 +181,7 @@
             cfg.http = mediacache::createURLSessionHttp();
             auto* c = new mediacache::MediaCache(cfg);
             _ownedKit = [[MCKitCache alloc] initWithAdoptingHandle:c
-                                                   defaultStrategy:static_cast<int32_t>(cfg.defaultStrategy)];
+                                                          strategy:static_cast<int32_t>(cfg.strategy)];
             kit = _ownedKit;
         }
 

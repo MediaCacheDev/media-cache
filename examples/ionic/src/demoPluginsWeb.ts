@@ -31,7 +31,7 @@ function bump(hook: string): void {
 
 /** Hook signatures are structural - the engine calls whatever is present. */
 interface JsPlugin {
-  name: string;
+  type: string;
   requestWillStart?(ctx: unknown): void;
   cacheKeyWillResolve?(ctx: unknown, key: string): string;
   cacheWillRead?(ctx: unknown, data: ArrayBuffer): ArrayBuffer;
@@ -51,14 +51,14 @@ function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
 export const demoWebPlugins = {
   /** Ciphertext at rest; plaintext to the caller. */
   xorEncrypt: (key = 0x42): JsPlugin => ({
-    name: 'xor-encrypt',
+    type: 'xor-encrypt',
     cacheWillWrite: (_ctx, data) => xorBytes(data, key),
     cacheWillRead: (_ctx, data) => xorBytes(data, key),
   }),
 
   /** Observational only: records every firing, changes nothing. */
   hookCounter: (): JsPlugin => ({
-    name: 'hook-counter',
+    type: 'hook-counter',
     requestWillStart: () => bump('requestWillStart'),
     cacheKeyWillResolve: (_ctx, key) => {
       bump('cacheKeyWillResolve');
@@ -84,13 +84,13 @@ export const demoWebPlugins = {
 
   /** Namespaces every key, so the entry is only findable by the new one. */
   keyPrefix: (prefix = 'p/'): JsPlugin => ({
-    name: 'key-prefix',
+    type: 'key-prefix',
     cacheKeyWillResolve: (_ctx, key) => prefix + key,
   }),
 
   /** The "pin this asset" case, expressed as a hook rather than a schema flag. */
   evictVeto: (protectedPrefix = 'pinned/'): JsPlugin => ({
-    name: 'evict-veto',
+    type: 'evict-veto',
     cacheWillEvict: (_ctx, key) =>
       protectedPrefix === '' ? true : !key.startsWith(protectedPrefix),
   }),
@@ -120,7 +120,7 @@ export const demoPluginCountersWeb = {
     // four factories". The web answer is the same claim about this module:
     // all four twins are exported and constructible.
     const built = Object.values(demoWebPlugins).map((make) => make());
-    return { loaded: built.length === 4 && built.every((p) => !!p.name) };
+    return { loaded: built.length === 4 && built.every((p) => !!p.type) };
   },
   async getCounter({ hook }: { hook: string }): Promise<{ value: number }> {
     return { value: counters[hook] ?? 0 };

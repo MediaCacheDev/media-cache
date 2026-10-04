@@ -74,7 +74,7 @@ protected:
         std::memset(&cfg, 0, sizeof(cfg));
         std::string base = testDir_.string();
         cfg.base_path = base.c_str();
-        cfg.default_ttl = MC_TTL_UNSET;
+        cfg.ttl = MC_TTL_UNSET;
         cache_ = mc_create(&cfg);
         ASSERT_NE(cache_, nullptr);
     }
@@ -236,7 +236,7 @@ TEST(CapiFetchAheadTest, DefaultIsTenSeconds) {
     std::memset(&cfg, 0, sizeof(cfg));
     std::string base = dir.string();
     cfg.base_path = base.c_str();
-    cfg.default_ttl = MC_TTL_UNSET;
+    cfg.ttl = MC_TTL_UNSET;
     mc_cache_t cache = mc_create(&cfg);
     ASSERT_NE(cache, nullptr);
     EXPECT_EQ(mc_get_fetch_ahead_ms(cache), 10000);
@@ -253,7 +253,7 @@ TEST(CapiFetchAheadTest, ReflectsConfiguredValue) {
     std::memset(&cfg, 0, sizeof(cfg));
     std::string base = dir.string();
     cfg.base_path = base.c_str();
-    cfg.default_ttl = MC_TTL_UNSET;
+    cfg.ttl = MC_TTL_UNSET;
     cfg.fetch_ahead_seconds = 25;
     mc_cache_t cache = mc_create(&cfg);
     ASSERT_NE(cache, nullptr);

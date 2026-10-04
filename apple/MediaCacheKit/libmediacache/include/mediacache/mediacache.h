@@ -97,13 +97,13 @@ typedef enum {
 } mc_video_shape_t;
 
 // Cache config - fromBytes from mc_config_init, then set the fields you care about.
-// Zero-initialising means "use the default" for every field except default_ttl,
+// Zero-initialising means "use the default" for every field except ttl,
 // where 0 is the real value "expire immediately" (see MC_TTL_UNSET).
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       // 0 = use default (500MB)
-    int default_strategy;         // CacheStrategy int (0=CacheFirst)
-    int64_t default_ttl;          // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
+    int strategy;         // CacheStrategy int (0=CacheFirst)
+    int64_t ttl;          // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     int max_concurrent_downloads; // 0 = use default (6)
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
     int log_level;                // mc_log_level_t; 0 = unset → process level (warn)
@@ -154,7 +154,7 @@ typedef struct {
     int64_t prefetch_bytes;             // 0 = no initial prefetch (explicit bytes win over seconds)
     int64_t prefetch_seconds;           // 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0
     int64_t fetch_ahead_seconds;        // sliding fetch-ahead window. 0 = use default (10s)
-    int default_download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
+    int download_mode;      // MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1)
 
     int include_query_string;           // -1 = use default (true), 0 = false, 1 = true
 
@@ -174,7 +174,7 @@ typedef struct {
     // Cache-level default NamingStrategy as a string ("original" | "uuid").
     // Per-call `mc_get_options_t.naming` always wins. NULL or
     // empty defaults to "original" (URL basename).
-    const char* default_naming;
+    const char* naming;
 
     // Config-level signed URL resolver (optional). Same signature as per-request one.
     int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
@@ -257,6 +257,11 @@ typedef struct {
     // silently shifts every field after it in any mirror that has not caught
     // up. Additions go here.
     const char* negative_cache_json;
+    // Transport timeouts in ms. 0 (calloc default) = engine default (15 s
+    // connect, 30 s stall). There is no total-duration limit: a long transfer
+    // that keeps receiving bytes is never cut off.
+    int64_t connect_timeout_ms;  // TCP + TLS handshake
+    int64_t stall_timeout_ms;    // no bytes received for this long → abort the attempt
 } mc_config_t;
 
 /*
@@ -509,9 +514,13 @@ typedef struct {
     // cache-level policy. `{"consult":false}` is the escape hatch behind a
     // user-facing "try again": it bypasses an active suppression window for
     // this one request without erasing the history that justified it. NULL =
-    // use the cache policy. Appended, for the reason on mc_config_t's last
-    // field.
+    // use the cache policy. Appended, for the reason on mc_config_t's
+    // negative_cache_json.
     const char* negative_cache_json;
+    // Per-request transport timeouts in ms; 0 (calloc default) = inherit the
+    // cache-level value. Same meaning as on mc_config_t.
+    int64_t connect_timeout_ms;
+    int64_t stall_timeout_ms;
 } mc_get_options_t;
 
 /* Zeroes the struct and sets ttl to MC_TTL_UNSET. See mc_config_init. */
@@ -607,10 +616,10 @@ int mc_invalidate_many(mc_cache_t cache, const char** keys, int count);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
-// Prefetch strategy constants for mc_create_session and mc_config_t.default_download_mode
+// Prefetch strategy constants for mc_create_session and mc_config_t.download_mode
 #define MC_DOWNLOAD_MODE_PROGRESSIVE  0
 #define MC_DOWNLOAD_MODE_FULL         1
-#define MC_DOWNLOAD_MODE_DEFAULT     -1  // Use cache-level default_download_mode
+#define MC_DOWNLOAD_MODE_DEFAULT     -1  // Use cache-level download_mode
 
 // Streaming
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
@@ -1032,6 +1041,9 @@ typedef struct {
     // (legacy). Non-empty → use verbatim so distinct manifest/segment URLs group
     // under one video entry; the URLs are still used for fetches + member ids.
     const char* cache_key;
+    // Member-fetch transport timeouts in ms; 0 = inherit the cache-level value.
+    int64_t connect_timeout_ms;
+    int64_t stall_timeout_ms;
 } mc_video_member_config_t;
 
 /* Zeroes the struct and sets all four TTLs to MC_TTL_UNSET. See mc_config_init. */

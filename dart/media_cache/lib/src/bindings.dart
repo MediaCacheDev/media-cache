@@ -10,9 +10,9 @@ final class McConfig extends Struct {
   @Int64()
   external int maxSizeBytes;
   @Int32()
-  external int defaultStrategy;
+  external int strategy;
   @Int64()
-  external int defaultTTL;
+  external int ttl;
   @Int32()
   external int maxConcurrentDownloads;
   @Int64()
@@ -101,7 +101,7 @@ final class McConfig extends Struct {
   @Int64()
   external int fetchAheadSeconds;
   @Int32()
-  external int defaultDownloadMode;
+  external int downloadMode;
   @Int32()
   external int includeQueryString;
   /// stale-if-error (RFC 5861). Calloc-safe encoding mirroring the C
@@ -116,7 +116,7 @@ final class McConfig extends Struct {
   @Int32()
   external int layout;
   /// `'original' | 'uuid'`. NULL / empty -> `'original'`.
-  external Pointer<Utf8> defaultNaming;
+  external Pointer<Utf8> naming;
 
   // The remaining fields mirror the tail of the C `mc_config_t` so the struct
   // layout matches exactly (Dart `calloc<McConfig>()` must allocate the full C
@@ -172,6 +172,12 @@ final class McConfig extends Struct {
   /// [retryConfigJson] because a mid-struct insert here silently shifts every
   /// later field - see the note on the C `mc_config_t`'s last member.
   external Pointer<Utf8> negativeCacheJson;
+
+  /// Transport timeouts in ms; 0 = engine default (15 s connect, 30 s stall).
+  @Int64()
+  external int connectTimeoutMs;
+  @Int64()
+  external int stallTimeoutMs;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -311,9 +317,13 @@ final class McGetOptions extends Struct {
   /// Per-request negative cache override (JSON), sparse-merged over the cache
   /// policy. `{"consult":false}` bypasses an active suppression window for this
   /// one request without erasing the history behind it - the shape a
-  /// user-facing "try again" wants. NULL = use the cache policy. Trailing
-  /// field; keep it last.
+  /// user-facing "try again" wants. NULL = use the cache policy.
   external Pointer<Utf8> negativeCacheJson;
+  /// Per-request transport timeouts in ms; 0 = inherit the cache-level value.
+  @Int64()
+  external int connectTimeoutMs;
+  @Int64()
+  external int stallTimeoutMs;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────
@@ -930,6 +940,11 @@ final class McVideoMemberConfig extends Struct {
   external Pointer<Utf8> version;
   // Explicit composite parent identity; NULL/empty → derive from the first URL.
   external Pointer<Utf8> cacheKey;
+  // Member-fetch transport timeouts in ms; 0 = inherit the cache-level value.
+  @Int64()
+  external int connectTimeoutMs;
+  @Int64()
+  external int stallTimeoutMs;
 }
 
 typedef McVideoMemberCreateNative = Pointer<Void> Function(

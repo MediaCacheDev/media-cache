@@ -44,7 +44,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "urlSource.direct": "core-concepts/signed-urls-custom-keys#without-a-resolver-custom-keys-only",
   "urlSource.resolver": "core-concepts/signed-urls-custom-keys#cache-level-resolver",
   layout: "storage/storage-layout-filenaming#layout-cache-level",
-  defaultNaming: "storage/storage-layout-filenaming#defaultnaming-cache-level-and-naming-per-request",
+  defaultNaming: "storage/storage-layout-filenaming#naming-cache-level-and-per-request",
 
   "section:general": "getting-started/configuration",
   maxSize: "eviction-cleanup/eviction-expiry",
@@ -182,7 +182,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "perItemStrategy.stale-while-revalidate": "core-concepts/cache-strategies#reactive-stale-while-revalidate",
   "perItemStrategy.cache-only": "core-concepts/cache-strategies",
   "perItemStrategy.network-only": "core-concepts/cache-strategies",
-  perItemNaming: "storage/storage-layout-filenaming#defaultnaming-cache-level-and-naming-per-request",
+  perItemNaming: "storage/storage-layout-filenaming#naming-cache-level-and-per-request",
   perItemPriority: "getting-started/per-request-options",
   perItemCredentials: "platform-integration/networking-http-adapters#cookies-and-sessions",
   perItemUrlSource: "core-concepts/signed-urls-custom-keys#item-level-resolver-takes-precedence",
@@ -206,7 +206,7 @@ export const DOCS_LINKS: Record<string, string> = {
 
   "section:perItemIdentity": "getting-started/per-request-options",
   perItemCacheKey: "core-concepts/signed-urls-custom-keys#without-a-resolver-custom-keys-only",
-  perItemFilename: "storage/storage-layout-filenaming#defaultnaming-cache-level-and-naming-per-request",
+  perItemFilename: "storage/storage-layout-filenaming#naming-cache-level-and-per-request",
   perItemTags: "core-concepts/cache-invalidation",
   perItemHeaders: "platform-integration/networking-http-adapters#dynamic-auth-headers",
 

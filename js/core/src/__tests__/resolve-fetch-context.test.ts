@@ -69,7 +69,7 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
   describe("scalar precedence (call > entry > config)", () => {
     it("returns cache-config defaults when entry+call are absent", () => {
       const cfg = makeConfig({
-        defaultStrategy: "network-first",
+        strategy: "network-first",
         credentials: "include",
         ignoreServerHeaders: true,
         includeQueryString: false,
@@ -82,7 +82,7 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
     });
 
     it("entry overrides config", () => {
-      const cfg = makeConfig({ defaultStrategy: "cache-first", credentials: "omit" });
+      const cfg = makeConfig({ strategy: "cache-first", credentials: "omit" });
       const entry = makeEntry({ strategy: "stale-while-revalidate", credentials: "include" });
       const out = resolveFetchContext({}, entry, cfg);
       expect(out.strategy).toBe("stale-while-revalidate");
@@ -90,7 +90,7 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
     });
 
     it("call overrides entry and config", () => {
-      const cfg = makeConfig({ defaultStrategy: "cache-first", credentials: "omit" });
+      const cfg = makeConfig({ strategy: "cache-first", credentials: "omit" });
       const entry = makeEntry({ strategy: "stale-while-revalidate", credentials: "include" });
       const opts: CacheRequestOptions = {
         strategy: "network-only",
@@ -248,7 +248,7 @@ describe("resolveFetchContext (3-tier fetch context resolver)", () => {
     it("when entry is null behaves identically to call → config", () => {
       const cfg = makeConfig({
         headers: { "X-A": "cfg", "X-B": "cfg" },
-        defaultStrategy: "network-first",
+        strategy: "network-first",
         retry: { http: { maxRetries: 1 } },
       });
       const out = resolveFetchContext(

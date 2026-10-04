@@ -71,7 +71,7 @@ export interface DashCacheInterceptorConfig {
   segmentTtl?: number;
   /** Classify a URL as "manifest" or "segment". Default: heuristic based on file extension. */
   classifyRequest?: (url: string) => "manifest" | "segment";
-  /** Cache strategy for this video. Inherits from cache.defaultStrategy if omitted. */
+  /** Cache strategy for this video. Inherits from cache.strategy if omitted. */
   strategy?: CacheStrategy;
   /**
    * Extra options forwarded to `cache.composite` (headers, credentials, tags,

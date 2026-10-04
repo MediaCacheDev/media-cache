@@ -31,7 +31,7 @@ internal fun createStreamingSessionNative(
     val o = opts.request
     return NativeBridge.createSessionOpts(
         nativeCachePtr, key, url, downloadMode,
-        o.strategy.value, o.ttl ?: -1L,
+        (o.strategy ?: cacheStrategy).value, o.ttl ?: -1L,
         o.cacheKey, if (o.ignoreServerHeaders) 1 else 0,
         o.tags.toTypedArray(),
         o.headers.keys.toTypedArray(),
@@ -48,7 +48,9 @@ internal fun createStreamingSessionNative(
         opts.prefetchSeconds,
         opts.videoStorageMode?.wireValue,
         opts.chunkSizeBytes,
-        opts.fetchAheadSeconds
+        opts.fetchAheadSeconds,
+        o.timeouts?.connectMs ?: 0L,
+        o.timeouts?.stallMs ?: 0L,
     )
 }
 

@@ -143,6 +143,7 @@ function toCoreRequest(options: GetOptions): CacheRequestOptions {
     pinned: options.pinned,
     includeQueryString: options.includeQueryString,
     retry: options.retry,
+    timeouts: options.timeouts,
     negativeCache: options.negativeCache,
     resolveSignedUrl: options.resolveSignedUrl,
     priority: options.priority,

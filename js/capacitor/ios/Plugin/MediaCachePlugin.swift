@@ -199,7 +199,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let sizeWeight = config["sizeWeight"] as? Double ?? 0.0
         let ageWeight = config["ageWeight"] as? Double ?? 0.0
 
-        let evictionPolicy: EvictionPolicyProtocol
+        let evictionPolicy: MediaCacheKit.EvictionPolicy
         if let policyObj = config["evictionPolicy"] as? [String: Any],
            let policyType = policyObj["type"] as? String {
             var policyConfig: [String: Any] = [:]
@@ -359,8 +359,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
-            defaultStrategy: mapStrategy(config["defaultStrategy"] as? String),
-            defaultTTL: config["defaultTTL"] as? Int64,
+            strategy: mapStrategy(config["strategy"] as? String),
+            ttl: config["ttl"] as? Int64,
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 0,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
             downloadProgressIntervalMs: config["downloadProgressIntervalMs"] as? Int ?? 100,
@@ -372,6 +372,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             forwardTrace: config["forwardTrace"] as? Bool ?? false,
             redactUrls: config["redactUrls"] as? Bool ?? true,
             retry: retry,
+            timeouts: MediaCacheKit.TransportTimeouts(dictionary: config["timeouts"]),
             negativeCache: negativeCache,
             evictionPolicy: evictionPolicy,
             proactiveSweep: proactiveSweep,
@@ -382,7 +383,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             videoPrefetch: videoPrefetch,
             includeQueryString: config["includeQueryString"] as? Bool ?? true,
             layout: config["layout"] as? String ?? "mirror",
-            defaultNaming: config["defaultNaming"] as? String ?? "original",
+            naming: config["naming"] as? String ?? "original",
             ignoreServerHeaders: config["ignoreServerHeaders"] as? Bool ?? false,
             cookies: config["cookies"] as? Bool ?? true,
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
@@ -429,7 +430,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         let opts = call.getObject("options") ?? [:]
-        let strategy = mapStrategy(opts["strategy"] as? String)
+        let strategy = mapRequestStrategy(opts["strategy"] as? String)
         // JSObject bridges JS numbers as `NSNumber`, not `Int64`. Casting
         // `JSValue?` directly to `Int64?` always fails (compiler warns
         // `cast … always fails`), so coerce via NSNumber instead.
@@ -444,6 +445,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let includeQueryString = opts["includeQueryString"] as? Bool
         let retry = parseRetryConfig(opts["retry"])
+        let timeouts = MediaCacheKit.TransportTimeouts(dictionary: opts["timeouts"])
         let negativeCache = parseNegativeCacheConfig(opts["negativeCache"])
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
         // Change-detection re-render stamp on the entry (parity with put()); the
@@ -488,6 +490,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     includeQueryString: includeQueryString,
                     version: version,
                     retry: retry,
+                    timeouts: timeouts,
                     negativeCache: negativeCache,
                     priority: priority,
                     range: range,
@@ -2006,7 +2009,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let cfg = call.getObject("config") ?? [:]
         var config = VideoMemberStoreConfig()
-        config.strategy = mapStrategy(cfg["strategy"] as? String)
+        config.strategy = mapRequestStrategy(cfg["strategy"] as? String) ?? cache.strategy
         config.manifestTtl = (cfg["manifestTtl"] as? NSNumber)?.int64Value
         config.segmentTtl = (cfg["segmentTtl"] as? NSNumber)?.int64Value
         config.keyTtl = (cfg["keyTtl"] as? NSNumber)?.int64Value
@@ -2025,6 +2028,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         config.version = cfg["version"] as? String
         config.ignoreServerHeaders = cfg["ignoreServerHeaders"] as? Bool
         config.retry = parseRetryConfig(cfg["retry"])
+        config.timeouts = MediaCacheKit.TransportTimeouts(dictionary: cfg["timeouts"])
         // Resolver inherits the cache-level resolver (per-store JS resolvers are
         // a documented follow-up on the Capacitor bridge).
         let store = cache.createVideoMemberStore(config)
@@ -2244,21 +2248,26 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// `nil` when JS omitted the strategy, so the engine falls through to the
+    /// entry's strategy, then the cache default.
+    private func mapRequestStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy? {
+        s.map { mapStrategy($0) }
+    }
+
     /// Build a ``StreamingSessionOptions`` from a JS-facing streaming option
     /// bundle (the `get()` request shape - strategy/priority as strings, headers
     /// as an object, retry as an object - plus the streaming-only fields
     /// `downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
     /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). Shared by
     /// `createStreamingSession`, `prefetchStream`, and the `createPlayer`
-    /// streaming tier. `fallbackStrategy` seeds `request.strategy` when the
-    /// bundle omits it. An absent video shape stays nil rather than becoming
+    /// streaming tier. An absent strategy stays nil (MediaCacheKit resolves it
+    /// to the cache default). An absent video shape stays nil rather than becoming
     /// `whole`, which the core reads as a deliberate refusal of chunk eviction.
-    private func buildStreamingOptions(_ opts: [String: Any],
-                                       fallbackStrategy: String = "cache-first") -> StreamingSessionOptions {
+    private func buildStreamingOptions(_ opts: [String: Any]) -> StreamingSessionOptions {
         let downloadModeStr = opts["downloadMode"] as? String ?? "progressive"
         let downloadMode: MediaCacheKit.VideoDownloadMode = downloadModeStr == "full" ? .full : .progressive
         let request = GetOptions(
-            strategy: mapStrategy(opts["strategy"] as? String ?? fallbackStrategy),
+            strategy: mapRequestStrategy(opts["strategy"] as? String),
             ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
             cacheKey: opts["cacheKey"] as? String,
             ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,
@@ -2267,6 +2276,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             pinned: opts["pinned"] as? Bool ?? false,
             includeQueryString: opts["includeQueryString"] as? Bool,
             retry: parseRetryConfig(opts["retry"]),
+            timeouts: MediaCacheKit.TransportTimeouts(dictionary: opts["timeouts"]),
             priority: mapPriority(opts["priority"] as? String ?? "normal")
         )
         return StreamingSessionOptions(

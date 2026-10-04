@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class OkHttpExecutorTest {
     private lateinit var server: MockWebServer
@@ -165,6 +166,44 @@ class OkHttpExecutorTest {
     @Test
     fun `cancel does not crash when no matching calls`() {
         executor.cancel("https://nonexistent.example.com/file")
+    }
+
+    // ─── timeouts ───────────────────────────────────────────────
+
+    @Test
+    fun `execute gives up on a body that stalls past the stall timeout`() {
+        server.enqueue(MockResponse().setBody("late").setBodyDelay(2, TimeUnit.SECONDS))
+
+        val result = executor.execute(url(), "GET", emptyMap(), stallTimeoutMs = 200)
+
+        assertEquals(0, (result[0] as Int))
+        assertNotNull(result[3])
+    }
+
+    @Test
+    fun `execute keeps a slow but steady body`() {
+        val body = "0123456789"
+        server.enqueue(MockResponse().setBody(body).throttleBody(2, 100, TimeUnit.MILLISECONDS))
+
+        val result = executor.execute(url(), "GET", emptyMap(), stallTimeoutMs = 300)
+
+        assertEquals(200, (result[0] as Int))
+        assertEquals(body, String(result[2] as ByteArray))
+    }
+
+    @Test
+    fun `readChunk ends a stream that stalls past the stall timeout`() {
+        server.enqueue(MockResponse().setBody("late").setBodyDelay(2, TimeUnit.SECONDS))
+
+        val result = executor.openStream(url(), "GET", emptyMap(), stallTimeoutMs = 200)
+        val streamId = (result[3] as Long)
+        val started = System.nanoTime()
+        val chunk = executor.readChunk(streamId, 4)
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+        assertEquals(0, chunk.size)
+        assertTrue("stalled read took ${elapsedMs}ms", elapsedMs < 1500)
+        executor.closeStream(streamId)
     }
 
     // ─── large body ─────────────────────────────────────────────

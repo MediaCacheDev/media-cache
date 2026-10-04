@@ -132,7 +132,7 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
         let cfg = CacheConfig(
             basePath: makeTempDir(),
             maxSizeBytes: maxSizeBytes,
-            defaultTTL: nil,
+            ttl: nil,
             evictionPolicy: evictionPolicy
         )
         return MediaCache(config: cfg)

@@ -119,7 +119,7 @@ export function createStream(
   const mode: VideoStorageMode = physicalStorageMode(shape.storage, !!storage.writeAt);
 
   const fetcher = options.fetcher ?? cache._fetcher;
-  const strategy = options.strategy ?? cache.defaultStrategy;
+  const strategy = options.strategy ?? cache.strategy;
   // Per-request `retry` merged over the cache-level default - same resolution
   // as the `get()` pipeline, so streamed fetches honor the same policy.
   const retryOptions = resolveRetryOptions(options.retry, cache._config?.retry) ?? undefined;
@@ -416,6 +416,7 @@ export function createStream(
       headers: options.headers,
       credentials: options.credentials,
       retry: options.retry,
+      timeouts: options.timeouts,
       signal: options.signal,
       resolveSignedUrl,
       resolverScope,

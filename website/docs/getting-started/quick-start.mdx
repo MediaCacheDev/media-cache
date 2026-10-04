@@ -39,7 +39,7 @@ import {
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 function App() {
@@ -331,7 +331,7 @@ import {
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 function App() {
@@ -463,7 +463,7 @@ import { CacheApiStorageAdapter } from "media-cache/web"
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 const handle = cache.get("https://cdn.example.com/hero.jpg")
@@ -915,7 +915,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 // Create a cache once at app startup. Only the entry for the running
 // platform is called; every operation is a method on the instance it
 // resolves to, so several independent caches can coexist.
-const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, defaultStrategy: 'cache-first' } as const;
+const shared = { name: 'mediacache', maxSizeBytes: 500 * 1024 * 1024, strategy: 'cache-first' } as const;
 const cache = await MediaCache.create({
   ios: () => NativeMediaCache.create(shared),
   android: () => NativeMediaCache.create(shared),
@@ -1131,7 +1131,7 @@ config.maxSizeBytes = 100 * 1024 * 1024;
 config.maxConcurrentDownloads = 4;
 // Storage layout & filenaming - see §"Storage Layout & Filenaming"
 config.layout = mediacache::StorageLayout::Mirror;  // ::Mirror (default) | ::Flat | ::Hashed
-config.defaultNaming = "original";                  // "original" (default) | "uuid"
+config.naming = "original";                         // "original" (default) | "uuid"
 config.http = std::make_shared<CurlPlatformHttp>();
 
 mediacache::MediaCache cache(config);
@@ -1195,7 +1195,7 @@ const cache = MediaCache.create({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
   maxSizeBytes: 1024 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   serviceWorkerControlled: false,
 });
 

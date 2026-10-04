@@ -16,9 +16,7 @@ GetOptions mergePrefetchOptions(GetOptions? shared, GetOptions? item) {
     for (final t in (i?.tags ?? const <String>[]))
       if (!s.tags.contains(t)) t,
   ];
-  final strategy = (i != null && i.strategy != CacheStrategy.cacheFirst)
-      ? i.strategy
-      : s.strategy;
+  final strategy = i?.strategy ?? s.strategy;
   var priority = (i != null && i.priority != DownloadPriority.normal)
       ? i.priority
       : s.priority;
@@ -34,6 +32,7 @@ GetOptions mergePrefetchOptions(GetOptions? shared, GetOptions? item) {
     includeQueryString: i?.includeQueryString ?? s.includeQueryString,
     resolveSignedUrl: i?.resolveSignedUrl ?? s.resolveSignedUrl,
     retry: i?.retry ?? s.retry,
+    timeouts: i?.timeouts?.over(s.timeouts) ?? s.timeouts,
     pinned: (i?.pinned ?? false) || s.pinned,
     priority: priority,
     range: i?.range ?? s.range,

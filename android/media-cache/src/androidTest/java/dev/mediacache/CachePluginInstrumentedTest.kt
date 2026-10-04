@@ -90,7 +90,7 @@ class CachePluginInstrumentedTest {
         CacheConfig(
             basePath = basePath,
             maxSizeBytes = maxSizeBytes ?: 50L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
             plugins = plugins,
         ),
     ).also { cache = it }

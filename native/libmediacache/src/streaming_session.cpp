@@ -105,7 +105,8 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
             events->emit(done);
             if (then) then(res);
         },
-        config_.requestOptions.headers, config_.requestOptions.retry);
+        config_.requestOptions.headers, config_.requestOptions.retry,
+        config_.requestOptions.timeouts);
 }
 
 int64_t StreamingSession::totalSize() const {
@@ -174,6 +175,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
         req.priority = DownloadPriority::High;
         req.headers = config_.requestOptions.headers;
         req.retryOverride = config_.requestOptions.retry;
+        req.timeouts = config_.requestOptions.timeouts;
         downloads_.enqueue(req);
     }
 }

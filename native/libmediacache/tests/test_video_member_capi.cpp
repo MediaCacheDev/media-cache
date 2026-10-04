@@ -314,7 +314,7 @@ TEST_F(VideoMemberCapiTest, InitialisersLeaveTtlsUnset) {
     mc_config_t cfg;
     std::memset(&cfg, 0xAB, sizeof(cfg));  // start from garbage, not zeroes
     mc_config_init(&cfg);
-    EXPECT_EQ(cfg.default_ttl, MC_TTL_UNSET);
+    EXPECT_EQ(cfg.ttl, MC_TTL_UNSET);
     EXPECT_EQ(cfg.base_path, nullptr);  // everything else still zeroed
 
     mc_get_options_t opts;

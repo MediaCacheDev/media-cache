@@ -92,6 +92,8 @@ struct GetOptions {
      *  before populating this field, so the engine sees a fully-resolved
      *  policy (all defaults filled in). */
     std::optional<RetryPolicy> retry;
+    /** Per-request transport timeouts; unset fields inherit the cache config. */
+    TransportTimeouts timeouts;
     /** Optional per-request negative-cache override. Resolved by host SDKs the
      *  same way `retry` is, so the engine sees a fully-populated policy.
      *
@@ -283,8 +285,8 @@ public:
      */
     void withdrawAllCallers(const std::string& key);
 
-    void setDefaultStrategy(CacheStrategy strategy);
-    void setDefaultTTL(int64_t seconds);
+    void setStrategy(CacheStrategy strategy);
+    void setTtl(int64_t seconds);
     void setIgnoreServerHeaders(bool ignore);
     /**
      * Cache-level stale-if-error (RFC 5861) setting - may an EXPIRED entry be
@@ -330,7 +332,7 @@ public:
      * Drives the filename written to disk on the download-completion path
      * so cached entries on `get()` follow the same naming as `put()`.
      */
-    void setDefaultNaming(const std::string& naming);
+    void setNaming(const std::string& naming);
     /** Non-owning pointer; the MediaCache owns the registry. Pass nullptr
         to detach (e.g. during teardown). */
     void setPluginRegistry(CachePluginRegistry* plugins);
@@ -350,12 +352,12 @@ private:
     EvictionManager& eviction_;
     EventEmitter* events_ = nullptr;
     CachePluginRegistry* plugins_ = nullptr;
-    CacheStrategy defaultStrategy_ = CacheStrategy::CacheFirst;
-    int64_t defaultTTL_ = kTtlUnset;
+    CacheStrategy strategy_ = CacheStrategy::CacheFirst;
+    int64_t ttl_ = kTtlUnset;
     int64_t staleIfError_ = kStaleIfErrorUnlimited;
     bool ignoreServerHeaders_ = false;
     bool includeQueryString_ = true;
-    std::string defaultNaming_ = "original";
+    std::string naming_ = "original";
     SignedUrlResolver resolveSignedUrl_;
     RetryPolicy retryPolicy_;
     NegativeCachePolicy negativeCache_;
@@ -407,7 +409,7 @@ private:
     /**
      * Derive the on-disk filename for a fetched entry. Mirrors
      * `resolveFilename()` in `packages/media-cache/src/cache-key.ts`:
-     * `opts.filename > opts.naming > config.defaultNaming > URL basename`.
+     * `opts.filename > opts.naming > config.naming > URL basename`.
      */
     std::string resolveDownloadFilename(const std::string& url,
                                          const GetOptions& opts) const;
@@ -541,7 +543,7 @@ private:
 /**
  * Resolves TTL and header-driven behavior for a cached entry.
  *
- * User-first cascade: opts.ttl → defaultTtl → ignoreServerHeaders → Cache-Control → Expires.
+ * User-first cascade: opts.ttl → cacheTtl → ignoreServerHeaders → Cache-Control → Expires.
  * Explicit TTL short-circuits - headers are never consulted when a TTL is set.
  * Only *freshness* is derived (max-age / stale-while-revalidate / no-cache);
  * `no-store` is intentionally ignored - fetching through MediaCache is intent
@@ -553,7 +555,7 @@ private:
 TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,
     int64_t optsTtl,
-    int64_t defaultTtl,
+    int64_t cacheTtl,
     bool ignoreServerHeaders);
 
 /**
@@ -562,7 +564,7 @@ TtlResult resolveTtl(
  * POD so the resolver can be unit-tested without a full `MediaCache`.
  */
 struct FetchContextDefaults {
-    CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
+    CacheStrategy strategy = CacheStrategy::CacheFirst;
     bool ignoreServerHeaders = false;
     bool includeQueryString = true;
     std::unordered_map<std::string, std::string> headers;

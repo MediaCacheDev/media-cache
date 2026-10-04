@@ -161,6 +161,36 @@ data class TransportRetryConfig(
 )
 
 /**
+ * Transport timeouts in milliseconds. There is no total-duration limit: a large
+ * download on a slow link is healthy as long as bytes keep arriving. A timeout
+ * is a retryable network error, so [RetryConfig] governs what happens next.
+ *
+ * `null` fields inherit - per request from [CacheConfig.timeouts], and from
+ * there the native defaults (15 s connect, 30 s stall).
+ */
+data class TransportTimeouts(
+    /** TCP + TLS handshake. */
+    val connectMs: Long? = null,
+    /** No bytes received for this long aborts the attempt. */
+    val stallMs: Long? = null,
+) {
+    companion object {
+        /**
+         * Reads `{connectMs, stallMs}`. Missing or non-positive fields stay
+         * `null`; returns `null` when neither is set.
+         */
+        @JvmStatic
+        fun fromJson(o: org.json.JSONObject?): TransportTimeouts? {
+            if (o == null) return null
+            fun ms(key: String): Long? =
+                if (o.has(key) && !o.isNull(key)) o.optLong(key).takeIf { it > 0 } else null
+            val t = TransportTimeouts(ms("connectMs"), ms("stallMs"))
+            return if (t.connectMs == null && t.stallMs == null) null else t
+        }
+    }
+}
+
+/**
  * Two-lane retry policy, identical shape at the cache level ([CacheConfig.retry])
  * and per-request ([GetOptions.retry]).
  *
@@ -794,7 +824,7 @@ data class CacheConfig(
     /** Directory name inside [location]. Ignored when [basePath] is set. */
     val name: String = CacheLocation.DEFAULT_NAME,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
-    val defaultStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     /**
      * Default TTL in seconds.
      *
@@ -808,7 +838,7 @@ data class CacheConfig(
      * Translated to the C-API sentinel `MC_TTL_UNSET` (`-1L`) at the JNI
      * boundary; `null` is the public-API representation.
      */
-    val defaultTTL: Long? = null,
+    val ttl: Long? = null,
     /**
      * Cap on concurrent in-flight downloads.
      *
@@ -908,6 +938,8 @@ data class CacheConfig(
      * `maxRetries: 3`).
      */
     val retry: RetryConfig? = null,
+    /** Transport timeouts for every fetch; see [TransportTimeouts]. */
+    val timeouts: TransportTimeouts? = null,
     /**
      * Negative caching - stop re-requesting an asset that keeps failing.
      * Off until `NegativeCacheConfig(enabled = true)`; see [NegativeCacheConfig].
@@ -969,7 +1001,7 @@ data class CacheConfig(
      * Cache-level default naming strategy applied when a per-call
      * `naming` override is absent. Default: `"original"` (URL basename).
      */
-    val defaultNaming: String = "original",
+    val naming: String = "original",
     val resolveSignedUrl: SignedUrlResolver? = null,
     /**
      * Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
@@ -1110,11 +1142,16 @@ data class PutOptions(
 )
 
 data class GetOptions(
-    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
     /**
-     * TTL in seconds for this request. Overrides config-level [CacheConfig.defaultTTL].
+     * `null` (default) = unset: the strategy stored on the entry, else
+     * [CacheConfig.strategy]. Any non-null value - `CACHE_FIRST`
+     * included - overrides both.
+     */
+    val strategy: CacheStrategy? = null,
+    /**
+     * TTL in seconds for this request. Overrides config-level [CacheConfig.ttl].
      *
-     * - `null` (default) - fall through to [CacheConfig.defaultTTL], then server headers.
+     * - `null` (default) - fall through to [CacheConfig.ttl], then server headers.
      * - `0` - expire immediately.
      * - `> 0` - explicit TTL. Server headers are completely ignored.
      *
@@ -1152,6 +1189,8 @@ data class GetOptions(
      * [CacheConfig.retry] via shallow-merge in the native layer.
      */
     val retry: RetryConfig? = null,
+    /** Per-request transport timeouts; `null` fields inherit [CacheConfig.timeouts]. */
+    val timeouts: TransportTimeouts? = null,
     /**
      * Per-request negative cache override, sparse-merged over the cache policy.
      * `NegativeCacheConfig(consult = false)` is the escape hatch behind a
@@ -1218,8 +1257,8 @@ data class GetOptions(
             return try {
                 val o = org.json.JSONObject(json)
                 val strategy = if (o.has("strategy"))
-                    CacheStrategy.entries.getOrElse(o.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
-                else CacheStrategy.CACHE_FIRST
+                    CacheStrategy.entries.getOrNull(o.getInt("strategy"))
+                else null
                 val priority = if (o.has("priority"))
                     DownloadPriority.entries.getOrElse(o.getInt("priority")) { DownloadPriority.NORMAL }
                 else DownloadPriority.NORMAL
@@ -1246,6 +1285,7 @@ data class GetOptions(
                     includeQueryString = includeQs,
                     priority = priority,
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
+                    timeouts = TransportTimeouts.fromJson(o.optJSONObject("timeouts")),
                     version = if (o.has("version")) o.getString("version") else null,
                 )
             } catch (e: Exception) {
@@ -1480,7 +1520,8 @@ class MappedCacheData internal constructor(private var handle: Long) : java.io.C
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
     private val connectivityPtr: Long
-    private val defaultStrategy: CacheStrategy
+    /** The strategy an unset [GetOptions.strategy] falls back to when the entry stores none. */
+    val strategy: CacheStrategy
     /**
      * This SDK's own diagnostics, at the level and sink the config asked for.
      * The ExoPlayer `DataSource`s and the buffer controller log through the
@@ -1532,7 +1573,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val data = pendingData.remove(nativePtr)
             ?: throw IllegalStateException("Missing init data for nativePtr=$nativePtr")
         connectivityPtr = data.connectivityPtr
-        defaultStrategy = CacheStrategy.entries.firstOrNull { it.value == data.defaultStrategy }
+        strategy = CacheStrategy.entries.firstOrNull { it.value == data.strategy }
             ?: CacheStrategy.CACHE_FIRST
         log = data.log
     }
@@ -1608,7 +1649,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
     fun get(
         url: String,
-        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        strategy: CacheStrategy? = null,
         ttl: Long? = null
     ): Handle = get(url, GetOptions(strategy = strategy, ttl = ttl))
 
@@ -1650,7 +1691,7 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         return parseGetResult(NativeBridge.get(
             nativePtr, url,
-            options.strategy.value, options.ttl ?: -1L,
+            options.strategy?.value ?: -1, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
@@ -1668,7 +1709,9 @@ class MediaCache private constructor(nativePtr: Long) {
             // writes it onto the entry on every resolve (hit or download).
             options.version,
             options.requestId,
-            options.negativeCache?.toJsonString()
+            options.negativeCache?.toJsonString(),
+            options.timeouts?.connectMs ?: 0L,
+            options.timeouts?.stallMs ?: 0L,
         ))
     }
 
@@ -1681,7 +1724,7 @@ class MediaCache private constructor(nativePtr: Long) {
      */
     fun getBlocking(
         url: String,
-        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        strategy: CacheStrategy? = null,
         ttl: Long? = null
     ): CachedMedia? = getBlocking(url, GetOptions(strategy = strategy, ttl = ttl))
 
@@ -1763,8 +1806,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val s = shared ?: GetOptions()
         val i = item
         val tags = (s.tags + (i?.tags ?: emptyList())).distinct()
-        val strategy =
-            if (i != null && i.strategy != CacheStrategy.CACHE_FIRST) i.strategy else s.strategy
+        val strategy = i?.strategy ?: s.strategy
         var priority =
             if (i != null && i.priority != DownloadPriority.NORMAL) i.priority else s.priority
         if (priority == DownloadPriority.NORMAL) priority = DownloadPriority.LOW
@@ -1780,6 +1822,10 @@ class MediaCache private constructor(nativePtr: Long) {
             includeQueryString = i?.includeQueryString ?: s.includeQueryString,
             priority = priority,
             retry = i?.retry ?: s.retry,
+            timeouts = TransportTimeouts(
+                connectMs = i?.timeouts?.connectMs ?: s.timeouts?.connectMs,
+                stallMs = i?.timeouts?.stallMs ?: s.timeouts?.stallMs,
+            ),
             range = i?.range ?: s.range,
             rangeSeconds = i?.rangeSeconds ?: s.rangeSeconds,
             version = i?.version ?: s.version,
@@ -1940,7 +1986,7 @@ class MediaCache private constructor(nativePtr: Long) {
     @UnstableApi
     fun dataSourceFactory(
         downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
-        strategy: CacheStrategy = defaultStrategy,
+        strategy: CacheStrategy = this.strategy,
         options: StreamingSessionOptions? = null,
         /**
          * Resolved cache key for the streamed entry. When set, the streaming
@@ -2186,7 +2232,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val bitrate = BitrateOption.parse(options.bitrate)
         NativeBridge.prefetchStream(
             nativePtr, key, url,
-            req.strategy.value, req.ttl ?: -1L,
+            (req.strategy ?: this.strategy).value, req.ttl ?: -1L,
             req.cacheKey, if (req.ignoreServerHeaders) 1 else 0,
             req.tags.toTypedArray(),
             req.headers.keys.toTypedArray(),
@@ -2205,7 +2251,9 @@ class MediaCache private constructor(nativePtr: Long) {
             options.chunkSizeBytes,
             options.fetchAheadSeconds,
             bitrate.preference,
-            bitrate.maxBitrate
+            bitrate.maxBitrate,
+            req.timeouts?.connectMs ?: 0L,
+            req.timeouts?.stallMs ?: 0L,
         )
     }
 
@@ -2733,7 +2781,7 @@ class MediaCache private constructor(nativePtr: Long) {
      */
     fun getFlow(
         url: String,
-        strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+        strategy: CacheStrategy? = null,
         ttl: Long? = null
     ): Flow<CachedMedia> = getFlow(url, GetOptions(strategy = strategy, ttl = ttl))
 
@@ -2955,6 +3003,8 @@ class MediaCache private constructor(nativePtr: Long) {
             config.version,
             config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
             config.retry?.toJsonString(),
+            config.timeouts?.connectMs ?: 0L,
+            config.timeouts?.stallMs ?: 0L,
         )
         return VideoMemberStore(storePtr)
     }
@@ -3012,7 +3062,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val req = options.request
         val store = options.store ?: createVideoMemberStore(
             VideoMemberStoreConfig(
-                strategy = req.strategy,
+                strategy = req.strategy ?: this.strategy,
                 headers = req.headers,
                 includeQueryString = req.includeQueryString ?: true,
                 cacheKey = req.cacheKey,
@@ -3025,6 +3075,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 version = req.version,
                 ignoreServerHeaders = req.ignoreServerHeaders,
                 retry = req.retry,
+                timeouts = req.timeouts,
             )
         )
         try {
@@ -3172,7 +3223,7 @@ class MediaCache private constructor(nativePtr: Long) {
          */
         private class InitData(
             val connectivityPtr: Long,
-            val defaultStrategy: Int,
+            val strategy: Int,
             val log: MediaCacheLog,
         )
 
@@ -3244,8 +3295,8 @@ class MediaCache private constructor(nativePtr: Long) {
             val cfgJson = JSONObject().apply {
                 put("basePath", basePath)
                 put("maxSizeBytes", config.maxSizeBytes)
-                put("defaultStrategy", config.defaultStrategy.value)
-                put("defaultTTL", config.defaultTTL ?: -1L)
+                put("strategy", config.strategy.value)
+                put("ttl", config.ttl ?: -1L)
                 put("maxConcurrentDownloads", config.maxConcurrentDownloads)
                 put("cleanupIntervalMs", config.cleanupIntervalMs)
                 put("downloadProgressIntervalMs", config.downloadProgressIntervalMs)
@@ -3258,9 +3309,15 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.staleIfError?.let { put("staleIfError", it) }
                 put("includeQueryString", config.includeQueryString)
                 put("layout", config.layout.lowercase())
-                put("defaultNaming", config.defaultNaming)
+                put("naming", config.naming)
                 config.retry?.toJsonString()?.let { put("retryConfigJson", it) }
                 config.negativeCache?.toJsonString()?.let { put("negativeCacheJson", it) }
+                config.timeouts?.let { t ->
+                    put("timeouts", JSONObject().apply {
+                        t.connectMs?.let { put("connectMs", it) }
+                        t.stallMs?.let { put("stallMs", it) }
+                    })
+                }
                 if (builtIn != null) {
                     put("evictionPolicy", builtIn.type)
                     put("decayHalfLifeMs", builtIn.decayHalfLifeMs)
@@ -3292,7 +3349,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("videoPrefetchBytes", config.videoPrefetch.prefetchBytes)
                 put("videoPrefetchSeconds", config.videoPrefetch.prefetchSeconds)
                 put("videoFetchAheadSeconds", config.videoPrefetch.fetchAheadSeconds)
-                put("videoDefaultDownloadMode", when (config.videoPrefetch.downloadMode) {
+                put("videoDownloadMode", when (config.videoPrefetch.downloadMode) {
                     VideoDownloadMode.FULL -> 1
                     VideoDownloadMode.PROGRESSIVE -> 0
                 })
@@ -3353,7 +3410,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 logCallback,
                 config.forwardTrace
             )
-            pendingData[ptr] = InitData(connPtr, config.defaultStrategy.value, log)
+            pendingData[ptr] = InitData(connPtr, config.strategy.value, log)
             return ptr
         }
 
@@ -3398,6 +3455,8 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.version,
                 config.ignoreServerHeaders?.let { if (it) 1 else 0 } ?: -1,
                 config.retry?.toJsonString(),
+                config.timeouts?.connectMs ?: 0L,
+                config.timeouts?.stallMs ?: 0L,
             )
             return VideoMemberDataSourceFactory(VideoMemberStore(storePtr))
         }
@@ -3532,6 +3591,8 @@ data class VideoMemberStoreConfig(
     val ignoreServerHeaders: Boolean? = null,
     /** Per-video retry override; null = inherit the cache policy. */
     val retry: RetryConfig? = null,
+    /** Member-fetch transport timeouts; `null` fields inherit [CacheConfig.timeouts]. */
+    val timeouts: TransportTimeouts? = null,
 )
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */

@@ -420,12 +420,19 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.entryCount, 1, "only one entry should exist for the shared cacheKey");
   });
 
-  it("defaultStrategy: network-first at cache-creation applies to bare gets", async () => {
+  it("strategy: network-first at cache-creation applies to bare gets", async () => {
     const r = await tapAndWaitForResult("default-strategy");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(r.data?.r1FromCache, false);
     assert.strictEqual(r.data?.r2FromCache, false, "network-first should always hit network");
     assert.strictEqual(r.data?.hasEntry, true, "network-first should still write to cache");
+  });
+
+  it("layout: flat + naming: uuid at cache-creation shape the on-disk path", async () => {
+    const r = await tapAndWaitForResult("cache-layout-naming");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.uuidNamed, true, `filename should be a UUID: ${r.data?.path}`);
+    assert.strictEqual(r.data?.flat, true, `entry should sit at the cache root: ${r.data?.path}`);
   });
 
   it("events: multiple types fire across get/hit/clear", async () => {

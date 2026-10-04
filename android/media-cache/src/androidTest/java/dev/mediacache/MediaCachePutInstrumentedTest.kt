@@ -42,7 +42,7 @@ class MediaCachePutInstrumentedTest {
         cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
         ))
     }
 

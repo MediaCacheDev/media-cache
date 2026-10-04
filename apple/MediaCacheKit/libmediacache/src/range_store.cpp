@@ -209,6 +209,8 @@ static std::filesystem::path mirrorRelPath(const std::string& key,
 RangeStore::RangeStore(std::filesystem::path baseDir, StorageLayout layout)
     : baseDir_(std::move(baseDir)), layout_(layout) {
     mkdirs(baseDir_.string());
+    std::error_code ec;
+    std::filesystem::remove_all(networkOnlyDir(), ec);
     // Always-on adapter model (mirrors CacheIndex + IIndexAdapter): the default
     // byte backend is the filesystem, resolved by name through the same factory
     // registry a host's own adapter goes through, so nothing here holds a
@@ -434,6 +436,28 @@ void RangeStore::writeRange(const std::string& key, int64_t fromBytes,
         storageAdapter_->writeAt(key, fromBytes, data, length);
     }
     indices_[key].add(fromBytes, fromBytes + static_cast<int64_t>(length));
+}
+
+std::optional<std::filesystem::path> RangeStore::writeNetworkOnly(const std::string& key,
+                                                                  const std::vector<uint8_t>& body,
+                                                                  const std::string& extension) {
+    // A directory per key, so a body whose extension differs from the last one
+    // still replaces it instead of sitting beside it.
+    const auto dir = networkOnlyDir() / hashKey(key);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return std::nullopt;
+
+    const auto path = dir / ("body" + extension);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(body.data()), static_cast<std::streamsize>(body.size()));
+    out.close();
+    if (!out) {
+        std::filesystem::remove(path, ec);
+        return std::nullopt;
+    }
+    return path;
 }
 
 int64_t RangeStore::installFile(const std::string& key,

@@ -59,7 +59,7 @@ protected:
 
         MediaCacheConfig cfg;
         cfg.basePath = testDir_.string();
-        cfg.defaultTTL = -1;
+        cfg.ttl = -1;
         cfg.http = http_;
         cache_ = std::make_unique<MediaCache>(cfg);
     }
@@ -342,13 +342,13 @@ TEST_F(WarmVideoSectionTest, ParentEntryGetsRequestDefaults) {
     EXPECT_EQ(meta->chunkType, "hls");
 }
 
-// A cache-level `defaultTTL` of 0 means "expire immediately" on this path too,
+// A cache-level `ttl` of 0 means "expire immediately" on this path too,
 // exactly as it does for get(): the parent entry is written, and starts out
 // stale, so the next read revalidates. Reading 0 as "no expiry" - which the
 // arithmetic here used to do, while the per-call `ttl` beside it got it right -
-// left a manifest cached under `defaultTTL: 0` outliving every revalidation it
+// left a manifest cached under `ttl: 0` outliving every revalidation it
 // was configured to force.
-TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroDefaultTtl) {
+TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroCacheTtl) {
     const std::string media =
         "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
         "#EXTINF:2.0,\ns0.ts\n#EXT-X-ENDLIST\n";
@@ -357,7 +357,7 @@ TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroDefaultTtl) {
 
     MediaCacheConfig zeroCfg;
     zeroCfg.basePath = (testDir_ / "zero-ttl").string();
-    zeroCfg.defaultTTL = 0;
+    zeroCfg.ttl = 0;
     zeroCfg.http = http_;
     MediaCache zeroCache(zeroCfg);
 

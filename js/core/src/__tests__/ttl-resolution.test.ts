@@ -32,7 +32,7 @@ describe("TTL Resolution - user-first cascade", () => {
 
   it("per-request TTL overrides everything (headers ignored)", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 999 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 999 });
 
     await cache.get(URL_A, { ttl: 60 });
     const entry = cache.getEntrySync(URL_A);
@@ -43,9 +43,9 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(Math.abs(entry!.expiresAt! - expectedExpiry)).toBeLessThan(100);
   });
 
-  it("config defaultTTL overrides headers", async () => {
+  it("config ttl overrides headers", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 120 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 120 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
@@ -53,13 +53,13 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(entry!.ttl).toBe(120);
   });
 
-  // `defaultTTL: 0` means "expire immediately", the same as it does in Dart,
+  // `ttl: 0` means "expire immediately", the same as it does in Dart,
   // Kotlin, Swift and the C++ core - never "do not cache" and never "cache
   // forever". Callers reach for it to force revalidation on every read, so an
   // entry written under it has to come out already expired.
-  it("defaultTTL 0 expires a get() entry immediately", async () => {
+  it("cache-level ttl 0 expires a get() entry immediately", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=3600" });
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 0 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
@@ -71,9 +71,9 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(entry!.expiresAt!).toBeLessThanOrEqual(Date.now());
   });
 
-  it("defaultTTL 0 expires a streamed entry immediately too", async () => {
+  it("cache-level ttl 0 expires a streamed entry immediately too", async () => {
     const fetcher = headerFetcher();
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 0 });
 
     // The streaming entry paths apply the same TTL cascade as get(), and used
     // to read a cache-level 0 as "no expiry" - which turns "revalidate every
@@ -108,7 +108,7 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(entry!.expiresAt).toBeNull();
   });
 
-  it("ignoreServerHeaders + defaultTTL: user TTL wins over server max-age", async () => {
+  it("ignoreServerHeaders + ttl: user TTL wins over server max-age", async () => {
     // Server says "expire in 10s". User says "ignore server, use my 3600s."
     // We must pick the user's 3600 - not the server's 10, and not "null/forever".
     const fetcher = headerFetcher({ "Cache-Control": "max-age=10" });
@@ -116,7 +116,7 @@ describe("TTL Resolution - user-first cascade", () => {
       storage,
       request: fetcher,
       ignoreServerHeaders: true,
-      defaultTTL: 3600,
+      ttl: 3600,
     });
 
     await cache.get(URL_A);
@@ -162,7 +162,7 @@ describe("TTL Resolution - user-first cascade", () => {
 
   it("TTL 0 means expire immediately", async () => {
     const fetcher = headerFetcher({});
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 0 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 0 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);
@@ -183,12 +183,12 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(cache.getEntrySync(URL_A)!.ttl).toBe(300);
   });
 
-  it("a null per-request TTL still lets defaultTTL through", async () => {
+  it("a null per-request TTL still lets cache-level ttl through", async () => {
     // `null` is "I am not specifying one", not "no TTL, please" - otherwise a
     // form field bound straight to the option would silently disable the
     // cache's own default.
     const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: 120 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: 120 });
 
     await cache.get(URL_A, { ttl: null });
 
@@ -209,9 +209,9 @@ describe("TTL Resolution - user-first cascade", () => {
     expect(entry!.expiresAt!).toBeGreaterThan(Date.now());
   });
 
-  it("a negative defaultTTL means unset too", async () => {
+  it("a negative cache-level ttl means unset too", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "max-age=300" });
-    cache = new MediaCache({ storage, request: fetcher, defaultTTL: -1 });
+    cache = new MediaCache({ storage, request: fetcher, ttl: -1 });
 
     await cache.get(URL_A);
 
@@ -231,11 +231,11 @@ describe("TTL Resolution - put()", () => {
 
   afterEach(() => cache?.destroy());
 
-  it("inherits defaultTTL when no per-call ttl is given", async () => {
+  it("inherits cache-level ttl when no per-call ttl is given", async () => {
     // There are no response headers on a put, so the cache default is the only
     // thing left to inherit - and "applies to every entry" has to mean this one
     // too. The C++ core has always done it; the JS core used to skip it.
-    cache = new MediaCache({ storage, request: headerFetcher(), defaultTTL: 120 });
+    cache = new MediaCache({ storage, request: headerFetcher(), ttl: 120 });
 
     await cache.put(URL_A, BODY);
     const entry = cache.getEntrySync(URL_A);
@@ -244,8 +244,8 @@ describe("TTL Resolution - put()", () => {
     expect(entry!.expiresAt!).toBeGreaterThan(Date.now());
   });
 
-  it("a per-call ttl wins over defaultTTL", async () => {
-    cache = new MediaCache({ storage, request: headerFetcher(), defaultTTL: 120 });
+  it("a per-call ttl wins over cache-level ttl", async () => {
+    cache = new MediaCache({ storage, request: headerFetcher(), ttl: 120 });
 
     await cache.put(URL_A, BODY, { ttl: 60 });
 
@@ -253,7 +253,7 @@ describe("TTL Resolution - put()", () => {
   });
 
   it("ttl 0 expires the put entry immediately", async () => {
-    cache = new MediaCache({ storage, request: headerFetcher(), defaultTTL: 3600 });
+    cache = new MediaCache({ storage, request: headerFetcher(), ttl: 3600 });
 
     await cache.put(URL_A, BODY, { ttl: 0 });
     const entry = cache.getEntrySync(URL_A);
@@ -262,7 +262,7 @@ describe("TTL Resolution - put()", () => {
     expect(entry!.expiresAt!).toBeLessThanOrEqual(Date.now());
   });
 
-  it("no ttl and no defaultTTL leaves the entry without an expiry", async () => {
+  it("no ttl and no cache-level ttl leaves the entry without an expiry", async () => {
     cache = new MediaCache({ storage, request: headerFetcher() });
 
     await cache.put(URL_A, BODY);
@@ -505,9 +505,9 @@ describe("TTL Resolution - explicit TTL ignores all headers", () => {
     cache.destroy();
   });
 
-  it("defaultTTL overrides no-store (data IS cached)", async () => {
+  it("cache-level ttl overrides no-store (data IS cached)", async () => {
     const fetcher = headerFetcher({ "Cache-Control": "no-store" });
-    const cache = new MediaCache({ storage, request: fetcher, defaultTTL: 600 });
+    const cache = new MediaCache({ storage, request: fetcher, ttl: 600 });
 
     await cache.get(URL_A);
     const entry = cache.getEntrySync(URL_A);

@@ -8,6 +8,8 @@
 #include <mediacache/eviction_manager.h>
 #include <mediacache/platform_http.h>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <thread>
 #include <chrono>
 #include <algorithm>
@@ -176,6 +178,49 @@ TEST_F(StrategyTest, NetworkOnly) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
+static std::vector<uint8_t> readWholeFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+TEST_F(StrategyTest, NetworkOnly_ReturnsTheBodyAtAPathOutsideTheCache) {
+    std::string url = "https://example.com/netonly-file.mp4";
+    populateCache(url, {1, 1, 1});
+    setMockResponse(url, {2, 2, 2, 2});
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    opts.strategySet = true;
+    GetResult result = engine->get(url, opts);
+
+    ASSERT_FALSE(result.uri.empty()) << result.error;
+    EXPECT_EQ(readWholeFile(result.uri), (std::vector<uint8_t>{2, 2, 2, 2}));
+    EXPECT_EQ(fs::path(result.uri).extension(), ".mp4") << "players sniff the extension";
+
+    auto entry = index->get(url);
+    ASSERT_TRUE(entry.has_value());
+    EXPECT_EQ(entry->totalSize, 3) << "the cached entry must keep its own bytes";
+    EXPECT_EQ(store->readRange(url, 0, 3), (std::vector<uint8_t>{1, 1, 1}));
+}
+
+TEST_F(StrategyTest, NetworkOnly_BodyIsRemovedByClearAndWhenTheStoreReopens) {
+    std::string url = "https://example.com/netonly-gone.bin";
+    setMockResponse(url, {5, 5});
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    opts.strategySet = true;
+
+    GetResult first = engine->get(url, opts);
+    ASSERT_TRUE(fs::exists(first.uri));
+    store->deleteAllData();
+    EXPECT_FALSE(fs::exists(first.uri));
+
+    GetResult second = engine->get(url, opts);
+    ASSERT_TRUE(fs::exists(second.uri));
+    RangeStore reopened(tmpDir / "data");
+    EXPECT_FALSE(fs::exists(second.uri));
+}
+
 TEST_F(StrategyTest, StaleWhileRevalidate) {
     std::string url = "https://example.com/swr.mp4";
     std::vector<uint8_t> staleData = {1, 2, 3};
@@ -332,16 +377,16 @@ TEST_F(StrategyTest, Prefetch_SharedOptions_ItemWins_TagsUnion) {
     EXPECT_NE(std::find(i->tags.begin(), i->tags.end(), "item-only"), i->tags.end());
 }
 
-TEST_F(StrategyTest, DefaultStrategy) {
+TEST_F(StrategyTest, CacheLevelStrategy) {
     std::string url = "https://example.com/default.mp4";
     populateCache(url, {1, 2, 3});
 
     std::vector<uint8_t> freshData = {4, 5, 6, 7};
     setMockResponse(url, freshData);
 
-    engine->setDefaultStrategy(CacheStrategy::NetworkOnly);
+    engine->setStrategy(CacheStrategy::NetworkOnly);
 
-    // Default GetOptions has strategy=CacheFirst, which defers to defaultStrategy_
+    // Default GetOptions has strategy=CacheFirst, which defers to strategy_
     GetResult result = engine->get(url);
 
     EXPECT_FALSE(result.fromCache);

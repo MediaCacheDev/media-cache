@@ -120,7 +120,7 @@ protected:
         MediaCacheConfig cfg;
         cfg.basePath = tmpDir.string();
         cfg.maxSizeBytes = 32 * 1024 * 1024;
-        cfg.defaultStrategy = CacheStrategy::CacheFirst;
+        cfg.strategy = CacheStrategy::CacheFirst;
         cfg.maxConcurrentDownloads = 2;
         cfg.http = http;
         cfg.videoPrefetch = defaults;

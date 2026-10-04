@@ -62,7 +62,7 @@ void main() {
       final createCall = log.firstWhere((c) => c.method == 'create');
       expect(createCall.arguments['basePath'], '/data/mc');
       expect(createCall.arguments['maxSizeBytes'], 100 * 1024 * 1024);
-      expect(createCall.arguments['defaultStrategy'], CacheStrategy.cacheFirst.value);
+      expect(createCall.arguments['strategy'], CacheStrategy.cacheFirst.value);
       expect(cache.nativePointerAddress, 99);
       // init also auto-registers one `onEvent` listener per EventType so the
       // event pipeline is ready before the first `events()` call. We only
@@ -110,6 +110,26 @@ void main() {
       // must send both rather than deciding here.
       expect(createCall.arguments['basePath'], '/data/somewhere/else');
       expect(createCall.arguments['location'], 'documents');
+    });
+
+    test('init sends timeouts as the nested object the config parser reads',
+        () async {
+      nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig(
+        basePath: '/tmp/mc',
+        timeouts: TransportTimeouts(stallMs: 45000),
+      ));
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments['timeouts'], {'stallMs': 45000});
+    });
+
+    test('init omits timeouts when none are configured', () async {
+      nextResult = <String, dynamic>{'cachePtr': 16, 'connectivityPtr': 0};
+      await cache.init(defaultConfig());
+
+      final createCall = log.firstWhere((c) => c.method == 'create');
+      expect(createCall.arguments.containsKey('timeouts'), isFalse);
     });
 
     test('init always sends the sync group, defaulting to repair-only', () async {
@@ -308,6 +328,28 @@ void main() {
       expect(result!.src, '/cached/video.mp4');
       expect(result.fromCache, true);
       expect(result.sizeBytes, 2048);
+    });
+
+    test('get omits an unset strategy so native resolves it', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+
+      await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
+
+      expect(log[0].method, 'get');
+      expect((log[0].arguments as Map).containsKey('strategy'), isFalse);
+    });
+
+    test('get sends only the timeouts the caller set', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+
+      await cache.get('https://cdn.example.com/v.mp4',
+          const GetOptions(timeouts: TransportTimeouts(connectMs: 2000)));
+
+      final args = log[0].arguments as Map;
+      expect(args['connectTimeoutMs'], 2000);
+      expect(args.containsKey('stallTimeoutMs'), isFalse);
     });
 
     // Several handles on one key share a single native transfer, so a cancel

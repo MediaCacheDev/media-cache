@@ -20,7 +20,7 @@ final class MediaCachePrefetchTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 4 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 

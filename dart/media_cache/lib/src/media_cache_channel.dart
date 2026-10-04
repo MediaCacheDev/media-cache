@@ -92,8 +92,8 @@ class MediaCacheChannel {
       'location': config.location.wireValue,
       'name': config.name,
       'maxSizeBytes': config.maxSizeBytes,
-      'defaultStrategy': config.defaultStrategy.value,
-      'defaultTTL': config.defaultTTL ?? -1,
+      'strategy': config.strategy.value,
+      'ttl': config.ttl ?? -1,
       'maxConcurrentDownloads': config.maxConcurrentDownloads,
       'cleanupIntervalMs': config.cleanupIntervalMs,
       'downloadProgressIntervalMs': config.downloadProgressIntervalMs,
@@ -110,6 +110,7 @@ class MediaCacheChannel {
       if (forwardLogs) 'logStreamId': _logStreamId,
       'retryConfigJson':
           config.retry == null ? null : jsonEncode(config.retry!.toJson()),
+      if (config.timeouts != null) 'timeouts': config.timeouts!.toJson(),
       'negativeCacheJson': config.negativeCache == null
           ? null
           : jsonEncode(config.negativeCache!.toJson()),
@@ -137,11 +138,11 @@ class MediaCacheChannel {
       'videoPrefetchBytes': config.videoPrefetch?.prefetchBytes ?? 0,
       'videoPrefetchSeconds': config.videoPrefetch?.prefetchSeconds ?? 0,
       'videoFetchAheadSeconds': config.videoPrefetch?.fetchAheadSeconds ?? 0,
-      'videoDefaultDownloadMode':
+      'videoDownloadMode':
           (config.videoPrefetch?.downloadMode ?? VideoDownloadMode.progressive).value,
       'includeQueryString': config.includeQueryString,
       'layout': config.layout,
-      'defaultNaming': config.defaultNaming,
+      'naming': config.naming,
       'configIgnoreServerHeaders': config.ignoreServerHeaders ? 1 : 0,
       // Read by the plugins rather than the shared C++ parser: it selects the
       // platform HTTP transport, which each side builds for itself.
@@ -388,7 +389,7 @@ class MediaCacheChannel {
       // the wire shape is unchanged for plain gets. The plugin's handleGet maps
       // it to mc_get_options_t.request_id.
       if (requestId != 0) 'requestId': requestId,
-      'strategy': opts.strategy.value,
+      if (opts.strategy != null) 'strategy': opts.strategy!.value,
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -405,6 +406,7 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      ..._timeoutArgs(opts.timeouts),
       if (opts.negativeCache != null)
         'negativeCacheJson': jsonEncode(opts.negativeCache!.toJson()),
       // Byte-range slice get() - half-open [fromBytes, toBytes). The platform plugin's
@@ -499,6 +501,12 @@ class MediaCacheChannel {
     }
     return result;
   }
+
+  /// Absent keys tell the plugin to inherit, which it sends to native as 0.
+  static Map<String, int> _timeoutArgs(TransportTimeouts? t) => {
+        if (t?.connectMs != null) 'connectTimeoutMs': t!.connectMs!,
+        if (t?.stallMs != null) 'stallTimeoutMs': t!.stallMs!,
+      };
 
   /// Shared option marshaller for put + putFromPath - keeps the wire
   /// format identical so the native handlers can reuse one decoder.
@@ -959,7 +967,7 @@ class MediaCacheChannel {
       'downloadMode': downloadMode,
       // `strategy` mirrors the get() wire key; the plugin prefers it over the
       // positional `cacheStrategy` when present.
-      'strategy': opts.strategy.value,
+      'strategy': opts.strategy?.value ?? cacheStrategy,
       'cacheStrategy': cacheStrategy,
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
@@ -971,6 +979,7 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      ..._timeoutArgs(opts.timeouts),
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds - the C++ core converts to ms internally. Do NOT scale here.
@@ -999,7 +1008,7 @@ class MediaCacheChannel {
       'url': url,
       'bytes': opts.prefetchBytes,
       'seconds': opts.prefetchSeconds,
-      'strategy': opts.strategy.value,
+      if (opts.strategy != null) 'strategy': opts.strategy!.value,
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -1010,6 +1019,7 @@ class MediaCacheChannel {
       'priority': opts.priority.value,
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
+      ..._timeoutArgs(opts.timeouts),
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds - the C++ core converts to ms internally. Do NOT scale here.
@@ -1245,6 +1255,7 @@ class MediaCacheChannel {
           : (config.ignoreServerHeaders! ? 1 : 0),
       'retryConfigJson':
           config.retry == null ? null : jsonEncode(config.retry!.toJson()),
+      ..._timeoutArgs(config.timeouts),
     }) ?? 0;
   }
 

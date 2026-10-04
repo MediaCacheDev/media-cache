@@ -50,6 +50,7 @@ import dev.mediacache.NegativeCacheConfig
 import dev.mediacache.ProactiveSweepConfig
 import dev.mediacache.PutOptions
 import dev.mediacache.RetryConfig
+import dev.mediacache.TransportTimeouts
 import dev.mediacache.SecondsRange
 import dev.mediacache.VideoDownloadMode
 import dev.mediacache.VideoMemberDataSourceFactory
@@ -456,8 +457,8 @@ class MediaCachePlugin : Plugin() {
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
-            defaultStrategy = mapStrategy(config.optString("defaultStrategy", "cache-first")),
-            defaultTTL = if (config.has("defaultTTL")) config.optLong("defaultTTL") else null,
+            strategy = mapStrategy(config.optString("strategy", "cache-first")),
+            ttl = if (config.has("ttl")) config.optLong("ttl") else null,
             maxConcurrentDownloads = config.optInt("maxConcurrentDownloads", 0),
             cleanupIntervalMs = config.optLong("cleanupIntervalMs", 3_600_000),
             downloadProgressIntervalMs = config.optInt("downloadProgressIntervalMs", 100),
@@ -469,6 +470,7 @@ class MediaCachePlugin : Plugin() {
             forwardTrace = config.optBoolean("forwardTrace", false),
             redactUrls = config.optBoolean("redactUrls", true),
             retry = retryConfig,
+            timeouts = TransportTimeouts.fromJson(config.optJSONObject("timeouts")),
             negativeCache = negativeCacheConfig,
             evictionPolicy = evictionPolicy,
             proactiveSweep = proactiveSweep,
@@ -481,7 +483,7 @@ class MediaCachePlugin : Plugin() {
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError = if (config.has("staleIfError")) config.optLong("staleIfError") else null,
             layout = config.optString("layout", "mirror"),
-            defaultNaming = config.optString("defaultNaming", "original"),
+            naming = config.optString("naming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
             cookies = config.optBoolean("cookies", true),
             plugins = plugins,
@@ -560,7 +562,7 @@ class MediaCachePlugin : Plugin() {
                 val handle = cache.get(
                     url,
                     GetOptions(
-                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        strategy = mapRequestStrategy(opts),
                         ttl = opts.optLong("ttl", -1),
                         cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
                         ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
@@ -569,6 +571,7 @@ class MediaCachePlugin : Plugin() {
                         pinned = opts.optBoolean("pinned", false),
                         includeQueryString = includeQs,
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
+                        timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts")),
                         negativeCache = parseNegativeCacheConfig(opts.optJSONObject("negativeCache")),
                         priority = mapPriority(opts.optString("priority", "normal")),
                         // Change-detection re-render stamp on the entry (parity with
@@ -756,7 +759,7 @@ class MediaCachePlugin : Plugin() {
         // a documented follow-up on the Capacitor bridge).
         val store = cache.createVideoMemberStore(
             VideoMemberStoreConfig(
-                strategy = mapStrategy(cfg.optString("strategy", "cache-first")),
+                strategy = mapRequestStrategy(cfg) ?: cache.strategy,
                 manifestTtl = if (cfg.has("manifestTtl")) cfg.optLong("manifestTtl") else null,
                 segmentTtl = if (cfg.has("segmentTtl")) cfg.optLong("segmentTtl") else null,
                 keyTtl = if (cfg.has("keyTtl")) cfg.optLong("keyTtl") else null,
@@ -776,6 +779,7 @@ class MediaCachePlugin : Plugin() {
                 version = if (cfg.has("version")) cfg.getString("version") else null,
                 ignoreServerHeaders = if (cfg.has("ignoreServerHeaders")) cfg.optBoolean("ignoreServerHeaders") else null,
                 retry = parseRetryConfig(cfg.optJSONObject("retry")),
+                timeouts = TransportTimeouts.fromJson(cfg.optJSONObject("timeouts")),
             ),
         )
         val storeId = "vms-${videoStoreNextId++}"
@@ -1635,7 +1639,8 @@ class MediaCachePlugin : Plugin() {
             }
             val includeQs = if (opts.has("includeQueryString"))
                 (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-            val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
+            val strategyInt = (mapRequestStrategy(opts) ?: cache.strategy).value
+            val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
             NativeBridge.createSessionOpts(
                 cache.getNativePtr(), key, url, downloadModeInt,
                 strategyInt,
@@ -1657,7 +1662,9 @@ class MediaCachePlugin : Plugin() {
                 opts.optLong("prefetchSeconds", 0L),
                 VideoShape.fromWire(opts.optString("videoStorageMode", ""))?.wireValue,
                 opts.optLong("chunkSizeBytes", 0L),
-                opts.optLong("fetchAheadSeconds", 0L)
+                opts.optLong("fetchAheadSeconds", 0L),
+                timeouts?.connectMs ?: 0L,
+                timeouts?.stallMs ?: 0L,
             )
         }
         val sessionId = genId("session")
@@ -1691,12 +1698,13 @@ class MediaCachePlugin : Plugin() {
         }
         val includeQs = if (opts.has("includeQueryString"))
             (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-        val strategyInt = mapStrategy(opts.optString("strategy", "cache-first")).value
+        val strategyInt = (mapRequestStrategy(opts) ?: cache.strategy).value
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects - parse `bitrate` to the native wire pair. No-op for
         // progressive URLs (the core ignores it).
         val prefetchBitrate = dev.mediacache.BitrateOption.parse(
             if (opts.has("bitrate")) opts.optString("bitrate", "").ifEmpty { null } else null)
+        val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
 
         NativeBridge.prefetchStream(
             cache.getNativePtr(), key, url,
@@ -1721,7 +1729,9 @@ class MediaCachePlugin : Plugin() {
             opts.optLong("chunkSizeBytes", 0L),
             opts.optLong("fetchAheadSeconds", 0L),
             prefetchBitrate.preference,
-            prefetchBitrate.maxBitrate
+            prefetchBitrate.maxBitrate,
+            timeouts?.connectMs ?: 0L,
+            timeouts?.stallMs ?: 0L,
         )
         call.resolve()
     }
@@ -1827,7 +1837,7 @@ class MediaCachePlugin : Plugin() {
         )
         val streamOptions = opts?.let {
             dev.mediacache.StreamingSessionOptions(
-                request = buildGetOptions(it, "cache-first"),
+                request = buildGetOptions(it),
                 prefetchBytes = it.optLong("prefetchBytes", 0L),
                 prefetchSeconds = it.optLong("prefetchSeconds", 0L),
                 fetchAheadSeconds = it.optLong("fetchAheadSeconds", 0L),
@@ -1837,7 +1847,7 @@ class MediaCachePlugin : Plugin() {
                 bitrate = if (it.has("bitrate")) it.optString("bitrate", "").ifEmpty { null } else null
             )
         }
-        val cacheStrategy = mapStrategy(opts?.optString("strategy", "cache-first") ?: "cache-first")
+        val cacheStrategy = mapRequestStrategy(opts) ?: cache.strategy
         // Resolve the cache key exactly as get()/put() do: an explicit
         // `options.cacheKey` wins, otherwise the URL is the key (with the
         // `includeQueryString` cache-default applied). This keys the streaming
@@ -2349,6 +2359,10 @@ class MediaCachePlugin : Plugin() {
         else -> CacheStrategy.CACHE_FIRST
     }
 
+    /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
+    private fun mapRequestStrategy(opts: JSObject?): CacheStrategy? =
+        opts?.optString("strategy", "")?.ifEmpty { null }?.let { mapStrategy(it) }
+
     /**
      * Parse a Capacitor-serialised retry object (`JSONObject`, mirrors the
      * two-lane `RetryConfig` TS interface) into a [RetryConfig]. Returns
@@ -2375,11 +2389,10 @@ class MediaCachePlugin : Plugin() {
     /**
      * Build a cache `GetOptions` from a JS-facing `requestOptions` JSObject
      * (strategy/priority as strings, headers as an object, retry as an object -
-     * the same shape `get()` accepts). `fallbackStrategy` supplies the strategy
-     * when the bundle omits it (e.g. the `cacheStrategy` shorthand). Mirrors the
-     * inline parsing in `get()`; reused by the `<media-cache-player>` streaming tier.
+     * the same shape `get()` accepts). Mirrors the inline parsing in `get()`;
+     * reused by the `<media-cache-player>` streaming tier.
      */
-    private fun buildGetOptions(opts: JSObject, fallbackStrategy: String): GetOptions {
+    private fun buildGetOptions(opts: JSObject): GetOptions {
         val tags = mutableListOf<String>()
         opts.optJSONArray("tags")?.let { arr ->
             for (i in 0 until arr.length()) tags.add(arr.getString(i))
@@ -2391,7 +2404,7 @@ class MediaCachePlugin : Plugin() {
         val includeQs: Boolean? =
             if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
         return GetOptions(
-            strategy = mapStrategy(opts.optString("strategy", fallbackStrategy)),
+            strategy = mapRequestStrategy(opts),
             ttl = opts.optLong("ttl", -1),
             cacheKey = if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
             ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
@@ -2400,6 +2413,7 @@ class MediaCachePlugin : Plugin() {
             pinned = opts.optBoolean("pinned", false),
             includeQueryString = includeQs,
             retry = parseRetryConfig(opts.optJSONObject("retry")),
+            timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts")),
             negativeCache = parseNegativeCacheConfig(opts.optJSONObject("negativeCache")),
             priority = mapPriority(opts.optString("priority", "normal")),
         )

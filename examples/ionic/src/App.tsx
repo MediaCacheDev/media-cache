@@ -69,7 +69,7 @@ function createAppCache(engine: Engine): Promise<MediaCache> {
   const shared = {
     name: 'mediacache_ionic',
     maxSizeBytes: 100 * 1024 * 1024,
-    defaultStrategy: 'cache-first',
+    strategy: 'cache-first',
     logLevel: 'debug',
   } as const;
 

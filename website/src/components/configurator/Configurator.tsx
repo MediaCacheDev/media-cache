@@ -614,11 +614,11 @@ class MyEvictionPolicy implements EvictionPolicy {
     mode: "one",
     description: "Cache-vs-network policy applied to all requests by default",
     choices: [
-      { id: "cache-first", label: "Cache First", icon: LuArchive, isDefault: true, configEntry: 'defaultStrategy: "cache-first"', description: "Serve from cache, fall back to network" },
-      { id: "network-first", label: "Network First", icon: LuCloud, configEntry: 'defaultStrategy: "network-first"', description: "Fetch from network, fall back to cache" },
-      { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: LuRefreshCw, configEntry: 'defaultStrategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
-      { id: "cache-only", label: "Cache Only", icon: LuWifiOff, configEntry: 'defaultStrategy: "cache-only"', description: "Only serve from cache, error if missing" },
-      { id: "network-only", label: "Network Only", icon: LuCloudDownload, configEntry: 'defaultStrategy: "network-only"', description: "Always fetch from network, don't cache" },
+      { id: "cache-first", label: "Cache First", icon: LuArchive, isDefault: true, configEntry: 'strategy: "cache-first"', description: "Serve from cache, fall back to network" },
+      { id: "network-first", label: "Network First", icon: LuCloud, configEntry: 'strategy: "network-first"', description: "Fetch from network, fall back to cache" },
+      { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: LuRefreshCw, configEntry: 'strategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
+      { id: "cache-only", label: "Cache Only", icon: LuWifiOff, configEntry: 'strategy: "cache-only"', description: "Only serve from cache, error if missing" },
+      { id: "network-only", label: "Network Only", icon: LuCloudDownload, configEntry: 'strategy: "network-only"', description: "Always fetch from network, don't cache" },
     ],
   },
   {
@@ -2111,7 +2111,7 @@ function resolveTtlChoice(unset: boolean, days: number): TtlChoice {
   return { kind: "days", days, seconds: days * 86_400 };
 }
 
-/** Cache-level `defaultTTL`. */
+/** Cache-level `ttl`. */
 function resolveCacheTtl(ctx: ConfigContext): TtlChoice {
   return resolveTtlChoice(ctx.toggles.defaultTtlUnset !== false, ctx.numbers.defaultTTL ?? 0);
 }
@@ -2211,7 +2211,7 @@ const JS_PLUGIN_EXAMPLE = [
   "// Cache plugin - hooks around key resolution, reads, writes and eviction.",
   "// This one vetoes evicting avatars: tiny, on every screen, cheap to keep.",
   "const keepAvatars: MediaCachePlugin = {",
-  '  name: "keep-avatars",',
+  '  type: "keep-avatars",',
   '  cacheWillEvict: (_ctx, key) => !key.includes("/avatars/"),',
   "};",
 ];
@@ -2343,12 +2343,12 @@ function kotlinImports(code: string): string[] {
 
 /** `CacheConfig.init` labels in declaration order (apple/MediaCacheKit/.../MediaCache.swift). */
 const SWIFT_CACHE_CONFIG_ORDER = [
-  "basePath", "location", "name", "maxSizeBytes", "defaultStrategy", "defaultTTL",
+  "basePath", "location", "name", "maxSizeBytes", "strategy", "ttl",
   "maxConcurrentDownloads", "cleanupIntervalMs", "downloadProgressIntervalMs",
   "downloadProgressMinBytes", "cacheProgressIntervalMs", "cacheProgressMinBytes", "logLevel",
-  "logger", "forwardTrace", "redactUrls", "retry", "negativeCache", "evictionPolicy",
+  "logger", "forwardTrace", "redactUrls", "retry", "timeouts", "negativeCache", "evictionPolicy",
   "proactiveSweep", "idleCacheDecay", "videoStorageMode", "videoEvictionMode", "chunkSizeBytes",
-  "videoPrefetch", "includeQueryString", "layout", "defaultNaming", "ignoreServerHeaders",
+  "videoPrefetch", "includeQueryString", "layout", "naming", "ignoreServerHeaders",
   "cookies", "staleIfError", "resolveSignedUrl", "plugins", "storageAdapterType",
   "storageAdapterConfig", "indexAdapterType", "indexAdapterConfig", "indexPersistence",
   "indexCoherence", "storagePressure", "sync",
@@ -2662,7 +2662,7 @@ const PER_ITEM_NAMING: FeatureSection = {
   icon: LuTag,
   mode: "one",
   choices: [
-    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level defaultNaming" },
+    { id: "inherit", label: "Inherit Default", isDefault: true, description: "Use the cache-level naming" },
     { id: "original", label: "Original", description: "URL/cacheKey basename" },
     { id: "uuid", label: "UUID", description: "Random UUIDv4" },
   ],
@@ -4151,8 +4151,8 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   const layout = ctx.singleSelections.layout ?? "mirror";
   emitOpt(configLines, opts, layout, "mirror", `  layout: "${layout}",`);
-  const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
-  emitOpt(configLines, opts, defaultNaming, "original", `  defaultNaming: "${defaultNaming}",`);
+  const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
+  emitOpt(configLines, opts, cacheNaming, "original", `  naming: "${cacheNaming}",`);
 
   // `maxSizeBytes` defaults to 500 MiB (aligned with every native binding).
   // Only emit when the user picks a different cap.
@@ -4172,11 +4172,11 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   }
   const cacheTtl = resolveCacheTtl(ctx);
   if (cacheTtl.kind === "days") {
-    configLines.push(`  defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+    configLines.push(`  ttl: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
   } else if (cacheTtl.kind === "immediate") {
-    configLines.push(`  defaultTTL: 0, // expire immediately - every read revalidates`);
+    configLines.push(`  ttl: 0, // expire immediately - every read revalidates`);
   } else if (opts.verbose) {
-    configLines.push(`  defaultTTL: null, // not specified - Cache-Control / Expires decide`);
+    configLines.push(`  ttl: null, // not specified - Cache-Control / Expires decide`);
   }
   // `cleanupIntervalMs` defaults to 60 min (3_600_000 ms) - aligned with
   // every native binding. Only emit when the user picks a different cadence.
@@ -4759,7 +4759,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     if (swiftNeg) opts.push(swiftNeg + ",");
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy: .cacheFirst,       // default`));
-      if (v.ttl.kind === "unset") opts.push(spelled(`ttl: nil,                    // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+      if (v.ttl.kind === "unset") opts.push(spelled(`ttl: nil,                    // default - inherits the cache ttl, then headers (0 = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(spelled(`cacheKey: nil,               // default - the URL is the key`));
       if (!perReqResolver) opts.push(spelled(`resolveSignedUrl: nil,       // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(spelled(`priority: .normal,           // default`));
@@ -4831,7 +4831,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (ktNeg) opts.push(ktNeg);
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CACHE_FIRST,  // default`));
-      if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits defaultTTL, then headers (0L = expire immediately)`));
+      if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits the cache ttl, then headers (0L = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(spelled(`cacheKey = null,                       // default - the URL is the key`));
       if (!perReqResolver) opts.push(spelled(`resolveSignedUrl = null,               // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(spelled(`priority = DownloadPriority.NORMAL,    // default`));
@@ -4925,7 +4925,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (v.credentials) lines.push(`opts.credentials = ${JSON.stringify(v.credentials)}; // "include" | "omit" | "same-origin"`);
     else if (verbose) lines.push(`opts.credentials = NULL; // default - unset`);
     if (v.naming) lines.push(`opts.naming = ${JSON.stringify(v.naming)}; // "original" | "uuid"`);
-    else if (verbose) lines.push(`opts.naming = NULL; // default - inherits config default_naming`);
+    else if (verbose) lines.push(`opts.naming = NULL; // default - inherits config naming`);
     if (v.filename) lines.push(`opts.filename = ${JSON.stringify(v.filename)};`);
     else if (verbose) lines.push(`opts.filename = NULL; // default - derived from the URL basename`);
     if (v.ignoreHeaders) lines.push(`opts.ignore_server_headers = 1;`);
@@ -5018,7 +5018,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     if (verbose) {
       const dartDefault = (line: string): string => `  ${line}`;
       if (!v.strategy) opts.push(dartDefault(`strategy: CacheStrategy.cacheFirst,  // default`));
-      if (v.ttl.kind === "unset") opts.push(dartDefault(`ttl: null,                           // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+      if (v.ttl.kind === "unset") opts.push(dartDefault(`ttl: null,                           // default - inherits the cache ttl, then headers (0 = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(dartDefault(`cacheKey: null,                      // default - the URL is the key`));
       if (!perReqResolver) opts.push(dartDefault(`resolveSignedUrl: null,              // default - inherits the config-level resolver (if any)`));
       if (!v.priority) opts.push(dartDefault(`priority: DownloadPriority.normal,   // default`));
@@ -5112,12 +5112,12 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   if (jsNeg) opts.push(jsNeg);
   if (verbose) {
     const jsDefault = (line: string): string => `  ${line}`;
-    if (!v.strategy) opts.push(jsDefault(`strategy: undefined,          // default - inherits cache.defaultStrategy`));
-    if (v.ttl.kind === "unset") opts.push(jsDefault(`ttl: undefined,               // default - inherits defaultTTL, then headers (0 = expire immediately)`));
+    if (!v.strategy) opts.push(jsDefault(`strategy: undefined,          // default - inherits cache.strategy`));
+    if (v.ttl.kind === "unset") opts.push(jsDefault(`ttl: undefined,               // default - inherits the cache ttl, then headers (0 = expire immediately)`));
     if (!v.cacheKey && urlSrc !== "resolver") opts.push(jsDefault(`cacheKey: undefined,          // default - the URL is the key`));
     if (!perReqResolver) opts.push(jsDefault(`resolveSignedUrl: undefined,  // default - inherits the config-level resolver (if any)`));
     if (caps.identity && !v.filename) opts.push(jsDefault(`filename: undefined,          // default - derived from the URL basename`));
-    if (caps.identity && !v.naming) opts.push(jsDefault(`naming: undefined,            // default - inherits cache.defaultNaming`));
+    if (caps.identity && !v.naming) opts.push(jsDefault(`naming: undefined,            // default - inherits cache.naming`));
     if (!v.priority) opts.push(jsDefault(`priority: undefined,          // default - the entry's stored priority, else "normal"`));
     if (caps.identity && !v.credentials) opts.push(jsDefault(`credentials: undefined,       // default - inherits the config-level credentials, else fetch's own`));
     if (caps.methodBody && !v.method) opts.push(jsDefault(`method: undefined,            // default - inherits the config-level method, else "GET"`));
@@ -5257,7 +5257,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   };
 
   const layout = ctx.singleSelections.layout ?? "mirror";
-  const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+  const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
   const includeQS = ctx.toggles.includeQueryString;
   const logLevel = logLevelOf(ctx);
   const logLevelIsDefault = logLevel === DEFAULT_LOG_LEVEL;
@@ -5317,21 +5317,21 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    maxConcurrentDownloads: 0, // default - unlimited`);
     }
     if (cacheTtl.kind === "days") {
-      swiftLines.push(`    defaultTTL: ${cacheTtl.seconds}, // ${ttlDayComment(cacheTtl.days)}`);
+      swiftLines.push(`    ttl: ${cacheTtl.seconds}, // ${ttlDayComment(cacheTtl.days)}`);
     } else if (cacheTtl.kind === "immediate") {
-      swiftLines.push(`    defaultTTL: 0, // expire immediately - every read revalidates`);
+      swiftLines.push(`    ttl: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      swiftLines.push(`    defaultTTL: nil, // not specified - Cache-Control / Expires decide`);
+      swiftLines.push(`    ttl: nil, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
       swiftLines.push(`    layout: ${JSON.stringify(layout)},`);
     } else if (opts.verbose) {
       swiftLines.push(`    layout: "mirror", // default - on-disk tree mirrors URL paths`);
     }
-    if (defaultNaming !== "original") {
-      swiftLines.push(`    defaultNaming: ${JSON.stringify(defaultNaming)},`);
+    if (cacheNaming !== "original") {
+      swiftLines.push(`    naming: ${JSON.stringify(cacheNaming)},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    defaultNaming: "original", // default - keep server file names`);
+      swiftLines.push(`    naming: "original", // default - keep server file names`);
     }
     const swiftDecay = nativeDecayTuning(ctx, eviction, "swift");
     if (swiftDecay) {
@@ -5342,9 +5342,9 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      swiftLines.push(`    defaultStrategy: .${swiftStrategy},`);
+      swiftLines.push(`    strategy: .${swiftStrategy},`);
     } else if (opts.verbose) {
-      swiftLines.push(`    defaultStrategy: .cacheFirst, // default`);
+      swiftLines.push(`    strategy: .cacheFirst, // default`);
     }
     if (ctx.toggles.ignoreServerHeaders) {
       swiftLines.push(`    ignoreServerHeaders: true,`);
@@ -5546,21 +5546,21 @@ player.play()`,
       ktLines.push(`    maxConcurrentDownloads = 0, // default - unlimited`);
     }
     if (cacheTtl.kind === "days") {
-      ktLines.push(`    defaultTTL = ${cacheTtl.seconds}L, // ${ttlDayComment(cacheTtl.days)}`);
+      ktLines.push(`    ttl = ${cacheTtl.seconds}L, // ${ttlDayComment(cacheTtl.days)}`);
     } else if (cacheTtl.kind === "immediate") {
-      ktLines.push(`    defaultTTL = 0L, // expire immediately - every read revalidates`);
+      ktLines.push(`    ttl = 0L, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      ktLines.push(`    defaultTTL = null, // not specified - Cache-Control / Expires decide`);
+      ktLines.push(`    ttl = null, // not specified - Cache-Control / Expires decide`);
     }
     if (layout !== "mirror") {
       ktLines.push(`    layout = ${JSON.stringify(layout)},`);
     } else if (opts.verbose) {
       ktLines.push(`    layout = "mirror", // default - on-disk tree mirrors URL paths`);
     }
-    if (defaultNaming !== "original") {
-      ktLines.push(`    defaultNaming = ${JSON.stringify(defaultNaming)},`);
+    if (cacheNaming !== "original") {
+      ktLines.push(`    naming = ${JSON.stringify(cacheNaming)},`);
     } else if (opts.verbose) {
-      ktLines.push(`    defaultNaming = "original", // default - keep server file names`);
+      ktLines.push(`    naming = "original", // default - keep server file names`);
     }
     const ktDecay = nativeDecayTuning(ctx, eviction, "kotlin");
     if (ktDecay) {
@@ -5571,9 +5571,9 @@ player.play()`,
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      ktLines.push(`    defaultStrategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
+      ktLines.push(`    strategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
     } else if (opts.verbose) {
-      ktLines.push(`    defaultStrategy = CacheStrategy.CACHE_FIRST, // default`);
+      ktLines.push(`    strategy = CacheStrategy.CACHE_FIRST, // default`);
     }
     if (ctx.toggles.ignoreServerHeaders) {
       ktLines.push(`    ignoreServerHeaders = true,`);
@@ -5735,21 +5735,21 @@ player.play()`,
     cppExtras.push(`config.max_concurrent_downloads = 0; // default - unlimited`);
   }
   if (cacheTtl.kind === "days") {
-    cppExtras.push(`config.default_ttl = ${cacheTtl.seconds}; // ${ttlDayComment(cacheTtl.days)}`);
+    cppExtras.push(`config.ttl = ${cacheTtl.seconds}; // ${ttlDayComment(cacheTtl.days)}`);
   } else if (cacheTtl.kind === "immediate") {
-    cppExtras.push(`config.default_ttl = 0; // expire immediately - every read revalidates`);
+    cppExtras.push(`config.ttl = 0; // expire immediately - every read revalidates`);
   } else if (opts.verbose) {
-    cppExtras.push(`config.default_ttl = MC_TTL_UNSET; // default (set by mc_config_init) - Cache-Control / Expires decide`);
+    cppExtras.push(`config.ttl = MC_TTL_UNSET; // default (set by mc_config_init) - Cache-Control / Expires decide`);
   }
   if (layout !== "mirror") {
     cppExtras.push(`config.layout = MC_LAYOUT_${layout.toUpperCase()};`);
   } else if (opts.verbose) {
     cppExtras.push(`config.layout = MC_LAYOUT_MIRROR; // default - on-disk tree mirrors URL paths`);
   }
-  if (defaultNaming !== "original") {
-    cppExtras.push(`config.default_naming = MC_NAMING_${defaultNaming.toUpperCase()};`);
+  if (cacheNaming !== "original") {
+    cppExtras.push(`config.naming = MC_NAMING_${cacheNaming.toUpperCase()};`);
   } else if (opts.verbose) {
-    cppExtras.push(`config.default_naming = MC_NAMING_ORIGINAL; // default - keep server file names`);
+    cppExtras.push(`config.naming = MC_NAMING_ORIGINAL; // default - keep server file names`);
   }
   if (ctx.toggles.ignoreServerHeaders) {
     cppExtras.push("config.ignore_server_headers = true;");
@@ -5889,9 +5889,9 @@ player.play()`,
     cppCore.push(`config.max_size_bytes = ${DEFAULT_MAX_CACHE_SIZE_MB}LL * 1024 * 1024; // default - 500 MiB`);
   }
   if (!strategyAtDefault) {
-    cppCore.push(`config.default_strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`);
+    cppCore.push(`config.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`);
   } else if (opts.verbose) {
-    cppCore.push(`config.default_strategy = MC_STRATEGY_CACHE_FIRST; // default`);
+    cppCore.push(`config.strategy = MC_STRATEGY_CACHE_FIRST; // default`);
   }
   if (!evictionAtDefault) {
     cppCore.push(`config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};`);
@@ -5914,7 +5914,7 @@ player.play()`,
     init: `#include "mediacache/mediacache.h"${cachePluginsOn(ctx) ? `\n#include "mediacache/cache_plugin.h"\n#include <memory>` : ""}
 ${customLoggerOn(ctx) ? `\n${LOGGER_EXAMPLE.c.join("\n")}\n` : ""}
 mc_config_t config;
-mc_config_init(&config); // zeroes it, then default_ttl = MC_TTL_UNSET (0 would mean "expire immediately")
+mc_config_init(&config); // zeroes it, then ttl = MC_TTL_UNSET (0 would mean "expire immediately")
 ${cppCoreBlock}${cppExtrasBlock}
 
 mc_cache_t cache = mc_create(&config);`,
@@ -6007,7 +6007,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
 
     const cacheTtl = resolveCacheTtl(ctx);
     const layout = ctx.singleSelections.layout ?? "mirror";
-    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
     const includeQS = ctx.toggles.includeQueryString;
     const logLevel = logLevelOf(ctx);
     const logLevelIsDefault = logLevel === DEFAULT_LOG_LEVEL;
@@ -6047,17 +6047,17 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}layout: "mirror", // default - on-disk tree mirrors URL paths`);
       }
-      if (defaultNaming !== "original") {
-        lines.push(`${indent}defaultNaming: "${defaultNaming}",`);
+      if (cacheNaming !== "original") {
+        lines.push(`${indent}naming: "${cacheNaming}",`);
       } else if (opts.verbose) {
-        lines.push(`${indent}defaultNaming: "original", // default - keep server file names`);
+        lines.push(`${indent}naming: "original", // default - keep server file names`);
       }
       if (cacheTtl.kind === "days") {
-        lines.push(`${indent}defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+        lines.push(`${indent}ttl: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
       } else if (cacheTtl.kind === "immediate") {
-        lines.push(`${indent}defaultTTL: 0, // expire immediately - every read revalidates`);
+        lines.push(`${indent}ttl: 0, // expire immediately - every read revalidates`);
       } else if (opts.verbose) {
-        lines.push(`${indent}defaultTTL: null, // not specified - Cache-Control / Expires decide`);
+        lines.push(`${indent}ttl: null, // not specified - Cache-Control / Expires decide`);
       }
       if (maxConcurrent > 0) {
         lines.push(`${indent}maxConcurrentDownloads: ${maxConcurrent},`);
@@ -6197,9 +6197,9 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         lines.push(`${indent}maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
       }
       if (!strategyAtDefault) {
-        lines.push(`${indent}defaultStrategy: "${strategy}",`);
+        lines.push(`${indent}strategy: "${strategy}",`);
       } else if (opts.verbose) {
-        lines.push(`${indent}defaultStrategy: "cache-first", // default`);
+        lines.push(`${indent}strategy: "cache-first", // default`);
       }
       {
         const vc = resolveVideoShape(ctx);
@@ -6510,7 +6510,7 @@ function Player({ url }) {
     const cacheName = getText(ctx, "name");
     const userBasePath = getText(ctx, "basePath");
     const layout = ctx.singleSelections.layout ?? "mirror";
-    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
     const cacheTtl = resolveCacheTtl(ctx);
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
@@ -6563,10 +6563,10 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    layout: 'mirror', // default - on-disk tree mirrors URL paths`);
     }
-    if (defaultNaming !== "original") {
-      flutterLines.push(`    defaultNaming: '${defaultNaming}',`);
+    if (cacheNaming !== "original") {
+      flutterLines.push(`    naming: '${cacheNaming}',`);
     } else if (opts.verbose) {
-      flutterLines.push(`    defaultNaming: 'original', // default - keep server file names`);
+      flutterLines.push(`    naming: 'original', // default - keep server file names`);
     }
     if (customEviction) {
       flutterLines.push(`    evictionPolicy: 'my-policy', ${CUSTOM_EVICTION_NOTE}`);
@@ -6584,16 +6584,16 @@ function Player({ url }) {
       );
     }
     if (!strategyAtDefault) {
-      flutterLines.push(`    defaultStrategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+      flutterLines.push(`    strategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
     } else if (opts.verbose) {
-      flutterLines.push(`    defaultStrategy: CacheStrategy.cacheFirst, // default`);
+      flutterLines.push(`    strategy: CacheStrategy.cacheFirst, // default`);
     }
     if (cacheTtl.kind === "days") {
-      flutterLines.push(`    defaultTTL: ${cacheTtl.seconds}, // seconds - ${ttlDayComment(cacheTtl.days)}`);
+      flutterLines.push(`    ttl: ${cacheTtl.seconds}, // seconds - ${ttlDayComment(cacheTtl.days)}`);
     } else if (cacheTtl.kind === "immediate") {
-      flutterLines.push(`    defaultTTL: 0, // expire immediately - every read revalidates`);
+      flutterLines.push(`    ttl: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      flutterLines.push(`    defaultTTL: null, // not specified - Cache-Control / Expires decide`);
+      flutterLines.push(`    ttl: null, // not specified - Cache-Control / Expires decide`);
     }
     if (!cleanupAtDefault) {
       flutterLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60 * 1000,`);
@@ -6748,7 +6748,7 @@ await controller.initialize();
     // than emitting a native-only field from a value the user can't see.
     const userBasePath = basePathApplies(ctx) ? getText(ctx, "basePath") : undefined;
     const layout = ctx.singleSelections.layout ?? "mirror";
-    const defaultNaming = ctx.singleSelections.defaultNaming ?? "original";
+    const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
     const cacheTtl = resolveCacheTtl(ctx);
     const cleanupMin = ctx.numbers.cleanupInterval ?? DEFAULT_CLEANUP_INTERVAL_MIN;
     const cleanupAtDefault = cleanupMin === DEFAULT_CLEANUP_INTERVAL_MIN;
@@ -6795,15 +6795,15 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  layout: "mirror", // default - on-disk tree mirrors URL paths`);
     }
-    if (defaultNaming !== "original") {
-      ionicLines.push(`  defaultNaming: "${defaultNaming}",`);
+    if (cacheNaming !== "original") {
+      ionicLines.push(`  naming: "${cacheNaming}",`);
     } else if (opts.verbose) {
-      ionicLines.push(`  defaultNaming: "original", // default - keep server file names`);
+      ionicLines.push(`  naming: "original", // default - keep server file names`);
     }
     if (!strategyAtDefault) {
-      ionicLines.push(`  defaultStrategy: "${strategy}",`);
+      ionicLines.push(`  strategy: "${strategy}",`);
     } else if (opts.verbose) {
-      ionicLines.push(`  defaultStrategy: "cache-first", // default`);
+      ionicLines.push(`  strategy: "cache-first", // default`);
     }
     if (customEviction) {
       nativeLines.push(`    evictionPolicy: "my-policy", ${CUSTOM_EVICTION_NOTE}`);
@@ -6813,11 +6813,11 @@ await controller.initialize();
       nativeLines.push(`    evictionPolicy: "decay", // default`);
     }
     if (cacheTtl.kind === "days") {
-      ionicLines.push(`  defaultTTL: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
+      ionicLines.push(`  ttl: ${cacheTtl.days} * 86_400, // ${ttlDayComment(cacheTtl.days)} in seconds`);
     } else if (cacheTtl.kind === "immediate") {
-      ionicLines.push(`  defaultTTL: 0, // expire immediately - every read revalidates`);
+      ionicLines.push(`  ttl: 0, // expire immediately - every read revalidates`);
     } else if (opts.verbose) {
-      ionicLines.push(`  defaultTTL: null, // not specified - Cache-Control / Expires decide`);
+      ionicLines.push(`  ttl: null, // not specified - Cache-Control / Expires decide`);
     }
     if (!cleanupAtDefault) {
       ionicLines.push(`  cleanupIntervalMs: ${cleanupMin} * 60_000,`);
@@ -9367,11 +9367,11 @@ export function ConfiguratorPage() {
       const initPatterns: Record<string, string> = {
         urlSource: "(resolveSignedUrl|resolve_signed_url)",
         layout: "^\\s*layout[: =]",
-        defaultNaming: "(defaultNaming|default_naming)",
+        defaultNaming: "(^\\s*naming[: =]|config\\.naming)",
         eviction: "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
         "native-eviction": "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
-        strategy: "(defaultStrategy|default_strategy|MC_STRATEGY_)",
-        "native-strategy": "(defaultStrategy|default_strategy|MC_STRATEGY_)",
+        strategy: "(^\\s*strategy[: =]|config\\.strategy|MC_STRATEGY_)",
+        "native-strategy": "(^\\s*strategy[: =]|config\\.strategy|MC_STRATEGY_)",
         storage: "(StorageAdapter|storage[: =])",
         storageWeb: "(StorageAdapter|storage[: =])",
         storageIos: "(StorageAdapter|storage[: =])",
@@ -9405,8 +9405,8 @@ export function ConfiguratorPage() {
         basePath: "(basePath|base_path|directory:)",
         maxSize: "(maxSizeBytes|max_size_bytes)",
         maxConcurrent: "(maxConcurrentDownloads|max_concurrent_downloads)",
-        defaultTTL: "(defaultTTL|default_ttl)",
-        defaultTtlUnset: "(defaultTTL|default_ttl)",
+        defaultTTL: "(^\\s*ttl[: =]|config\\.ttl)",
+        defaultTtlUnset: "(^\\s*ttl[: =]|config\\.ttl)",
         cleanupInterval: "(cleanupIntervalMs|cleanup_interval_ms)",
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
@@ -10017,7 +10017,7 @@ export function ConfiguratorPage() {
               </div>
               {toggles.defaultTtlUnset === false && (numbers.defaultTTL ?? 0) === 0 && (
                 <div className="cfg-ttl-zero-hint">
-                  <code>defaultTTL: 0</code> - written, then immediately stale. Not a way to skip caching: use the <code>network-only</code> strategy for that.
+                  <code>ttl: 0</code> - written, then immediately stale. Not a way to skip caching: use the <code>network-only</code> strategy for that.
                 </div>
               )}
 
@@ -10186,10 +10186,10 @@ export function ConfiguratorPage() {
                 </div>
                 <div className="cfg-explainer-grid">
                   <div className={`cfg-explainer-card${ttlMode === "server-driven" ? " active" : ""}`} onClick={() => setTtlMode("server-driven")}>
-                    <strong>Server-Driven</strong><DocLink docs="ttlMode.server-driven" label="Server-driven TTL" /> <span className="cfg-explainer-default">default</span> - <code>defaultTTL</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
+                    <strong>Server-Driven</strong><DocLink docs="ttlMode.server-driven" label="Server-driven TTL" /> <span className="cfg-explainer-default">default</span> - <code>ttl</code> not specified. <code>Cache-Control</code> / <code>Expires</code> drive freshness; with no headers, entries live until eviction.
                   </div>
                   <div className={`cfg-explainer-card${ttlMode === "explicit" ? " active" : ""}`} onClick={() => setTtlMode("explicit")}>
-                    <strong>Explicit</strong><DocLink docs="ttlMode.explicit" label="Explicit TTL" /> - <code>defaultTTL</code> is a positive number of seconds. You control freshness; server headers are ignored.
+                    <strong>Explicit</strong><DocLink docs="ttlMode.explicit" label="Explicit TTL" /> - <code>ttl</code> is a positive number of seconds. You control freshness; server headers are ignored.
                   </div>
                   <div className={`cfg-explainer-card${ttlMode === "cache-everything" ? " active" : ""}`} onClick={() => setTtlMode("cache-everything")}>
                     <strong>Cache-Everything</strong><DocLink docs="ttlMode.cache-everything" label="Cache-everything TTL" /> - <code>ignoreServerHeaders: true</code> with no TTL. Entries never expire; only eviction removes them.
@@ -10205,7 +10205,7 @@ export function ConfiguratorPage() {
                   <strong>Resolution cascade</strong> (first match wins):
                   <ol>
                     <li>Per-request <code>ttl</code>, if specified</li>
-                    <li>Config <code>defaultTTL</code>, if specified</li>
+                    <li>Config <code>ttl</code>, if specified</li>
                     <li><code>ignoreServerHeaders: true</code> - no expiry</li>
                     <li>Server headers (<code>Cache-Control</code>, then <code>Expires</code>)</li>
                     <li>Nothing specified anywhere - no expiry</li>
@@ -10873,13 +10873,13 @@ export function ConfiguratorPage() {
                 <div>
                   <span>TTL not specified<DocLink docs="perItemTtlUnset" label="Per-item TTL not specified" /> <span className="cfg-explainer-default">default on</span></span>
                   <p className="cfg-toggle-desc">
-                    Emits <code>null</code> - this request inherits the cache's <code>defaultTTL</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
+                    Emits <code>null</code> - this request inherits the cache's <code>ttl</code>, then the server headers. Turn it off to override for this entry only; <strong>0 days</strong> then emits a literal <code>0</code>, meaning <em>expire immediately</em> - the body is still stored, it just starts out stale.
                   </p>
                 </div>
               </div>
               {toggles.perItemTtlUnset === false && (numbers.perItemTtl ?? 0) === 0 && (
                 <div className="cfg-ttl-zero-hint">
-                  <code>ttl: 0</code> overrides an inherited <code>defaultTTL</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
+                  <code>ttl: 0</code> overrides an inherited <code>ttl</code> and any <code>Cache-Control</code> - this entry is stale the moment it lands.
                 </div>
               )}
               <div className="cfg-toggle-inline" onClick={() => handleToggle("perItemNegativeCacheBypass")}>

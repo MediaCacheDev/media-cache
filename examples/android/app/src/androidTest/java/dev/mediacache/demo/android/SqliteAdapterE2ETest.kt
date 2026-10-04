@@ -144,7 +144,7 @@ class SqliteAdapterE2ETest {
             CacheConfig(
                 basePath = dir.absolutePath,
                 maxSizeBytes = 4L * 1024 * 1024,
-                defaultTTL = null,
+                ttl = null,
                 storageAdapterType = storage,
                 indexAdapterType = index,
             )

@@ -80,7 +80,7 @@ void main() {
       expect(merged.headers, {'a': '1', 'b': '9', 'c': '3'});
     });
 
-    test('a non-default item strategy wins; else inherits shared', () {
+    test('an item strategy wins; else inherits shared', () {
       expect(
         mergePrefetchOptions(
           const GetOptions(strategy: CacheStrategy.networkFirst),
@@ -95,6 +95,15 @@ void main() {
         ).strategy,
         CacheStrategy.networkFirst,
       );
+    });
+
+    test('item timeouts win per field; unset fields come from shared', () {
+      final merged = mergePrefetchOptions(
+        const GetOptions(timeouts: TransportTimeouts(connectMs: 1000, stallMs: 2000)),
+        const GetOptions(timeouts: TransportTimeouts(stallMs: 3000)),
+      );
+      expect(merged.timeouts?.connectMs, 1000);
+      expect(merged.timeouts?.stallMs, 3000);
     });
   });
 }

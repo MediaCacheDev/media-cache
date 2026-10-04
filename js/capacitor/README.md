@@ -40,7 +40,7 @@ import { MediaCache, NativeMediaCache, JsMediaCache } from 'media-cache-capacito
 const shared = {
   name: 'my-app-cache',
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: 'cache-first',
+  strategy: 'cache-first',
   logLevel: 'warn', // 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'silent'
 } as const;
 
@@ -72,7 +72,7 @@ and no `default` rejects with an error naming the platforms you did configure.
 ### The two configs
 
 Each engine takes its own config. The shared settings (`name`,
-`maxSizeBytes`, `defaultStrategy`, `retry`, `negativeCache`, `resolveSignedUrl`,
+`maxSizeBytes`, `strategy`, `retry`, `negativeCache`, `resolveSignedUrl`,
 ...) mean the same on both. The rest belong to one engine:
 
 - **`NativeMediaCacheConfig`** - `evictionPolicy` as a name plus its

@@ -318,6 +318,38 @@ class RetryConfig {
   }
 }
 
+/// How long a single download attempt may go without progress before it is
+/// abandoned. Either field left `null` inherits: a per-request value falls
+/// back to [CacheConfig.timeouts], which falls back to the native defaults
+/// (15 s connect, 30 s stall).
+///
+/// A timed-out attempt is a transport failure, so [RetryConfig.transport]
+/// decides whether it is tried again. There is no total-duration limit: a
+/// long transfer that keeps receiving bytes is never cut off.
+///
+/// iOS and macOS have no connect timeout separate from the stall one, so
+/// [connectMs] is ignored there and [stallMs] covers both.
+class TransportTimeouts {
+  /// TCP + TLS handshake, in milliseconds.
+  final int? connectMs;
+
+  /// The longest gap between received bytes, in milliseconds.
+  final int? stallMs;
+
+  const TransportTimeouts({this.connectMs, this.stallMs});
+
+  Map<String, dynamic> toJson() => {
+        if (connectMs != null) 'connectMs': connectMs,
+        if (stallMs != null) 'stallMs': stallMs,
+      };
+
+  /// This value with any unset field taken from [base].
+  TransportTimeouts over(TransportTimeouts? base) => TransportTimeouts(
+        connectMs: connectMs ?? base?.connectMs,
+        stallMs: stallMs ?? base?.stallMs,
+      );
+}
+
 /// Per-status-code negative-cache behaviour. See [NegativeCacheConfig].
 class StatusNegativeCacheConfig {
   /// Whether this status is remembered at all.
@@ -797,14 +829,14 @@ class CacheConfig {
   /// Ignored when [basePath] is set, which names the directory outright.
   final String name;
   final int maxSizeBytes;
-  final CacheStrategy defaultStrategy;
+  final CacheStrategy strategy;
   /// TTL in seconds for cached entries.
   ///
   /// * `null` (default) - use server Cache-Control / Expires headers. If no
   ///   headers, content lives until evicted by size/policy.
   /// * `0` - expire immediately (forces revalidation every time).
   /// * `> 0` - explicit TTL in seconds. Server headers are completely ignored.
-  final int? defaultTTL;
+  final int? ttl;
   /// Cap on concurrent in-flight downloads.
   ///
   /// `0` / `-1` (the default) means "unlimited" - the underlying C++
@@ -862,6 +894,9 @@ class CacheConfig {
   final bool redactUrls;
   /// Unified retry policy. `null` uses the native defaults (see [RetryConfig]).
   final RetryConfig? retry;
+  /// Per-attempt transport timeouts. `null` uses the native defaults (see
+  /// [TransportTimeouts]).
+  final TransportTimeouts? timeouts;
   /// Negative caching - stop re-requesting an asset that keeps failing.
   /// Off until `NegativeCacheConfig(enabled: true)`; see [NegativeCacheConfig].
   final NegativeCacheConfig? negativeCache;
@@ -922,9 +957,9 @@ class CacheConfig {
   /// Cache-level default naming strategy (`'original'` | `'uuid'`).
   /// Per-request `naming` always wins. Defaults to `'original'` (URL
   /// basename).
-  final String defaultNaming;
+  final String naming;
   /// When `true`, server `Cache-Control` / `Expires` headers are ignored for
-  /// every request against this cache; only explicit [defaultTTL] (cache-level)
+  /// every request against this cache; only explicit [ttl] (cache-level)
   /// or per-request [GetOptions.ttl] decides entry lifetime.
   ///
   /// Per-request [GetOptions.ignoreServerHeaders] can still override this on
@@ -1053,8 +1088,8 @@ class CacheConfig {
     this.location = CacheLocation.cache,
     this.name = defaultCacheName,
     this.maxSizeBytes = 500 * 1024 * 1024,
-    this.defaultStrategy = CacheStrategy.cacheFirst,
-    this.defaultTTL,
+    this.strategy = CacheStrategy.cacheFirst,
+    this.ttl,
     this.maxConcurrentDownloads = 0,
     this.cleanupIntervalMs = 3600000,
     this.downloadProgressIntervalMs = 100,
@@ -1066,6 +1101,7 @@ class CacheConfig {
     this.forwardTrace = false,
     this.redactUrls = true,
     this.retry,
+    this.timeouts,
     this.negativeCache,
     this.evictionPolicy = 'decay',
     this.decayHalfLifeMs = 604800000,
@@ -1079,7 +1115,7 @@ class CacheConfig {
     this.videoPrefetch,
     this.includeQueryString = true,
     this.layout = 'mirror',
-    this.defaultNaming = 'original',
+    this.naming = 'original',
     this.ignoreServerHeaders = false,
     this.cookies = true,
     this.shareDartCookies = true,
@@ -1386,10 +1422,13 @@ class PutOptions {
 }
 
 class GetOptions {
-  final CacheStrategy strategy;
+  /// `null` (default) = unset: the strategy stored on the entry, else
+  /// [CacheConfig.strategy]. Any non-null value - `cacheFirst`
+  /// included - overrides both.
+  final CacheStrategy? strategy;
   /// TTL in seconds for this request.
   ///
-  /// * `null` (default) - fall through to [CacheConfig.defaultTTL], then
+  /// * `null` (default) - fall through to [CacheConfig.ttl], then
   ///   server headers. If nothing is set, content lives until evicted.
   /// * `0` - expire immediately (forces revalidation every time).
   /// * `> 0` - explicit TTL in seconds. Server headers are completely ignored.
@@ -1403,6 +1442,9 @@ class GetOptions {
   /// Per-request retry override. Shallow-merged into the cache-level
   /// [CacheConfig.retry] by the native core.
   final RetryConfig? retry;
+  /// Per-request transport timeouts; unset fields inherit
+  /// [CacheConfig.timeouts].
+  final TransportTimeouts? timeouts;
   /// Per-request negative cache override, sparse-merged over the cache policy.
   /// `NegativeCacheConfig(consult: false)` is the escape hatch behind a
   /// user-facing "try again": it bypasses an active suppression window for this
@@ -1452,7 +1494,7 @@ class GetOptions {
   final String? version;
 
   const GetOptions({
-    this.strategy = CacheStrategy.cacheFirst,
+    this.strategy,
     this.ttl,
     this.cacheKey,
     this.ignoreServerHeaders = false,
@@ -1461,6 +1503,7 @@ class GetOptions {
     this.includeQueryString,
     this.resolveSignedUrl,
     this.retry,
+    this.timeouts,
     this.negativeCache,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
@@ -1524,7 +1567,7 @@ class StreamingSessionOptions extends GetOptions {
   final String? bitrate;
 
   const StreamingSessionOptions({
-    super.strategy = CacheStrategy.cacheFirst,
+    super.strategy,
     super.ttl,
     super.cacheKey,
     super.ignoreServerHeaders = false,
@@ -1533,6 +1576,7 @@ class StreamingSessionOptions extends GetOptions {
     super.includeQueryString,
     super.resolveSignedUrl,
     super.retry,
+    super.timeouts,
     super.pinned = false,
     super.priority = DownloadPriority.normal,
     super.version,
@@ -1978,6 +2022,10 @@ class VideoMemberStoreConfig {
   /// Per-video retry override; `null` = inherit the cache policy.
   final RetryConfig? retry;
 
+  /// Member-fetch transport timeouts; unset fields inherit
+  /// [CacheConfig.timeouts].
+  final TransportTimeouts? timeouts;
+
   const VideoMemberStoreConfig({
     this.strategy = CacheStrategy.cacheFirst,
     this.manifestTtl,
@@ -1997,6 +2045,7 @@ class VideoMemberStoreConfig {
     this.version,
     this.ignoreServerHeaders,
     this.retry,
+    this.timeouts,
   });
 }
 

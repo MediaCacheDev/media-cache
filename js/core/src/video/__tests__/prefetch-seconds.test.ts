@@ -72,7 +72,7 @@ function mockCache(
   return {
     _storage: storage,
     _fetcher: fetcher ?? null,
-    defaultStrategy: "cache-first",
+    strategy: "cache-first",
     _registerVideoChunk() {},
     _config: config ?? {},
   } as any;

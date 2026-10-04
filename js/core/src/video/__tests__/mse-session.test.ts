@@ -50,7 +50,7 @@ function createRangeFetcher(data: ArrayBuffer) {
 }
 
 function mockCache(storage: MemoryStorageAdapter, fetcher?: ReturnType<typeof createRangeFetcher>): MediaCache {
-  return { _storage: storage, _fetcher: fetcher ?? null, defaultStrategy: "cache-first", _registerVideoChunk() {} } as any;
+  return { _storage: storage, _fetcher: fetcher ?? null, strategy: "cache-first", _registerVideoChunk() {} } as any;
 }
 
 describe("createVideoSession", () => {

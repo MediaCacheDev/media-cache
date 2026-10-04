@@ -555,9 +555,9 @@ void main() {
     });
   });
 
-  // ── Custom cacheKey + defaultStrategy ──────────────────────
+  // ── Custom cacheKey + cache-level strategy ──────────────────────
 
-  group('cacheKey + defaultStrategy', () {
+  group('cacheKey + cache-level strategy', () {
     testWidgets('custom cacheKey groups distinct URLs under one entry',
         (tester) async {
       await cache.clear();
@@ -577,14 +577,14 @@ void main() {
           reason: 'only one entry should exist for the shared cacheKey');
     });
 
-    testWidgets('defaultStrategy networkFirst applies to bare gets',
+    testWidgets('cache-level strategy networkFirst applies to bare gets',
         (tester) async {
       // Create a second cache instance with a non-default strategy.
       final nfCache = await MediaCache.create(
         CacheConfig(
           basePath: '$basePath/default_strategy',
           maxSizeBytes: 50 * 1024 * 1024,
-          defaultStrategy: CacheStrategy.networkFirst,
+          strategy: CacheStrategy.networkFirst,
         ),
       );
       try {

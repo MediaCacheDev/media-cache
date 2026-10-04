@@ -121,7 +121,7 @@ final class CancelRefcountTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 
@@ -298,7 +298,7 @@ final class NativeCallQueueTests: XCTestCase {
         let cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
         defer { try? FileManager.default.removeItem(atPath: basePath) }
 

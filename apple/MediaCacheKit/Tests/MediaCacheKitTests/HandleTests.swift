@@ -25,7 +25,7 @@ final class HandleTests: XCTestCase {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 50_000_000,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 

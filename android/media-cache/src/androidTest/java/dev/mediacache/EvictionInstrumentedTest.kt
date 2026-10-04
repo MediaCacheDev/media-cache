@@ -54,7 +54,7 @@ class EvictionInstrumentedTest {
         return MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = maxSizeBytes,
-            defaultStrategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CACHE_FIRST,
             evictionPolicy = LRUEvictionPolicy(),
             proactiveSweep = ProactiveSweepConfig(
                 enabled = proactiveSweepEnabled,

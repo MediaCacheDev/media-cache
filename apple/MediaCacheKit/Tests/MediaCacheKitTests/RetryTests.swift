@@ -278,7 +278,7 @@ final class RetryHttpLaneTests: XCTestCase {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .networkFirst,
+            strategy: .networkFirst,
             retry: retry
         ))
     }
@@ -474,7 +474,7 @@ final class RetryTransportLaneTests: XCTestCase {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .networkFirst,
+            strategy: .networkFirst,
             retry: retry
         ))
     }

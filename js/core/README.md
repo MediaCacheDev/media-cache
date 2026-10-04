@@ -36,7 +36,7 @@ import { CacheApiStorageAdapter } from "media-cache/web"
 const cache = MediaCache.create({
   storage: new CacheApiStorageAdapter({ cacheName: "my-cache" }),
   maxSizeBytes: 500 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
 })
 
 // An image (or any file)

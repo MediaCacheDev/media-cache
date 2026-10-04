@@ -10,10 +10,40 @@
 
 namespace mediacache {
 
+inline constexpr int64_t kDefaultConnectTimeoutMs = 15000;
+inline constexpr int64_t kDefaultStallTimeoutMs = 30000;
+
+/**
+ * Transport timeouts in milliseconds. There is deliberately no total-duration
+ * limit: a large file on a slow link is healthy as long as bytes keep arriving.
+ * An unset field inherits from the next level (request > cache config).
+ */
+struct TransportTimeouts {
+    /** TCP + TLS handshake. */
+    std::optional<int64_t> connectMs;
+    /** No bytes received for this long aborts the attempt (retryable). */
+    std::optional<int64_t> stallMs;
+
+    /** These timeouts with every unset field taken from `base`. */
+    TransportTimeouts over(const TransportTimeouts& base) const {
+        return {connectMs ? connectMs : base.connectMs,
+                stallMs ? stallMs : base.stallMs};
+    }
+};
+
 struct HttpRequest {
     std::string url;
     std::string method = "GET";
     std::unordered_map<std::string, std::string> headers;
+    /** 0 = the transport's own default. */
+    int64_t connectTimeoutMs = 0;
+    /** 0 = the transport's own default. */
+    int64_t stallTimeoutMs = 0;
+
+    void applyTimeouts(const TransportTimeouts& t) {
+        connectTimeoutMs = t.connectMs.value_or(0);
+        stallTimeoutMs = t.stallMs.value_or(0);
+    }
 };
 
 struct HttpResponse {
@@ -110,6 +140,8 @@ public:
     void cancel(const std::string& url) override;
     int getRequestCount(const std::string& url) const;
     std::vector<std::unordered_map<std::string, std::string>> getRequestHeaders(const std::string& url) const;
+    /// The most recent request for `url`, as the transport received it.
+    std::optional<HttpRequest> lastRequest(const std::string& url) const;
 
 private:
     mutable std::mutex mockMutex_;
@@ -124,6 +156,7 @@ private:
     std::unordered_map<std::string, int> requestDelaysMs_;
     std::unordered_map<std::string, int> requestCounts_;
     std::unordered_map<std::string, std::vector<std::unordered_map<std::string, std::string>>> requestHeaders_;
+    std::unordered_map<std::string, HttpRequest> lastRequests_;
 };
 
 }  // namespace mediacache

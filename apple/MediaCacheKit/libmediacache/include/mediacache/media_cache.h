@@ -68,7 +68,7 @@ int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
 struct MediaCacheConfig {
     std::string basePath;
     int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB
-    CacheStrategy defaultStrategy = CacheStrategy::CacheFirst;
+    CacheStrategy strategy = CacheStrategy::CacheFirst;
     /**
      * Default entry lifetime in seconds. `kTtlUnset` (-1, the default, and any
      * other negative) means "not specified": `Cache-Control` / `Expires`
@@ -76,7 +76,7 @@ struct MediaCacheConfig {
      * immediately" - written, readable, but stale from the first read. `> 0` is
      * an explicit lifetime and server headers are not consulted.
      */
-    int64_t defaultTTL = kTtlUnset;
+    int64_t ttl = kTtlUnset;
     /**
      * On-disk layout for cached entries inside `basePath`. Defaults to
      * `Mirror` so the libmediacache C++ engine matches the JS Node
@@ -88,9 +88,9 @@ struct MediaCacheConfig {
      * the JS surface): `"original"` (default - URL basename) or `"uuid"`.
      * Per-call `GetOptions::naming` always wins; this is the
      * fallback when the call-level value is empty. Mirrors
-     * `MediaCacheConfig.defaultNaming` on every other binding.
+     * `MediaCacheConfig.naming` on every other binding.
      */
-    std::string defaultNaming = "original";
+    std::string naming = "original";
     /**
      * Cap on concurrent in-flight downloads.
      *
@@ -133,6 +133,8 @@ struct MediaCacheConfig {
     int64_t staleIfError = -1;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
+    /** Cache-level transport timeouts; requests override field by field. */
+    TransportTimeouts timeouts{kDefaultConnectTimeoutMs, kDefaultStallTimeoutMs};
     /**
      * Negative caching - stop re-requesting an asset that keeps failing.
      * Off until `enabled` is set; see {@link NegativeCachePolicy}.

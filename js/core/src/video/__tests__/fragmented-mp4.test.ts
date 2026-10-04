@@ -181,7 +181,7 @@ function mockCache(storage: MemoryStorageAdapter, fetcher: ReturnType<typeof cre
   return {
     _storage: storage,
     _fetcher: fetcher,
-    defaultStrategy: "cache-first",
+    strategy: "cache-first",
     _registerVideoChunk() {},
   } as unknown as MediaCache;
 }

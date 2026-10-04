@@ -102,7 +102,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 50 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 
@@ -355,7 +355,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 50 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 

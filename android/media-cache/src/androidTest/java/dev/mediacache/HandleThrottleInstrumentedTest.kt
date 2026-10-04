@@ -459,7 +459,7 @@ class HandleThrottleInstrumentedTest {
             CacheConfig(
                 basePath = root.absolutePath,
                 maxSizeBytes = 50L * 1024 * 1024,
-                defaultTTL = null,
+                ttl = null,
                 downloadProgressIntervalMs = downloadProgressIntervalMs,
             ),
         )

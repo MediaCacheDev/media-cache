@@ -33,6 +33,8 @@ public object LogEvents {
     public const val LIFECYCLE_CONFIG_REJECTED: String = "lifecycle.config_rejected"
     /** An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour. */
     public const val CONFIG_OPTION_DOWNGRADED: String = "config.option_downgraded"
+    /** The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created. */
+    public const val CONFIG_UNKNOWN_KEY: String = "config.unknown_key"
     /** Served from cache without contacting the network. */
     public const val CACHE_HIT: String = "cache.hit"
     /** Not in cache; a download will follow unless the strategy forbids it. */

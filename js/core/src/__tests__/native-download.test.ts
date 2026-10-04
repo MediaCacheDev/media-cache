@@ -316,7 +316,7 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
       ),
     );
     const plugin: MediaCachePlugin = {
-      name: "rewriter",
+      type: "rewriter",
       cacheWillWrite: async () => transformed.slice().buffer,
     };
     const cache = new MediaCache({ storage, plugins: [plugin] });

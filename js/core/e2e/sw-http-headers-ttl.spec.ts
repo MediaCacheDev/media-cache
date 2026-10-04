@@ -11,7 +11,7 @@ import { test, expect, type Page } from "@playwright/test";
  *
  * resolveTtl priority:
  *   1. options.ttl (per-request) - highest
- *   2. config.defaultTTL (global)
+ *   2. config.ttl (global)
  *   3. ignoreServerHeaders → null (cache forever)
  *   4. Cache-Control: immutable → null (cache forever)
  *   5. Cache-Control: no-cache / must-revalidate → stale (TTL from max-age or null)
@@ -236,14 +236,14 @@ test.describe("HTTP header-driven TTL", () => {
     expect(log.length).toBe(1);
   });
 
-  test("defaultTTL config overrides server headers", async ({ page }) => {
+  test("cache-level ttl config overrides server headers", async ({ page }) => {
     await resetLog(page);
 
     const results = await page.evaluate(async () => {
       const cache = new (window as any).MediaCache({
         name: "e2e-ttl-test",
         serviceWorkerControlled: true,
-        defaultTTL: 7200,
+        ttl: 7200,
       });
       const url = `${location.origin}/cdn/ttl-default-${Date.now()}.bin?cc=no-store`;
 

@@ -57,6 +57,7 @@ class MediaCache {
 
   bool _disposed = false;
   SignedUrlResolver? _configResolver;
+  CacheStrategy _strategy = CacheStrategy.cacheFirst;
   bool _cookiesEnabled = true;
 
   /// Whether this cache put the `dart:io` cookie bridge in place, and so owes
@@ -105,6 +106,7 @@ class MediaCache {
   ]) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
+    mc._strategy = config.strategy;
     mc._cookiesEnabled = config.cookies;
     mc._log = _logFor(config);
     if (_useChannel) {
@@ -163,8 +165,8 @@ class MediaCache {
     final pathPtr = basePath.toNativeUtf8();
     configPtr.ref.basePath = pathPtr;
     configPtr.ref.maxSizeBytes = config.maxSizeBytes;
-    configPtr.ref.defaultStrategy = config.defaultStrategy.value;
-    configPtr.ref.defaultTTL = config.defaultTTL ?? -1;
+    configPtr.ref.strategy = config.strategy.value;
+    configPtr.ref.ttl = config.ttl ?? -1;
     configPtr.ref.maxConcurrentDownloads = config.maxConcurrentDownloads;
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
     configPtr.ref.downloadProgressIntervalMs = config.downloadProgressIntervalMs;
@@ -186,6 +188,8 @@ class MediaCache {
       retryJsonPtr = jsonEncode(config.retry!.toJson()).toNativeUtf8();
     }
     configPtr.ref.retryConfigJson = retryJsonPtr;
+    configPtr.ref.connectTimeoutMs = config.timeouts?.connectMs ?? 0;
+    configPtr.ref.stallTimeoutMs = config.timeouts?.stallMs ?? 0;
 
     Pointer<Utf8> negativeCacheJsonPtr = nullptr;
     if (config.negativeCache != null) {
@@ -220,8 +224,8 @@ class MediaCache {
       'hashed' => 2,
       _ => 0,
     };
-    final defaultNamingPtr = config.defaultNaming.toNativeUtf8();
-    configPtr.ref.defaultNaming = defaultNamingPtr;
+    final namingPtr = config.naming.toNativeUtf8();
+    configPtr.ref.naming = namingPtr;
 
     // Cache-level video defaults - mirror the MethodChannel (mobile) path so the
     // desktop FFI path also honors the video shape / videoPrefetch. Previously
@@ -235,7 +239,7 @@ class MediaCache {
     configPtr.ref.prefetchBytes = prefetch?.prefetchBytes ?? 0;
     configPtr.ref.prefetchSeconds = prefetch?.prefetchSeconds ?? 0;
     configPtr.ref.fetchAheadSeconds = prefetch?.fetchAheadSeconds ?? 0;
-    configPtr.ref.defaultDownloadMode =
+    configPtr.ref.downloadMode =
         (prefetch?.downloadMode ?? VideoDownloadMode.progressive) ==
                 VideoDownloadMode.full
             ? 1
@@ -293,7 +297,7 @@ class MediaCache {
     calloc.free(pathPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     if (negativeCacheJsonPtr != nullptr) calloc.free(negativeCacheJsonPtr);
-    calloc.free(defaultNamingPtr);
+    calloc.free(namingPtr);
     if (storageAdapterTypePtr != nullptr) calloc.free(storageAdapterTypePtr);
     if (storageAdapterConfigPtr != nullptr) calloc.free(storageAdapterConfigPtr);
     if (indexAdapterTypePtr != nullptr) calloc.free(indexAdapterTypePtr);
@@ -469,6 +473,7 @@ class MediaCache {
             headers: opts.headers,
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
+            timeouts: opts.timeouts,
             pinned: opts.pinned,
             priority: opts.priority,
             range: opts.range,
@@ -693,7 +698,11 @@ class MediaCache {
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
 
-    optsPtr.ref.strategy = opts.strategy.value;
+    final strategy = opts.strategy;
+    if (strategy != null) {
+      optsPtr.ref.strategy = strategy.value;
+      optsPtr.ref.strategySet = 1;
+    }
     optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
@@ -764,6 +773,8 @@ class MediaCache {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
+      optsPtr.ref.connectTimeoutMs = opts.timeouts?.connectMs ?? 0;
+      optsPtr.ref.stallTimeoutMs = opts.timeouts?.stallMs ?? 0;
       if (opts.negativeCache != null) {
         optsPtr.ref.negativeCacheJson =
             jsonEncode(opts.negativeCache!.toJson()).toNativeUtf8();
@@ -1738,7 +1749,7 @@ class MediaCache {
     // No options bundle → narrow legacy path (default downloadMode + strategy).
     if (options == null) {
       const downloadMode = VideoDownloadMode.progressive;
-      const cacheStrategy = CacheStrategy.cacheFirst;
+      final cacheStrategy = _strategy;
       if (_useChannel) {
         final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
         return StreamingSession._channel(this, sessionHandle, key);
@@ -1756,7 +1767,9 @@ class MediaCache {
     // native.
     final opts = options;
     final downloadMode = opts.downloadMode;
-    final cacheStrategy = opts.strategy;
+    // A session has no entry to inherit from, so an unset strategy resolves to
+    // the cache default here.
+    final cacheStrategy = opts.strategy ?? _strategy;
     final resolver = opts.resolveSignedUrl ?? _configResolver;
     var fetchUrl = url;
     final cacheKey = opts.cacheKey ?? key;
@@ -1764,9 +1777,9 @@ class MediaCache {
       final resolved = await resolver(cacheKey);
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
     }
-    final effectiveOpts = resolver != null
+    final effectiveOpts = resolver != null || opts.strategy == null
         ? StreamingSessionOptions(
-            strategy: opts.strategy,
+            strategy: cacheStrategy,
             ttl: opts.ttl,
             cacheKey: cacheKey,
             ignoreServerHeaders: opts.ignoreServerHeaders,
@@ -1775,6 +1788,7 @@ class MediaCache {
             pinned: opts.pinned,
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
+            timeouts: opts.timeouts,
             priority: opts.priority,
             downloadMode: opts.downloadMode,
             prefetchBytes: opts.prefetchBytes,
@@ -1827,9 +1841,9 @@ class MediaCache {
       final resolved = await resolver(cacheKey);
       if (resolved.url.isNotEmpty) fetchUrl = resolved.url;
     }
-    final effectiveOpts = resolver != null
+    final effectiveOpts = resolver != null || opts.strategy == null
         ? StreamingSessionOptions(
-            strategy: opts.strategy,
+            strategy: opts.strategy ?? _strategy,
             ttl: opts.ttl,
             cacheKey: cacheKey,
             ignoreServerHeaders: opts.ignoreServerHeaders,
@@ -1838,6 +1852,7 @@ class MediaCache {
             pinned: opts.pinned,
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
+            timeouts: opts.timeouts,
             priority: opts.priority,
             downloadMode: opts.downloadMode,
             prefetchBytes: opts.prefetchBytes,
@@ -1905,9 +1920,10 @@ class MediaCache {
       T Function(Pointer<McGetOptions> optsPtr) body) {
     final optsPtr = calloc<McGetOptions>();
 
-    // `strategy` is always present here, so the C++ side flips strategySet and
-    // the session uses it; the positional `cacheStrategy` is the fallback.
-    optsPtr.ref.strategy = opts.strategy.value;
+    // Callers resolve an unset strategy to the cache default before reaching
+    // here, so the C++ side flips strategySet and the session uses it; the
+    // positional `cacheStrategy` is the fallback.
+    optsPtr.ref.strategy = (opts.strategy ?? _strategy).value;
     optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
 
@@ -1975,6 +1991,8 @@ class MediaCache {
         retryJsonPtr = jsonEncode(opts.retry!.toJson()).toNativeUtf8();
       }
       optsPtr.ref.retryConfigJson = retryJsonPtr;
+      optsPtr.ref.connectTimeoutMs = opts.timeouts?.connectMs ?? 0;
+      optsPtr.ref.stallTimeoutMs = opts.timeouts?.stallMs ?? 0;
       optsPtr.ref.priority = opts.priority.value;
       optsPtr.ref.prefetchBytes = opts.prefetchBytes;
       optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;
@@ -2086,7 +2104,7 @@ class MediaCache {
     final req = options.request;
     final store = await createVideoMemberStore(
       config: VideoMemberStoreConfig(
-        strategy: req.strategy,
+        strategy: req.strategy ?? _strategy,
         ttl: req.ttl,
         cacheKey: req.cacheKey,
         headers: req.headers,
@@ -2097,6 +2115,7 @@ class MediaCache {
         version: req.version,
         ignoreServerHeaders: req.ignoreServerHeaders,
         retry: req.retry,
+        timeouts: req.timeouts,
         format: options.format,
       ),
     );
@@ -2201,6 +2220,8 @@ class MediaCache {
           ? nullptr
           : jsonEncode(config.retry!.toJson()).toNativeUtf8();
       cfgPtr.ref.retryConfigJson = retryJsonPtr;
+      cfgPtr.ref.connectTimeoutMs = config.timeouts?.connectMs ?? 0;
+      cfgPtr.ref.stallTimeoutMs = config.timeouts?.stallMs ?? 0;
       cacheKeyPtr = (config.cacheKey == null || config.cacheKey!.isEmpty)
           ? nullptr
           : config.cacheKey!.toNativeUtf8();

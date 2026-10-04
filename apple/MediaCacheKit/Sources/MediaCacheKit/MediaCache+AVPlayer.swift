@@ -37,7 +37,7 @@ extension MediaCache {
 
         // When an option bundle carries an explicit strategy, it wins; else the
         // positional `strategy` arg, else the cache default.
-        let resolvedStrategy = options?.request.strategy ?? strategy ?? defaultStrategy
+        let resolvedStrategy = options?.request.strategy ?? strategy ?? self.strategy
 
         if useHLS {
             return hlsAsset(for: url, key: key, strategy: resolvedStrategy, options: options)

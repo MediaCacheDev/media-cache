@@ -243,7 +243,7 @@ describe("JsMediaCache - config and request options", () => {
       return {
         counts,
         plugin: {
-          name: "hook-counter",
+          type: "hook-counter",
           requestWillStart: () => bump("requestWillStart"),
           cacheKeyWillResolve: (_c: unknown, key: string) => {
             bump("cacheKeyWillResolve");
@@ -283,7 +283,7 @@ describe("JsMediaCache - config and request options", () => {
         return out.buffer;
       };
       const c = await create({
-        plugins: [{ name: "xor-encrypt", cacheWillWrite: (_c, d) => xor(d), cacheWillRead: (_c, d) => xor(d) }],
+        plugins: [{ type: "xor-encrypt", cacheWillWrite: (_c, d) => xor(d), cacheWillRead: (_c, d) => xor(d) }],
       });
 
       const media = await c.get(URL_PLAIN);
@@ -299,7 +299,7 @@ describe("JsMediaCache - config and request options", () => {
 
     it("a key rewriter changes the key the adapter reports back", async () => {
       const c = await create({
-        plugins: [{ name: "key-prefix", cacheKeyWillResolve: (_c, key: string) => `demo/${key}` }],
+        plugins: [{ type: "key-prefix", cacheKeyWillResolve: (_c, key: string) => `demo/${key}` }],
       });
 
       const media = await c.get(URL_PLAIN);

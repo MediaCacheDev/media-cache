@@ -78,8 +78,8 @@ typedef void* mc_session_t;
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       /* 0 = use default (500MB) */
-    int default_strategy;         /* CacheStrategy int (0=CacheFirst) */
-    int64_t default_ttl;          /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
+    int strategy;         /* CacheStrategy int (0=CacheFirst) */
+    int64_t ttl;          /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
     int max_concurrent_downloads; /* 0 = use default (6) */
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
     int debug;                    /* boolean */
@@ -115,7 +115,7 @@ typedef struct {
     int64_t prefetch_bytes;             /* 0 = no initial prefetch (explicit bytes win over seconds) */
     int64_t prefetch_seconds;           /* 0 = no seconds-based prefetch; ignored when prefetch_bytes > 0 */
     int64_t fetch_ahead_seconds;        /* sliding fetch-ahead window. 0 = use default (10s) */
-    int default_download_mode;      /* MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1) */
+    int download_mode;      /* MC_DOWNLOAD_MODE_PROGRESSIVE (0) or MC_DOWNLOAD_MODE_FULL (1) */
 
     /* Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
        Ownership transfers to the cache; each handle is consumed by mc_create
@@ -125,7 +125,7 @@ typedef struct {
 } mc_config_t;
 
 /* Zero the struct, then set the fields whose "unset" is not 0 - today just
-   default_ttl, where 0 means "expire immediately". Safe on an already-zeroed
+   ttl, where 0 means "expire immediately". Safe on an already-zeroed
    struct, and forward-compatible with fields added later. */
 void mc_config_init(mc_config_t* config);
 
@@ -213,7 +213,7 @@ typedef enum {
 /* Prefetch strategy constants */
 #define MC_DOWNLOAD_MODE_PROGRESSIVE  0
 #define MC_DOWNLOAD_MODE_FULL         1
-#define MC_DOWNLOAD_MODE_DEFAULT     -1  /* Use cache-level default_download_mode */
+#define MC_DOWNLOAD_MODE_DEFAULT     -1  /* Use cache-level download_mode */
 
 /* Streaming */
 mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,

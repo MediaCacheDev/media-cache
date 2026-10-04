@@ -157,7 +157,7 @@ final class DemoPluginsE2ETests: XCTestCase {
         let cfg = CacheConfig(
             basePath: makeTempDir(),
             maxSizeBytes: maxSizeBytes,
-            defaultTTL: nil,
+            ttl: nil,
             plugins: plugins
         )
         return MediaCache(config: cfg)

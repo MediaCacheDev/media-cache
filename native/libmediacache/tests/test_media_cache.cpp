@@ -27,7 +27,7 @@ protected:
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
         config.maxSizeBytes = 10 * 1024 * 1024;
-        config.defaultStrategy = CacheStrategy::CacheFirst;
+        config.strategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
 
@@ -866,7 +866,7 @@ TEST(IgnoreServerHeadersThreading, CacheLevelTrue_IgnoresNoStore) {
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
     cfg.maxSizeBytes = 10 * 1024 * 1024;
-    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.strategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.ignoreServerHeaders = true;
     cfg.http = http;
@@ -901,7 +901,7 @@ TEST(IgnoreServerHeadersThreading, CacheLevelDefault_CachesNoStorePayload) {
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
     cfg.maxSizeBytes = 10 * 1024 * 1024;
-    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.strategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.http = http;
 
@@ -931,7 +931,7 @@ TEST(IgnoreServerHeadersThreading, PerRequestOverridesCacheLevelFalse) {
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
     cfg.maxSizeBytes = 10 * 1024 * 1024;
-    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.strategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.http = http;
 
@@ -963,7 +963,7 @@ TEST(IgnoreServerHeadersThreading, CacheFirstOnPrefetchedData) {
     MediaCacheConfig cfg;
     cfg.basePath = dir.string();
     cfg.maxSizeBytes = 10 * 1024 * 1024;
-    cfg.defaultStrategy = CacheStrategy::CacheFirst;
+    cfg.strategy = CacheStrategy::CacheFirst;
     cfg.maxConcurrentDownloads = 2;
     cfg.ignoreServerHeaders = true;
     cfg.http = http;

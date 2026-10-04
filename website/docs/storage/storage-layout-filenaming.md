@@ -13,7 +13,7 @@ Two **orthogonal** knobs decide where every cached entry lives on disk:
 | `location` / `name` / `basePath` | *Where the cache root is* | Platform-specific (cache dir, files dir, OPFS bucket, IDB DB, Cache API name). |
 | `layout`      | *How each entry is laid out below the root* | One of `"mirror"` / `"flat"` / `"hashed"`. |
 
-The two layers compose - `location` picks the bucket, `layout` decides the shape inside it. A third knob, `defaultNaming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
+The two layers compose - `location` picks the bucket, `layout` decides the shape inside it. A third knob, `naming`, decides what the *file* itself is called when no explicit `filename` is supplied per request.
 
 ## `layout` (cache-level)
 
@@ -23,20 +23,20 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
 | `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
 
-## `defaultNaming` (cache-level) and `naming` (per-request)
+## `naming` (cache-level and per-request)
 
 | Naming      | What ends up as the filename                                  |
 | ----------- | ------------------------------------------------------------- |
 | `"original"` (default) | The URL's last path segment (`img.png` from `cdn.com/team/img.png`). |
 | `"uuid"`    | A freshly minted `<uuid>.<ext>` (extension preserved from the URL). |
 
-Per-request `naming` always wins; otherwise `defaultNaming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
+Per-request `naming` always wins; otherwise the cache-level `naming` decides. An explicit per-request `filename` beats both: the entry is stored under exactly that name whatever the naming strategy. Both are honored on every binding (RN, Flutter, Capacitor, MediaCacheKit, Node, Web).
 
 ## Layout × Naming matrix
 
-For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, defaultNaming)` pair lands at:
+For URL `https://cdn.example.com/team/img.png` (no per-request overrides), each `(layout, naming)` pair lands at:
 
-| layout \ defaultNaming | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
+| layout \ naming        | `original`                               | `uuid`                                   | explicit `filename: "hero.png"`   |
 | ---------------------- | ---------------------------------------- | ---------------------------------------- | --------------------------------- |
 | `mirror`               | `cdn.example.com/team/img.png`           | `cdn.example.com/team/<uuid>.png`        | `cdn.example.com/team/hero.png`   |
 | `flat`                 | `img.png`                                | `<uuid>.png`                             | `hero.png`                        |
@@ -76,7 +76,7 @@ import { MediaCache } from 'media-cache';
 const cache = MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default - preserve URL hierarchy
-  defaultNaming: 'original', // default - URL basename
+  naming: 'original', // default - URL basename
 });
 ```
 
@@ -84,7 +84,7 @@ const cache = MediaCache.create({
 let cache = MediaCache.create(.init(
     name: "images",
     layout: "mirror",          // default
-    defaultNaming: "original"  // default
+    naming: "original"         // default
 ))
 ```
 
@@ -92,7 +92,7 @@ let cache = MediaCache.create(.init(
 val cache = MediaCache.create(ctx, CacheConfig(
     name = "images",
     layout = "mirror",          // default
-    defaultNaming = "original", // default
+    naming = "original", // default
 ))
 ```
 
@@ -100,7 +100,7 @@ val cache = MediaCache.create(ctx, CacheConfig(
 final cache = await MediaCache.create(MediaCacheConfig(
   name: 'images',
   layout: 'mirror',          // default
-  defaultNaming: 'original', // default
+  naming: 'original', // default
 ));
 ```
 
@@ -109,7 +109,7 @@ final cache = await MediaCache.create(MediaCacheConfig(
 await MediaCache.create({
   name: 'images',
   layout: 'mirror',          // default
-  defaultNaming: 'original', // default
+  naming: 'original', // default
 });
 ```
 

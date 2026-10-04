@@ -241,6 +241,7 @@ if(MC_BUILD_TESTS)
         tests/test_etag_revalidation.cpp
         tests/test_cache_sync_events.cpp
         tests/test_retry.cpp
+        tests/test_transport_timeouts.cpp
         tests/test_negative_cache.cpp
         tests/test_metrics_collector.cpp
         tests/test_eviction_factory.cpp
@@ -248,6 +249,7 @@ if(MC_BUILD_TESTS)
         tests/test_ttl.cpp
         tests/test_strategy_lifecycle.cpp
         tests/test_strategy_offline.cpp
+        tests/test_strategy_conformance.cpp
         tests/test_video_chunk_eviction.cpp
         tests/test_prefetch_seconds.cpp
         tests/test_auto_prefetch.cpp

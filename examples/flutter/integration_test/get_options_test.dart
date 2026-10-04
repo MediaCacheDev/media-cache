@@ -74,7 +74,7 @@ void main() {
         basePath: runDir,
         maxSizeBytes: maxSizeBytes,
         maxConcurrentDownloads: maxConcurrentDownloads,
-        defaultTTL: -1,
+        ttl: -1,
         logLevel: LogLevel.debug,
       ),
     );

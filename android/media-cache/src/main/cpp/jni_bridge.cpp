@@ -41,6 +41,14 @@ static mediacache::MediaCache* toCache(jlong ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(ptr);
 }
 
+/// Kotlin passes 0 for "inherit the cache-level value".
+static mediacache::TransportTimeouts timeoutsFromJni(jlong connectMs, jlong stallMs) {
+    mediacache::TransportTimeouts t;
+    if (connectMs > 0) t.connectMs = connectMs;
+    if (stallMs > 0) t.stallMs = stallMs;
+    return t;
+}
+
 /// Kotlin passes video shapes as their wire strings, with null/"" meaning "the
 /// caller did not choose" - which the core must be able to tell apart from an
 /// explicit "whole".
@@ -1088,12 +1096,19 @@ Java_dev_mediacache_NativeBridge_get(
         jstring retryConfigJson, jint priority,
         jlong fromBytes, jlong toBytes,
         jdouble fromSeconds, jdouble toSeconds,
-        jstring version, jlong requestId, jstring negativeCacheJson) {
+        jstring version, jlong requestId, jstring negativeCacheJson,
+        jlong connectTimeoutMs, jlong stallTimeoutMs) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
-    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    opts.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
+    // < 0 = unset: the engine falls through to the entry's strategy, then the
+    // cache default.
+    if (strategy >= 0) {
+        opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+        opts.strategySet = true;
+    }
     opts.ttl = ttl;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
     opts.requestId = static_cast<uint64_t>(requestId);
@@ -1308,7 +1323,8 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
-        jlong chunkSizeBytes, jlong fetchAheadSeconds) {
+        jlong chunkSizeBytes, jlong fetchAheadSeconds,
+        jlong connectTimeoutMs, jlong stallTimeoutMs) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1325,6 +1341,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         tags, headerKeys, headerValues, pinned, includeQueryString,
         retryConfigJson, strategy, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
+    config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
     config.cacheStrategy = config.requestOptions.strategy;
 
     jobject globalResolver = nullptr;
@@ -1368,7 +1385,8 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
         jstring retryConfigJson, jint priority,
         jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
-        jlong chunkSizeBytes, jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate) {
+        jlong chunkSizeBytes, jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate,
+        jlong connectTimeoutMs, jlong stallTimeoutMs) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1383,6 +1401,7 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
         tags, headerKeys, headerValues, pinned, includeQueryString,
         retryConfigJson, strategy, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
+    config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
     config.cacheStrategy = config.requestOptions.strategy;
 
     jobject globalResolver = nullptr;
@@ -2158,10 +2177,11 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
         jint includeQueryString, jstring cacheKey, jstring videoEvictionMode, jlong chunkSizeBytes,
         jstring format, jlong ttl, jobjectArray tags, jint pinned,
         jint priority, jstring credentials, jstring version, jint ignoreServerHeaders,
-        jstring retryConfigJson) {
+        jstring retryConfigJson, jlong connectTimeoutMs, jlong stallTimeoutMs) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
     auto* cache = toCache(ptr);
     mediacache::VideoMemberStoreConfig cfg;
+    cfg.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
     cfg.strategy = static_cast<mediacache::CacheStrategy>(strategy);
     cfg.manifestTtl = manifestTtl;
     cfg.segmentTtl = segmentTtl;

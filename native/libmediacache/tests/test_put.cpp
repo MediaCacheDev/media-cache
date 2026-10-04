@@ -42,7 +42,7 @@ protected:
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
         config.maxSizeBytes = 10 * 1024 * 1024;
-        config.defaultStrategy = CacheStrategy::CacheFirst;
+        config.strategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
         cache = std::make_unique<MediaCache>(config);
@@ -244,7 +244,7 @@ class ResolveFetchContextTest : public ::testing::Test {};
 
 TEST_F(ResolveFetchContextTest, ScalarPrecedence_OptsBeatsEntryBeatsDefaults) {
     FetchContextDefaults defaults;
-    defaults.defaultStrategy = CacheStrategy::CacheFirst;
+    defaults.strategy = CacheStrategy::CacheFirst;
     defaults.credentials = "omit";
     defaults.ignoreServerHeaders = false;
 
@@ -281,7 +281,7 @@ TEST_F(ResolveFetchContextTest, EntryWinsWhenOptsUnset) {
 
 TEST_F(ResolveFetchContextTest, DefaultsWinWhenEntryAndOptsUnset) {
     FetchContextDefaults defaults;
-    defaults.defaultStrategy = CacheStrategy::NetworkFirst;
+    defaults.strategy = CacheStrategy::NetworkFirst;
     defaults.credentials = "omit";
 
     GetOptions opts;
@@ -492,7 +492,7 @@ TEST_F(ResolveFetchContextTest, RetryLanesMergeIndependently) {
 
 TEST_F(ResolveFetchContextTest, NullEntryFallsBackToDefaultsCleanly) {
     FetchContextDefaults defaults;
-    defaults.defaultStrategy = CacheStrategy::NetworkFirst;
+    defaults.strategy = CacheStrategy::NetworkFirst;
     defaults.headers["X-Cfg"] = "cfg";
 
     GetOptions opts;

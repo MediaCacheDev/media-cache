@@ -104,6 +104,17 @@ describe("createHlsCacheLoader (member-backed)", () => {
     expect(await cache.composite(PARENT).members().has(segUrl)).toBe(true);
   });
 
+  it("network-only plays segments without storing them", async () => {
+    const Loader = createHlsCacheLoader({ cache, strategy: "network-only" });
+    await load(Loader, { url: MASTER, responseType: "text", type: "manifest" });
+
+    const segUrl = "https://cdn.example.com/seg-no-store.ts";
+    const { cb } = await load(Loader, { url: segUrl, responseType: "arraybuffer", type: "fragment" });
+
+    expect(cb.successCalls).toHaveLength(1);
+    expect(await cache.composite(PARENT).members().list()).toEqual([]);
+  });
+
   it("serves a cached segment without a second network fetch", async () => {
     const Loader = createHlsCacheLoader({ cache });
     await load(Loader, { url: MASTER, responseType: "text", type: "manifest" });

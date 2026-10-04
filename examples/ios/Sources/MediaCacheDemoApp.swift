@@ -30,7 +30,7 @@ final class CacheManager: ObservableObject {
     init() {
         cache = MediaCache(config: CacheConfig(
             maxSizeBytes: 100_000_000,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             logLevel: .debug
         ))
     }

@@ -1,35 +1,20 @@
 import Foundation
 import CMediaCache
 
-/// Pluggable eviction policy protocol.
+/// How the cache chooses which entries to evict.
 ///
-/// Implement this to create a custom eviction strategy:
-///
-/// ```swift
-/// class FIFOEvictionPolicy: EvictionPolicyProtocol {
-///     var type: String { "fifo" }
-///     func onAccess(entry: inout EvictionEntry, now: Int64) {
-///         entry.lastAccessedAt = now
-///     }
-///     func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-///         entries.sorted { $0.createdAt < $1.createdAt }
-///                .prefix(count).map(\.key)
-///     }
-/// }
-/// ```
-public protocol EvictionPolicyProtocol: AnyObject, Sendable {
-    var type: String { get }
-    func onAccess(entry: inout EvictionEntry, now: Int64)
-    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String]
-}
+/// Eviction runs in the C++ core, so the choices are the built-ins
+/// (``LRUEvictionPolicy``, ``LFUEvictionPolicy``, ``DecayEvictionPolicy``) or a
+/// C++ `IEvictionPolicy` named by ``NativeCustomEvictionPolicy``. The class is
+/// not `open`: a Swift subclass would never be consulted.
+public class EvictionPolicy: @unchecked Sendable {
+    /// The policy's type name - `"lru"`, `"lfu"`, `"decay"`, or a registered
+    /// C++ factory name.
+    public let type: String
 
-public struct EvictionEntry: Sendable {
-    public let key: String
-    public var score: Double
-    public var accessCount: Int64
-    public var lastAccessedAt: Int64
-    public let size: Int64
-    public let createdAt: Int64
+    internal init(type: String) {
+        self.type = type
+    }
 }
 
 // MARK: - Native Custom Policy
@@ -52,9 +37,7 @@ public struct EvictionEntry: Sendable {
 ///
 /// Each time a `MediaCache` is constructed (including from background sweeps),
 /// a fresh C++ instance is created via the factory - no stale pointers.
-public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecked Sendable {
-    /// Required. The C++ factory name registered via `registerEvictionPolicyFactory()`.
-    public let type: String
+public final class NativeCustomEvictionPolicy: EvictionPolicy {
     /// Config values may be `Int64` / `Int`, `Double`, `String`, or `Bool`.
     public let config: [String: Any]
 
@@ -64,8 +47,8 @@ public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecke
     ///   - config: Key-value parameters forwarded to the C++ factory.
     ///     Values can be Int, Double, String, or Bool.
     public init(type: String, config: [String: Any] = [:]) {
-        self.type = type
         self.config = config
+        super.init(type: type)
     }
 
     /// Creates a fresh native handle by calling the registered factory.
@@ -79,9 +62,6 @@ public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecke
         return mc_create_eviction_policy_from_factory_with_dict(type, ptr)
     }
 
-    public func onAccess(entry: inout EvictionEntry, now: Int64) {}
-    public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] { [] }
-
     /// Returns `true` iff a C++ factory for `type` has been registered via
     /// `mediacache::registerEvictionPolicyFactory(...)`. Mirrors
     /// ``NativeCustomCachePlugin/isRegistered(type:)`` and lets apps (and
@@ -93,8 +73,8 @@ public final class NativeCustomEvictionPolicy: EvictionPolicyProtocol, @unchecke
     }
 }
 
-/// Marker protocol for built-in policies that map directly to C++ implementations.
-internal protocol BuiltInEvictionPolicyProtocol: EvictionPolicyProtocol {
+/// Built-in policies that map directly to C++ implementations.
+internal protocol BuiltInEvictionPolicyProtocol {
     var nativeType: Int32 { get }
     var decayHalfLifeMs: Int64 { get }
     var sizeWeight: Double { get }
@@ -109,48 +89,22 @@ extension BuiltInEvictionPolicyProtocol {
 
 // MARK: - LRU
 
-public final class LRUEvictionPolicy: BuiltInEvictionPolicyProtocol, @unchecked Sendable {
-    public var type: String { "lru" }
+public final class LRUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
     internal var nativeType: Int32 { 0 }
 
-    public init() {}
-
-    public func onAccess(entry: inout EvictionEntry, now: Int64) {
-        let timeDelta = Double(now - entry.lastAccessedAt)
-        entry.score = entry.score * exp(-LRUEvictionPolicy.ln2OverDefault * timeDelta) + 1.0
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
+    public init() {
+        super.init(type: "lru")
     }
-
-    public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        entries.sorted { $0.lastAccessedAt < $1.lastAccessedAt }
-               .prefix(count).map(\.key)
-    }
-
-    private static let ln2OverDefault = log(2.0) / 604_800_000.0
 }
 
 // MARK: - LFU
 
-public final class LFUEvictionPolicy: BuiltInEvictionPolicyProtocol, @unchecked Sendable {
-    public var type: String { "lfu" }
+public final class LFUEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
     internal var nativeType: Int32 { 1 }
 
-    public init() {}
-
-    public func onAccess(entry: inout EvictionEntry, now: Int64) {
-        let timeDelta = Double(now - entry.lastAccessedAt)
-        entry.score = entry.score * exp(-LFUEvictionPolicy.ln2OverDefault * timeDelta) + 1.0
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
+    public init() {
+        super.init(type: "lfu")
     }
-
-    public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        entries.sorted { $0.accessCount < $1.accessCount }
-               .prefix(count).map(\.key)
-    }
-
-    private static let ln2OverDefault = log(2.0) / 604_800_000.0
 }
 
 // MARK: - Decay
@@ -171,47 +125,16 @@ public struct DecayEvictionConfig: Sendable {
     }
 }
 
-public final class DecayEvictionPolicy: BuiltInEvictionPolicyProtocol, @unchecked Sendable {
-    public var type: String { "decay" }
+public final class DecayEvictionPolicy: EvictionPolicy, BuiltInEvictionPolicyProtocol {
     internal var nativeType: Int32 { 2 }
     internal var decayHalfLifeMs: Int64 { config.decayHalfLifeMs }
     internal var sizeWeight: Double { config.sizeWeight }
     internal var ageWeight: Double { config.ageWeight }
 
     private let config: DecayEvictionConfig
-    private let lambda: Double
 
     public init(_ config: DecayEvictionConfig = DecayEvictionConfig()) {
         self.config = config
-        self.lambda = config.decayHalfLifeMs > 0
-            ? log(2.0) / Double(config.decayHalfLifeMs)
-            : 0.0
-    }
-
-    public func onAccess(entry: inout EvictionEntry, now: Int64) {
-        let timeDelta = Double(now - entry.lastAccessedAt)
-        entry.score = entry.score * exp(-lambda * timeDelta) + 1.0
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
-    }
-
-    public func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        return entries.sorted { effectiveScore($0, now: now) < effectiveScore($1, now: now) }
-                      .prefix(count).map(\.key)
-    }
-
-    private func effectiveScore(_ entry: EvictionEntry, now: Int64) -> Double {
-        let timeDelta = Double(now - entry.lastAccessedAt)
-        var score = entry.score * exp(-lambda * timeDelta)
-        if config.sizeWeight != 0.0 {
-            let sizeMB = Double(entry.size) / (1024.0 * 1024.0)
-            score *= exp(config.sizeWeight * sizeMB)
-        }
-        if config.ageWeight != 0.0 {
-            let ageDays = Double(now - entry.createdAt) / 86_400_000.0
-            score *= exp(config.ageWeight * ageDays)
-        }
-        return score
+        super.init(type: "decay")
     }
 }

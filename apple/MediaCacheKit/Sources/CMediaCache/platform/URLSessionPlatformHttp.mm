@@ -104,11 +104,21 @@ class URLSessionPlatformHttp : public PlatformHttp {
         }
     }
 
+    // URLSession has no separate connect timeout: the request interval bounds
+    // every wait for bytes, the handshake included, so it carries the stall
+    // limit. The resource interval is left at its 7-day default - a total cap
+    // kills a large download on a slow link, and a failed download restarts
+    // from zero.
+    static void applyTimeouts(NSMutableURLRequest* req, const HttpRequest& request) {
+        const int64_t stallMs = request.stallTimeoutMs > 0
+            ? request.stallTimeoutMs : mediacache::kDefaultStallTimeoutMs;
+        req.timeoutInterval = stallMs / 1000.0;
+    }
+
 public:
     explicit URLSessionPlatformHttp(bool cookies) : cookies_(cookies) {
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
-        config.timeoutIntervalForRequest = 30;
-        config.timeoutIntervalForResource = 300;
+        config.timeoutIntervalForRequest = mediacache::kDefaultStallTimeoutMs / 1000.0;
         config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
         config.URLCache = nil;
         applyCookiePolicy(config);
@@ -138,6 +148,7 @@ public:
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
             applyRequestCookiePolicy(req, request);
+            applyTimeouts(req, request);
 
             NSURLSessionDataTask* task = [session_ dataTaskWithRequest:req
                 completionHandler:^(NSData* data, NSURLResponse* urlResponse, NSError* error) {
@@ -191,6 +202,7 @@ public:
                 [req setValue:@(value.c_str()) forHTTPHeaderField:@(key.c_str())];
             }
             applyRequestCookiePolicy(req, request);
+            applyTimeouts(req, request);
 
             MCStreamingDelegate* delegate = [[MCStreamingDelegate alloc] init];
             delegate.completionSemaphore = dispatch_semaphore_create(0);
@@ -212,8 +224,7 @@ public:
             }
 
             NSURLSessionConfiguration* streamConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
-            streamConfig.timeoutIntervalForRequest = 30;
-            streamConfig.timeoutIntervalForResource = 600;
+            streamConfig.timeoutIntervalForRequest = req.timeoutInterval;
             applyCookiePolicy(streamConfig);
             streamConfig.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
             streamConfig.URLCache = nil;
@@ -295,8 +306,8 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     mediacache::MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.defaultStrategy = intToStrategy(c->default_strategy);
-    cfg.defaultTTL = c->default_ttl;
+    cfg.strategy = intToStrategy(c->strategy);
+    cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
     cfg.logLevel = c->log_level;

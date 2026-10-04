@@ -352,6 +352,114 @@ cache.get(url, GetOptions(retry = RetryConfig(http = HttpRetryConfig(enabled = t
 </TabItem>
 </PlatformTabs>
 
+## Timeouts
+
+`timeouts` bounds how long one network attempt may go without making progress.
+It is set at the cache level (`CacheConfig.timeouts`) and per request
+(`GetOptions.timeouts`, `stream`, prefetch items and video member stores).
+Fields resolve one at a time: the request wins, then the cache config, then the
+defaults. `0` or unset means "inherit".
+
+| Field       | Default  | Bounds                                     |
+|-------------|----------|--------------------------------------------|
+| `connectMs` | `15000`  | TCP + TLS handshake                        |
+| `stallMs`   | `30000`  | The longest gap between received bytes     |
+
+There is no total-duration limit: a large file on a slow but steady connection
+keeps downloading for as long as bytes keep arriving. A timed-out attempt is a
+transport failure (`NetworkTimeoutError` on the web), so the `transport` retry
+lane above decides whether it is retried. A cancelled request is still reported
+as a cancellation, never as a timeout.
+
+On the web the browser does not expose the handshake on its own, so the wait for
+response headers is bounded by `connectMs + stallMs`, and each read of the body
+after that has `stallMs`. Retries cover the wait for headers; a body that stalls
+after the headers arrived fails the request with `NetworkTimeoutError`. A custom
+`request` fetcher that only resolves once the whole body is in (some XHR
+adapters) should call `init.onProgress`: each report counts as progress.
+
+<PlatformTabs>
+<TabItem value="vanilla" label="Web / JS">
+
+```ts
+const cache = MediaCache.create({
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+// Per request: only `stallMs` changes, `connectMs` stays 10 s.
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+</TabItem>
+<TabItem value="react-native" label="React Native">
+
+```ts
+import { NativeMediaCache } from "media-cache-react-native";
+
+const cache = await NativeMediaCache.create({
+  name: "mediacache",
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+</TabItem>
+<TabItem value="ionic" label="Ionic / Capacitor">
+
+```typescript
+import { NativeMediaCache } from 'media-cache-capacitor';
+
+const cache = await NativeMediaCache.create({
+  name: 'mediacache',
+  timeouts: { connectMs: 10_000, stallMs: 20_000 },
+});
+
+await cache.get(url, { timeouts: { stallMs: 60_000 } });
+```
+
+</TabItem>
+<TabItem value="flutter" label="Flutter">
+
+```dart
+final cache = await MediaCache.create(CacheConfig(
+  basePath: path,
+  timeouts: const TransportTimeouts(connectMs: 10000, stallMs: 20000),
+));
+
+await cache.get(url, options: GetOptions(
+  timeouts: const TransportTimeouts(stallMs: 60000),
+));
+```
+
+</TabItem>
+<TabItem value="ios" label="iOS / Swift">
+
+```swift
+let config = CacheConfig(
+    timeouts: TransportTimeouts(connectMs: 10_000, stallMs: 20_000)
+)
+
+try cache.get(url, options: GetOptions(
+    timeouts: TransportTimeouts(stallMs: 60_000)
+))
+```
+
+</TabItem>
+<TabItem value="android" label="Android / Kotlin">
+
+```kotlin
+val config = CacheConfig(
+    timeouts = TransportTimeouts(connectMs = 10_000, stallMs = 20_000),
+)
+val cache = MediaCache.create(context, config)
+
+cache.get(url, GetOptions(timeouts = TransportTimeouts(stallMs = 60_000)))
+```
+
+</TabItem>
+</PlatformTabs>
+
 ## Retry events
 
 Structured retry lifecycle signals (`scheduled`, `reconnectWaiting`,

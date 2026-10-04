@@ -51,7 +51,7 @@ const cache = MediaCache.create({
     directory: join(app.getPath("userData"), "media-cache"),
   }),
   maxSizeBytes: 1024 * 1024 * 1024,
-  defaultStrategy: "cache-first",
+  strategy: "cache-first",
   serviceWorkerControlled: false,   // no SW in the main process
 });
 ```

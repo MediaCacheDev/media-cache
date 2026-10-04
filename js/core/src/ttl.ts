@@ -3,7 +3,7 @@
  * expose:
  *
  *   `undefined` / `null`  not specified - fall through to the cache's
- *                         `defaultTTL`, then to `Cache-Control` / `Expires`,
+ *                         `ttl`, then to `Cache-Control` / `Expires`,
  *                         then to no expiry at all.
  *   `0`                   expire immediately. The entry is still written and
  *                         can still be served (stale-while-revalidate,

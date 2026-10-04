@@ -204,7 +204,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 
@@ -541,7 +541,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let ishCache = MediaCache(config: CacheConfig(
             basePath: ishPath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             ignoreServerHeaders: true
         ))
 
@@ -580,7 +580,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let ishCache = MediaCache(config: CacheConfig(
             basePath: ishPath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             ignoreServerHeaders: true
         ))
 
@@ -695,12 +695,12 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(server.requestCount, 2)
     }
 
-    // ─── defaultStrategy config ───────────────────────────────
+    // ─── cache-level strategy config ───────────────────────────────
 
-    func testDefaultStrategyNetworkFirst() async throws{
+    func testCacheStrategyNetworkFirst() async throws{
         let nfCache = MediaCache(config: CacheConfig(
             basePath: basePath + "_nf",
-            defaultStrategy: .networkFirst
+            strategy: .networkFirst
         ))
         defer {
             try? FileManager.default.removeItem(atPath: basePath + "_nf")
@@ -713,6 +713,71 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let _ = try await nfCache.get(server.url("/nf-default.txt")).value
 
         XCTAssertEqual(server.requestCount, 2, "network-first default should always hit network")
+    }
+
+    // ─── Transport timeouts ─────────────────────────────────
+
+    private func makeTimeoutCache(_ suffix: String, timeouts: TransportTimeouts?) -> MediaCache {
+        MediaCache(config: CacheConfig(
+            basePath: basePath + suffix,
+            retry: RetryConfig(transport: TransportRetryConfig(enabled: false)),
+            timeouts: timeouts
+        ))
+    }
+
+    func testStallTimeoutAbortsASilentServer() async throws {
+        let tCache = makeTimeoutCache("_stall", timeouts: TransportTimeouts(stallMs: 500))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_stall") }
+
+        server.enqueue("late", delay: 3)
+        let started = Date()
+        let result = try? await tCache.get(server.url("/stall.txt")).value
+
+        XCTAssertNil(result)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.5, "the stall limit, not the server, should end the request")
+    }
+
+    func testRequestStallTimeoutOverridesTheCacheValue() async throws {
+        let tCache = makeTimeoutCache("_stall_req", timeouts: TransportTimeouts(stallMs: 60_000))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_stall_req") }
+
+        server.enqueue("late", delay: 3)
+        let started = Date()
+        let result = try? await tCache.get(server.url("/stall-req.txt"),
+                                           options: GetOptions(timeouts: TransportTimeouts(stallMs: 500))).value
+
+        XCTAssertNil(result)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.5)
+    }
+
+    func testSlowButSteadyServerIsNotCutOff() async throws {
+        let tCache = makeTimeoutCache("_steady", timeouts: TransportTimeouts(stallMs: 2_000))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_steady") }
+
+        server.enqueue("steady", delay: 1)
+        let result = try await tCache.get(server.url("/steady.txt")).value
+
+        XCTAssertNotNil(result)
+    }
+
+    func testExplicitCacheFirstOverridesNetworkFirstDefault() async throws {
+        let nfCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_nf_cf",
+            strategy: .networkFirst
+        ))
+        defer {
+            try? FileManager.default.removeItem(atPath: basePath + "_nf_cf")
+        }
+
+        server.enqueue("cf-1", headers: ["Cache-Control": "max-age=3600"])
+        server.enqueue("cf-2", headers: ["Cache-Control": "max-age=3600"])
+
+        let url = server.url("/nf-explicit-cf.txt")
+        let _ = try await nfCache.get(url).value
+        let second = try await nfCache.get(url, strategy: .cacheFirst).value
+
+        XCTAssertEqual(server.requestCount, 1, "explicit cache-first must beat the network-first default")
+        XCTAssertEqual(second?.fromCache, true)
     }
 
     // ─── ETag / Conditional Revalidation ────────────────────────
@@ -794,7 +859,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         let path = basePath + "_create"
         defer { try? FileManager.default.removeItem(atPath: path) }
 
-        let created = MediaCache.create(CacheConfig(basePath: path, defaultStrategy: .cacheFirst))
+        let created = MediaCache.create(CacheConfig(basePath: path, strategy: .cacheFirst))
         server.enqueue("made-by-create")
         let result = try await created.get(server.url("/create.txt")).value
         XCTAssertNotNil(result)
@@ -858,7 +923,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
     func testSweepOnEmptyCacheReturnsZero() {
         let sweepCache = MediaCache(config: CacheConfig(
             basePath: basePath + "_sweep",
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             evictionPolicy: LRUEvictionPolicy(),
             proactiveSweep: ProactiveSweepConfig(enabled: true, targetPercent: 50.0)
         ))
@@ -1038,12 +1103,12 @@ final class MediaCacheEvictionTests: XCTestCase {
         proactiveSweepTarget: Double = 50.0,
         idleDecayEnabled: Bool = false,
         idleDecayHalfLifeDays: Double = 7.0,
-        evictionPolicy: EvictionPolicyProtocol = LRUEvictionPolicy()
+        evictionPolicy: EvictionPolicy = LRUEvictionPolicy()
     ) -> MediaCache {
         MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: maxSizeBytes,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             evictionPolicy: evictionPolicy,
             proactiveSweep: ProactiveSweepConfig(
                 enabled: proactiveSweepEnabled,
@@ -1295,7 +1360,7 @@ final class MediaCacheConcurrentGetsTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 
@@ -1454,7 +1519,7 @@ final class MediaCacheGetOptionsTests: XCTestCase {
         let cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 10 * 1024 * 1024,
-            defaultStrategy: .cacheFirst,
+            strategy: .cacheFirst,
             maxConcurrentDownloads: 1
         ))
 
@@ -1548,7 +1613,7 @@ final class HandleSurfaceTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 50_000_000,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 

@@ -101,7 +101,7 @@ HttpResponse OkHttpPlatformHttp::execute(const HttpRequest& request) {
 
     jclass cls = env->GetObjectClass(httpExecutor_);
     jmethodID execMethod = env->GetMethodID(cls, "execute",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)[Ljava/lang/Object;");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JJ)[Ljava/lang/Object;");
     if (!execMethod) {
         env->DeleteLocalRef(cls);
         return HttpResponse{0, {}, {}, "HttpExecutor.execute method not found"};
@@ -112,7 +112,9 @@ HttpResponse OkHttpPlatformHttp::execute(const HttpRequest& request) {
     jobject jHeaders = buildJniHeaders(env, request.headers);
 
     jobjectArray resultArr = static_cast<jobjectArray>(
-        env->CallObjectMethod(httpExecutor_, execMethod, jUrl, jMethod, jHeaders));
+        env->CallObjectMethod(httpExecutor_, execMethod, jUrl, jMethod, jHeaders,
+                              static_cast<jlong>(request.connectTimeoutMs),
+                              static_cast<jlong>(request.stallTimeoutMs)));
 
     HttpResponse response;
 
@@ -180,7 +182,7 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
 
     // 1. Open the stream - get status, headers, streamId without reading body
     jmethodID openMethod = env->GetMethodID(cls, "openStream",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)[Ljava/lang/Object;");
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JJ)[Ljava/lang/Object;");
     if (!openMethod) {
         env->DeleteLocalRef(cls);
         if (onComplete) {
@@ -194,7 +196,9 @@ void OkHttpPlatformHttp::executeStreaming(const HttpRequest& request,
     jobject jHeaders = buildJniHeaders(env, request.headers);
 
     jobjectArray openResult = static_cast<jobjectArray>(
-        env->CallObjectMethod(httpExecutor_, openMethod, jUrl, jMethod, jHeaders));
+        env->CallObjectMethod(httpExecutor_, openMethod, jUrl, jMethod, jHeaders,
+                              static_cast<jlong>(request.connectTimeoutMs),
+                              static_cast<jlong>(request.stallTimeoutMs)));
 
     env->DeleteLocalRef(jUrl);
     env->DeleteLocalRef(jMethod);

@@ -36,7 +36,7 @@ protected:
         MediaCacheConfig config;
         config.basePath = tmpDir.string();
         config.maxSizeBytes = TOTAL_SIZE * 4;
-        config.defaultStrategy = CacheStrategy::CacheFirst;
+        config.strategy = CacheStrategy::CacheFirst;
         config.maxConcurrentDownloads = 2;
         config.http = mockHttp;
         // Chunk eviction is opt-in, and these tests are about what it does once

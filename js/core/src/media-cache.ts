@@ -40,6 +40,7 @@ import { isPutFilePath } from "./types.js";
 import { createStream } from "./video/stream.js";
 import { createStreamingSession } from "./video/streaming-cache.js";
 import { resolveRetryOptions } from "./retry.js";
+import { withTransportTimeouts } from "./transport-timeouts.js";
 import { normalizeResolverResult } from "./signed-url.js";
 import { CacheEventEmitter } from "./event-emitter.js";
 import { MetadataStore } from "./metadata-store.js";
@@ -354,7 +355,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // (per-call value overrides; otherwise fall back to the cache default).
       entry.strategy =
         options.strategy ??
-        (config.defaultStrategy as CacheStrategy) ??
+        (config.strategy as CacheStrategy) ??
         entry.strategy;
       if (options.tags) entry.tags = options.tags;
       if (options.version != null) entry.version = options.version;
@@ -367,7 +368,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (Object.keys(headers).length > 0) entry.headers = headers;
       entry.videoEvictionMode = shape.eviction;
       entry.videoStorageMode = shape.storage;
-      const ttlSec = options.ttl ?? config.defaultTTL;
+      const ttlSec = options.ttl ?? config.ttl;
       if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
         // Not `ttlSec > 0 ? … : null`: a TTL of 0 is a freshness window of zero
@@ -407,13 +408,16 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // to the network instead of serving from cache. This ensures strategies
   // like stale-while-revalidate, network-first, and network-only actually
   // reach the origin server.
-  const fetcher: typeof baseFetcher = swControlled
-    ? (input, init) => {
-        const headers = new Headers(init?.headers);
-        headers.set("X-MediaCache-Bypass", "1");
-        return baseFetcher(input, { ...init, headers });
-      }
-    : baseFetcher;
+  const fetcher: typeof baseFetcher = withTransportTimeouts(
+    swControlled
+      ? (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set("X-MediaCache-Bypass", "1");
+          return baseFetcher(input, { ...init, headers });
+        }
+      : baseFetcher,
+    config.timeouts,
+  );
 
   const strategyCtx = {
     storage: config.storage,
@@ -800,6 +804,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       headers?: Record<string, string>;
       credentials?: RequestCredentials;
       retry?: CacheRequestOptions["retry"];
+      timeouts?: CacheRequestOptions["timeouts"];
       resolveSignedUrl?: CacheRequestOptions["resolveSignedUrl"];
       signal: AbortSignal;
     },
@@ -822,6 +827,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         credentials: ctx.credentials,
         resolveSignedUrl,
         retryOptions: resolveRetryOptions(ctx.retry, config.retry) ?? undefined,
+        timeouts: ctx.timeouts,
         signal: ctx.signal,
       },
     );
@@ -871,7 +877,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
 
     const strategy: CacheStrategy =
-      options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
+      options.strategy ?? (config.strategy as CacheStrategy) ?? "cache-first";
     const preferCache = strategy !== "network-first" && strategy !== "network-only";
     const allowNetwork = strategy !== "cache-only";
     const ignoreCache = strategy === "network-only";
@@ -894,6 +900,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
           headers: options.headers,
           credentials: options.credentials,
           retry: options.retry,
+          timeouts: options.timeouts,
           resolveSignedUrl: options.resolveSignedUrl,
           signal: outerAbort.signal,
         });
@@ -964,6 +971,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
             headers: { ...config.headers, ...options.headers },
             credentials: options.credentials ?? config.credentials,
             signal: outerAbort.signal,
+            timeouts: options.timeouts,
           });
           // Server ignored Range (200) → it returned the whole file from 0.
           await entryHandle.writeChunk(result.fromBytes, result.data);
@@ -1149,7 +1157,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
 
     const strategy: CacheStrategy =
-      options.strategy ?? (config.defaultStrategy as CacheStrategy) ?? "cache-first";
+      options.strategy ?? (config.strategy as CacheStrategy) ?? "cache-first";
     const co = options.composite;
     const wantsSegments = options.range !== undefined || co?.bitrate !== undefined;
     const manifestTtl = co?.manifestTtl;
@@ -1390,7 +1398,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Same inheritance as a fetched entry, and as the C++ core's put(): there
       // are no response headers to fall back on here, so an omitted ttl means
       // the cache default and nothing else.
-      ttl: options.ttl ?? config.defaultTTL,
+      ttl: options.ttl ?? config.ttl,
       tags: options.tags,
       version: options.version,
       contentType: ct ?? null,
@@ -2185,7 +2193,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // get, and which strategy requests default to.
   log.info("lifecycle.created", {
     ...(config.maxSizeBytes === undefined ? {} : { maxSizeBytes: config.maxSizeBytes }),
-    strategy: (config.defaultStrategy as string | undefined) ?? "cache-first",
+    strategy: (config.strategy as string | undefined) ?? "cache-first",
   });
 
   const cache = {
@@ -2230,7 +2238,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // internal - a caller reaching it would be asking sync to skip their own
     // session's records without any way to know that is what they did.
     sync: (options?: { removeOrphans?: boolean }) => sync(options),
-    defaultStrategy: (config.defaultStrategy ?? "cache-first") as CacheStrategy,
+    strategy: (config.strategy ?? "cache-first") as CacheStrategy,
     // Expose the raw user-supplied adapter (pre namespacing/tee wrapping) so
     // callers see what they passed; internal components use the wrapped one.
     _storage: storageInitial,
@@ -2422,7 +2430,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       entry.videoEvictionMode = options.videoEvictionMode;
       entry.videoStorageMode = options.videoStorageMode;
 
-      const ttlSec = options.ttl ?? config.defaultTTL;
+      const ttlSec = options.ttl ?? config.ttl;
       if (ttlIsSet(ttlSec)) {
         entry.ttl = ttlSec;
         // 0 means "expire immediately", as it does for get() - see onParent.
@@ -2853,7 +2861,7 @@ export interface MediaCache {
   sync(options?: { removeOrphans?: boolean }): Promise<SyncResult>;
 
   /** The default cache strategy. Video adapters inherit this unless overridden per-video. */
-  readonly defaultStrategy: CacheStrategy;
+  readonly strategy: CacheStrategy;
   /** The storage adapter this cache was created with. Used by video streaming hooks. */
   readonly _storage: StorageAdapter;
   /**

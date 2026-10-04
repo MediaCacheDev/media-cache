@@ -38,7 +38,7 @@ export class PluginRunner {
   private reportHookError(hook: string, plugin: MediaCachePlugin, key: string, err: unknown): void {
     this.log.error("plugin.hook_failed", {
       hook,
-      plugin: plugin.name,
+      plugin: plugin.type,
       cacheKey: key,
       error: asError(err),
     });

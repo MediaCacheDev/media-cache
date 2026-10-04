@@ -69,10 +69,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Populated last-write-wins by every successful put()/get() and replayed by
 // the 3-tier resolver on later refetches. -1 / nil means "unset" (falls
 // through to cache-config at resolve time).
-@property (nonatomic, readonly) int32_t defaultStrategy;       // -1 = unset
-@property (nonatomic, readonly) int32_t defaultPriority;       // -1 = unset
-@property (nonatomic, readonly) int defaultIgnoreServerHeaders;// -1, 0, 1
-@property (nonatomic, readonly) int defaultIncludeQueryString; // -1, 0, 1
+@property (nonatomic, readonly) int32_t requestStrategy;       // -1 = unset
+@property (nonatomic, readonly) int32_t requestPriority;       // -1 = unset
+@property (nonatomic, readonly) int requestIgnoreServerHeaders;// -1, 0, 1
+@property (nonatomic, readonly) int requestIncludeQueryString; // -1, 0, 1
 @property (nonatomic, readonly) BOOL refetchable;
 @property (nonatomic, copy, readonly, nullable) NSString *credentials;
 @property (nonatomic, copy, readonly, nullable) NSString *naming;
@@ -161,6 +161,9 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// policy. Nil = use the cache policy. `{"consult":false}` bypasses an active
 /// suppression window for this one request without erasing the history.
 @property (nonatomic, copy, nullable) NSString *negativeCacheJson;
+/// Transport timeouts in ms; 0 (default) = inherit the cache-level value.
+@property (nonatomic) int64_t connectTimeoutMs;
+@property (nonatomic) int64_t stallTimeoutMs;
 /// DownloadPriority for this request. Mirrors `mediacache::DownloadPriority`:
 /// 0=High, 1=Normal, 2=Low, 3=Background. Default: 1 (Normal). Any out-of-range
 /// value is interpreted by the C++ engine as "use default" (Normal).
@@ -279,6 +282,9 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic) int32_t ignoreServerHeaders;
 /// Partial retry-policy override as a JSON string, or nil.
 @property (nonatomic, copy, nullable) NSString *retryConfigJson;
+/// Member-fetch transport timeouts in ms; 0 (default) = inherit the cache-level value.
+@property (nonatomic) int64_t connectTimeoutMs;
+@property (nonatomic) int64_t stallTimeoutMs;
 @end
 
 /// Member kinds - drive per-class TTL. Match C++ `mediacache::MemberKind`.
@@ -342,8 +348,8 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 
 - (instancetype)initWithBasePath:(NSString *)basePath
                     maxSizeBytes:(int64_t)maxSize
-                 defaultStrategy:(int32_t)strategy
-                      defaultTTL:(int64_t)ttl
+                        strategy:(int32_t)strategy
+                             ttl:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
        downloadProgressIntervalMs:(int)downloadProgressIntervalMs
@@ -373,10 +379,10 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
               videoPrefetchBytes:(int64_t)videoPrefetchBytes
             videoPrefetchSeconds:(int64_t)videoPrefetchSeconds
           videoFetchAheadSeconds:(int64_t)videoFetchAheadSeconds
-        videoDefaultDownloadMode:(int)videoDefaultDownloadMode
+        videoDownloadMode:(int)videoDownloadMode
              includeQueryString:(BOOL)includeQueryString
                          layout:(NSString *)layout
-                  defaultNaming:(NSString *)defaultNaming
+                         naming:(NSString *)naming
             ignoreServerHeaders:(BOOL)ignoreServerHeaders
                         cookies:(BOOL)cookies
           resolveSignedUrl:(nullable MCSignedUrlResolverBlock)resolveSignedUrl
@@ -386,7 +392,9 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
                 indexAdapterType:(nullable NSString *)indexAdapterType
           indexAdapterConfigJson:(nullable NSString *)indexAdapterConfigJson
                  indexTuningJson:(nullable NSString *)indexTuningJson
-               negativeCacheJson:(nullable NSString *)negativeCacheJson;
+               negativeCacheJson:(nullable NSString *)negativeCacheJson
+                connectTimeoutMs:(int64_t)connectTimeoutMs
+                  stallTimeoutMs:(int64_t)stallTimeoutMs;
 
 /// Create **and own** a native cache from a single JSON config document (the
 /// canonical JS/RN config shape - see `mediacache::parseMediaCacheConfigJson`).

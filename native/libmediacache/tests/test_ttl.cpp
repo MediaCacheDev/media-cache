@@ -41,19 +41,19 @@ TEST(ResolveTtl, NegativeOptsTtlIsUnsetAndFallsThroughToHeaders) {
     EXPECT_EQ(r.ttl, 3600);
 }
 
-TEST(ResolveTtl, NegativeDefaultTtlIsUnsetAndFallsThroughToHeaders) {
+TEST(ResolveTtl, NegativeCacheTtlIsUnsetAndFallsThroughToHeaders) {
     Headers h{{"cache-control", "max-age=3600"}};
     auto r = resolveTtl(h, kTtlUnset, -5, false);
     EXPECT_EQ(r.ttl, 3600);
 }
 
-TEST(ResolveTtl, DefaultTtlUsedWhenOptsUnset) {
+TEST(ResolveTtl, CacheTtlUsedWhenOptsUnset) {
     Headers h{{"cache-control", "no-store"}};
     auto r = resolveTtl(h, kTtlUnset, 7200, false);
     EXPECT_EQ(r.ttl, 7200);
 }
 
-TEST(ResolveTtl, DefaultTtlZeroMeansExpireImmediately) {
+TEST(ResolveTtl, CacheTtlZeroMeansExpireImmediately) {
     Headers h{{"cache-control", "max-age=3600"}};
     auto r = resolveTtl(h, kTtlUnset, 0, false);
     EXPECT_EQ(r.ttl, 0);
@@ -65,9 +65,9 @@ TEST(ResolveTtl, IgnoreServerHeadersReturnsUnset) {
     EXPECT_EQ(r.ttl, kTtlUnset);
 }
 
-TEST(ResolveTtl, IgnoreServerHeadersPlusDefaultTtl_UserTtlWinsOverMaxAge) {
+TEST(ResolveTtl, IgnoreServerHeadersPlusCacheTtl_UserTtlWinsOverMaxAge) {
     // Contract: when the server sends its own TTL (max-age=10) but the user
-    // has asked to ignore server headers AND supplied a defaultTtl of 3600,
+    // has asked to ignore server headers AND supplied a cache-level ttl of 3600,
     // we must honour 3600 - not the server's 10, and not "unset/forever".
     Headers h{{"cache-control", "max-age=10"}};
     auto r = resolveTtl(h, kTtlUnset, 3600, true);
@@ -155,7 +155,7 @@ TEST(ResolveTtl, ExplicitTtlOverridesNoCache) {
     EXPECT_FALSE(r.stale);
 }
 
-TEST(ResolveTtl, DefaultTtlOverridesNoCache) {
+TEST(ResolveTtl, CacheTtlOverridesNoCache) {
     Headers h{{"cache-control", "no-cache"}};
     auto r = resolveTtl(h, kTtlUnset, 600, false);
     EXPECT_EQ(r.ttl, 600);
@@ -399,11 +399,11 @@ TEST_F(TTLStrategyTest, ServerImmutable_CachedForever) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
-TEST_F(TTLStrategyTest, DefaultTtl_OverridesServerNoStore) {
+TEST_F(TTLStrategyTest, CacheTtl_OverridesServerNoStore) {
     std::string url = "https://example.com/defttl.bin";
     setMockResponse(url, {1, 2, 3}, {{"cache-control", "no-store"}});
 
-    engine->setDefaultTTL(3600);
+    engine->setTtl(3600);
 
     auto r1 = engine->get(url);
     auto r2 = engine->get(url);
@@ -535,7 +535,7 @@ TEST(ResolveTtl, SwrSecondsExplicitTtlIgnoresHeaders) {
     EXPECT_EQ(r.swrSeconds, -1);
 }
 
-TEST(ResolveTtl, SwrSecondsDefaultTtlIgnoresHeaders) {
+TEST(ResolveTtl, SwrSecondsCacheTtlIgnoresHeaders) {
     Headers h{{"cache-control", "max-age=60, stale-while-revalidate=300"}};
     auto r = resolveTtl(h, kTtlUnset, 120, false);
     EXPECT_EQ(r.ttl, 120);

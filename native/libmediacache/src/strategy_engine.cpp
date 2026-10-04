@@ -44,11 +44,11 @@ static int64_t parseSwrSeconds(const std::string& cc) {
 TtlResult resolveTtl(
     const std::unordered_map<std::string, std::string>& responseHeaders,
     int64_t optsTtl,
-    int64_t defaultTtl,
+    int64_t cacheTtl,
     bool ignoreServerHeaders) {
     // User-first: explicit TTL short-circuits - headers are never consulted
     if (ttlIsSet(optsTtl)) return {optsTtl, -1, false};
-    if (ttlIsSet(defaultTtl)) return {defaultTtl, -1, false};
+    if (ttlIsSet(cacheTtl)) return {cacheTtl, -1, false};
 
     // No TTL set - check if headers are ignored (Cache-Everything Mode)
     if (ignoreServerHeaders) return {kTtlUnset, -1, false};
@@ -168,7 +168,7 @@ std::unordered_map<std::string, std::string> replayRequestHeaders(const CacheEnt
 std::string StrategyEngine::resolveDownloadFilename(const std::string& url,
                                                      const GetOptions& opts) const {
     if (!opts.filename.empty()) return opts.filename;
-    const std::string& naming = !opts.naming.empty() ? opts.naming : defaultNaming_;
+    const std::string& naming = !opts.naming.empty() ? opts.naming : naming_;
     if (naming == "uuid") {
         return generateUuidV4Se() + urlExtensionSe(url);
     }
@@ -255,7 +255,7 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         if (peekEntry.has_value() && peekEntry->strategy != kCacheStrategyUnset) {
             strategy = static_cast<CacheStrategy>(peekEntry->strategy);
         } else {
-            strategy = defaultStrategy_;
+            strategy = strategy_;
         }
     }
 
@@ -616,6 +616,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             req.url = url;
             req.priority = DownloadPriority::Low;
             req.headers = replayRequestHeaders(&*entry, opts);
+            req.timeouts = opts.timeouts;
             if (!entry->etag.empty()) {
                 req.headers["If-None-Match"] = entry->etag;
             }
@@ -624,7 +625,7 @@ GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& 
             }
             auto tags = opts.tags;
             int64_t optsTtl = opts.ttl;
-            int64_t defTtl = defaultTTL_;
+            int64_t defTtl = ttl_;
             bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
             // Background revalidation only writes new bytes when the server
             // returns 200 (not 304). Set the on-disk filename now so the
@@ -785,6 +786,7 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     // restating its token expects it to keep working.
     auto storedEntry = index_.get(key);
     req.headers = replayRequestHeaders(storedEntry.has_value() ? &*storedEntry : nullptr, opts);
+    req.applyTimeouts(opts.timeouts.over(downloads_.defaultTimeouts()));
 
     // This path bypasses the DownloadManager, so it has to time its own request
     // - otherwise its DownloadCompleted counts toward `avgNetworkLatencyMs`
@@ -828,6 +830,13 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     result.key = key;
     result.fromCache = false;
     result.sizeBytes = static_cast<int64_t>(resp.body.size());
+    // Every binding hands its caller a path, so the body has to land on disk -
+    // just not as a cache entry, which is the whole of network-only's promise.
+    if (auto path = store_.writeNetworkOnly(key, resp.body, urlExtensionSe(url))) {
+        result.uri = path->string();
+    } else {
+        result.error = "network-only: could not write the response body";
+    }
     return result;
 }
 
@@ -991,7 +1000,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // priority). Falls through to opts.headers when no entry is on disk.
     auto existingEntry = index_.get(key);
     FetchContextDefaults defaults;
-    defaults.defaultStrategy = defaultStrategy_;
+    defaults.strategy = strategy_;
     defaults.ignoreServerHeaders = ignoreServerHeaders_;
     defaults.includeQueryString = includeQueryString_;
     ResolvedFetchContext rfc = resolveFetchContext(
@@ -1004,6 +1013,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     req.toBytes = -1;
     req.priority = rfc.priority;
     req.headers = rfc.headers;
+    req.timeouts = opts.timeouts;
 
     // Effective retry policy for this request: per-call > per-entry > cache
     // default. We materialise it (rather than leaving `retryOverride` empty to
@@ -1041,7 +1051,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     }
 
     // Set the on-disk filename now so the streaming write lands at the right
-    // path. Honours `opts.filename > opts.naming > defaultNaming > URL basename`.
+    // path. Honours `opts.filename > opts.naming > config.naming > URL basename`.
     ensureDownloadFilename(key, resolvedUrl.empty() ? url : resolvedUrl, opts);
 
     downloads_.enqueue(req, nullptr,
@@ -1152,7 +1162,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
 
-        TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+        TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, ttl_,
                                           opts.ignoreServerHeaders || ignoreServerHeaders_);
         CacheEntry updated = *existingEntry;
         updated.lastAccessedAt = now;
@@ -1202,7 +1212,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
-    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, ttl_,
                                       opts.ignoreServerHeaders || ignoreServerHeaders_);
 
     int64_t effectiveTotal = dr.totalSize;
@@ -1378,7 +1388,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     // leader's 3-tier resolution so a ranged refetch replays stored defaults.
     auto existingEntry = index_.get(key);
     FetchContextDefaults defaults;
-    defaults.defaultStrategy = defaultStrategy_;
+    defaults.strategy = strategy_;
     defaults.ignoreServerHeaders = ignoreServerHeaders_;
     defaults.includeQueryString = includeQueryString_;
     ResolvedFetchContext rfc = resolveFetchContext(
@@ -1407,7 +1417,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
         downloads_.downloadMissing(key, fetchUrl, fromBytes, toBytes, rfc.priority,
                                    /*onProgress*/ nullptr,
                                    [&p](const DownloadResult& r) { p.set_value(r); },
-                                   rfc.headers, retry);
+                                   rfc.headers, retry, opts.timeouts);
         return f.get();
     };
 
@@ -1457,7 +1467,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     // Register / refresh the parent entry for eviction + reuse. A range get
     // never asserts whole-file completeness, so `complete` only flips when the
     // origin reported a total size (Content-Range) and we happen to hold it all.
-    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, defaultTTL_,
+    TtlResult ttlResult = resolveTtl(dr.responseHeaders, opts.ttl, ttl_,
                                      opts.ignoreServerHeaders || ignoreServerHeaders_);
     {
         auto now = nowMs();
@@ -1567,7 +1577,7 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         downloads_.downloadMissing(
             key, resolvedUrl, s, e, DownloadPriority::High, /*onProgress*/ nullptr,
             [&p](const DownloadResult& r) { p.set_value(r); },
-            /*headers*/ {}, /*retry*/ std::nullopt);
+            /*headers*/ {}, /*retry*/ std::nullopt, opts.timeouts);
         return f.get();
     };
 
@@ -1743,6 +1753,7 @@ static GetOptions mergePrefetchOptions(const GetOptions& shared,
     if (it.pinned) m.pinned = true;
     if (it.includeQueryString != -1) m.includeQueryString = it.includeQueryString;
     if (it.retry.has_value()) m.retry = it.retry;
+    m.timeouts = it.timeouts.over(m.timeouts);
     if (!it.credentials.empty()) m.credentials = it.credentials;
     if (!it.naming.empty()) m.naming = it.naming;
     if (!it.filename.empty()) m.filename = it.filename;
@@ -1783,12 +1794,12 @@ void StrategyEngine::prefetch(const std::vector<std::string>& urls,
     prefetch(items, shared);
 }
 
-void StrategyEngine::setDefaultStrategy(CacheStrategy strategy) {
-    defaultStrategy_ = strategy;
+void StrategyEngine::setStrategy(CacheStrategy strategy) {
+    strategy_ = strategy;
 }
 
-void StrategyEngine::setDefaultTTL(int64_t seconds) {
-    defaultTTL_ = seconds;
+void StrategyEngine::setTtl(int64_t seconds) {
+    ttl_ = seconds;
 }
 
 void StrategyEngine::setStaleIfError(int64_t value) {
@@ -1803,9 +1814,9 @@ void StrategyEngine::setIncludeQueryString(bool include) {
     includeQueryString_ = include;
 }
 
-void StrategyEngine::setDefaultNaming(const std::string& naming) {
+void StrategyEngine::setNaming(const std::string& naming) {
     if (naming.empty()) return;
-    defaultNaming_ = naming;
+    naming_ = naming;
 }
 
 void StrategyEngine::setResolveSignedUrl(SignedUrlResolver resolver) {
@@ -2110,7 +2121,7 @@ ResolvedFetchContext resolveFetchContext(
     } else if (entry && entry->strategy != kCacheStrategyUnset) {
         rfc.strategy = static_cast<CacheStrategy>(entry->strategy);
     } else {
-        rfc.strategy = defaults.defaultStrategy;
+        rfc.strategy = defaults.strategy;
     }
 
     // Priority: opts (if explicit) > entry (if set) > Normal.

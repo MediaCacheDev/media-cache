@@ -17,7 +17,7 @@ final class HlsProxyStoreTests: XCTestCase {
         cache = MediaCache(config: CacheConfig(
             basePath: basePath,
             maxSizeBytes: 8 * 1024 * 1024,
-            defaultStrategy: .cacheFirst
+            strategy: .cacheFirst
         ))
     }
 

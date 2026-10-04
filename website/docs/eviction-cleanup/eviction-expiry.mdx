@@ -154,7 +154,7 @@ config.evictionPolicy = mediacache::createEvictionPolicy(mediacache::EvictionPol
 
 ```c
 mc_config_t config;
-mc_config_init(&config);              // zeroes, then default_ttl = MC_TTL_UNSET
+mc_config_init(&config);              // zeroes, then ttl = MC_TTL_UNSET
 config.base_path = "/tmp/mediacache";
 config.max_size_bytes = 500 * 1024 * 1024;
 config.eviction_policy = 2;           // 0=LRU, 1=LFU, 2=Decay
@@ -173,7 +173,7 @@ mc_cache_t cache = mc_create(&config);
 
 ## Custom Eviction Policies
 
-The eviction policy is pluggable. Implement the interface on any platform to define your own eviction strategy.
+The eviction policy is pluggable. Implement `EvictionPolicy` in TypeScript or `IEvictionPolicy` in C++. Swift, Kotlin, Flutter, React Native and Capacitor run eviction in the C++ core, so they select a C++ policy by its registered type - see [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android).
 
 **TypeScript**
 
@@ -241,54 +241,6 @@ mediacache::MediaCacheConfig config;
 config.evictionPolicy = std::make_shared<FIFOEvictionPolicy>();
 ```
 
-**Kotlin**
-
-```kotlin
-import dev.mediacache.EvictionPolicy
-import dev.mediacache.EvictionEntry
-
-class FIFOEvictionPolicy : EvictionPolicy {
-    override val type = "fifo"
-
-    override fun onAccess(entry: EvictionEntry, nowMs: Long) {
-        // EvictionEntry is a data class - return a mutated copy
-    }
-
-    override fun getEvictionCandidates(entries: List<EvictionEntry>, count: Int): List<String> {
-        return entries.sortedBy { it.createdAt }.take(count).map { it.key }
-    }
-}
-
-val cache = MediaCache.create(context, CacheConfig(
-    evictionPolicy = FIFOEvictionPolicy()
-))
-```
-
-**Swift**
-
-```swift
-import MediaCacheKit
-
-final class FIFOEvictionPolicy: EvictionPolicyProtocol {
-    let type = "fifo"
-
-    func onAccess(entry: inout EvictionEntry, now: Int64) {
-        entry.accessCount += 1
-        entry.lastAccessedAt = now
-    }
-
-    func getEvictionCandidates(entries: [EvictionEntry], count: Int) -> [String] {
-        entries.sorted { $0.createdAt < $1.createdAt }
-               .prefix(count)
-               .map(\.key)
-    }
-}
-
-let cache = MediaCache.create(CacheConfig(
-    evictionPolicy: FIFOEvictionPolicy()
-))
-```
-
 
 </PlatformSection>
 
@@ -297,7 +249,7 @@ let cache = MediaCache.create(CacheConfig(
 
 ## Custom C++ Eviction Policies (iOS & Android)
 
-The Swift and Kotlin interfaces above run eviction logic in the managed layer. For policies that need to **survive app process restarts** (e.g. background sweep workers), or when you want a **single shared implementation** across iOS and Android, implement the policy in C++ and register it with the factory registry.
+On iOS and Android eviction runs in the C++ core, so a custom policy is written in C++ and registered with the factory registry. Swift and Kotlin then select it by type with `NativeCustomEvictionPolicy`; their `EvictionPolicy` types are closed to the built-ins and that one. One implementation serves both platforms and survives app process restarts (e.g. background sweep workers).
 
 ### Step 1: Write the C++ policy
 

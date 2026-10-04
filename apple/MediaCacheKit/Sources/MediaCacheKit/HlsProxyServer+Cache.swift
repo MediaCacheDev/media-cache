@@ -44,7 +44,7 @@ extension HlsProxyServer {
 
     /// Fetch a resource from the network through `MediaCache`, which automatically
     /// stores it on disk. Returns `(data, fromCache)`.
-    func fetchAndCache(url: String, strategy: CacheStrategy = .cacheFirst) async throws -> (data: Data, fromCache: Bool) {
+    func fetchAndCache(url: String, strategy: CacheStrategy? = nil) async throws -> (data: Data, fromCache: Bool) {
         guard let entry = try await cache.get(url, strategy: strategy).value else {
             throw NSError(domain: "MediaCache", code: -1, userInfo: [NSLocalizedDescriptionKey: "Cache returned nil for \(url)"])
         }
@@ -53,7 +53,7 @@ extension HlsProxyServer {
     }
 
     /// Fetch and cache, returning only the raw data. Throws on failure.
-    func fetchSegmentData(url: String, strategy: CacheStrategy = .cacheFirst) async throws -> Data {
+    func fetchSegmentData(url: String, strategy: CacheStrategy? = nil) async throws -> Data {
         try await fetchAndCache(url: url, strategy: strategy).data
     }
 

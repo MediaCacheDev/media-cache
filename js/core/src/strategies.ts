@@ -15,6 +15,7 @@ import type { DownloadQueue } from "./queue.js";
 import { resolveCacheKey, resolveFilename } from "./cache-key.js";
 import type { PluginRunner } from "./plugin-runner.js";
 import { isOnline, resolveRetryOptions, withRetry, type RetryOptions } from "./retry.js";
+import { resolveTimeouts } from "./transport-timeouts.js";
 import { createRetryLog, type Log } from "./logging/index.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
@@ -308,7 +309,7 @@ export async function resolveWithStrategy(
   const peekKey = await resolveKey(url, options, ctx);
   const peekEntry = ctx.metadata.get(peekKey);
   const strategy =
-    options.strategy ?? peekEntry?.strategy ?? ctx.config.defaultStrategy ?? "cache-first";
+    options.strategy ?? peekEntry?.strategy ?? ctx.config.strategy ?? "cache-first";
 
   switch (strategy) {
     case "cache-first":
@@ -590,6 +591,7 @@ async function networkOnly(
         signal: options.signal,
         credentials,
         onProgress: progress?.onProgress,
+        timeouts: options.timeouts,
       });
       if (!resp.ok && isRetryableStatus(resp.status, retryOptions)) {
         throw new HttpError(resp.status, url);
@@ -877,6 +879,7 @@ async function doFetchAndStoreLeader(
         const dl = await ctx.storage.downloadToStorage!(stagingKey, currentFetchUrl, {
           headers,
           signal: options.signal,
+          timeouts: resolveTimeouts(options.timeouts, ctx.config.timeouts),
           onProgress: progress
             ? (received, total) =>
                 progress.onProgress({ bytesReceived: received, totalBytes: total })
@@ -892,6 +895,7 @@ async function doFetchAndStoreLeader(
         signal: options.signal,
         onProgress: progress?.onProgress,
         credentials,
+        timeouts: options.timeouts,
       });
     };
 
@@ -1082,7 +1086,7 @@ async function doFetchAndStoreLeader(
   }
 
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
-    strategy: options.strategy ?? ctx.config.defaultStrategy,
+    strategy: options.strategy ?? ctx.config.strategy,
     ttl: ttlResult.ttl,
     tags: options.tags,
     version: options.version,
@@ -1567,7 +1571,7 @@ export function resolveFetchContext(
     strategy:
       callOpts.strategy ??
       entry?.strategy ??
-      cacheConfig.defaultStrategy ??
+      cacheConfig.strategy ??
       "cache-first",
     priority: (callOpts.priority ?? entry?.priority ?? "normal") as Priority,
     headers: mergeHeaders3(cacheConfig.headers, entry?.headers, callOpts.headers),
@@ -1696,7 +1700,7 @@ function resolveTtl(
 ): TtlResult {
   // User-first: explicit TTL short-circuits - headers are never consulted
   if (ttlIsSet(options.ttl)) return { ttl: options.ttl };
-  if (ttlIsSet(config.defaultTTL)) return { ttl: config.defaultTTL };
+  if (ttlIsSet(config.ttl)) return { ttl: config.ttl };
 
   // No TTL set - check if headers are ignored (Cache-Everything Mode)
   if (options.ignoreServerHeaders || config.ignoreServerHeaders) return { ttl: null };

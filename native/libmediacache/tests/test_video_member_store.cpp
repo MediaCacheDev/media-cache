@@ -150,6 +150,19 @@ TEST_F(VideoMemberStoreTest, CacheOnlyThrowsOnMiss) {
     EXPECT_THROW(vms.fetchThrough(kSeg, MemberKind::Segment), MemberHttpError);
 }
 
+TEST_F(VideoMemberStoreTest, NetworkOnlyNeverStoresMembers) {
+    VideoMemberStoreConfig cfg;
+    cfg.strategy = CacheStrategy::NetworkOnly;
+    auto vms = make(cfg);
+    vms.note(kMaster, true);
+    auto data = makeData(32, 5);
+    http_->setResponse(kSeg, okBody(data));
+
+    EXPECT_FALSE(vms.shouldWriteCache());
+    EXPECT_EQ(vms.fetchThrough(kSeg, MemberKind::Segment), data);
+    EXPECT_FALSE(vms.readRaw(kSeg).has_value());
+}
+
 TEST_F(VideoMemberStoreTest, NetworkFirstFallsBackToCacheOnError) {
     VideoMemberStoreConfig cfg;
     cfg.strategy = CacheStrategy::NetworkFirst;

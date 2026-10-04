@@ -67,7 +67,7 @@ struct IndexCoherenceConfig {
 // Forward-declared in strategy_engine.h; mirror it here as an int so we can
 // persist on CacheEntry without pulling the header (avoids a circular include).
 // 0 = CacheFirst, 1 = NetworkFirst, 2 = SWR, 3 = CacheOnly, 4 = NetworkOnly,
-// -1 = unset (fall through to cache-config defaultStrategy).
+// -1 = unset (fall through to cache-config `strategy`).
 constexpr int kCacheStrategyUnset = -1;
 
 /**

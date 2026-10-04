@@ -309,14 +309,22 @@ void ensureIndexEntry(MediaCache* cache, const std::string& key, const std::stri
 
 }  // namespace
 
+// 0 (the calloc default) and negatives mean "unset" on every C struct.
+static TransportTimeouts timeoutsFromC(int64_t connectMs, int64_t stallMs) {
+    TransportTimeouts t;
+    if (connectMs > 0) t.connectMs = connectMs;
+    if (stallMs > 0) t.stallMs = stallMs;
+    return t;
+}
+
 // --- Lifecycle ---
 
 static MediaCacheConfig configFromC(const mc_config_t* c) {
     MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.defaultStrategy = intToStrategy(c->default_strategy);
-    cfg.defaultTTL = c->default_ttl;
+    cfg.strategy = intToStrategy(c->strategy);
+    cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
     if (c->download_progress_interval_ms > 0) cfg.downloadProgressIntervalMs = c->download_progress_interval_ms;
@@ -339,6 +347,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->negative_cache_json && *c->negative_cache_json) {
         parseNegativeCachePolicyJson(std::string_view(c->negative_cache_json), cfg.negativeCache);
     }
+    cfg.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms).over(cfg.timeouts);
     if (c->connectivity) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
@@ -403,7 +412,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->fetch_ahead_seconds > 0) {
         cfg.videoPrefetch.bufferAheadMs = c->fetch_ahead_seconds * 1000;
     }
-    cfg.videoPrefetch.downloadMode = (c->default_download_mode == MC_DOWNLOAD_MODE_FULL)
+    cfg.videoPrefetch.downloadMode = (c->download_mode == MC_DOWNLOAD_MODE_FULL)
         ? DownloadMode::Full
         : DownloadMode::Progressive;
 
@@ -439,8 +448,8 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         case MC_LAYOUT_MIRROR:
         default:               cfg.layout = StorageLayout::Mirror; break;
     }
-    if (c->default_naming && *c->default_naming) {
-        cfg.defaultNaming = c->default_naming;
+    if (c->naming && *c->naming) {
+        cfg.naming = c->naming;
     }
 
     if (c->resolve_signed_url) {
@@ -497,7 +506,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
 void mc_config_init(mc_config_t* config) {
     if (!config) return;
     std::memset(config, 0, sizeof(*config));
-    config->default_ttl = MC_TTL_UNSET;
+    config->ttl = MC_TTL_UNSET;
 }
 
 void mc_get_options_init(mc_get_options_t* options) {
@@ -587,6 +596,7 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
 
 static GetOptions optsFromC(const mc_get_options_t* c) {
     GetOptions opts;
+    opts.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms);
     opts.strategy = intToStrategy(c->strategy);
     opts.strategySet = (c->strategy_set != 0);
     opts.ttl = c->ttl;
@@ -1640,6 +1650,7 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
             cfg.retry = merged;
         }
     }
+    cfg.timeouts = timeoutsFromC(config->connect_timeout_ms, config->stall_timeout_ms);
 
     auto* wrapper = new VideoMemberWrapper{
         cast(cache)->createVideoMemberStore(std::move(cfg))};

@@ -51,8 +51,8 @@ class OkHttpExecutor @JvmOverloads constructor(
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(DEFAULT_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(DEFAULT_STALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .cookieJar(jar)
             .build()
@@ -76,9 +76,26 @@ class OkHttpExecutor @JvmOverloads constructor(
         client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     }
 
-    private fun clientFor(headers: Map<String, String>): OkHttpClient =
-        if (headers.keys.any { it.equals("Cookie", ignoreCase = true) }) clientWithoutJar
-        else client
+    /**
+     * A timeout of 0 keeps the client's default. OkHttp's read timeout is the
+     * gap allowed between bytes, which is exactly the stall limit; there is no
+     * call timeout, so a long transfer that keeps moving is never cut off.
+     */
+    private fun clientFor(
+        headers: Map<String, String>,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
+    ): OkHttpClient {
+        val base = if (headers.keys.any { it.equals("Cookie", ignoreCase = true) }) clientWithoutJar
+            else client
+        val connectMs = if (connectTimeoutMs > 0) connectTimeoutMs else DEFAULT_CONNECT_TIMEOUT_MS
+        val stallMs = if (stallTimeoutMs > 0) stallTimeoutMs else DEFAULT_STALL_TIMEOUT_MS
+        if (connectMs == DEFAULT_CONNECT_TIMEOUT_MS && stallMs == DEFAULT_STALL_TIMEOUT_MS) return base
+        return base.newBuilder()
+            .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
+            .readTimeout(stallMs, TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     /**
      * The `Cookie` header this executor would send to [url] right now, or an
@@ -153,7 +170,7 @@ class OkHttpExecutor @JvmOverloads constructor(
     // the instant `execute()` returns the response headers - i.e. before the
     // body is drained (streaming) or read (`body.bytes()`). So the Dispatcher
     // scan can only see the connect/header phase; a Call parked reading a
-    // delayed body is invisible to it and would park until the 60s readTimeout.
+    // delayed body is invisible to it and would park until the readTimeout.
     // Holding the Call ourselves closes that window in every phase.
     private class Holder(val call: Call, val url: String) {
         @Volatile var response: Response? = null
@@ -167,9 +184,17 @@ class OkHttpExecutor @JvmOverloads constructor(
     private val nextStreamId = AtomicLong(1)
 
     @Suppress("unused") // Called from JNI
-    fun execute(url: String, method: String, headers: Map<String, String>): Array<Any?> {
+    @JvmOverloads
+    fun execute(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
+    ): Array<Any?> {
         val callId = nextCallId.getAndIncrement()
-        val call = clientFor(headers).newCall(buildRequest(url, method, headers))
+        val call = clientFor(headers, connectTimeoutMs, stallTimeoutMs)
+            .newCall(buildRequest(url, method, headers))
         inFlight[callId] = Holder(call, url)
         return try {
             val response = call.execute()
@@ -184,9 +209,17 @@ class OkHttpExecutor @JvmOverloads constructor(
     }
 
     @Suppress("unused") // Called from JNI - opens HTTP connection, returns metadata without reading body
-    fun openStream(url: String, method: String, headers: Map<String, String>): Array<Any?> {
+    @JvmOverloads
+    fun openStream(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        connectTimeoutMs: Long = 0,
+        stallTimeoutMs: Long = 0,
+    ): Array<Any?> {
         val callId = nextCallId.getAndIncrement()
-        val call = clientFor(headers).newCall(buildRequest(url, method, headers))
+        val call = clientFor(headers, connectTimeoutMs, stallTimeoutMs)
+            .newCall(buildRequest(url, method, headers))
         val holder = Holder(call, url)
         // Register BEFORE execute() so a cancel arriving while we're parked
         // waiting for response headers (e.g. a server-side pre-header delay)
@@ -292,4 +325,9 @@ class OkHttpExecutor @JvmOverloads constructor(
         return map
     }
 
+    private companion object {
+        /** Mirrors `kDefaultConnectTimeoutMs` / `kDefaultStallTimeoutMs` in platform_http.h. */
+        const val DEFAULT_CONNECT_TIMEOUT_MS = 15_000L
+        const val DEFAULT_STALL_TIMEOUT_MS = 30_000L
+    }
 }
