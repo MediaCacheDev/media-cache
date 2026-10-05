@@ -227,7 +227,7 @@ class Handle internal constructor(
      * Suspend until the fetch resolves. Returns the resolved
      * [CachedMedia]. Throws [MediaCacheException] when the strategy cannot
      * produce a result - a failed download with nothing servable cached, or
-     * a [CacheStrategy.CACHE_ONLY] miss (`code == "CACHE_ONLY_MISS"`); the
+     * a [CacheStrategy.CacheOnly] miss (`code == "CACHE_ONLY_MISS"`); the
      * same failure is also mirrored into [state] as [HandleStatus.ERROR]
      * with [HandleState.error] set, for consumers that prefer observing
      * over try/catch. Returns `null` only for soft misses (e.g. an

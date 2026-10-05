@@ -165,8 +165,15 @@ object NativeBridge {
     external fun requestRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long)
     external fun hasRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long): Boolean
 
+    // Cache strategies. A strategy crosses as its type name plus its options as
+    // a JSON object of scalars; a null type leaves the choice to the entry's
+    // stored type, then the cache level.
+    /** The cache-level strategy's type, as the core resolved it. */
+    external fun getStrategy(ptr: Long): String
+    external fun isKnownStrategyType(type: String): Boolean
+
     // Streaming sessions (strategy-aware)
-    external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: Int = 0): Long
+    external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: String? = null): Long
 
     /**
      * Streaming session with the full per-request option bundle - makes the
@@ -177,7 +184,7 @@ object NativeBridge {
      */
     external fun createSessionOpts(
         ptr: Long, key: String, url: String, downloadMode: Int,
-        strategy: Int, ttl: Long,
+        strategy: String?, strategyConfigJson: String?, ttl: Long,
         cacheKey: String?, ignoreServerHeaders: Int,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
@@ -195,7 +202,7 @@ object NativeBridge {
     // Detached feed-warm - registers the entry + warms the head, no handle.
     external fun prefetchStream(
         ptr: Long, key: String, url: String,
-        strategy: Int, ttl: Long,
+        strategy: String?, strategyConfigJson: String?, ttl: Long,
         cacheKey: String?, ignoreServerHeaders: Int,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
@@ -279,7 +286,7 @@ object NativeBridge {
     // Main API
     external fun get(
         ptr: Long, url: String,
-        strategy: Int, ttl: Long,
+        strategy: String?, strategyConfigJson: String?, ttl: Long,
         cacheKey: String?, ignoreServerHeaders: Int,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
@@ -322,7 +329,7 @@ object NativeBridge {
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         pinned: Int, includeQueryString: Int,
         retryConfigJson: String?,
-        strategy: Int, priority: Int,
+        strategy: String?, strategyConfigJson: String?, priority: Int,
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
 
@@ -342,7 +349,7 @@ object NativeBridge {
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         pinned: Int, includeQueryString: Int,
         retryConfigJson: String?,
-        strategy: Int, priority: Int,
+        strategy: String?, strategyConfigJson: String?, priority: Int,
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
 
@@ -468,7 +475,7 @@ object NativeBridge {
     // resolver). Returns an opaque native handle; release with
     // [destroyVideoMemberStore] BEFORE destroying the owning cache.
     external fun createVideoMemberStore(
-        ptr: Long, strategy: Int, resolver: Any?,
+        ptr: Long, strategy: String?, resolver: Any?,
         manifestTtl: Long, segmentTtl: Long, keyTtl: Long,
         headerKeys: Array<String>, headerValues: Array<String>,
         includeQueryString: Int, cacheKey: String?, videoEvictionMode: String?, chunkSizeBytes: Long,

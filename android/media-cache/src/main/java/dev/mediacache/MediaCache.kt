@@ -62,14 +62,6 @@ data class CacheEvent(
     val suppressUntil: Long = 0L,
 )
 
-enum class CacheStrategy(val value: Int) {
-    CACHE_FIRST(0),
-    NETWORK_FIRST(1),
-    STALE_WHILE_REVALIDATE(2),
-    CACHE_ONLY(3),
-    NETWORK_ONLY(4)
-}
-
 enum class DownloadPriority(val value: Int) {
     HIGH(0),
     NORMAL(1),
@@ -824,7 +816,14 @@ data class CacheConfig(
     /** Directory name inside [location]. Ignored when [basePath] is set. */
     val name: String = CacheLocation.DEFAULT_NAME,
     val maxSizeBytes: Long = 500L * 1024 * 1024,
-    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    /** The strategy a request uses when neither it nor its entry names one. */
+    val strategy: CacheStrategy = CacheStrategy.CacheFirst,
+    /**
+     * Configured strategy instances, so a bare type (per request, or persisted
+     * on an entry) resolves to the options given here. A duplicate or
+     * unregistered type is skipped with a `config.option_downgraded` warning.
+     */
+    val strategies: List<CacheStrategy> = emptyList(),
     /**
      * Default TTL in seconds.
      *
@@ -922,9 +921,9 @@ data class CacheConfig(
     val ignoreServerHeaders: Boolean = false,
     /**
      * stale-if-error (RFC 5861): may an EXPIRED cached entry be served as a
-     * last resort when the network attempt fails? Applies to `CACHE_FIRST`,
-     * `NETWORK_FIRST`, and the too-stale `STALE_WHILE_REVALIDATE` branch;
-     * `CACHE_ONLY` is exempt (it never attempts the network). A reachable
+     * last resort when the network attempt fails? Applies to `CacheFirst`,
+     * `NetworkFirst`, and the too-stale `StaleWhileRevalidate` branch;
+     * `CacheOnly` is exempt (it never attempts the network). A reachable
      * network always refetches - expired content is never the first choice.
      *
      *   - `null` (default) - unlimited window (serve any expired fallback),
@@ -1121,7 +1120,7 @@ fun interface SignedUrlResolver {
  * options behaves like a freshly-fetched entry.
  */
 data class PutOptions(
-    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val strategy: CacheStrategy = CacheStrategy.CacheFirst,
     val ttl: Long? = null,
     val cacheKey: String? = null,
     val ignoreServerHeaders: Boolean = false,
@@ -1144,7 +1143,7 @@ data class PutOptions(
 data class GetOptions(
     /**
      * `null` (default) = unset: the strategy stored on the entry, else
-     * [CacheConfig.strategy]. Any non-null value - `CACHE_FIRST`
+     * [CacheConfig.strategy]. Any non-null value - `CacheFirst`
      * included - overrides both.
      */
     val strategy: CacheStrategy? = null,
@@ -1256,9 +1255,7 @@ data class GetOptions(
             if (json.isNullOrBlank()) return null
             return try {
                 val o = org.json.JSONObject(json)
-                val strategy = if (o.has("strategy"))
-                    CacheStrategy.entries.getOrNull(o.getInt("strategy"))
-                else null
+                val strategy = strategyFromJson(o.opt("strategy"))
                 val priority = if (o.has("priority"))
                     DownloadPriority.entries.getOrElse(o.getInt("priority")) { DownloadPriority.NORMAL }
                 else DownloadPriority.NORMAL
@@ -1520,7 +1517,12 @@ class MappedCacheData internal constructor(private var handle: Long) : java.io.C
 class MediaCache private constructor(nativePtr: Long) {
     private val nativePtr = nativePtr
     private val connectivityPtr: Long
-    /** The strategy an unset [GetOptions.strategy] falls back to when the entry stores none. */
+    /**
+     * The strategy an unset [GetOptions.strategy] falls back to when the entry
+     * stores none, as the core resolved it - an unknown configured type reads
+     * back as [CacheStrategy.CacheFirst]. Only the type: its options stay in
+     * the core, which applies them whenever a request names this type bare.
+     */
     val strategy: CacheStrategy
     /**
      * This SDK's own diagnostics, at the level and sink the config asked for.
@@ -1573,8 +1575,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val data = pendingData.remove(nativePtr)
             ?: throw IllegalStateException("Missing init data for nativePtr=$nativePtr")
         connectivityPtr = data.connectivityPtr
-        strategy = CacheStrategy.entries.firstOrNull { it.value == data.strategy }
-            ?: CacheStrategy.CACHE_FIRST
+        strategy = CacheStrategy.fromType(NativeBridge.getStrategy(nativePtr))
         log = data.log
     }
 
@@ -1691,7 +1692,7 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         return parseGetResult(NativeBridge.get(
             nativePtr, url,
-            options.strategy?.value ?: -1, options.ttl ?: -1L,
+            options.strategy?.type, options.strategy?.configJson, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
             options.headers.keys.toTypedArray(),
@@ -1877,7 +1878,7 @@ class MediaCache private constructor(nativePtr: Long) {
             if (options.pinned) 1 else 0,
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
             options.retry?.toJsonString(),
-            options.strategy.value,
+            options.strategy.type, options.strategy.configJson,
             options.priority.value,
             options.credentials, options.naming, options.filename, options.version
         )
@@ -1934,7 +1935,7 @@ class MediaCache private constructor(nativePtr: Long) {
             if (options.pinned) 1 else 0,
             when (options.includeQueryString) { null -> -1; true -> 1; false -> 0 },
             options.retry?.toJsonString(),
-            options.strategy.value,
+            options.strategy.type, options.strategy.configJson,
             options.priority.value,
             options.credentials, options.naming, options.filename, options.version
         )
@@ -2018,7 +2019,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * the `MediaItem` URI) and **close the factory when the player is released**:
      * ```
      * val dsf = cache.videoMemberDataSourceFactory(
-     *     VideoMemberStoreConfig(strategy = CacheStrategy.CACHE_FIRST, format = "hls"))
+     *     VideoMemberStoreConfig(strategy = CacheStrategy.CacheFirst, format = "hls"))
      * val player = ExoPlayer.Builder(ctx)
      *     .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
      *     .build()
@@ -2232,7 +2233,7 @@ class MediaCache private constructor(nativePtr: Long) {
         val bitrate = BitrateOption.parse(options.bitrate)
         NativeBridge.prefetchStream(
             nativePtr, key, url,
-            (req.strategy ?: this.strategy).value, req.ttl ?: -1L,
+            (req.strategy ?: this.strategy).type, req.strategy?.configJson, req.ttl ?: -1L,
             req.cacheKey, if (req.ignoreServerHeaders) 1 else 0,
             req.tags.toTypedArray(),
             req.headers.keys.toTypedArray(),
@@ -2757,12 +2758,12 @@ class MediaCache private constructor(nativePtr: Long) {
         if (result != null) {
             send(result)
 
-            if (options.strategy == CacheStrategy.STALE_WHILE_REVALIDATE) {
+            if (options.strategy?.type == CacheStrategy.StaleWhileRevalidate.type) {
                 val key = result.key
                 val listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
                     override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
                         if (eventKey == key) {
-                            val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+                            val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CacheOnly))
                             if (fresh != null) trySend(fresh)
                         }
                     }
@@ -2794,7 +2795,7 @@ class MediaCache private constructor(nativePtr: Long) {
      *
      * Useful with [getFlow]:
      * ```
-     * cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+     * cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate)
      *     .mapNotNull { cache.decodeBitmap(it) }
      *     .collect { bitmap -> imageView.setImageBitmap(bitmap) }
      * ```
@@ -2824,7 +2825,7 @@ class MediaCache private constructor(nativePtr: Long) {
      */
     fun bind(
         url: String,
-        options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE),
+        options: GetOptions = GetOptions(strategy = CacheStrategy.StaleWhileRevalidate),
         onUpdate: (CachedMedia) -> Unit
     ): Closeable {
         val result = getBlocking(url, options)
@@ -2834,11 +2835,11 @@ class MediaCache private constructor(nativePtr: Long) {
 
         val key = result?.key
         var listenerId: Int? = null
-        if (key != null && options.strategy == CacheStrategy.STALE_WHILE_REVALIDATE) {
+        if (key != null && options.strategy?.type == CacheStrategy.StaleWhileRevalidate.type) {
             listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
                 override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
                     if (eventKey == key) {
-                        val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+                        val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CacheOnly))
                         if (fresh != null) {
                             onUpdate(fresh)
                         }
@@ -2855,7 +2856,7 @@ class MediaCache private constructor(nativePtr: Long) {
      */
     fun bind(
         url: String,
-        strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+        strategy: CacheStrategy = CacheStrategy.StaleWhileRevalidate,
         ttl: Long? = null,
         onUpdate: (CachedMedia) -> Unit
     ): Closeable = bind(url, GetOptions(strategy = strategy, ttl = ttl), onUpdate)
@@ -2867,7 +2868,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun bind(
         imageView: ImageView,
         url: String,
-        options: GetOptions = GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        options: GetOptions = GetOptions(strategy = CacheStrategy.StaleWhileRevalidate)
     ): Closeable = bind(url, options) { result ->
         val bitmap = BitmapFactory.decodeFile(result.src)
         imageView.post { imageView.setImageBitmap(bitmap) }
@@ -2879,7 +2880,7 @@ class MediaCache private constructor(nativePtr: Long) {
     fun bind(
         imageView: ImageView,
         url: String,
-        strategy: CacheStrategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+        strategy: CacheStrategy = CacheStrategy.StaleWhileRevalidate,
         ttl: Long? = null
     ): Closeable = bind(imageView, url, GetOptions(strategy = strategy, ttl = ttl))
 
@@ -2983,7 +2984,7 @@ class MediaCache private constructor(nativePtr: Long) {
         checkNotDestroyed()
         val storePtr = NativeBridge.createVideoMemberStore(
             nativePtr,
-            config.strategy.value,
+            config.strategy.type,
             config.resolveSignedUrl,
             config.manifestTtl ?: -1L,
             config.segmentTtl ?: -1L,
@@ -3171,10 +3172,8 @@ class MediaCache private constructor(nativePtr: Long) {
         }
 
         internal fun parseRequestDefaults(obj: JSONObject): RequestDefaults {
-            val strategy: CacheStrategy? = if (obj.has("strategy") && !obj.isNull("strategy")) {
-                val v = obj.optInt("strategy", -1)
-                CacheStrategy.entries.firstOrNull { it.value == v }
-            } else null
+            val strategy = obj.optString("strategy", "").takeIf { it.isNotEmpty() }
+                ?.let { CacheStrategy.fromType(it) }
             val priority: DownloadPriority? = if (obj.has("priority") && !obj.isNull("priority")) {
                 val v = obj.optInt("priority", -1)
                 DownloadPriority.entries.firstOrNull { it.value == v }
@@ -3223,7 +3222,6 @@ class MediaCache private constructor(nativePtr: Long) {
          */
         private class InitData(
             val connectivityPtr: Long,
-            val strategy: Int,
             val log: MediaCacheLog,
         )
 
@@ -3295,7 +3293,10 @@ class MediaCache private constructor(nativePtr: Long) {
             val cfgJson = JSONObject().apply {
                 put("basePath", basePath)
                 put("maxSizeBytes", config.maxSizeBytes)
-                put("strategy", config.strategy.value)
+                put("strategy", config.strategy.let { if (it.config.isEmpty()) it.type else it.toDescriptor() })
+                if (config.strategies.isNotEmpty()) {
+                    put("strategies", JSONArray(config.strategies.map { it.toDescriptor() }))
+                }
                 put("ttl", config.ttl ?: -1L)
                 put("maxConcurrentDownloads", config.maxConcurrentDownloads)
                 put("cleanupIntervalMs", config.cleanupIntervalMs)
@@ -3410,7 +3411,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 logCallback,
                 config.forwardTrace
             )
-            pendingData[ptr] = InitData(connPtr, config.strategy.value, log)
+            pendingData[ptr] = InitData(connPtr, log)
             return ptr
         }
 
@@ -3435,7 +3436,7 @@ class MediaCache private constructor(nativePtr: Long) {
         ): VideoMemberDataSourceFactory {
             val storePtr = NativeBridge.createVideoMemberStore(
                 cachePtr,
-                config.strategy.value,
+                config.strategy.type,
                 config.resolveSignedUrl,
                 config.manifestTtl ?: -1L,
                 config.segmentTtl ?: -1L,
@@ -3547,7 +3548,7 @@ enum class MemberKind(val value: Int) {
  * cache default; a `null` [resolveSignedUrl] inherits the cache-level resolver.
  */
 data class VideoMemberStoreConfig(
-    val strategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    val strategy: CacheStrategy = CacheStrategy.CacheFirst,
     val manifestTtl: Long? = null,
     val segmentTtl: Long? = null,
     val keyTtl: Long? = null,

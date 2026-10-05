@@ -33,7 +33,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var currentKey: String? = null
     private var currentUrl: String? = null
     private var downloadMode = VideoDownloadMode.PROGRESSIVE
-    private var cacheStrategy = CacheStrategy.CACHE_FIRST
+    private var cacheStrategy: CacheStrategy = CacheStrategy.CacheFirst
     // Full per-request option bundle for the streamed entry (null = narrow path);
     // carries the per-call video shape, including the standalone
     // `source.videoEvictionMode` prop folded in by setSource.
@@ -123,9 +123,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             "full" -> VideoDownloadMode.FULL
             else -> VideoDownloadMode.PROGRESSIVE
         }
-        val newCacheSt = CacheStrategy.entries.getOrElse(
-            CACHE_STRATEGY_MAP[cacheSt] ?: 0
-        ) { CacheStrategy.CACHE_FIRST }
+        val newCacheSt =
+            if (cacheSt.isEmpty()) CacheStrategy.CacheFirst else CacheStrategy.fromType(cacheSt)
         // Full per-request option bundle (ttl/tags/headers/priority/retry/…) makes
         // the streamed video a first-class cache entry; parsed from the JSON the
         // JS view serialized. Signed-URL resolution runs in JS (resolved url
@@ -183,16 +182,6 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             path.endsWith(".mpd") -> "dash"
             else -> null
         }
-    }
-
-    companion object {
-        private val CACHE_STRATEGY_MAP = mapOf(
-            "cache-first" to 0,
-            "network-first" to 1,
-            "stale-while-revalidate" to 2,
-            "cache-only" to 3,
-            "network-only" to 4,
-        )
     }
 
     fun setPaused(paused: Boolean) {

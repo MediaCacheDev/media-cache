@@ -1621,7 +1621,7 @@ class MediaCachePlugin : Plugin() {
 
         val ptr = if (opts == null) {
             NativeBridge.createSession(
-                cache.getNativePtr(), key, url, downloadModeInt, CacheStrategy.CACHE_FIRST.value
+                cache.getNativePtr(), key, url, downloadModeInt, CacheStrategy.CacheFirst.type
             )
         } else {
             // Full streaming option bundle → first-class cache entry. Signed-URL
@@ -1639,11 +1639,11 @@ class MediaCachePlugin : Plugin() {
             }
             val includeQs = if (opts.has("includeQueryString"))
                 (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-            val strategyInt = (mapRequestStrategy(opts) ?: cache.strategy).value
+            val strategyType = (mapRequestStrategy(opts) ?: cache.strategy).type
             val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
             NativeBridge.createSessionOpts(
                 cache.getNativePtr(), key, url, downloadModeInt,
-                strategyInt,
+                strategyType, /* strategyConfigJson */ null,
                 opts.optLong("ttl", -1),
                 if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
                 if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
@@ -1698,7 +1698,7 @@ class MediaCachePlugin : Plugin() {
         }
         val includeQs = if (opts.has("includeQueryString"))
             (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-        val strategyInt = (mapRequestStrategy(opts) ?: cache.strategy).value
+        val strategyType = (mapRequestStrategy(opts) ?: cache.strategy).type
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects - parse `bitrate` to the native wire pair. No-op for
         // progressive URLs (the core ignores it).
@@ -1708,7 +1708,7 @@ class MediaCachePlugin : Plugin() {
 
         NativeBridge.prefetchStream(
             cache.getNativePtr(), key, url,
-            strategyInt,
+            strategyType, /* strategyConfigJson */ null,
             opts.optLong("ttl", -1),
             if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
             if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
@@ -2301,7 +2301,7 @@ class MediaCachePlugin : Plugin() {
         // consumers can replay the same request shape on a refetch.
         val rd = JSObject()
         val rdSrc = e.requestDefaults
-        rdSrc.strategy?.let { rd.put("strategy", strategyToWireString(it)) }
+        rdSrc.strategy?.let { rd.put("strategy", it.type) }
         rdSrc.priority?.let { rd.put("priority", priorityToWireString(it)) }
         rdSrc.ignoreServerHeaders?.let { rd.put("ignoreServerHeaders", it) }
         rdSrc.includeQueryString?.let { rd.put("includeQueryString", it) }
@@ -2319,14 +2319,6 @@ class MediaCachePlugin : Plugin() {
         rd.put("refetchable", rdSrc.refetchable)
         obj.put("requestDefaults", rd)
         return obj
-    }
-
-    private fun strategyToWireString(s: CacheStrategy): String = when (s) {
-        CacheStrategy.CACHE_FIRST -> "cache-first"
-        CacheStrategy.NETWORK_FIRST -> "network-first"
-        CacheStrategy.STALE_WHILE_REVALIDATE -> "stale-while-revalidate"
-        CacheStrategy.CACHE_ONLY -> "cache-only"
-        CacheStrategy.NETWORK_ONLY -> "network-only"
     }
 
     private fun priorityToWireString(p: DownloadPriority): String = when (p) {
@@ -2351,13 +2343,8 @@ class MediaCachePlugin : Plugin() {
         for (nid in toRemove) NativeBridge.removeEvent(ptr, nid)
     }
 
-    private fun mapStrategy(s: String): CacheStrategy = when (s) {
-        "network-first" -> CacheStrategy.NETWORK_FIRST
-        "stale-while-revalidate" -> CacheStrategy.STALE_WHILE_REVALIDATE
-        "cache-only" -> CacheStrategy.CACHE_ONLY
-        "network-only" -> CacheStrategy.NETWORK_ONLY
-        else -> CacheStrategy.CACHE_FIRST
-    }
+    private fun mapStrategy(s: String): CacheStrategy =
+        if (s.isEmpty()) CacheStrategy.CacheFirst else CacheStrategy.fromType(s)
 
     /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
     private fun mapRequestStrategy(opts: JSObject?): CacheStrategy? =

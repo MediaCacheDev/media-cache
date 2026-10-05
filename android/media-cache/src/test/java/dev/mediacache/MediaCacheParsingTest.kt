@@ -210,15 +210,6 @@ class MediaCacheParsingTest {
     // ─── Config / enum checks ───────────────────────────────────
 
     @Test
-    fun `CacheStrategy enum values match native ints`() {
-        assertEquals(0, CacheStrategy.CACHE_FIRST.value)
-        assertEquals(1, CacheStrategy.NETWORK_FIRST.value)
-        assertEquals(2, CacheStrategy.STALE_WHILE_REVALIDATE.value)
-        assertEquals(3, CacheStrategy.CACHE_ONLY.value)
-        assertEquals(4, CacheStrategy.NETWORK_ONLY.value)
-    }
-
-    @Test
     fun `DownloadPriority enum values`() {
         assertEquals(0, DownloadPriority.HIGH.value)
         assertEquals(1, DownloadPriority.NORMAL.value)
@@ -237,7 +228,7 @@ class MediaCacheParsingTest {
     fun `CacheConfig defaults`() {
         val config = CacheConfig(basePath = "/tmp/test")
         assertEquals(500L * 1024 * 1024, config.maxSizeBytes)
-        assertEquals(CacheStrategy.CACHE_FIRST, config.strategy)
+        assertEquals(CacheStrategy.CacheFirst, config.strategy)
         assertNull(config.ttl)
         assertEquals(0, config.maxConcurrentDownloads) // 0 == unlimited
         assertNull(config.retry)

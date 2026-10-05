@@ -59,7 +59,7 @@ class RetryInstrumentedTest {
         MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            strategy = CacheStrategy.NETWORK_FIRST,
+            strategy = CacheStrategy.NetworkFirst(),
             retry = retry,
         ))
 
@@ -78,7 +78,7 @@ class RetryInstrumentedTest {
         )))
         try {
             val result = cache.getBlocking(url("/flaky.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                GetOptions(strategy = CacheStrategy.NetworkFirst()))
             assertNotNull("retry should have recovered on attempt 3", result)
             assertEquals(3, server.requestCount)
         } finally {
@@ -97,7 +97,7 @@ class RetryInstrumentedTest {
             // MediaCacheException (the "response or throw" contract).
             try {
                 cache.getBlocking(url("/default-fail.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst()))
                 fail("failed fetch with nothing cached must throw")
             } catch (e: MediaCacheException) {
                 assertEquals("GET_FAILED", e.code)
@@ -122,7 +122,7 @@ class RetryInstrumentedTest {
         try {
             try {
                 cache.getBlocking(url("/always-fail.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst()))
                 fail("exhausted retries with nothing cached must throw")
             } catch (_: MediaCacheException) {
                 // expected - the real HTTP cause is carried on the message
@@ -152,7 +152,7 @@ class RetryInstrumentedTest {
         )))
         try {
             val result = cache.getBlocking(url("/rate-limited.bin"),
-                GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                GetOptions(strategy = CacheStrategy.NetworkFirst()))
             assertNotNull(result)
             assertEquals(3, server.requestCount)
         } finally {
@@ -180,7 +180,7 @@ class RetryInstrumentedTest {
             ))
             val result = cache.getBlocking(url("/override.bin"),
                 GetOptions(
-                    strategy = CacheStrategy.NETWORK_FIRST,
+                    strategy = CacheStrategy.NetworkFirst(),
                     retry = perRequest,
                 ))
             assertNotNull("per-request override must unlock retries", result)
@@ -208,7 +208,7 @@ class RetryInstrumentedTest {
             try {
                 cache.getBlocking(url("/no-retry.bin"),
                     GetOptions(
-                        strategy = CacheStrategy.NETWORK_FIRST,
+                        strategy = CacheStrategy.NetworkFirst(),
                         retry = perRequest,
                     ))
                 fail("failed fetch with nothing cached must throw")
@@ -236,7 +236,7 @@ class RetryInstrumentedTest {
         try {
             try {
                 cache.getBlocking(url("/notfound.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst()))
                 fail("non-retriable 4xx with nothing cached must throw")
             } catch (_: MediaCacheException) {
                 // expected
@@ -284,7 +284,7 @@ class RetryInstrumentedTest {
             var failed = false
             try {
                 cache.getBlocking(url("/no-reconnect.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst()))
             } catch (_: MediaCacheException) {
                 failed = true
             }
@@ -331,7 +331,7 @@ class RetryInstrumentedTest {
             var failed = false
             try {
                 cache.getBlocking(url("/no-online-wait.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst()))
             } catch (_: MediaCacheException) {
                 failed = true
             }
@@ -376,7 +376,7 @@ class RetryInstrumentedTest {
             val done = CountDownLatch(1)
             val worker = thread(start = true) {
                 resultRef.set(cache.getBlocking(url("/reconnect.bin"),
-                    GetOptions(strategy = CacheStrategy.NETWORK_FIRST)))
+                    GetOptions(strategy = CacheStrategy.NetworkFirst())))
                 done.countDown()
             }
 

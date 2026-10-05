@@ -26,7 +26,7 @@ class NativeBridgeInstrumentedTest {
         val json = JSONObject().apply {
             put("basePath", path)
             put("maxSizeBytes", maxSize)
-            put("strategy", 0)
+            put("strategy", "cache-first")
             put("ttl", -1L)
             put("maxConcurrentDownloads", maxConcurrent)
             put("cleanupIntervalMs", 3_600_000L)
@@ -224,6 +224,21 @@ class NativeBridgeInstrumentedTest {
         assertFalse(NativeBridge.hasEvictionPolicyFactory("unknown_policy_xyz"))
     }
 
+    // ─── Cache strategies ───────────────────────────────────────
+
+    @Test
+    fun getStrategyReportsTheConfiguredType() {
+        assertEquals("cache-first", NativeBridge.getStrategy(cachePtr))
+    }
+
+    @Test
+    fun isKnownStrategyTypeCoversBuiltInsOnly() {
+        assertTrue(CacheStrategy.isKnown("network-first"))
+        assertTrue(CacheStrategy.isKnown("stale-while-revalidate"))
+        assertFalse(CacheStrategy.isKnown("unknown_strategy_xyz"))
+        assertFalse(CacheStrategy.isKnown(""))
+    }
+
     // ─── Download cancel on empty ───────────────────────────────
 
     @Test
@@ -289,7 +304,7 @@ class NativeBridgeInstrumentedTest {
         val json = JSONObject().apply {
             put("basePath", File(basePath, "with_zero_plugins").absolutePath)
             put("maxSizeBytes", 5L * 1024 * 1024)
-            put("strategy", 0)
+            put("strategy", "cache-first")
             put("ttl", -1L)
             put("maxConcurrentDownloads", 2)
             put("cleanupIntervalMs", 3_600_000L)

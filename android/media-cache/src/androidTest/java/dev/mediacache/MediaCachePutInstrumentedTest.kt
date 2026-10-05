@@ -42,7 +42,7 @@ class MediaCachePutInstrumentedTest {
         cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            strategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CacheFirst,
         ))
     }
 
@@ -97,7 +97,7 @@ class MediaCachePutInstrumentedTest {
         val key = cache.putBlocking(
             url, "x".toByteArray(),
             PutOptions(
-                strategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+                strategy = CacheStrategy.StaleWhileRevalidate,
                 priority = DownloadPriority.LOW,
                 ignoreServerHeaders = true,
                 includeQueryString = false,
@@ -109,7 +109,7 @@ class MediaCachePutInstrumentedTest {
         val entry = cache.getEntry(key)
         assertNotNull(entry)
         val rd = entry!!.requestDefaults
-        assertEquals(CacheStrategy.STALE_WHILE_REVALIDATE, rd.strategy)
+        assertEquals(CacheStrategy.StaleWhileRevalidate, rd.strategy)
         assertEquals(DownloadPriority.LOW, rd.priority)
         assertEquals(true, rd.ignoreServerHeaders)
         assertEquals(false, rd.includeQueryString)
@@ -125,7 +125,7 @@ class MediaCachePutInstrumentedTest {
         val data = "cached-blob".toByteArray()
         cache.putBlocking(url, data)
 
-        val r = cache.getBlocking(url, GetOptions(strategy = CacheStrategy.CACHE_FIRST))
+        val r = cache.getBlocking(url, GetOptions(strategy = CacheStrategy.CacheFirst))
         assertNotNull(r)
         assertTrue(r!!.fromCache)
         assertEquals(0, server.requestCount)
@@ -136,7 +136,7 @@ class MediaCachePutInstrumentedTest {
         val key = "https://urlless.test/cache-only"
         cache.putBlocking(null, "abc".toByteArray(), PutOptions(cacheKey = key))
 
-        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CacheOnly))
         assertNotNull(r)
         assertTrue(r!!.fromCache)
     }
@@ -238,7 +238,7 @@ class MediaCachePutInstrumentedTest {
         )
         assertEquals("local:asset/42", key)
 
-        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CacheOnly))
         assertNotNull(r)
         assertTrue(r!!.fromCache)
         assertEquals(17L, r.sizeBytes)

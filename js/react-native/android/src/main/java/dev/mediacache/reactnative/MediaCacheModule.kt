@@ -322,8 +322,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val maxSizeBytes = if (config.hasKey("maxSizeBytes")) config.getDouble("maxSizeBytes").toLong()
                     else 500L * 1024 * 1024
                 val strategy = if (config.hasKey("strategy")) {
-                    CacheStrategy.entries.getOrElse(config.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
-                } else CacheStrategy.CACHE_FIRST
+                    strategyFromLegacyIndex(config.getInt("strategy"))
+                } else CacheStrategy.CacheFirst
                 val ttl: Long? = if (config.hasKey("ttl")) config.getDouble("ttl").toLong() else null
                 val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
                     config.getInt("maxConcurrentDownloads") else 0
@@ -1632,7 +1632,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         // mirrors the Swift / Kotlin / web `RequestDefaults` shape.
         val rd = entry.requestDefaults
         val rdMap = Arguments.createMap()
-        rd.strategy?.let { rdMap.putString("strategy", strategyToString(it)) }
+        rd.strategy?.let { rdMap.putString("strategy", it.type) }
         rd.priority?.let { rdMap.putString("priority", priorityToString(it)) }
         rd.ignoreServerHeaders?.let { rdMap.putBoolean("ignoreServerHeaders", it) }
         rd.includeQueryString?.let { rdMap.putBoolean("includeQueryString", it) }
@@ -1736,13 +1736,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         return out
     }
 
-    private fun strategyToString(s: CacheStrategy): String = when (s) {
-        CacheStrategy.CACHE_FIRST -> "cache-first"
-        CacheStrategy.NETWORK_FIRST -> "network-first"
-        CacheStrategy.STALE_WHILE_REVALIDATE -> "stale-while-revalidate"
-        CacheStrategy.CACHE_ONLY -> "cache-only"
-        CacheStrategy.NETWORK_ONLY -> "network-only"
-    }
+    // The JS bridge still sends the strategy as its index in this list.
+    private val legacyStrategyTypes = listOf(
+        "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
+    )
+
+    private fun strategyFromLegacyIndex(index: Int): CacheStrategy =
+        legacyStrategyTypes.getOrNull(index)?.let { CacheStrategy.fromType(it) } ?: CacheStrategy.CacheFirst
 
     private fun priorityToString(p: DownloadPriority): String = when (p) {
         DownloadPriority.HIGH -> "high"
@@ -1753,9 +1753,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
     private fun requestStrategy(options: ReadableMap): CacheStrategy? =
-        if (options.hasKey("strategy")) {
-            CacheStrategy.entries.getOrElse(options.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
-        } else null
+        if (options.hasKey("strategy")) strategyFromLegacyIndex(options.getInt("strategy")) else null
 
     // `{connectMs, stallMs}`; a missing or non-positive field stays null and inherits.
     private fun requestTimeouts(options: ReadableMap): TransportTimeouts? {
@@ -1771,8 +1769,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private fun putOptionsFromMap(options: ReadableMap?): dev.mediacache.PutOptions {
         if (options == null) return dev.mediacache.PutOptions()
         val strategy = if (options.hasKey("strategy")) {
-            CacheStrategy.entries.getOrElse(options.getInt("strategy")) { CacheStrategy.CACHE_FIRST }
-        } else CacheStrategy.CACHE_FIRST
+            strategyFromLegacyIndex(options.getInt("strategy"))
+        } else CacheStrategy.CacheFirst
         val priority = if (options.hasKey("priority")) {
             DownloadPriority.entries.getOrElse(options.getInt("priority")) { DownloadPriority.NORMAL }
         } else DownloadPriority.NORMAL
@@ -2061,7 +2059,9 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         executor.execute {
             try {
                 val ptr = getInstance(instanceId.toInt()).getNativePtr()
-                val sessionPtr = NativeBridge.createSession(ptr, key, url, downloadMode.toInt(), cacheStrategy.toInt())
+                val sessionPtr = NativeBridge.createSession(
+                    ptr, key, url, downloadMode.toInt(), strategyFromLegacyIndex(cacheStrategy.toInt()).type,
+                )
                 val id = synchronized(this) {
                     val id = nextSessionId++
                     instanceSessions.getOrPut(instanceId.toInt()) { mutableMapOf() }[id] = sessionPtr
@@ -2084,7 +2084,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val cache = getInstance(instanceId.toInt())
                 val ptr = cache.getNativePtr()
 
-                val strategy = (requestStrategy(options) ?: cache.strategy).value
+                val strategy = (requestStrategy(options) ?: cache.strategy).type
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2139,7 +2139,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // matching the get() path - so no resolver is sent across the bridge.
                 val sessionPtr = NativeBridge.createSessionOpts(
                     ptr, key, url, downloadMode.toInt(),
-                    strategy, ttl, cacheKey, ignoreServerHeaders,
+                    strategy, /* strategyConfigJson */ null, ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,
@@ -2169,7 +2169,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val cache = getInstance(instanceId.toInt())
                 val ptr = cache.getNativePtr()
 
-                val strategy = (requestStrategy(options) ?: cache.strategy).value
+                val strategy = (requestStrategy(options) ?: cache.strategy).type
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2225,7 +2225,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 NativeBridge.prefetchStream(
                     ptr, key, url,
-                    strategy, ttl, cacheKey, ignoreServerHeaders,
+                    strategy, /* strategyConfigJson */ null, ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,

@@ -61,7 +61,7 @@ private data class StrategyResult(
 fun StrategiesScreen(cache: MediaCache) {
     val scope = rememberCoroutineScope()
     var selectedUrl by remember { mutableStateOf(DemoConfig.IMAGE_URLS.first()) }
-    var selectedStrategy by remember { mutableStateOf(CacheStrategy.CACHE_FIRST) }
+    var selectedStrategy by remember { mutableStateOf<CacheStrategy>(CacheStrategy.CacheFirst) }
     var urlExpanded by remember { mutableStateOf(false) }
     var fetching by remember { mutableStateOf(false) }
     val history = remember { mutableStateListOf<StrategyResult>() }
@@ -112,7 +112,7 @@ fun StrategiesScreen(cache: MediaCache) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Strategy", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
-                    CacheStrategy.entries.forEach { strategy ->
+                    STRATEGIES.forEach { strategy ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -130,7 +130,7 @@ fun StrategiesScreen(cache: MediaCache) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text(strategy.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(strategy.type, style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                     strategyDescription(strategy),
                                     style = MaterialTheme.typography.bodySmall,
@@ -241,7 +241,7 @@ fun StrategiesScreen(cache: MediaCache) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            result.strategy.name,
+                            result.strategy.type,
                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace)
                         )
                         Text(
@@ -281,10 +281,19 @@ fun StrategiesScreen(cache: MediaCache) {
     }
 }
 
+private val STRATEGIES = listOf(
+    CacheStrategy.CacheFirst,
+    CacheStrategy.NetworkFirst(),
+    CacheStrategy.StaleWhileRevalidate,
+    CacheStrategy.CacheOnly,
+    CacheStrategy.NetworkOnly,
+)
+
 private fun strategyDescription(strategy: CacheStrategy): String = when (strategy) {
-    CacheStrategy.CACHE_FIRST -> "Return cached data if available, otherwise fetch from network"
-    CacheStrategy.NETWORK_FIRST -> "Always try network first, fall back to cache"
-    CacheStrategy.STALE_WHILE_REVALIDATE -> "Return cached data immediately, revalidate in background"
-    CacheStrategy.CACHE_ONLY -> "Only return data from cache, never use network"
-    CacheStrategy.NETWORK_ONLY -> "Always fetch from network, bypass cache"
+    CacheStrategy.CacheFirst -> "Return cached data if available, otherwise fetch from network"
+    is CacheStrategy.NetworkFirst -> "Always try network first, fall back to cache"
+    CacheStrategy.StaleWhileRevalidate -> "Return cached data immediately, revalidate in background"
+    CacheStrategy.CacheOnly -> "Only return data from cache, never use network"
+    CacheStrategy.NetworkOnly -> "Always fetch from network, bypass cache"
+    is CacheStrategy.Custom -> "Custom strategy registered with the core"
 }

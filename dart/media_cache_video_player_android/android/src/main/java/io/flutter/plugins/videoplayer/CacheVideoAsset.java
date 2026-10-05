@@ -26,6 +26,11 @@ import java.util.Map;
 
 @UnstableApi
 final class CacheVideoAsset extends VideoAsset {
+    // Dart still sends the strategy as its index in this list.
+    private static final String[] LEGACY_STRATEGY_TYPES = {
+        "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
+    };
+
     private final long cachePtr;
     private final int downloadMode;
     private final int cacheStrategy;
@@ -87,10 +92,10 @@ final class CacheVideoAsset extends VideoAsset {
         VideoDownloadMode strategy = downloadMode == 1
             ? VideoDownloadMode.FULL
             : VideoDownloadMode.PROGRESSIVE;
-        CacheStrategy[] strategies = CacheStrategy.values();
-        CacheStrategy cs = (cacheStrategy >= 0 && cacheStrategy < strategies.length)
-            ? strategies[cacheStrategy]
-            : CacheStrategy.CACHE_FIRST;
+        CacheStrategy cs = CacheStrategy.fromType(
+            cacheStrategy >= 0 && cacheStrategy < LEGACY_STRATEGY_TYPES.length
+                ? LEGACY_STRATEGY_TYPES[cacheStrategy]
+                : "cache-first");
 
         // The eviction unit arrives beside the bundle, so it wins over whatever
         // the serialized session options carried.

@@ -2,6 +2,9 @@
 #include <mediacache/media_cache.h>
 #include <mediacache/eviction_policy.h>
 #include <mediacache/cache_plugin.h>
+#include <mediacache/cache_strategy.h>
+#include <mediacache/scalar_config.h>
+#include <mediacache/strategy_types.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/streaming_session.h>
 #include <mediacache/event_emitter.h>
@@ -39,6 +42,16 @@ static std::string jstringToString(JNIEnv* env, jstring str) {
 
 static mediacache::MediaCache* toCache(jlong ptr) {
     return reinterpret_cast<mediacache::MediaCache*>(ptr);
+}
+
+/// A null or empty type leaves `opts.strategy` unset.
+static void strategyFromJni(JNIEnv* env, jstring type, jstring configJson,
+                            mediacache::GetOptions& opts) {
+    if (type) opts.strategy = jstringToString(env, type);
+    if (configJson) {
+        auto js = jstringToString(env, configJson);
+        if (!js.empty()) opts.strategyConfig = mediacache::scalarConfigFromJson(js);
+    }
 }
 
 /// Kotlin passes 0 for "inherit the cache-level value".
@@ -626,7 +639,7 @@ static SessionHandle* toSession(jlong ptr) {
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
                                                jstring key, jstring url,
-                                               jint downloadMode, jint cacheStrategy) {
+                                               jint downloadMode, jstring cacheStrategy) {
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, key);
     std::string u = jstringToString(env, url);
@@ -646,7 +659,7 @@ Java_dev_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
     config.downloadMode = (downloadMode == 1)
         ? mediacache::DownloadMode::Full
         : mediacache::DownloadMode::Progressive;
-    config.cacheStrategy = mediacache::strategyTypeFromLegacyInt(cacheStrategy);
+    config.cacheStrategy = jstringToString(env, cacheStrategy);
     auto session = cache->createStreamingSession(k, u, config);
     auto* handle = new SessionHandle{std::move(session)};
     return reinterpret_cast<jlong>(handle);
@@ -740,9 +753,7 @@ Java_dev_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
 // in the C API and the JS `entry.requestDefaults` shape - Kotlin `CacheEntry`
 // builds a `RequestDefaults` from these keys.
 static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e) {
-    if (const int strategy = mediacache::legacyIntFromStrategyType(e.strategy); strategy >= 0) {
-        obj["strategy"] = strategy;
-    }
+    if (!e.strategy.empty()) obj["strategy"] = e.strategy;
     if (e.priority >= 0) obj["priority"] = e.priority;
     if (e.ignoreServerHeaders >= 0) obj["ignoreServerHeaders"] = (e.ignoreServerHeaders != 0);
     if (e.includeQueryString >= 0) obj["includeQueryString"] = (e.includeQueryString != 0);
@@ -1091,7 +1102,7 @@ static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolve
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_get(
         JNIEnv* env, jobject, jlong ptr, jstring url,
-        jint strategy, jlong ttl,
+        jstring strategy, jstring strategyConfigJson, jlong ttl,
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
@@ -1105,11 +1116,9 @@ Java_dev_mediacache_NativeBridge_get(
     auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
     opts.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
-    // < 0 = unset: the engine falls through to the entry's strategy, then the
-    // cache default.
-    if (strategy >= 0) {
-        opts.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
-    }
+    // Unset: the engine falls through to the entry's strategy, then the cache
+    // default.
+    strategyFromJni(env, strategy, strategyConfigJson, opts);
     opts.ttl = ttl;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
     opts.requestId = static_cast<uint64_t>(requestId);
@@ -1195,16 +1204,18 @@ Java_dev_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring ke
 
 // Shared marshaller for put/putFromPath. Strategy is ALWAYS treated as
 // explicit on these paths because anything routed through the put bridge
-// came from a Kotlin caller that picked a strategy deliberately.
+// came from a Kotlin caller that picked a strategy deliberately; a caller
+// that sent none gets cache-first.
 static mediacache::GetOptions buildPutOptionsJni(
         JNIEnv* env, mediacache::MediaCache* cache,
         jlong ttl, jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jint pinned, jint includeQueryString,
-        jstring retryConfigJson, jint strategy, jint priority,
+        jstring retryConfigJson, jstring strategy, jstring strategyConfigJson, jint priority,
         jstring credentials, jstring naming, jstring filename, jstring version) {
     mediacache::GetOptions opts;
-    opts.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
+    strategyFromJni(env, strategy, strategyConfigJson, opts);
+    if (opts.strategy.empty()) opts.strategy = mediacache::CacheStrategy::CacheFirst;
     opts.ttl = ttl;
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
@@ -1255,12 +1266,12 @@ Java_dev_mediacache_NativeBridge_put(
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jint pinned, jint includeQueryString,
-        jstring retryConfigJson, jint strategy, jint priority,
+        jstring retryConfigJson, jstring strategy, jstring strategyConfigJson, jint priority,
         jstring credentials, jstring naming, jstring filename, jstring version) {
     auto* cache = toCache(ptr);
     auto opts = buildPutOptionsJni(env, cache, ttl, cacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
-        retryConfigJson, strategy, priority, credentials, naming, filename, version);
+        retryConfigJson, strategy, strategyConfigJson, priority, credentials, naming, filename, version);
 
     std::string urlStr = url ? jstringToString(env, url) : std::string{};
 
@@ -1291,13 +1302,13 @@ Java_dev_mediacache_NativeBridge_putFromPath(
         jlong ttl, jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jint pinned, jint includeQueryString,
-        jstring retryConfigJson, jint strategy, jint priority,
+        jstring retryConfigJson, jstring strategy, jstring strategyConfigJson, jint priority,
         jstring credentials, jstring naming, jstring filename, jstring version) {
     auto* cache = toCache(ptr);
     if (!srcPath) return nullptr;
     auto opts = buildPutOptionsJni(env, cache, ttl, cacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
-        retryConfigJson, strategy, priority, credentials, naming, filename, version);
+        retryConfigJson, strategy, strategyConfigJson, priority, credentials, naming, filename, version);
 
     std::string urlStr = url ? jstringToString(env, url) : std::string{};
     std::string srcStr = jstringToString(env, srcPath);
@@ -1316,7 +1327,7 @@ Java_dev_mediacache_NativeBridge_putFromPath(
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createSessionOpts(
         JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
-        jint downloadMode, jint strategy, jlong ttl,
+        jint downloadMode, jstring strategy, jstring strategyConfigJson, jlong ttl,
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
@@ -1339,7 +1350,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
     config.requestOptions = buildPutOptionsJni(
         env, cache, ttl, cacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
-        retryConfigJson, strategy, priority, credentials,
+        retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
     config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
     config.cacheStrategy = config.requestOptions.strategy;
@@ -1378,7 +1389,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_prefetchStream(
         JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
-        jint strategy, jlong ttl,
+        jstring strategy, jstring strategyConfigJson, jlong ttl,
         jstring cacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
@@ -1399,7 +1410,7 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
     config.requestOptions = buildPutOptionsJni(
         env, cache, ttl, cacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
-        retryConfigJson, strategy, priority, credentials,
+        retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
     config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
     config.cacheStrategy = config.requestOptions.strategy;
@@ -1955,6 +1966,21 @@ Java_dev_mediacache_NativeBridge_hasEvictionPolicyFactory(JNIEnv* env, jobject, 
     return mediacache::hasEvictionPolicyFactory(typeName) ? JNI_TRUE : JNI_FALSE;
 }
 
+// --- Cache strategies ---
+
+JNIEXPORT jstring JNICALL
+Java_dev_mediacache_NativeBridge_getStrategy(JNIEnv* env, jobject, jlong ptr) {
+    return env->NewStringUTF(toCache(ptr)->strategy().c_str());
+}
+
+JNIEXPORT jboolean JNICALL
+Java_dev_mediacache_NativeBridge_isKnownStrategyType(JNIEnv* env, jobject, jstring jType) {
+    auto type = jstringToString(env, jType);
+    if (type.empty()) return JNI_FALSE;
+    return mediacache::isBuiltInStrategyType(type) || mediacache::hasCacheStrategyFactory(type)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
 // --- Cache plugin factory registry JNI ---
 // Mirrors the eviction-policy registry above. Users register their
 // plugin factories from their app's native code (linked into the same
@@ -2171,7 +2197,7 @@ static VideoMemberHandle* toVideoMember(jlong ptr) {
 
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createVideoMemberStore(
-        JNIEnv* env, jobject, jlong ptr, jint strategy, jobject resolver,
+        JNIEnv* env, jobject, jlong ptr, jstring strategy, jobject resolver,
         jlong manifestTtl, jlong segmentTtl, jlong keyTtl,
         jobjectArray headerKeys, jobjectArray headerValues,
         jint includeQueryString, jstring cacheKey, jstring videoEvictionMode, jlong chunkSizeBytes,
@@ -2182,7 +2208,7 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
     auto* cache = toCache(ptr);
     mediacache::VideoMemberStoreConfig cfg;
     cfg.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
-    cfg.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
+    cfg.strategy = jstringToString(env, strategy);
     cfg.manifestTtl = manifestTtl;
     cfg.segmentTtl = segmentTtl;
     cfg.keyTtl = keyTtl;

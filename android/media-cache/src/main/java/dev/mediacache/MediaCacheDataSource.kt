@@ -25,13 +25,14 @@ internal fun createStreamingSessionNative(
     cacheStrategy: CacheStrategy, options: StreamingSessionOptions?
 ): Long {
     if (options == null) {
-        return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.value)
+        return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.type)
     }
     val opts = options ?: StreamingSessionOptions(request = GetOptions(strategy = cacheStrategy))
     val o = opts.request
+    val strategy = o.strategy ?: cacheStrategy
     return NativeBridge.createSessionOpts(
         nativeCachePtr, key, url, downloadMode,
-        (o.strategy ?: cacheStrategy).value, o.ttl ?: -1L,
+        strategy.type, strategy.configJson, o.ttl ?: -1L,
         o.cacheKey, if (o.ignoreServerHeaders) 1 else 0,
         o.tags.toTypedArray(),
         o.headers.keys.toTypedArray(),
@@ -58,7 +59,7 @@ internal fun createStreamingSessionNative(
 class MediaCacheDataSourceFactory @JvmOverloads constructor(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
-    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    private val cacheStrategy: CacheStrategy = CacheStrategy.CacheFirst,
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,
     /**
@@ -145,7 +146,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
 class MediaCacheDataSource(
     private val nativeCachePtr: Long,
     private val downloadMode: VideoDownloadMode = VideoDownloadMode.FULL,
-    private val cacheStrategy: CacheStrategy = CacheStrategy.CACHE_FIRST,
+    private val cacheStrategy: CacheStrategy = CacheStrategy.CacheFirst,
     private val factory: MediaCacheDataSourceFactory? = null,
     /** Optional per-session streaming option bundle applied to the streamed entry. */
     private val streamOptions: StreamingSessionOptions? = null,

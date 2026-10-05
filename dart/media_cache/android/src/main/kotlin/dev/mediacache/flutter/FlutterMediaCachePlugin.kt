@@ -489,7 +489,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.string("key"),
                         call.string("url"),
                         call.argument<Int>("downloadMode") ?: 0,
-                        call.argument<Int>("cacheStrategy") ?: 0
+                        call.strategyType("cacheStrategy") ?: "cache-first"
                     )
                     result.success(sessionPtr)
                 }
@@ -505,7 +505,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.string("key"),
                         call.string("url"),
                         call.argument<Int>("downloadMode") ?: 0,
-                        call.argument<Int>("strategy") ?: (call.argument<Int>("cacheStrategy") ?: 0),
+                        call.strategyType("strategy") ?: call.strategyType("cacheStrategy") ?: "cache-first",
+                        /* strategyConfigJson */ null,
                         call.argument<Number>("ttl")?.toLong() ?: -1L,
                         call.argument<String>("cacheKey"),
                         call.argument<Int>("ignoreServerHeaders") ?: 0,
@@ -547,7 +548,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.long("cachePtr"),
                         call.string("key"),
                         call.string("url"),
-                        call.argument<Int>("strategy") ?: 0,
+                        call.strategyType("strategy") ?: "cache-first",
+                        /* strategyConfigJson */ null,
                         call.argument<Number>("ttl")?.toLong() ?: -1L,
                         call.argument<String>("cacheKey"),
                         call.argument<Int>("ignoreServerHeaders") ?: 0,
@@ -755,7 +757,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "createVideoMemberStore" -> {
                     val storePtr = NativeBridge.createVideoMemberStore(
                         call.long("cachePtr"),
-                        call.argument<Int>("strategy") ?: 0,
+                        call.strategyType("strategy") ?: "cache-first",
                         null,
                         call.argument<Number>("manifestTtl")?.toLong() ?: -1L,
                         call.argument<Number>("segmentTtl")?.toLong() ?: -1L,
@@ -1068,9 +1070,9 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun handleGet(call: MethodCall, result: MethodChannel.Result) {
         val cachePtr = call.long("cachePtr")
         val url = call.string("url")
-        // Absent ⇒ -1 ⇒ unset: the engine uses the entry's strategy, then the
-        // cache default.
-        val strategy = call.argument<Int>("strategy") ?: -1
+        // Absent ⇒ unset: the engine uses the entry's strategy, then the cache
+        // default.
+        val strategy = call.strategyType("strategy")
         val ttl = call.argument<Number>("ttl")?.toLong() ?: -1L
         val cacheKey = call.argument<String>("cacheKey")
         val ignoreServerHeaders = call.argument<Int>("ignoreServerHeaders") ?: 0
@@ -1116,7 +1118,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         runOffThread(result, logFor(call), call.method, getLane) {
             NativeBridge.get(
-                cachePtr, url, strategy, ttl,
+                cachePtr, url, strategy, /* strategyConfigJson */ null, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, fromBytes, toBytes,
@@ -1143,7 +1145,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val includeQueryString = call.argument<Boolean>("includeQueryString")
         val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
         val retryConfigJson = call.argument<String>("retryConfigJson")
-        val strategy = call.argument<Int>("strategy") ?: 0
+        val strategy = call.strategyType("strategy")
         val priority = call.argument<Int>("priority") ?: 1
         val credentials = call.argument<String>("credentials")
         val naming = call.argument<String>("naming")
@@ -1162,7 +1164,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val key = NativeBridge.put(
                 cachePtr, url, data, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
-                retryConfigJson, strategy, priority,
+                retryConfigJson, strategy, /* strategyConfigJson */ null, priority,
                 credentials, naming, filename, version,
             )
             key ?: throw IllegalStateException("mc_put failed")
@@ -1184,7 +1186,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val includeQueryString = call.argument<Boolean>("includeQueryString")
         val includeQsInt = when (includeQueryString) { null -> -1; true -> 1; false -> 0 }
         val retryConfigJson = call.argument<String>("retryConfigJson")
-        val strategy = call.argument<Int>("strategy") ?: 0
+        val strategy = call.strategyType("strategy")
         val priority = call.argument<Int>("priority") ?: 1
         val credentials = call.argument<String>("credentials")
         val naming = call.argument<String>("naming")
@@ -1206,7 +1208,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val key = NativeBridge.putFromPath(
                 cachePtr, url, srcPath, move, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
-                retryConfigJson, strategy, priority,
+                retryConfigJson, strategy, /* strategyConfigJson */ null, priority,
                 credentials, naming, filename, version,
             )
             key ?: throw IllegalStateException(
@@ -1229,3 +1231,12 @@ private fun MethodCall.string(key: String): String =
 
 private fun MethodCall.strings(key: String): List<String> =
     argument<List<String>>(key) ?: emptyList()
+
+// Dart still sends the strategy as its index in this list.
+private val legacyStrategyTypes = listOf(
+    "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
+)
+
+/** The strategy type for [key], or null when Dart left it unset. */
+private fun MethodCall.strategyType(key: String): String? =
+    argument<Int>(key)?.let { legacyStrategyTypes.getOrNull(it) ?: "cache-first" }

@@ -22,7 +22,7 @@ class PutOptionsParsingTest {
     @Test
     fun `PutOptions defaults match GetOptions baseline`() {
         val opts = PutOptions()
-        assertEquals(CacheStrategy.CACHE_FIRST, opts.strategy)
+        assertEquals(CacheStrategy.CacheFirst, opts.strategy)
         assertNull(opts.ttl)
         assertNull(opts.cacheKey)
         assertFalse(opts.ignoreServerHeaders)
@@ -41,7 +41,7 @@ class PutOptionsParsingTest {
     @Test
     fun `PutOptions can be fully configured`() {
         val opts = PutOptions(
-            strategy = CacheStrategy.STALE_WHILE_REVALIDATE,
+            strategy = CacheStrategy.StaleWhileRevalidate,
             ttl = 3600L,
             cacheKey = "https://example.test/key",
             ignoreServerHeaders = true,
@@ -56,7 +56,7 @@ class PutOptionsParsingTest {
             filename = "user.png",
             version = "v2",
         )
-        assertEquals(CacheStrategy.STALE_WHILE_REVALIDATE, opts.strategy)
+        assertEquals(CacheStrategy.StaleWhileRevalidate, opts.strategy)
         assertEquals(3600L, opts.ttl)
         assertEquals("Bearer x", opts.headers["Authorization"])
         assertEquals("include", opts.credentials)
@@ -82,7 +82,7 @@ class PutOptionsParsingTest {
         val json = JSONObject().apply {
             put("key", "k1")
             put("url", "https://e.test/x")
-            put("strategy", CacheStrategy.NETWORK_FIRST.value)
+            put("strategy", "network-first")
             put("priority", DownloadPriority.LOW.value)
             put("ignoreServerHeaders", true)
             put("includeQueryString", false)
@@ -94,7 +94,7 @@ class PutOptionsParsingTest {
 
         val entry = invokeParseCacheEntry(json)
         val rd = entry.requestDefaults
-        assertEquals(CacheStrategy.NETWORK_FIRST, rd.strategy)
+        assertEquals(CacheStrategy.NetworkFirst(), rd.strategy)
         assertEquals(DownloadPriority.LOW, rd.priority)
         assertEquals(true, rd.ignoreServerHeaders)
         assertEquals(false, rd.includeQueryString)

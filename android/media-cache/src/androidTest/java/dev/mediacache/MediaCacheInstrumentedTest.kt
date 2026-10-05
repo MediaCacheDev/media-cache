@@ -36,7 +36,7 @@ class MediaCacheInstrumentedTest {
         cache = MediaCache(CacheConfig(
             basePath = basePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            strategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CacheFirst,
         ))
     }
 
@@ -145,7 +145,7 @@ class MediaCacheInstrumentedTest {
         val nfCache = MediaCache(CacheConfig(
             basePath = nfPath,
             maxSizeBytes = 10L * 1024 * 1024,
-            strategy = CacheStrategy.NETWORK_FIRST,
+            strategy = CacheStrategy.NetworkFirst(),
         ))
         try {
             repeat(2) {
@@ -154,7 +154,7 @@ class MediaCacheInstrumentedTest {
             }
             val u = url("/nf-explicit-cf.txt")
             assertNotNull(nfCache.getBlocking(u))
-            val second = nfCache.getBlocking(u, GetOptions(strategy = CacheStrategy.CACHE_FIRST))
+            val second = nfCache.getBlocking(u, GetOptions(strategy = CacheStrategy.CacheFirst))
 
             assertEquals("explicit cache-first must beat the network-first default", 1, server.requestCount)
             assertTrue(second!!.fromCache)
@@ -375,7 +375,7 @@ class MediaCacheInstrumentedTest {
     fun networkOnlyDoesNotCache() {
         server.enqueue(MockResponse().setBody("netonly").setResponseCode(200))
 
-        val result = fetchAssertOk("/netonly.txt", GetOptions(strategy = CacheStrategy.NETWORK_ONLY))
+        val result = fetchAssertOk("/netonly.txt", GetOptions(strategy = CacheStrategy.NetworkOnly))
 
         assertFalse(result.fromCache)
         assertFalse(cache.has(url("/netonly.txt")))
@@ -386,7 +386,7 @@ class MediaCacheInstrumentedTest {
         // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
         // terminal failure ("response or throw"), not a null success.
         try {
-            cache.getBlocking(url("/cacheonly.txt"), GetOptions(strategy = CacheStrategy.CACHE_ONLY))
+            cache.getBlocking(url("/cacheonly.txt"), GetOptions(strategy = CacheStrategy.CacheOnly))
             fail("cache-only miss must throw MediaCacheException")
         } catch (e: MediaCacheException) {
             assertEquals("CACHE_ONLY_MISS", e.code)
@@ -398,8 +398,8 @@ class MediaCacheInstrumentedTest {
         server.enqueue(MockResponse().setBody("nf1").setResponseCode(200))
         server.enqueue(MockResponse().setBody("nf2").setResponseCode(200))
 
-        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
-        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NetworkFirst()))
+        fetchAssertOk("/nf.txt", GetOptions(strategy = CacheStrategy.NetworkFirst()))
 
         assertEquals(2, server.requestCount)
     }
@@ -425,7 +425,7 @@ class MediaCacheInstrumentedTest {
 
         fetchAssertOk("/auth.txt", GetOptions(
             headers = mapOf("Authorization" to "Bearer test-token"),
-            strategy = CacheStrategy.NETWORK_ONLY
+            strategy = CacheStrategy.NetworkOnly
         ))
 
         val request = server.takeRequest(5, TimeUnit.SECONDS)
@@ -566,7 +566,7 @@ class MediaCacheInstrumentedTest {
         val r1 = fetchAssertOk("/swr.txt", GetOptions(ttl = 0))
         assertFalse(r1.fromCache)
 
-        val r2 = fetchAssertOk("/swr.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        val r2 = fetchAssertOk("/swr.txt", GetOptions(strategy = CacheStrategy.StaleWhileRevalidate))
         assertTrue("SWR should return stale data from cache", r2.fromCache)
 
         Thread.sleep(1000)
@@ -592,7 +592,7 @@ class MediaCacheInstrumentedTest {
         val r1 = fetchAssertOk("/swr-304.txt")
         assertFalse(r1.fromCache)
 
-        val r2 = fetchAssertOk("/swr-304.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        val r2 = fetchAssertOk("/swr-304.txt", GetOptions(strategy = CacheStrategy.StaleWhileRevalidate))
         assertTrue("SWR should return stale data", r2.fromCache)
 
         Thread.sleep(1500)
@@ -621,7 +621,7 @@ class MediaCacheInstrumentedTest {
         val r1 = fetchAssertOk("/swr-200.txt")
         assertEquals("Initial fetch size", 8L, r1.sizeBytes)
 
-        val r2 = fetchAssertOk("/swr-200.txt", GetOptions(strategy = CacheStrategy.STALE_WHILE_REVALIDATE))
+        val r2 = fetchAssertOk("/swr-200.txt", GetOptions(strategy = CacheStrategy.StaleWhileRevalidate))
         assertTrue("SWR should return stale data", r2.fromCache)
         assertEquals("SWR returns stale (old) size", 8L, r2.sizeBytes)
 
@@ -656,7 +656,7 @@ class MediaCacheInstrumentedTest {
         server.enqueue(MockResponse().setBody("network-data").setResponseCode(200))
 
         fetchAssertOk("/per-req.txt")
-        val r = fetchAssertOk("/per-req.txt", GetOptions(strategy = CacheStrategy.NETWORK_FIRST))
+        val r = fetchAssertOk("/per-req.txt", GetOptions(strategy = CacheStrategy.NetworkFirst()))
 
         assertEquals(2, server.requestCount)
     }
@@ -795,7 +795,7 @@ class MediaCacheInstrumentedTest {
         var callCount = 0
         val futureExpiry = System.currentTimeMillis() + 3_600_000L
         fun options() = GetOptions(
-            strategy = CacheStrategy.NETWORK_FIRST,
+            strategy = CacheStrategy.NetworkFirst(),
             cacheKey = "logical-retry-key",
             resolveSignedUrl = SignedUrlResolver { _ ->
                 callCount++
@@ -1008,7 +1008,7 @@ class MediaCacheInstrumentedTest {
         val priorityCache = MediaCache(CacheConfig(
             basePath = priorityBasePath,
             maxSizeBytes = 10L * 1024 * 1024,
-            strategy = CacheStrategy.CACHE_FIRST,
+            strategy = CacheStrategy.CacheFirst,
             maxConcurrentDownloads = 1,
         ))
 
@@ -1097,7 +1097,7 @@ class MediaCacheInstrumentedTest {
             cache = MediaCache(CacheConfig(
                 basePath = basePath,
                 maxSizeBytes = 10L * 1024 * 1024,
-                strategy = CacheStrategy.CACHE_FIRST,
+                strategy = CacheStrategy.CacheFirst,
             ))
         }
     }
