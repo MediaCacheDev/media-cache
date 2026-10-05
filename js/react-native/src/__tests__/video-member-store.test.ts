@@ -45,9 +45,9 @@ describe("VideoMemberStore (RN)", () => {
 
   // ── config serialization ────────────────────────────────────────────
   describe("serializeVideoMemberStoreConfig", () => {
-    it("applies defaults + maps strategy to int, unset TTLs to -1", () => {
+    it("applies defaults, unset TTLs to -1", () => {
       const c = serializeVideoMemberStoreConfig(undefined, false);
-      expect(c.strategy).toBe(0); // cache-first
+      expect(c.strategy).toBe("cache-first");
       expect(c.manifestTtl).toBe(-1);
       expect(c.segmentTtl).toBe(-1);
       expect(c.keyTtl).toBe(-1);
@@ -74,7 +74,7 @@ describe("VideoMemberStore (RN)", () => {
         },
         true,
       );
-      expect(c.strategy).toBe(1); // network-first
+      expect(c.strategy).toBe("network-first");
       expect(c.manifestTtl).toBe(10);
       expect(c.segmentTtl).toBe(3600);
       expect(c.keyTtl).toBe(86400);
@@ -118,7 +118,7 @@ describe("VideoMemberStore (RN)", () => {
       const store = await cache.createVideoMemberStore({ strategy: "cache-only" });
       expect(__mockNm.createVideoMemberStore).toHaveBeenCalledWith(
         42,
-        expect.objectContaining({ strategy: 3, hasResolver: false }),
+        expect.objectContaining({ strategy: "cache-only", hasResolver: false }),
       );
       expect(store).toBeTruthy();
     });

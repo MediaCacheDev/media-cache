@@ -47,6 +47,7 @@ import { makeAutoObservable, runInAction as mobxRunInAction, reaction as mobxRea
 import {
   MediaCache,
   NativeMediaCache,
+  NetworkFirst,
   type NativeMediaCacheConfig,
 } from 'media-cache-react-native';
 import {
@@ -1814,6 +1815,20 @@ export function TestRunnerScreen() {
         const r = await backend.get(TEST_URL_A, { strategy: 'network-first' });
         const hasEntry = await backend.has(TEST_URL_A);
         return { ok: hasEntry, data: { fromCache: r.fromCache, hasEntry } };
+      },
+    },
+    {
+      id: 'network-first-fallback-after',
+      label: 'strategy: NetworkFirst({ fallbackAfterMs }) answers from cache when the network is slow',
+      fn: async () => {
+        await backend.clear();
+        // The server holds every request to this URL for 2.5 s; the first one fills the cache.
+        const url = `${TEST_URL_A}?__delay_ms=2500`;
+        await backend.get(url);
+        const started = Date.now();
+        const r = await backend.get(url, { strategy: new NetworkFirst({ fallbackAfterMs: 300 }) });
+        const elapsedMs = Date.now() - started;
+        return { ok: r.fromCache && elapsedMs < 2000, data: { fromCache: r.fromCache, elapsedMs } };
       },
     },
     {

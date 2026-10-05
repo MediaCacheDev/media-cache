@@ -321,9 +321,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 val maxSizeBytes = if (config.hasKey("maxSizeBytes")) config.getDouble("maxSizeBytes").toLong()
                     else 500L * 1024 * 1024
-                val strategy = if (config.hasKey("strategy")) {
-                    strategyFromLegacyIndex(config.getInt("strategy"))
-                } else CacheStrategy.CacheFirst
+                val strategy = strategyFromWire(config, "strategy") ?: CacheStrategy.CacheFirst
+                val strategies = if (config.hasKey("strategies") && config.getType("strategies") == ReadableType.Array) {
+                    val list = config.getArray("strategies")!!
+                    (0 until list.size()).mapNotNull { i ->
+                        if (list.getType(i) == ReadableType.Map) list.getMap(i)?.let { strategyFromDescriptor(it) } else null
+                    }
+                } else emptyList()
                 val ttl: Long? = if (config.hasKey("ttl")) config.getDouble("ttl").toLong() else null
                 val maxConcurrentDownloads = if (config.hasKey("maxConcurrentDownloads"))
                     config.getInt("maxConcurrentDownloads") else 0
@@ -554,6 +558,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     naming = if (config.hasKey("naming")) config.getString("naming") ?: "original" else "original",
                     maxSizeBytes = maxSizeBytes,
                     strategy = strategy,
+                    strategies = strategies,
                     ttl = ttl,
                     maxConcurrentDownloads = maxConcurrentDownloads,
                     cleanupIntervalMs = cleanupIntervalMs,
@@ -1736,13 +1741,47 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         return out
     }
 
-    // The JS bridge still sends the strategy as its index in this list.
-    private val legacyStrategyTypes = listOf(
-        "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
-    )
+    /**
+     * A strategy as the JS bridge sends it: a type string, or `{type, ...options}`.
+     * `null` when absent or unreadable.
+     */
+    private fun strategyFromWire(map: ReadableMap, key: String): CacheStrategy? {
+        if (!map.hasKey(key)) return null
+        return when (map.getType(key)) {
+            ReadableType.String -> map.getString(key)?.takeIf { it.isNotEmpty() }?.let { CacheStrategy.fromType(it) }
+            ReadableType.Map -> map.getMap(key)?.let { strategyFromDescriptor(it) }
+            else -> null
+        }
+    }
 
-    private fun strategyFromLegacyIndex(index: Int): CacheStrategy =
-        legacyStrategyTypes.getOrNull(index)?.let { CacheStrategy.fromType(it) } ?: CacheStrategy.CacheFirst
+    // JS numbers arrive as doubles; an integral one is kept as a Long, as the
+    // core's JSON parser would read it.
+    private fun strategyFromDescriptor(descriptor: ReadableMap): CacheStrategy? {
+        val type = if (descriptor.hasKey("type") && descriptor.getType("type") == ReadableType.String) {
+            descriptor.getString("type")
+        } else null
+        if (type.isNullOrEmpty()) return null
+        val config = mutableMapOf<String, Any>()
+        val iter = descriptor.keySetIterator()
+        while (iter.hasNextKey()) {
+            val key = iter.nextKey()
+            if (key == "type") continue
+            when (descriptor.getType(key)) {
+                ReadableType.Boolean -> config[key] = descriptor.getBoolean(key)
+                ReadableType.Number -> {
+                    val n = descriptor.getDouble(key)
+                    config[key] = if (n % 1.0 == 0.0 && Math.abs(n) < 9.0e15) n.toLong() else n
+                }
+                ReadableType.String -> config[key] = descriptor.getString(key)!!
+                else -> {}
+            }
+        }
+        return CacheStrategy.fromType(type, config)
+    }
+
+    /** What [NativeBridge] takes beside a strategy type; `null` when it has no options. */
+    private fun strategyConfigJson(strategy: CacheStrategy): String? =
+        if (strategy.config.isEmpty()) null else org.json.JSONObject(strategy.config).toString()
 
     private fun priorityToString(p: DownloadPriority): String = when (p) {
         DownloadPriority.HIGH -> "high"
@@ -1752,8 +1791,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
-    private fun requestStrategy(options: ReadableMap): CacheStrategy? =
-        if (options.hasKey("strategy")) strategyFromLegacyIndex(options.getInt("strategy")) else null
+    private fun requestStrategy(options: ReadableMap): CacheStrategy? = strategyFromWire(options, "strategy")
 
     // `{connectMs, stallMs}`; a missing or non-positive field stays null and inherits.
     private fun requestTimeouts(options: ReadableMap): TransportTimeouts? {
@@ -1768,9 +1806,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // the field set marshalled by `serializeRequestOptions` in MediaCache.ts.
     private fun putOptionsFromMap(options: ReadableMap?): dev.mediacache.PutOptions {
         if (options == null) return dev.mediacache.PutOptions()
-        val strategy = if (options.hasKey("strategy")) {
-            strategyFromLegacyIndex(options.getInt("strategy"))
-        } else CacheStrategy.CacheFirst
+        val strategy = requestStrategy(options) ?: CacheStrategy.CacheFirst
         val priority = if (options.hasKey("priority")) {
             DownloadPriority.entries.getOrElse(options.getInt("priority")) { DownloadPriority.NORMAL }
         } else DownloadPriority.NORMAL
@@ -2055,12 +2091,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // --- Streaming sessions ---
 
     @ReactMethod
-    override fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise) {
+    override fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: String, promise: Promise) {
         executor.execute {
             try {
-                val ptr = getInstance(instanceId.toInt()).getNativePtr()
+                val cache = getInstance(instanceId.toInt())
+                // Empty = the cache-level strategy.
                 val sessionPtr = NativeBridge.createSession(
-                    ptr, key, url, downloadMode.toInt(), strategyFromLegacyIndex(cacheStrategy.toInt()).type,
+                    cache.getNativePtr(), key, url, downloadMode.toInt(), cacheStrategy.ifEmpty { cache.strategy.type },
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -2084,7 +2121,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val cache = getInstance(instanceId.toInt())
                 val ptr = cache.getNativePtr()
 
-                val strategy = (requestStrategy(options) ?: cache.strategy).type
+                val strategy = requestStrategy(options) ?: cache.strategy
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2139,7 +2176,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // matching the get() path - so no resolver is sent across the bridge.
                 val sessionPtr = NativeBridge.createSessionOpts(
                     ptr, key, url, downloadMode.toInt(),
-                    strategy, /* strategyConfigJson */ null, ttl, cacheKey, ignoreServerHeaders,
+                    strategy.type, strategyConfigJson(strategy), ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,
@@ -2169,7 +2206,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val cache = getInstance(instanceId.toInt())
                 val ptr = cache.getNativePtr()
 
-                val strategy = (requestStrategy(options) ?: cache.strategy).type
+                val strategy = requestStrategy(options) ?: cache.strategy
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
                 val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
@@ -2225,7 +2262,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 NativeBridge.prefetchStream(
                     ptr, key, url,
-                    strategy, /* strategyConfigJson */ null, ttl, cacheKey, ignoreServerHeaders,
+                    strategy.type, strategyConfigJson(strategy), ttl, cacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,

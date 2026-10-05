@@ -57,7 +57,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun removeListener(instanceId: Double, id: Double)
     abstract fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double)
     abstract fun clearProgressCadence(instanceId: Double, kind: Double, key: String)
-    abstract fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: Double, promise: Promise)
+    abstract fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: String, promise: Promise)
     abstract fun createStreamingSessionWithOptions(instanceId: Double, key: String, url: String, downloadMode: Double, options: ReadableMap, promise: Promise)
     abstract fun prefetchStream(instanceId: Double, key: String, url: String, bytes: Double, seconds: Double, options: ReadableMap, promise: Promise)
     abstract fun destroyStreamingSession(instanceId: Double, sessionId: Double, promise: Promise)

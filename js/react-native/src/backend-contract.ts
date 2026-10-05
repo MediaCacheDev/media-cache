@@ -9,7 +9,7 @@
 // without the JS core. See docs/react-native-core-peer-dependency.md §10.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import type { ByteRange as BackendByteRange, CacheMetrics as BackendCacheMetrics, CacheStrategy, DownloadMode, FailureRecord, NegativeCacheConfig, DownloadPriority as Priority, PutData, RequestDefaults, RetryConfig, SignedUrlResolver, VideoShape, WarmVideoSectionResult as BackendWarmVideoSectionResult } from "./types";
+import type { ByteRange as BackendByteRange, CacheMetrics as BackendCacheMetrics, DownloadMode, FailureRecord, NegativeCacheConfig, DownloadPriority as Priority, PutData, RequestDefaults, RetryConfig, SignedUrlResolver, StrategyOption, VideoShape, WarmVideoSectionResult as BackendWarmVideoSectionResult } from "./types";
 import type { CacheEntry as BackendCacheEntry } from "./types";
 import type { CacheStats as BackendCacheStats, SyncResult as BackendSyncResult, VideoSource as BackendVideoSource } from "./types";
 
@@ -34,7 +34,7 @@ export type {
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   priority?: Priority;
   ttl?: number;
   tags?: string[];
@@ -267,7 +267,7 @@ export type BackendMemberKind = "manifest" | "segment" | "key";
  * inherits the cache-level resolver.
  */
 export interface BackendVideoMemberStoreConfig {
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   manifestTtl?: number;
   segmentTtl?: number;
   keyTtl?: number;

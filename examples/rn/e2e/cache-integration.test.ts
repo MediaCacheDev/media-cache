@@ -356,6 +356,12 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.hasEntry, true);
   });
 
+  it("strategy: NetworkFirst({ fallbackAfterMs }) answers from cache when the network is slow", async () => {
+    const r = await tapAndWaitForResult("network-first-fallback-after");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.fromCache, true);
+  });
+
   it("strategy: cache-only serves from cache", async () => {
     const r = await tapAndWaitForResult("cache-only");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

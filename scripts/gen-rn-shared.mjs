@@ -42,7 +42,6 @@ const SOURCES = [
       "../types.js": {
         "ByteRange as BackendByteRange": "ByteRange as BackendByteRange",
         "CacheMetrics as BackendCacheMetrics": "CacheMetrics as BackendCacheMetrics",
-        CacheStrategy: "CacheStrategy",
         DownloadMode: "DownloadMode",
         FailureRecord: "FailureRecord",
         NegativeCacheConfig: "NegativeCacheConfig",
@@ -51,6 +50,7 @@ const SOURCES = [
         RequestDefaults: "RequestDefaults",
         RetryConfig: "RetryConfig",
         SignedUrlResolver: "SignedUrlResolver",
+        StrategyOption: "StrategyOption",
         VideoShape: "VideoShape",
         "WarmVideoSectionResult as BackendWarmVideoSectionResult":
           "WarmVideoSectionResult as BackendWarmVideoSectionResult",

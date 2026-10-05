@@ -317,6 +317,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: [
       'ttl-expire',
       'network-first',
+      'network-first-fallback-after',
       'ttl-max-age',
       'ttl-no-store',
       'ttl-immutable',

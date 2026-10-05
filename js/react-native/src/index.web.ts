@@ -48,6 +48,7 @@
 (globalThis as { __MEDIA_CACHE_PLATFORM__?: string }).__MEDIA_CACHE_PLATFORM__ = "web";
 
 export * from "./types";
+export * from "./strategies";
 
 // ── Everything web comes from the core ────────────────────────────
 //

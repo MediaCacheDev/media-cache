@@ -29,6 +29,7 @@
 #include "JSIIndexInstaller.h"
 #include "JSICompositeInstaller.h"
 #include "MediaCacheInstanceRegistry.h"
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -316,13 +317,41 @@ static mediacache::TransportTimeouts timeoutsFromDict(NSDictionary *dict) {
     return t;
 }
 
+// `strategy` as the JS layer sends it: a type string, or `{type, ...options}`.
+// Anything else leaves both outputs alone. JS numbers arrive as doubles; an
+// integral one is kept as an int, as the JSON config parser would read it.
+static void strategyFromWire(id value, std::string& type, mediacache::ScalarConfig& config) {
+    if ([value isKindOfClass:[NSString class]]) {
+        type = [value UTF8String];
+        return;
+    }
+    if (![value isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary *descriptor = value;
+    if (![descriptor[@"type"] isKindOfClass:[NSString class]]) return;
+    type = [descriptor[@"type"] UTF8String];
+    for (NSString *key in descriptor) {
+        if ([key isEqualToString:@"type"]) continue;
+        id v = descriptor[key];
+        if ([v isKindOfClass:[NSString class]]) {
+            config[key.UTF8String] = std::string([v UTF8String]);
+        } else if (v == (id)kCFBooleanTrue || v == (id)kCFBooleanFalse) {
+            config[key.UTF8String] = (bool)[v boolValue];
+        } else if ([v isKindOfClass:[NSNumber class]]) {
+            double n = [v doubleValue];
+            if (std::trunc(n) == n && std::fabs(n) < 9.0e15) {
+                config[key.UTF8String] = (int64_t)n;
+            } else {
+                config[key.UTF8String] = n;
+            }
+        }
+    }
+}
+
 static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::MediaCache *cache) {
     mediacache::GetOptions opts;
     if (!options || (id)options == [NSNull null]) return opts;
 
-    if (options[@"strategy"]) {
-        opts.strategy = mediacache::strategyTypeFromLegacyInt([options[@"strategy"] intValue]);
-    }
+    strategyFromWire(options[@"strategy"], opts.strategy, opts.strategyConfig);
     opts.ttl = ttlFromDict(options, @"ttl");
 
     if (options[@"ignoreServerHeaders"]) {
@@ -1560,9 +1589,9 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
             }
 
             mediacache::VideoMemberStoreConfig cfg;
-            if (config[@"strategy"]) {
-                cfg.strategy = mediacache::strategyTypeFromLegacyInt([config[@"strategy"] intValue]);
-            }
+            // Members follow the type's streaming behaviour; its options don't reach them.
+            mediacache::ScalarConfig unusedStrategyConfig;
+            strategyFromWire(config[@"strategy"], cfg.strategy, unusedStrategyConfig);
             cfg.manifestTtl = ttlFromDict(config, @"manifestTtl");
             cfg.segmentTtl = ttlFromDict(config, @"segmentTtl");
             cfg.keyTtl = ttlFromDict(config, @"keyTtl");
@@ -2468,7 +2497,7 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
                   key:(NSString *)key
                   url:(NSString *)url
                   downloadMode:(double)downloadMode
-                  cacheStrategy:(double)cacheStrategy
+                  cacheStrategy:(NSString *)cacheStrategy
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -2482,7 +2511,8 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
 
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
-            sc.cacheStrategy = mediacache::strategyTypeFromLegacyInt((int)cacheStrategy);
+            // Empty = the cache-level strategy.
+            if ([cacheStrategy isKindOfClass:[NSString class]]) sc.cacheStrategy = cacheStrategy.UTF8String;
 
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
@@ -2520,8 +2550,7 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
             sc.requestOptions = optsFromDict(options, cache);
-            // TS always serializes a resolved `strategy` for streaming; an
-            // absent one leaves the cache-level strategy in charge.
+            // An absent `strategy` leaves the cache-level one in charge.
             sc.cacheStrategy = sc.requestOptions.strategy;
 
             NSNumber *pb = options[@"prefetchBytes"];

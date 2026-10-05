@@ -21,6 +21,7 @@ import type {
   PutData,
   PrefetchItem,
   CacheStrategy,
+  StrategyOption,
   DownloadPriority,
   EventType,
   NativeMediaCacheConfig,
@@ -168,13 +169,40 @@ export function attachBodyMethods(
   };
 }
 
-const STRATEGY_MAP: Record<CacheStrategy, number> = {
-  'cache-first': 0,
-  'network-first': 1,
-  'stale-while-revalidate': 2,
-  'cache-only': 3,
-  'network-only': 4,
-};
+type StrategyWireDescriptor = { type: string; [option: string]: number | string | boolean };
+
+/**
+ * `{ type, ...options }` for the bridge. The options are the option's own
+ * scalar fields, so a descriptor literal and a descriptor class serialise
+ * alike; a field left `undefined` is omitted.
+ */
+export function strategyDescriptor(option: StrategyOption): StrategyWireDescriptor {
+  if (typeof option === 'string') return { type: option };
+  if (typeof option?.type !== 'string' || option.type === '') {
+    throw new TypeError('MediaCache: a strategy object needs a non-empty `type`');
+  }
+  const descriptor: StrategyWireDescriptor = { type: option.type };
+  for (const [key, value] of Object.entries(option)) {
+    if (key === 'type' || value === undefined) continue;
+    if (typeof value !== 'number' && typeof value !== 'string' && typeof value !== 'boolean') {
+      throw new TypeError(
+        `MediaCache: strategy "${option.type}" option "${key}" must be a number, string or boolean`,
+      );
+    }
+    descriptor[key] = value;
+  }
+  return descriptor;
+}
+
+/** The type alone when the option carries no options, else its {@link strategyDescriptor}. */
+export function strategyToWire(option: StrategyOption): string | StrategyWireDescriptor {
+  const descriptor = strategyDescriptor(option);
+  return Object.keys(descriptor).length === 1 ? descriptor.type : descriptor;
+}
+
+function strategyTypeOf(option: StrategyOption): CacheStrategy {
+  return typeof option === 'string' ? option : option.type;
+}
 
 /**
  * Maps {@link DownloadPriority} string names to the integer values used by the
@@ -374,7 +402,7 @@ export class NativeProgressCadence {
 export function serializeRequestOptions(opts?: PutOptions): Record<string, unknown> {
   const nativeOpts: Record<string, unknown> = {};
   if (!opts) return nativeOpts;
-  if (opts.strategy) nativeOpts.strategy = STRATEGY_MAP[opts.strategy];
+  if (opts.strategy) nativeOpts.strategy = strategyToWire(opts.strategy);
   if (opts.ttl !== undefined) nativeOpts.ttl = opts.ttl;
   if (opts.cacheKey) nativeOpts.cacheKey = opts.cacheKey;
   if (opts.ignoreServerHeaders) nativeOpts.ignoreServerHeaders = true;
@@ -423,7 +451,7 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
  * `GetOptions.fromJsonString`) / `mc_get_options_t` (iOS). Used by the
  * `<StreamingVideo>` view-prop path so the streamed video becomes a first-class
  * cache entry honouring ttl/tags/headers/priority/retry/pinned on its range
- * fetches. Wire keys mirror the imperative streaming path (int strategy/priority,
+ * fetches. Wire keys mirror the imperative streaming path (int priority,
  * `headerKeys`/`headerValues` arrays, int `ignoreServerHeaders`); `resolveSignedUrl`
  * is omitted (a callback can't cross the view boundary - resolve the URL in JS).
  * Returns `undefined` when there are no options so the native side keeps the
@@ -431,12 +459,12 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
  */
 export function serializeStreamOptions(
   opts: StreamingSessionOptions | undefined,
-  fallbackStrategy: CacheStrategy,
+  fallbackStrategy: StrategyOption,
 ): { streamOptionsJson?: string; videoEvictionMode?: VideoShape } {
   if (!opts) return {};
   const { videoEvictionMode, resolveSignedUrl: _resolve, ...getOpts } = opts;
   const bundle: Record<string, unknown> = {};
-  bundle.strategy = STRATEGY_MAP[getOpts.strategy ?? fallbackStrategy];
+  bundle.strategy = strategyToWire(getOpts.strategy ?? fallbackStrategy);
   bundle.ttl = getOpts.ttl ?? -1;
   if (getOpts.cacheKey) bundle.cacheKey = getOpts.cacheKey;
   bundle.ignoreServerHeaders = getOpts.ignoreServerHeaders ? 1 : 0;
@@ -468,7 +496,7 @@ export function serializeStreamOptions(
 /**
  * Serialize a {@link VideoMemberStoreConfig} to the wire dict the native
  * `createVideoMemberStore` parses (mirrors the Swift/Kotlin config marshalling:
- * int strategy, `-1` for unset TTLs, header arrays). `hasResolver` arms the
+ * `-1` for unset TTLs, header arrays). `hasResolver` arms the
  * native→JS signed-URL resolver round-trip; the resolver function itself never
  * crosses the bridge.
  */
@@ -478,7 +506,7 @@ export function serializeVideoMemberStoreConfig(
 ): Record<string, unknown> {
   const c = config ?? {};
   const bundle: Record<string, unknown> = {
-    strategy: STRATEGY_MAP[c.strategy ?? 'cache-first'],
+    strategy: strategyToWire(c.strategy ?? 'cache-first'),
     manifestTtl: c.manifestTtl ?? -1,
     segmentTtl: c.segmentTtl ?? -1,
     keyTtl: c.keyTtl ?? -1,
@@ -600,7 +628,8 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
     location: config.location ?? 'cache',
     basePath: config.basePath,
     maxSizeBytes: config.maxSizeBytes ?? 500 * 1024 * 1024,
-    strategy: STRATEGY_MAP[config.strategy ?? 'cache-first'],
+    strategy: strategyToWire(config.strategy ?? 'cache-first'),
+    ...(config.strategies?.length ? { strategies: config.strategies.map(strategyDescriptor) } : {}),
     ttl: config.ttl ?? -1,
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? 0,
     cleanupIntervalMs: config.cleanupIntervalMs ?? 3_600_000,
@@ -1129,9 +1158,8 @@ export class NativeMediaCache implements MediaCache {
     // wire shape is unchanged for callers with no handle to cancel through.
     if (requestId !== 0) nativeOpts.requestId = requestId;
     // Strategy + ttl are intentionally NOT force-injected here: the native
-    // bridge interprets a present `strategy` key as "caller specified it"
-    // and flips `strategySet=true` on the C++ GetOptions, which short-
-    // circuits the 3-tier resolver (call > entry > cache.strategy).
+    // bridge reads a present `strategy` key as "caller specified it", which
+    // short-circuits the 3-tier resolver (call > entry > cache.strategy).
     // Letting `serializeRequestOptions` omit the field when the caller
     // omitted it lets a cache created with `strategy: 'network-first'`
     // actually drive bare `get()`s - see the
@@ -1157,7 +1185,7 @@ export class NativeMediaCache implements MediaCache {
     };
 
     let result = await callNative(fetchUrl);
-    const canRetry = resolver && (opts?.strategy ?? 'cache-first') !== 'cache-only';
+    const canRetry = resolver && (opts?.strategy === undefined || strategyTypeOf(opts.strategy) !== 'cache-only');
     if (result == null && canRetry) {
       const retry = await resolver!(cacheKey);
       if (retry?.url && retry.url !== fetchUrl) {
@@ -1827,16 +1855,17 @@ export class NativeMediaCache implements MediaCache {
   ): Promise<StreamingSessionInfo> {
     this.ensureAlive();
     const downloadMode = options?.downloadMode ?? 'progressive';
-    const cacheStrategy = options?.strategy ?? 'cache-first';
     const downloadModeNum = downloadMode === 'full' ? 1 : 0;
+    const strategy = options?.strategy === undefined ? undefined : strategyToWire(options.strategy);
 
-    // No extra options beyond downloadMode/strategy → narrow legacy path.
+    // Nothing beyond downloadMode and a bare strategy type → narrow path,
+    // where an empty type means the cache-level strategy.
     const hasRichOpts =
-      !!options &&
-      Object.keys(options).some((k) => k !== 'downloadMode' && k !== 'strategy');
+      typeof strategy === 'object' ||
+      (!!options && Object.keys(options).some((k) => k !== 'downloadMode' && k !== 'strategy'));
     if (!hasRichOpts) {
       const sessionId = await this._nm.createStreamingSession(
-        this._instanceId, key, url, downloadModeNum, STRATEGY_MAP[cacheStrategy],
+        this._instanceId, key, url, downloadModeNum, strategy ?? '',
       );
       return { sessionId, key };
     }
@@ -1852,11 +1881,8 @@ export class NativeMediaCache implements MediaCache {
       if (resolved?.url) fetchUrl = resolved.url;
     }
 
+    // An omitted strategy leaves the session on the cache-level one.
     const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
-    // Streaming carries its strategy inside the options bundle. Always set it
-    // so the native side flips `strategySet` and the session uses the intended
-    // strategy.
-    nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy ?? cacheStrategy];
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
     if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;
@@ -1929,7 +1955,6 @@ export class NativeMediaCache implements MediaCache {
     }
 
     const nativeOpts = serializeRequestOptions(getOpts as PutOptions);
-    if (getOpts.strategy) nativeOpts.strategy = STRATEGY_MAP[getOpts.strategy];
     if (getOpts.prefetchBytes) nativeOpts.prefetchBytes = getOpts.prefetchBytes;
     if (getOpts.prefetchSeconds) nativeOpts.prefetchSeconds = getOpts.prefetchSeconds;
     if (getOpts.fetchAheadSeconds) nativeOpts.fetchAheadSeconds = getOpts.fetchAheadSeconds;

@@ -6,6 +6,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { serializeConfig, attachBodyMethods } from "../native-media-cache";
+import { CacheOnly, NetworkFirst } from "../strategies";
+import type { StrategyConfig } from "../types";
 
 describe("serializeConfig", () => {
   it("applies all defaults from config", () => {
@@ -13,7 +15,8 @@ describe("serializeConfig", () => {
     expect(result.name).toBe("test");
     expect(result.location).toBe("cache");
     expect(result.maxSizeBytes).toBe(500 * 1024 * 1024);
-    expect(result.strategy).toBe(0);
+    expect(result.strategy).toBe("cache-first");
+    expect(result).not.toHaveProperty("strategies");
     expect(result.ttl).toBe(-1);
     expect(result.maxConcurrentDownloads).toBe(0); // 0 == unlimited
     expect(result.logLevel).toBe("warn");
@@ -26,11 +29,51 @@ describe("serializeConfig", () => {
     expect(result.idleDecayEnabled).toBe(false);
   });
 
-  it("maps strategy strings to numbers", () => {
-    expect(serializeConfig({ name: "t", strategy: "network-first" }).strategy).toBe(1);
-    expect(serializeConfig({ name: "t", strategy: "stale-while-revalidate" }).strategy).toBe(2);
-    expect(serializeConfig({ name: "t", strategy: "cache-only" }).strategy).toBe(3);
-    expect(serializeConfig({ name: "t", strategy: "network-only" }).strategy).toBe(4);
+  it("sends a strategy type as is", () => {
+    expect(serializeConfig({ name: "t", strategy: "stale-while-revalidate" }).strategy).toBe(
+      "stale-while-revalidate",
+    );
+    expect(serializeConfig({ name: "t", strategy: "wifi-only" }).strategy).toBe("wifi-only");
+  });
+
+  it("sends a strategy with options as a descriptor, and one without as its type", () => {
+    expect(
+      serializeConfig({ name: "t", strategy: new NetworkFirst({ fallbackAfterMs: 3000 }) }).strategy,
+    ).toEqual({ type: "network-first", fallbackAfterMs: 3000 });
+    expect(serializeConfig({ name: "t", strategy: new NetworkFirst() }).strategy).toBe("network-first");
+    expect(serializeConfig({ name: "t", strategy: new CacheOnly() }).strategy).toBe("cache-only");
+    expect(
+      serializeConfig({ name: "t", strategy: { type: "wifi-only", cellularMaxBytes: 5, strict: true } })
+        .strategy,
+    ).toEqual({ type: "wifi-only", cellularMaxBytes: 5, strict: true });
+  });
+
+  it("sends a descriptor class's own fields as its options", () => {
+    class WifiOnly implements StrategyConfig {
+      readonly type = "wifi-only";
+      constructor(public cellularMaxBytes = 0) {}
+    }
+    expect(serializeConfig({ name: "t", strategy: new WifiOnly(5_000_000) }).strategy).toEqual({
+      type: "wifi-only",
+      cellularMaxBytes: 5_000_000,
+    });
+  });
+
+  it("sends strategies as descriptors", () => {
+    expect(
+      serializeConfig({
+        name: "t",
+        strategies: [new NetworkFirst({ fallbackAfterMs: 500 }), { type: "wifi-only" }],
+      }).strategies,
+    ).toEqual([{ type: "network-first", fallbackAfterMs: 500 }, { type: "wifi-only" }]);
+    expect(serializeConfig({ name: "t", strategies: [] })).not.toHaveProperty("strategies");
+  });
+
+  it("rejects a strategy option that is not a scalar, or a strategy with no type", () => {
+    expect(() =>
+      serializeConfig({ name: "t", strategy: { type: "x", nested: { a: 1 } } as never }),
+    ).toThrow(/option "nested" must be a number, string or boolean/);
+    expect(() => serializeConfig({ name: "t", strategy: { type: "" } })).toThrow(/needs a non-empty `type`/);
   });
 
   it("serialises the two-lane RetryConfig as a JSON string", () => {

@@ -1,7 +1,6 @@
 import type {
   ByteRange as BackendByteRange,
   CacheMetrics as BackendCacheMetrics,
-  CacheStrategy,
   DownloadMode,
   FailureRecord,
   NegativeCacheConfig,
@@ -10,6 +9,7 @@ import type {
   RequestDefaults,
   RetryConfig,
   SignedUrlResolver,
+  StrategyOption,
   VideoShape,
   WarmVideoSectionResult as BackendWarmVideoSectionResult,
 } from "../types.js";
@@ -41,7 +41,7 @@ export type {
 
 /** Options for a backend get() call. */
 export interface BackendGetOptions {
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   priority?: Priority;
   ttl?: number;
   tags?: string[];
@@ -274,7 +274,7 @@ export type BackendMemberKind = "manifest" | "segment" | "key";
  * inherits the cache-level resolver.
  */
 export interface BackendVideoMemberStoreConfig {
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   manifestTtl?: number;
   segmentTtl?: number;
   keyTtl?: number;

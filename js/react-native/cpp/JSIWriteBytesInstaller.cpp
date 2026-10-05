@@ -75,8 +75,15 @@ GetOptions parseOptionsObject(jsi::Runtime& rt,
   if (!maybeOpts.isObject()) return opts;
   jsi::Object o = maybeOpts.getObject(rt);
 
+  // A type string, or `{type, ...options}`. A put persists the type only, so
+  // the options have nowhere to go.
   if (hasProp(rt, o, "strategy")) {
-    opts.strategy = strategyTypeFromLegacyInt(static_cast<int>(optInt(rt, o, "strategy", 0)));
+    jsi::Value strategy = o.getProperty(rt, "strategy");
+    if (strategy.isString()) {
+      opts.strategy = strategy.getString(rt).utf8(rt);
+    } else if (strategy.isObject()) {
+      opts.strategy = optString(rt, strategy.getObject(rt), "type");
+    }
   }
   opts.ttl = optInt64(rt, o, "ttl", -1);
 

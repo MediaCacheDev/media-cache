@@ -31,6 +31,7 @@ import { Platform } from 'react-native';
   Platform.OS;
 
 export * from './types';
+export * from './strategies';
 import { NativeMediaCache } from './native-media-cache';
 export { NativeMediaCache };
 export { serializeConfig, mergePrefetchOptions } from './native-media-cache';

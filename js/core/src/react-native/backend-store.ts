@@ -23,7 +23,6 @@ import type {
 } from "../types.js";
 import { asError } from "../errors.js";
 import { silentLog } from "../logging/index.js";
-import { strategyTypeOf } from "../strategy.js";
 import { getBoundIndex, type BoundIndex } from "./jsi-index.js";
 
 // ─── Backend → CacheStore event type mapping ─────────────
@@ -707,8 +706,7 @@ export function createBackendCacheStore(
     // `.error` here because the bridge result carries the concrete local
     // file URI for this key - the event stream alone doesn't.
     const handle = backend.get(urlOrKey, {
-      // The bridge carries a type only; strategy options cross it as descriptors (design §9.5).
-      strategy: strategyTypeOf(options?.strategy),
+      strategy: options?.strategy,
       priority: options?.priority,
       ttl: options?.ttl,
       tags: options?.tags,

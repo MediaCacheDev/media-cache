@@ -12,11 +12,43 @@ export type BuiltInStrategyName =
   | 'network-only';
 
 /**
- * A strategy type: a built-in, or a custom strategy's `type`. Custom types
- * resolve in the JS engine (`JsMediaCache`) through its `strategies` list; the
- * native engine accepts the built-ins until C++ strategies land.
+ * A strategy type: a built-in, or a custom strategy's `type`. This is what an
+ * entry persists. On the native engine a custom type names a C++ factory
+ * registered with `registerCacheStrategyFactory()`; on the JS engine
+ * (`JsMediaCache`) it resolves through that cache's `strategies` list.
  */
 export type CacheStrategy = BuiltInStrategyName | (string & {});
+
+/**
+ * A strategy by type plus scalar options, written as an object literal:
+ * `{ type: 'network-first', fallbackAfterMs: 3000 }`, or
+ * `{ type: 'wifi-only', cellularMaxBytes: 5_000_000 }` for a custom C++ one.
+ */
+export interface StrategyDescriptor {
+  type: CacheStrategy;
+  /** `network-first` only: answer from the cache once the network has gone this long without answering. */
+  fallbackAfterMs?: number;
+  [option: string]: number | string | boolean | undefined;
+}
+
+/**
+ * A strategy as a class: its `type`, with any options as its own scalar
+ * fields. The built-ins ship as such classes ({@link NetworkFirst}, …), and a
+ * custom C++ strategy gets one the same way:
+ *
+ * ```ts
+ * class WifiOnly implements StrategyConfig {
+ *   readonly type = 'wifi-only'; // the C++ factory name
+ *   constructor(public cellularMaxBytes = 0) {}
+ * }
+ * ```
+ */
+export interface StrategyConfig {
+  readonly type: CacheStrategy;
+}
+
+/** What a `strategy` option accepts: a type, a {@link StrategyDescriptor}, or a {@link StrategyConfig} instance. */
+export type StrategyOption = CacheStrategy | StrategyDescriptor | StrategyConfig;
 
 export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
@@ -351,7 +383,11 @@ export function isPutFilePath(data: PutData): data is PutFilePath {
 }
 
 export interface GetOptions {
-  strategy?: CacheStrategy;
+  /**
+   * Strategy for this request. Options given here apply to this request only
+   * and are not persisted; the entry stores the type.
+   */
+  strategy?: StrategyOption;
   /**
    * TTL in seconds for this request. Overrides config-level `ttl`.
    *
@@ -736,7 +772,7 @@ export type MemberKind = 'manifest' | 'segment' | 'key';
  */
 export interface VideoMemberStoreConfig {
   /** Fetch strategy for member reads/fetches. Default: `'cache-first'`. */
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   /** TTL (s) for the master manifest member; omitted = cache default. */
   manifestTtl?: number;
   /** TTL (s) for media segment members; omitted = cache default. */
@@ -999,8 +1035,14 @@ export interface NativeMediaCacheConfig {
   basePath?: string;
   /** Maximum cache size in bytes (default: 500 MB). */
   maxSizeBytes?: number;
-  /** Default cache strategy (default: 'cache-first'). */
-  strategy?: CacheStrategy;
+  /** The strategy a request uses when neither it nor its entry names one (default: `'cache-first'`). */
+  strategy?: StrategyOption;
+  /**
+   * Configured strategy instances, so a bare type (per request, or persisted
+   * on an entry) resolves to the options given here. A duplicate or
+   * unregistered type is skipped with a `config.option_downgraded` warning.
+   */
+  strategies?: Array<StrategyDescriptor | StrategyConfig>;
   /**
    * Default TTL in seconds.
    *
@@ -1458,7 +1500,10 @@ export interface NativeCreateConfig {
   location: string;
   basePath?: string;
   maxSizeBytes: number;
-  strategy: number;
+  /** The type alone, or `{ type, ...scalarOptions }` when it has options. */
+  strategy: string | { type: string; [option: string]: number | string | boolean };
+  /** Omitted when empty. */
+  strategies?: Array<{ type: string; [option: string]: number | string | boolean }>;
   ttl: number;
   maxConcurrentDownloads: number;
   cleanupIntervalMs: number;
@@ -1718,7 +1763,7 @@ export interface MediaCacheNativeModule {
   /** Remove a cadence override set via {@link setProgressCadence}; relaxes to the default. */
   clearProgressCadence?(instanceId: number, kind: number, key: string): void;
 
-  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
+  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: string): Promise<number>;
   createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
   /**
    * Feed-style stream prefetch (native analogue of web `cache.stream()` without

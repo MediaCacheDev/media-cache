@@ -191,7 +191,7 @@ export interface Spec extends TurboModule {
   clearProgressCadence(instanceId: number, kind: number, key: string): void;
 
   // Streaming
-  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: number): Promise<number>;
+  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: string): Promise<number>;
   /**
    * Streaming with the full per-request option bundle (serialized `options`
    * dict carrying strategy/ttl/tags/headers/credentials/priority/retry plus

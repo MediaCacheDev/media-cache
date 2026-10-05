@@ -799,6 +799,22 @@ describe("createBackendCacheStore", () => {
     });
   });
 
+  it("resolve() hands a strategy with options to the backend whole", async () => {
+    vi.mocked(backend.get).mockClear();
+    vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
+      src: "/cache/nf.jpg",
+      fromCache: false,
+      key: "nf.jpg",
+      sizeBytes: 10,
+    }));
+
+    const strategy = { type: "network-first", fallbackAfterMs: 300 };
+    store.resolve("https://cdn.example.com/nf.jpg", { strategy });
+    await flush();
+
+    expect(vi.mocked(backend.get).mock.calls[0][1]?.strategy).toBe(strategy);
+  });
+
   it("resolve() deduplicates concurrent calls for same key", async () => {
     vi.mocked(backend.get).mockClear();
     vi.mocked(backend.get).mockResolvedValue(cachedMedia({
