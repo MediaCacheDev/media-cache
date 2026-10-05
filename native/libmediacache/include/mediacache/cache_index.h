@@ -64,12 +64,6 @@ struct IndexCoherenceConfig {
     int64_t staleMs = 0;
 };
 
-// Forward-declared in strategy_engine.h; mirror it here as an int so we can
-// persist on CacheEntry without pulling the header (avoids a circular include).
-// 0 = CacheFirst, 1 = NetworkFirst, 2 = SWR, 3 = CacheOnly, 4 = NetworkOnly,
-// -1 = unset (fall through to cache-config `strategy`).
-constexpr int kCacheStrategyUnset = -1;
-
 /**
  * One chunk/member's metadata inside a parent's packed chunk table (design §6).
  * Keyed by member id (HLS/DASH) or byte-window "from-to" (progressive/range).
@@ -122,8 +116,8 @@ struct CacheEntry {
     // entry > cache config). Older on-disk entries lack these fields - the
     // resolver's "first non-default-wins" walk treats them as unset.
 
-    /** -1 = unset; otherwise an int cast of `enum class CacheStrategy`. */
-    int strategy = kCacheStrategyUnset;
+    /** Strategy type (`"network-first"`, or a custom type). Empty = unset. */
+    std::string strategy;
     /** -1 = unset; otherwise int cast of `enum class DownloadPriority`. */
     int priority = -1;
     /** Empty = unset; otherwise the credentials mode ("include" | "omit" | "same-origin"). */

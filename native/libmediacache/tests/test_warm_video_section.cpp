@@ -70,7 +70,7 @@ protected:
     }
 
     std::unique_ptr<VideoMemberStore> makeStore(
-        CacheStrategy strategy = CacheStrategy::CacheFirst) {
+        const std::string& strategy = CacheStrategy::CacheFirst) {
         VideoMemberStoreConfig c;
         c.strategy = strategy;
         c.manifestTtl = -1;
@@ -391,7 +391,7 @@ TEST_F(WarmVideoSectionTest, ParentEntryDefaultsToHighestStrategyPersist) {
     auto meta = cache_->getMetadata(r.parentKey);
     ASSERT_TRUE(meta.has_value());
     // Strategy is always persisted on the parent (it gates member reads/writes).
-    EXPECT_EQ(meta->strategy, static_cast<int>(CacheStrategy::NetworkFirst));
+    EXPECT_EQ(meta->strategy, CacheStrategy::NetworkFirst);
 }
 
 TEST_F(WarmVideoSectionTest, ParentEntryNotCreatedOnSoftMiss) {

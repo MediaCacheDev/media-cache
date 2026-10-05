@@ -350,7 +350,6 @@ TEST_F(MediaCacheTest, GetReusedSignedUrl403FreeReResolveSucceeds) {
     int calls = 0;
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.resolveSignedUrl = [&](const std::string&) {
         ++calls;
         SignedUrlResult r;
@@ -404,7 +403,6 @@ TEST_F(MediaCacheTest, GetReusedSignedUrl403FailsFastEvenWhenPolicyRetries403) {
     int calls = 0;
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.retry = policy;
     opts.resolveSignedUrl = [&](const std::string&) {
         ++calls;
@@ -440,7 +438,6 @@ TEST_F(MediaCacheTest, GetFreshSignedUrl403IsRealNoFreeReResolve) {
     int calls = 0;
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.resolveSignedUrl = [&](const std::string&) {
         ++calls;
         SignedUrlResult r;
@@ -480,7 +477,6 @@ TEST_F(MediaCacheTest, GetFreshSignedUrl403ObeysPerStatusRetryReusingFreshUrl) {
     int calls = 0;
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.retry = policy;
     opts.resolveSignedUrl = [&](const std::string&) {
         ++calls;

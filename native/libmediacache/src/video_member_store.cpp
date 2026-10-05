@@ -87,10 +87,7 @@ VideoMemberStore::VideoMemberStore(CompositeStore& composite, RangeStore& store,
       config_(std::move(config)),
       urlStore_(store_, parentKey_),
       urlSession_(config_.resolveSignedUrl, urlStore_),
-      shouldReadCache_(config_.strategy != CacheStrategy::NetworkFirst &&
-                       config_.strategy != CacheStrategy::NetworkOnly),
-      shouldWriteCache_(config_.strategy != CacheStrategy::CacheOnly &&
-                        config_.strategy != CacheStrategy::NetworkOnly) {}
+      flags_(streamingFlags(config_.streaming.value_or(builtInStreamingBehaviour(config_.strategy)))) {}
 
 void VideoMemberStore::note(const std::string& url, bool isManifest) {
     if (isManifest && masterManifestUrl_.empty()) masterManifestUrl_ = url;
@@ -141,7 +138,7 @@ int64_t VideoMemberStore::ttlFor(MemberKind kind) const {
 
 std::optional<std::vector<uint8_t>> VideoMemberStore::read(
     const std::string& url, const std::optional<MemberByteRange>& range) {
-    if (!shouldReadCache_) return std::nullopt;
+    if (!flags_.readCache) return std::nullopt;
     return readRaw(url, range);
 }
 
@@ -156,7 +153,7 @@ std::optional<std::vector<uint8_t>> VideoMemberStore::readRaw(
 void VideoMemberStore::write(const std::string& url, const uint8_t* data,
                              size_t len, MemberKind kind,
                              const std::optional<MemberByteRange>& range) {
-    if (!shouldWriteCache_ || parentKey_.empty()) return;
+    if (!flags_.writeCache || parentKey_.empty()) return;
     composite_.writeMember(parentKey_, memberId(url, range), data, len,
                            ttlFor(kind));
     // First materialised member registers + stamps the parent CacheEntry with
@@ -173,7 +170,7 @@ void VideoMemberStore::write(const std::string& url, const uint8_t* data,
 
 std::vector<uint8_t> VideoMemberStore::fetchThrough(
     const std::string& url, MemberKind kind, const MemberFetchOptions& opts) {
-    if (shouldReadCache_) {
+    if (flags_.readCache) {
         auto cached = readRaw(url, opts.range);
         if (cached.has_value()) {
             // Per HLS/DASH segment during playback - a few per second at most,
@@ -183,7 +180,7 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
                      log::reason("cache"));
             return *cached;
         }
-        if (config_.strategy == CacheStrategy::CacheOnly) {
+        if (!flags_.network) {
             throw MemberHttpError(0, "cache-only: \"" + url + "\" not cached");
         }
     }
@@ -193,7 +190,7 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
         write(url, data.data(), data.size(), kind, opts.range);
         return data;
     } catch (...) {
-        if (config_.strategy == CacheStrategy::NetworkFirst) {
+        if (flags_.fallbackToCacheOnError) {
             auto fallback = readRaw(url, opts.range);
             if (fallback.has_value()) {
                 // Playback continues from cached bytes and the network failure

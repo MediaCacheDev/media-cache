@@ -326,7 +326,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         // Persisted request defaults - surfaced 1:1 from the C++ side.
         // -1 / nil means "unset"; the Swift facade maps these to optional
         // properties on the public `CacheEntry` struct.
-        _requestStrategy = e.strategy;
+        _requestStrategy = mediacache::legacyIntFromStrategyType(e.strategy);
         _requestPriority = e.priority;
         _requestIgnoreServerHeaders = e.ignoreServerHeaders;
         _requestIncludeQueryString = e.includeQueryString;
@@ -747,7 +747,7 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     mediacache::MediaCacheConfig cfg;
     cfg.basePath = basePath.UTF8String;
     if (maxSize > 0) cfg.maxSizeBytes = maxSize;
-    cfg.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    cfg.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
     cfg.ttl = ttl;
     cfg.includeQueryString = includeQueryString;
     if ([layout isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
@@ -1002,14 +1002,15 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 }
 
 // Shared converter so `get` and `put` populate the same C++ GetOptions
-// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp -
-// the only divergence is the explicit `strategySet` / `prioritySet` flags
-// which are propagated straight through from the ObjC fields.
+// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp:
+// strategy 0 means "unset" unless the ObjC `strategySet` flag says the
+// caller meant cache-first.
 static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::MediaCache* cache) {
     mediacache::GetOptions cOpts;
     if (!opts) return cOpts;
-    cOpts.strategy = static_cast<mediacache::CacheStrategy>(opts.strategy);
-    cOpts.strategySet = (opts.strategySet != 0);
+    if (opts.strategySet != 0 || opts.strategy != 0) {
+        cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts.strategy);
+    }
     cOpts.ttl = opts.ttl;
     cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
     cOpts.ignoreServerHeadersTri = opts.ignoreServerHeaders ? 1 : -1;
@@ -1089,7 +1090,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     // put() always carries an explicit strategy/priority - the Swift facade
     // mirrors this. Without it, refetches would silently fall back to the
     // cache-level default and surprise users who set per-put options.
-    cOpts.strategySet = true;
+    cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts ? opts.strategy : 0);
     if (opts && opts.priority >= 0 && opts.priority <= 3) {
         cOpts.prioritySet = true;
     }
@@ -1106,7 +1107,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                   options:(MCGetOptions *)opts {
     if (srcPath.length == 0) return nil;
     mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
-    cOpts.strategySet = true;
+    cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts ? opts.strategy : 0);
     if (opts && opts.priority >= 0 && opts.priority <= 3) {
         cOpts.prioritySet = true;
     }
@@ -1428,11 +1429,11 @@ toNativeListener(MCEventHandler handler) {
         // retry/resolveSignedUrl). Strategy comes from the bundle when the
         // caller marked it explicit; otherwise from the positional arg.
         sc.requestOptions = optsFromObjC(options, _cache);
-        sc.cacheStrategy = sc.requestOptions.strategySet
+        sc.cacheStrategy = !sc.requestOptions.strategy.empty()
             ? sc.requestOptions.strategy
-            : static_cast<mediacache::CacheStrategy>(cacheStrategy);
+            : std::string(mediacache::strategyTypeFromLegacyInt(cacheStrategy));
     } else {
-        sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+        sc.cacheStrategy = mediacache::strategyTypeFromLegacyInt(cacheStrategy);
     }
     if (options) {
         sc.prefetchBytes = options.prefetchBytes;
@@ -1463,9 +1464,7 @@ toNativeListener(MCEventHandler handler) {
     sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
     if (options) {
         sc.requestOptions = optsFromObjC(options, _cache);
-        sc.cacheStrategy = sc.requestOptions.strategySet
-            ? sc.requestOptions.strategy
-            : mediacache::CacheStrategy::CacheFirst;
+        sc.cacheStrategy = sc.requestOptions.strategy;
         sc.prefetchBytes = options.prefetchBytes;
         sc.prefetchSeconds = options.prefetchSeconds;
         sc.videoStorageMode = MCVideoShapeFromABI(options.videoStorageMode);
@@ -1611,7 +1610,7 @@ toNativeListener(MCEventHandler handler) {
 - (MCVideoMemberStore *)createVideoMemberStore:(MCVideoMemberStoreConfig *)config {
     mediacache::VideoMemberStoreConfig cfg;
     if (config) {
-        cfg.strategy = static_cast<mediacache::CacheStrategy>(config.strategy);
+        cfg.strategy = mediacache::strategyTypeFromLegacyInt(config.strategy);
         cfg.manifestTtl = config.manifestTtl;
         cfg.segmentTtl = config.segmentTtl;
         cfg.keyTtl = config.keyTtl;

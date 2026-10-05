@@ -45,6 +45,7 @@ set(LIBMEDIACACHE_SOURCES
     ${LIBMEDIACACHE_DIR}/src/platform_http_common.cpp
     ${LIBMEDIACACHE_DIR}/src/platform_http_mock.cpp
     ${LIBMEDIACACHE_DIR}/src/cache_plugin.cpp
+    ${LIBMEDIACACHE_DIR}/src/cache_strategy.cpp
     ${LIBMEDIACACHE_DIR}/src/retry_policy_json.cpp
     ${LIBMEDIACACHE_DIR}/src/negative_cache.cpp
     ${LIBMEDIACACHE_DIR}/src/negative_cache_json.cpp

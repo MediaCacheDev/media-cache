@@ -290,23 +290,13 @@ std::shared_ptr<PlatformHttp> createURLSessionHttp(bool cookies) {
 
 } // namespace mediacache
 
-static mediacache::CacheStrategy intToStrategy(int s) {
-    switch (s) {
-        case 1:  return mediacache::CacheStrategy::NetworkFirst;
-        case 2:  return mediacache::CacheStrategy::StaleWhileRevalidate;
-        case 3:  return mediacache::CacheStrategy::CacheOnly;
-        case 4:  return mediacache::CacheStrategy::NetworkOnly;
-        default: return mediacache::CacheStrategy::CacheFirst;
-    }
-}
-
 extern "C"
 mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     MC_CAPI_ENTER();
     mediacache::MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.strategy = intToStrategy(c->strategy);
+    cfg.strategy = mediacache::strategyTypeFromLegacyInt(c->strategy);
     cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;

@@ -646,7 +646,7 @@ Java_dev_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
     config.downloadMode = (downloadMode == 1)
         ? mediacache::DownloadMode::Full
         : mediacache::DownloadMode::Progressive;
-    config.cacheStrategy = static_cast<mediacache::CacheStrategy>(cacheStrategy);
+    config.cacheStrategy = mediacache::strategyTypeFromLegacyInt(cacheStrategy);
     auto session = cache->createStreamingSession(k, u, config);
     auto* handle = new SessionHandle{std::move(session)};
     return reinterpret_cast<jlong>(handle);
@@ -740,7 +740,9 @@ Java_dev_mediacache_NativeBridge_deleteAll(JNIEnv*, jobject, jlong ptr) {
 // in the C API and the JS `entry.requestDefaults` shape - Kotlin `CacheEntry`
 // builds a `RequestDefaults` from these keys.
 static void appendRequestDefaultsJson(json& obj, const mediacache::CacheEntry& e) {
-    if (e.strategy != mediacache::kCacheStrategyUnset) obj["strategy"] = e.strategy;
+    if (const int strategy = mediacache::legacyIntFromStrategyType(e.strategy); strategy >= 0) {
+        obj["strategy"] = strategy;
+    }
     if (e.priority >= 0) obj["priority"] = e.priority;
     if (e.ignoreServerHeaders >= 0) obj["ignoreServerHeaders"] = (e.ignoreServerHeaders != 0);
     if (e.includeQueryString >= 0) obj["includeQueryString"] = (e.includeQueryString != 0);
@@ -1106,8 +1108,7 @@ Java_dev_mediacache_NativeBridge_get(
     // < 0 = unset: the engine falls through to the entry's strategy, then the
     // cache default.
     if (strategy >= 0) {
-        opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
-        opts.strategySet = true;
+        opts.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
     }
     opts.ttl = ttl;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
@@ -1203,8 +1204,7 @@ static mediacache::GetOptions buildPutOptionsJni(
         jstring retryConfigJson, jint strategy, jint priority,
         jstring credentials, jstring naming, jstring filename, jstring version) {
     mediacache::GetOptions opts;
-    opts.strategy = static_cast<mediacache::CacheStrategy>(strategy);
-    opts.strategySet = true;
+    opts.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
     opts.ttl = ttl;
     if (cacheKey) opts.cacheKey = jstringToString(env, cacheKey);
     opts.ignoreServerHeaders = ignoreServerHeaders != 0;
@@ -2182,7 +2182,7 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
     auto* cache = toCache(ptr);
     mediacache::VideoMemberStoreConfig cfg;
     cfg.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
-    cfg.strategy = static_cast<mediacache::CacheStrategy>(strategy);
+    cfg.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
     cfg.manifestTtl = manifestTtl;
     cfg.segmentTtl = segmentTtl;
     cfg.keyTtl = keyTtl;

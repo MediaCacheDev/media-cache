@@ -141,7 +141,7 @@ void parseEviction(const json& j, MediaCacheConfig& out) {
 // parser without listing it here makes every create warn about it.
 const std::unordered_set<std::string>& coreConfigKeys() {
     static const std::unordered_set<std::string> keys = {
-        "basePath", "maxSizeBytes", "strategy", "ttl", "maxConcurrentDownloads",
+        "basePath", "maxSizeBytes", "strategy", "strategies", "ttl", "maxConcurrentDownloads",
         "cleanupIntervalMs", "logLevel", "name", "ignoreServerHeaders",
         "includeQueryString", "redactUrls", "staleIfError", "layout", "naming",
         "retryConfigJson", "timeouts", "negativeCache", "negativeCacheJson",
@@ -209,9 +209,28 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     // an overlay - some hosts send the whole config through it, others only a
     // group or two on top of a struct they already filled in - so writing a
     // default for a key nobody mentioned silently undoes the caller's choice.
-    if (jHas(j, "strategy")) {
-        out.strategy = static_cast<CacheStrategy>(
-            static_cast<int>(jInt(j, "strategy", 0)));
+    if (auto it = j.find("strategy"); it != j.end()) {
+        if (it->is_string()) {
+            out.strategy = it->get<std::string>();
+            out.strategyConfig.clear();
+        } else if (it->is_object()) {
+            out.strategy = jStr(*it, "type", "");
+            out.strategyConfig = scalarsFromObject(*it, "type");
+        } else if (it->is_number_integer()) {
+            // The host bridges still send the C ABI int; they move to types
+            // with the per-binding strategy descriptors.
+            out.strategy = strategyTypeFromLegacyInt(it->get<int>());
+            out.strategyConfig.clear();
+        }
+    }
+    if (auto it = j.find("strategies"); it != j.end() && it->is_array()) {
+        out.strategies.clear();
+        for (const auto& sEntry : *it) {
+            if (!sEntry.is_object()) continue;
+            std::string type = jStr(sEntry, "type", "");
+            if (type.empty()) continue;
+            out.strategies.push_back({std::move(type), scalarsFromObject(sEntry, "type")});
+        }
     }
 
     if (jHas(j, "ttl")) out.ttl = jInt(j, "ttl", -1);

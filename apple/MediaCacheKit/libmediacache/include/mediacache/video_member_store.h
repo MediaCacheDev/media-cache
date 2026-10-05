@@ -60,7 +60,14 @@ public:
 };
 
 struct VideoMemberStoreConfig {
-    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    /** Strategy type, persisted on the parent entry. Empty = the cache-level strategy. */
+    std::string strategy;
+    /**
+     * What the strategy does to members. `MediaCache::createVideoMemberStore`
+     * resolves it through the cache's strategies; unset, it is the built-in
+     * behaviour for `strategy` (cache-first for a custom type).
+     */
+    std::optional<StreamingBehaviour> streaming;
     /** Effective resolver (per-item over cache-level - resolved by the caller). */
     SignedUrlResolver resolveSignedUrl;
     /** Per-class TTLs in seconds; -1 = unset. */
@@ -139,9 +146,9 @@ public:
                      VideoMemberStoreConfig config);
 
     /** Whether reads consult the cache (false for network-first / -only). */
-    bool shouldReadCache() const { return shouldReadCache_; }
-    /** Whether writes persist (false for cache-only). */
-    bool shouldWriteCache() const { return shouldWriteCache_; }
+    bool shouldReadCache() const { return flags_.readCache; }
+    /** Whether writes persist (false for cache-only / network-only). */
+    bool shouldWriteCache() const { return flags_.writeCache; }
 
     const std::string& parentKey() const { return parentKey_; }
 
@@ -252,8 +259,7 @@ private:
     SidecarSignedUrlStore urlStore_;
     SignedUrlSession urlSession_;
 
-    bool shouldReadCache_;
-    bool shouldWriteCache_;
+    StreamingFlags flags_;
 };
 
 }  // namespace mediacache

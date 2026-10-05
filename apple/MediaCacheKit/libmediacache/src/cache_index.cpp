@@ -196,7 +196,7 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
     };
     // Persisted request defaults - only include non-default values to keep
     // the index lean and stay backward-compatible with older readers.
-    if (e.strategy != kCacheStrategyUnset) j["strategy"] = e.strategy;
+    if (!e.strategy.empty()) j["strategy"] = e.strategy;
     if (e.priority != -1) j["priority"] = e.priority;
     if (!e.credentials.empty()) j["credentials"] = e.credentials;
     if (e.ignoreServerHeaders != -1) j["ignoreServerHeaders"] = e.ignoreServerHeaders;
@@ -269,7 +269,9 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("swrExpiresAt")) e.swrExpiresAt = j["swrExpiresAt"].get<int64_t>();
     // Persisted request defaults (introduced with cross-SDK put). Older entries
     // omit these - leave at the struct's default (sentinel "unset" values).
-    if (j.contains("strategy") && j["strategy"].is_number_integer()) e.strategy = j["strategy"].get<int>();
+    // A pre-release index stored an int here; it reads as unset, so the entry
+    // falls through to the cache-level strategy rather than failing to load.
+    if (j.contains("strategy") && j["strategy"].is_string()) e.strategy = j["strategy"].get<std::string>();
     if (j.contains("priority") && j["priority"].is_number_integer()) e.priority = j["priority"].get<int>();
     if (j.contains("credentials") && j["credentials"].is_string()) e.credentials = j["credentials"].get<std::string>();
     if (j.contains("ignoreServerHeaders") && j["ignoreServerHeaders"].is_number_integer()) e.ignoreServerHeaders = j["ignoreServerHeaders"].get<int>();

@@ -165,7 +165,6 @@ protected:
         return std::async(std::launch::async, [this, requestId, &entered] {
             GetOptions opts;
             opts.strategy = CacheStrategy::CacheFirst;
-            opts.strategySet = true;
             opts.ignoreServerHeaders = true;
             opts.requestId = requestId;
             entered.fetch_add(1);

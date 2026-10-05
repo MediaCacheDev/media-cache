@@ -68,7 +68,19 @@ int64_t resolvePrefetchSecondsToBytes(int64_t prefetchSeconds,
 struct MediaCacheConfig {
     std::string basePath;
     int64_t maxSizeBytes = 500 * 1024 * 1024;  // 500MB
-    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    /**
+     * Cache-level strategy type - a built-in (`CacheStrategy::NetworkFirst`)
+     * or a custom type registered with `registerCacheStrategyFactory`. An
+     * unknown type falls back to cache-first with a warning.
+     */
+    std::string strategy = CacheStrategy::CacheFirst;
+    /** Options for the cache-level strategy (`fallbackAfterMs`, …). */
+    ScalarConfig strategyConfig;
+    /**
+     * Strategies configured once by type, so a bare type - on a request or
+     * persisted on an entry - resolves with these options.
+     */
+    std::vector<StrategyDescriptor> strategies;
     /**
      * Default entry lifetime in seconds. `kTtlUnset` (-1, the default, and any
      * other negative) means "not specified": `Cache-Control` / `Expires`

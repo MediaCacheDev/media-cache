@@ -154,20 +154,6 @@ static NSDictionary* metricsToDict(const mediacache::CacheMetrics& m) {
     };
 }
 
-// Maps the C++ `CacheStrategy` enum (int) to the wire string the JS layer
-// expects on `entry.requestDefaults.strategy`. Mirrors the Android Kotlin
-// `strategyToString` helper to keep the JSON shape symmetric across SDKs.
-static NSString* strategyIntToString(int s) {
-    switch (s) {
-        case 0: return @"cache-first";
-        case 1: return @"network-first";
-        case 2: return @"stale-while-revalidate";
-        case 3: return @"cache-only";
-        case 4: return @"network-only";
-        default: return nil;
-    }
-}
-
 static NSString* priorityIntToString(int p) {
     switch (p) {
         case 0: return @"high";
@@ -195,8 +181,7 @@ static std::optional<mediacache::VideoShape> videoShapeFromWire(id value) {
 // inherit their parent's URL, so we surface it for them too).
 static NSDictionary* requestDefaultsDict(const mediacache::CacheEntry& e) {
     NSMutableDictionary *rd = [NSMutableDictionary dictionary];
-    NSString *strategyStr = strategyIntToString(e.strategy);
-    if (strategyStr) rd[@"strategy"] = strategyStr;
+    if (!e.strategy.empty()) rd[@"strategy"] = [NSString stringWithUTF8String:e.strategy.c_str()];
     NSString *priorityStr = priorityIntToString(e.priority);
     if (priorityStr) rd[@"priority"] = priorityStr;
     if (e.ignoreServerHeaders == 0) rd[@"ignoreServerHeaders"] = @NO;
@@ -297,8 +282,9 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 // (last-write-wins persistence into the entry's `requestDefaults`).
 //
 // Honours the same tristate / sentinel conventions the C-API uses:
-//   - `strategySet` / `prioritySet` flag on the C++ struct so the resolver
-//     can distinguish "JS did not set this" from "JS set it to default".
+//   - a present `strategy` key becomes an explicit type, and `prioritySet`
+//     flags priority, so the resolver can distinguish "JS did not set this"
+//     from "JS set it to default".
 //   - `ignoreServerHeadersTri` / `includeQueryString` map `undefined` to
 //     `-1` so the 3-tier merge falls through to entry/cache config.
 //
@@ -335,8 +321,7 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
     if (!options || (id)options == [NSNull null]) return opts;
 
     if (options[@"strategy"]) {
-        opts.strategy = static_cast<mediacache::CacheStrategy>([options[@"strategy"] intValue]);
-        opts.strategySet = true;
+        opts.strategy = mediacache::strategyTypeFromLegacyInt([options[@"strategy"] intValue]);
     }
     opts.ttl = ttlFromDict(options, @"ttl");
 
@@ -1579,7 +1564,7 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
 
             mediacache::VideoMemberStoreConfig cfg;
             if (config[@"strategy"]) {
-                cfg.strategy = static_cast<mediacache::CacheStrategy>([config[@"strategy"] intValue]);
+                cfg.strategy = mediacache::strategyTypeFromLegacyInt([config[@"strategy"] intValue]);
             }
             cfg.manifestTtl = ttlFromDict(config, @"manifestTtl");
             cfg.segmentTtl = ttlFromDict(config, @"segmentTtl");
@@ -2500,7 +2485,7 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
 
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
-            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>((int)cacheStrategy);
+            sc.cacheStrategy = mediacache::strategyTypeFromLegacyInt((int)cacheStrategy);
 
             auto session = cache->createStreamingSession(
                 std::string(key.UTF8String), std::string(url.UTF8String), sc);
@@ -2538,11 +2523,9 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>((int)downloadMode);
             sc.requestOptions = optsFromDict(options, cache);
-            // TS always serializes a resolved `strategy` for streaming, so
-            // `strategySet` is normally true; fall back to CacheFirst otherwise.
-            sc.cacheStrategy = sc.requestOptions.strategySet
-                ? sc.requestOptions.strategy
-                : mediacache::CacheStrategy::CacheFirst;
+            // TS always serializes a resolved `strategy` for streaming; an
+            // absent one leaves the cache-level strategy in charge.
+            sc.cacheStrategy = sc.requestOptions.strategy;
 
             NSNumber *pb = options[@"prefetchBytes"];
             if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;
@@ -2590,9 +2573,7 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
             mediacache::StreamingConfig sc;
             sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
             sc.requestOptions = optsFromDict(options, cache);
-            sc.cacheStrategy = sc.requestOptions.strategySet
-                ? sc.requestOptions.strategy
-                : mediacache::CacheStrategy::CacheFirst;
+            sc.cacheStrategy = sc.requestOptions.strategy;
 
             NSNumber *pb = options[@"prefetchBytes"];
             if ([pb isKindOfClass:[NSNumber class]]) sc.prefetchBytes = pb.longLongValue;

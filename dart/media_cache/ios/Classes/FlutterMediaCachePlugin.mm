@@ -268,16 +268,6 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // of platform. `refetchable` is derived from the entry's stored URL
     // - `false` for entries inserted via key-only `put(null, ...)`.
     NSMutableDictionary *rd = [NSMutableDictionary dictionary];
-    auto strategyToString = ^NSString*(int s) {
-        switch (s) {
-            case 0: return @"cache-first";
-            case 1: return @"network-first";
-            case 2: return @"stale-while-revalidate";
-            case 3: return @"cache-only";
-            case 4: return @"network-only";
-            default: return nil;
-        }
-    };
     auto priorityToString = ^NSString*(int p) {
         switch (p) {
             case 0: return @"high";
@@ -287,8 +277,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             default: return nil;
         }
     };
-    NSString *sStr = strategyToString(e.strategy);
-    if (sStr) rd[@"strategy"] = sStr;
+    if (!e.strategy.empty()) rd[@"strategy"] = [NSString stringWithUTF8String:e.strategy.c_str()];
     NSString *pStr = priorityToString(e.priority);
     if (pStr) rd[@"priority"] = pStr;
     if (e.ignoreServerHeaders == 0) rd[@"ignoreServerHeaders"] = @NO;
@@ -593,7 +582,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>(intArg(args, @"downloadMode", 0));
-            sc.cacheStrategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"cacheStrategy", 0));
+            sc.cacheStrategy = mediacache::strategyTypeFromLegacyInt(intArg(args, @"cacheStrategy", 0));
             auto session = cache->createStreamingSession(
                 std::string([strArg(args, @"key") UTF8String]),
                 std::string([strArg(args, @"url") UTF8String]), sc);
@@ -604,15 +593,14 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             // Full per-request option bundle, serialized like get() - makes the
             // streamed video a first-class cache entry. Signed-URL resolution
             // ran in Dart; the resolved url is passed here. The wire `strategy`
-            // (from options) is used so strategySet flips on the C++ GetOptions.
+            // (from options) is always explicit.
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::StreamingConfig sc;
             sc.downloadMode = static_cast<mediacache::DownloadMode>(intArg(args, @"downloadMode", 0));
 
             mediacache::GetOptions opts;
-            opts.strategy = static_cast<mediacache::CacheStrategy>(
+            opts.strategy = mediacache::strategyTypeFromLegacyInt(
                 intArg(args, @"strategy", intArg(args, @"cacheStrategy", 0)));
-            opts.strategySet = true;
             {
                 id ttlVal = args[@"ttl"];
                 opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
@@ -685,8 +673,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             sc.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
 
             mediacache::GetOptions opts;
-            opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
-            opts.strategySet = true;
+            opts.strategy = mediacache::strategyTypeFromLegacyInt(intArg(args, @"strategy", 0));
             {
                 id ttlVal = args[@"ttl"];
                 opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;
@@ -926,7 +913,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"createVideoMemberStore"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::VideoMemberStoreConfig cfg;
-            cfg.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
+            cfg.strategy = mediacache::strategyTypeFromLegacyInt(intArg(args, @"strategy", 0));
             cfg.manifestTtl = ttlArg(args, @"manifestTtl");
             cfg.segmentTtl  = ttlArg(args, @"segmentTtl");
             cfg.keyTtl      = ttlArg(args, @"keyTtl");
@@ -1336,8 +1323,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     // Absent ⇒ unset: the engine uses the entry's strategy, then the cache default.
     id strategyVal = args[@"strategy"];
     if (strategyVal && strategyVal != [NSNull null]) {
-        opts.strategy = static_cast<mediacache::CacheStrategy>([strategyVal intValue]);
-        opts.strategySet = true;
+        opts.strategy = mediacache::strategyTypeFromLegacyInt([strategyVal intValue]);
     }
     {
         id ttlVal = args[@"ttl"];
@@ -1486,13 +1472,15 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
 // CacheRequestOptions field out of the MethodChannel `args` dict into a
 // C++ GetOptions, with the same "always treat strategy/priority as
 // explicit" semantics as the JS / Kotlin / Swift bridges (`put`-flavoured
-// calls always carry deliberate intent - without `strategySet=true` the
-// 3-tier resolver would silently override with the cache-level default).
+// calls always carry deliberate intent - an unset strategy would let the
+// 3-tier resolver silently override with the cache-level default).
 static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
                                               mediacache::MediaCache* cache) {
     mediacache::GetOptions opts;
-    opts.strategy = static_cast<mediacache::CacheStrategy>(intArg(args, @"strategy", 0));
-    opts.strategySet = intArg(args, @"strategySet", 1) != 0;
+    const int strategy = intArg(args, @"strategy", 0);
+    if (intArg(args, @"strategySet", 1) != 0 || strategy != 0) {
+        opts.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
+    }
     {
         id ttlVal = args[@"ttl"];
         opts.ttl = (ttlVal && ttlVal != [NSNull null]) ? [ttlVal longLongValue] : -1;

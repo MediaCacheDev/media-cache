@@ -216,16 +216,6 @@ SessionWrapper* castSession(mc_session_t s) {
     return static_cast<SessionWrapper*>(s);
 }
 
-CacheStrategy intToStrategy(int s) {
-    switch (s) {
-        case 1:  return CacheStrategy::NetworkFirst;
-        case 2:  return CacheStrategy::StaleWhileRevalidate;
-        case 3:  return CacheStrategy::CacheOnly;
-        case 4:  return CacheStrategy::NetworkOnly;
-        default: return CacheStrategy::CacheFirst;
-    }
-}
-
 // Bridge: retry policy JSON is parsed via the shared helper in
 // retry_policy_json.h (std::string_view). This keeps parsing logic
 // centralized across mediacache_capi, MCNativeCache.mm and jni_bridge.cpp.
@@ -256,7 +246,7 @@ struct EntryStrBuf {
 };
 
 void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf& buf) {
-    out.strategy = e.strategy;
+    out.strategy = legacyIntFromStrategyType(e.strategy);
     out.priority_default = e.priority;
     out.ignore_server_headers = e.ignoreServerHeaders;
     out.include_query_string = e.includeQueryString;
@@ -323,7 +313,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.strategy = intToStrategy(c->strategy);
+    cfg.strategy = strategyTypeFromLegacyInt(c->strategy);
     cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
@@ -597,8 +587,10 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
 static GetOptions optsFromC(const mc_get_options_t* c) {
     GetOptions opts;
     opts.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms);
-    opts.strategy = intToStrategy(c->strategy);
-    opts.strategySet = (c->strategy_set != 0);
+    // 0 doubles as "unset" unless `strategy_set` says the caller meant cache-first.
+    if (c->strategy_set != 0 || c->strategy != 0) {
+        opts.strategy = strategyTypeFromLegacyInt(c->strategy);
+    }
     opts.ttl = c->ttl;
     if (c->cache_key) opts.cacheKey = c->cache_key;
     opts.ignoreServerHeaders = c->ignore_server_headers != 0;
@@ -852,9 +844,9 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         // Strategy: prefer the explicit one on the options bundle (so callers
         // that build a single mc_get_options_t don't have to also pass it
         // positionally); fall back to the positional arg otherwise.
-        config.cacheStrategy = config.requestOptions.strategySet
+        config.cacheStrategy = !config.requestOptions.strategy.empty()
             ? config.requestOptions.strategy
-            : intToStrategy(cache_strategy);
+            : std::string(strategyTypeFromLegacyInt(cache_strategy));
         // Per-session head-prefetch override (0 = unset → cache-level default).
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
@@ -867,7 +859,7 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
             config.prefetchWindowMs = options->fetch_ahead_seconds * 1000;
         }
     } else {
-        config.cacheStrategy = intToStrategy(cache_strategy);
+        config.cacheStrategy = strategyTypeFromLegacyInt(cache_strategy);
     }
 
     // NOTE: no ensureIndexEntry() here - createStreamingSession() now owns
@@ -901,9 +893,7 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
     config.downloadMode = DownloadMode::Progressive;  // feed warm is always progressive
     if (options) {
         config.requestOptions = optsFromCWithRetry(cast(cache), options);
-        config.cacheStrategy = config.requestOptions.strategySet
-            ? config.requestOptions.strategy
-            : CacheStrategy::CacheFirst;
+        config.cacheStrategy = config.requestOptions.strategy;
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
         config.videoStorageMode = videoShapeFromAbi(options->video_storage_mode);
@@ -1588,7 +1578,7 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     if (!cache || !config) return nullptr;
 
     VideoMemberStoreConfig cfg;
-    cfg.strategy = intToStrategy(config->strategy);
+    cfg.strategy = strategyTypeFromLegacyInt(config->strategy);
     cfg.manifestTtl = config->manifest_ttl_sec;
     cfg.segmentTtl = config->segment_ttl_sec;
     cfg.keyTtl = config->key_ttl_sec;

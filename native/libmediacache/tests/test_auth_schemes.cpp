@@ -387,7 +387,6 @@ TEST_F(AuthTest, BackgroundRevalidationReplaysStoredCredentials) {
 
     GetOptions stale;
     stale.strategy = CacheStrategy::StaleWhileRevalidate;
-    stale.strategySet = true;
     stale.ttl = 0;
     GetResult served = cache->get(url, stale);
     EXPECT_TRUE(served.fromCache);
@@ -414,7 +413,6 @@ TEST_F(AuthTest, NetworkOnlyStillReplaysStoredCredentials) {
 
     GetOptions bare;
     bare.strategy = CacheStrategy::NetworkOnly;
-    bare.strategySet = true;
     GetResult fresh = cache->get(url, bare);
 
     EXPECT_FALSE(fresh.fromCache);
@@ -449,7 +447,6 @@ TEST_F(AuthTest, A401OnAReusedSignatureNeitherReMintsNorInvalidatesTheCachedCopy
     std::atomic<int> minted{0};
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.resolveSignedUrl = [&minted, first, second, farFuture](const std::string&) {
         return SignedUrlResult{++minted == 1 ? first : second, farFuture};
     };

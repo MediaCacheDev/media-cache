@@ -5,8 +5,12 @@
 #include "download_manager.h"
 #include "event_emitter.h"
 #include "retry_policy.h"
+#include "strategy_types.h"
+#include "scalar_config.h"
+#include <chrono>
 #include <condition_variable>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -20,14 +24,9 @@ namespace mediacache {
 class RangeStore;
 class EvictionManager;
 class CachePluginRegistry;
-
-enum class CacheStrategy {
-    CacheFirst,
-    NetworkFirst,
-    StaleWhileRevalidate,
-    CacheOnly,
-    NetworkOnly
-};
+class ICacheStrategy;
+class StrategyHandler;
+class StrategyRegistry;
 
 struct SignedUrlResult {
     std::string url;
@@ -66,18 +65,25 @@ struct TtlResult {
 };
 
 struct GetOptions {
-    CacheStrategy strategy = CacheStrategy::CacheFirst;
     /**
-     * True when the caller explicitly set `strategy`; false (default) means
-     * "fall through to entry/config in `resolveFetchContext`". Required because
-     * the enum has no sentinel value - the JS contract is `undefined` =
-     * "not set", which we encode as a parallel boolean here.
+     * Strategy type for this request (`CacheStrategy::NetworkFirst`, or a
+     * custom type). Empty = unset: the type stored on the entry, then the
+     * cache-level strategy. An explicit type nothing provides fails the
+     * request with `UNKNOWN_STRATEGY`.
      */
-    bool strategySet = false;
+    std::string strategy;
+    /**
+     * One-off options for `strategy` - a fresh instance is built for this
+     * request only; the registered one is untouched. Never persisted.
+     */
+    ScalarConfig strategyConfig;
     int64_t ttl = kTtlUnset;  // -1 = use server headers, 0 = expire immediately, >0 = seconds
     std::vector<std::string> tags;
     DownloadPriority priority = DownloadPriority::Normal;
-    /** True when the caller explicitly set `priority`; see `strategySet`. */
+    /**
+     * True when the caller explicitly set `priority`; false means "fall
+     * through to the entry" - `Normal` doubles as the unset value otherwise.
+     */
     bool prioritySet = false;
     std::string cacheKey;
     std::unordered_map<std::string, std::string> headers;
@@ -174,11 +180,12 @@ struct GetResult {
     std::string error;
     /**
      * Stable code for a failure; empty on success and for failures that only
-     * have a message. Currently the one value is `"REQUEST_SUPPRESSED"` - the
-     * negative cache answered from a remembered failure and **no request was
-     * made**. Host SDKs map it to their typed error so a caller can tell "this
-     * failed" from "we did not even ask"; `getFailure(key)` has the detail,
-     * including when the asset will next be probed.
+     * have a message. `"REQUEST_SUPPRESSED"` means the negative cache answered
+     * from a remembered failure and **no request was made** - host SDKs map it
+     * to their typed error so a caller can tell "this failed" from "we did not
+     * even ask"; `getFailure(key)` has the detail, including when the asset
+     * will next be probed. The strategy layer adds `UNKNOWN_STRATEGY`,
+     * `STRATEGY_RESULT_INVALID` and `DEADLINE_EXCEEDED`.
      */
     std::string errorCode;
 };
@@ -206,7 +213,7 @@ public:
      * cache's identity and obey its level. Silent until then, which is what a
      * standalone use of it (and most of the test suite) wants.
      */
-    void setLog(log::Logger log) { log_ = std::move(log); }
+    void setLog(log::Logger log);
     StrategyEngine(CacheIndex& index, RangeStore& store,
                    DownloadManager& downloads, EvictionManager& eviction,
                    EventEmitter* events = nullptr);
@@ -285,7 +292,18 @@ public:
      */
     void withdrawAllCallers(const std::string& key);
 
-    void setStrategy(CacheStrategy strategy);
+    /**
+     * The cache-level strategy plus the `strategies` list - descriptors
+     * configured once, so a bare type resolves to the same options wherever it
+     * is referenced. Resolution order is in {@link StrategyRegistry}.
+     */
+    void setStrategies(const StrategyDescriptor& cacheLevel,
+                       const std::vector<StrategyDescriptor>& strategies = {});
+    void setStrategy(const std::string& type) { setStrategies({type, {}}); }
+    /** The cache-level strategy's type. */
+    std::string strategy() const;
+    /** The streaming behaviour of `type` on this cache (empty = cache-level). */
+    StreamingBehaviour streamingBehaviourFor(const std::string& type) const;
     void setTtl(int64_t seconds);
     void setIgnoreServerHeaders(bool ignore);
     /**
@@ -338,6 +356,7 @@ public:
     void setPluginRegistry(CachePluginRegistry* plugins);
 
 private:
+    friend class StrategyHandler;
 
     log::Logger log_;
 
@@ -352,7 +371,10 @@ private:
     EvictionManager& eviction_;
     EventEmitter* events_ = nullptr;
     CachePluginRegistry* plugins_ = nullptr;
-    CacheStrategy strategy_ = CacheStrategy::CacheFirst;
+    /** Replaced wholesale by `setStrategies`, so readers take a copy of the pointer. */
+    std::shared_ptr<StrategyRegistry> strategies_;
+    mutable std::mutex strategiesMutex_;
+    std::shared_ptr<StrategyRegistry> strategyRegistry() const;
     int64_t ttl_ = kTtlUnset;
     int64_t staleIfError_ = kStaleIfErrorUnlimited;
     bool ignoreServerHeaders_ = false;
@@ -423,11 +445,28 @@ private:
                                  const std::string& url,
                                  const GetOptions& opts);
 
-    GetResult executeCacheFirst(const std::string& key, const std::string& url, const GetOptions& opts);
-    GetResult executeNetworkFirst(const std::string& key, const std::string& url, const GetOptions& opts);
-    GetResult executeSWR(const std::string& key, const std::string& url, const GetOptions& opts);
-    GetResult executeCacheOnly(const std::string& key, const std::string& url, const GetOptions& opts);
-    GetResult executeNetworkOnly(const std::string& key, const std::string& url, const GetOptions& opts);
+    /**
+     * The strategy for this request: the explicit type (null when unknown),
+     * else the entry's stored type (unregistered falls back), else the cache's.
+     */
+    std::shared_ptr<ICacheStrategy> selectStrategy(const std::string& key, const GetOptions& opts,
+                                                   StrategyRegistry& registry);
+    /** Run `strategy.handle()` and enforce what the engine owns: miss accounting, result provenance. */
+    GetResult runStrategy(ICacheStrategy& strategy, const std::string& key,
+                          const std::string& url, const GetOptions& opts);
+    Freshness freshnessOf(const std::optional<CacheEntry>& entry) const;
+
+    // ── Strategy building blocks (reached through StrategyHandler) ─────────
+    /** A servable hit: touch, persist call-time defaults, assemble, `cacheWillRead`, report. */
+    GetResult serveHit(const std::string& key, const std::string& url, const GetOptions& opts,
+                       CacheEntry entry, std::chrono::steady_clock::time_point startedAt);
+    /** Network-only's fetch: bypasses the cache as a source of bytes and as a destination. */
+    GetResult fetchWithoutStore(const std::string& key, const std::string& url, const GetOptions& opts);
+    /** Fire-and-forget conditional refetch; a 304 refreshes the entry, a 200 replaces it. */
+    void revalidateInBackground(const std::string& key, const std::string& url, const GetOptions& opts);
+    /** `fetchAndStore` on a tracked worker thread, for a caller that may stop waiting. */
+    std::shared_future<GetResult> fetchAndStoreDetached(const std::string& key, const std::string& url,
+                                                        const GetOptions& opts);
 
     GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
     GetResult fetchAndStoreLeader(const std::string& key, const std::string& url, const GetOptions& opts);
@@ -436,12 +475,12 @@ private:
      * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch
      * (signed-URL aware, reusing {@link SignedUrlSession}), persists them under
      * `key`, and returns only the requested bytes. Bypasses the whole-file
-     * `execute*`/leader completeness logic. `opts.fromBytes/toBytes` must be
-     * a valid byte window (`toBytes > fromBytes >= 0`). `strategy` is the
-     * already-resolved (3-tier) strategy for this call.
+     * strategy/leader completeness logic. `opts.fromBytes/toBytes` must be
+     * a valid byte window (`toBytes > fromBytes >= 0`). `streaming` is the
+     * resolved strategy's declared behaviour; ranges never call `handle()`.
      */
     GetResult getRange(const std::string& key, const std::string& url,
-                       const GetOptions& opts, CacheStrategy strategy);
+                       const GetOptions& opts, StreamingBehaviour streaming);
     /**
      * Seconds-window slice get for a progressive MP4 - resolves
      * `opts.fromSeconds/toSeconds` to a byte window via the moov, then
@@ -449,7 +488,7 @@ private:
      * error) when the window can't be resolved. See {@link GetOptions}.
      */
     GetResult getRangeBySeconds(const std::string& key, const std::string& url,
-                                const GetOptions& opts, CacheStrategy strategy);
+                                const GetOptions& opts, StreamingBehaviour streaming);
     /**
      * Probe + locate/parse the `moov` and convert a `[fromSeconds,toSeconds)` window to
      * `[fromBytes,toBytes)`. Returns `nullopt` when the asset isn't
@@ -457,7 +496,7 @@ private:
      */
     std::optional<std::pair<int64_t, int64_t>> resolveSecondsToByteRange(
         const std::string& key, const std::string& url, const GetOptions& opts,
-        CacheStrategy strategy);
+        StreamingBehaviour streaming);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
 
@@ -564,7 +603,7 @@ TtlResult resolveTtl(
  * POD so the resolver can be unit-tested without a full `MediaCache`.
  */
 struct FetchContextDefaults {
-    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    std::string strategy = CacheStrategy::CacheFirst;
     bool ignoreServerHeaders = false;
     bool includeQueryString = true;
     std::unordered_map<std::string, std::string> headers;
@@ -580,7 +619,7 @@ struct FetchContextDefaults {
  * cache-level config (`defaults`). Mirrors the JS `ResolvedFetchContext`.
  */
 struct ResolvedFetchContext {
-    CacheStrategy strategy = CacheStrategy::CacheFirst;
+    std::string strategy = CacheStrategy::CacheFirst;
     DownloadPriority priority = DownloadPriority::Normal;
     std::unordered_map<std::string, std::string> headers;
     std::string credentials;

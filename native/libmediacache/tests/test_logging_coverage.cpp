@@ -292,7 +292,6 @@ TEST(LoggingCoverage, AReplacedCachedCopySaysSoBeforeItGoes) {
     h.serve(url, std::string(50, 'b'));
     GetOptions refetch;
     refetch.strategy = CacheStrategy::NetworkFirst;
-    refetch.strategySet = true;
     ASSERT_TRUE(h.cache->get(url, refetch).error.empty());
 
     Record replaced;
@@ -317,7 +316,6 @@ TEST(LoggingCoverage, ARefusedRefetchReplacesNothing) {
     h.serve(url, "<Error><Code>AccessDenied</Code></Error>", 403);
     GetOptions refetch;
     refetch.strategy = CacheStrategy::NetworkFirst;
-    refetch.strategySet = true;
     h.cache->get(url, refetch);
 
     EXPECT_EQ(h.recorder.count("cache.replaced"), 0u);

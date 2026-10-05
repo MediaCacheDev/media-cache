@@ -87,7 +87,6 @@ protected:
     static GetOptions networkFirst() {
         GetOptions opts = noRetries();
         opts.strategy = CacheStrategy::NetworkFirst;
-        opts.strategySet = true;
         return opts;
     }
 

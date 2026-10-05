@@ -76,8 +76,7 @@ GetOptions parseOptionsObject(jsi::Runtime& rt,
   jsi::Object o = maybeOpts.getObject(rt);
 
   if (hasProp(rt, o, "strategy")) {
-    opts.strategy = static_cast<CacheStrategy>(optInt(rt, o, "strategy", 0));
-    opts.strategySet = true;
+    opts.strategy = strategyTypeFromLegacyInt(static_cast<int>(optInt(rt, o, "strategy", 0)));
   }
   opts.ttl = optInt64(rt, o, "ttl", -1);
 

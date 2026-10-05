@@ -177,7 +177,6 @@ TEST_F(StrategyOfflineTest, NetworkFirst_FreshFallbackAlwaysAllowed) {
     engine->setStaleIfError(0);  // strict must NOT affect fresh entries
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_TRUE(r.fromCache);
@@ -191,7 +190,6 @@ TEST_F(StrategyOfflineTest, NetworkFirst_ExpiredFallbackWithinDefaultWindow) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_TRUE(r.fromCache);
@@ -205,7 +203,6 @@ TEST_F(StrategyOfflineTest, NetworkFirst_ExpiredFallbackGatedInStrictMode) {
     engine->setStaleIfError(0);
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_FALSE(r.fromCache);
@@ -222,7 +219,6 @@ TEST_F(StrategyOfflineTest, SWR_TooStale_NetworkFail_ServesStaleByDefault) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::StaleWhileRevalidate;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_GE(mockHttp->getRequestCount(url), 1);
@@ -238,7 +234,6 @@ TEST_F(StrategyOfflineTest, SWR_TooStale_NetworkFail_StrictModeErrors) {
     engine->setStaleIfError(0);
     GetOptions opts;
     opts.strategy = CacheStrategy::StaleWhileRevalidate;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_FALSE(r.fromCache);
@@ -252,7 +247,6 @@ TEST_F(StrategyOfflineTest, CacheOnly_Miss_CarriesError) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::CacheOnly;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_FALSE(r.fromCache);
@@ -268,7 +262,6 @@ TEST_F(StrategyOfflineTest, CacheOnly_Expired_CarriesError_NoStaleIfError) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::CacheOnly;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     // staleIfError is a last resort after a FAILED network attempt; cache-only
@@ -287,7 +280,6 @@ TEST_F(StrategyOfflineTest, NetworkOnly_TransportFail_CarriesError_NoFallback) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     EXPECT_FALSE(r.fromCache);
@@ -302,7 +294,6 @@ TEST_F(StrategyOfflineTest, NetworkOnly_404_IsAnError) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
     GetResult r = engine->get(url, opts);
 
     // Parity with the JS core: any non-2xx rejects - a 404 must not

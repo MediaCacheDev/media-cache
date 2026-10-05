@@ -25,19 +25,8 @@ namespace jsi = facebook::jsi;
 namespace {
 
 // The wire strings JS expects on `entry.requestDefaults`. The bridges spell
-// these out per platform - `strategyIntToString` in `MediaCacheModule.mm`,
-// `strategyToString` in the Kotlin module - and this path serves both.
-const char* strategyToWire(int s) {
-  switch (s) {
-    case 0: return "cache-first";
-    case 1: return "network-first";
-    case 2: return "stale-while-revalidate";
-    case 3: return "cache-only";
-    case 4: return "network-only";
-    default: return nullptr;
-  }
-}
-
+// these out per platform - `priorityIntToString` in `MediaCacheModule.mm`,
+// `priorityToString` in the Kotlin module - and this path serves both.
 const char* priorityToWire(int p) {
   switch (p) {
     case 0: return "high";
@@ -52,8 +41,8 @@ const char* priorityToWire(int p) {
 // `requestDefaultsDict` (iOS) and `entryToMap` (Android) build it.
 jsi::Object requestDefaultsObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   jsi::Object rd(rt);
-  if (const char* s = strategyToWire(e.strategy)) {
-    rd.setProperty(rt, "strategy", jsi::String::createFromUtf8(rt, s));
+  if (!e.strategy.empty()) {
+    rd.setProperty(rt, "strategy", jsi::String::createFromUtf8(rt, e.strategy));
   }
   if (const char* p = priorityToWire(e.priority)) {
     rd.setProperty(rt, "priority", jsi::String::createFromUtf8(rt, p));

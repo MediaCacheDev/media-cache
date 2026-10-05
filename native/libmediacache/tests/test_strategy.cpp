@@ -190,7 +190,6 @@ TEST_F(StrategyTest, NetworkOnly_ReturnsTheBodyAtAPathOutsideTheCache) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
     GetResult result = engine->get(url, opts);
 
     ASSERT_FALSE(result.uri.empty()) << result.error;
@@ -208,7 +207,6 @@ TEST_F(StrategyTest, NetworkOnly_BodyIsRemovedByClearAndWhenTheStoreReopens) {
     setMockResponse(url, {5, 5});
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
 
     GetResult first = engine->get(url, opts);
     ASSERT_TRUE(fs::exists(first.uri));

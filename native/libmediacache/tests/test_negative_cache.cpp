@@ -374,7 +374,6 @@ TEST_F(NegativeCacheTest, SuppressesNetworkOnlyToo) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
 
     engine->get(kUrlA, opts);
     EXPECT_EQ(engine->get(kUrlA, opts).errorCode, "REQUEST_SUPPRESSED");

@@ -1,4 +1,5 @@
 #include <mediacache/strategy_engine.h>
+#include <mediacache/cache_strategy.h>
 #include <functional>
 #include <cstdint>
 #include <mediacache/range_store.h>
@@ -102,7 +103,9 @@ TtlResult resolveTtl(
 StrategyEngine::StrategyEngine(CacheIndex& index, RangeStore& store,
                                DownloadManager& downloads, EvictionManager& eviction,
                                EventEmitter* events)
-    : index_(index), store_(store), downloads_(downloads), eviction_(eviction), events_(events) {}
+    : index_(index), store_(store), downloads_(downloads), eviction_(eviction), events_(events),
+      strategies_(std::make_shared<StrategyRegistry>(
+          StrategyDescriptor{CacheStrategy::CacheFirst, {}}, std::vector<StrategyDescriptor>{})) {}
 
 // ──────────────────────────────────────────────────────────────────────────
 // Filename derivation (download path)
@@ -238,36 +241,28 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
         events_->emit(ev);
     }
 
-    // 3-tier strategy resolution: opts (if explicit) > entry > config default.
-    // Mirrors the JS resolveWithStrategy peek so a stored entry.strategy
-    // (set by put() or a past get()) drives the dispatch.
-    //
-    // Legacy callers signal "use the cache-level default" by leaving
-    // `opts.strategy` at its struct-default value (`CacheFirst`); newer
-    // callers may set `opts.strategySet = true` to explicitly request
-    // CacheFirst even when the entry/config say otherwise.
-    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
-    CacheStrategy strategy;
-    if (optsHasStrategy) {
-        strategy = opts.strategy;
-    } else {
-        auto peekEntry = index_.get(key);
-        if (peekEntry.has_value() && peekEntry->strategy != kCacheStrategyUnset) {
-            strategy = static_cast<CacheStrategy>(peekEntry->strategy);
-        } else {
-            strategy = strategy_;
-        }
+    auto registry = strategyRegistry();
+    auto strategy = selectStrategy(key, opts, *registry);
+    if (!strategy) {
+        GetResult r;
+        r.key = key;
+        r.error = "Unknown cache strategy: " + opts.strategy;
+        r.errorCode = MC_ERROR_UNKNOWN_STRATEGY;
+        return r;
     }
+    const std::string strategyType = strategy->type();
 
     // SWR needs stale entries to remain in the index so it can serve them
-    // while background-revalidating; skip lazy eviction for that strategy.
-    // stale-if-error (RFC 5861) additionally makes expired bytes a legitimate
-    // last resort when the refetch fails, so lazy TTL eviction must not
-    // destroy an entry the effective policy could still serve - only evict
-    // when stale-if-error is disabled (0) or the entry is past its window.
-    // (Strategy dispatch still refetches expired entries; keeping the bytes
-    // does not cause stale serving on the happy path.)
-    if (strategy != CacheStrategy::StaleWhileRevalidate) {
+    // while background-revalidating, and a custom strategy may serve them for
+    // reasons of its own, so only the built-ins that never serve past expiry
+    // evict lazily. stale-if-error (RFC 5861) additionally makes expired bytes
+    // a legitimate last resort when the refetch fails, so lazy TTL eviction
+    // must not destroy an entry the effective policy could still serve - only
+    // evict when stale-if-error is disabled (0) or the entry is past its
+    // window. (Strategy dispatch still refetches expired entries; keeping the
+    // bytes does not cause stale serving on the happy path.)
+    if (isBuiltInStrategyType(strategyType) &&
+        strategyType != CacheStrategy::StaleWhileRevalidate) {
         auto peek = index_.get(key);
         const bool preserveForStaleIfError =
             peek.has_value() && staleIfErrorAllows(*peek, opts);
@@ -280,29 +275,18 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     // (cacheWillRead / cacheWillWrite) can still be recovered from.
     auto dispatch = [&]() -> GetResult {
         // Byte-range slice get → composite offset path (design §4j). Routed here
-        // (after key/strategy resolution) so it honours the resolved strategy
-        // but bypasses the whole-file execute*/leader completeness logic.
+        // (after key/strategy resolution) so it honours the resolved strategy's
+        // streaming behaviour but bypasses `handle()` and the whole-file leader
+        // completeness logic.
         if (opts.fromBytes >= 0 && opts.toBytes > opts.fromBytes) {
-            return getRange(key, url, opts, strategy);
+            return getRange(key, url, opts, strategy->streaming());
         }
         // Seconds-window slice get (progressive MP4) → resolve via moov, then
         // run the byte path. Only when no explicit byte range was given.
         if (opts.fromSeconds >= 0 && opts.toSeconds > opts.fromSeconds) {
-            return getRangeBySeconds(key, url, opts, strategy);
+            return getRangeBySeconds(key, url, opts, strategy->streaming());
         }
-        switch (strategy) {
-            case CacheStrategy::CacheFirst:
-                return executeCacheFirst(key, url, opts);
-            case CacheStrategy::NetworkFirst:
-                return executeNetworkFirst(key, url, opts);
-            case CacheStrategy::StaleWhileRevalidate:
-                return executeSWR(key, url, opts);
-            case CacheStrategy::CacheOnly:
-                return executeCacheOnly(key, url, opts);
-            case CacheStrategy::NetworkOnly:
-                return executeNetworkOnly(key, url, opts);
-        }
-        return executeCacheFirst(key, url, opts);
+        return runStrategy(*strategy, key, url, opts);
     };
 
     if (!plugins_ || plugins_->empty()) {
@@ -484,282 +468,223 @@ std::optional<GetResult> StrategyEngine::tryServeStaleOnError(const std::string&
     return result;
 }
 
-GetResult StrategyEngine::executeCacheFirst(const std::string& key, const std::string& url,
+std::shared_ptr<ICacheStrategy> StrategyEngine::selectStrategy(const std::string& key,
+                                                               const GetOptions& opts,
+                                                               StrategyRegistry& registry) {
+    // Three tiers, as in the JS core: the request, then the type the entry was
+    // fetched with (set by put() or a past get()), then the cache's.
+    if (!opts.strategy.empty()) return registry.forRequest(opts.strategy, opts.strategyConfig);
+    auto entry = index_.get(key);
+    if (entry.has_value() && !entry->strategy.empty()) {
+        return registry.forStoredType(entry->strategy, key);
+    }
+    return registry.cacheLevel();
+}
+
+GetResult StrategyEngine::runStrategy(ICacheStrategy& strategy, const std::string& key,
+                                      const std::string& url, const GetOptions& opts) {
+    auto entry = index_.get(key);
+    const Freshness freshness = freshnessOf(entry);
+    StrategyHandler handler(*this, key, url, opts, std::move(entry), freshness);
+    GetResult result = strategy.handle(handler);
+
+    // A strategy that looked in the cache, found nothing and never went to the
+    // network (cache-only, or a custom one deciding not to) still missed.
+    if (handler.missPending_) {
+        handler.missPending_ = false;
+        reportMiss(key);
+    }
+    if (result.error.empty() && !handler.producedHere(result)) {
+        GetResult invalid;
+        invalid.key = key;
+        invalid.error = "strategy \"" + strategy.type() +
+                        "\" returned a result no building block produced";
+        invalid.errorCode = MC_ERROR_STRATEGY_RESULT_INVALID;
+        return invalid;
+    }
+    return result;
+}
+
+Freshness StrategyEngine::freshnessOf(const std::optional<CacheEntry>& entry) const {
+    if (!entry.has_value()) return Freshness::Missing;
+    const bool expired = isExpired(*entry);
+    if (!expired && !entry->stale) return Freshness::Fresh;
+    // Must-revalidate entries are stale whatever their age. Past expiry, the
+    // stale-while-revalidate window decides; no server-provided window means
+    // unlimited, since choosing SWR is already consent to stale serving.
+    if (entry->stale || !expired || entry->swrExpiresAt <= 0) return Freshness::Stale;
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+    return now < entry->swrExpiresAt ? Freshness::Stale : Freshness::Expired;
+}
+
+GetResult StrategyEngine::serveHit(const std::string& key, const std::string& url,
+                                   const GetOptions& opts, CacheEntry entry,
+                                   std::chrono::steady_clock::time_point startedAt) {
+    eviction_.touch(key);
+    // Write call-time options into entry.requestDefaults (last-wins).
+    applyRequestDefaultsToEntry(entry, opts);
+    index_.put(entry);
+    GetResult result;
+    result.key = key;
+    result.fromCache = true;
+    result.sizeBytes = entry.cachedBytes;
+    if (entry.totalSize > 0) {
+        auto assembled = store_.assembleFile(key, entry.totalSize);
+        if (assembled.has_value()) {
+            result.uri = assembled->string();
+        }
+    }
+    applyCacheWillRead(plugins_, url, key, &opts, result.uri);
+    reportHit(key, entry.cachedBytes, startedAt);
+    return result;
+}
+
+void StrategyEngine::revalidateInBackground(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
-    const auto startedAt = std::chrono::steady_clock::now();
     auto entry = index_.get(key);
-    if (entry.has_value() && !entry->stale && !isExpired(*entry) && canServeCachedOrSelfHeal(key, *entry)) {
-        eviction_.touch(key);
-        // Write call-time options into entry.requestDefaults (last-wins).
-        applyRequestDefaultsToEntry(*entry, opts);
-        index_.put(*entry);
-        GetResult result;
-        result.key = key;
-        result.fromCache = true;
-        result.sizeBytes = entry->cachedBytes;
-        if (entry->totalSize > 0) {
-            auto assembled = store_.assembleFile(key, entry->totalSize);
-            if (assembled.has_value()) {
-                result.uri = assembled->string();
-            }
+    // Background revalidation with conditional headers. The credentials come
+    // from the entry as well as the call: nobody is waiting on this request, so
+    // a caller that omitted the token it originally supplied would otherwise
+    // send an unauthenticated conditional GET, take a 401, and quietly never
+    // refresh. `resolveFetchContext` applies the same precedence on the
+    // foreground paths.
+    DownloadRequest req;
+    req.key = key;
+    req.url = url;
+    req.priority = DownloadPriority::Low;
+    req.headers = replayRequestHeaders(entry.has_value() ? &*entry : nullptr, opts);
+    req.timeouts = opts.timeouts;
+    if (entry.has_value() && !entry->etag.empty()) {
+        req.headers["If-None-Match"] = entry->etag;
+    }
+    if (entry.has_value() && !entry->lastModified.empty()) {
+        req.headers["If-Modified-Since"] = entry->lastModified;
+    }
+    auto tags = opts.tags;
+    int64_t optsTtl = opts.ttl;
+    int64_t defTtl = ttl_;
+    bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
+    // Background revalidation only writes new bytes when the server returns
+    // 200 (not 304). Set the on-disk filename now so the first chunk in
+    // `RangeStore::writeRange` lands at the right path. Idempotent for keys
+    // that already have one.
+    ensureDownloadFilename(key, url, opts);
+    downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
+        if (!dr.success) {
+            // The caller already has its (stale) bytes and has moved on, so
+            // this failure has no other way to be noticed - until the entry
+            // never refreshes and someone asks why.
+            MC_WARN(log_, MC_LOG_EVENT_REVALIDATE_FAILED,
+                    log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                    log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
+                    log::code(dr.httpStatus > 0 ? MC_ERROR_HTTP_ERROR
+                                                : MC_ERROR_NETWORK_TIMEOUT));
+            return;
         }
-        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-        reportHit(key, entry->cachedBytes, startedAt);
-        return result;
-    }
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        TtlResult ttlResult = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
 
-    // Consulted here rather than left to `fetchAndStore` purely for the
-    // accounting: a request that never left is not a cache miss, and counting
-    // it as one would let a broken asset re-requested on every render drag the
-    // hit rate to nothing. It is still checked *after* the fresh-hit path
-    // above, so a good cached copy is always served whatever the last
-    // revalidation did.
-    if (auto suppressed = consultNegativeCache(key, opts)) {
-        // Suppression stops the *request*, not the serve. The entry skipped
-        // above may still hold bytes that stale-if-error can hand over, and
-        // that composition is the whole reason the record is an annotation on
-        // the entry rather than an entry of its own: the caller gets pixels and
-        // the origin is still spared.
-        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
-        return suppressedResult(key, *suppressed);
-    }
-
-    reportMiss(key);
-
-    GetResult net = fetchAndStore(key, url, opts);
-    if (!net.error.empty()) {
-        // stale-if-error (RFC 5861): the expired/stale entry skipped above may
-        // still serve as a last resort now that the refetch failed.
-        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
-    }
-    return net;
-}
-
-GetResult StrategyEngine::executeNetworkFirst(const std::string& key, const std::string& url,
-                                              const GetOptions& opts) {
-    GetResult networkResult = fetchAndStore(key, url, opts);
-    if (networkResult.error.empty() && networkResult.sizeBytes > 0) {
-        return networkResult;
-    }
-
-    // Fallback: a fresh entry always serves; an expired one only within the
-    // stale-if-error window. Otherwise surface the network error result.
-    if (auto cached = tryServeStaleOnError(key, url, opts)) return *cached;
-
-    return networkResult;
-}
-
-GetResult StrategyEngine::executeSWR(const std::string& key, const std::string& url,
-                                     const GetOptions& opts) {
-    const auto startedAt = std::chrono::steady_clock::now();
-    auto entry = index_.get(key);
-    if (entry.has_value() && canServeCachedOrSelfHeal(key, *entry)) {
-        bool expired = isExpired(*entry);
-        bool requiresRevalidation = entry->stale;
-
-        // STATE 1: Fresh and no revalidation flag - serve from cache, no network
-        if (!expired && !requiresRevalidation) {
-            eviction_.touch(key);
-            applyRequestDefaultsToEntry(*entry, opts);
-            index_.put(*entry);
-            GetResult result;
-            result.key = key;
-            result.fromCache = true;
-            result.sizeBytes = entry->cachedBytes;
-            if (entry->totalSize > 0) {
-                auto assembled = store_.assembleFile(key, entry->totalSize);
-                if (assembled.has_value()) {
-                    result.uri = assembled->string();
-                }
-            }
-            applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-            reportHit(key, entry->cachedBytes, startedAt);
-            return result;
-        }
-
-        // Determine if we're within the SWR window.
-        // swrExpiresAt == 0 means no server-provided window → treat as unlimited
-        // (backward compat: user chose SWR strategy, so always allow stale serving).
-        bool inSwrWindow = true;
-        if (expired && entry->swrExpiresAt > 0) {
-            auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::system_clock::now().time_since_epoch()).count();
-            inSwrWindow = now < entry->swrExpiresAt;
-        }
-
-        if (requiresRevalidation || inSwrWindow) {
-            // STATE 2: Stale but within SWR window (or no-cache) - serve stale + bg revalidate
-            eviction_.touch(key);
-            applyRequestDefaultsToEntry(*entry, opts);
-            index_.put(*entry);
-            GetResult result;
-            result.key = key;
-            result.fromCache = true;
-            result.sizeBytes = entry->cachedBytes;
-            if (entry->totalSize > 0) {
-                auto assembled = store_.assembleFile(key, entry->totalSize);
-                if (assembled.has_value()) {
-                    result.uri = assembled->string();
-                }
-            }
-            applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-            reportHit(key, entry->cachedBytes, startedAt);
-
-            // Background revalidation with conditional headers. The credentials
-            // come from the entry as well as the call: nobody is waiting on this
-            // request, so a caller that omitted the token it originally supplied
-            // would otherwise send an unauthenticated conditional GET, take a
-            // 401, and quietly never refresh. `resolveFetchContext` applies the
-            // same precedence on the foreground paths.
-            DownloadRequest req;
-            req.key = key;
-            req.url = url;
-            req.priority = DownloadPriority::Low;
-            req.headers = replayRequestHeaders(&*entry, opts);
-            req.timeouts = opts.timeouts;
-            if (!entry->etag.empty()) {
-                req.headers["If-None-Match"] = entry->etag;
-            }
-            if (!entry->lastModified.empty()) {
-                req.headers["If-Modified-Since"] = entry->lastModified;
-            }
-            auto tags = opts.tags;
-            int64_t optsTtl = opts.ttl;
-            int64_t defTtl = ttl_;
-            bool ignoreHdrs = opts.ignoreServerHeaders || ignoreServerHeaders_;
-            // Background revalidation only writes new bytes when the server
-            // returns 200 (not 304). Set the on-disk filename now so the
-            // first chunk in `RangeStore::writeRange` lands at the right
-            // path. Idempotent for keys that already have one.
-            ensureDownloadFilename(key, url, opts);
-            downloads_.enqueue(req, nullptr, [this, key, url, tags, optsTtl, defTtl, ignoreHdrs](const DownloadResult& dr) {
-                if (!dr.success) {
-                    // The caller already has its (stale) bytes and has moved
-                    // on, so this failure has no other way to be noticed -
-                    // until the entry never refreshes and someone asks why.
-                    MC_WARN(log_, MC_LOG_EVENT_REVALIDATE_FAILED,
-                            log::str(MC_LOG_FIELD_CACHE_KEY, key),
-                            log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
-                            log::code(dr.httpStatus > 0 ? MC_ERROR_HTTP_ERROR
-                                                        : MC_ERROR_NETWORK_TIMEOUT));
-                }
-                if (dr.success) {
-                    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::system_clock::now().time_since_epoch()).count();
-                    TtlResult ttlResult = resolveTtl(dr.responseHeaders, optsTtl, defTtl, ignoreHdrs);
-
-                    if (dr.httpStatus == 304) {
-                        auto existing = index_.get(key);
-                        if (existing.has_value()) {
-                            CacheEntry refreshed = *existing;
-                            refreshed.lastAccessedAt = now;
-                            refreshed.stale = ttlResult.stale;
-                            if (ttlResult.ttl >= 0) {
-                                refreshed.expiresAt = now + ttlResult.ttl * 1000;
-                                if (ttlResult.swrSeconds >= 0) {
-                                    refreshed.swrExpiresAt = refreshed.expiresAt + ttlResult.swrSeconds * 1000;
-                                }
-                            }
-                            index_.put(refreshed);
-                        }
-                        if (events_) {
-                            CacheEvent ev{};
-                            ev.type = EventType::EntryRevalidated;
-                            ev.key = key;
-                            ev.sizeBytes = existing.has_value() ? existing->cachedBytes : 0;
-                            events_->emit(ev);
-                        }
-                        MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED,
-                                 log::str(MC_LOG_FIELD_CACHE_KEY, key));
-                        return;
-                    }
-
-                    int64_t effectiveTotal = dr.totalSize;
-                    if (effectiveTotal <= 0 && dr.bytesDownloaded > 0) {
-                        effectiveTotal = dr.bytesDownloaded;
-                    }
-
-                    CacheEntry updated;
-                    updated.key = key;
-                    updated.url = url;
-                    updated.totalSize = effectiveTotal;
-                    updated.cachedBytes = dr.bytesDownloaded;
-                    updated.lastAccessedAt = now;
-                    updated.tags = tags;
-                    updated.stale = ttlResult.stale;
-                    if (ttlResult.ttl >= 0) {
-                        updated.expiresAt = now + ttlResult.ttl * 1000;
-                        if (ttlResult.swrSeconds >= 0) {
-                            updated.swrExpiresAt = updated.expiresAt + ttlResult.swrSeconds * 1000;
-                        }
-                    }
-                    updated.complete = (effectiveTotal > 0 && dr.bytesDownloaded >= effectiveTotal);
-                    auto etagIt = dr.responseHeaders.find("etag");
-                    if (etagIt != dr.responseHeaders.end()) updated.etag = etagIt->second;
-                    auto lmIt = dr.responseHeaders.find("last-modified");
-                    if (lmIt != dr.responseHeaders.end()) updated.lastModified = lmIt->second;
-                    index_.put(updated);
-
-                    if (events_) {
-                        CacheEvent ev{};
-                        ev.type = EventType::EntryRevalidated;
-                        ev.key = key;
-                        ev.sizeBytes = dr.bytesDownloaded;
-                        events_->emit(ev);
+        if (dr.httpStatus == 304) {
+            auto existing = index_.get(key);
+            if (existing.has_value()) {
+                CacheEntry refreshed = *existing;
+                refreshed.lastAccessedAt = now;
+                refreshed.stale = ttlResult.stale;
+                if (ttlResult.ttl >= 0) {
+                    refreshed.expiresAt = now + ttlResult.ttl * 1000;
+                    if (ttlResult.swrSeconds >= 0) {
+                        refreshed.swrExpiresAt = refreshed.expiresAt + ttlResult.swrSeconds * 1000;
                     }
                 }
-            });
-
-            return result;
+                index_.put(refreshed);
+            }
+            if (events_) {
+                CacheEvent ev{};
+                ev.type = EventType::EntryRevalidated;
+                ev.key = key;
+                ev.sizeBytes = existing.has_value() ? existing->cachedBytes : 0;
+                events_->emit(ev);
+            }
+            MC_DEBUG(log_, MC_LOG_EVENT_REVALIDATE_NOT_MODIFIED,
+                     log::str(MC_LOG_FIELD_CACHE_KEY, key));
+            return;
         }
 
-        // STATE 3: Too stale (past SWR window) - blocking fetch
-    }
+        int64_t effectiveTotal = dr.totalSize;
+        if (effectiveTotal <= 0 && dr.bytesDownloaded > 0) {
+            effectiveTotal = dr.bytesDownloaded;
+        }
 
-    GetResult net = fetchAndStore(key, url, opts);
-    if (!net.error.empty()) {
-        // stale-if-error: a too-stale entry beats nothing when the blocking
-        // refetch fails - same last-resort rule as cache-first/network-first.
-        if (auto stale = tryServeStaleOnError(key, url, opts)) return *stale;
-    }
-    return net;
-}
-
-GetResult StrategyEngine::executeCacheOnly(const std::string& key, const std::string& url,
-                                           const GetOptions& opts) {
-    const auto startedAt = std::chrono::steady_clock::now();
-    auto entry = index_.get(key);
-    if (entry.has_value() && !isExpired(*entry) && canServeCachedOrSelfHeal(key, *entry)) {
-        eviction_.touch(key);
-        applyRequestDefaultsToEntry(*entry, opts);
-        index_.put(*entry);
-        GetResult result;
-        result.key = key;
-        result.fromCache = true;
-        result.sizeBytes = entry->cachedBytes;
-        if (entry->totalSize > 0) {
-            auto assembled = store_.assembleFile(key, entry->totalSize);
-            if (assembled.has_value()) {
-                result.uri = assembled->string();
+        CacheEntry updated;
+        updated.key = key;
+        updated.url = url;
+        updated.totalSize = effectiveTotal;
+        updated.cachedBytes = dr.bytesDownloaded;
+        updated.lastAccessedAt = now;
+        updated.tags = tags;
+        updated.stale = ttlResult.stale;
+        if (ttlResult.ttl >= 0) {
+            updated.expiresAt = now + ttlResult.ttl * 1000;
+            if (ttlResult.swrSeconds >= 0) {
+                updated.swrExpiresAt = updated.expiresAt + ttlResult.swrSeconds * 1000;
             }
         }
-        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
-        reportHit(key, entry->cachedBytes, startedAt);
-        return result;
-    }
+        updated.complete = (effectiveTotal > 0 && dr.bytesDownloaded >= effectiveTotal);
+        auto etagIt = dr.responseHeaders.find("etag");
+        if (etagIt != dr.responseHeaders.end()) updated.etag = etagIt->second;
+        auto lmIt = dr.responseHeaders.find("last-modified");
+        if (lmIt != dr.responseHeaders.end()) updated.lastModified = lmIt->second;
+        index_.put(updated);
 
-    reportMiss(key);
-    // Parity with the range path ("cache-only: range … not cached") and the
-    // JS core's CacheOnlyMissError: a cache-only miss carries an error string
-    // so SDK handles can surface the cause instead of a bare null.
-    GetResult miss;
-    miss.key = key;
-    miss.error = "cache-only: \"" + key + "\" is not cached";
-    return miss;
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::EntryRevalidated;
+            ev.key = key;
+            ev.sizeBytes = dr.bytesDownloaded;
+            events_->emit(ev);
+        }
+    });
 }
 
-GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::string& url,
-                                             const GetOptions& opts) {
+std::shared_future<GetResult> StrategyEngine::fetchAndStoreDetached(const std::string& key,
+                                                                    const std::string& url,
+                                                                    const GetOptions& opts) {
+    auto promise = std::make_shared<std::promise<GetResult>>();
+    std::shared_future<GetResult> future = promise->get_future().share();
+    bool admitted = false;
+    {
+        std::lock_guard<std::mutex> lk(asyncMutex_);
+        if (!asyncShuttingDown_) {
+            ++inflightAsync_;
+            admitted = true;
+        }
+    }
+    if (!admitted) {
+        // Nothing may outlive teardown, so there is no thread to hand the
+        // download to; the caller simply waits for it.
+        promise->set_value(fetchAndStore(key, url, opts));
+        return future;
+    }
+    std::thread([this, key, url, opts, promise]() {
+        try {
+            promise->set_value(fetchAndStore(key, url, opts));
+        } catch (...) {
+            promise->set_exception(std::current_exception());
+        }
+        {
+            std::lock_guard<std::mutex> lk(asyncMutex_);
+            --inflightAsync_;
+        }
+        asyncCv_.notify_all();
+    }).detach();
+    return future;
+}
+
+GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::string& url,
+                                            const GetOptions& opts) {
     // Suppressed too, despite this strategy meaning "always go to the network".
     // The clash is only apparent: network-only is a statement about not reading
     // *bytes* from the cache, and this feature is not about bytes. Exempting it
@@ -837,6 +762,105 @@ GetResult StrategyEngine::executeNetworkOnly(const std::string& key, const std::
     } else {
         result.error = "network-only: could not write the response body";
     }
+    return result;
+}
+
+// ─── StrategyHandler ──────────────────────────────────────────────────
+
+StrategyHandler::StrategyHandler(StrategyEngine& engine, std::string key, std::string url,
+                                 const GetOptions& opts, std::optional<CacheEntry> entry,
+                                 Freshness freshness)
+    : engine_(engine),
+      key_(std::move(key)),
+      url_(std::move(url)),
+      opts_(opts),
+      entry_(std::move(entry)),
+      freshness_(freshness),
+      startedAt_(std::chrono::steady_clock::now()) {}
+
+GetResult StrategyHandler::produced(GetResult result) {
+    if (result.error.empty()) produced_.push_back(result);
+    return result;
+}
+
+bool StrategyHandler::producedHere(const GetResult& result) const {
+    return std::any_of(produced_.begin(), produced_.end(), [&](const GetResult& p) {
+        return p.uri == result.uri && p.key == result.key &&
+               p.fromCache == result.fromCache && p.sizeBytes == result.sizeBytes;
+    });
+}
+
+std::optional<GetResult> StrategyHandler::cacheMatch(CacheMatchOptions match) {
+    // The live entry, not the snapshot: a strategy may have fetched before
+    // looking (a cache/network race), and the answer should reflect that.
+    auto current = engine_.index_.get(key_);
+    if (current.has_value()) {
+        const Freshness freshness = engine_.freshnessOf(current);
+        const bool accepted = freshness == Freshness::Fresh ||
+                              (match.acceptStale && freshness == Freshness::Stale) ||
+                              (match.acceptMustRevalidate && !engine_.isExpired(*current));
+        if (accepted && engine_.canServeCachedOrSelfHeal(key_, *current)) {
+            return produced(engine_.serveHit(key_, url_, opts_, std::move(*current), startedAt_));
+        }
+    }
+    missPending_ = true;
+    return std::nullopt;
+}
+
+GetResult StrategyHandler::fetchAndCachePut(int64_t deadlineMs) {
+    std::shared_future<GetResult> download;
+    if (pendingDownload_.has_value()) {
+        download = *pendingDownload_;
+    } else {
+        // Consulted here rather than left to `fetchAndStore` purely for the
+        // accounting: a request that never left is not a cache miss, and
+        // counting it as one would let a broken asset re-requested on every
+        // render drag the hit rate to nothing. Suppression stops the
+        // *request*, not the serve - `serveStale()` can still hand over bytes.
+        if (auto suppressed = engine_.consultNegativeCache(key_, opts_)) {
+            missPending_ = false;
+            return StrategyEngine::suppressedResult(key_, *suppressed);
+        }
+        if (missPending_) {
+            missPending_ = false;
+            engine_.reportMiss(key_);
+        }
+        if (deadlineMs < 0) return produced(engine_.fetchAndStore(key_, url_, opts_));
+        download = engine_.fetchAndStoreDetached(key_, url_, opts_);
+    }
+
+    if (deadlineMs >= 0 &&
+        download.wait_for(std::chrono::milliseconds(deadlineMs)) != std::future_status::ready) {
+        pendingDownload_ = download;
+        GetResult late;
+        late.key = key_;
+        late.error = "no answer from the network within " + std::to_string(deadlineMs) +
+                     "ms; the download continues in the background";
+        late.errorCode = MC_ERROR_DEADLINE_EXCEEDED;
+        return late;
+    }
+    pendingDownload_.reset();
+    return produced(download.get());
+}
+
+GetResult StrategyHandler::fetch() {
+    return produced(engine_.fetchWithoutStore(key_, url_, opts_));
+}
+
+std::optional<GetResult> StrategyHandler::serveStale() {
+    auto stale = engine_.tryServeStaleOnError(key_, url_, opts_);
+    if (!stale.has_value()) return std::nullopt;
+    return produced(std::move(*stale));
+}
+
+void StrategyHandler::revalidate() {
+    engine_.revalidateInBackground(key_, url_, opts_);
+}
+
+GetResult StrategyHandler::miss(const std::string& message) const {
+    GetResult result;
+    result.key = key_;
+    result.error = message;
     return result;
 }
 
@@ -1000,7 +1024,7 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // priority). Falls through to opts.headers when no entry is on disk.
     auto existingEntry = index_.get(key);
     FetchContextDefaults defaults;
-    defaults.strategy = strategy_;
+    defaults.strategy = strategy();
     defaults.ignoreServerHeaders = ignoreServerHeaders_;
     defaults.includeQueryString = includeQueryString_;
     ResolvedFetchContext rfc = resolveFetchContext(
@@ -1039,9 +1063,10 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         req.retryOverride = firstAttempt;
     }
 
-    // Conditional request: send If-None-Match / If-Modified-Since for revalidation.
-    // Skip for network-only - always wants a full fresh response.
-    if (opts.strategy != CacheStrategy::NetworkOnly && existingEntry.has_value()) {
+    // Conditional request: send If-None-Match / If-Modified-Since for
+    // revalidation. Network-only never gets here - it fetches through
+    // `fetchWithoutStore`, which has nothing to revalidate.
+    if (existingEntry.has_value()) {
         if (!existingEntry->etag.empty()) {
             req.headers["If-None-Match"] = existingEntry->etag;
         }
@@ -1297,14 +1322,14 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
 }
 
 GetResult StrategyEngine::getRange(const std::string& key, const std::string& url,
-                                   const GetOptions& opts, CacheStrategy strategy) {
+                                   const GetOptions& opts, StreamingBehaviour streaming) {
     const int64_t fromBytes = opts.fromBytes;
     const int64_t toBytes = opts.toBytes;  // exclusive
     const int64_t length = toBytes - fromBytes;
 
-    const bool preferCache = (strategy != CacheStrategy::NetworkFirst &&
-                              strategy != CacheStrategy::NetworkOnly);
-    const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
+    const StreamingFlags flags = streamingFlags(streaming);
+    const bool preferCache = flags.readCache;
+    const bool allowNetwork = flags.network;
 
     auto nowMs = []() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1388,7 +1413,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     // leader's 3-tier resolution so a ranged refetch replays stored defaults.
     auto existingEntry = index_.get(key);
     FetchContextDefaults defaults;
-    defaults.strategy = strategy_;
+    defaults.strategy = strategy();
     defaults.ignoreServerHeaders = ignoreServerHeaders_;
     defaults.includeQueryString = includeQueryString_;
     ResolvedFetchContext rfc = resolveFetchContext(
@@ -1442,7 +1467,7 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
 
     if (!dr.success) {
         // network-first: fall back to cached coverage of the window if present.
-        if (strategy == CacheStrategy::NetworkFirst) {
+        if (flags.fallbackToCacheOnError) {
             if (auto hit = serveFromCache()) return *hit;
         }
         if (events_) {
@@ -1514,8 +1539,8 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
 GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
                                             const std::string& url,
                                             const GetOptions& opts,
-                                            CacheStrategy strategy) {
-    auto bytes = resolveSecondsToByteRange(key, url, opts, strategy);
+                                            StreamingBehaviour streaming) {
+    auto bytes = resolveSecondsToByteRange(key, url, opts, streaming);
     if (!bytes) {
         // Soft miss - parity with the web `get({ fromSeconds })` null result: empty
         // uri AND no error, so frameworks surface "no bytes" rather than a throw.
@@ -1531,15 +1556,15 @@ GetResult StrategyEngine::getRangeBySeconds(const std::string& key,
     byteOpts.toBytes = bytes->second;
     byteOpts.fromSeconds = -1;
     byteOpts.toSeconds = -1;
-    return getRange(key, url, byteOpts, strategy);
+    return getRange(key, url, byteOpts, streaming);
 }
 
 std::optional<std::pair<int64_t, int64_t>>
 StrategyEngine::resolveSecondsToByteRange(const std::string& key,
                                           const std::string& url,
                                           const GetOptions& opts,
-                                          CacheStrategy strategy) {
-    const bool allowNetwork = (strategy != CacheStrategy::CacheOnly);
+                                          StreamingBehaviour streaming) {
+    const bool allowNetwork = streamingFlags(streaming).network;
 
     // Twelve different things can stop this resolution, and every one of them
     // returns the same empty answer to the caller - which then reports a
@@ -1734,7 +1759,10 @@ static GetOptions mergePrefetchOptions(const GetOptions& shared,
     if (!item.optionsSet) return m;
     const GetOptions& it = item.options;
 
-    if (it.strategySet) { m.strategy = it.strategy; m.strategySet = true; }
+    if (!it.strategy.empty()) {
+        m.strategy = it.strategy;
+        m.strategyConfig = it.strategyConfig;
+    }
     if (ttlIsSet(it.ttl)) m.ttl = it.ttl;
     // tags: shared first, then any item tags not already present (dedup, union).
     for (const auto& t : it.tags) {
@@ -1794,8 +1822,29 @@ void StrategyEngine::prefetch(const std::vector<std::string>& urls,
     prefetch(items, shared);
 }
 
-void StrategyEngine::setStrategy(CacheStrategy strategy) {
-    strategy_ = strategy;
+void StrategyEngine::setStrategies(const StrategyDescriptor& cacheLevel,
+                                   const std::vector<StrategyDescriptor>& strategies) {
+    auto registry = std::make_shared<StrategyRegistry>(cacheLevel, strategies, log_);
+    std::lock_guard<std::mutex> lk(strategiesMutex_);
+    strategies_ = std::move(registry);
+}
+
+void StrategyEngine::setLog(log::Logger log) {
+    log_ = std::move(log);
+    strategyRegistry()->setLog(log_);
+}
+
+std::shared_ptr<StrategyRegistry> StrategyEngine::strategyRegistry() const {
+    std::lock_guard<std::mutex> lk(strategiesMutex_);
+    return strategies_;
+}
+
+std::string StrategyEngine::strategy() const {
+    return strategyRegistry()->cacheLevelType();
+}
+
+StreamingBehaviour StrategyEngine::streamingBehaviourFor(const std::string& type) const {
+    return strategyRegistry()->streamingFor(type);
 }
 
 void StrategyEngine::setTtl(int64_t seconds) {
@@ -2110,16 +2159,11 @@ ResolvedFetchContext resolveFetchContext(
     const FetchContextDefaults& defaults) {
     ResolvedFetchContext rfc;
 
-    // Strategy: opts (if explicit) > entry (if set) > defaults.
-    // Backward compat: legacy callers leave `opts.strategy` at `CacheFirst`
-    // (the struct default) to mean "fall through" - the explicit-flag
-    // `strategySet` is the new opt-in for callers who really do want the
-    // CacheFirst value to win against an entry/config override.
-    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
-    if (optsHasStrategy) {
+    // Strategy: opts (if set) > entry (if set) > defaults.
+    if (!opts.strategy.empty()) {
         rfc.strategy = opts.strategy;
-    } else if (entry && entry->strategy != kCacheStrategyUnset) {
-        rfc.strategy = static_cast<CacheStrategy>(entry->strategy);
+    } else if (entry && !entry->strategy.empty()) {
+        rfc.strategy = entry->strategy;
     } else {
         rfc.strategy = defaults.strategy;
     }
@@ -2224,9 +2268,8 @@ void applyRetryOverlay(RetryPolicy& base, const RetryPolicy& overlay) {
 }
 
 void applyRequestDefaultsToEntry(CacheEntry& entry, const GetOptions& opts) {
-    bool optsHasStrategy = opts.strategySet || opts.strategy != CacheStrategy::CacheFirst;
     bool optsHasPriority = opts.prioritySet || opts.priority != DownloadPriority::Normal;
-    if (optsHasStrategy) entry.strategy = static_cast<int>(opts.strategy);
+    if (!opts.strategy.empty()) entry.strategy = opts.strategy;
     if (optsHasPriority) entry.priority = static_cast<int>(opts.priority);
     if (!opts.credentials.empty()) entry.credentials = opts.credentials;
     if (opts.ignoreServerHeadersTri != -1) entry.ignoreServerHeaders = opts.ignoreServerHeadersTri;

@@ -435,7 +435,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_ = std::make_unique<StrategyEngine>(
         *index_, *store_, *downloads_, *eviction_, events_.get());
     strategy_->setLog(log_);
-    strategy_->setStrategy(config.strategy);
+    strategy_->setStrategies({config.strategy, config.strategyConfig}, config.strategies);
     strategy_->setTtl(config.ttl);
     strategy_->setStaleIfError(config.staleIfError);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
@@ -1039,6 +1039,9 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             : 10000;
     }
 
+    if (!config.streaming.has_value()) {
+        config.streaming = strategy_->streamingBehaviourFor(config.cacheStrategy);
+    }
     auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
     // Hand the session the size a previous session already discovered. Without
@@ -1319,6 +1322,8 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
         config.resolveSignedUrl = config_.resolveSignedUrl;
     }
     config.timeouts = config.timeouts.over(config_.timeouts);
+    if (config.strategy.empty()) config.strategy = strategy_->strategy();
+    config.streaming = strategy_->streamingBehaviourFor(config.strategy);
     auto store = std::make_unique<VideoMemberStore>(*composite_, *store_,
                                                     config_.http, config);
     store->setLog(log_);
@@ -1359,7 +1364,6 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     // The member store always carries a concrete strategy (it gates reads/
     // writes), so persist it explicitly on the entry.
     opts.strategy = config.strategy;
-    opts.strategySet = true;
     if (config.prioritySet) {
         opts.priority = config.priority;
         opts.prioritySet = true;

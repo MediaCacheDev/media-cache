@@ -181,7 +181,6 @@ TEST_F(GetRangeTest, CacheOnlyMissReturnsError) {
     const std::string url = "https://cdn.example.com/video.mp4";
     GetOptions o = rangeOpts(0, 100);
     o.strategy = CacheStrategy::CacheOnly;
-    o.strategySet = true;
     auto r = engine->get(url, o);
     EXPECT_FALSE(r.error.empty());
     EXPECT_TRUE(r.uri.empty());
@@ -195,7 +194,6 @@ TEST_F(GetRangeTest, CacheOnlyHitServesPresentWindow) {
 
     GetOptions o = rangeOpts(50, 150);
     o.strategy = CacheStrategy::CacheOnly;
-    o.strategySet = true;
     auto r = engine->get(url, o);
     ASSERT_TRUE(r.error.empty()) << r.error;
     EXPECT_TRUE(r.fromCache);
@@ -334,7 +332,6 @@ TEST_F(GetRangeTest, SecondsWindowCacheOnlyMissIsSoft) {
     // Nothing cached; cache-only must not hit the network → soft miss.
     GetOptions o = secondsOpts(0.0, 1.0);
     o.strategy = CacheStrategy::CacheOnly;
-    o.strategySet = true;
     auto r = engine->get(url, o);
     EXPECT_TRUE(r.uri.empty());
     EXPECT_TRUE(r.error.empty());

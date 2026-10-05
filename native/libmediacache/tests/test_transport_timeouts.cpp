@@ -90,7 +90,6 @@ TEST_F(TransportTimeoutsTest, NetworkOnlyCarriesTheTimeouts) {
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
     opts.timeouts.connectMs = 1000;
     cache->get(url, opts);
 

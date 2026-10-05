@@ -160,7 +160,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     // Announced even for a CacheOnly session: an offline replay is still a
     // request, and one that the cache answers in full - it should read as a hit.
     announceRequest();
-    if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
+    if (!networkAllowed()) return;
     // No cancel state to clear: a request queued now is stamped with the key's
     // current cancel epoch, so an earlier session's cancel cannot reach it and
     // this one's cannot be undone by the next window extension.
@@ -188,7 +188,7 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     {
     std::lock_guard<std::mutex> lock(mutex_);
     if (aborted_) return;
-    if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
+    if (!networkAllowed()) return;
 
     // prefetchMs (explicit per-call) > config_.prefetchWindowMs (resolved by
     // makeStreamingSession to the per-session or cache-level value) > 10s floor
@@ -260,7 +260,7 @@ void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeco
         std::lock_guard<std::mutex> lock(mutex_);
         if (aborted_) return;
         // CacheOnly = offline; never reach out to warm.
-        if (config_.cacheStrategy == CacheStrategy::CacheOnly) return;
+        if (!networkAllowed()) return;
     }
     // Explicit bytes win over seconds (mirrors the web `prefetchHead()` +
     // `VideoPrefetchDefaults` precedence). Bytes need no metadata, so warm now.
@@ -431,9 +431,14 @@ DownloadMode StreamingSession::downloadMode() const {
     return config_.downloadMode;
 }
 
-CacheStrategy StreamingSession::cacheStrategy() const {
+std::string StreamingSession::cacheStrategy() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return config_.cacheStrategy;
+}
+
+bool StreamingSession::networkAllowed() const {
+    return streamingFlags(config_.streaming.value_or(builtInStreamingBehaviour(config_.cacheStrategy)))
+        .network;
 }
 
 void StreamingSession::setTotalSize(int64_t size) {

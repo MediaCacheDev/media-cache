@@ -68,6 +68,7 @@ set(MC_SOURCES
     src/eviction_policy.cpp
     src/eviction_manager.cpp
     src/cache_plugin.cpp
+    src/cache_strategy.cpp
     src/invalidation.cpp
     src/strategy_engine.cpp
     src/platform_http_common.cpp
@@ -250,6 +251,7 @@ if(MC_BUILD_TESTS)
         tests/test_strategy_lifecycle.cpp
         tests/test_strategy_offline.cpp
         tests/test_strategy_conformance.cpp
+        tests/test_strategy_pluggable.cpp
         tests/test_video_chunk_eviction.cpp
         tests/test_prefetch_seconds.cpp
         tests/test_auto_prefetch.cpp

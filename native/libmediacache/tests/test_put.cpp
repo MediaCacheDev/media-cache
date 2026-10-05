@@ -120,7 +120,6 @@ TEST_F(PutTest, PutPersistsRequestDefaults_StrategyHeadersCredentialsRetry) {
     std::vector<uint8_t> data = {1, 2};
     GetOptions opts;
     opts.strategy = CacheStrategy::StaleWhileRevalidate;
-    opts.strategySet = true;
     opts.headers["Authorization"] = "Bearer secret";
     opts.credentials = "include";
     opts.priority = DownloadPriority::High;
@@ -137,7 +136,7 @@ TEST_F(PutTest, PutPersistsRequestDefaults_StrategyHeadersCredentialsRetry) {
     auto entry = cache->getMetadata(key);
     ASSERT_TRUE(entry.has_value());
 
-    EXPECT_EQ(entry->strategy, static_cast<int>(CacheStrategy::StaleWhileRevalidate));
+    EXPECT_EQ(entry->strategy, CacheStrategy::StaleWhileRevalidate);
     EXPECT_EQ(entry->priority, static_cast<int>(DownloadPriority::High));
     EXPECT_EQ(entry->credentials, "include");
     EXPECT_EQ(entry->ignoreServerHeaders, 1);
@@ -154,7 +153,6 @@ TEST_F(PutTest, RequestDefaults_RoundTripThroughIndexJson) {
     GetOptions opts;
     opts.cacheKey = "rd:roundtrip";
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.headers["X-Test"] = "yes";
     opts.credentials = "include";
     cache->put("", data.data(), data.size(), opts);
@@ -170,7 +168,7 @@ TEST_F(PutTest, RequestDefaults_RoundTripThroughIndexJson) {
 
     auto entry = cache->getMetadata("rd:roundtrip");
     ASSERT_TRUE(entry.has_value());
-    EXPECT_EQ(entry->strategy, static_cast<int>(CacheStrategy::NetworkFirst));
+    EXPECT_EQ(entry->strategy, CacheStrategy::NetworkFirst);
     EXPECT_EQ(entry->credentials, "include");
     EXPECT_EQ(entry->requestHeaders["X-Test"], "yes");
 }
@@ -195,7 +193,6 @@ TEST_F(PutTest, UrlLessExpired_CacheOnly_ReturnsMissNoFetch) {
     putOpts.cacheKey = "urlless:expires";
     putOpts.ttl = 0;  // expire immediately
     putOpts.strategy = CacheStrategy::CacheOnly;
-    putOpts.strategySet = true;
     std::string key = cache->put("", data.data(), data.size(), putOpts);
 
     // Burn a millisecond so isExpired returns true (now >= expiresAt).
@@ -225,7 +222,6 @@ TEST_F(PutTest, UrlFullSwrEntry_PreservesRequestDefaultsAcrossRevalidate) {
     GetOptions putOpts;
     putOpts.ttl = 60;
     putOpts.strategy = CacheStrategy::StaleWhileRevalidate;
-    putOpts.strategySet = true;
     putOpts.headers["Authorization"] = "Bearer cached-token";
     cache->put(url, initial.data(), initial.size(), putOpts);
 
@@ -235,7 +231,7 @@ TEST_F(PutTest, UrlFullSwrEntry_PreservesRequestDefaultsAcrossRevalidate) {
     auto entry = cache->getMetadata(url);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->requestHeaders["Authorization"], "Bearer cached-token");
-    EXPECT_EQ(entry->strategy, static_cast<int>(CacheStrategy::StaleWhileRevalidate));
+    EXPECT_EQ(entry->strategy, CacheStrategy::StaleWhileRevalidate);
 }
 
 // ─── 3-tier resolveFetchContext / applyRequestDefaultsToEntry helpers ───
@@ -249,13 +245,12 @@ TEST_F(ResolveFetchContextTest, ScalarPrecedence_OptsBeatsEntryBeatsDefaults) {
     defaults.ignoreServerHeaders = false;
 
     CacheEntry entry;
-    entry.strategy = static_cast<int>(CacheStrategy::StaleWhileRevalidate);
+    entry.strategy = CacheStrategy::StaleWhileRevalidate;
     entry.credentials = "include";
     entry.ignoreServerHeaders = 1;
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
-    opts.strategySet = true;
     opts.credentials = "same-origin";
     opts.ignoreServerHeadersTri = 0;
 
@@ -270,7 +265,7 @@ TEST_F(ResolveFetchContextTest, EntryWinsWhenOptsUnset) {
     defaults.credentials = "omit";
 
     CacheEntry entry;
-    entry.strategy = static_cast<int>(CacheStrategy::StaleWhileRevalidate);
+    entry.strategy = CacheStrategy::StaleWhileRevalidate;
     entry.credentials = "include";
 
     GetOptions opts;  // all unset
@@ -403,7 +398,6 @@ TEST_F(PutFromPathTest, UrlLessWithCacheKey_StoresAndIsServable) {
 
     GetOptions getOpts;
     getOpts.strategy = CacheStrategy::CacheOnly;
-    getOpts.strategySet = true;
     getOpts.cacheKey = "local:asset/1";
     auto r = cache->get("", getOpts);
     EXPECT_TRUE(r.fromCache);
@@ -506,16 +500,15 @@ TEST_F(ResolveFetchContextTest, NullEntryFallsBackToDefaultsCleanly) {
 
 TEST_F(ResolveFetchContextTest, ApplyRequestDefaultsToEntry_LastWinsScalars) {
     CacheEntry entry;
-    entry.strategy = static_cast<int>(CacheStrategy::CacheFirst);
+    entry.strategy = CacheStrategy::CacheFirst;
     entry.credentials = "omit";
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkFirst;
-    opts.strategySet = true;
     opts.credentials = "include";
 
     applyRequestDefaultsToEntry(entry, opts);
-    EXPECT_EQ(entry.strategy, static_cast<int>(CacheStrategy::NetworkFirst));
+    EXPECT_EQ(entry.strategy, CacheStrategy::NetworkFirst);
     EXPECT_EQ(entry.credentials, "include");
 }
 

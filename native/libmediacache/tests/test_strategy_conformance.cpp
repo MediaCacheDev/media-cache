@@ -33,14 +33,9 @@ int64_t nowMs() {
 
 std::vector<uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
 
-CacheStrategy strategyNamed(const std::string& name) {
-    if (name == "cache-first") return CacheStrategy::CacheFirst;
-    if (name == "network-first") return CacheStrategy::NetworkFirst;
-    if (name == "stale-while-revalidate") return CacheStrategy::StaleWhileRevalidate;
-    if (name == "cache-only") return CacheStrategy::CacheOnly;
-    if (name == "network-only") return CacheStrategy::NetworkOnly;
-    ADD_FAILURE() << "unknown strategy " << name;
-    return CacheStrategy::CacheFirst;
+std::string strategyNamed(const std::string& name) {
+    if (!isBuiltInStrategyType(name)) ADD_FAILURE() << "unknown strategy " << name;
+    return name;
 }
 
 /** Which body a size identifies; the two bodies differ in length so a size is enough. */
@@ -161,7 +156,6 @@ TEST_F(StrategyConformanceTest, MatchesTheSharedConformanceCases) {
 
         GetOptions opts;
         opts.strategy = strategyNamed(c.at("strategy").get<std::string>());
-        opts.strategySet = true;
         GetResult r = engine->get(url, opts);
 
         std::string served;

@@ -27,8 +27,15 @@ struct StreamingConfig {
     // defaults to 10000ms). A positive value is an explicit per-session override.
     int64_t prefetchWindowMs = 0;
     DownloadMode downloadMode = DownloadMode::Progressive;
-    /// Cache strategy for this streaming session. CacheOnly skips network fetches (offline mode).
-    CacheStrategy cacheStrategy = CacheStrategy::CacheFirst;
+    /// Strategy type for this streaming session. Empty = the cache-level strategy.
+    std::string cacheStrategy;
+    /**
+     * What the strategy does to range fetches - a cache-only behaviour skips
+     * the network (offline mode). `makeStreamingSession` resolves it through
+     * the cache's strategies; unset, it is the built-in behaviour for
+     * `cacheStrategy` (cache-first for a custom type).
+     */
+    std::optional<StreamingBehaviour> streaming;
     /**
      * Full per-request option bundle applied to the stream's cache entry and
      * threaded into its range fetches - mirroring `cache.get()`'s `GetOptions`
@@ -123,7 +130,7 @@ public:
     void playerIdle();
 
     DownloadMode downloadMode() const;
-    CacheStrategy cacheStrategy() const;
+    std::string cacheStrategy() const;
 
     void setTotalSize(int64_t size);
     void setSupportsRanges(bool supports);
@@ -193,6 +200,9 @@ private:
     bool probed_ = false;
     bool aborted_ = false;
     std::atomic<bool> announced_{false};
+
+    /** False for a cache-only behaviour. Caller holds `mutex_`. */
+    bool networkAllowed() const;
 };
 
 }  // namespace mediacache
