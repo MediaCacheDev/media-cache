@@ -24,6 +24,10 @@ public enum LogEvents {
     public static let configOptionDowngraded: String = "config.option_downgraded"
     /// The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created.
     public static let configUnknownKey: String = "config.unknown_key"
+    /// An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type.
+    public static let strategyUnregistered: String = "strategy.unregistered"
+    /// Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows.
+    public static let strategyBackgroundFailed: String = "strategy.background_failed"
     /// Served from cache without contacting the network.
     public static let cacheHit: String = "cache.hit"
     /// Not in cache; a download will follow unless the strategy forbids it.
@@ -263,6 +267,12 @@ public enum ErrorCodes {
     public static let bridgeError: String = "BRIDGE_ERROR"
     /// The requested cache strategy is not recognised.
     public static let unknownStrategy: String = "UNKNOWN_STRATEGY"
+    /// Two different strategies were registered under one type, or a custom strategy claimed a built-in type.
+    public static let strategyTypeConflict: String = "STRATEGY_TYPE_CONFLICT"
+    /// A strategy resolved with a result its own handler did not produce.
+    public static let strategyResultInvalid: String = "STRATEGY_RESULT_INVALID"
+    /// A strategy stopped waiting for a download at its deadline; the download itself keeps running.
+    public static let deadlineExceeded: String = "DEADLINE_EXCEEDED"
     /// A response body was requested but is no longer available.
     public static let bodyUnavailable: String = "BODY_UNAVAILABLE"
 }

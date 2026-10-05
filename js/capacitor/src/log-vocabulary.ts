@@ -24,6 +24,8 @@ export type LogEventName =
   | "lifecycle.config_rejected"
   | "config.option_downgraded"
   | "config.unknown_key"
+  | "strategy.unregistered"
+  | "strategy.background_failed"
   | "cache.hit"
   | "cache.miss"
   | "cache.stored"
@@ -115,6 +117,10 @@ export const LogEvent = {
   configOptionDowngraded: "config.option_downgraded",
   /** The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created. */
   configUnknownKey: "config.unknown_key",
+  /** An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type. */
+  strategyUnregistered: "strategy.unregistered",
+  /** Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows. */
+  strategyBackgroundFailed: "strategy.background_failed",
   /** Served from cache without contacting the network. */
   cacheHit: "cache.hit",
   /** Not in cache; a download will follow unless the strategy forbids it. */
@@ -282,6 +288,8 @@ export const LOG_EVENT_LEVELS: Readonly<Record<LogEventName, EmittableLevel>> = 
   "lifecycle.config_rejected": "error",
   "config.option_downgraded": "warn",
   "config.unknown_key": "warn",
+  "strategy.unregistered": "warn",
+  "strategy.background_failed": "warn",
   "cache.hit": "debug",
   "cache.miss": "debug",
   "cache.stored": "debug",
@@ -593,6 +601,12 @@ export const ERROR_CODES = {
   BRIDGE_ERROR: "BRIDGE_ERROR",
   /** The requested cache strategy is not recognised. */
   UNKNOWN_STRATEGY: "UNKNOWN_STRATEGY",
+  /** Two different strategies were registered under one type, or a custom strategy claimed a built-in type. */
+  STRATEGY_TYPE_CONFLICT: "STRATEGY_TYPE_CONFLICT",
+  /** A strategy resolved with a result its own handler did not produce. */
+  STRATEGY_RESULT_INVALID: "STRATEGY_RESULT_INVALID",
+  /** A strategy stopped waiting for a download at its deadline; the download itself keeps running. */
+  DEADLINE_EXCEEDED: "DEADLINE_EXCEEDED",
   /** A response body was requested but is no longer available. */
   BODY_UNAVAILABLE: "BODY_UNAVAILABLE",
 } as const;

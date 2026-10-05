@@ -18,12 +18,18 @@
 
 import type {
   ByteRange,
-  CacheStrategy,
   CompositeEntry,
   CompositeOptions,
   Fetcher,
   SignedUrlResolver,
+  StrategyOption,
 } from "../types.js";
+import {
+  resolveStrategyThrough,
+  streamingBehaviourOfOption,
+  streamingFlags,
+  type StreamingFlags,
+} from "../strategy.js";
 import { normalizeUrl } from "../cache-key.js";
 import { asError } from "../errors.js";
 import { logOf, type Log } from "../logging/index.js";
@@ -88,7 +94,7 @@ export class VideoMemberStore {
   private readonly options: CompositeOptions;
   private readonly format?: "hls" | "dash";
   private readonly includeQuery: boolean;
-  private readonly strategy: CacheStrategy;
+  private readonly strategy: StrategyOption | undefined;
   private readonly onMemberWritten?: (
     coverage: () => Promise<ByteRange[]>,
   ) => void;
@@ -112,9 +118,6 @@ export class VideoMemberStore {
   private _parentKey: string | null = null;
   private entry: CompositeEntry | null = null;
 
-  readonly shouldReadCache: boolean;
-  readonly shouldWriteCache: boolean;
-
   private readonly log: Log;
 
   constructor(config: VideoMemberStoreConfig) {
@@ -124,8 +127,7 @@ export class VideoMemberStore {
     this.format = config.format;
     this.options = { ...(config.options ?? {}) };
     this.includeQuery = this.options.includeQueryString ?? true;
-    this.strategy =
-      this.options.strategy ?? this.cache.strategy ?? "cache-first";
+    this.strategy = resolveStrategyThrough(this.cache, this.options.strategy);
     // Per-class TTLs accept either the flat `cache.composite` shape or the
     // nested `composite: { … }` get()-sugar shape.
     this.manifestTtl = this.options.manifestTtl ?? this.options.composite?.manifestTtl;
@@ -134,11 +136,20 @@ export class VideoMemberStore {
     // Signed URLs follow the same call > cache-config precedence as get()/stream().
     this.resolveSignedUrl =
       this.options.resolveSignedUrl ?? this.cache._config.resolveSignedUrl;
-    this.shouldReadCache =
-      this.strategy !== "network-first" && this.strategy !== "network-only";
-    this.shouldWriteCache =
-      this.strategy !== "cache-only" && this.strategy !== "network-only";
     this.onMemberWritten = config.onMemberWritten;
+  }
+
+  /** Read per call: a strategy's `streaming` may be a getter over runtime state. */
+  private get flags(): StreamingFlags {
+    return streamingFlags(streamingBehaviourOfOption(this.strategy));
+  }
+
+  get shouldReadCache(): boolean {
+    return this.flags.readCache;
+  }
+
+  get shouldWriteCache(): boolean {
+    return this.flags.writeCache;
   }
 
   get parentKey(): string | null {
@@ -250,10 +261,11 @@ export class VideoMemberStore {
       range?: MemberByteRange;
     } = {},
   ): Promise<ArrayBuffer> {
-    if (this.shouldReadCache) {
+    const flags = this.flags;
+    if (flags.readCache) {
       const cached = await this.readRaw(url, opts.range);
       if (cached) return cached;
-      if (this.strategy === "cache-only") {
+      if (!flags.network) {
         throw new Error(`cache-only: "${url}" not cached`);
       }
     }
@@ -263,7 +275,7 @@ export class VideoMemberStore {
       await this.write(url, data, kind, opts.range);
       return data;
     } catch (err) {
-      if (this.strategy === "network-first") {
+      if (flags.fallbackToCacheOnError) {
         const fallback = await this.readRaw(url, opts.range);
         if (fallback) {
           // The caller receives bytes and cannot tell they are the cached ones,

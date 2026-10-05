@@ -3502,6 +3502,93 @@ val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
 
 <!-- docs:/platforms -->
 
+<!-- docs:platforms js -->
+
+### Custom strategies
+
+`strategy` takes a type, a `{ type, …options }` descriptor, or a class
+instance - at the cache level and per request. The built-ins are classes too,
+so a built-in with options is just an instance:
+
+```ts
+import { MediaCache, NetworkFirst } from "media-cache";
+
+cache.get(url, { strategy: "network-first" });
+cache.get(url, { strategy: { type: "network-first", fallbackAfterMs: 3000 } });
+cache.get(url, { strategy: new NetworkFirst({ fallbackAfterMs: 3000 }) });
+```
+
+`fallbackAfterMs` is a wait deadline, not a network timeout: after it passes,
+the request is answered from the cache while the download carries on and
+refreshes it. With nothing cached, the request keeps waiting. Transport
+timeouts are request config (`timeouts`).
+
+A custom strategy extends `Strategy` and answers a request with the building
+blocks on its handler - the same ones the built-ins use:
+
+```ts
+import { CacheOnlyMissError, Strategy, type StrategyHandler } from "media-cache";
+
+/** Media on Wi-Fi, cache only on cellular. */
+class WifiOnlyDownloads extends Strategy {
+  readonly type = "wifi-only";
+  constructor(private readonly onWifi: () => boolean) { super(); }
+
+  async handle(h: StrategyHandler) {
+    const hit = await h.cacheMatch({ acceptStale: !this.onWifi() });
+    if (hit) return hit;
+    if (!this.onWifi()) throw new CacheOnlyMissError(h.key);
+    return h.fetchAndCachePut();
+  }
+
+  // How byte-range, streaming and segment requests treat this strategy.
+  get streaming() { return this.onWifi() ? "cache-first" : "cache-only"; }
+}
+
+const cache = new MediaCache({
+  strategies: [new WifiOnlyDownloads(isOnWifi)],
+  strategy: "wifi-only",
+});
+```
+
+| Handler member | What it does |
+|---|---|
+| `cacheMatch({ acceptStale?, acceptMustRevalidate? })` | Serve from the cache - fresh entries only unless widened. Emits `cacheHit`, runs `cacheWillRead`, drops a row whose bytes have gone. `null` on a miss. |
+| `fetchAndCachePut({ deadlineMs? })` | Fetch and store, with coalescing, the queue, negative caching, signed URLs, retry, conditional requests and `cacheWillWrite`. Past `deadlineMs` it rejects with `DeadlineExceededError`, whose `download` is the still-running fetch. |
+| `fetch()` | Fetch without storing, never conditional. |
+| `serveStale(error)` | The `staleIfError` fallback after a failed fetch, or `null`. |
+| `revalidate()` | Refresh in the background; reported on the handle as a revalidation. |
+| `waitUntil(promise)` | Track background work; a rejection is logged (`strategy.background_failed`). |
+| `freshness`, `entry`, `key`, `url`, `options`, `signal` | The request and its entry - freshness is `fresh`, `stale`, `expired` or `missing`. |
+
+The rules:
+
+- **What persists is the type.** An entry remembers which strategy fetched it,
+  and a later `get()` without a strategy resolves that type through the
+  cache-level `strategy`, then `strategies`, then the built-ins. An instance
+  passed per request answers that request only.
+- **An entry naming a type nothing is registered as** - the strategy was
+  removed or renamed - falls back to the cache-level strategy, with a
+  `strategy.unregistered` warning once per type. Asking for an unregistered
+  type per request rejects with `UNKNOWN_STRATEGY`.
+- **Types are unique.** Two different instances with one type, or a custom
+  class claiming a built-in type, throw `STRATEGY_TYPE_CONFLICT` when the
+  cache is created.
+- **The result must come from the handler.** Returning anything else rejects
+  with `STRATEGY_RESULT_INVALID`.
+- **Don't call `cache.get()` for the same key from inside `handle()`** - it
+  waits on the request's own download. Use the handler.
+- **`streaming`** - `"cache-first"` (the default), `"network-first"`,
+  `"cache-only"` or `"network-only"` - is what range, streaming and HLS/DASH
+  segment requests follow. They run per range or segment, so they never call
+  `handle()`.
+
+Custom strategies run in the JS engine: the web, the framework bindings, the
+service worker, and `JsMediaCache` in React Native and Capacitor. The native
+engines accept the built-in types.
+
+<!-- docs:/platforms -->
+
 ### Reactive Stale-While-Revalidate
 
 When using the `stale-while-revalidate` strategy, the `Handle` returned by `cache.get()` is **reactive**: it delivers stale data instantly, then automatically pushes the fresh version after background revalidation completes. Consumers see the content update in-place without any extra code.

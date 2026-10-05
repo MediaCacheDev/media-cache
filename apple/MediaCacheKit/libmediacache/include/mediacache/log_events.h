@@ -58,6 +58,10 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED "config.option_downgraded"
 /* The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created. */
 #define MC_LOG_EVENT_CONFIG_UNKNOWN_KEY "config.unknown_key"
+/* An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type. */
+#define MC_LOG_EVENT_STRATEGY_UNREGISTERED "strategy.unregistered"
+/* Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows. */
+#define MC_LOG_EVENT_STRATEGY_BACKGROUND_FAILED "strategy.background_failed"
 /* Served from cache without contacting the network. */
 #define MC_LOG_EVENT_CACHE_HIT "cache.hit"
 /* Not in cache; a download will follow unless the strategy forbids it. */
@@ -282,6 +286,9 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_ERROR_PLUGIN_ERROR "PLUGIN_ERROR"
 #define MC_ERROR_BRIDGE_ERROR "BRIDGE_ERROR"
 #define MC_ERROR_UNKNOWN_STRATEGY "UNKNOWN_STRATEGY"
+#define MC_ERROR_STRATEGY_TYPE_CONFLICT "STRATEGY_TYPE_CONFLICT"
+#define MC_ERROR_STRATEGY_RESULT_INVALID "STRATEGY_RESULT_INVALID"
+#define MC_ERROR_DEADLINE_EXCEEDED "DEADLINE_EXCEEDED"
 #define MC_ERROR_BODY_UNAVAILABLE "BODY_UNAVAILABLE"
 
 #endif /* MEDIACACHE_LOG_EVENTS_H */

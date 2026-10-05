@@ -35,6 +35,10 @@ public object LogEvents {
     public const val CONFIG_OPTION_DOWNGRADED: String = "config.option_downgraded"
     /** The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created. */
     public const val CONFIG_UNKNOWN_KEY: String = "config.unknown_key"
+    /** An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type. */
+    public const val STRATEGY_UNREGISTERED: String = "strategy.unregistered"
+    /** Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows. */
+    public const val STRATEGY_BACKGROUND_FAILED: String = "strategy.background_failed"
     /** Served from cache without contacting the network. */
     public const val CACHE_HIT: String = "cache.hit"
     /** Not in cache; a download will follow unless the strategy forbids it. */
@@ -274,6 +278,12 @@ public object ErrorCodes {
     public const val BRIDGE_ERROR: String = "BRIDGE_ERROR"
     /** The requested cache strategy is not recognised. */
     public const val UNKNOWN_STRATEGY: String = "UNKNOWN_STRATEGY"
+    /** Two different strategies were registered under one type, or a custom strategy claimed a built-in type. */
+    public const val STRATEGY_TYPE_CONFLICT: String = "STRATEGY_TYPE_CONFLICT"
+    /** A strategy resolved with a result its own handler did not produce. */
+    public const val STRATEGY_RESULT_INVALID: String = "STRATEGY_RESULT_INVALID"
+    /** A strategy stopped waiting for a download at its deadline; the download itself keeps running. */
+    public const val DEADLINE_EXCEEDED: String = "DEADLINE_EXCEEDED"
     /** A response body was requested but is no longer available. */
     public const val BODY_UNAVAILABLE: String = "BODY_UNAVAILABLE"
 }

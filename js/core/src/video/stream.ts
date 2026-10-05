@@ -34,6 +34,7 @@ import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
+import { resolveStrategyThrough } from "../strategy.js";
 import {
   createCacheProgressCadence,
   makeCacheProgressThrottle,
@@ -119,7 +120,7 @@ export function createStream(
   const mode: VideoStorageMode = physicalStorageMode(shape.storage, !!storage.writeAt);
 
   const fetcher = options.fetcher ?? cache._fetcher;
-  const strategy = options.strategy ?? cache.strategy;
+  const strategy = resolveStrategyThrough(cache, options.strategy);
   // Per-request `retry` merged over the cache-level default - same resolution
   // as the `get()` pipeline, so streamed fetches honor the same policy.
   const retryOptions = resolveRetryOptions(options.retry, cache._config?.retry) ?? undefined;

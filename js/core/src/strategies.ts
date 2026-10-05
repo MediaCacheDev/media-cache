@@ -22,11 +22,21 @@ import {
   HttpError,
   ContentLengthMismatchError,
   MediaCacheError,
-  CacheOnlyMissError,
   SuppressedRequestError,
   asError,
+  createAbortError,
   isAbortError,
 } from "./errors.js";
+import {
+  DeadlineExceededError,
+  strategyTypeOf,
+  type CacheMatchOptions,
+  type FetchAndCachePutOptions,
+  type Freshness,
+  type Strategy,
+  type StrategyHandler,
+  type StrategyRegistry,
+} from "./strategy.js";
 import {
   classifyFailure,
   isFailureOnlyEntry,
@@ -264,6 +274,8 @@ export interface StrategyContext {
   plugins: PluginRunner;
   config: MediaCacheConfig;
   fetcher: Fetcher;
+  /** The owning cache's strategies, resolved by type (design §5.2). */
+  strategies: StrategyRegistry;
   /** The owning cache's log. Carried here so this layer never reaches for module state. */
   log: Log;
   /**
@@ -291,246 +303,255 @@ export interface StrategyContext {
 
 export interface StrategyOutcome {
   result: CachedMedia;
-  /** Present only for SWR when stale data was returned. Resolves when background revalidation completes. */
+  /**
+   * Present when a cached result was served while a download for the same
+   * request is still running - SWR's background revalidation, or a
+   * network-first download that outlived its `fallbackAfterMs`. Resolves when
+   * that download completes; null if it failed.
+   */
   revalidationPromise?: Promise<CachedMedia | null>;
 }
 
 /**
- * Resolves a request using the given strategy.
- * Each strategy is a function: clean, testable, composable.
+ * Resolves a whole-asset request: pick the strategy (request > entry > cache,
+ * through the cache's registry), hand it a handler bound to this request, and
+ * check that what it resolved with came from that handler.
  */
 export async function resolveWithStrategy(
   url: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<StrategyOutcome> {
-  // 3-tier strategy resolution: peek the entry (if any) so a stored
-  // request-default strategy wins over the cache-level default.
-  const peekKey = await resolveKey(url, options, ctx);
-  const peekEntry = ctx.metadata.get(peekKey);
-  const strategy =
-    options.strategy ?? peekEntry?.strategy ?? ctx.config.strategy ?? "cache-first";
-
-  switch (strategy) {
-    case "cache-first":
-      return { result: await cacheFirst(url, options, ctx) };
-    case "network-first":
-      return { result: await networkFirst(url, options, ctx) };
-    case "stale-while-revalidate":
-      return staleWhileRevalidate(url, options, ctx);
-    case "cache-only":
-      return { result: await cacheOnly(url, options, ctx) };
-    case "network-only":
-      return { result: await networkOnly(url, options, ctx) };
-    default:
-      throw new MediaCacheError("UNKNOWN_STRATEGY", `Unknown cache strategy: ${strategy as string}`);
-  }
-}
-
-/**
- * Cache-first: return cached data if available, otherwise fetch from network.
- * The most common strategy for static media.
- */
-async function cacheFirst(
-  url: string,
-  options: CacheRequestOptions,
-  ctx: StrategyContext
-): Promise<CachedMedia> {
   const key = await resolveKey(url, options, ctx);
-  const entry = servable(ctx.metadata.get(key));
-
-  if (entry && !entry.stale && !isExpired(entry)) {
-    const t0 = performance.now();
-    const data = await ctx.storage.read(key);
-    if (data) {
-      const cacheLatency = performance.now() - t0;
-      ctx.metadata.updateLastAccess(key);
-      applyRequestDefaultsToEntry(entry, options);
-      ctx.metadata.set(key, entry);
-      emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-      return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
-    }
-    // Lazy self-heal (design §9.7): a fresh whole-file entry whose blob has
-    // vanished is a dead row - drop it instead of keeping it so the index stays
-    // truthful and `has()` doesn't lie. Coverage-backed entries (composite /
-    // range / streamed) never store a blob at `key`, so skip them here - their
-    // presence is validated by `sync()`/the range path, not this read.
-    if (!isCoverageBackedEntry(entry)) {
-      ctx.metadata.delete(key);
-    }
-  }
-
+  const strategy = ctx.strategies.select(options.strategy, ctx.metadata.get(key));
+  const handler = new RequestStrategyHandler(strategy, url, key, options, ctx);
+  let result: CachedMedia;
   try {
-    return await fetchAndStore(url, key, options, ctx);
+    result = await strategy.handle(handler);
   } catch (error) {
-    // stale-if-error (RFC 5861): an expired/stale-flagged entry skipped above
-    // may still serve as a last resort when the refetch fails.
-    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
-    if (fallback) return fallback;
+    // The network blocks emit `cacheMiss` themselves. A strategy that gave up
+    // without reaching them - cache-only, or a custom one refusing the
+    // network - still missed, and observers counting misses must hear it.
+    if (!handler.wentToNetwork && !isAbortError(error)) emitMiss(ctx, key, url);
     throw error;
   }
-}
-
-/**
- * Network-first: try network, fall back to cache on failure.
- * Ensures freshness when connectivity allows. Fresh entries always serve as
- * the fallback; expired entries only within the `staleIfError` window.
- */
-async function networkFirst(
-  url: string,
-  options: CacheRequestOptions,
-  ctx: StrategyContext
-): Promise<CachedMedia> {
-  const key = await resolveKey(url, options, ctx);
-
-  try {
-    return await fetchAndStore(url, key, options, ctx);
-  } catch (error) {
-    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
-    if (fallback) return fallback;
-    throw error;
+  if (!handler.produced(result)) {
+    throw new MediaCacheError(
+      "STRATEGY_RESULT_INVALID",
+      `strategy "${strategy.type}" resolved "${key}" with a result its handler did not produce`,
+    );
   }
+  return { result, revalidationPromise: handler.revalidationFor(result) };
 }
 
 /**
- * Stale-while-revalidate: implements the 3-state HTTP SWR model:
- *   1. Fresh (age < max-age) → serve cache, NO network
- *   2. Stale-in-window (max-age < age < max-age + swr) → serve stale + bg revalidate
- *   3. Too-stale (age > max-age + swr) → blocking fetch
- * When swrExpiresAt is null (server didn't send a swr header) we treat the
- * window as unlimited - the caller explicitly picked the SWR strategy, so
- * "always serve stale + revalidate" is the right default in the absence of
- * server guidance.
+ * Where an entry sits on the freshness curve. `stale` covers both reasons an
+ * entry is usable but due for revalidation: the `stale` flag (`no-cache`,
+ * `must-revalidate`, `invalidate()`), and expiry inside the
+ * `stale-while-revalidate` window. No server window (`swrExpiresAt === null`)
+ * counts as unlimited: whoever asks for stale reads picked SWR explicitly, so
+ * "always serve stale and revalidate" is the right default without server
+ * guidance.
  */
-async function staleWhileRevalidate(
-  url: string,
-  options: CacheRequestOptions,
-  ctx: StrategyContext
-): Promise<StrategyOutcome> {
-  const key = await resolveKey(url, options, ctx);
-  const entry = servable(ctx.metadata.get(key));
+function freshnessOf(entry: CacheEntry | null): Freshness {
+  if (!entry) return "missing";
+  const expired = isExpired(entry);
+  if (!expired && !entry.stale) return "fresh";
+  if (entry.stale || !expired) return "stale";
+  if (entry.swrExpiresAt === null || Date.now() < entry.swrExpiresAt) return "stale";
+  return "expired";
+}
 
-  if (entry) {
+function cacheMatchAccepts(entry: CacheEntry, opts: CacheMatchOptions): boolean {
+  const freshness = freshnessOf(entry);
+  if (freshness === "fresh") return true;
+  if (opts.acceptStale && freshness === "stale") return true;
+  return !!opts.acceptMustRevalidate && !isExpired(entry);
+}
+
+/**
+ * The building blocks bound to one request. Every result-producing block
+ * records what it produced, so the engine can reject a result from anywhere
+ * else - another request's, or one the strategy built itself.
+ */
+class RequestStrategyHandler implements StrategyHandler {
+  readonly entry: Readonly<CacheEntry> | null;
+  readonly signal: AbortSignal;
+  /** Whether a network block ran, so the engine knows a miss was already reported. */
+  wentToNetwork = false;
+
+  private readonly results = new WeakSet<object>();
+  private readonly downloads: { promise: Promise<CachedMedia>; settled: boolean }[] = [];
+  private revalidation: Promise<CachedMedia | null> | undefined;
+  /** The download handed over as this request's revalidation, so its failure is logged once. */
+  private revalidationSource: Promise<CachedMedia> | undefined;
+
+  constructor(
+    private readonly strategy: Strategy,
+    readonly url: string,
+    readonly key: string,
+    readonly options: CacheRequestOptions,
+    private readonly ctx: StrategyContext,
+  ) {
+    const entry = servable(ctx.metadata.get(key));
+    this.entry = entry ? { ...entry } : null;
+    this.signal = options.signal ?? new AbortController().signal;
+  }
+
+  get freshness(): Freshness {
+    return freshnessOf(servable(this.ctx.metadata.get(this.key)));
+  }
+
+  async cacheMatch(opts: CacheMatchOptions = {}): Promise<CachedMedia | null> {
+    this.throwIfAborted();
+    const { ctx, key, url, options } = this;
+    const entry = servable(ctx.metadata.get(key));
+    if (!entry || !cacheMatchAccepts(entry, opts)) return null;
+
     const t0 = performance.now();
     const data = await ctx.storage.read(key);
-    if (data) {
-      const expired = isExpired(entry);
-      const requiresRevalidation = entry.stale;
-
-      // STATE 1: Fresh and no revalidation flag - serve from cache, no network
-      if (!expired && !requiresRevalidation) {
-        const cacheLatency = performance.now() - t0;
-        ctx.metadata.updateLastAccess(key);
-        applyRequestDefaultsToEntry(entry, options);
-        ctx.metadata.set(key, entry);
-        emitHit(ctx, key, url, data.byteLength, cacheLatency);
-        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-        return { result: await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out) };
-      }
-
-      // Determine if we're within the SWR window
-      // swrExpiresAt === null means no server-provided window → unlimited
-      let inSwrWindow = true;
-      if (expired && entry.swrExpiresAt !== null) {
-        inSwrWindow = Date.now() < entry.swrExpiresAt;
-      }
-
-      if (requiresRevalidation || inSwrWindow) {
-        // STATE 2: Stale but within SWR window - serve stale + bg revalidate
-        const cacheLatency = performance.now() - t0;
-        ctx.metadata.updateLastAccess(key);
-        applyRequestDefaultsToEntry(entry, options);
-        ctx.metadata.set(key, entry);
-        emitHit(ctx, key, url, data.byteLength, cacheLatency);
-
-        const revalidationPromise = fetchAndStore(url, key, options, ctx)
-          .then((fresh) => {
-            // The C++ core emits EntryRevalidated from its SWR background path
-            // for both outcomes - the 304 and the 200 that replaced the bytes
-            // (strategy_engine.cpp). Here only the 304 announced itself, from
-            // inside `fetchAndStore`, which is backwards: the 304 is the case
-            // where nothing a consumer can see changed, and the 200 is the one
-            // that swapped the bytes under them. Anything reacting to this
-            // event - `watchMedia`, and the reactive `src` it drives - sat
-            // still through exactly the update it exists to catch.
-            //
-            // Emitted here rather than in `fetchAndStore` because that is also
-            // the plain first-download path, where nothing was revalidated.
-            if (fresh.status !== "revalidated") {
-              ctx.emitter.emit({
-                type: "entryRevalidated",
-                timestamp: Date.now(),
-                key,
-                url,
-              });
-            }
-            return fresh;
-          })
-          .catch((err) => {
-            // Recovered, but not invisible: the caller got stale-but-valid bytes while
-            // the refresh behind them failed, and only a log can say so.
-            ctx.log.warn("revalidate.failed", {
-              cacheKey: key,
-              error: err instanceof Error ? err : new Error(String(err)),
-            });
-            return null;
-          });
-
-        const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-        return {
-          result: await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out),
-          revalidationPromise,
-        };
-      }
-
-      // STATE 3: Too stale (past SWR window) - fall through to blocking fetch
+    if (!data) {
+      // Lazy self-heal (design §9.7): a whole-file entry whose blob has vanished
+      // is a dead row - drop it so the index stays truthful, `has()` doesn't
+      // lie, and the refetch that follows isn't sent conditionally for bytes we
+      // no longer have. Coverage-backed entries (composite / range / streamed)
+      // never store a blob at `key`; their presence is validated by
+      // `sync()`/the range path, not this read.
+      if (!isCoverageBackedEntry(entry)) ctx.metadata.delete(key);
+      return null;
     }
+
+    const cacheLatency = performance.now() - t0;
+    ctx.metadata.updateLastAccess(key);
+    applyRequestDefaultsToEntry(entry, options);
+    ctx.metadata.set(key, entry);
+    emitHit(ctx, key, url, data.byteLength, cacheLatency);
+    const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
+    return this.own(await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out));
   }
 
-  try {
-    return { result: await fetchAndStore(url, key, options, ctx) };
-  } catch (error) {
-    // stale-if-error: a too-stale entry beats nothing when the blocking
-    // refetch fails - same last-resort rule as cache-first / network-first.
-    const fallback = await tryServeStaleOnError(url, key, options, ctx, error);
-    if (fallback) return { result: fallback };
-    throw error;
+  fetchAndCachePut(opts: FetchAndCachePutOptions = {}): Promise<CachedMedia> {
+    this.wentToNetwork = true;
+    const download = fetchAndStore(this.url, this.key, this.options, this.ctx).then((r) =>
+      this.own(r),
+    );
+    const record = { promise: download, settled: false };
+    const settle = () => {
+      record.settled = true;
+    };
+    download.then(settle, settle);
+    this.downloads.push(record);
+
+    const { deadlineMs } = opts;
+    if (deadlineMs === undefined || !(deadlineMs >= 0)) return download;
+    return withDeadline(download, deadlineMs, this.key);
+  }
+
+  async fetch(): Promise<CachedMedia> {
+    this.wentToNetwork = true;
+    return this.own(await networkOnly(this.url, this.key, this.options, this.ctx));
+  }
+
+  async serveStale(error: unknown): Promise<CachedMedia | null> {
+    const fallback = await tryServeStaleOnError(this.url, this.key, this.options, this.ctx, error);
+    return fallback ? this.own(fallback) : null;
+  }
+
+  revalidate(): void {
+    if (this.revalidation) return;
+    this.revalidation = this.asRevalidation(this.fetchAndCachePut());
+  }
+
+  waitUntil(work: Promise<unknown>): void {
+    work.catch((err: unknown) => {
+      if (work === this.revalidationSource || isAbortError(err)) return;
+      this.ctx.log.warn("strategy.background_failed", {
+        strategy: this.strategy.type,
+        cacheKey: this.key,
+        url: this.url,
+        error: asError(err),
+      });
+    });
+  }
+
+  produced(result: unknown): result is CachedMedia {
+    return typeof result === "object" && result !== null && this.results.has(result);
+  }
+
+  /**
+   * The revalidation to report for `result`: the one `revalidate()` started,
+   * or - when a cached result is served while one of this request's downloads
+   * is still running - that download, which is about to replace the bytes the
+   * caller was just given.
+   */
+  revalidationFor(result: CachedMedia): Promise<CachedMedia | null> | undefined {
+    if (this.revalidation) return this.revalidation;
+    if (!result.fromCache) return undefined;
+    const pending = this.downloads.find((d) => !d.settled);
+    if (!pending) return undefined;
+    this.revalidationSource = pending.promise;
+    return this.asRevalidation(pending.promise);
+  }
+
+  private asRevalidation(download: Promise<CachedMedia>): Promise<CachedMedia | null> {
+    const { ctx, key, url } = this;
+    return download
+      .then((fresh) => {
+        // The C++ core emits EntryRevalidated from its SWR background path
+        // for both outcomes - the 304 and the 200 that replaced the bytes
+        // (strategy_engine.cpp). Here only the 304 announces itself, from
+        // inside `fetchAndStore`, which is backwards: the 304 is the case
+        // where nothing a consumer can see changed, and the 200 is the one
+        // that swapped the bytes under them. Anything reacting to this
+        // event - `watchMedia`, and the reactive `src` it drives - would sit
+        // still through exactly the update it exists to catch.
+        //
+        // Emitted here rather than in `fetchAndStore` because that is also
+        // the plain first-download path, where nothing was revalidated.
+        if (fresh.status !== "revalidated") {
+          ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), key, url });
+        }
+        return fresh;
+      })
+      .catch((err) => {
+        // Recovered, but not invisible: the caller got stale-but-valid bytes while
+        // the refresh behind them failed, and only a log can say so.
+        ctx.log.warn("revalidate.failed", { cacheKey: key, error: asError(err) });
+        return null;
+      });
+  }
+
+  private own(result: CachedMedia): CachedMedia {
+    this.results.add(result);
+    return result;
+  }
+
+  private throwIfAborted(): void {
+    if (this.signal.aborted) throw createAbortError("Download cancelled");
   }
 }
 
-/**
- * Cache-only: only return cached data. Never touch the network.
- * Rejects with {@link CacheOnlyMissError} when nothing is cached (or the
- * entry is expired) - consistent with the manifest/member cache-only paths,
- * which already throw on a miss.
- * `staleIfError` does not apply: it is a last resort after a FAILED network
- * attempt, and cache-only never attempts the network.
- */
-async function cacheOnly(
-  url: string,
-  options: CacheRequestOptions,
-  ctx: StrategyContext
+function withDeadline(
+  download: Promise<CachedMedia>,
+  deadlineMs: number,
+  key: string,
 ): Promise<CachedMedia> {
-  const key = await resolveKey(url, options, ctx);
-  const entry = servable(ctx.metadata.get(key));
-
-  if (entry && !isExpired(entry)) {
-    const t0 = performance.now();
-    const data = await ctx.storage.read(key);
-    if (data) {
-      const cacheLatency = performance.now() - t0;
-      ctx.metadata.updateLastAccess(key);
-      applyRequestDefaultsToEntry(entry, options);
-      ctx.metadata.set(key, entry);
-      emitHit(ctx, key, url, data.byteLength, cacheLatency);
-      const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-      return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
-    }
-  }
-
-  emitMiss(ctx, key, url);
-  throw new CacheOnlyMissError(key);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new DeadlineExceededError(key, deadlineMs, download)),
+      deadlineMs,
+    );
+    download.then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 /**
@@ -539,10 +560,10 @@ async function cacheOnly(
  */
 async function networkOnly(
   url: string,
+  key: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CachedMedia> {
-  const key = await resolveKey(url, options, ctx);
   const entry = ctx.metadata.get(key);
   const fctx = resolveFetchContext(options, entry ?? null, ctx.config);
   const headers = fctx.headers;
@@ -801,19 +822,17 @@ async function doFetchAndStoreLeader(
   const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
 
-  // Conditional request: use stored ETag/Last-Modified for revalidation.
-  // Skip for network-only - that strategy always wants a full fresh response.
-  const effectiveStrategy = fctx.strategy;
+  // Conditional request: use stored ETag/Last-Modified for revalidation. Only
+  // this storing path is conditional - a 304 refreshes bytes we hold, and
+  // `networkOnly` holds none, so it always asks for the full response.
   let willSendConditional = false;
-  if (effectiveStrategy !== "network-only") {
-    if (existingEntry?.etag) {
-      headers["If-None-Match"] = existingEntry.etag;
-      willSendConditional = true;
-    }
-    if (existingEntry?.lastModified) {
-      headers["If-Modified-Since"] = existingEntry.lastModified;
-      willSendConditional = true;
-    }
+  if (existingEntry?.etag) {
+    headers["If-None-Match"] = existingEntry.etag;
+    willSendConditional = true;
+  }
+  if (existingEntry?.lastModified) {
+    headers["If-Modified-Since"] = existingEntry.lastModified;
+    willSendConditional = true;
   }
 
   // Native direct-to-disk download eligibility. We additionally exclude
@@ -1086,7 +1105,7 @@ async function doFetchAndStoreLeader(
   }
 
   const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
-    strategy: options.strategy ?? ctx.config.strategy,
+    strategy: strategyTypeOf(options.strategy ?? ctx.config.strategy),
     ttl: ttlResult.ttl,
     tags: options.tags,
     version: options.version,
@@ -1472,7 +1491,7 @@ export function applyRequestDefaultsToEntry(
   entry: CacheEntry,
   callOpts: CacheRequestOptions,
 ): void {
-  if (callOpts.strategy !== undefined) entry.strategy = callOpts.strategy;
+  if (callOpts.strategy !== undefined) entry.strategy = strategyTypeOf(callOpts.strategy);
   if (callOpts.priority !== undefined) entry.priority = callOpts.priority;
   if (callOpts.credentials !== undefined) entry.credentials = callOpts.credentials;
   if (callOpts.ignoreServerHeaders !== undefined) {
@@ -1569,9 +1588,9 @@ export function resolveFetchContext(
 ): ResolvedFetchContext {
   return {
     strategy:
-      callOpts.strategy ??
+      strategyTypeOf(callOpts.strategy) ??
       entry?.strategy ??
-      cacheConfig.strategy ??
+      strategyTypeOf(cacheConfig.strategy) ??
       "cache-first",
     priority: (callOpts.priority ?? entry?.priority ?? "normal") as Priority,
     headers: mergeHeaders3(cacheConfig.headers, entry?.headers, callOpts.headers),

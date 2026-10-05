@@ -21,7 +21,7 @@
  */
 
 import type {
-  CacheStrategy,
+  StrategyOption,
   CacheRequestOptions,
 } from "../types.js";
 import {
@@ -72,7 +72,7 @@ export interface DashCacheInterceptorConfig {
   /** Classify a URL as "manifest" or "segment". Default: heuristic based on file extension. */
   classifyRequest?: (url: string) => "manifest" | "segment";
   /** Cache strategy for this video. Inherits from cache.strategy if omitted. */
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   /**
    * Extra options forwarded to `cache.composite` (headers, credentials, tags,
    * version, priority, pinned, retry, storageMode, …). The interceptor's own

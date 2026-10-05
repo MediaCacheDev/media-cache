@@ -19,7 +19,7 @@
  */
 import type {
   ByteRange,
-  CacheStrategy,
+  StrategyOption,
   StreamSubscribeOptions,
 } from "../types.js";
 import { createCacheProgressCadence } from "./cache-progress-cadence.js";
@@ -51,7 +51,7 @@ export interface AdaptiveStreamConfig {
    */
   format?: AdaptiveFormat;
   /** Cache strategy forwarded to the loader / interceptor. */
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   /** Play as soon as the media is attached. */
   autoplay?: boolean;
   /** Extra options forwarded to every cache request (headers, tags, ttl, …). */

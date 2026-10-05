@@ -1,11 +1,12 @@
 import type {
   Fetcher,
   ByteRange,
-  CacheStrategy,
   SignedUrlResolver,
+  StrategyOption,
   TransportTimeouts,
 } from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
+import { streamingBehaviourOfOption, streamingFlags } from "../strategy.js";
 import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
 import { fetchRange, probeRangeSupport, RangeHttpError } from "../range-fetch.js";
@@ -45,8 +46,12 @@ export interface StreamingCacheConfig {
   /** Called after a byte range has been written to the range store.
    *  Used to register chunk metadata entries for eviction tracking. */
   onRangeWritten?: (parentKey: string, fromBytes: number, toBytes: number) => void;
-  /** Cache strategy. When "cache-only", network fetches for missing ranges are skipped (offline mode). */
-  strategy?: CacheStrategy;
+  /**
+   * Cache strategy. When its streaming behaviour is "cache-only", network
+   * fetches for missing ranges are skipped (offline mode). Pass a custom
+   * strategy as its instance: there is no registry here to resolve its type.
+   */
+  strategy?: StrategyOption;
   /**
    * Resolve the real fetch URL for this key (signed/URL-less streams). When set,
    * the `url` argument is treated as a logical identifier only - every network
@@ -154,7 +159,7 @@ export function createStreamingSession(
     signal: externalSignal,
   } = config;
   const fetchOpts = { headers: configHeaders, credentials: configCredentials, timeouts };
-  const cacheOnly = strategy === "cache-only";
+  const cacheOnly = !streamingFlags(streamingBehaviourOfOption(strategy)).network;
 
   // ── Signed-URL resolution (resolve-once-and-cache) ──
   // When a resolver is configured the logical `url` is never fetched directly;

@@ -10,7 +10,7 @@ import type {
   Handle,
   CacheRequestOptions,
   CachedMedia,
-  CacheStrategy,
+  StrategyOption,
   Priority,
   RetryConfig,
 } from "./types.js";
@@ -233,7 +233,7 @@ export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<Signe
 export interface ResolveOptions {
   cacheKey?: string;
   resolveSignedUrl?: SignedUrlResolver;
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   priority?: Priority;
   ttl?: number;
   tags?: string[];

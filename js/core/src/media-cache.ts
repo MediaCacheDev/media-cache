@@ -52,11 +52,20 @@ import { createCompositeManager, resolveCompositeShape } from "./composite.js";
 import { warnIfEvictionDowngraded } from "./video-shape.js";
 import { createEvictionPolicy, type EvictionPolicy } from "./eviction-policy.js";
 import { resolveWithStrategy, applyRequestDefaultsToEntry } from "./strategies.js";
+import {
+  StrategyRegistry,
+  streamingBehaviourOf,
+  streamingFlags,
+  strategyTypeOf,
+  type Strategy,
+  type StrategyOption,
+  type StreamingFlags,
+} from "./strategy.js";
 import { ttlIsSet } from "./ttl.js";
 import { resolveCacheKey } from "./cache-key.js";
 import { base64ToArrayBuffer } from "./base64.js";
 import { attachLog, createLog, logBusEvents, LOG_LEVELS, type Log, type LogLevel } from "./logging/index.js";
-import { asError, ConfigError, createAbortError } from "./errors.js";
+import { asError, ConfigError, createAbortError, isCancellation } from "./errors.js";
 import { isFailureOnlyEntry } from "./negative-cache.js";
 import { MemoryReadCache, createMemoryReadCacheAdapter } from "./memory-read-cache.js";
 import { blobSrcForWindow } from "./src-resolution.js";
@@ -354,9 +363,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // inheriting cache-level config defaults when a field is omitted
       // (per-call value overrides; otherwise fall back to the cache default).
       entry.strategy =
-        options.strategy ??
-        (config.strategy as CacheStrategy) ??
-        entry.strategy;
+        strategyTypeOf(options.strategy ?? config.strategy) ?? entry.strategy;
       if (options.tags) entry.tags = options.tags;
       if (options.version != null) entry.version = options.version;
       if (options.priority) entry.priority = options.priority;
@@ -419,6 +426,13 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     config.timeouts,
   );
 
+  const strategies = new StrategyRegistry(config.strategy, config.strategies, log);
+  /** The strategy a range, member or streaming path runs under: request, else cache. */
+  const strategyFor = (requested: StrategyOption | undefined): Strategy =>
+    requested === undefined ? strategies.cacheLevel : strategies.forRequest(requested);
+  const streamingFlagsFor = (requested: StrategyOption | undefined): StreamingFlags =>
+    streamingFlags(streamingBehaviourOf(strategyFor(requested)));
+
   const strategyCtx = {
     storage: config.storage,
     metadata,
@@ -426,6 +440,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     plugins,
     config,
     fetcher,
+    strategies,
     log,
     // `totalRetries` was declared on `CacheMetrics` from the start and never
     // written, so it read 0 on every JS-core surface while the C++ core counted
@@ -800,7 +815,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     key: string,
     range: TimeRange,
     ctx: {
-      strategy: CacheStrategy;
+      strategy: Strategy;
       headers?: Record<string, string>;
       credentials?: RequestCredentials;
       retry?: CacheRequestOptions["retry"];
@@ -876,13 +891,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    const strategy: CacheStrategy =
-      options.strategy ?? (config.strategy as CacheStrategy) ?? "cache-first";
-    const preferCache = strategy !== "network-first" && strategy !== "network-only";
-    const allowNetwork = strategy !== "cache-only";
-    const ignoreCache = strategy === "network-only";
-
     const promise: Promise<CachedMedia> = (async () => {
+      const strategy = strategyFor(options.strategy);
+      const flags = streamingFlags(streamingBehaviourOf(strategy));
+      const preferCache = flags.readCache;
+      const allowNetwork = flags.network;
+      // Only network-only neither reads nor writes: refetch even covered bytes.
+      const ignoreCache = !flags.readCache && !flags.writeCache;
+
       await ensureInitialized();
       touchActivity();
 
@@ -1072,15 +1088,17 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   /**
-   * Fetch a single member into the composite, honouring strategy + per-class
-   * TTL, and return its bytes. Cache-first reads a present member; `cache-only`
-   * never hits the network (throws on a miss so the caller can surface it).
+   * Fetch a single member into the composite, honouring the strategy's
+   * streaming behaviour + per-class TTL, and return its bytes. Cache-first
+   * reads a present member; `cache-only` never hits the network (throws on a
+   * miss so the caller can surface it); network-first falls back to a cached
+   * member when the fetch fails; network-only never writes.
    */
   async function warmMember(
     entry: CompositeEntry,
     plan: { id: string; url: string; kind: MemberPlan["kind"]; byteRange?: { offset: number; length: number } },
     ctx: {
-      strategy: CacheStrategy;
+      flags: StreamingFlags;
       ttl?: number;
       headers?: Record<string, string>;
       credentials?: RequestCredentials;
@@ -1088,20 +1106,46 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     },
   ): Promise<{ data: ArrayBuffer; fetched: boolean }> {
     const members = entry.members();
-    const preferCache = ctx.strategy !== "network-first" && ctx.strategy !== "network-only";
+    const { flags } = ctx;
 
-    if (preferCache && (await members.has(plan.id))) {
+    if (flags.readCache && (await members.has(plan.id))) {
       const cached = await members.read(plan.id);
       if (cached) return { data: cached, fetched: false };
     }
-    if (ctx.strategy === "cache-only") {
-      const cached = await members.read(plan.id);
-      if (cached) return { data: cached, fetched: false };
+    if (!flags.network) {
       throw new Error(`cache-only: member "${plan.id}" not cached`);
     }
 
     if (ctx.signal.aborted) throw createAbortError();
 
+    let data: ArrayBuffer;
+    try {
+      data = await fetchMember(plan, ctx);
+    } catch (err) {
+      if (!flags.fallbackToCacheOnError || isCancellation(err)) throw err;
+      const cached = (await members.has(plan.id)) ? await members.read(plan.id) : null;
+      if (!cached) throw err;
+      // The caller receives bytes and cannot tell they are the cached ones,
+      // so this is the only sign the network leg failed.
+      log.warn("video.member_failed", {
+        memberId: plan.id,
+        url: plan.url,
+        reason: "network-first-fell-back-to-cache",
+        error: asError(err),
+      });
+      return { data: cached, fetched: false };
+    }
+
+    if (flags.writeCache) {
+      await members.write(plan.id, data, ctx.ttl != null ? { ttl: ctx.ttl } : undefined);
+    }
+    return { data, fetched: true };
+  }
+
+  async function fetchMember(
+    plan: { id: string; url: string; byteRange?: { offset: number; length: number } },
+    ctx: { headers?: Record<string, string>; credentials?: RequestCredentials; signal: AbortSignal },
+  ): Promise<ArrayBuffer> {
     let data: ArrayBuffer;
     if (plan.byteRange) {
       const r = await fetchRange(
@@ -1123,9 +1167,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
       data = await resp.arrayBuffer();
     }
-
-    await members.write(plan.id, data, ctx.ttl != null ? { ttl: ctx.ttl } : undefined);
-    return { data, fetched: true };
+    return data;
   }
 
   /**
@@ -1156,8 +1198,6 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       else options.signal.addEventListener("abort", onCallerAbort, { once: true });
     }
 
-    const strategy: CacheStrategy =
-      options.strategy ?? (config.strategy as CacheStrategy) ?? "cache-first";
     const co = options.composite;
     const wantsSegments = options.range !== undefined || co?.bitrate !== undefined;
     const manifestTtl = co?.manifestTtl;
@@ -1165,6 +1205,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     const keyTtl = co?.keyTtl;
 
     const promise: Promise<CachedMedia> = (async () => {
+      const flags = streamingFlagsFor(options.strategy);
       await ensureInitialized();
       touchActivity();
 
@@ -1181,7 +1222,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       });
       const startedAt = Date.now();
       const baseCtx = {
-        strategy,
+        flags,
         // Cache-level credentials count here too. Every member of a composite
         // goes to the same origin as the `get()` that would have fetched it
         // whole, so an `Authorization` set once on the cache has to reach the
@@ -1323,7 +1364,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     entry: CompositeEntry,
     options: CacheRequestOptions,
     baseCtx: {
-      strategy: CacheStrategy;
+      flags: StreamingFlags;
       headers?: Record<string, string>;
       credentials?: RequestCredentials;
       signal: AbortSignal;
@@ -1394,7 +1435,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
 
     const entry = metadata.createEntry(key, storedUrl, resolvedFilename, {
-      strategy: options.strategy,
+      strategy: strategyTypeOf(options.strategy),
       // Same inheritance as a fetched entry, and as the C++ core's put(): there
       // are no response headers to fall back on here, so an omitted ttl means
       // the cache default and nothing else.
@@ -2193,7 +2234,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // get, and which strategy requests default to.
   log.info("lifecycle.created", {
     ...(config.maxSizeBytes === undefined ? {} : { maxSizeBytes: config.maxSizeBytes }),
-    strategy: (config.strategy as string | undefined) ?? "cache-first",
+    strategy: strategies.cacheLevel.type,
   });
 
   const cache = {
@@ -2238,7 +2279,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // internal - a caller reaching it would be asking sync to skip their own
     // session's records without any way to know that is what they did.
     sync: (options?: { removeOrphans?: boolean }) => sync(options),
-    strategy: (config.strategy ?? "cache-first") as CacheStrategy,
+    strategy: strategies.cacheLevel.type,
+    _resolveStrategy: strategyFor,
     // Expose the raw user-supplied adapter (pre namespacing/tee wrapping) so
     // callers see what they passed; internal components use the wrapped one.
     _storage: storageInitial,
@@ -2418,7 +2460,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
       // Apply the full per-request option set so a streamed entry obeys the
       // same TTL / tags / pinned / strategy rules as a get() entry.
-      if (options.strategy) entry.strategy = options.strategy;
+      if (options.strategy) entry.strategy = strategyTypeOf(options.strategy);
       if (options.tags) entry.tags = options.tags;
       if (options.version != null) entry.version = options.version;
       if (options.priority) entry.priority = options.priority;
@@ -2860,8 +2902,14 @@ export interface MediaCache {
    */
   sync(options?: { removeOrphans?: boolean }): Promise<SyncResult>;
 
-  /** The default cache strategy. Video adapters inherit this unless overridden per-video. */
+  /** The cache-level strategy's type. Video adapters inherit it unless overridden per-video. */
   readonly strategy: CacheStrategy;
+  /**
+   * The strategy a range, member or streaming path runs under: `requested`
+   * resolved through this cache's registry, else the cache-level strategy.
+   * Throws `UNKNOWN_STRATEGY` for a type nothing is registered as.
+   */
+  readonly _resolveStrategy: (requested?: StrategyOption) => Strategy;
   /** The storage adapter this cache was created with. Used by video streaming hooks. */
   readonly _storage: StorageAdapter;
   /**

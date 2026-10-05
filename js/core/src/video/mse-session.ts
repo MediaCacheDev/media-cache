@@ -1,11 +1,12 @@
 import type {
   Fetcher,
   ByteRange,
-  CacheStrategy,
   SignedUrlResolver,
   RetryConfig,
+  StrategyOption,
   TransportTimeouts,
 } from "../types.js";
+import { resolveStrategyThrough } from "../strategy.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { physicalStorageMode, resolveVideoShape } from "../video-shape.js";
@@ -103,8 +104,8 @@ export interface VideoSessionConfig {
   videoStorageMode?: import("../types.js").VideoStorageMode;
   /** Stored segment-file size for `videoStorageMode: "segmented"` (bytes). */
   segmentSize?: number;
-  /** Cache strategy. When "cache-only", network fetches are skipped (offline mode). */
-  strategy?: CacheStrategy;
+  /** Cache strategy. When its streaming behaviour is "cache-only", network fetches are skipped (offline mode). */
+  strategy?: StrategyOption;
   /**
    * Resolve the real fetch URL for this key (signed/URL-less streams). When set,
    * the `url` argument is a logical identifier only; the MSE feed fetches the
@@ -499,7 +500,7 @@ export function createVideoSession(
     {
       log,
       prefetchWindowMs: bufferAheadMs,
-      strategy: config.strategy ?? cacheInstance.strategy,
+      strategy: resolveStrategyThrough(cacheInstance, config.strategy),
       headers: config.headers ?? cacheInstance._config?.headers,
       credentials: config.credentials ?? cacheInstance._config?.credentials,
       resolveSignedUrl: config.resolveSignedUrl,

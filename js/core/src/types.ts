@@ -200,13 +200,16 @@ export function isPutFilePath(data: PutData): data is PutFilePath {
   );
 }
 
-/** Cache strategy names - the five paths of resolution. */
-export type CacheStrategy =
-  | "cache-first"
-  | "network-first"
-  | "stale-while-revalidate"
-  | "cache-only"
-  | "network-only";
+/**
+ * A strategy type: one of the built-ins, or the `type` of a custom
+ * {@link Strategy}. This is what an entry persists.
+ */
+export type CacheStrategy = BuiltInStrategyName | (string & {});
+
+/** What a `strategy` option accepts: a type, a `{ type, …options }` descriptor, or a {@link Strategy} instance. */
+export type StrategyOption = import("./strategy.js").StrategyOption;
+type BuiltInStrategyName = import("./strategy.js").BuiltInStrategyName;
+type Strategy = import("./strategy.js").Strategy;
 
 /** Priority levels for download queue ordering. */
 export type Priority = "high" | "normal" | "low" | "background";
@@ -643,7 +646,18 @@ export interface MediaCacheConfig {
   headers?: Record<string, string>;
   /** Credentials mode for all fetch requests (e.g. "include" for cross-origin cookies). */
   credentials?: RequestCredentials;
-  strategy?: CacheStrategy;
+  /**
+   * The strategy a request uses when neither it nor its entry names one.
+   * Defaults to `"cache-first"`.
+   */
+  strategy?: StrategyOption;
+  /**
+   * Custom strategies, so a bare type - per request, or persisted on an entry -
+   * resolves to the instance configured here. Two different instances with one
+   * type throw `STRATEGY_TYPE_CONFLICT`, and so does a custom class claiming a
+   * built-in type.
+   */
+  strategies?: Strategy[];
   /**
    * How a video's bytes are laid out. Undefined (the default) resolves to
    * `"whole"` - one file - except where the storage adapter cannot do that, or
@@ -1267,7 +1281,12 @@ export interface CacheRequestOptions {
    * used to hide records from someone debugging a running app.
    */
   logLevel?: import("./logging/index.js").LogLevel;
-  strategy?: CacheStrategy;
+  /**
+   * The strategy for this request. An instance or descriptor applies to this
+   * request only - it does not replace one registered in `strategies` - and
+   * the entry stores only its type.
+   */
+  strategy?: StrategyOption;
   /**
    * TTL in seconds for this request only, overriding the cache's `ttl`.
    *

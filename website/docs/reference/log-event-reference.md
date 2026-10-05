@@ -30,7 +30,7 @@ level means the same thing in every SDK.
 
 ## Events
 
-84 events across 16 subsystems. **Always** lists the fields
+86 events across 17 subsystems. **Always** lists the fields
 every record of that event carries; **Sometimes** lists those that appear when
 the situation provides them.
 
@@ -48,6 +48,13 @@ the situation provides them.
 |---|---|---|---|---|
 | `config.option_downgraded` | `warn` | An option was requested that the configured adapter or platform cannot honour, so a safe weaker behaviour was substituted. Everything keeps working; it just isn't doing the thing that was asked for, which is worth saying out loud once at startup rather than leaving someone to infer it from behaviour. | `field`, `reason` | `message`, `error`, `errorCode`, `cacheKey` |
 | `config.unknown_key` | `warn` | The native config contained a key the core does not read, so it had no effect. Usually a misspelling or a renamed option (`defaultStrategy` is now `strategy`, `defaultTTL` is `ttl`, `defaultNaming` is `naming`). Reported once per key, when the cache is created. | `field` | - |
+
+### `strategy`
+
+| Event | Level | Meaning | Always | Sometimes |
+|---|---|---|---|---|
+| `strategy.unregistered` | `warn` | An entry names a strategy type this cache has no strategy for - the app removed or renamed one, or another engine stored it - so the cache-level strategy served it instead. Reported once per type. | `strategy` | `cacheKey`, `message` |
+| `strategy.background_failed` | `warn` | Work a strategy handed to `waitUntil` rejected after the request had already been answered. Nothing waits on it, so this record is the only place the failure shows. | `strategy`, `cacheKey` | `url`, `error` |
 
 ### `cache`
 
@@ -274,4 +281,7 @@ Attached as `errorCode` on records that carry a failure, and returned by
 | `PLUGIN_ERROR` | An app-supplied plugin hook failed in a way that aborts the operation. |
 | `BRIDGE_ERROR` | A cross-boundary call failed for reasons unrelated to the cache itself. |
 | `UNKNOWN_STRATEGY` | The requested cache strategy is not recognised. |
+| `STRATEGY_TYPE_CONFLICT` | Two different strategies were registered under one type, or a custom strategy claimed a built-in type. |
+| `STRATEGY_RESULT_INVALID` | A strategy resolved with a result its own handler did not produce. |
+| `DEADLINE_EXCEEDED` | A strategy stopped waiting for a download at its deadline; the download itself keeps running. |
 | `BODY_UNAVAILABLE` | A response body was requested but is no longer available. |

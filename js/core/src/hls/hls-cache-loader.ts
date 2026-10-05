@@ -15,7 +15,7 @@
  *   hls.attachMedia(videoElement);
  */
 
-import type { CacheRequestOptions, CacheStrategy } from "../types.js";
+import type { CacheRequestOptions, StrategyOption } from "../types.js";
 import {
   VideoMemberStore,
   type VideoMemberStoreConfig,
@@ -36,7 +36,7 @@ export interface HlsCacheLoaderConfig {
   /** Strip query-string from the cache key (default: false - keep it). */
   stripQuery?: boolean;
   /** Cache strategy for this video. Merged into cacheOptions.strategy. */
-  strategy?: CacheStrategy;
+  strategy?: StrategyOption;
   /** Extra options forwarded to every `cache.get()` call. */
   cacheOptions?: CacheRequestOptions;
   /**

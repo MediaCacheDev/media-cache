@@ -38,6 +38,28 @@ export {
 } from "./eviction-policy.js";
 export type { EvictionPolicy } from "./eviction-policy.js";
 export {
+  Strategy,
+  CacheFirst,
+  NetworkFirst,
+  StaleWhileRevalidate,
+  CacheOnly,
+  NetworkOnly,
+  DeadlineExceededError,
+  streamingFlags,
+} from "./strategy.js";
+export type {
+  BuiltInStrategyName,
+  CacheMatchOptions,
+  FetchAndCachePutOptions,
+  Freshness,
+  NetworkFirstOptions,
+  StrategyDescriptor,
+  StrategyHandler,
+  StrategyOption,
+  StreamingBehaviour,
+  StreamingFlags,
+} from "./strategy.js";
+export {
   MediaCacheError,
   NetworkError,
   HttpError,
@@ -47,6 +69,7 @@ export {
   OfflineError,
   AbortedError,
   SuppressedRequestError,
+  CacheOnlyMissError,
   ConfigError,
   PlatformError,
   StorageError,

@@ -3,12 +3,20 @@ import type { Logger } from './logging';
 
 export type { LogLevel, Logger };
 
-export type CacheStrategy =
+/** The strategy types the library ships. */
+export type BuiltInStrategyName =
   | 'cache-first'
   | 'network-first'
   | 'stale-while-revalidate'
   | 'cache-only'
   | 'network-only';
+
+/**
+ * A strategy type: a built-in, or a custom strategy's `type`. Custom types
+ * resolve in the JS engine (`JsMediaCache`) through its `strategies` list; the
+ * native engine accepts the built-ins until C++ strategies land.
+ */
+export type CacheStrategy = BuiltInStrategyName | (string & {});
 
 export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
