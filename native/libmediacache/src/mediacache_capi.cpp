@@ -1992,3 +1992,10 @@ int mc_is_known_strategy_type(const char* type) {
     if (!type || !*type) return 0;
     return isBuiltInStrategyType(type) || hasCacheStrategyFactory(type) ? 1 : 0;
 }
+
+int mc_get_strategy(mc_cache_t cache, char* buffer, size_t buffer_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr, "mc_get_strategy", "null-handle", 0);
+    return vmsWriteStr(cast(cache)->strategy(), buffer, buffer_size);
+    MC_CAPI_EXIT("mc_get_strategy", 0);
+}

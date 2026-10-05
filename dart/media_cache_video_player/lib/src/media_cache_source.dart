@@ -76,7 +76,6 @@ class MediaCacheSource {
     assert(!isDownload, 'applyToNextPlayer() is only for the streaming tier');
     final int cachePtr = cache.nativePointerAddress;
     final int downloadModeValue = downloadMode.value;
-    final int cacheStrategyValue = cacheStrategy?.value ?? 0;
     final String? streamOptionsJson = serializeStreamOptions(
       getOptions,
       _formatName(formatHint),
@@ -87,7 +86,7 @@ class MediaCacheSource {
         CachedAndroidVideoPlayer.setCacheConfig(
           cachePtr: cachePtr,
           downloadMode: downloadModeValue,
-          cacheStrategy: cacheStrategyValue,
+          cacheStrategy: cacheStrategy?.type,
           streamOptionsJson: streamOptionsJson,
           videoEvictionMode: videoEvictionMode?.wireValue,
         );
@@ -95,7 +94,7 @@ class MediaCacheSource {
         CachedAVFoundationVideoPlayer.setCacheConfig(
           cachePtr: cachePtr,
           downloadMode: downloadModeValue,
-          cacheStrategy: cacheStrategyValue,
+          cacheStrategy: cacheStrategy?.type,
           streamOptionsJson: streamOptionsJson,
           videoEvictionMode: videoEvictionMode?.wireValue,
         );
@@ -144,7 +143,10 @@ class MediaCacheSource {
       if (shape != null) 'videoEvictionMode': shape.wireValue,
       if (format != null && format.isNotEmpty) 'format': format,
       if (opts != null) ...{
-        'strategy': opts.strategy.value,
+        if (opts.strategy case final strategy?)
+          'strategy': strategy.config.isEmpty
+              ? strategy.type
+              : {...strategy.config, 'type': strategy.type},
         'ttl': opts.ttl ?? -1,
         if (opts.cacheKey != null) 'cacheKey': opts.cacheKey,
         'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,

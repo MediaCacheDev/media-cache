@@ -16,6 +16,7 @@ import dev.mediacache.MediaCacheDataSourceFactory;
 import dev.mediacache.CacheStrategy;
 import dev.mediacache.GetOptions;
 import dev.mediacache.MediaCache;
+import dev.mediacache.NativeBridge;
 import dev.mediacache.StreamingSessionOptions;
 import dev.mediacache.VideoDownloadMode;
 import dev.mediacache.VideoMemberDataSourceFactory;
@@ -26,14 +27,10 @@ import java.util.Map;
 
 @UnstableApi
 final class CacheVideoAsset extends VideoAsset {
-    // Dart still sends the strategy as its index in this list.
-    private static final String[] LEGACY_STRATEGY_TYPES = {
-        "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
-    };
-
     private final long cachePtr;
     private final int downloadMode;
-    private final int cacheStrategy;
+    // Strategy type; null = the cache level.
+    @Nullable private final String cacheStrategy;
     // Full per-session option bundle for the streamed entry (null = narrow path).
     // Carries the per-request subset (ttl/tags/headers/…) via getRequest() PLUS
     // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
@@ -56,7 +53,7 @@ final class CacheVideoAsset extends VideoAsset {
     // VideoMemberStore (one cache entry per video) closed in destroyBackgroundSession().
     @Nullable private VideoMemberDataSourceFactory videoMemberDsFactory;
 
-    CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, int cacheStrategy,
+    CacheVideoAsset(@NonNull String uri, long cachePtr, int downloadMode, @Nullable String cacheStrategy,
                     @Nullable StreamingSessionOptions streamOptions, @Nullable String videoEvictionMode,
                     @Nullable String formatOverride, @Nullable String cacheKey) {
         super(uri);
@@ -93,9 +90,9 @@ final class CacheVideoAsset extends VideoAsset {
             ? VideoDownloadMode.FULL
             : VideoDownloadMode.PROGRESSIVE;
         CacheStrategy cs = CacheStrategy.fromType(
-            cacheStrategy >= 0 && cacheStrategy < LEGACY_STRATEGY_TYPES.length
-                ? LEGACY_STRATEGY_TYPES[cacheStrategy]
-                : "cache-first");
+            cacheStrategy != null && !cacheStrategy.isEmpty()
+                ? cacheStrategy
+                : NativeBridge.INSTANCE.getStrategy(cachePtr));
 
         // The eviction unit arrives beside the bundle, so it wins over whatever
         // the serialized session options carried.

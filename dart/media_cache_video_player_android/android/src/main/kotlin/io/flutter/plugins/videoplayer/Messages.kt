@@ -303,7 +303,7 @@ data class CreationOptions(
     val userAgent: String? = null,
     val cachePtr: Long? = null,
     val downloadMode: Long? = null,
-    val cacheStrategy: Long? = null,
+    val cacheStrategy: String? = null,
     val streamOptionsJson: String? = null,
     val videoEvictionMode: String? = null
 ) {
@@ -315,7 +315,7 @@ data class CreationOptions(
       val userAgent = pigeonVar_list[3] as String?
       val cachePtr = pigeonVar_list[4] as Long?
       val downloadMode = pigeonVar_list[5] as Long?
-      val cacheStrategy = pigeonVar_list[6] as Long?
+      val cacheStrategy = pigeonVar_list[6] as String?
       val streamOptionsJson = pigeonVar_list[7] as String?
       val videoEvictionMode = pigeonVar_list[8] as String?
       return CreationOptions(uri, formatHint, httpHeaders, userAgent, cachePtr, downloadMode, cacheStrategy, streamOptionsJson, videoEvictionMode)

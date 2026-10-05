@@ -29,6 +29,14 @@ class _LogEntry {
   });
 }
 
+const _strategies = [
+  CacheStrategy.cacheFirst,
+  CacheStrategy.networkFirst,
+  CacheStrategy.staleWhileRevalidate,
+  CacheStrategy.cacheOnly,
+  CacheStrategy.networkOnly,
+];
+
 class _StrategiesScreenState extends State<StrategiesScreen> {
   CacheStrategy _selectedStrategy = CacheStrategy.cacheFirst;
   String _selectedUrl = DemoConfig.imageUrls.first;
@@ -123,6 +131,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
       CacheStrategy.staleWhileRevalidate => 'Stale-While-Revalidate',
       CacheStrategy.cacheOnly => 'Cache Only',
       CacheStrategy.networkOnly => 'Network Only',
+      _ => s.type,
     };
   }
 
@@ -133,6 +142,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
       CacheStrategy.staleWhileRevalidate => Colors.cyanAccent,
       CacheStrategy.cacheOnly => Colors.purpleAccent,
       CacheStrategy.networkOnly => Colors.redAccent,
+      _ => Colors.grey,
     };
   }
 
@@ -166,7 +176,7 @@ class _StrategiesScreenState extends State<StrategiesScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SegmentedButton<CacheStrategy>(
-              segments: CacheStrategy.values.map((s) {
+              segments: _strategies.map((s) {
                 return ButtonSegment(
                   value: s,
                   label: Text(

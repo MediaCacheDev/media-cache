@@ -125,8 +125,7 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       long cachePtr = options.getCachePtr();
       int downloadMode = options.getDownloadMode() != null
           ? options.getDownloadMode().intValue() : 0;
-      int cacheStrategy = options.getCacheStrategy() != null
-          ? options.getCacheStrategy().intValue() : 0;
+      String cacheStrategy = options.getCacheStrategy();
       // Full per-session option bundle (ttl/tags/headers/priority/retry/… PLUS
       // the streaming knobs prefetchBytes/prefetchSeconds/fetchAheadSeconds/
       // videoStorageMode/videoEvictionMode/chunkSizeBytes) makes the streamed

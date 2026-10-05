@@ -17,6 +17,7 @@ import 'logging.dart';
 import 'media_cache_channel.dart';
 import 'prefetch.dart';
 import 'progress_cadence.dart';
+import 'strategy_wire.dart';
 import 'types.dart';
 import 'watch_stream.dart';
 
@@ -106,12 +107,12 @@ class MediaCache {
   ]) async {
     final mc = MediaCache._();
     mc._configResolver = config.resolveSignedUrl;
-    mc._strategy = config.strategy;
     mc._cookiesEnabled = config.cookies;
     mc._log = _logFor(config);
     if (_useChannel) {
       mc._channel = MediaCacheChannel(mc._log);
       await mc._channel!.init(config);
+      mc._strategy = mc._channel!.strategy;
       mc._shareDartCookies(config);
     } else {
       mc._initNative(config);
@@ -167,6 +168,12 @@ class MediaCache {
     configPtr.ref.maxSizeBytes = config.maxSizeBytes;
     final strategyPtr = config.strategy.type.toNativeUtf8();
     configPtr.ref.strategy = strategyPtr;
+    final strategyConfigPtr =
+        strategyConfigJson(config.strategy)?.toNativeUtf8() ?? nullptr;
+    configPtr.ref.strategyConfigJson = strategyConfigPtr;
+    final strategiesPtr =
+        strategiesJson(config.strategies)?.toNativeUtf8() ?? nullptr;
+    configPtr.ref.strategiesJson = strategiesPtr;
     configPtr.ref.ttl = config.ttl ?? -1;
     configPtr.ref.maxConcurrentDownloads = config.maxConcurrentDownloads;
     configPtr.ref.cleanupIntervalMs = config.cleanupIntervalMs;
@@ -297,6 +304,8 @@ class MediaCache {
 
     calloc.free(pathPtr);
     calloc.free(strategyPtr);
+    if (strategyConfigPtr != nullptr) calloc.free(strategyConfigPtr);
+    if (strategiesPtr != nullptr) calloc.free(strategiesPtr);
     if (retryJsonPtr != nullptr) calloc.free(retryJsonPtr);
     if (negativeCacheJsonPtr != nullptr) calloc.free(negativeCacheJsonPtr);
     calloc.free(namingPtr);
@@ -310,6 +319,8 @@ class MediaCache {
     if (_native == nullptr) {
       throw StateError('Failed to create MediaCache');
     }
+    _strategy = CacheStrategy.fromType(
+        _ffiReadString((buf, cap) => b.getStrategy(_native, buf, cap)));
 
     _installNativeLogBridge(config);
   }
@@ -508,9 +519,9 @@ class MediaCache {
 
     var result = await callOnce(fetchUrl);
     final canRetry =
-        resolver != null && opts.strategy != CacheStrategy.cacheOnly;
+        resolver != null && opts.strategy?.type != CacheStrategy.cacheOnly.type;
     if (result == null && canRetry) {
-      final retry = await resolver!(cacheKey);
+      final retry = await resolver(cacheKey);
       if (retry.url.isNotEmpty && retry.url != fetchUrl) {
         result = await callOnce(retry.url);
       }
@@ -700,8 +711,7 @@ class MediaCache {
     final urlPtr = url.toNativeUtf8();
     final optsPtr = calloc<McGetOptions>();
 
-    final strategy = opts.strategy;
-    if (strategy != null) optsPtr.ref.strategy = strategy.type.toNativeUtf8();
+    _setStrategy(optsPtr, opts.strategy);
     optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
     // Per-call identity for subscriber-aware cancellation; 0 = none.
@@ -846,7 +856,7 @@ class MediaCache {
       if (optsPtr.ref.negativeCacheJson != nullptr) {
         calloc.free(optsPtr.ref.negativeCacheJson);
       }
-      if (optsPtr.ref.strategy != nullptr) calloc.free(optsPtr.ref.strategy);
+      _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
   }
@@ -941,7 +951,7 @@ class MediaCache {
     try {
       // Always set on `put` so the persisted defaults capture the explicit
       // intent - last-write-wins.
-      optsPtr.ref.strategy = opts.strategy.type.toNativeUtf8();
+      _setStrategy(optsPtr, opts.strategy);
       optsPtr.ref.ttl = opts.ttl ?? -1;
       optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
       optsPtr.ref.priority = opts.priority.value;
@@ -1063,7 +1073,7 @@ class MediaCache {
       if (versionPtr != null) calloc.free(versionPtr);
       if (dataPtr != nullptr) calloc.free(dataPtr);
       calloc.free(keyOutBuf);
-      if (optsPtr.ref.strategy != nullptr) calloc.free(optsPtr.ref.strategy);
+      _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
   }
@@ -1097,7 +1107,7 @@ class MediaCache {
     Pointer<Utf8>? versionPtr;
 
     try {
-      optsPtr.ref.strategy = opts.strategy.type.toNativeUtf8();
+      _setStrategy(optsPtr, opts.strategy);
       optsPtr.ref.ttl = opts.ttl ?? -1;
       optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
       optsPtr.ref.priority = opts.priority.value;
@@ -1212,7 +1222,7 @@ class MediaCache {
       if (filenamePtr != null) calloc.free(filenamePtr);
       if (versionPtr != null) calloc.free(versionPtr);
       calloc.free(keyOutBuf);
-      if (optsPtr.ref.strategy != nullptr) calloc.free(optsPtr.ref.strategy);
+      _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
   }
@@ -1554,8 +1564,9 @@ class MediaCache {
             });
       }
     }
-    final strategy = CacheStrategy.fromType(
-        e.strategy == nullptr ? null : e.strategy.toDartString());
+    final strategyType = e.strategy == nullptr ? '' : e.strategy.toDartString();
+    final strategy =
+        strategyType.isEmpty ? null : CacheStrategy.fromType(strategyType);
     DownloadPriority? priority;
     if (e.priorityDefault >= 0 &&
         e.priorityDefault < DownloadPriority.values.length) {
@@ -1749,7 +1760,7 @@ class MediaCache {
       const downloadMode = VideoDownloadMode.progressive;
       final cacheStrategy = _strategy;
       if (_useChannel) {
-        final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy.value);
+        final sessionHandle = await _channel!.createSession(key, url, downloadMode.value, cacheStrategy);
         return StreamingSession._channel(this, sessionHandle, key);
       }
       final keyPtr = key.toNativeUtf8();
@@ -1801,7 +1812,7 @@ class MediaCache {
 
     if (_useChannel) {
       final sessionHandle = await _channel!.createSessionWithOptions(
-        key, fetchUrl, downloadMode.value, cacheStrategy.value, effectiveOpts);
+        key, fetchUrl, downloadMode.value, cacheStrategy, effectiveOpts);
       return StreamingSession._channel(this, sessionHandle, key);
     }
     final session =
@@ -1920,7 +1931,7 @@ class MediaCache {
 
     // Callers resolve an unset strategy to the cache default before reaching
     // here, so the session always gets an explicit one.
-    optsPtr.ref.strategy = (opts.strategy ?? _strategy).type.toNativeUtf8();
+    _setStrategy(optsPtr, opts.strategy ?? _strategy);
     optsPtr.ref.ttl = opts.ttl ?? -1;
     optsPtr.ref.ignoreServerHeaders = opts.ignoreServerHeaders ? 1 : 0;
 
@@ -2012,7 +2023,7 @@ class MediaCache {
       if (optsPtr.ref.retryConfigJson != nullptr) {
         calloc.free(optsPtr.ref.retryConfigJson);
       }
-      if (optsPtr.ref.strategy != nullptr) calloc.free(optsPtr.ref.strategy);
+      _freeStrategy(optsPtr);
       calloc.free(optsPtr);
     }
   }
@@ -3444,5 +3455,21 @@ class VideoMemberStore {
       _closed = true;
       await _cache.vmsDestroy(_handle);
     }
+  }
+}
+
+/// Sets [optsPtr]'s strategy type and options from [strategy]; both stay null
+/// when it is null.
+void _setStrategy(Pointer<McGetOptions> optsPtr, CacheStrategy? strategy) {
+  if (strategy == null) return;
+  optsPtr.ref.strategy = strategy.type.toNativeUtf8();
+  final configJson = strategyConfigJson(strategy);
+  if (configJson != null) optsPtr.ref.strategyConfigJson = configJson.toNativeUtf8();
+}
+
+void _freeStrategy(Pointer<McGetOptions> optsPtr) {
+  if (optsPtr.ref.strategy != nullptr) calloc.free(optsPtr.ref.strategy);
+  if (optsPtr.ref.strategyConfigJson != nullptr) {
+    calloc.free(optsPtr.ref.strategyConfigJson);
   }
 }

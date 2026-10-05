@@ -1,27 +1,93 @@
 import 'log_vocabulary.dart';
 import 'logging.dart';
 
-enum CacheStrategy {
-  cacheFirst(0, 'cache-first'),
-  networkFirst(1, 'network-first'),
-  staleWhileRevalidate(2, 'stale-while-revalidate'),
-  cacheOnly(3, 'cache-only'),
-  networkOnly(4, 'network-only');
-
-  final int value;
-
-  /// The type name the native core selects strategies by.
+/// How a request chooses between the cache and the network, named by [type].
+///
+/// The built-ins are the static members; `CacheStrategy('my-type', {...})`
+/// selects a strategy an app registered from its own C++ with
+/// `registerCacheStrategyFactory()`. Options travel with the value and are
+/// never persisted: an entry stores only its [type], and a later request for
+/// that entry gets the instance [CacheConfig.strategies] configured.
+///
+/// ```dart
+/// CacheConfig(strategy: const NetworkFirst(fallbackAfterMs: 3000))
+/// cache.get(url, strategy: const CacheStrategy('wifi-only', {'cellularMaxBytes': 5000000}))
+/// ```
+class CacheStrategy {
+  /// `'cache-first'`, `'network-first'`, `'stale-while-revalidate'`,
+  /// `'cache-only'`, `'network-only'`, or a registered custom type.
   final String type;
 
-  const CacheStrategy(this.value, this.type);
+  final Map<String, Object> _config;
 
-  /// The built-in named [type], or null for any other type.
-  static CacheStrategy? fromType(String? type) {
-    for (final s in values) {
+  const CacheStrategy(this.type, [Map<String, Object> config = const {}])
+      : _config = config;
+
+  /// Options handed to the strategy's factory: `int`, `double`, `String` or
+  /// `bool` values.
+  Map<String, Object> get config => _config;
+
+  static const cacheFirst = CacheStrategy('cache-first');
+  static const networkFirst = NetworkFirst();
+  static const staleWhileRevalidate = CacheStrategy('stale-while-revalidate');
+  static const cacheOnly = CacheStrategy('cache-only');
+  static const networkOnly = CacheStrategy('network-only');
+
+  static const _builtIns = [
+    cacheFirst,
+    networkFirst,
+    staleWhileRevalidate,
+    cacheOnly,
+    networkOnly,
+  ];
+
+  /// The built-in named [type] when [config] holds only options it models,
+  /// else a plain [CacheStrategy] carrying [config] as given.
+  static CacheStrategy fromType(String type,
+      [Map<String, Object> config = const {}]) {
+    if (type == networkFirst.type &&
+        config.keys.every((k) => k == 'fallbackAfterMs')) {
+      final ms = config['fallbackAfterMs'];
+      return ms is num ? NetworkFirst(fallbackAfterMs: ms.toInt()) : networkFirst;
+    }
+    if (config.isNotEmpty) return CacheStrategy(type, config);
+    for (final s in _builtIns) {
       if (s.type == type) return s;
     }
-    return null;
+    return CacheStrategy(type);
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CacheStrategy &&
+      other.type == type &&
+      other.config.length == config.length &&
+      config.entries.every((e) => other.config[e.key] == e.value);
+
+  @override
+  int get hashCode => Object.hash(
+      type,
+      Object.hashAllUnordered(
+          config.entries.map((e) => Object.hash(e.key, e.value))));
+
+  @override
+  String toString() =>
+      config.isEmpty ? 'CacheStrategy($type)' : 'CacheStrategy($type, $config)';
+}
+
+/// Fetch; fall back to the cache when the network fails. With
+/// [fallbackAfterMs], also answer from the cache once the network has gone
+/// that long without answering. The download keeps going and refreshes the
+/// cache; with nothing cached, the request waits for it.
+class NetworkFirst extends CacheStrategy {
+  final int? fallbackAfterMs;
+
+  const NetworkFirst({this.fallbackAfterMs}) : super('network-first');
+
+  @override
+  Map<String, Object> get config => fallbackAfterMs == null
+      ? const {}
+      : {'fallbackAfterMs': fallbackAfterMs!};
 }
 
 /// Storage backend for the web (Flutter web / JS) platform.
@@ -841,7 +907,12 @@ class CacheConfig {
   /// Ignored when [basePath] is set, which names the directory outright.
   final String name;
   final int maxSizeBytes;
+  /// The strategy a request uses when neither it nor its entry names one.
   final CacheStrategy strategy;
+  /// Configured strategy instances, so a bare type (per request, or persisted
+  /// on an entry) resolves to the options given here. A duplicate or
+  /// unregistered type is skipped with a `config.option_downgraded` warning.
+  final List<CacheStrategy> strategies;
   /// TTL in seconds for cached entries.
   ///
   /// * `null` (default) - use server Cache-Control / Expires headers. If no
@@ -1101,6 +1172,7 @@ class CacheConfig {
     this.name = defaultCacheName,
     this.maxSizeBytes = 500 * 1024 * 1024,
     this.strategy = CacheStrategy.cacheFirst,
+    this.strategies = const [],
     this.ttl,
     this.maxConcurrentDownloads = 0,
     this.cleanupIntervalMs = 3600000,
@@ -1333,24 +1405,6 @@ class RequestDefaults {
     this.refetchable = false,
   });
 
-  static CacheStrategy? _strategyFromString(String? s) {
-    if (s == null) return null;
-    switch (s) {
-      case 'cache-first':
-        return CacheStrategy.cacheFirst;
-      case 'network-first':
-        return CacheStrategy.networkFirst;
-      case 'stale-while-revalidate':
-        return CacheStrategy.staleWhileRevalidate;
-      case 'cache-only':
-        return CacheStrategy.cacheOnly;
-      case 'network-only':
-        return CacheStrategy.networkOnly;
-      default:
-        return null;
-    }
-  }
-
   static DownloadPriority? _priorityFromString(String? s) {
     if (s == null) return null;
     switch (s) {
@@ -1380,7 +1434,10 @@ class RequestDefaults {
       });
     }
     return RequestDefaults(
-      strategy: _strategyFromString(m['strategy'] as String?),
+      strategy: switch (m['strategy']) {
+        final String type when type.isNotEmpty => CacheStrategy.fromType(type),
+        _ => null,
+      },
       priority: _priorityFromString(m['priority'] as String?),
       ignoreServerHeaders: m['ignoreServerHeaders'] as bool?,
       includeQueryString: m['includeQueryString'] as bool?,

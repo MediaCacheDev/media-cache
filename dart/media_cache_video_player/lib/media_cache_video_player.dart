@@ -6,6 +6,7 @@ export 'package:media_cache/media_cache.dart'
         CachedMedia,
         DownloadPriority,
         GetOptions,
+        NetworkFirst,
         StreamingSessionOptions,
         VideoDownloadMode,
         VideoShape;

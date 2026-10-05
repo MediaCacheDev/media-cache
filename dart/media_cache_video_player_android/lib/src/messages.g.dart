@@ -280,7 +280,7 @@ class CreationOptions {
 
   int? downloadMode;
 
-  int? cacheStrategy;
+  String? cacheStrategy;
 
   /// JSON bundle of the full per-request cache options for the streaming tier.
   String? streamOptionsJson;
@@ -306,7 +306,7 @@ class CreationOptions {
       userAgent: result[3] as String?,
       cachePtr: result[4] as int?,
       downloadMode: result[5] as int?,
-      cacheStrategy: result[6] as int?,
+      cacheStrategy: result[6] as String?,
       streamOptionsJson: result[7] as String?,
       videoEvictionMode: result[8] as String?,
     );

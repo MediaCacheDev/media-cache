@@ -33,14 +33,14 @@ NS_ASSUME_NONNULL_BEGIN
                 httpHeaders:(NSDictionary<NSString *, NSString *> *)httpHeaders
                    cachePtr:(nullable NSNumber *)cachePtr
            downloadMode:(nullable NSNumber *)downloadMode
-              cacheStrategy:(nullable NSNumber *)cacheStrategy
+              cacheStrategy:(nullable NSString *)cacheStrategy
           streamOptionsJson:(nullable NSString *)streamOptionsJson
         videoEvictionMode:(nullable NSString *)videoEvictionMode;
 @property(nonatomic, copy) NSString *uri;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *httpHeaders;
 @property(nonatomic, strong, nullable) NSNumber *cachePtr;
 @property(nonatomic, strong, nullable) NSNumber *downloadMode;
-@property(nonatomic, strong, nullable) NSNumber *cacheStrategy;
+@property(nonatomic, copy, nullable) NSString *cacheStrategy;
 /// JSON bundle of the full per-request cache options for the streaming tier.
 @property(nonatomic, copy, nullable) NSString *streamOptionsJson;
 /// Per-call eviction granularity ("chunk" | "video") for the streaming tier.

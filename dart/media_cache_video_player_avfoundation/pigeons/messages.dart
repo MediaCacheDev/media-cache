@@ -33,7 +33,7 @@ class CreationOptions {
   // media-cache streaming fields (hand-maintained in the generated codecs).
   int? cachePtr;
   int? downloadMode;
-  int? cacheStrategy;
+  String? cacheStrategy;
   // JSON bundle of the full per-request cache options for the streaming tier.
   String? streamOptionsJson;
   // Per-call eviction unit ("whole" | "chunk") for the streaming tier; null

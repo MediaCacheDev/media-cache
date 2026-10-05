@@ -62,7 +62,7 @@ void main() {
       final createCall = log.firstWhere((c) => c.method == 'create');
       expect(createCall.arguments['basePath'], '/data/mc');
       expect(createCall.arguments['maxSizeBytes'], 100 * 1024 * 1024);
-      expect(createCall.arguments['strategy'], CacheStrategy.cacheFirst.value);
+      expect(createCall.arguments['strategy'], 'cache-first');
       expect(cache.nativePointerAddress, 99);
       // init also auto-registers one `onEvent` listener per EventType so the
       // event pipeline is ready before the first `events()` call. We only
@@ -306,6 +306,70 @@ void main() {
     });
   });
 
+  group('Strategies', () {
+    test('create sends a bare type for a strategy without options', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 0};
+      await cache.init(defaultConfig());
+      final call = log.firstWhere((c) => c.method == 'create');
+      expect(call.arguments['strategy'], 'cache-first');
+      expect(call.arguments.containsKey('strategies'), isFalse);
+    });
+
+    test('create sends descriptors for options and the strategies list', () async {
+      nextResult = <String, dynamic>{'cachePtr': 1, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig(
+        basePath: '/tmp/mc',
+        strategy: NetworkFirst(fallbackAfterMs: 3000),
+        strategies: [CacheStrategy('wifi-only', {'cellularMaxBytes': 5})],
+      ));
+      final call = log.firstWhere((c) => c.method == 'create');
+      expect(call.arguments['strategy'],
+          {'type': 'network-first', 'fallbackAfterMs': 3000});
+      expect(call.arguments['strategies'], [
+        {'type': 'wifi-only', 'cellularMaxBytes': 5},
+      ]);
+    });
+
+    test('init keeps the cache-level type the core resolved', () async {
+      nextResult = <String, dynamic>{
+        'cachePtr': 1,
+        'connectivityPtr': 0,
+        'strategy': 'cache-first',
+      };
+      await cache.init(const CacheConfig(
+        basePath: '/tmp/mc',
+        strategy: CacheStrategy('never-registered'),
+      ));
+      expect(cache.strategy, CacheStrategy.cacheFirst);
+    });
+
+    test('get sends a strategy\'s options as strategyConfigJson', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      await cache.get('https://cdn.example.com/a',
+          const GetOptions(strategy: NetworkFirst(fallbackAfterMs: 250)));
+      expect(log[0].arguments['strategy'], 'network-first');
+      expect(jsonDecode(log[0].arguments['strategyConfigJson'] as String),
+          {'fallbackAfterMs': 250});
+    });
+
+    test('get leaves an unset strategy off the wire', () async {
+      await initWithDefaults();
+      nextResult = jsonEncode({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      await cache.get('https://cdn.example.com/a', const GetOptions());
+      expect(log[0].arguments.containsKey('strategy'), isFalse);
+      expect(log[0].arguments.containsKey('strategyConfigJson'), isFalse);
+    });
+
+    test('createSession sends the cache strategy as its type', () async {
+      await initWithDefaults();
+      nextResult = 9;
+      await cache.createSession('k', 'https://cdn.example.com/v.mp4',
+          VideoDownloadMode.progressive.value, CacheStrategy.cacheOnly);
+      expect(log[0].arguments['cacheStrategy'], 'cache-only');
+    });
+  });
+
   group('Core API', () {
     test('get serializes options and parses CachedMedia', () async {
       await initWithDefaults();
@@ -323,7 +387,8 @@ void main() {
 
       expect(log[0].method, 'get');
       expect(log[0].arguments['url'], 'https://cdn.example.com/v.mp4');
-      expect(log[0].arguments['strategy'], CacheStrategy.networkFirst.value);
+      expect(log[0].arguments['strategy'], 'network-first');
+      expect(log[0].arguments.containsKey('strategyConfigJson'), isFalse);
       expect(result, isNotNull);
       expect(result!.src, '/cached/video.mp4');
       expect(result.fromCache, true);
@@ -738,7 +803,7 @@ void main() {
         'key1',
         'https://cdn.example.com/v.mp4',
         VideoDownloadMode.progressive.value,
-        CacheStrategy.cacheFirst.value,
+        CacheStrategy.cacheFirst,
       );
       expect(ptr, 123);
       expect(log[0].method, 'createSession');
@@ -1029,8 +1094,7 @@ void main() {
       );
 
       final call = log.firstWhere((c) => c.method == 'put');
-      expect(call.arguments['strategy'], CacheStrategy.staleWhileRevalidate.value);
-      expect(call.arguments['strategySet'], 1);
+      expect(call.arguments['strategy'], 'stale-while-revalidate');
       expect(call.arguments['priority'], DownloadPriority.high.value);
       expect(call.arguments['prioritySet'], 1);
       expect(call.arguments['ignoreServerHeaders'], 1);
@@ -1119,7 +1183,7 @@ void main() {
       expect(call.arguments['url'], 'https://cdn.example.com/from-path.bin');
       expect(call.arguments['srcPath'], '/tmp/source.bin');
       expect(call.arguments['move'], true);
-      expect(call.arguments['strategy'], CacheStrategy.networkFirst.value);
+      expect(call.arguments['strategy'], 'network-first');
       expect(call.arguments['filename'], 'override.bin');
       expect(call.arguments['tags'], ['t1']);
       expect(call.arguments['headerKeys'], ['X-A']);
@@ -1278,7 +1342,7 @@ void main() {
         'k',
         'https://cdn.example.com/v.mp4',
         VideoDownloadMode.progressive.value,
-        CacheStrategy.cacheFirst.value,
+        CacheStrategy.cacheFirst,
         const StreamingSessionOptions(
           videoStorageMode: VideoShape.chunk,
           videoEvictionMode: VideoShape.chunk,
@@ -1299,7 +1363,7 @@ void main() {
         'k',
         'https://cdn.example.com/v.mp4',
         VideoDownloadMode.progressive.value,
-        CacheStrategy.cacheFirst.value,
+        CacheStrategy.cacheFirst,
         const StreamingSessionOptions(),
       );
 

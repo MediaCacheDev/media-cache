@@ -1266,6 +1266,11 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key);
 // 1 if `type` is a built-in or has a registered factory, else 0.
 int mc_is_known_strategy_type(const char* type);
 
+// The cache-level strategy type the cache resolved its config to (an unknown
+// configured type reads as "cache-first"). Returns the full length excluding
+// the NUL, like snprintf - detect truncation when the return >= buffer_size.
+int mc_get_strategy(mc_cache_t cache, char* buffer, size_t buffer_size);
+
 #ifdef __cplusplus
 }
 #endif

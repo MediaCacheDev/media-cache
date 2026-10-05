@@ -616,6 +616,11 @@ typedef McClearProgressCadenceNative = Void Function(
 typedef McClearProgressCadenceDart = void Function(
     Pointer<Void> cache, int kind, Pointer<Utf8> key);
 
+typedef McGetStrategyNative = Int32 Function(
+    Pointer<Void> cache, Pointer<Utf8> buffer, Size bufferSize);
+typedef McGetStrategyDart = int Function(
+    Pointer<Void> cache, Pointer<Utf8> buffer, int bufferSize);
+
 // ── Streaming ────────────────────────────────────────────────────────────
 typedef McCreateSessionNative = Pointer<Void> Function(Pointer<Void> cache,
     Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Pointer<Utf8> cacheStrategy);
@@ -1069,6 +1074,7 @@ class MediaCacheBindings {
   /// to [cancelDownload], which is the old behaviour (stops the download for
   /// every caller sharing it) rather than a failure.
   McCancelDownloadRequestDart? cancelDownloadRequest;
+  late final McGetStrategyDart getStrategy;
   late final McCreateSessionDart createSession;
   late final McCreateSessionOptsDart createSessionOpts;
   late final McPrefetchStreamDart prefetchStream;
@@ -1211,6 +1217,8 @@ class MediaCacheBindings {
     } on ArgumentError {
       cancelDownloadRequest = null;
     }
+    getStrategy = _lib.lookupFunction<McGetStrategyNative, McGetStrategyDart>(
+        'mc_get_strategy');
     createSession =
         _lib.lookupFunction<McCreateSessionNative, McCreateSessionDart>(
             'mc_create_session');

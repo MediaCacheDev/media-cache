@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'log_vocabulary.dart';
 import 'logging.dart';
+import 'strategy_wire.dart';
 import 'types.dart';
 
 const _channel = MethodChannel('media_cache');
@@ -75,6 +76,12 @@ class MediaCacheChannel {
 
   int get nativePointerAddress => _cachePtr;
 
+  CacheStrategy _strategy = CacheStrategy.cacheFirst;
+
+  /// The cache-level strategy type the core resolved the config to; set by
+  /// [init].
+  CacheStrategy get strategy => _strategy;
+
   Future<void> init(CacheConfig config) async {
     // Before `create`, so the native sink is live in time for the records
     // construction itself emits.
@@ -92,7 +99,9 @@ class MediaCacheChannel {
       'location': config.location.wireValue,
       'name': config.name,
       'maxSizeBytes': config.maxSizeBytes,
-      'strategy': config.strategy.value,
+      'strategy': strategyConfigValue(config.strategy),
+      if (config.strategies.isNotEmpty)
+        'strategies': config.strategies.map(strategyDescriptor).toList(),
       'ttl': config.ttl ?? -1,
       'maxConcurrentDownloads': config.maxConcurrentDownloads,
       'cleanupIntervalMs': config.cleanupIntervalMs,
@@ -191,6 +200,9 @@ class MediaCacheChannel {
     _connectivityPtr = (result['connectivityPtr'] as num).toInt();
     if (_cachePtr == 0) {
       throw StateError('Failed to create MediaCache');
+    }
+    if (result['strategy'] case final String type when type.isNotEmpty) {
+      _strategy = CacheStrategy.fromType(type);
     }
 
     await _initEventPipeline();
@@ -389,7 +401,7 @@ class MediaCacheChannel {
       // the wire shape is unchanged for plain gets. The plugin's handleGet maps
       // it to mc_get_options_t.request_id.
       if (requestId != 0) 'requestId': requestId,
-      if (opts.strategy != null) 'strategy': opts.strategy!.value,
+      ..._strategyArgs(opts.strategy),
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -502,6 +514,17 @@ class MediaCacheChannel {
     return result;
   }
 
+  /// The `strategy` type and its `strategyConfigJson` options; empty when
+  /// [strategy] is null, so the native side resolves it.
+  static Map<String, String> _strategyArgs(CacheStrategy? strategy) {
+    if (strategy == null) return const {};
+    final configJson = strategyConfigJson(strategy);
+    return {
+      'strategy': strategy.type,
+      if (configJson != null) 'strategyConfigJson': configJson,
+    };
+  }
+
   /// Absent keys tell the plugin to inherit, which it sends to native as 0.
   static Map<String, int> _timeoutArgs(TransportTimeouts? t) => {
         if (t?.connectMs != null) 'connectTimeoutMs': t!.connectMs!,
@@ -511,8 +534,7 @@ class MediaCacheChannel {
   /// Shared option marshaller for put + putFromPath - keeps the wire
   /// format identical so the native handlers can reuse one decoder.
   Map<String, dynamic> _serialisePutOpts(PutOptions opts) => {
-    'strategy': opts.strategy.value,
-    'strategySet': 1,
+    ..._strategyArgs(opts.strategy),
     'ttl': opts.ttl ?? -1,
     'cacheKey': opts.cacheKey,
     'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -924,14 +946,15 @@ class MediaCacheChannel {
     return resolved ?? url;
   }
 
-  Future<int> createSession(String key, String url, int downloadMode, int cacheStrategy) async {
+  Future<int> createSession(
+      String key, String url, int downloadMode, CacheStrategy cacheStrategy) async {
     _checkDisposed();
     final ptr = await _channel.invokeMethod<int>('createSession', {
       'cachePtr': _cachePtr,
       'key': key,
       'url': url,
       'downloadMode': downloadMode,
-      'cacheStrategy': cacheStrategy,
+      'cacheStrategy': cacheStrategy.type,
     });
     return _checkedSessionPtr(ptr, key, 'createSession');
   }
@@ -957,7 +980,7 @@ class MediaCacheChannel {
   /// knobs (the video shape, prefetch, `fetchAheadSeconds`) all live on
   /// [StreamingSessionOptions].
   Future<int> createSessionWithOptions(
-      String key, String url, int downloadMode, int cacheStrategy,
+      String key, String url, int downloadMode, CacheStrategy cacheStrategy,
       StreamingSessionOptions opts) async {
     _checkDisposed();
     final ptr = await _channel.invokeMethod<int>('createSessionWithOptions', {
@@ -965,10 +988,7 @@ class MediaCacheChannel {
       'key': key,
       'url': url,
       'downloadMode': downloadMode,
-      // `strategy` mirrors the get() wire key; the plugin prefers it over the
-      // positional `cacheStrategy` when present.
-      'strategy': opts.strategy?.value ?? cacheStrategy,
-      'cacheStrategy': cacheStrategy,
+      ..._strategyArgs(opts.strategy ?? cacheStrategy),
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -1008,7 +1028,7 @@ class MediaCacheChannel {
       'url': url,
       'bytes': opts.prefetchBytes,
       'seconds': opts.prefetchSeconds,
-      if (opts.strategy != null) 'strategy': opts.strategy!.value,
+      ..._strategyArgs(opts.strategy),
       'ttl': opts.ttl ?? -1,
       'cacheKey': opts.cacheKey,
       'ignoreServerHeaders': opts.ignoreServerHeaders ? 1 : 0,
@@ -1233,7 +1253,7 @@ class MediaCacheChannel {
     _checkDisposed();
     return await _channel.invokeMethod<int>('createVideoMemberStore', {
       'cachePtr': _cachePtr,
-      'strategy': config.strategy.value,
+      'strategy': config.strategy.type,
       'manifestTtl': config.manifestTtl ?? -1,
       'segmentTtl': config.segmentTtl ?? -1,
       'keyTtl': config.keyTtl ?? -1,

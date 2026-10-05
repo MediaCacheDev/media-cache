@@ -35,7 +35,7 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
 
   static int? _pendingCachePtr;
   static int? _pendingDownloadMode;
-  static int? _pendingCacheStrategy;
+  static String? _pendingCacheStrategy;
   static String? _pendingStreamOptionsJson;
   static String? _pendingVideoEvictionMode;
 
@@ -49,7 +49,7 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
   static void setCacheConfig({
     required int cachePtr,
     int downloadMode = 0,
-    int cacheStrategy = 0,
+    String? cacheStrategy,
     String? streamOptionsJson,
     String? videoEvictionMode,
   }) {
@@ -108,7 +108,7 @@ class CachedAVFoundationVideoPlayer extends VideoPlayerPlatform {
     // any await so a later, uncached player can't pick it up.
     final int? cachePtr = _pendingCachePtr;
     final int? downloadMode = _pendingDownloadMode;
-    final int? cacheStrategy = _pendingCacheStrategy;
+    final String? cacheStrategy = _pendingCacheStrategy;
     final String? streamOptionsJson = _pendingStreamOptionsJson;
     final String? videoEvictionMode = _pendingVideoEvictionMode;
     clearCacheConfig();

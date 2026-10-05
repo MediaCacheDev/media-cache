@@ -707,6 +707,25 @@ TEST_F(StrategyCapiTest, UnknownRequestTypeCarriesItsCode) {
     EXPECT_STREQ(r.error_code, MC_ERROR_UNKNOWN_STRATEGY);
 }
 
+TEST_F(StrategyCapiTest, ReportsTheResolvedCacheLevelType) {
+    create("test-labelled", nullptr);
+    char buf[64];
+    EXPECT_EQ(mc_get_strategy(cache, buf, sizeof(buf)), 13);
+    EXPECT_STREQ(buf, "test-labelled");
+
+    char small[5];
+    EXPECT_EQ(mc_get_strategy(cache, small, sizeof(small)), 13);
+    EXPECT_STREQ(small, "test");
+    EXPECT_EQ(mc_get_strategy(nullptr, buf, sizeof(buf)), 0);
+}
+
+TEST_F(StrategyCapiTest, ReportsAnUnknownCacheLevelTypeAsCacheFirst) {
+    create("test-never-registered", nullptr);
+    char buf[64];
+    mc_get_strategy(cache, buf, sizeof(buf));
+    EXPECT_STREQ(buf, "cache-first");
+}
+
 TEST(StrategyCapi, KnownTypes) {
     registerTestFactories();
     EXPECT_EQ(mc_is_known_strategy_type("cache-first"), 1);

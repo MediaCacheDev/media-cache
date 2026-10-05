@@ -78,7 +78,7 @@ static id GetNullableObjectAtIndex(NSArray<id> *array, NSInteger key) {
                 httpHeaders:(NSDictionary<NSString *, NSString *> *)httpHeaders
                    cachePtr:(nullable NSNumber *)cachePtr
            downloadMode:(nullable NSNumber *)downloadMode
-              cacheStrategy:(nullable NSNumber *)cacheStrategy
+              cacheStrategy:(nullable NSString *)cacheStrategy
           streamOptionsJson:(nullable NSString *)streamOptionsJson
         videoEvictionMode:(nullable NSString *)videoEvictionMode {
   FVPCreationOptions *pigeonResult = [[FVPCreationOptions alloc] init];

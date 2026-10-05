@@ -137,7 +137,7 @@ void main() {
       expect(options.uri, _url.toString());
       expect(options.cachePtr, _cachePtr);
       expect(options.downloadMode, VideoDownloadMode.full.value);
-      expect(options.cacheStrategy, CacheStrategy.networkOnly.value);
+      expect(options.cacheStrategy, 'network-only');
       expect(options.videoEvictionMode, 'chunk');
       expect(options.formatHint, android.PlatformVideoFormat.hls);
       final Map<String, dynamic> json =
@@ -306,6 +306,22 @@ void main() {
       expect(map['videoEvictionMode'], 'chunk');
       expect(map['format'], 'dash');
       expect(map.containsKey('prefetchBytes'), isFalse);
+      expect(map.containsKey('strategy'), isFalse);
+    });
+
+    test('carries the strategy as a type or a descriptor', () {
+      Object? strategyOf(CacheStrategy strategy) => (jsonDecode(
+            MediaCacheSource.serializeStreamOptions(
+              GetOptions(strategy: strategy),
+              null,
+              null,
+            )!,
+          ) as Map<String, dynamic>)['strategy'];
+      expect(strategyOf(CacheStrategy.cacheOnly), 'cache-only');
+      expect(strategyOf(const NetworkFirst(fallbackAfterMs: 400)), {
+        'type': 'network-first',
+        'fallbackAfterMs': 400,
+      });
     });
 
     test('an explicit eviction mode wins over the options one', () {

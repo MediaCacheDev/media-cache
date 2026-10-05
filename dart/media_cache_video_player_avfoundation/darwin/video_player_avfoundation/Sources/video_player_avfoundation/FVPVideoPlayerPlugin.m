@@ -363,14 +363,8 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   NSString *key = originalURL.absoluteString;
 
   int downloadMode = options.downloadMode ? options.downloadMode.intValue : 0;
-  // The Dart `CacheStrategy` index; nil leaves the choice to the cache level.
-  static NSArray<NSString *> *const kStrategyTypes = @[
-    @"cache-first", @"network-first", @"stale-while-revalidate", @"cache-only", @"network-only"
-  ];
-  NSUInteger strategyIndex = options.cacheStrategy.unsignedIntegerValue;
-  NSString *cacheStrategy = (options.cacheStrategy && strategyIndex < kStrategyTypes.count)
-                                ? kStrategyTypes[strategyIndex]
-                                : nil;
+  // A strategy type; nil leaves the choice to the cache level.
+  NSString *cacheStrategy = options.cacheStrategy;
 
   // Borrow the cache owned by the media_cache plugin (it owns the
   // cachePtr lifetime). Non-owning facade: it must not free the C++ cache.
