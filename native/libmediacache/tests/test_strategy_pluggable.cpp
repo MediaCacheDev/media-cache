@@ -13,6 +13,7 @@
 #include <mediacache/log_events.h>
 #include <mediacache/logging.h>
 #include <mediacache/media_cache.h>
+#include <mediacache/mediacache.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/range_store.h>
 #include <mediacache/strategy_engine.h>
@@ -617,6 +618,103 @@ TEST(StrategyConfigJson, AcceptsStringObjectLegacyIntAndList) {
         EXPECT_EQ(cfg.strategies[1].type, "metered");
         EXPECT_TRUE(cfg.strategies[1].config.empty());
     }
+}
+
+// ── C ABI ──────────────────────────────────────────────────────────────
+
+class StrategyCapiTest : public ::testing::Test {
+protected:
+    fs::path dir;
+    std::string base;
+    std::shared_ptr<MockPlatformHttp> mock = std::make_shared<MockPlatformHttp>();
+    std::shared_ptr<PlatformHttp> http = mock;
+    mc_cache_t cache = nullptr;
+
+    void SetUp() override {
+        registerTestFactories();
+        dir = fs::temp_directory_path() / "mc_strategy_capi";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        base = dir.string();
+    }
+
+    void TearDown() override {
+        if (cache) mc_destroy(cache);
+        fs::remove_all(dir);
+    }
+
+    void create(const char* strategy, const char* strategiesJson) {
+        mc_config_t cfg;
+        mc_config_init(&cfg);
+        cfg.base_path = base.c_str();
+        cfg.http = &http;
+        cfg.strategy = strategy;
+        cfg.strategies_json = strategiesJson;
+        cache = mc_create(&cfg);
+        ASSERT_NE(cache, nullptr);
+    }
+
+    void online(const std::string& url) {
+        HttpResponse resp;
+        resp.statusCode = 200;
+        resp.body = bytes(kNetworkBody);
+        mock->setResponse(url, resp);
+    }
+};
+
+TEST_F(StrategyCapiTest, CacheLevelTypeTakesItsOptionsFromTheList) {
+    create("test-labelled", R"([{"type":"test-labelled","label":42}])");
+    const std::string url = "https://example.com/capi/level.bin";
+    online(url);
+
+    gLastLabel = 0;
+    mc_get_result_t r = mc_get(cache, url.c_str(), nullptr);
+    ASSERT_EQ(r.error, nullptr) << (r.error ? r.error : "");
+    EXPECT_EQ(gLastLabel.load(), 42);
+
+    mc_entry_t entry{};
+    ASSERT_EQ(mc_get_entry(cache, url.c_str(), &entry), 1);
+    EXPECT_EQ(entry.strategy, nullptr) << "no request type, so nothing is stored";
+}
+
+TEST_F(StrategyCapiTest, RequestTypeAndOptionsAreHonouredAndStored) {
+    create(nullptr, nullptr);
+    const std::string url = "https://example.com/capi/request.bin";
+    online(url);
+
+    mc_get_options_t opts;
+    mc_get_options_init(&opts);
+    opts.strategy = "test-labelled";
+    opts.strategy_config_json = R"({"label":9})";
+    gLastLabel = 0;
+    mc_get_result_t r = mc_get(cache, url.c_str(), &opts);
+    ASSERT_EQ(r.error, nullptr) << (r.error ? r.error : "");
+    EXPECT_EQ(gLastLabel.load(), 9);
+
+    mc_entry_t entry{};
+    ASSERT_EQ(mc_get_entry(cache, url.c_str(), &entry), 1);
+    ASSERT_NE(entry.strategy, nullptr);
+    EXPECT_STREQ(entry.strategy, "test-labelled");
+}
+
+TEST_F(StrategyCapiTest, UnknownRequestTypeCarriesItsCode) {
+    create(nullptr, nullptr);
+    mc_get_options_t opts;
+    mc_get_options_init(&opts);
+    opts.strategy = "test-never-registered";
+    mc_get_result_t r = mc_get(cache, "https://example.com/capi/unknown.bin", &opts);
+    ASSERT_NE(r.error_code, nullptr);
+    EXPECT_STREQ(r.error_code, MC_ERROR_UNKNOWN_STRATEGY);
+}
+
+TEST(StrategyCapi, KnownTypes) {
+    registerTestFactories();
+    EXPECT_EQ(mc_is_known_strategy_type("cache-first"), 1);
+    EXPECT_EQ(mc_is_known_strategy_type("network-only"), 1);
+    EXPECT_EQ(mc_is_known_strategy_type("test-labelled"), 1);
+    EXPECT_EQ(mc_is_known_strategy_type("test-never-registered"), 0);
+    EXPECT_EQ(mc_is_known_strategy_type(""), 0);
+    EXPECT_EQ(mc_is_known_strategy_type(nullptr), 0);
 }
 
 // ── Member stores ──────────────────────────────────────────────────────

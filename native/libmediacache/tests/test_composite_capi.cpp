@@ -140,8 +140,7 @@ TEST_F(CompositeCapiTest, GetRangeCacheOnlyServesWindow) {
 
     mc_get_options_t o;
     std::memset(&o, 0, sizeof(o));
-    o.strategy = 3;        // CacheOnly
-    o.strategy_set = 1;
+    o.strategy = "cache-only";
     o.priority = 1;        // Normal
     o.include_query_string = -1;
     o.ttl = MC_TTL_UNSET;
@@ -165,8 +164,7 @@ TEST_F(CompositeCapiTest, GetRangeCacheOnlyServesWindow) {
 TEST_F(CompositeCapiTest, GetRangeCacheOnlyMissReturnsNoUri) {
     mc_get_options_t o;
     std::memset(&o, 0, sizeof(o));
-    o.strategy = 3;  // CacheOnly
-    o.strategy_set = 1;
+    o.strategy = "cache-only";
     o.priority = 1;
     o.include_query_string = -1;
     o.ttl = MC_TTL_UNSET;

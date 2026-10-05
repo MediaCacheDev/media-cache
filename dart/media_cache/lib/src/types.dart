@@ -2,14 +2,26 @@ import 'log_vocabulary.dart';
 import 'logging.dart';
 
 enum CacheStrategy {
-  cacheFirst(0),
-  networkFirst(1),
-  staleWhileRevalidate(2),
-  cacheOnly(3),
-  networkOnly(4);
+  cacheFirst(0, 'cache-first'),
+  networkFirst(1, 'network-first'),
+  staleWhileRevalidate(2, 'stale-while-revalidate'),
+  cacheOnly(3, 'cache-only'),
+  networkOnly(4, 'network-only');
 
   final int value;
-  const CacheStrategy(this.value);
+
+  /// The type name the native core selects strategies by.
+  final String type;
+
+  const CacheStrategy(this.value, this.type);
+
+  /// The built-in named [type], or null for any other type.
+  static CacheStrategy? fromType(String? type) {
+    for (final s in values) {
+      if (s.type == type) return s;
+    }
+    return null;
+  }
 }
 
 /// Storage backend for the web (Flutter web / JS) platform.

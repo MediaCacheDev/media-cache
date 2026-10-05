@@ -78,7 +78,9 @@ typedef void* mc_session_t;
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       /* 0 = use default (500MB) */
-    int strategy;         /* CacheStrategy int (0=CacheFirst) */
+    const char* _Nullable strategy;             /* strategy type; NULL = cache-first */
+    const char* _Nullable strategy_config_json; /* JSON object of scalars; NULL = none */
+    const char* _Nullable strategies_json;      /* [{"type": …, …scalars}]; NULL = none */
     int64_t ttl;          /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
     int max_concurrent_downloads; /* 0 = use default (6) */
     int64_t cleanup_interval_ms;  /* 0 = use default (3600000) */
@@ -153,7 +155,8 @@ typedef struct {
    (`mediacache_capi.cpp`) reads it back through that header, so any divergence
    is an ABI mismatch. Keep the two in sync. */
 typedef struct {
-    int strategy;                 /* CacheStrategy int (0=CacheFirst) */
+    const char* _Nullable strategy;             /* strategy type; NULL = unset */
+    const char* _Nullable strategy_config_json; /* one-off options, JSON object of scalars; NULL = none */
     int64_t ttl;                  /* seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately */
     const char* _Nullable cache_key; /* NULL = use url as key */
     int ignore_server_headers;    /* boolean */
@@ -180,7 +183,6 @@ typedef struct {
     const char* _Nullable naming;       /* "original" | "uuid"; NULL = unset */
     const char* _Nullable filename;     /* explicit storage filename override; NULL = unset */
     const char* _Nullable version;      /* version stamp persisted on entry; NULL = unset */
-    int strategy_set;             /* 1 = `strategy` is explicit (overrides entry-stored) */
     int priority_set;             /* 1 = `priority` is explicit (overrides entry-stored) */
     /* Per-session head-prefetch override for streaming. Consumed only by
        `mc_create_session_opts` (ignored by mc_get/mc_put). 0 = unset → fall
@@ -215,17 +217,20 @@ typedef enum {
 #define MC_DOWNLOAD_MODE_FULL         1
 #define MC_DOWNLOAD_MODE_DEFAULT     -1  /* Use cache-level download_mode */
 
-/* Streaming */
+/* Streaming. `cache_strategy` is a strategy type; NULL = the cache level. */
 mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                                         int download_mode, int cache_strategy);
+                                         int download_mode, const char* _Nullable cache_strategy);
 /* Streaming with the full per-request option bundle (mc_get_options_t) - makes
    the streamed video a first-class cache entry honouring
    ttl/tags/headers/priority/retry/pinned/signed-URL/version on its range
    fetches. The video shape for the stream travels in `options`. `options` may
    be NULL (equivalent to mc_create_session). */
 mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
-                                              int download_mode, int cache_strategy,
+                                              int download_mode, const char* _Nullable cache_strategy,
                                               const mc_get_options_t* _Nullable options);
+
+/* 1 if `type` is a built-in strategy or has a registered C++ factory, else 0. */
+int mc_is_known_strategy_type(const char* _Nullable type);
 void mc_destroy_session(mc_session_t _Nullable session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);

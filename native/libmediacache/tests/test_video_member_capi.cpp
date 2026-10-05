@@ -45,7 +45,7 @@ protected:
         return mc_create(&cfg);
     }
 
-    static mc_video_member_config_t baseConfig(int strategy = 0) {
+    static mc_video_member_config_t baseConfig(const char* strategy = nullptr) {
         mc_video_member_config_t c;
         mc_video_member_config_init(&c);
         c.strategy = strategy;
@@ -198,7 +198,7 @@ TEST_F(VideoMemberCapiTest, FetchThroughServesCachedMemberWithoutNetwork) {
 }
 
 TEST_F(VideoMemberCapiTest, FetchThroughCacheOnlyMissReturnsNegative) {
-    auto cfg = baseConfig(/*strategy=*/4);  // CacheOnly
+    auto cfg = baseConfig("cache-only");
     mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
     mc_video_member_note(vms, "https://cdn/v.m3u8", 1);
 
@@ -329,7 +329,7 @@ TEST_F(VideoMemberCapiTest, InitialisersLeaveTtlsUnset) {
     EXPECT_EQ(vcfg.manifest_ttl_sec, MC_TTL_UNSET);
     EXPECT_EQ(vcfg.segment_ttl_sec, MC_TTL_UNSET);
     EXPECT_EQ(vcfg.key_ttl_sec, MC_TTL_UNSET);
-    EXPECT_EQ(vcfg.strategy, 0);
+    EXPECT_EQ(vcfg.strategy, nullptr);
 
     // NULL is a no-op rather than a crash.
     mc_config_init(nullptr);

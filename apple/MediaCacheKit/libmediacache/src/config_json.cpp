@@ -87,6 +87,17 @@ ScalarConfig scalarsFromObject(const json& obj, const char* skip) {
     return cfg;
 }
 
+std::vector<StrategyDescriptor> strategyDescriptorsFrom(const json& list) {
+    std::vector<StrategyDescriptor> out;
+    for (const auto& entry : list) {
+        if (!entry.is_object()) continue;
+        std::string type = jStr(entry, "type", "");
+        if (type.empty()) continue;
+        out.push_back({std::move(type), scalarsFromObject(entry, "type")});
+    }
+    return out;
+}
+
 void parseEviction(const json& j, MediaCacheConfig& out) {
     // Nothing here to apply: leave the policy the caller already installed. A
     // host that passes a native policy object (or picks one through the C ABI's
@@ -224,13 +235,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         }
     }
     if (auto it = j.find("strategies"); it != j.end() && it->is_array()) {
-        out.strategies.clear();
-        for (const auto& sEntry : *it) {
-            if (!sEntry.is_object()) continue;
-            std::string type = jStr(sEntry, "type", "");
-            if (type.empty()) continue;
-            out.strategies.push_back({std::move(type), scalarsFromObject(sEntry, "type")});
-        }
+        out.strategies = strategyDescriptorsFrom(*it);
     }
 
     if (jHas(j, "ttl")) out.ttl = jInt(j, "ttl", -1);
@@ -456,6 +461,12 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
     }
 
     return true;
+}
+
+std::vector<StrategyDescriptor> parseStrategyDescriptorsJson(std::string_view json_sv) {
+    json j = json::parse(json_sv, nullptr, /*allow_exceptions=*/false);
+    if (j.is_discarded() || !j.is_array()) return {};
+    return strategyDescriptorsFrom(j);
 }
 
 }  // namespace mediacache

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <mediacache/media_cache.h>
 #include <mediacache/cache_plugin.h>
+#include <mediacache/cache_strategy.h>
 #include <mediacache/tee_buffer.h>
 #include <mediacache/connectivity_observer.h>
 #include <mediacache/retry_policy.h>
@@ -237,6 +238,7 @@ DownloadPriority intToPriority(int p) {
 // thread-local string buffers backing the const char* fields are owned by
 // the caller (see `mc_list_all` / `mc_get_entry`).
 struct EntryStrBuf {
+    std::string strategy;
     std::string credentials;
     std::string naming;
     std::string version;
@@ -246,7 +248,8 @@ struct EntryStrBuf {
 };
 
 void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf& buf) {
-    out.strategy = legacyIntFromStrategyType(e.strategy);
+    buf.strategy = e.strategy;
+    out.strategy = buf.strategy.empty() ? nullptr : buf.strategy.c_str();
     out.priority_default = e.priority;
     out.ignore_server_headers = e.ignoreServerHeaders;
     out.include_query_string = e.includeQueryString;
@@ -313,7 +316,13 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.strategy = strategyTypeFromLegacyInt(c->strategy);
+    if (c->strategy && *c->strategy) cfg.strategy = c->strategy;
+    if (c->strategy_config_json && *c->strategy_config_json) {
+        cfg.strategyConfig = scalarConfigFromJson(c->strategy_config_json);
+    }
+    if (c->strategies_json && *c->strategies_json) {
+        cfg.strategies = parseStrategyDescriptorsJson(c->strategies_json);
+    }
     cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;
@@ -587,9 +596,9 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
 static GetOptions optsFromC(const mc_get_options_t* c) {
     GetOptions opts;
     opts.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms);
-    // 0 doubles as "unset" unless `strategy_set` says the caller meant cache-first.
-    if (c->strategy_set != 0 || c->strategy != 0) {
-        opts.strategy = strategyTypeFromLegacyInt(c->strategy);
+    if (c->strategy && *c->strategy) opts.strategy = c->strategy;
+    if (c->strategy_config_json && *c->strategy_config_json) {
+        opts.strategyConfig = scalarConfigFromJson(c->strategy_config_json);
     }
     opts.ttl = c->ttl;
     if (c->cache_key) opts.cacheKey = c->cache_key;
@@ -824,7 +833,7 @@ void mc_clear(mc_cache_t cache) {
 // --- Streaming ---
 
 mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
-                                    int download_mode, int cache_strategy,
+                                    int download_mode, const char* cache_strategy,
                                     const mc_get_options_t* options) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session_opts", "null-handle", nullptr);
@@ -846,7 +855,7 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         // positionally); fall back to the positional arg otherwise.
         config.cacheStrategy = !config.requestOptions.strategy.empty()
             ? config.requestOptions.strategy
-            : std::string(strategyTypeFromLegacyInt(cache_strategy));
+            : std::string(cache_strategy ? cache_strategy : "");
         // Per-session head-prefetch override (0 = unset → cache-level default).
         config.prefetchBytes = options->prefetch_bytes;
         config.prefetchSeconds = options->prefetch_seconds;
@@ -858,8 +867,8 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
         if (options->fetch_ahead_seconds > 0) {
             config.prefetchWindowMs = options->fetch_ahead_seconds * 1000;
         }
-    } else {
-        config.cacheStrategy = strategyTypeFromLegacyInt(cache_strategy);
+    } else if (cache_strategy) {
+        config.cacheStrategy = cache_strategy;
     }
 
     // NOTE: no ensureIndexEntry() here - createStreamingSession() now owns
@@ -871,7 +880,7 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
 }
 
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int download_mode, int cache_strategy) {
+                               int download_mode, const char* cache_strategy) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session", "null-handle", nullptr);
     return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
@@ -1369,7 +1378,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
         entries[i].filename = chunkFilenameStrings[i].empty() ? nullptr : chunkFilenameStrings[i].c_str();
         // Chunks don't carry persisted request defaults - clear so callers
         // see consistent NULL/-1 sentinels rather than uninitialized memory.
-        entries[i].strategy = -1;
+        entries[i].strategy = nullptr;
         entries[i].priority_default = -1;
         entries[i].ignore_server_headers = -1;
         entries[i].include_query_string = -1;
@@ -1578,7 +1587,7 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     if (!cache || !config) return nullptr;
 
     VideoMemberStoreConfig cfg;
-    cfg.strategy = strategyTypeFromLegacyInt(config->strategy);
+    if (config->strategy) cfg.strategy = config->strategy;
     cfg.manifestTtl = config->manifest_ttl_sec;
     cfg.segmentTtl = config->segment_ttl_sec;
     cfg.keyTtl = config->key_ttl_sec;
@@ -1978,3 +1987,8 @@ const char* mc_last_error(void) { return boundary::lastError(); }
 const char* mc_last_error_code(void) { return boundary::lastErrorCode(); }
 
 void mc_clear_last_error(void) { boundary::clearLastError(); }
+
+int mc_is_known_strategy_type(const char* type) {
+    if (!type || !*type) return 0;
+    return isBuiltInStrategyType(type) || hasCacheStrategyFactory(type) ? 1 : 0;
+}

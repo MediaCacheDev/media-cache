@@ -9,8 +9,12 @@ final class McConfig extends Struct {
   external Pointer<Utf8> basePath;
   @Int64()
   external int maxSizeBytes;
-  @Int32()
-  external int strategy;
+  /// Strategy type; null = cache-first.
+  external Pointer<Utf8> strategy;
+  /// JSON object of scalar options for [strategy]; null = none.
+  external Pointer<Utf8> strategyConfigJson;
+  /// `[{"type": …, …scalars}]`; null = none.
+  external Pointer<Utf8> strategiesJson;
   @Int64()
   external int ttl;
   @Int32()
@@ -213,8 +217,10 @@ final class McGetResult extends Struct {
 
 // ── mc_get_options_t ─────────────────────────────────────────────────────
 final class McGetOptions extends Struct {
-  @Int32()
-  external int strategy;
+  /// Strategy type; null = unset (entry's stored type, then cache level).
+  external Pointer<Utf8> strategy;
+  /// One-off options as a JSON object of scalars; null = none.
+  external Pointer<Utf8> strategyConfigJson;
   @Int64()
   external int ttl;
   external Pointer<Utf8> cacheKey;
@@ -253,9 +259,6 @@ final class McGetOptions extends Struct {
   external Pointer<Utf8> naming;
   external Pointer<Utf8> filename;
   external Pointer<Utf8> version;
-  /// 1 if the caller explicitly set `strategy`; 0 = leave at "unset".
-  @Int32()
-  external int strategySet;
   /// 1 if the caller explicitly set `priority`; 0 = leave at "unset".
   @Int32()
   external int prioritySet;
@@ -511,9 +514,8 @@ final class McEntry extends Struct {
   //    libmediacache/include/mediacache/mediacache.h). Populated last-
   //    write-wins by `mc_put` and `mc_get`; surfaced to Dart through
   //    `_entryFromStruct` → `RequestDefaults`.
-  /// CacheStrategy int (-1 = unset).
-  @Int32()
-  external int strategy;
+  /// Strategy type; null = unset.
+  external Pointer<Utf8> strategy;
   /// DownloadPriority int (-1 = unset).
   @Int32()
   external int priorityDefault;
@@ -615,20 +617,20 @@ typedef McClearProgressCadenceDart = void Function(
     Pointer<Void> cache, int kind, Pointer<Utf8> key);
 
 // ── Streaming ────────────────────────────────────────────────────────────
-typedef McCreateSessionNative = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Int32 cacheStrategy);
-typedef McCreateSessionDart = Pointer<Void> Function(
-    Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, int cacheStrategy);
+typedef McCreateSessionNative = Pointer<Void> Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode, Pointer<Utf8> cacheStrategy);
+typedef McCreateSessionDart = Pointer<Void> Function(Pointer<Void> cache,
+    Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode, Pointer<Utf8> cacheStrategy);
 
 // Streaming with the full per-request option bundle (mc_get_options_t), which
 // also carries the video shape - makes the streamed video a first-class cache
 // entry honouring ttl/tags/headers/priority/retry/pinned/signed-URL/version.
 typedef McCreateSessionOptsNative = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, Int32 downloadMode,
-    Int32 cacheStrategy, Pointer<McGetOptions> options);
+    Pointer<Utf8> cacheStrategy, Pointer<McGetOptions> options);
 typedef McCreateSessionOptsDart = Pointer<Void> Function(
     Pointer<Void> cache, Pointer<Utf8> key, Pointer<Utf8> url, int downloadMode,
-    int cacheStrategy, Pointer<McGetOptions> options);
+    Pointer<Utf8> cacheStrategy, Pointer<McGetOptions> options);
 
 // Detached feed-warm: registers the entry + warms the head (bytes/seconds),
 // then forgets it - no session handle returned.
@@ -900,8 +902,8 @@ typedef McCompositeEvictChunkDart = void Function(
 // per-store Dart resolver is a documented follow-up. Field order MUST match
 // the C struct exactly.
 final class McVideoMemberConfig extends Struct {
-  @Int32()
-  external int strategy;
+  /// Strategy type; null = cache level.
+  external Pointer<Utf8> strategy;
   @Int64()
   external int manifestTtlSec;
   @Int64()

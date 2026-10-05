@@ -38,4 +38,10 @@ bool parseMediaCacheConfigJson(std::string_view json,
                                MediaCacheConfig& out,
                                std::string* errorOut = nullptr);
 
+/**
+ * The `strategies` list: `[{ "type": …, …scalars }]`. Entries without a type
+ * are skipped; anything that is not an array yields an empty list.
+ */
+std::vector<StrategyDescriptor> parseStrategyDescriptorsJson(std::string_view json);
+
 }  // namespace mediacache

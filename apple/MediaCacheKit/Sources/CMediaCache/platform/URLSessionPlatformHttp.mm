@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <mediacache/config_json.h>
 #include <mediacache/media_cache.h>
 #include <mediacache/platform_http.h>
 #include <mediacache/strategy_engine.h>
@@ -296,7 +297,13 @@ mc_cache_t mc_create_with_urlsession(const mc_config_t* c) {
     mediacache::MediaCacheConfig cfg;
     if (c->base_path) cfg.basePath = c->base_path;
     if (c->max_size_bytes > 0) cfg.maxSizeBytes = c->max_size_bytes;
-    cfg.strategy = mediacache::strategyTypeFromLegacyInt(c->strategy);
+    if (c->strategy && *c->strategy) cfg.strategy = c->strategy;
+    if (c->strategy_config_json && *c->strategy_config_json) {
+        cfg.strategyConfig = mediacache::scalarConfigFromJson(c->strategy_config_json);
+    }
+    if (c->strategies_json && *c->strategies_json) {
+        cfg.strategies = mediacache::parseStrategyDescriptorsJson(c->strategies_json);
+    }
     cfg.ttl = c->ttl;
     if (c->max_concurrent_downloads > 0) cfg.maxConcurrentDownloads = c->max_concurrent_downloads;
     if (c->cleanup_interval_ms > 0) cfg.cleanupIntervalMs = c->cleanup_interval_ms;

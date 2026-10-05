@@ -102,7 +102,14 @@ typedef enum {
 typedef struct {
     const char* base_path;
     int64_t max_size_bytes;       // 0 = use default (500MB)
-    int strategy;         // CacheStrategy int (0=CacheFirst)
+    // Cache-level strategy by type: "cache-first", "network-first",
+    // "stale-while-revalidate", "cache-only", "network-only", or a type
+    // registered with mediacache::registerCacheStrategyFactory. NULL/empty =
+    // cache-first. A bare type found in `strategies_json` takes its options
+    // from there; `strategy_config_json` overrides them.
+    const char* strategy;
+    const char* strategy_config_json; // JSON object of scalars; NULL = none
+    const char* strategies_json;      // `[{"type": …, …scalars}]`; NULL = none
     int64_t ttl;          // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     int max_concurrent_downloads; // 0 = use default (6)
     int64_t cleanup_interval_ms;  // 0 = use default (3600000)
@@ -411,7 +418,11 @@ typedef struct {
 // Get options - fromBytes from mc_get_options_init (declared after the struct), or
 // set ttl to MC_TTL_UNSET (-1) yourself for server-driven TTL.
 typedef struct {
-    int strategy;                 // CacheStrategy int (0=CacheFirst)
+    // Strategy type for this request (see mc_config_t.strategy). NULL/empty =
+    // unset: the entry's stored type, then the cache level. An unknown type
+    // fails the request with UNKNOWN_STRATEGY.
+    const char* strategy;
+    const char* strategy_config_json; // one-off options as a JSON object of scalars; NULL = none
     int64_t ttl;                  // seconds; MC_TTL_UNSET (-1) = use server headers, 0 = expire immediately
     const char* cache_key;        // NULL = use url as key
     int ignore_server_headers;    // boolean
@@ -446,7 +457,6 @@ typedef struct {
     const char* naming;           // "original" | "uuid"; NULL = unset
     const char* filename;         // explicit storage filename override; NULL = unset
     const char* version;          // version stamp persisted on entry; NULL = unset
-    int strategy_set;             // 1 = `strategy` is explicit (overrides entry-stored)
     int priority_set;             // 1 = `priority` is explicit (overrides entry-stored)
     // Per-session head-prefetch override for streaming. Consumed only by
     // `mc_create_session_opts` (ignored by mc_get/mc_put). 0 = unset → fall
@@ -621,19 +631,19 @@ void mc_clear(mc_cache_t cache);
 #define MC_DOWNLOAD_MODE_FULL         1
 #define MC_DOWNLOAD_MODE_DEFAULT     -1  // Use cache-level download_mode
 
-// Streaming
+// Streaming. `cache_strategy` is a strategy type; NULL/empty = the cache level.
+// A session streams with the strategy's declared streaming behaviour.
 mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
-                               int download_mode, int cache_strategy);
+                               int download_mode, const char* cache_strategy);
 
 // Streaming with the full per-request option bundle - makes a streamed video a
 // first-class cache entry with the same options as mc_get (ttl/tags/headers/
 // credentials/priority/retry/resolve_signed_url/etc), plus the per-video shape
 // overrides (`options->video_storage_mode` / `video_eviction_mode` /
 // `chunk_size_bytes`). `options` may be NULL (equivalent to mc_create_session).
-// `cache_strategy` is taken from `options->strategy` when `options` is
-// non-NULL; otherwise from the explicit `cache_strategy` arg.
+// `options->strategy` wins over `cache_strategy` when set.
 mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
-                                    int download_mode, int cache_strategy,
+                                    int download_mode, const char* cache_strategy,
                                     const mc_get_options_t* options);
 void mc_destroy_session(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
@@ -781,7 +791,7 @@ typedef struct {
     // optional - NULL / sentinel means "unset" and the field falls through
     // to cache-level config at resolve time. These are populated by mc_put
     // and by mc_get (last-wins).
-    int strategy;                     // CacheStrategy int; -1 = unset
+    const char* strategy;             // strategy type or NULL
     int priority_default;             // 0..3; -1 = unset
     int ignore_server_headers;        // -1 unset, 0 false, 1 true
     int include_query_string;         // -1 unset, 0 false, 1 true
@@ -995,9 +1005,9 @@ typedef enum {
 } mc_member_kind_t;
 
 typedef struct {
-    // CacheStrategy int (same mapping as mc_get_options_t.strategy):
-    // 0=CacheFirst 1=NetworkFirst 2=StaleWhileRevalidate 3=NetworkOnly 4=CacheOnly.
-    int strategy;
+    // Strategy type whose streaming behaviour gates member reads, writes and
+    // fetches; NULL/empty = the cache level.
+    const char* strategy;
     int64_t manifest_ttl_sec;   // per-class TTL; MC_TTL_UNSET (-1) = unset, 0 = expire immediately
     int64_t segment_ttl_sec;
     int64_t key_ttl_sec;
@@ -1244,6 +1254,17 @@ void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key);
 //
 // This keeps ObjC / JNI shims isolated to their own translation units
 // while the portable C API stays runtime-free.
+
+// ───────────────────────── Cache Strategies ──────────────────────────
+//
+// Same story: a custom strategy is a C++ mediacache::ICacheStrategy whose
+// factory the app registers from its native target
+// (mediacache::registerCacheStrategyFactory, see cache_strategy.h). Hosts
+// then name it by type in mc_config_t.strategy / strategies_json and
+// mc_get_options_t.strategy.
+
+// 1 if `type` is a built-in or has a registered factory, else 0.
+int mc_is_known_strategy_type(const char* type);
 
 #ifdef __cplusplus
 }
