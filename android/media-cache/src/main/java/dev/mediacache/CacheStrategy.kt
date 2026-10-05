@@ -83,14 +83,9 @@ internal val CacheStrategy.configJson: String?
 /** The `{"type": …, …options}` descriptor the core's config JSON takes. */
 internal fun CacheStrategy.toDescriptor(): JSONObject = JSONObject(config).put("type", type)
 
-/** The bindings' former enum order, which the Flutter player bundle still sends. */
-private val LEGACY_STRATEGY_TYPES = listOf(
-    "cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only",
-)
-
 /**
- * A strategy off a JSON option bundle: a type string, a `{"type": …,
- * …options}` object, or a legacy enum index. `null` when absent or unreadable.
+ * A strategy off a JSON option bundle: a type string or a `{"type": …,
+ * …options}` object. `null` when absent or unreadable.
  */
 internal fun strategyFromJson(value: Any?): CacheStrategy? = when (value) {
     is String -> value.takeIf { it.isNotEmpty() }?.let { CacheStrategy.fromType(it) }
@@ -104,6 +99,5 @@ internal fun strategyFromJson(value: Any?): CacheStrategy? = when (value) {
         }
         CacheStrategy.fromType(type, config)
     }
-    is Number -> LEGACY_STRATEGY_TYPES.getOrNull(value.toInt())?.let { CacheStrategy.fromType(it) }
     else -> null
 }

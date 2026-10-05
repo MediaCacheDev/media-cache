@@ -204,18 +204,6 @@ TEST(StrategyTypes, BuiltInStreamingBehaviourFollowsTheType) {
     EXPECT_EQ(builtInStreamingBehaviour("wifi-only"), StreamingBehaviour::CacheFirst);
 }
 
-TEST(StrategyTypes, LegacyIntsRoundTripAndUnknownsAreUnset) {
-    for (int i = 0; i <= 4; ++i) {
-        const std::string type = strategyTypeFromLegacyInt(i);
-        EXPECT_TRUE(isBuiltInStrategyType(type)) << i;
-        EXPECT_EQ(legacyIntFromStrategyType(type), i);
-    }
-    EXPECT_STREQ(strategyTypeFromLegacyInt(7), "");
-    EXPECT_STREQ(strategyTypeFromLegacyInt(-1), "");
-    EXPECT_EQ(legacyIntFromStrategyType(""), -1);
-    EXPECT_EQ(legacyIntFromStrategyType("wifi-only"), -1);
-}
-
 TEST(StrategyFactories, BuiltInTypesAreReserved) {
     auto factory = [](const ScalarConfig&) {
         return std::shared_ptr<ICacheStrategy>(std::make_shared<CacheFirstStrategy>());
@@ -586,7 +574,7 @@ TEST(StrategyIndex, TypeRoundTripsAndLegacyIntsReadAsUnset) {
 
 // ── Config JSON ────────────────────────────────────────────────────────
 
-TEST(StrategyConfigJson, AcceptsStringObjectLegacyIntAndList) {
+TEST(StrategyConfigJson, AcceptsStringObjectAndList) {
     {
         MediaCacheConfig cfg;
         ASSERT_TRUE(parseMediaCacheConfigJson(R"({"strategy":"stale-while-revalidate"})", cfg, nullptr));
@@ -600,11 +588,6 @@ TEST(StrategyConfigJson, AcceptsStringObjectLegacyIntAndList) {
         EXPECT_EQ(cfg.strategy, CacheStrategy::NetworkFirst);
         EXPECT_EQ(configInt(cfg.strategyConfig, "fallbackAfterMs", -1), 250);
         EXPECT_EQ(configString(cfg.strategyConfig, "type", ""), "");
-    }
-    {
-        MediaCacheConfig cfg;
-        ASSERT_TRUE(parseMediaCacheConfigJson(R"({"strategy":3})", cfg, nullptr));
-        EXPECT_EQ(cfg.strategy, CacheStrategy::CacheOnly);
     }
     {
         MediaCacheConfig cfg;

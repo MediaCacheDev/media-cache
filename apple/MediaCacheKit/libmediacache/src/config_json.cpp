@@ -227,11 +227,6 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
         } else if (it->is_object()) {
             out.strategy = jStr(*it, "type", "");
             out.strategyConfig = scalarsFromObject(*it, "type");
-        } else if (it->is_number_integer()) {
-            // The host bridges still send the C ABI int; they move to types
-            // with the per-binding strategy descriptors.
-            out.strategy = strategyTypeFromLegacyInt(it->get<int>());
-            out.strategyConfig.clear();
         }
     }
     if (auto it = j.find("strategies"); it != j.end() && it->is_array()) {

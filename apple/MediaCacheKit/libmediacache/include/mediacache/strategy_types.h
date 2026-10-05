@@ -71,12 +71,4 @@ StreamingBehaviour builtInStreamingBehaviour(std::string_view type);
 /** Where an entry sits on the HTTP freshness curve. */
 enum class Freshness { Fresh, Stale, Expired, Missing };
 
-/**
- * The integer encoding the C ABI and the host bridges still use
- * (0 cache-first, 1 network-first, 2 stale-while-revalidate, 3 cache-only,
- * 4 network-only). Anything else maps to the empty type / -1.
- */
-const char* strategyTypeFromLegacyInt(int value);
-int legacyIntFromStrategyType(std::string_view type);
-
 }  // namespace mediacache

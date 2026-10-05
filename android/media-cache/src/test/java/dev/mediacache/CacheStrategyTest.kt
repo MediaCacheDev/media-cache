@@ -93,9 +93,8 @@ class CacheStrategyTest {
     }
 
     @Test
-    fun `strategyFromJson reads the legacy index`() {
-        assertSame(CacheStrategy.CacheOnly, strategyFromJson(3))
-        assertNull(strategyFromJson(99))
+    fun `strategyFromJson ignores a number`() {
+        assertNull(strategyFromJson(3))
     }
 
     @Test

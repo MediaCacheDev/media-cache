@@ -67,7 +67,7 @@ TEST(ConfigJson, MentionedFieldsStillApply) {
     cfg.evictionPolicy = createEvictionPolicy(EvictionPolicyType::LRU);
 
     ASSERT_TRUE(parseMediaCacheConfigJson(
-        R"({"strategy":0,"layout":"flat","evictionPolicy":{"type":"lfu"}})",
+        R"({"strategy":"cache-first","layout":"flat","evictionPolicy":{"type":"lfu"}})",
         cfg, nullptr));
 
     EXPECT_EQ(cfg.strategy, CacheStrategy::CacheFirst);
@@ -123,7 +123,7 @@ TEST(ConfigJson, CoreScalars) {
     const char* j = R"({
         "basePath": "/tmp/mc",
         "maxSizeBytes": 12345678,
-        "strategy": 2,
+        "strategy": "stale-while-revalidate",
         "ttl": 60,
         "maxConcurrentDownloads": 4,
         "cleanupIntervalMs": 999,

@@ -553,7 +553,7 @@ TEST(Logging, KeysTheBridgesForwardAreNotReportedAsUnknown) {
     ASSERT_TRUE(parseMediaCacheConfigJson(
         R"({"name":"posters","location":"cache","forwardLogs":true,"forwardTrace":false,)"
         R"("logStreamId":3,"cookies":"none","configIgnoreServerHeaders":true,)"
-        R"("strategy":1,"ttl":60,"naming":"uuid","timeouts":{"stallMs":100}})",
+        R"("strategy":"network-first","ttl":60,"naming":"uuid","timeouts":{"stallMs":100}})",
         config, nullptr));
     EXPECT_EQ(recorder.count(MC_LOG_EVENT_CONFIG_UNKNOWN_KEY), 0u);
 }

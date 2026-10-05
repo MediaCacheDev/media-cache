@@ -21,26 +21,6 @@ StreamingBehaviour builtInStreamingBehaviour(std::string_view type) {
     return StreamingBehaviour::CacheFirst;
 }
 
-const char* strategyTypeFromLegacyInt(int value) {
-    switch (value) {
-        case 0: return CacheStrategy::CacheFirst;
-        case 1: return CacheStrategy::NetworkFirst;
-        case 2: return CacheStrategy::StaleWhileRevalidate;
-        case 3: return CacheStrategy::CacheOnly;
-        case 4: return CacheStrategy::NetworkOnly;
-        default: return "";
-    }
-}
-
-int legacyIntFromStrategyType(std::string_view type) {
-    if (type == CacheStrategy::CacheFirst) return 0;
-    if (type == CacheStrategy::NetworkFirst) return 1;
-    if (type == CacheStrategy::StaleWhileRevalidate) return 2;
-    if (type == CacheStrategy::CacheOnly) return 3;
-    if (type == CacheStrategy::NetworkOnly) return 4;
-    return -1;
-}
-
 // ─── Built-ins ─────────────────────────────────────────────────────────
 
 GetResult CacheFirstStrategy::handle(StrategyHandler& h) {
