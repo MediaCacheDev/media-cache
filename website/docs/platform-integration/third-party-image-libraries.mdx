@@ -132,7 +132,7 @@ class MediaCacheFetcher(
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
         try {
-            val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+            val result = cache.get(url, strategy = CacheStrategy.StaleWhileRevalidate)
             stream = File(result.src).inputStream()
             callback.onDataReady(stream)
         } catch (e: Exception) {
@@ -190,7 +190,7 @@ Glide.with(context)
 
 ```kotlin
 lifecycleScope.launch {
-    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+    cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate).collect { result ->
         Glide.with(this@Activity)
             .load(File(result.src))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -211,7 +211,7 @@ class MediaCacheCoilFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
-        val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        val result = cache.get(url, strategy = CacheStrategy.StaleWhileRevalidate)
         return SourceFetchResult(
             source = ImageSource(File(result.src).source().buffer(), context.cacheDir.toOkioPath()),
             mimeType = null,
@@ -242,7 +242,7 @@ val imageLoader = ImageLoader.Builder(context)
 ```kotlin
 @Composable
 fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
-    val result by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    val result by cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate)
         .collectAsState(initial = null)
     result?.let {
         AsyncImage(

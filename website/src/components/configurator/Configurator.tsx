@@ -2126,6 +2126,13 @@ function ttlDayComment(days: number): string {
   return `${days} day${days !== 1 ? "s" : ""}`;
 }
 
+/** Kotlin's built-in for a strategy type: `CacheStrategy.CacheFirst`, `CacheStrategy.NetworkFirst()`. */
+function kotlinStrategy(type: string): string {
+  const name = type.replace(/(^|-)(\w)/g, (_, _sep: string, c: string) => c.toUpperCase());
+  // NetworkFirst is a class (it carries fallbackAfterMs); the others are objects.
+  return name === "NetworkFirst" ? "CacheStrategy.NetworkFirst()" : `CacheStrategy.${name}`;
+}
+
 // ─── Retry (two independent lanes) ──────────────────────────────────────────
 //
 // The cache exposes one `RetryConfig` with two fully independent lane
@@ -4797,8 +4804,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
   if (p === "android") {
     const opts: string[] = [];
     if (v.strategy) {
-      const ktStrategy = v.strategy.replace(/-/g, "_").toUpperCase();
-      opts.push(`    strategy = CacheStrategy.${ktStrategy},`);
+      opts.push(`    strategy = ${kotlinStrategy(v.strategy)},`);
     }
     if (v.ttl.kind === "days") opts.push(`    ttl = ${v.ttl.seconds}L, // ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`    ttl = 0L, // expire immediately - this read revalidates`);
@@ -4830,7 +4836,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     const ktNeg = buildPerItemNegativeCacheEntry(ctx, "kotlin", 4);
     if (ktNeg) opts.push(ktNeg);
     if (verbose) {
-      if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CACHE_FIRST,  // default`));
+      if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CacheFirst,  // default`));
       if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits the cache ttl, then headers (0L = expire immediately)`));
       if (!v.cacheKey && urlSrc !== "resolver") opts.push(spelled(`cacheKey = null,                       // default - the URL is the key`));
       if (!perReqResolver) opts.push(spelled(`resolveSignedUrl = null,               // default - inherits the config-level resolver (if any)`));
@@ -4871,11 +4877,6 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
   // 0 = byte 0 of a range), so we lead with mc_get_options_init and always
   // emit the sentinel lines it does not cover.
   if (p === "desktop-cpp") {
-    const cppStrategyIdMap: Record<string, string> = {
-      "cache-first": "MC_STRATEGY_CACHE_FIRST", "network-first": "MC_STRATEGY_NETWORK_FIRST",
-      "stale-while-revalidate": "MC_STRATEGY_SWR", "cache-only": "MC_STRATEGY_CACHE_ONLY",
-      "network-only": "MC_STRATEGY_NETWORK_ONLY",
-    };
     const cppPriority: Record<string, number> = { high: 0, normal: 1, low: 2, background: 3 };
     const pre: string[] = [];
     if (v.tags.length > 0) {
@@ -4904,12 +4905,9 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (v.range.kind !== "bytes") lines.push(`opts.from_bytes = opts.to_bytes = -1;`);
     if (v.range.kind !== "seconds") lines.push(`opts.from_seconds = opts.to_seconds = -1;`);
     if (v.strategy) {
-      lines.push(
-        `opts.strategy = ${cppStrategyIdMap[v.strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`,
-        `opts.strategy_set = 1; // explicit - overrides the entry-stored strategy`,
-      );
+      lines.push(`opts.strategy = ${JSON.stringify(v.strategy)}; // explicit - overrides the entry-stored strategy`);
     } else if (verbose) {
-      lines.push(`opts.strategy_set = 0; // default - inherits the entry's / cache's strategy`);
+      lines.push(`opts.strategy = NULL; // default - inherits the entry's / cache's strategy`);
     }
     if (v.cacheKey && urlSrc !== "resolver") lines.push(`opts.cache_key = ${JSON.stringify(v.cacheKey)};`);
     else if (verbose && urlSrc !== "resolver") lines.push(`opts.cache_key = NULL; // default - the URL is the key`);
@@ -5250,11 +5248,6 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   const evictionMap: Record<string, string> = {
     lru: "MC_EVICTION_LRU", lfu: "MC_EVICTION_LFU", decay: "MC_EVICTION_DECAY",
   };
-  const cppStrategyMap: Record<string, string> = {
-    "cache-first": "MC_STRATEGY_CACHE_FIRST", "network-first": "MC_STRATEGY_NETWORK_FIRST",
-    "stale-while-revalidate": "MC_STRATEGY_SWR", "cache-only": "MC_STRATEGY_CACHE_ONLY",
-    "network-only": "MC_STRATEGY_NETWORK_ONLY",
-  };
 
   const layout = ctx.singleSelections.layout ?? "mirror";
   const cacheNaming = ctx.singleSelections.defaultNaming ?? "original";
@@ -5571,9 +5564,9 @@ player.play()`,
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      ktLines.push(`    strategy = CacheStrategy.${strategy.replace(/-/g, "_").toUpperCase()},`);
+      ktLines.push(`    strategy = ${kotlinStrategy(strategy)},`);
     } else if (opts.verbose) {
-      ktLines.push(`    strategy = CacheStrategy.CACHE_FIRST, // default`);
+      ktLines.push(`    strategy = CacheStrategy.CacheFirst, // default`);
     }
     if (ctx.toggles.ignoreServerHeaders) {
       ktLines.push(`    ignoreServerHeaders = true,`);
@@ -5889,9 +5882,9 @@ player.play()`,
     cppCore.push(`config.max_size_bytes = ${DEFAULT_MAX_CACHE_SIZE_MB}LL * 1024 * 1024; // default - 500 MiB`);
   }
   if (!strategyAtDefault) {
-    cppCore.push(`config.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};`);
+    cppCore.push(`config.strategy = ${JSON.stringify(strategy)};`);
   } else if (opts.verbose) {
-    cppCore.push(`config.strategy = MC_STRATEGY_CACHE_FIRST; // default`);
+    cppCore.push(`config.strategy = NULL; // default - "cache-first"`);
   }
   if (!evictionAtDefault) {
     cppCore.push(`config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};`);
@@ -5921,7 +5914,7 @@ mc_cache_t cache = mc_create(&config);`,
     usage: `// Image / file
 mc_get_options_t opts;
 mc_get_options_init(&opts); // same reason - opts.ttl = MC_TTL_UNSET, not 0
-opts.strategy = ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"};
+// opts.strategy = NULL: the entry's stored strategy, else the cache's
 
 mc_get_result_t result = mc_get(cache, ${cacheResolverOn(ctx) ? `"${SIGNED_KEY_EXAMPLE}" /* stable cache key - resolve_signed_url mints the URL */` : `"https://cdn.example.com/image.jpg"`}, &opts);
 printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
@@ -5931,7 +5924,7 @@ printf("URI: %s, from cache: %d\\n", result.uri, result.from_cache);
 // integrations use under the hood).
 mc_session_t session = mc_create_session(
     cache, "movie", "https://cdn.example.com/movie.mp4",
-    MC_DOWNLOAD_MODE_PROGRESSIVE, ${cppStrategyMap[strategy] ?? "MC_STRATEGY_CACHE_FIRST"});
+    MC_DOWNLOAD_MODE_PROGRESSIVE, NULL /* the cache's strategy */);
 mc_request_range(session, 0, 2 * 1024 * 1024);  // warm the head
 // ... feed your player via mc_read_blocking(cache, "movie", start, end, buf, len)
 mc_destroy_session(session);
@@ -9370,8 +9363,8 @@ export function ConfiguratorPage() {
         defaultNaming: "(^\\s*naming[: =]|config\\.naming)",
         eviction: "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
         "native-eviction": "(EvictionPolicy|eviction_policy|MC_EVICTION_)",
-        strategy: "(^\\s*strategy[: =]|config\\.strategy|MC_STRATEGY_)",
-        "native-strategy": "(^\\s*strategy[: =]|config\\.strategy|MC_STRATEGY_)",
+        strategy: "(^\\s*strategy[: =]|config\\.strategy)",
+        "native-strategy": "(^\\s*strategy[: =]|config\\.strategy)",
         storage: "(StorageAdapter|storage[: =])",
         storageWeb: "(StorageAdapter|storage[: =])",
         storageIos: "(StorageAdapter|storage[: =])",

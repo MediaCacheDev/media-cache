@@ -61,7 +61,11 @@ vi.mock('@capacitor/core', () => ({
 
 import { NativeMediaCache } from '../native-media-cache';
 import { attachBodyMethods } from '../attach-body-methods';
-import type { NativeMediaCacheConfig, SignedUrlResolver } from '../definitions';
+import type {
+  EvictionPolicyConfig,
+  NativeMediaCacheConfig,
+  SignedUrlResolver,
+} from '../definitions';
 import { CacheOnly, NetworkFirst } from '../strategies';
 
 const { native: mockNative, platform } = hoisted;
@@ -140,6 +144,20 @@ describe('NativeMediaCache', () => {
         { type: 'network-first', fallbackAfterMs: 2_000 },
         { type: 'wifi-only', cellularMaxBytes: 5 },
       ]);
+    });
+
+    it('carries a class-form eviction policy to native as its type and fields', async () => {
+      class PriorityEvictionPolicy implements EvictionPolicyConfig {
+        readonly type = 'priority';
+        constructor(public threshold = 100, public mode = 'fifo') {}
+      }
+      stubCreate('cache-eviction');
+      await NativeMediaCache.create({
+        name: 'cache-eviction',
+        evictionPolicy: new PriorityEvictionPolicy(0.5, 'strict'),
+      });
+      const { config } = JSON.parse(JSON.stringify(mockNative.create.mock.calls[0][0]));
+      expect(config.evictionPolicy).toEqual({ type: 'priority', threshold: 0.5, mode: 'strict' });
     });
 
     it('carries transport timeouts to native as the nested object', async () => {

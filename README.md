@@ -39,6 +39,7 @@ Two parallel engines power every platform: a **JavaScript core** for web framewo
 - [Reading Cached Data](#reading-cached-data)
 - [Checking What's Cached - `has()`](#checking-whats-cached-has)
 - [Cache Strategies](#cache-strategies)
+  - [Custom C++ strategies](#custom-c-strategies)
 - [Prefetching](#prefetching)
 - [Pluggable Storage & Index](#pluggable-storage--index)
 - [TTL & Cache Headers](#ttl--cache-headers)
@@ -2015,7 +2016,8 @@ const cache = MediaCache.create({
   credentials: undefined,                              // "omit" | "same-origin" | "include" - default: undefined
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
-  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only" | { type, …options } | a Strategy instance
+  strategies: [],                                      // Strategy instances a bare type resolves to: custom strategies, or built-ins with options (see §"Custom strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
@@ -2192,7 +2194,8 @@ const cache = await NativeMediaCache.create({
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only" | a C++ strategy's type | { type, …options } | new NetworkFirst({ … })
+  strategies: [],                                      // { type, …options } / descriptor classes a bare type resolves to (see §"Custom C++ strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -2353,7 +2356,8 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Limits & strategy ───────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                  // bytes
-  strategy: CacheStrategy.cacheFirst,               // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+  strategy: CacheStrategy.cacheFirst,               // cacheFirst | networkFirst | NetworkFirst(fallbackAfterMs: …) | staleWhileRevalidate | cacheOnly | networkOnly | CacheStrategy('my-type', {…})
+  strategies: const [],                             // CacheStrategy(type, config) instances a bare type resolves to (see §"Custom C++ strategies")
   ttl: null,                                        // seconds; null = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -2483,7 +2487,8 @@ const cache = await NativeMediaCache.create({
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  strategy: 'cache-first',                             // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+  strategy: 'cache-first',                             // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only' | a C++ strategy's type | { type, …options } | new NetworkFirst({ … })
+  strategies: [],                                      // { type, …options } / descriptor classes a bare type resolves to (see §"Custom C++ strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -2608,7 +2613,8 @@ const cache = await JsMediaCache.create({
 | `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | Both | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](#storage-layout--filenaming). |
 | `naming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | Both | Maximum cache size |
-| `strategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
+| `strategy` | `StrategyOption` | `'cache-first'` | Both | Default get() strategy: a type, a `{ type, …options }` descriptor, or a class such as `new NetworkFirst({ fallbackAfterMs })` |
+| `strategies` | `StrategyOption[]` | `[]` | Both | Configured strategies a bare type resolves to. Native takes descriptors for C++ strategies; the JS engine's config takes `Strategy` instances. See [Custom C++ strategies](#custom-c-strategies). |
 | `ttl` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Both | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Both | Minimum severity to emit. See [Logging & Error Handling](#logging--error-handling). |
@@ -2645,7 +2651,8 @@ let cache = MediaCache.create(CacheConfig(
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
-    strategy: .cacheFirst,                              // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
+    strategy: .cacheFirst,                              // .cacheFirst | .networkFirst | .networkFirst(fallbackAfterMs:) | .staleWhileRevalidate | .cacheOnly | .networkOnly | .custom(type, config:)
+    strategies: [],                                     // configured instances a bare type resolves to (see §"Custom C++ strategies")
     ttl: nil,                                           // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
@@ -2763,7 +2770,8 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
-    strategy = CacheStrategy.CACHE_FIRST,               // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
+    strategy = CacheStrategy.CacheFirst,                // CacheFirst | NetworkFirst(fallbackAfterMs) | StaleWhileRevalidate | CacheOnly | NetworkOnly | Custom(type, config)
+    strategies = emptyList(),                           // configured instances a bare type resolves to (see §"Custom C++ strategies")
     ttl = null,                                         // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
@@ -2864,7 +2872,8 @@ Each `NativeMediaCache.create()` call creates a separate C++ `libmediacache` ins
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
 | `basePath` | `string` | - | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
-| `strategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
+| `strategy` | `StrategyOption` | `'cache-first'` | Default strategy for `get()`: a type, a `{ type, …options }` descriptor, or a class such as `new NetworkFirst({ fallbackAfterMs })` |
+| `strategies` | `StrategyOption[]` | `[]` | Configured C++ strategies a bare type resolves to. See [Custom C++ strategies](#custom-c-strategies). |
 | `ttl` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](#ttl--cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |
@@ -3116,7 +3125,7 @@ cache-level `retry`.
 
 ```kotlin
 val result = cache.get(url, GetOptions(
-    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.strategy
+    strategy = CacheStrategy.CacheFirst,                // overrides CacheConfig.strategy
     ttl = null,                                         // seconds; null = inherit the cache ttl; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants
@@ -3497,7 +3506,7 @@ let cached = try await cache.get(url, strategy: .cacheOnly).value
 
 ```kotlin
 // Android
-val result = cache.get(url, strategy = CacheStrategy.CACHE_FIRST)
+val result = cache.get(url, strategy = CacheStrategy.CacheFirst)
 ```
 
 <!-- docs:/platforms -->
@@ -3583,9 +3592,171 @@ The rules:
   segment requests follow. They run per range or segment, so they never call
   `handle()`.
 
-Custom strategies run in the JS engine: the web, the framework bindings, the
-service worker, and `JsMediaCache` in React Native and Capacitor. The native
-engines accept the built-in types.
+Custom strategies written this way run in the JS engine: the web, the
+framework bindings, the service worker, and `JsMediaCache` in React Native and
+Capacitor. The native engines run strategies written in C++ - see
+[Custom C++ strategies](#custom-c-strategies). An app on both engines writes
+one of each under the same type, as with [cache plugins](#cache-plugins).
+
+<!-- docs:/platforms -->
+
+<!-- docs:platforms cpp -->
+
+### Custom C++ strategies
+
+On the native engines - iOS, Android, Flutter, and `NativeMediaCache` in React
+Native and Capacitor - a request is resolved in the C++ core, so a custom
+strategy is written in C++, registered by type, and selected by that type from
+every binding. It answers a request with the same building blocks as the
+built-ins, so plugins, events, coalescing, retry and negative caching come with
+it.
+
+```cpp
+// stale_first_strategy.cpp
+#include <mediacache/cache_strategy.h>
+
+/** A fresh or stale cached copy before the network, optionally refreshed behind it. */
+class StaleFirst : public mediacache::ICacheStrategy {
+    bool refresh_;
+public:
+    explicit StaleFirst(bool refresh) : refresh_(refresh) {}
+    std::string type() const override { return "stale-first"; }
+
+    mediacache::GetResult handle(mediacache::StrategyHandler& h) override {
+        mediacache::CacheMatchOptions match;
+        match.acceptStale = true;
+        if (auto hit = h.cacheMatch(match)) {
+            if (refresh_ && h.freshness() != mediacache::Freshness::Fresh) h.revalidate();
+            return *hit;
+        }
+        return h.fetchAndCachePut();
+    }
+};
+
+static std::shared_ptr<mediacache::ICacheStrategy> createStaleFirst(
+    const mediacache::ScalarConfig& cfg) {
+    return std::make_shared<StaleFirst>(mediacache::configBool(cfg, "refresh", true));
+}
+
+__attribute__((constructor))
+static void registerStaleFirst() {
+    mediacache::registerCacheStrategyFactory("stale-first", createStaleFirst);
+}
+```
+
+The file goes into your app's native target exactly like a custom eviction
+policy - see [the build setup there](#step-3-build-setup).
+`registerCacheStrategyFactory` returns `false` and registers nothing for a
+built-in type.
+
+| Handler member | What it does |
+|---|---|
+| `cacheMatch(match)` | Serve from the cache - fresh entries only unless `match.acceptStale` / `match.acceptMustRevalidate` widen it. Runs `cacheWillRead`, emits the hit, drops a row whose bytes have gone. `std::nullopt` on a miss. |
+| `fetchAndCachePut(deadlineMs = -1)` | Fetch and store, with coalescing, the queue, negative caching, signed URLs, retry, conditional requests and `cacheWillWrite`. Past `deadlineMs` it returns a `DEADLINE_EXCEEDED` failure while the download carries on; calling it again on the same handler waits for that download. |
+| `fetch()` | Fetch without storing, never conditional. |
+| `serveStale()` | The `staleIfError` fallback after a failed fetch, or `std::nullopt`. |
+| `revalidate()` | Refresh in the background with a conditional request. |
+| `miss(message)` | A cache-miss failure for this key - how a strategy refuses a request. |
+| `url()`, `key()`, `options()`, `entry()`, `freshness()` | The request and its entry - freshness is `Fresh`, `Stale`, `Expired` or `Missing`. |
+
+Select it by type from any binding. A strategy configured once in `strategies`
+gives its options to every request that names the bare type, and to every entry
+stored under that type; options on a single request build a one-off instance
+for that request and leave the configured one alone:
+
+```swift
+// iOS
+let cache = MediaCache.create(CacheConfig(
+    strategies: [.custom("stale-first", config: ["refresh": false])]
+))
+let a = try await cache.get(url, strategy: .custom("stale-first")).value
+let b = try await cache.get(url, strategy: .custom("stale-first", config: ["refresh": true])).value
+```
+
+```kotlin
+// Android
+val cache = MediaCache.create(context, CacheConfig(
+    strategies = listOf(CacheStrategy.Custom("stale-first", mapOf("refresh" to false)))
+))
+val a = cache.get(url, strategy = CacheStrategy.Custom("stale-first"))
+val b = cache.get(url, GetOptions(strategy = CacheStrategy.Custom("stale-first", mapOf("refresh" to true))))
+```
+
+```dart
+// Flutter
+final cache = await MediaCache.create(const CacheConfig(
+  strategies: [CacheStrategy('stale-first', {'refresh': false})],
+));
+final a = await cache.get(url, options: const GetOptions(strategy: CacheStrategy('stale-first')));
+final b = await cache.get(url,
+    options: const GetOptions(strategy: CacheStrategy('stale-first', {'refresh': true})));
+```
+
+```ts
+// React Native (media-cache-react-native) and Ionic / Capacitor (media-cache-capacitor)
+import { NativeMediaCache, type StrategyConfig } from "media-cache-react-native";
+
+/** A descriptor class: the type, with its options as fields - like the built-ins. */
+class StaleFirst implements StrategyConfig {
+  readonly type = "stale-first";
+  constructor(public refresh = true) {}
+}
+
+const cache = await NativeMediaCache.create({
+  name: "mediacache",
+  strategies: [new StaleFirst(false)],                 // or { type: "stale-first", refresh: false }
+});
+const a = await cache.get(url, { strategy: "stale-first" });
+const b = await cache.get(url, { strategy: new StaleFirst(true) });
+```
+
+```cpp
+// C++
+mediacache::MediaCacheConfig config;
+config.strategies.push_back({"stale-first", {{"refresh", false}}});
+mediacache::MediaCache cache(config);
+
+mediacache::GetOptions opts;
+opts.strategy = "stale-first";
+opts.strategyConfig = {{"refresh", true}};             // omit for the configured instance
+auto result = cache.get(url, opts);
+```
+
+The built-ins take their options the same way:
+`.networkFirst(fallbackAfterMs: 3000)` on iOS,
+`CacheStrategy.NetworkFirst(fallbackAfterMs = 3000)` on Android,
+`NetworkFirst(fallbackAfterMs: 3000)` on Flutter, and
+`new NetworkFirst({ fallbackAfterMs: 3000 })` in React Native and Capacitor.
+Past `fallbackAfterMs` a network-first request is answered from the cache while
+the download carries on; with nothing cached it keeps waiting.
+
+The rules:
+
+- **What persists is the type.** Options never are: an entry fetched with
+  `{ type: "stale-first", refresh: true }` is read later through whatever
+  `strategies` configures for `stale-first`, else the factory with no options.
+- **`type()` must not change between releases** - entries already store it. A
+  strategy whose behaviour changes needs a new type.
+- **An unregistered type is not fatal at construction.** In `strategies` it is
+  skipped, and as the cache-level `strategy` it falls back to `cache-first`,
+  each with a `config.option_downgraded` warning; a duplicate type in
+  `strategies` is skipped the same way. An entry whose stored type is gone is
+  read with the cache-level strategy (`strategy.unregistered`, once per type).
+  Naming an unregistered type on a request fails it with `UNKNOWN_STRATEGY`.
+- **`handle()` runs synchronously on the `get()` thread** and may block. Keep
+  factories cheap: a request with options builds an instance per `get()`.
+- **The result must come from the handler.** A successful result built any
+  other way becomes a `STRATEGY_RESULT_INVALID` failure; failures, such as
+  `h.miss(...)`, may be built freely.
+- **Don't call the cache's `get()` for the same key from inside `handle()`** -
+  it waits on the download this request is about to lead.
+- **`streaming()`** - `StreamingBehaviour::CacheFirst` (the default),
+  `NetworkFirst`, `CacheOnly` or `NetworkOnly` - is what range, streaming and
+  HLS/DASH segment requests follow; they never call `handle()`.
+- **Native options are host-language scalars** - `Int`/`Long`, `Double`,
+  `String` and `Bool` - read in C++ with `configInt()`, `configDouble()`,
+  `configString()` and `configBool()`. Swift and Kotlin strategies are not
+  supported yet; the strategy has to be C++.
 
 <!-- docs:/platforms -->
 
@@ -3743,14 +3914,14 @@ On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood - Core Gr
 
 ```kotlin
 // Android - Kotlin Flow
-cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate)
     .mapNotNull { cache.decodeBitmap(it) }
     .collect { bitmap -> imageView.setImageBitmap(bitmap) }
 
 // Jetpack Compose
 @Composable
 fun CachedImage(url: String, cache: MediaCache) {
-    val bitmap by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    val bitmap by cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate)
         .mapNotNull { cache.decodeBitmap(it) }
         .collectAsState(initial = null)
     bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null) }
@@ -3819,7 +3990,7 @@ Kingfisher, Glide, and Coil all work with `getFlow()` / `getStream()` for reacti
 ```kotlin
 // Glide + SWR (Android) - stale image instantly, fresh after revalidation
 lifecycleScope.launch {
-    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+    cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate).collect { result ->
         Glide.with(this@Activity)
             .load(File(result.src))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -7885,7 +8056,7 @@ You can use the **class-style** pattern for a clean, typed API - just like the b
 
 ```typescript
 // priority-eviction-policy.ts - define once in your app
-import type { EvictionPolicyConfig } from 'media-cache-capacitor';
+import type { EvictionPolicyConfig } from 'media-cache-react-native'; // or 'media-cache-capacitor'
 
 export class PriorityEvictionPolicy implements EvictionPolicyConfig {
   readonly type = 'priority'; // required - must match the C++ factory name
@@ -7902,13 +8073,18 @@ export class PriorityEvictionPolicy implements EvictionPolicyConfig {
 ```
 
 ```typescript
-// Usage - identical to the built-in decay policy
-const cache = await MediaCache.create({
+// Usage - the policy is C++, so only the native engines take it
+const shared = {
+  name: 'mediacache',
   evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
+};
+const cache = await MediaCache.create({
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
 });
 ```
 
-The bridge serializes class instances the same as plain objects - any enumerable property with a supported type (`number`, `string`, `boolean`) is forwarded to the C++ factory.
+The bridge sends a class instance as a plain object of its own fields, which must be `number`, `string` or `boolean`; React Native rejects the config if one is not. The object-literal form, `{ type: 'priority', threshold: 0.5 }`, is typed as `EvictionPolicyDescriptor`.
 
 **Dart (Flutter):**
 
@@ -12861,7 +13037,7 @@ class MediaCacheFetcher(
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
         try {
-            val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+            val result = cache.get(url, strategy = CacheStrategy.StaleWhileRevalidate)
             stream = File(result.src).inputStream()
             callback.onDataReady(stream)
         } catch (e: Exception) {
@@ -12919,7 +13095,7 @@ Glide.with(context)
 
 ```kotlin
 lifecycleScope.launch {
-    cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE).collect { result ->
+    cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate).collect { result ->
         Glide.with(this@Activity)
             .load(File(result.src))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -12940,7 +13116,7 @@ class MediaCacheCoilFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
-        val result = cache.get(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+        val result = cache.get(url, strategy = CacheStrategy.StaleWhileRevalidate)
         return SourceFetchResult(
             source = ImageSource(File(result.src).source().buffer(), context.cacheDir.toOkioPath()),
             mimeType = null,
@@ -12971,7 +13147,7 @@ val imageLoader = ImageLoader.Builder(context)
 ```kotlin
 @Composable
 fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
-    val result by cache.getFlow(url, strategy = CacheStrategy.STALE_WHILE_REVALIDATE)
+    val result by cache.getFlow(url, strategy = CacheStrategy.StaleWhileRevalidate)
         .collectAsState(initial = null)
     result?.let {
         AsyncImage(
@@ -13160,7 +13336,7 @@ suspend fun bootstrapOfflineContent() {
 
 // At runtime - same API, offline-transparent
 val categories = cache.get("https://api.example.com/categories",
-    strategy = CacheStrategy.CACHE_FIRST)
+    strategy = CacheStrategy.CacheFirst)
 
 // Video: prefetch full file for offline playback
 val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)
@@ -13670,7 +13846,7 @@ It provides:
 - **TeeBuffer** - Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data - the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](#teebuffer-zero-copy-streaming).
 - **BlockingReader** - Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
 - **StreamingSession** - Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
-- **StrategyEngine** - Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
+- **StrategyEngine** - Resolves each request's strategy by type - the five built-ins or a [custom C++ strategy](#custom-c-strategies) from the factory registry - and hands it the building blocks (cache match, fetch-and-store, stale fallback, revalidation).
 - **CacheIndex** - Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
 - **EvictionManager** - Configurable eviction policies (LRU, LFU, Decay) with size limits and TTL expiry. Decay is the default.
 - **EventEmitter** - Type-safe event system for download progress, cache hits/misses, eviction, errors.

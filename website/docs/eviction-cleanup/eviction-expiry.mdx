@@ -400,7 +400,7 @@ You can use the **class-style** pattern for a clean, typed API - just like the b
 
 ```typescript
 // priority-eviction-policy.ts - define once in your app
-import type { EvictionPolicyConfig } from 'media-cache-capacitor';
+import type { EvictionPolicyConfig } from 'media-cache-react-native'; // or 'media-cache-capacitor'
 
 export class PriorityEvictionPolicy implements EvictionPolicyConfig {
   readonly type = 'priority'; // required - must match the C++ factory name
@@ -417,13 +417,18 @@ export class PriorityEvictionPolicy implements EvictionPolicyConfig {
 ```
 
 ```typescript
-// Usage - identical to the built-in decay policy
-const cache = await MediaCache.create({
+// Usage - the policy is C++, so only the native engines take it
+const shared = {
+  name: 'mediacache',
   evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5, mode: 'strict' }),
+};
+const cache = await MediaCache.create({
+  ios: () => NativeMediaCache.create(shared),
+  android: () => NativeMediaCache.create(shared),
 });
 ```
 
-The bridge serializes class instances the same as plain objects - any enumerable property with a supported type (`number`, `string`, `boolean`) is forwarded to the C++ factory.
+The bridge sends a class instance as a plain object of its own fields, which must be `number`, `string` or `boolean`; React Native rejects the config if one is not. The object-literal form, `{ type: 'priority', threshold: 0.5 }`, is typed as `EvictionPolicyDescriptor`.
 
 **Dart (Flutter):**
 

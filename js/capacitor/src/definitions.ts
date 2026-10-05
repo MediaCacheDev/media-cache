@@ -269,28 +269,29 @@ export interface SignedUrlResult {
 export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /**
- * Config for native C++ custom eviction policies.
- *
- * `type` is **required** - it must match the factory name registered
- * in C++ via `registerEvictionPolicyFactory()`. All other properties
- * are forwarded as config parameters.
+ * A custom C++ eviction policy by type plus scalar params, written as an
+ * object literal: `{ type: 'priority', threshold: 0.5, mode: 'strict' }`.
+ */
+export interface EvictionPolicyDescriptor {
+  /** The C++ factory name registered with `registerEvictionPolicyFactory()`. */
+  type: string;
+  [param: string]: number | string | boolean;
+}
+
+/**
+ * A custom C++ eviction policy as a class: its `type`, with params as its own
+ * scalar fields, which cross the bridge as `{ type, ...params }`.
  *
  * ```ts
- * // Object form:
- * evictionPolicy: { type: 'priority', threshold: 0.5, mode: 'strict' }
- *
- * // Class form (define once, use everywhere):
  * class PriorityEvictionPolicy implements EvictionPolicyConfig {
- *   readonly type = 'priority';  // required - the C++ factory name
+ *   readonly type = 'priority'; // the C++ factory name
  *   constructor(public threshold = 100, public mode = 'fifo') {}
  * }
  * evictionPolicy: new PriorityEvictionPolicy(0.5, 'strict')
  * ```
  */
 export interface EvictionPolicyConfig {
-  /** Required. The C++ factory name registered via `registerEvictionPolicyFactory()`. */
-  type: string;
-  [param: string]: number | string | boolean;
+  readonly type: string;
 }
 
 export type EventType =
@@ -489,7 +490,7 @@ export interface NativeMediaCacheConfig {
    * String: `'lru'`, `'lfu'`, `'decay'` (default), or a custom C++ factory name.
    * Object/Class: `{ type: 'priority', threshold: 0.5 }` or `new PriorityEvictionPolicy(...)`.
    */
-  evictionPolicy?: EvictionPolicyType | EvictionPolicyConfig;
+  evictionPolicy?: EvictionPolicyType | EvictionPolicyDescriptor | EvictionPolicyConfig;
   /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
   decayHalfLifeMs?: number;
   /** Weight given to entry size in decay scoring (default: 0). */

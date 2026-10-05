@@ -144,7 +144,7 @@ suspend fun bootstrapOfflineContent() {
 
 // At runtime - same API, offline-transparent
 val categories = cache.get("https://api.example.com/categories",
-    strategy = CacheStrategy.CACHE_FIRST)
+    strategy = CacheStrategy.CacheFirst)
 
 // Video: prefetch full file for offline playback
 val factory = cache.dataSourceFactory(VideoDownloadMode.FULL)

@@ -21,6 +21,7 @@ import type {
   PutData,
   PrefetchItem,
   CacheStrategy,
+  EvictionPolicyOption,
   StrategyOption,
   DownloadPriority,
   EventType,
@@ -169,33 +170,44 @@ export function attachBodyMethods(
   };
 }
 
-type StrategyWireDescriptor = { type: string; [option: string]: number | string | boolean };
+type WireDescriptor = { type: string; [field: string]: number | string | boolean };
 
 /**
- * `{ type, ...options }` for the bridge. The options are the option's own
- * scalar fields, so a descriptor literal and a descriptor class serialise
- * alike; a field left `undefined` is omitted.
+ * `{ type, ...fields }` for the bridge, from an object's own scalar fields, so
+ * a descriptor literal and a descriptor class serialise alike; a field left
+ * `undefined` is omitted. `what` and `field` name the thing in errors.
  */
-export function strategyDescriptor(option: StrategyOption): StrategyWireDescriptor {
-  if (typeof option === 'string') return { type: option };
-  if (typeof option?.type !== 'string' || option.type === '') {
-    throw new TypeError('MediaCache: a strategy object needs a non-empty `type`');
+function wireDescriptor(value: { type: string }, what: string, field: string): WireDescriptor {
+  if (typeof value?.type !== 'string' || value.type === '') {
+    throw new TypeError(`MediaCache: a ${what} object needs a non-empty \`type\``);
   }
-  const descriptor: StrategyWireDescriptor = { type: option.type };
-  for (const [key, value] of Object.entries(option)) {
-    if (key === 'type' || value === undefined) continue;
-    if (typeof value !== 'number' && typeof value !== 'string' && typeof value !== 'boolean') {
+  const descriptor: WireDescriptor = { type: value.type };
+  for (const [key, fieldValue] of Object.entries(value)) {
+    if (key === 'type' || fieldValue === undefined) continue;
+    if (typeof fieldValue !== 'number' && typeof fieldValue !== 'string' && typeof fieldValue !== 'boolean') {
       throw new TypeError(
-        `MediaCache: strategy "${option.type}" option "${key}" must be a number, string or boolean`,
+        `MediaCache: ${what} "${value.type}" ${field} "${key}" must be a number, string or boolean`,
       );
     }
-    descriptor[key] = value;
+    descriptor[key] = fieldValue;
   }
   return descriptor;
 }
 
+/** `{ type, ...options }` for the bridge. */
+export function strategyDescriptor(option: StrategyOption): WireDescriptor {
+  if (typeof option === 'string') return { type: option };
+  return wireDescriptor(option, 'strategy', 'option');
+}
+
+/** A type as is, else `{ type, ...params }` - a class instance as its own fields. */
+export function evictionPolicyToWire(option: EvictionPolicyOption): string | WireDescriptor {
+  if (typeof option === 'string') return option;
+  return wireDescriptor(option, 'eviction policy', 'param');
+}
+
 /** The type alone when the option carries no options, else its {@link strategyDescriptor}. */
-export function strategyToWire(option: StrategyOption): string | StrategyWireDescriptor {
+export function strategyToWire(option: StrategyOption): string | WireDescriptor {
   const descriptor = strategyDescriptor(option);
   return Object.keys(descriptor).length === 1 ? descriptor.type : descriptor;
 }
@@ -649,7 +661,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
     negativeCacheJson: config.negativeCache
       ? JSON.stringify(config.negativeCache)
       : null,
-    evictionPolicy: config.evictionPolicy ?? 'decay',
+    evictionPolicy: evictionPolicyToWire(config.evictionPolicy ?? 'decay'),
     decayHalfLifeMs: config.decayHalfLifeMs ?? 604_800_000,
     sizeWeight: config.sizeWeight ?? 0,
     ageWeight: config.ageWeight ?? 0,

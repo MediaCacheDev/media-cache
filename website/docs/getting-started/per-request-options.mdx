@@ -169,7 +169,7 @@ cache-level `retry`.
 
 ```kotlin
 val result = cache.get(url, GetOptions(
-    strategy = CacheStrategy.CACHE_FIRST,               // overrides CacheConfig.strategy
+    strategy = CacheStrategy.CacheFirst,                // overrides CacheConfig.strategy
     ttl = null,                                         // seconds; null = inherit the cache ttl; 0 = expire immediately
     cacheKey = null,                                    // override derived key
     version = null,                                     // change-detection stamp: re-renders UI on change, no delete/re-download; ETag wins; use a distinct cacheKey for variants

@@ -43,7 +43,8 @@ const cache = MediaCache.create({
   credentials: undefined,                              // "omit" | "same-origin" | "include" - default: undefined
 
   // ── Strategy & TTL ──────────────────────────────────────────────────
-  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only" | { type, …options } | a Strategy instance
+  strategies: [],                                      // Strategy instances a bare type resolves to: custom strategies, or built-ins with options (see §"Custom strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
@@ -221,7 +222,8 @@ const cache = await NativeMediaCache.create({
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only"
+  strategy: "cache-first",                             // "cache-first" | "network-first" | "stale-while-revalidate" | "cache-only" | "network-only" | a C++ strategy's type | { type, …options } | new NetworkFirst({ … })
+  strategies: [],                                      // { type, …options } / descriptor classes a bare type resolves to (see §"Custom C++ strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -383,7 +385,8 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Limits & strategy ───────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                  // bytes
-  strategy: CacheStrategy.cacheFirst,               // cacheFirst | networkFirst | staleWhileRevalidate | cacheOnly | networkOnly
+  strategy: CacheStrategy.cacheFirst,               // cacheFirst | networkFirst | NetworkFirst(fallbackAfterMs: …) | staleWhileRevalidate | cacheOnly | networkOnly | CacheStrategy('my-type', {…})
+  strategies: const [],                             // CacheStrategy(type, config) instances a bare type resolves to (see §"Custom C++ strategies")
   ttl: null,                                        // seconds; null = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                    // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -514,7 +517,8 @@ const cache = await NativeMediaCache.create({
 
   // ── Limits & strategy ─────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes
-  strategy: 'cache-first',                             // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only'
+  strategy: 'cache-first',                             // 'cache-first' | 'network-first' | 'stale-while-revalidate' | 'cache-only' | 'network-only' | a C++ strategy's type | { type, …options } | new NetworkFirst({ … })
+  strategies: [],                                      // { type, …options } / descriptor classes a bare type resolves to (see §"Custom C++ strategies")
   ttl: undefined,                                      // seconds; undefined = server headers; 0 = expire immediately; >0 = explicit
   ignoreServerHeaders: false,
   cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
@@ -639,7 +643,8 @@ const cache = await JsMediaCache.create({
 | `layout` | `'mirror' \| 'flat' \| 'hashed'` | `'mirror'` | Both | On-disk shape inside the cache root: `mirror` mirrors `cacheKey` path segments as folders (URL-shaped or custom slash-separated keys both work), `flat` keeps every entry at the root, `hashed` uses one opaque per-entry directory. See [Storage Layout & Filenaming](/storage/storage-layout-filenaming). |
 | `naming` | `'original' \| 'uuid'` | `'original'` | Both | Cache-level default for how each entry's on-disk filename is derived. `original` uses the URL/cacheKey basename; `uuid` mints a UUIDv4 with the URL extension. An explicit per-call `options.filename` beats either. Per-call `options.naming` overrides this. |
 | `maxSizeBytes` | `number` | `500MB` | Both | Maximum cache size |
-| `strategy` | `CacheStrategy` | `'cache-first'` | Both | Default get() strategy |
+| `strategy` | `StrategyOption` | `'cache-first'` | Both | Default get() strategy: a type, a `{ type, …options }` descriptor, or a class such as `new NetworkFirst({ fallbackAfterMs })` |
+| `strategies` | `StrategyOption[]` | `[]` | Both | Configured strategies a bare type resolves to. Native takes descriptors for C++ strategies; the JS engine's config takes `Strategy` instances. See [Custom C++ strategies](/core-concepts/cache-strategies#custom-c-strategies). |
 | `ttl` | `number \| null` | `null` | Both | Default TTL in **seconds**, applied to every entry the cache writes (`get`, `put`, streaming parents). Absent (`null` / omitted) = honour server `Cache-Control` / `Expires` headers; `0` = expire immediately (revalidate on every read); `>0` = explicit per-cache default. Per-request `options.ttl` overrides this. See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Both | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Both | Minimum severity to emit. See [Logging & Error Handling](/core-concepts/logging-error-handling). |
@@ -677,7 +682,8 @@ let cache = MediaCache.create(CacheConfig(
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes: 500_000_000,                          // bytes
-    strategy: .cacheFirst,                              // .cacheFirst | .networkFirst | .staleWhileRevalidate | .cacheOnly | .networkOnly
+    strategy: .cacheFirst,                              // .cacheFirst | .networkFirst | .networkFirst(fallbackAfterMs:) | .staleWhileRevalidate | .cacheOnly | .networkOnly | .custom(type, config:)
+    strategies: [],                                     // configured instances a bare type resolves to (see §"Custom C++ strategies")
     ttl: nil,                                           // seconds; nil = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads: 0,                          // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs: 3_600_000,
@@ -796,7 +802,8 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Limits & strategy ───────────────────────────────────────────
     maxSizeBytes = 500L * 1024 * 1024,                  // bytes
-    strategy = CacheStrategy.CACHE_FIRST,               // CACHE_FIRST | NETWORK_FIRST | STALE_WHILE_REVALIDATE | CACHE_ONLY | NETWORK_ONLY
+    strategy = CacheStrategy.CacheFirst,                // CacheFirst | NetworkFirst(fallbackAfterMs) | StaleWhileRevalidate | CacheOnly | NetworkOnly | Custom(type, config)
+    strategies = emptyList(),                           // configured instances a bare type resolves to (see §"Custom C++ strategies")
     ttl = null,                                         // seconds; null = server headers; 0 = expire immediately; >0 = explicit
     maxConcurrentDownloads = 0,                         // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
     cleanupIntervalMs = 3_600_000L,
@@ -899,7 +906,8 @@ Each `NativeMediaCache.create()` call creates a separate C++ `libmediacache` ins
 | `location` | `'cache' \| 'files' \| 'documents'` | `'cache'` | Device storage location to use |
 | `basePath` | `string` | - | Full path override (ignores `location`+`name`) |
 | `maxSizeBytes` | `number` | `500MB` | Maximum cache size in bytes |
-| `strategy` | `CacheStrategy` | `'cache-first'` | Default strategy for `get()` |
+| `strategy` | `StrategyOption` | `'cache-first'` | Default strategy for `get()`: a type, a `{ type, …options }` descriptor, or a class such as `new NetworkFirst({ fallbackAfterMs })` |
+| `strategies` | `StrategyOption[]` | `[]` | Configured C++ strategies a bare type resolves to. See [Custom C++ strategies](/core-concepts/cache-strategies#custom-c-strategies). |
 | `ttl` | `number \| null \| undefined` | `undefined` | Default entry TTL in seconds, applied to every entry the cache writes. `undefined` / `null` = use server headers; `0` = expire immediately; `> 0` = explicit TTL (ignores headers). See [TTL & Cache Headers](/core-concepts/ttl-and-cache-headers). |
 | `maxConcurrentDownloads` | `number` | `0` | Cap on concurrent in-flight downloads. `0` / `-1` = unlimited (internally clamped to 64); positive int = strict cap. |
 | `logLevel` | `'trace' \| 'debug' \| 'info' \| 'warn' \| 'error' \| 'silent'` | `'warn'` | Minimum severity to emit, on both sides of the bridge |

@@ -28,7 +28,7 @@ It provides:
 - **TeeBuffer** - Per-key in-memory buffer (~2 MB) that holds recently-arrived network data near the active playback position. Eliminates the disk round-trip for fresh data - the player reads directly from memory while the same bytes are persisted to disk in parallel. See [TeeBuffer](/video/video-streaming#teebuffer-zero-copy-streaming).
 - **BlockingReader** - Condition-variable-based reader that blocks until a requested byte range is available. Checks the TeeBuffer first (in-memory, no I/O) before falling back to the RangeStore (mmap from disk). Wakes immediately when new data arrives.
 - **StreamingSession** - Manages a single asset's download state, tracks total size, supports range requests and MP4 layout probing.
-- **StrategyEngine** - Implements cache-first, network-first, stale-while-revalidate, cache-only, and network-only strategies.
+- **StrategyEngine** - Resolves each request's strategy by type - the five built-ins or a [custom C++ strategy](/core-concepts/cache-strategies#custom-c-strategies) from the factory registry - and hands it the building blocks (cache match, fetch-and-store, stale fallback, revalidation).
 - **CacheIndex** - Persistent metadata index tracking keys, URLs, sizes, timestamps, and tags.
 - **EvictionManager** - Configurable eviction policies (LRU, LFU, Decay) with size limits and TTL expiry. Decay is the default.
 - **EventEmitter** - Type-safe event system for download progress, cache hits/misses, eviction, errors.

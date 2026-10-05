@@ -50,6 +50,40 @@ export interface StrategyConfig {
 /** What a `strategy` option accepts: a type, a {@link StrategyDescriptor}, or a {@link StrategyConfig} instance. */
 export type StrategyOption = CacheStrategy | StrategyDescriptor | StrategyConfig;
 
+/**
+ * A custom C++ eviction policy by type plus scalar params, written as an
+ * object literal: `{ type: 'priority', threshold: 0.5 }`.
+ */
+export interface EvictionPolicyDescriptor {
+  /** The C++ factory name registered with `registerEvictionPolicyFactory()`. */
+  type: string;
+  [param: string]: number | string | boolean;
+}
+
+/**
+ * A custom C++ eviction policy as a class: its `type`, with params as its own
+ * scalar fields.
+ *
+ * ```ts
+ * class PriorityEvictionPolicy implements EvictionPolicyConfig {
+ *   readonly type = 'priority'; // the C++ factory name
+ *   constructor(public threshold = 100, public mode = 'fifo') {}
+ * }
+ * ```
+ */
+export interface EvictionPolicyConfig {
+  readonly type: string;
+}
+
+/** What `evictionPolicy` accepts: a built-in or custom type, an {@link EvictionPolicyDescriptor}, or an {@link EvictionPolicyConfig} instance. */
+export type EvictionPolicyOption =
+  | 'lru'
+  | 'lfu'
+  | 'decay'
+  | (string & {})
+  | EvictionPolicyDescriptor
+  | EvictionPolicyConfig;
+
 export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
 export type InvalidationMode = 'hard' | 'soft';
@@ -1145,7 +1179,7 @@ export interface NativeMediaCacheConfig {
    * evictionPolicy: new PriorityEvictionPolicy({ threshold: 0.5 })
    * ```
    */
-  evictionPolicy?: 'lru' | 'lfu' | 'decay' | (string & {}) | { type: string; [param: string]: number | string | boolean };
+  evictionPolicy?: EvictionPolicyOption;
   /** Half-life for decay scoring in milliseconds (default: 604800000 = 7 days). */
   decayHalfLifeMs?: number;
   /** Weight given to entry size in decay scoring (default: 0). */
