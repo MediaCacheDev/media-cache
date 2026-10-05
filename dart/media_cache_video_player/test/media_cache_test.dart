@@ -324,6 +324,18 @@ void main() {
       });
     });
 
+    test('carries only the timeouts that are set', () {
+      Map<String, dynamic> mapOf(GetOptions opts) => jsonDecode(
+            MediaCacheSource.serializeStreamOptions(opts, null, null)!,
+          ) as Map<String, dynamic>;
+      expect(
+        mapOf(const GetOptions(timeouts: TransportTimeouts(stallMs: 60000)))[
+            'timeouts'],
+        {'stallMs': 60000},
+      );
+      expect(mapOf(const GetOptions()).containsKey('timeouts'), isFalse);
+    });
+
     test('an explicit eviction mode wins over the options one', () {
       final String? json = MediaCacheSource.serializeStreamOptions(
         const StreamingSessionOptions(videoEvictionMode: VideoShape.chunk),

@@ -1895,7 +1895,8 @@ class MediaCachePlugin : Plugin() {
                 // DefaultMediaSourceFactory auto-detects HLS vs DASH from the URI.
                 // Signed-URL resolution runs in JS (resolved url passed as `url`).
                 val vmFactory = cache.videoMemberDataSourceFactory(
-                    VideoMemberStoreConfig(
+                    VideoMemberStoreConfig.forPlayer(
+                        request = streamOptions?.request,
                         strategy = cacheStrategy,
                         format = adaptiveFormat,
                         // The resolved cacheKey (explicit options.cacheKey, else
@@ -1904,8 +1905,8 @@ class MediaCachePlugin : Plugin() {
                         // video entry; for the default it equals the value the
                         // store would derive from the URL itself (legacy parity).
                         cacheKey = cacheKey,
-                        headers = streamOptions?.request?.headers ?: emptyMap(),
-                        includeQueryString = streamOptions?.request?.includeQueryString ?: true,
+                        videoEvictionMode = streamOptions?.videoEvictionMode,
+                        chunkSizeBytes = streamOptions?.chunkSizeBytes ?: 0L,
                     )
                 )
                 videoMemberDsFactory = vmFactory

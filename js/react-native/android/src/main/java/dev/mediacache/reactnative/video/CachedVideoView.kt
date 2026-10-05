@@ -271,7 +271,8 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 // Signed-URL resolution still runs in JS (resolved url passed as
                 // `url`), so no resolver is wired here.
                 val dsf = mc.videoMemberDataSourceFactory(
-                    VideoMemberStoreConfig(
+                    VideoMemberStoreConfig.forPlayer(
+                        request = streamOptions?.request,
                         strategy = cacheStrategy,
                         format = adaptiveFormat,
                         // An explicit cacheKey (a `source.key` that differs from
@@ -279,8 +280,6 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         // distinct manifest URLs share one video entry; a key
                         // equal to the URL keeps the legacy normalizeUrl parent.
                         cacheKey = currentKey?.takeIf { it != url },
-                        headers = streamOptions?.request?.headers ?: emptyMap(),
-                        includeQueryString = streamOptions?.request?.includeQueryString ?: true,
                         // Adaptive members are always chunk-stored, so only the
                         // eviction unit carries over from the session options.
                         videoEvictionMode = streamOptions?.videoEvictionMode,

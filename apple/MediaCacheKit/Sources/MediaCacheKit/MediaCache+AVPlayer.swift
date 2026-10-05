@@ -150,17 +150,15 @@ extension MediaCache {
             options?.request.cacheKey ?? key.flatMap { $0 != url.absoluteString ? $0 : nil }
         let videoId = explicitKey ?? url.absoluteString
 
+        // A `nil` resolver on the request inherits the cache-level resolver
+        // inside `createVideoMemberStore`.
         _ = proxy.acquireStore(videoId: videoId) {
-            var cfg = VideoMemberStoreConfig(strategy: strategy, format: "hls")
-            if let explicitKey { cfg.cacheKey = explicitKey }
-            if let req = options?.request {
-                cfg.headers = req.headers
-                if let iqs = req.includeQueryString { cfg.includeQueryString = iqs }
-                // A `nil` resolver inherits the cache-level resolver inside
-                // `createVideoMemberStore`, so only override when supplied.
-                if let resolver = req.resolveSignedUrl { cfg.resolveSignedUrl = resolver }
-            }
-            return cfg
+            VideoMemberStoreConfig.forPlayer(request: options?.request,
+                                             strategy: strategy,
+                                             format: "hls",
+                                             cacheKey: explicitKey,
+                                             videoEvictionMode: options?.videoEvictionMode,
+                                             chunkSizeBytes: options?.chunkSizeBytes ?? 0)
         }
 
         guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),

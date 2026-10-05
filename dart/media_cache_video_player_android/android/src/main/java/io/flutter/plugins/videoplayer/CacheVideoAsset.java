@@ -14,7 +14,6 @@ import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import dev.mediacache.MediaCacheDataSourceFactory;
 import dev.mediacache.CacheStrategy;
-import dev.mediacache.GetOptions;
 import dev.mediacache.MediaCache;
 import dev.mediacache.NativeBridge;
 import dev.mediacache.StreamingSessionOptions;
@@ -22,8 +21,6 @@ import dev.mediacache.VideoDownloadMode;
 import dev.mediacache.VideoMemberDataSourceFactory;
 import dev.mediacache.VideoMemberStoreConfig;
 import dev.mediacache.VideoShape;
-import java.util.Collections;
-import java.util.Map;
 
 @UnstableApi
 final class CacheVideoAsset extends VideoAsset {
@@ -107,23 +104,13 @@ final class CacheVideoAsset extends VideoAsset {
             // VideoMemberStore (one cache entry per video). DefaultMediaSourceFactory
             // auto-detects HLS vs DASH from the MediaItem URI. Signed-URL resolution
             // runs in Dart (resolved url passed as `uri`), so no resolver is wired.
-            GetOptions req = streamOptions != null ? streamOptions.getRequest() : null;
-            Map<String, String> headers =
-                req != null ? req.getHeaders() : Collections.emptyMap();
-            Boolean iqs = req != null ? req.getIncludeQueryString() : null;
-            boolean includeQuery = iqs == null ? true : iqs;
-            // Trailing args mirror the Kotlin data class's parent-entry request
-            // defaults (ttl/tags/pinned/priority/credentials/version/
-            // ignoreServerHeaders/retry/timeouts) - Java can't use Kotlin default args, so
-            // every param is passed; `null`/empty/false = "inherit". The resolved
-            // `cacheKey` (7th arg) becomes the composite parent identity so an
+            // The resolved `cacheKey` becomes the composite parent identity so an
             // explicit options.cacheKey groups distinct manifest URLs under one
             // video entry; for the default (no explicit key) it equals
             // normalizeUrl(url) - the same value the store would derive itself.
-            VideoMemberStoreConfig config = new VideoMemberStoreConfig(
-                cs, null, null, null, headers, includeQuery, cacheKey, evictionMode, chunkSize,
-                adaptiveFormat, null, null, Collections.<String>emptyList(), false, null, null,
-                null, null, null, null);
+            VideoMemberStoreConfig config = VideoMemberStoreConfig.forPlayer(
+                streamOptions != null ? streamOptions.getRequest() : null,
+                cs, adaptiveFormat, cacheKey, evictionMode, chunkSize);
             videoMemberDsFactory =
                 MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);
             return new DefaultMediaSourceFactory(videoMemberDsFactory);

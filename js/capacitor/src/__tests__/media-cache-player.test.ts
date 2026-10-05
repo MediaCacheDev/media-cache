@@ -297,6 +297,26 @@ describe('<media-cache-player> on the native engine', () => {
     );
   });
 
+  it('streams with every request field, which the native HLS member store also reads', async () => {
+    const streamOptions = {
+      ttl: 120,
+      ignoreServerHeaders: true,
+      tags: ['a'],
+      pinned: true,
+      priority: 'high',
+      retry: { transport: { maxRetries: 2 } },
+      timeouts: { stallMs: 45_000 },
+    };
+    const el = makeElement(nativeCache(plugin), {
+      url: 'https://cdn.test/v.m3u8',
+      'stream-options': JSON.stringify(streamOptions),
+    });
+    await (el as any).create();
+    expect(plugin.createPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ playbackMode: 'stream', options: expect.objectContaining(streamOptions) }),
+    );
+  });
+
   it('removes the cut-out stylesheet when switched back to overlay', () => {
     const el = makeElement(nativeCache(plugin), { 'player-position': 'behind' });
     document.body.appendChild(el);

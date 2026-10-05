@@ -3594,7 +3594,44 @@ data class VideoMemberStoreConfig(
     val retry: RetryConfig? = null,
     /** Member-fetch transport timeouts; `null` fields inherit [CacheConfig.timeouts]. */
     val timeouts: TransportTimeouts? = null,
-)
+) {
+    companion object {
+        /**
+         * The member store a video player opens for an adaptive (HLS/DASH)
+         * source, carrying the player's [request] onto the parent entry so the
+         * video obeys the same TTL / tag / pin / priority / retry / timeout
+         * rules as a progressive play with the same options. GetOptions'
+         * non-null defaults (`NORMAL` priority, `false` ignoreServerHeaders)
+         * map to `null` here, so they inherit rather than override.
+         */
+        @JvmStatic
+        fun forPlayer(
+            request: GetOptions?,
+            strategy: CacheStrategy,
+            format: String?,
+            cacheKey: String?,
+            videoEvictionMode: VideoShape?,
+            chunkSizeBytes: Long,
+        ): VideoMemberStoreConfig = VideoMemberStoreConfig(
+            strategy = strategy,
+            headers = request?.headers ?: emptyMap(),
+            includeQueryString = request?.includeQueryString ?: true,
+            cacheKey = cacheKey,
+            videoEvictionMode = videoEvictionMode,
+            chunkSizeBytes = chunkSizeBytes,
+            format = format,
+            resolveSignedUrl = request?.resolveSignedUrl,
+            ttl = request?.ttl,
+            tags = request?.tags ?: emptyList(),
+            pinned = request?.pinned ?: false,
+            priority = request?.priority?.takeIf { it != DownloadPriority.NORMAL },
+            version = request?.version,
+            ignoreServerHeaders = request?.ignoreServerHeaders?.takeIf { it },
+            retry = request?.retry,
+            timeouts = request?.timeouts,
+        )
+    }
+}
 
 /** Outcome of [MediaCache.warmVideoSection]: per-class member tallies. */
 data class WarmSectionResult(val membersWarmed: Int, val membersFailed: Int)

@@ -3416,6 +3416,37 @@ public struct VideoMemberStoreConfig: Sendable {
         self.retry = retry
         self.timeouts = timeouts
     }
+
+    /// The member store a video player opens for an HLS source, carrying the
+    /// player's `request` onto the parent entry so the video obeys the same
+    /// TTL / tag / pin / priority / retry / timeout rules as a progressive play
+    /// with the same options. GetOptions' non-optional defaults (`.normal`
+    /// priority, `false` ignoreServerHeaders) map to `nil` here, so they
+    /// inherit rather than override. Mirrors Kotlin `VideoMemberStoreConfig.forPlayer`.
+    public static func forPlayer(request: GetOptions?,
+                                 strategy: CacheStrategy,
+                                 format: String?,
+                                 cacheKey: String?,
+                                 videoEvictionMode: VideoShape?,
+                                 chunkSizeBytes: Int64) -> VideoMemberStoreConfig {
+        VideoMemberStoreConfig(
+            strategy: strategy,
+            headers: request?.headers ?? [:],
+            includeQueryString: request?.includeQueryString ?? true,
+            cacheKey: cacheKey,
+            videoEvictionMode: videoEvictionMode,
+            chunkSizeBytes: chunkSizeBytes,
+            format: format,
+            resolveSignedUrl: request?.resolveSignedUrl,
+            ttl: request?.ttl,
+            tags: request?.tags ?? [],
+            pinned: request?.pinned ?? false,
+            priority: request.flatMap { $0.priority == .normal ? nil : $0.priority },
+            version: request?.version,
+            ignoreServerHeaders: request?.ignoreServerHeaders == true ? true : nil,
+            retry: request?.retry,
+            timeouts: request?.timeouts)
+    }
 }
 
 /// Error thrown by ``VideoMemberStore/fetchThrough(url:kind:range:)`` on a

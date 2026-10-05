@@ -103,8 +103,8 @@ public final class MCKitCache: NSObject {
     /// `mediacache://` resource-loader path; HLS (`isHLS` or a `.m3u8` URL) uses
     /// the local HLS proxy + per-video `VideoMemberStore`. `strategy` is a
     /// strategy type (nil or empty = the cache level); `optionsJSON` is the same
-    /// per-request bundle the JS view serializes (headers / includeQueryString /
-    /// downloadMode / fetchAheadSeconds). The signed-URL resolver is inherited
+    /// per-request bundle the JS / Dart view serializes (the `get()` request
+    /// fields plus the streaming knobs). The signed-URL resolver is inherited
     /// from the cache-level config the bridge set on the C++ cache.
     @objc public func makePlayerItem(forURL url: URL,
                                      key: String?,
@@ -131,7 +131,7 @@ public final class MCKitCache: NSObject {
     /// Parse the JS-serialized streaming-options bundle into a
     /// ``StreamingSessionOptions``. The per-call `strategy` always wins; a `nil`
     /// `resolveSignedUrl` here inherits the cache-level resolver downstream.
-    private static func parseOptions(_ json: String?,
+    static func parseOptions(_ json: String?,
                                      strategy: CacheStrategy,
                                      downloadMode: String?,
                                      videoEvictionMode: String?,
@@ -164,9 +164,26 @@ public final class MCKitCache: NSObject {
         // one video entry; nil → the store derives the parent from the manifest
         // URL (legacy). `hlsAsset` reads it off `options.request.cacheKey`.
         let cacheKey = (obj["cacheKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let req = GetOptions(strategy: strategy, cacheKey: cacheKey,
-                             headers: headers, includeQueryString: includeQS,
-                             timeouts: TransportTimeouts(dictionary: obj["timeouts"]))
+        // Same wire shape Kotlin `GetOptions.fromJsonString` reads: ttl `-1` =
+        // unset, int `ignoreServerHeaders` and `priority`, retry as a JSON string.
+        let ttl = ((obj["ttl"] as? NSNumber)?.int64Value).flatMap { $0 < 0 ? nil : $0 }
+        let priority = (obj["priority"] as? NSNumber)
+            .flatMap { DownloadPriority(rawValue: $0.int32Value) } ?? .normal
+        let retry = (obj["retryConfigJson"] as? String)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(RetryConfig.self, from: $0) }
+        let req = GetOptions(strategy: strategy,
+                             ttl: ttl,
+                             cacheKey: cacheKey,
+                             ignoreServerHeaders: (obj["ignoreServerHeaders"] as? NSNumber)?.boolValue ?? false,
+                             tags: obj["tags"] as? [String] ?? [],
+                             headers: headers,
+                             pinned: (obj["pinned"] as? NSNumber)?.boolValue ?? false,
+                             includeQueryString: includeQS,
+                             version: obj["version"] as? String,
+                             retry: retry,
+                             timeouts: TransportTimeouts(dictionary: obj["timeouts"]),
+                             priority: priority)
 
         // Explicit args (separate view props) win over anything in the JSON bundle.
         let full = (downloadMode ?? (obj["downloadMode"] as? String)) == "full"
