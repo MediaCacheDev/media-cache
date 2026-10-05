@@ -544,14 +544,37 @@ function camelStrategy(type: string): string {
   return type.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
 }
 
-/** Swift's `CacheStrategy` for a type: `.cacheFirst`, or `.custom("my-strategy")`. */
-function swiftStrategy(type: string): string {
+/** `fallbackAfterMs` only means something on network-first; 0 is off. */
+function networkFirstFallback(type: string, fallbackAfterMs: number): number {
+  return type === "network-first" && fallbackAfterMs > 0 ? fallbackAfterMs : 0;
+}
+
+/** Swift's `CacheStrategy` for a type: `.cacheFirst`, `.networkFirst(fallbackAfterMs: 3_000)`, `.custom("my-strategy")`. */
+function swiftStrategy(type: string, fallbackAfterMs = 0): string {
+  const fallback = networkFirstFallback(type, fallbackAfterMs);
+  if (fallback) return `.networkFirst(fallbackAfterMs: ${msLiteral(fallback, "swift")})`;
   return isBuiltInStrategy(type) ? `.${camelStrategy(type)}` : `.custom(${JSON.stringify(type)})`;
 }
 
-/** Dart's `CacheStrategy` for a type: `CacheStrategy.cacheFirst`, or `CacheStrategy('my-strategy')`. */
-function dartStrategy(type: string): string {
+/** Dart's `CacheStrategy` for a type: `CacheStrategy.cacheFirst`, `NetworkFirst(fallbackAfterMs: 3000)`, `CacheStrategy('my-strategy')`. */
+function dartStrategy(type: string, fallbackAfterMs = 0): string {
+  const fallback = networkFirstFallback(type, fallbackAfterMs);
+  if (fallback) return `const NetworkFirst(fallbackAfterMs: ${fallback})`;
   return isBuiltInStrategy(type) ? `CacheStrategy.${camelStrategy(type)}` : `CacheStrategy('${type}')`;
+}
+
+/** The JS-family `strategy` value: a type string, or a network-first descriptor carrying `fallbackAfterMs`. */
+function jsStrategyValue(type: string, fallbackAfterMs = 0): string {
+  const fallback = networkFirstFallback(type, fallbackAfterMs);
+  if (fallback) return `{ type: "network-first", fallbackAfterMs: ${msLiteral(fallback, "js")} }`;
+  return JSON.stringify(type);
+}
+
+/** The C ABI's options for a strategy, as the `strategy_config_json` line; null when it has none. */
+function cppStrategyConfig(receiver: "config" | "opts", type: string, fallbackAfterMs: number): string | null {
+  const fallback = networkFirstFallback(type, fallbackAfterMs);
+  if (!fallback) return null;
+  return `${receiver}.strategy_config_json = R"({ "fallbackAfterMs": ${fallback} })"; // answer from the cache after ${fallback / 1000} s`;
 }
 
 // ─── Feature Sections (JS Core) ─────────────────────────────────────────────
@@ -710,7 +733,7 @@ class MyIndexAdapter implements IndexAdapter {
     description: "Cache-vs-network policy applied to all requests by default",
     choices: [
       { id: "cache-first", label: "Cache First", icon: LuArchive, isDefault: true, configEntry: 'strategy: "cache-first"', description: "Serve from cache, fall back to network" },
-      { id: "network-first", label: "Network First", icon: LuCloud, configEntry: 'strategy: "network-first"', description: "Fetch from network, fall back to cache" },
+      { id: "network-first", label: "Network First", icon: LuCloud, configEntry: (ctx) => `strategy: ${jsStrategyValue("network-first", fallbackAfterMsOf(ctx))}`, description: "Fetch from network, fall back to cache" },
       { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: LuRefreshCw, configEntry: 'strategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
       { id: "cache-only", label: "Cache Only", icon: LuWifiOff, configEntry: 'strategy: "cache-only"', description: "Only serve from cache, error if missing" },
       { id: "network-only", label: "Network Only", icon: LuCloudDownload, configEntry: 'strategy: "network-only"', description: "Always fetch from network, don't cache" },
@@ -2167,6 +2190,120 @@ const NUMBER_OPTIONS: NumberOption[] = [
   { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: LuEraser, value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
 ];
 
+// ─── Transport timeouts ─────────────────────────────────────────────────────
+
+const DEFAULT_CONNECT_TIMEOUT_SEC = 15;
+const DEFAULT_STALL_TIMEOUT_SEC = 30;
+
+const TIMEOUT_NUMBER_OPTIONS: NumberOption[] = [
+  { id: "connectTimeoutSec", label: "connectMs - TCP + TLS handshake", icon: LuTimer, value: DEFAULT_CONNECT_TIMEOUT_SEC, min: 1, max: 300, step: 1, unit: "s" },
+  { id: "stallTimeoutSec", label: "stallMs - longest gap between bytes", icon: LuHourglass, value: DEFAULT_STALL_TIMEOUT_SEC, min: 1, max: 600, step: 1, unit: "s" },
+];
+
+const PER_ITEM_TIMEOUT_NUMBER_OPTIONS: NumberOption[] = [
+  { id: "perItemConnectTimeoutSec", label: "connectMs (0 = inherit)", icon: LuTimer, value: 0, min: 0, max: 300, step: 1, unit: "s" },
+  { id: "perItemStallTimeoutSec", label: "stallMs (0 = inherit)", icon: LuHourglass, value: 0, min: 0, max: 600, step: 1, unit: "s" },
+];
+
+const FALLBACK_AFTER_OPTION: NumberOption = {
+  id: "fallbackAfterSec", label: "fallbackAfterMs - answer from the cache after (0 = off)", icon: LuTimer, value: 0, min: 0, max: 120, step: 1, unit: "s",
+};
+
+const PER_ITEM_FALLBACK_AFTER_OPTION: NumberOption = {
+  id: "perItemFallbackAfterSec", label: "fallbackAfterMs - answer from the cache after (0 = off)", icon: LuTimer, value: 0, min: 0, max: 120, step: 1, unit: "s",
+};
+
+/** Every timing input, for the default-state builder and the docs-key list. */
+const TIMEOUT_OPTIONS: NumberOption[] = [
+  ...TIMEOUT_NUMBER_OPTIONS, ...PER_ITEM_TIMEOUT_NUMBER_OPTIONS, FALLBACK_AFTER_OPTION, PER_ITEM_FALLBACK_AFTER_OPTION,
+];
+
+type TimeoutsTarget = "js" | "swift" | "kotlin" | "cpp" | "dart";
+
+/** `20000` → `20_000`; Dart and C keep the plain digits. */
+function msLiteral(ms: number, target: TimeoutsTarget): string {
+  if (target === "dart" || target === "cpp") return String(ms);
+  return String(ms).replace(/\B(?=(\d{3})+(?!\d))/g, "_");
+}
+
+/** Cache-level `fallbackAfterMs` for network-first, in ms; 0 = off. */
+function fallbackAfterMsOf(ctx: ConfigContext): number {
+  return Math.round((ctx.numbers.fallbackAfterSec ?? 0) * 1000);
+}
+
+function perItemFallbackAfterMsOf(ctx: ConfigContext): number {
+  return Math.round((ctx.numbers.perItemFallbackAfterSec ?? 0) * 1000);
+}
+
+/** One `timeouts` field for the generated code: `connectMs` / `stallMs` in ms. */
+interface TimeoutField {
+  key: "connectMs" | "stallMs";
+  ms: number;
+  isDefault: boolean;
+}
+
+/**
+ * The `timeouts` entry, or `[]` when nothing is emitted. Cache level: fields
+ * that differ from the 15 s / 30 s defaults (verbose: both). Per item: the
+ * non-zero overrides, since 0 means inherit; verbose spells out the inherit.
+ * Every row but C's carries its trailing comma.
+ */
+function buildTimeoutsEntry(
+  ctx: ConfigContext,
+  target: TimeoutsTarget,
+  level: "cache" | "item",
+  indentSpaces: number,
+  verbose: boolean,
+): string[] {
+  const indent = " ".repeat(indentSpaces);
+  const fields: TimeoutField[] = [];
+  if (level === "cache") {
+    const connect = ctx.numbers.connectTimeoutSec ?? DEFAULT_CONNECT_TIMEOUT_SEC;
+    const stall = ctx.numbers.stallTimeoutSec ?? DEFAULT_STALL_TIMEOUT_SEC;
+    const add = (key: TimeoutField["key"], sec: number, def: number) => {
+      if (sec !== def || verbose) fields.push({ key, ms: Math.round(sec * 1000), isDefault: sec === def });
+    };
+    add("connectMs", connect, DEFAULT_CONNECT_TIMEOUT_SEC);
+    add("stallMs", stall, DEFAULT_STALL_TIMEOUT_SEC);
+  } else {
+    const connect = ctx.numbers.perItemConnectTimeoutSec ?? 0;
+    const stall = ctx.numbers.perItemStallTimeoutSec ?? 0;
+    if (connect > 0) fields.push({ key: "connectMs", ms: Math.round(connect * 1000), isDefault: false });
+    if (stall > 0) fields.push({ key: "stallMs", ms: Math.round(stall * 1000), isDefault: false });
+  }
+
+  if (fields.length === 0) {
+    if (level === "cache" || !verbose) return [];
+    const inherit = "default - each field inherits the cache-level timeouts";
+    switch (target) {
+      case "js": return [`${indent}timeouts: undefined, // ${inherit}`];
+      case "swift": return [`${indent}timeouts: nil, // ${inherit}`];
+      case "kotlin": return [`${indent}timeouts = null, // ${inherit}`];
+      case "dart": return [`${indent}timeouts: null, // ${inherit}`];
+      case "cpp": return [`${indent}// opts.connect_timeout_ms / stall_timeout_ms = 0: ${inherit}`];
+    }
+  }
+
+  const atDefault = fields.filter((f) => f.isDefault).map((f) => f.key);
+  const note = atDefault.length === fields.length
+    ? " // default - no total-duration limit"
+    : atDefault.length > 0 ? ` // ${atDefault.join(", ")}: default`
+    : level === "item" ? " // the fields not set inherit the cache-level values" : "";
+  if (target === "cpp") {
+    const receiver = level === "cache" ? "config" : "opts";
+    const cField = { connectMs: "connect_timeout_ms", stallMs: "stall_timeout_ms" } as const;
+    return fields.map((f) => `${indent}${receiver}.${cField[f.key]} = ${f.ms};${f.isDefault ? " // default" : ""}`);
+  }
+  const assign = target === "kotlin" ? " = " : ": ";
+  const args = fields.map((f) => `${f.key}${assign}${msLiteral(f.ms, target)}`).join(", ");
+  switch (target) {
+    case "js": return [`${indent}timeouts: { ${args} },${note}`];
+    case "swift": return [`${indent}timeouts: TransportTimeouts(${args}),${note}`];
+    case "kotlin": return [`${indent}timeouts = TransportTimeouts(${args}),${note}`];
+    case "dart": return [`${indent}timeouts: const TransportTimeouts(${args}),${note}`];
+  }
+}
+
 // ─── Video streaming session defaults ───────────────────────────────────────
 //
 // Every binding exposes the same two session knobs on its streaming verb
@@ -2245,7 +2382,9 @@ function ttlDayComment(days: number): string {
 }
 
 /** Kotlin's `CacheStrategy` for a type: `CacheStrategy.CacheFirst`, `CacheStrategy.NetworkFirst()`, `CacheStrategy.Custom("my-strategy")`. */
-function kotlinStrategy(type: string): string {
+function kotlinStrategy(type: string, fallbackAfterMs = 0): string {
+  const fallback = networkFirstFallback(type, fallbackAfterMs);
+  if (fallback) return `CacheStrategy.NetworkFirst(fallbackAfterMs = ${msLiteral(fallback, "kotlin")}L)`;
   if (!isBuiltInStrategy(type)) return `CacheStrategy.Custom(${JSON.stringify(type)})`;
   const name = type.replace(/(^|-)(\w)/g, (_, _sep: string, c: string) => c.toUpperCase());
   // NetworkFirst is a class (it carries fallbackAfterMs); the others are objects.
@@ -2483,7 +2622,7 @@ const SWIFT_CACHE_CONFIG_ORDER = [
 /** `GetOptions.init` labels in declaration order. */
 const SWIFT_GET_OPTIONS_ORDER = [
   "strategy", "ttl", "cacheKey", "ignoreServerHeaders", "tags", "headers", "resolveSignedUrl",
-  "pinned", "includeQueryString", "version", "retry", "negativeCache", "priority", "range",
+  "pinned", "includeQueryString", "version", "retry", "timeouts", "negativeCache", "priority", "range",
   "rangeSeconds", "requestId",
 ] as const;
 
@@ -4391,6 +4530,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
 
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
   if (retryEntry) configLines.push(retryEntry);
+  configLines.push(...buildTimeoutsEntry(ctx, "js", "cache", 2, opts.verbose));
 
   const negEntry = buildNegativeCacheEntry(ctx, "js", 2, opts);
   if (negEntry) configLines.push(negEntry);
@@ -4756,6 +4896,8 @@ function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
 /** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
 interface PerItemValues {
   strategy?: string;       // a type, e.g. "cache-first", or undefined when "inherit"
+  /** Network-first's `fallbackAfterMs` for this request, in ms; 0 = off. */
+  fallbackAfterMs: number;
   /** Per-request TTL: unset (inherit), a literal 0, or a day count. */
   ttl: TtlChoice;
   cacheKey?: string;
@@ -4785,6 +4927,7 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
   const credentials = ctx.singleSelections.perItemCredentials;
   return {
     strategy: strat && strat !== "inherit" ? strategyType(strat) : undefined,
+    fallbackAfterMs: perItemFallbackAfterMsOf(ctx),
     ttl: resolveItemTtl(ctx),
     cacheKey: getText(ctx, "perItemCacheKey"),
     filename: getText(ctx, "perItemFilename"),
@@ -4857,7 +5000,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
   // iOS (Swift)
   if (p === "ios") {
     const opts: string[] = [];
-    if (v.strategy) opts.push(`    strategy: ${swiftStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
+    if (v.strategy) opts.push(`    strategy: ${swiftStrategy(v.strategy, v.fallbackAfterMs)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`    ttl: ${v.ttl.seconds}, // ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`    ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -4887,6 +5030,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     }
     const swiftNeg = buildPerItemNegativeCacheEntry(ctx, "swift", 4);
     if (swiftNeg) opts.push(swiftNeg + ",");
+    opts.push(...buildTimeoutsEntry(ctx, "swift", "item", 4, verbose));
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy: .cacheFirst,       // default`));
       if (v.ttl.kind === "unset") opts.push(spelled(`ttl: nil,                    // default - inherits the cache ttl, then headers (0 = expire immediately)`));
@@ -4926,7 +5070,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
   // Android (Kotlin)
   if (p === "android") {
     const opts: string[] = [];
-    if (v.strategy) opts.push(`    strategy = ${kotlinStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
+    if (v.strategy) opts.push(`    strategy = ${kotlinStrategy(v.strategy, v.fallbackAfterMs)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`    ttl = ${v.ttl.seconds}L, // ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`    ttl = 0L, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
@@ -4956,6 +5100,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     }
     const ktNeg = buildPerItemNegativeCacheEntry(ctx, "kotlin", 4);
     if (ktNeg) opts.push(ktNeg);
+    const ktTimeouts = buildTimeoutsEntry(ctx, "kotlin", "item", 4, false);
+    opts.push(...ktTimeouts);
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CacheFirst,  // default`));
       if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits the cache ttl, then headers (0L = expire immediately)`));
@@ -4969,6 +5115,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       if (v.headers.length === 0) opts.push(spelled(`headers = emptyMap(),                  // default - no extra headers`));
       if (v.range.kind === "none") opts.push(spelled(`range = null,                          // default - whole resource (ByteRange(from, to) for a byte window, rangeSeconds = for MP4)`));
       if (!ktRetry) opts.push(spelled(`retry = null,                          // default - inherits both cache-level lanes`));
+      if (ktTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "kotlin", "item", 4, true));
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
@@ -5028,6 +5175,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (v.strategy) {
       const note = isBuiltInStrategy(v.strategy) ? " // explicit - overrides the entry-stored strategy" : customStrategyNote(v.strategy);
       lines.push(`opts.strategy = ${JSON.stringify(v.strategy)};${note}`);
+      const strategyConfig = cppStrategyConfig("opts", v.strategy, v.fallbackAfterMs);
+      if (strategyConfig) lines.push(strategyConfig);
     } else if (verbose) {
       lines.push(`opts.strategy = NULL; // default - inherits the entry's / cache's strategy`);
     }
@@ -5089,6 +5238,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     } else if (verbose) {
       lines.push(`opts.retry_config_json = NULL; // default - inherits the cache-level policy`);
     }
+    lines.push(...buildTimeoutsEntry(ctx, "cpp", "item", 0, verbose));
     return `${pre.length > 0 ? pre.join("\n") + "\n\n" : ""}${lines.join("\n")}
 
 mc_get_result_t result = mc_get(cache, ${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, &opts);
@@ -5104,7 +5254,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
   // Flutter (Dart)
   if (p === "flutter") {
     const opts: string[] = [];
-    if (v.strategy) opts.push(`  strategy: ${dartStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
+    if (v.strategy) opts.push(`  strategy: ${dartStrategy(v.strategy, v.fallbackAfterMs)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.seconds}, // seconds - ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -5135,6 +5285,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     }
     const dartNeg = buildPerItemNegativeCacheEntry(ctx, "dart", 2);
     if (dartNeg) opts.push(dartNeg);
+    const dartTimeouts = buildTimeoutsEntry(ctx, "dart", "item", 2, false);
+    opts.push(...dartTimeouts);
     if (verbose) {
       const dartDefault = (line: string): string => `  ${line}`;
       if (!v.strategy) opts.push(dartDefault(`strategy: CacheStrategy.cacheFirst,  // default`));
@@ -5149,6 +5301,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
       if (v.headers.length === 0) opts.push(dartDefault(`headers: const {},                   // default - no extra headers`));
       if (v.range.kind === "none") opts.push(dartDefault(`range: null,                         // default - whole resource (ByteRange(...) for a byte window, rangeSeconds: for MP4)`));
       if (!dartRetry) opts.push(dartDefault(`retry: null,                         // default - inherits both cache-level lanes`));
+      if (dartTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "dart", "item", 2, true));
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     const dartFirstArg = urlSrc === "resolver"
@@ -5185,7 +5338,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
 
   // JS / Hybrid (JS side) - used for vanilla JS, React, RN web/JS path, Ionic, etc.
   const opts: string[] = [];
-  if (v.strategy) opts.push(`  strategy: "${v.strategy}",${isBuiltInStrategy(v.strategy) ? "" : jsCustomStrategyNote(ctx)}`);
+  if (v.strategy) opts.push(`  strategy: ${jsStrategyValue(v.strategy, v.fallbackAfterMs)},${isBuiltInStrategy(v.strategy) ? "" : jsCustomStrategyNote(ctx)}`);
   if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.days} * 86_400, // ${ttlDayComment(v.ttl.days)} in seconds`);
   if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
   if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -5230,6 +5383,8 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   }
   const jsNeg = buildPerItemNegativeCacheEntry(ctx, "js", 2);
   if (jsNeg) opts.push(jsNeg);
+  const jsTimeouts = buildTimeoutsEntry(ctx, "js", "item", 2, false);
+  opts.push(...jsTimeouts);
   if (verbose) {
     const jsDefault = (line: string): string => `  ${line}`;
     if (!v.strategy) opts.push(jsDefault(`strategy: undefined,          // default - inherits cache.strategy`));
@@ -5248,6 +5403,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     if (v.headers.length === 0) opts.push(jsDefault(`headers: {},                  // default - no extra headers`));
     if (v.range.kind === "none") opts.push(jsDefault(`range: undefined,             // default - whole resource ({ fromBytes, toBytes } or { fromSeconds, toSeconds } for a window)`));
     if (!jsRetry) opts.push(jsDefault(`retry: undefined,             // default - inherits both cache-level lanes`));
+    if (jsTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "js", "item", 2, true));
     if (caps.methodBody) opts.push(jsDefault(`signal: undefined,            // default - cancel via an AbortController's signal (or handle.cancel())`));
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
@@ -5456,7 +5612,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      swiftLines.push(`    strategy: ${swiftStrategy(strategy)},${customStrategyNote(strategy)}`);
+      swiftLines.push(`    strategy: ${swiftStrategy(strategy, fallbackAfterMsOf(ctx))},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       swiftLines.push(`    strategy: .cacheFirst, // default`);
     }
@@ -5556,6 +5712,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     swiftLines.push(...buildIndexTuningEntry(ctx, "swift", 4, opts));
     const retryLine = buildRetryEntry(ctx, "swift", 4, opts);
     if (retryLine) swiftLines.push(retryLine + ",");
+    swiftLines.push(...buildTimeoutsEntry(ctx, "swift", "cache", 4, opts.verbose));
     const negLine = buildNegativeCacheEntry(ctx, "swift", 4, opts);
     if (negLine) swiftLines.push(negLine + ",");
     const swiftArgs = orderSwiftArgs(swiftLines, SWIFT_CACHE_CONFIG_ORDER);
@@ -5685,7 +5842,7 @@ player.play()`,
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      ktLines.push(`    strategy = ${kotlinStrategy(strategy)},${customStrategyNote(strategy)}`);
+      ktLines.push(`    strategy = ${kotlinStrategy(strategy, fallbackAfterMsOf(ctx))},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       ktLines.push(`    strategy = CacheStrategy.CacheFirst, // default`);
     }
@@ -5785,6 +5942,7 @@ player.play()`,
     ktLines.push(...buildIndexTuningEntry(ctx, "kotlin", 4, opts));
     const ktRetry = buildRetryEntry(ctx, "kotlin", 4, opts);
     if (ktRetry) ktLines.push(ktRetry + ",");
+    ktLines.push(...buildTimeoutsEntry(ctx, "kotlin", "cache", 4, opts.verbose));
     const ktNeg = buildNegativeCacheEntry(ctx, "kotlin", 4, opts);
     if (ktNeg) ktLines.push(ktNeg);
     if (ktLines.length > 0) {
@@ -5982,6 +6140,7 @@ player.play()`,
   cppExtras.push(...buildIndexTuningEntry(ctx, "cpp", 0, opts));
   const cppRetry = buildRetryEntry(ctx, "cpp", 0, opts);
   if (cppRetry) cppExtras.push(cppRetry);
+  cppExtras.push(...buildTimeoutsEntry(ctx, "cpp", "cache", 0, opts.verbose));
   const cppNeg = buildNegativeCacheEntry(ctx, "cpp", 0, opts);
   if (cppNeg) cppExtras.push(cppNeg);
   const cppCore: string[] = [
@@ -6004,6 +6163,8 @@ player.play()`,
   }
   if (!strategyAtDefault) {
     cppCore.push(`config.strategy = ${JSON.stringify(strategy)};${customStrategyNote(strategy)}`);
+    const strategyConfig = cppStrategyConfig("config", strategy, fallbackAfterMsOf(ctx));
+    if (strategyConfig) cppCore.push(strategyConfig);
   } else if (opts.verbose) {
     cppCore.push(`config.strategy = NULL; // default - "cache-first"`);
   }
@@ -6079,7 +6240,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         ? [`${indent}strategy: "${strategy}", ${CUSTOM_STRATEGY_NATIVE_NOTE}`]
         : [`${indent}strategy: new MyStrategy(), // your Strategy subclass, type "${strategy}"`];
     }
-    if (!strategyAtDefault) return [`${indent}strategy: "${strategy}",`];
+    if (!strategyAtDefault) return [`${indent}strategy: ${jsStrategyValue(strategy, fallbackAfterMsOf(ctx))},`];
     return opts.verbose ? [`${indent}strategy: "cache-first", // default`] : [];
   };
   const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
@@ -6258,6 +6419,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       }
       const retryLine = buildRetryEntry(ctx, "js", indent.length, opts);
       if (retryLine) lines.push(retryLine);
+      lines.push(...buildTimeoutsEntry(ctx, "js", "cache", indent.length, opts.verbose));
       const negLine = buildNegativeCacheEntry(ctx, "js", indent.length, opts);
       if (negLine) lines.push(negLine);
       // Same shape on the JS core and the C++ core (native backends).
@@ -6710,7 +6872,7 @@ function Player({ url }) {
       );
     }
     if (!strategyAtDefault) {
-      flutterLines.push(`    strategy: ${dartStrategy(strategy)},${customStrategyNote(strategy)}`);
+      flutterLines.push(`    strategy: ${dartStrategy(strategy, fallbackAfterMsOf(ctx))},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       flutterLines.push(`    strategy: CacheStrategy.cacheFirst, // default`);
     }
@@ -6822,6 +6984,7 @@ function Player({ url }) {
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
     if (dartRetry) flutterLines.push(dartRetry + ",");
+    flutterLines.push(...buildTimeoutsEntry(ctx, "dart", "cache", 4, opts.verbose));
     const dartNeg = buildNegativeCacheEntry(ctx, "dart", 4, opts);
     if (dartNeg) flutterLines.push(dartNeg);
     // path_provider is no longer part of this: naming a location is enough on
@@ -7039,6 +7202,7 @@ await controller.initialize();
     }
     const ionicRetry = buildRetryEntry(ctx, "js", 2, opts);
     if (ionicRetry) ionicLines.push(ionicRetry);
+    ionicLines.push(...buildTimeoutsEntry(ctx, "js", "cache", 2, opts.verbose));
     const ionicNeg = buildNegativeCacheEntry(ctx, "js", 2, opts);
     if (ionicNeg) ionicLines.push(ionicNeg);
     if (cacheResolverOn(ctx)) {
@@ -7244,6 +7408,79 @@ function TitleLink({ docs, children }: { docs: string; children: React.ReactNode
       {children}
       <LuArrowUpRight className="cfg-title-link-icon" aria-hidden />
     </a>
+  );
+}
+
+/** Network-first's `fallbackAfterMs`, shown under a strategy picker while Network First is selected. */
+function FallbackAfterInput({
+  opt,
+  numbers,
+  onNumberChange,
+}: {
+  opt: NumberOption;
+  numbers: Record<string, number>;
+  onNumberChange: (id: string, v: number) => void;
+}) {
+  const sec = numbers[opt.id] ?? 0;
+  return (
+    <div className="cfg-numbers-grid">
+      <NumberStepper opt={opt} value={sec} onChange={(v) => onNumberChange(opt.id, v)} />
+      <div className="cfg-decay-hint">
+        {sec > 0
+          ? `After ${sec} s without a response, the request is answered from the cache while the download carries on and refreshes it. With nothing cached it keeps waiting.`
+          : "Off - the request waits for the network, falling back to the cache only when the fetch fails."}
+      </div>
+    </div>
+  );
+}
+
+/** `timeouts.connectMs` / `stallMs`: at the cache level, or as a per-request override. */
+function TimeoutsSection({
+  level,
+  numbers,
+  onNumberChange,
+}: {
+  level: "cache" | "item";
+  numbers: Record<string, number>;
+  onNumberChange: (id: string, v: number) => void;
+}) {
+  const options = level === "cache" ? TIMEOUT_NUMBER_OPTIONS : PER_ITEM_TIMEOUT_NUMBER_OPTIONS;
+  return (
+    <div className="cfg-section">
+      <div className="cfg-section-header">
+        <span className="cfg-section-icon"><Glyph icon={LuTimer} /></span>
+        <div>
+          <SectionTitle docs={level === "cache" ? "section:timeouts" : "section:perItemTimeouts"}>
+            {level === "cache" ? "Timeouts" : "Per-Item Timeouts"}
+          </SectionTitle>
+          <p className="cfg-section-desc">
+            {level === "cache" ? (
+              <>
+                How long one network attempt may go without progress: <code>connectMs</code> for the handshake
+                (default 15 s), <code>stallMs</code> for the longest gap between received bytes (default 30 s).
+                There is no total-duration limit - a large file on a slow but steady link keeps downloading.
+                A timed-out attempt is a transport failure, so <code>retry.transport</code> decides whether it is retried.
+              </>
+            ) : (
+              <>
+                Override the cache-level <code>timeouts</code> for this request - field by field, so setting only{" "}
+                <code>stallMs</code> keeps the cache's <code>connectMs</code>. 0 inherits.
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="cfg-numbers-grid">
+        {options.map((opt) => (
+          <NumberStepper
+            key={opt.id}
+            opt={opt}
+            value={numbers[opt.id] ?? opt.value}
+            onChange={(v) => onNumberChange(opt.id, v)}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -8875,7 +9112,7 @@ export function controlDocsKeys(): string[] {
     PER_ITEM_METHOD, PER_ITEM_RANGE,
   ];
   const numbers = [
-    ...NUMBER_OPTIONS, ...VIDEO_NUMBER_OPTIONS, DECAY_HALFLIFE_OPTION, ...DECAY_WEIGHT_OPTIONS,
+    ...NUMBER_OPTIONS, ...VIDEO_NUMBER_OPTIONS, ...TIMEOUT_OPTIONS, DECAY_HALFLIFE_OPTION, ...DECAY_WEIGHT_OPTIONS,
     ...TOGGLE_FEATURES.flatMap((t) => t.children ?? []),
   ];
   const texts = [...CACHE_TEXT_OPTIONS, ...PER_ITEM_TEXT_OPTIONS, PER_ITEM_BODY_OPTION];
@@ -9014,6 +9251,7 @@ export function buildDefaultNumbers(): Record<string, number> {
   const n: Record<string, number> = {};
   for (const o of NUMBER_OPTIONS) n[o.id] = o.value;
   for (const o of VIDEO_NUMBER_OPTIONS) n[o.id] = o.value;
+  for (const o of TIMEOUT_OPTIONS) n[o.id] = o.value;
   for (const t of TOGGLE_FEATURES) {
     for (const c of t.children ?? []) n[c.id] = c.value;
   }
@@ -10603,6 +10841,9 @@ export function ConfiguratorPage() {
                 return (
                   <div key={section.id}>
                     {node}
+                    {section.id === "strategy" && singleSelections.strategy === "network-first" && (
+                      <FallbackAfterInput opt={FALLBACK_AFTER_OPTION} numbers={numbers} onNumberChange={handleNumberChange} />
+                    )}
                     {/* RN JS engine + non-default fetcher: the native download
                         fast path is disabled (engine only routes through
                         downloadToStorage with the default transport). */}
@@ -10701,6 +10942,9 @@ export function ConfiguratorPage() {
                       selected={singleSelections[section.id] ?? ""}
                       onSelect={(id) => handleSingleSelect(section.id, id)}
                     />
+                    {section.id === "native-strategy" && singleSelections["native-strategy"] === "network-first" && (
+                      <FallbackAfterInput opt={FALLBACK_AFTER_OPTION} numbers={numbers} onNumberChange={handleNumberChange} />
+                    )}
                     {isNativeEviction && (
                       <div className="cfg-eviction-explainer">
                         <div className="cfg-explainer-grid">
@@ -10714,7 +10958,7 @@ export function ConfiguratorPage() {
                             <strong>LFU</strong><DocLink docs="native-eviction.lfu" fallback="native-eviction" label="LFU" /> - Evicts the entry with the <em>fewest total accesses</em>. Keeps permanently-popular items.
                           </div>
                           <div className={`cfg-explainer-card${nativePolicy === "custom" ? " active" : ""}`} onClick={() => handleSingleSelect("native-eviction", "custom")}>
-                            <strong>Custom</strong><DocLink docs="native-eviction.custom" fallback="native-eviction" label="Custom" /> - Implement <code>IEvictionPolicy</code> in C++ and register via <code>mc_set_eviction_policy</code>.
+                            <strong>Custom</strong><DocLink docs="native-eviction.custom" fallback="native-eviction" label="Custom" /> - Implement <code>IEvictionPolicy</code> in C++, register a factory with <code>registerEvictionPolicyFactory</code>, and select it by type.
                           </div>
                         </div>
                       </div>
@@ -10827,6 +11071,8 @@ export function ConfiguratorPage() {
               onSelect={handleSingleSelect}
             />
 
+            <TimeoutsSection level="cache" numbers={numbers} onNumberChange={handleNumberChange} />
+
             {/* Negative cache - the other half of the failure story */}
             <NegativeCacheSection
               toggles={toggles}
@@ -10859,6 +11105,9 @@ export function ConfiguratorPage() {
               selected={singleSelections.perItemStrategy ?? "inherit"}
               onSelect={(id) => handleSingleSelect("perItemStrategy", id)}
             />
+            {singleSelections.perItemStrategy === "network-first" && (
+              <FallbackAfterInput opt={PER_ITEM_FALLBACK_AFTER_OPTION} numbers={numbers} onNumberChange={handleNumberChange} />
+            )}
 
             {itemCaps.identity && (
               <PillPicker
@@ -10960,6 +11209,8 @@ export function ConfiguratorPage() {
               onNumberChange={handleNumberChange}
               onSelect={handleSingleSelect}
             />
+
+            <TimeoutsSection level="item" numbers={numbers} onNumberChange={handleNumberChange} />
 
             {/* Per-item identity & overrides */}
             <div className="cfg-section">

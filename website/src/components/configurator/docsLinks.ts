@@ -143,6 +143,16 @@ export const DOCS_LINKS: Record<string, string> = {
   httpRetryEnabled: "core-concepts/retry-network-reconnect#two-lane-model",
   httpMaxRetries: "core-concepts/retry-network-reconnect#configuration-shape",
   httpPerStatusExample: "core-concepts/retry-network-reconnect#configuration-shape",
+
+  // Timeouts
+  "section:timeouts": "core-concepts/retry-network-reconnect#timeouts",
+  connectTimeoutSec: "core-concepts/retry-network-reconnect#timeouts",
+  stallTimeoutSec: "core-concepts/retry-network-reconnect#timeouts",
+  "section:perItemTimeouts": "core-concepts/retry-network-reconnect#timeouts",
+  perItemConnectTimeoutSec: "core-concepts/retry-network-reconnect#timeouts",
+  perItemStallTimeoutSec: "core-concepts/retry-network-reconnect#timeouts",
+  fallbackAfterSec: "core-concepts/cache-strategies#custom-strategies",
+  perItemFallbackAfterSec: "core-concepts/cache-strategies#custom-strategies",
   retryBackoff: "core-concepts/retry-network-reconnect#configuration-shape",
 
   // Negative cache

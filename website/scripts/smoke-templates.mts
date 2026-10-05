@@ -50,7 +50,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
   },
   "offline-social-feed": {
     all: [
-      /CacheStrategy\.NETWORK_FIRST/,
+      /CacheStrategy\.NetworkFirst\(/,
       /indexAdapterType = "sqlite"/,
       /IndexPersistenceConfig\(mode = "through"\)/,
       /negativeCache = NegativeCacheConfig\(/,
@@ -144,7 +144,7 @@ const EXPECT: Record<string, { all: RegExp[]; minimalOnly?: RegExp[]; verboseOnl
   },
   "digital-signage": {
     all: [
-      /config\.strategy = MC_STRATEGY_SWR;/,
+      /config\.strategy = "stale-while-revalidate";/,
       /config\.max_size_bytes = 5000LL \* 1024 \* 1024;/,
       /config\.storage_pressure_enabled = 1;/,
       /createCachePluginFromFactory\("my-encrypt"\)/,
