@@ -114,7 +114,7 @@ final class CacheVideoAsset extends VideoAsset {
             boolean includeQuery = iqs == null ? true : iqs;
             // Trailing args mirror the Kotlin data class's parent-entry request
             // defaults (ttl/tags/pinned/priority/credentials/version/
-            // ignoreServerHeaders/retry) - Java can't use Kotlin default args, so
+            // ignoreServerHeaders/retry/timeouts) - Java can't use Kotlin default args, so
             // every param is passed; `null`/empty/false = "inherit". The resolved
             // `cacheKey` (7th arg) becomes the composite parent identity so an
             // explicit options.cacheKey groups distinct manifest URLs under one
@@ -123,7 +123,7 @@ final class CacheVideoAsset extends VideoAsset {
             VideoMemberStoreConfig config = new VideoMemberStoreConfig(
                 cs, null, null, null, headers, includeQuery, cacheKey, evictionMode, chunkSize,
                 adaptiveFormat, null, null, Collections.<String>emptyList(), false, null, null,
-                null, null, null);
+                null, null, null, null);
             videoMemberDsFactory =
                 MediaCache.videoMemberDataSourceFactoryFromPtr(cachePtr, config);
             return new DefaultMediaSourceFactory(videoMemberDsFactory);
