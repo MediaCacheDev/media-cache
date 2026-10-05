@@ -296,6 +296,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: [
       'network-only',
       'network-first',
+      'network-first-fallback-after',
       'cache-only',
       'default-strategy',
       'streaming',

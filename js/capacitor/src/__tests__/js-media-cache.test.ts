@@ -17,6 +17,7 @@ vi.mock("@capacitor/core", () => ({
 }));
 
 import { JsMediaCache } from "../js-media-cache";
+import { CacheOnly, NetworkFirst } from "../strategies";
 import { bytesToBase64 as toBase64 } from "../bytes";
 import type { CacheEvent } from "../definitions";
 
@@ -154,6 +155,19 @@ describe("JsMediaCache", () => {
       await cache.get(URL_A, { strategy: "network-only" });
       await cache.get(URL_A, { strategy: "network-only" });
       expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it("a strategy class runs with its options", async () => {
+      await cache.get(URL_A);
+      slowFetch();
+      const media = await cache.get(URL_A, { strategy: new NetworkFirst({ fallbackAfterMs: 20 }) });
+      expect(media?.fromCache).toBe(true);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it("a strategy class reads as its type", async () => {
+      await expect(cache.get(URL_A, { strategy: new CacheOnly() })).rejects.toThrow(/is not cached/);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("prefetch warms every URL", async () => {

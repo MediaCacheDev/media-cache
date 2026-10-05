@@ -457,7 +457,10 @@ class MediaCachePlugin : Plugin() {
         val cacheConfig = CacheConfig(
             basePath = basePath,
             maxSizeBytes = config.optLong("maxSizeBytes", 500L * 1024 * 1024),
-            strategy = mapStrategy(config.optString("strategy", "cache-first")),
+            strategy = mapStrategy(config.opt("strategy")),
+            strategies = config.optJSONArray("strategies")?.let { arr ->
+                (0 until arr.length()).mapNotNull { strategyFromWire(arr.opt(it)) }
+            } ?: emptyList(),
             ttl = if (config.has("ttl")) config.optLong("ttl") else null,
             maxConcurrentDownloads = config.optInt("maxConcurrentDownloads", 0),
             cleanupIntervalMs = config.optLong("cleanupIntervalMs", 3_600_000),
@@ -980,7 +983,7 @@ class MediaCachePlugin : Plugin() {
                     url,
                     bytes,
                     PutOptions(
-                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        strategy = mapStrategy(opts.opt("strategy")),
                         ttl = if (opts.has("ttl")) opts.optLong("ttl") else null,
                         cacheKey = cacheKey,
                         ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
@@ -1040,7 +1043,7 @@ class MediaCachePlugin : Plugin() {
                     srcPath,
                     move,
                     PutOptions(
-                        strategy = mapStrategy(opts.optString("strategy", "cache-first")),
+                        strategy = mapStrategy(opts.opt("strategy")),
                         ttl = if (opts.has("ttl")) opts.optLong("ttl") else null,
                         cacheKey = cacheKey,
                         ignoreServerHeaders = opts.optBoolean("ignoreServerHeaders", false),
@@ -1621,7 +1624,7 @@ class MediaCachePlugin : Plugin() {
 
         val ptr = if (opts == null) {
             NativeBridge.createSession(
-                cache.getNativePtr(), key, url, downloadModeInt, CacheStrategy.CacheFirst.type
+                cache.getNativePtr(), key, url, downloadModeInt, cache.strategy.type
             )
         } else {
             // Full streaming option bundle → first-class cache entry. Signed-URL
@@ -1639,11 +1642,11 @@ class MediaCachePlugin : Plugin() {
             }
             val includeQs = if (opts.has("includeQueryString"))
                 (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-            val strategyType = (mapRequestStrategy(opts) ?: cache.strategy).type
+            val strategy = mapRequestStrategy(opts) ?: cache.strategy
             val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
             NativeBridge.createSessionOpts(
                 cache.getNativePtr(), key, url, downloadModeInt,
-                strategyType, /* strategyConfigJson */ null,
+                strategy.type, strategyConfigJson(strategy),
                 opts.optLong("ttl", -1),
                 if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
                 if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
@@ -1698,7 +1701,7 @@ class MediaCachePlugin : Plugin() {
         }
         val includeQs = if (opts.has("includeQueryString"))
             (if (opts.optBoolean("includeQueryString", true)) 1 else 0) else -1
-        val strategyType = (mapRequestStrategy(opts) ?: cache.strategy).type
+        val strategy = mapRequestStrategy(opts) ?: cache.strategy
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects - parse `bitrate` to the native wire pair. No-op for
         // progressive URLs (the core ignores it).
@@ -1708,7 +1711,7 @@ class MediaCachePlugin : Plugin() {
 
         NativeBridge.prefetchStream(
             cache.getNativePtr(), key, url,
-            strategyType, /* strategyConfigJson */ null,
+            strategy.type, strategyConfigJson(strategy),
             opts.optLong("ttl", -1),
             if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
             if (opts.optBoolean("ignoreServerHeaders", false)) 1 else 0,
@@ -2343,12 +2346,30 @@ class MediaCachePlugin : Plugin() {
         for (nid in toRemove) NativeBridge.removeEvent(ptr, nid)
     }
 
-    private fun mapStrategy(s: String): CacheStrategy =
-        if (s.isEmpty()) CacheStrategy.CacheFirst else CacheStrategy.fromType(s)
+    private fun mapStrategy(value: Any?): CacheStrategy = strategyFromWire(value) ?: CacheStrategy.CacheFirst
 
     /** `null` when the request omits `strategy`, so the core resolves it from the entry or cache default. */
-    private fun mapRequestStrategy(opts: JSObject?): CacheStrategy? =
-        opts?.optString("strategy", "")?.ifEmpty { null }?.let { mapStrategy(it) }
+    private fun mapRequestStrategy(opts: org.json.JSONObject?): CacheStrategy? = strategyFromWire(opts?.opt("strategy"))
+
+    /** A type string or a `{ type, …options }` object; `null` when absent or unreadable. */
+    private fun strategyFromWire(value: Any?): CacheStrategy? = when (value) {
+        is String -> value.ifEmpty { null }?.let { CacheStrategy.fromType(it) }
+        is org.json.JSONObject -> value.optString("type").ifEmpty { null }?.let { type ->
+            val config = mutableMapOf<String, Any>()
+            for (key in value.keys()) {
+                if (key == "type") continue
+                when (val option = value.get(key)) {
+                    is Number, is String, is Boolean -> config[key] = option
+                }
+            }
+            CacheStrategy.fromType(type, config)
+        }
+        else -> null
+    }
+
+    /** [CacheStrategy.config] as JSON for the bridge; `null` when there are no options. */
+    private fun strategyConfigJson(strategy: CacheStrategy): String? =
+        if (strategy.config.isEmpty()) null else org.json.JSONObject(strategy.config).toString()
 
     /**
      * Parse a Capacitor-serialised retry object (`JSONObject`, mirrors the

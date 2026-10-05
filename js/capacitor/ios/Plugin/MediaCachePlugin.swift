@@ -359,7 +359,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let cacheConfig = MediaCacheKit.CacheConfig(
             basePath: basePath,
             maxSizeBytes: config["maxSizeBytes"] as? Int64 ?? 500 * 1024 * 1024,
-            strategy: mapStrategy(config["strategy"] as? String),
+            strategy: mapStrategy(config["strategy"]),
+            strategies: ((config["strategies"] as? [Any]) ?? []).compactMap { mapRequestStrategy($0) },
             ttl: config["ttl"] as? Int64,
             maxConcurrentDownloads: config["maxConcurrentDownloads"] as? Int ?? 0,
             cleanupIntervalMs: config["cleanupIntervalMs"] as? Int64 ?? 3_600_000,
@@ -430,7 +431,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         let opts = call.getObject("options") ?? [:]
-        let strategy = mapRequestStrategy(opts["strategy"] as? String)
+        let strategy = mapRequestStrategy(opts["strategy"])
         // JSObject bridges JS numbers as `NSNumber`, not `Int64`. Casting
         // `JSValue?` directly to `Int64?` always fails (compiler warns
         // `cast … always fails`), so coerce via NSNumber instead.
@@ -543,7 +544,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let dataB64 = call.getString("data") ?? ""
         let data = Data(base64Encoded: dataB64) ?? Data()
 
-        let strategy = mapStrategy(opts["strategy"] as? String)
+        let strategy = mapStrategy(opts["strategy"])
         // See `get(...)` - JSObject bridges JS numbers as NSNumber, not Int64.
         let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
@@ -606,7 +607,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let move = call.getBool("move") ?? false
 
-        let strategy = mapStrategy(opts["strategy"] as? String)
+        let strategy = mapStrategy(opts["strategy"])
         // See `get(...)` - JSObject bridges JS numbers as NSNumber, not Int64.
         let ttl = (opts["ttl"] as? NSNumber)?.int64Value
         let pinned = opts["pinned"] as? Bool ?? false
@@ -1999,7 +2000,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let cfg = call.getObject("config") ?? [:]
         var config = VideoMemberStoreConfig()
-        config.strategy = mapRequestStrategy(cfg["strategy"] as? String) ?? cache.strategy
+        config.strategy = mapRequestStrategy(cfg["strategy"]) ?? cache.strategy
         config.manifestTtl = (cfg["manifestTtl"] as? NSNumber)?.int64Value
         config.segmentTtl = (cfg["segmentTtl"] as? NSNumber)?.int64Value
         config.keyTtl = (cfg["keyTtl"] as? NSNumber)?.int64Value
@@ -2228,14 +2229,40 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    private func mapStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy {
-        mapRequestStrategy(s) ?? .cacheFirst
+    private func mapStrategy(_ value: Any?) -> MediaCacheKit.CacheStrategy {
+        mapRequestStrategy(value) ?? .cacheFirst
     }
 
-    /// `nil` when JS omitted the strategy, so the engine falls through to the
-    /// entry's strategy, then the cache default.
-    private func mapRequestStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy? {
-        s.flatMap { $0.isEmpty ? nil : MediaCacheKit.CacheStrategy(type: $0) }
+    /// A type string or a `{ type, …options }` object. `nil` when JS omitted
+    /// the strategy, so the engine falls through to the entry's strategy, then
+    /// the cache default.
+    private func mapRequestStrategy(_ value: Any?) -> MediaCacheKit.CacheStrategy? {
+        if let type = value as? String {
+            return type.isEmpty ? nil : MediaCacheKit.CacheStrategy(type: type)
+        }
+        guard let descriptor = value as? [String: Any],
+              let type = descriptor["type"] as? String, !type.isEmpty else { return nil }
+        var config: [String: MediaCacheKit.StrategyOption] = [:]
+        for (key, option) in descriptor where key != "type" {
+            if let option = strategyOption(option) { config[key] = option }
+        }
+        return MediaCacheKit.CacheStrategy(type: type, config: config)
+    }
+
+    /// `nil` for anything that isn't a scalar.
+    private func strategyOption(_ value: Any) -> MediaCacheKit.StrategyOption? {
+        switch value {
+        case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID():
+            return .bool(n.boolValue)
+        case let n as NSNumber where CFNumberIsFloatType(n):
+            return .double(n.doubleValue)
+        case let n as NSNumber:
+            return .int(n.int64Value)
+        case let s as String:
+            return .string(s)
+        default:
+            return nil
+        }
     }
 
     /// Build a ``StreamingSessionOptions`` from a JS-facing streaming option
@@ -2251,7 +2278,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let downloadModeStr = opts["downloadMode"] as? String ?? "progressive"
         let downloadMode: MediaCacheKit.VideoDownloadMode = downloadModeStr == "full" ? .full : .progressive
         let request = GetOptions(
-            strategy: mapRequestStrategy(opts["strategy"] as? String),
+            strategy: mapRequestStrategy(opts["strategy"]),
             ttl: (opts["ttl"] as? NSNumber)?.int64Value ?? -1,
             cacheKey: opts["cacheKey"] as? String,
             ignoreServerHeaders: opts["ignoreServerHeaders"] as? Bool ?? false,

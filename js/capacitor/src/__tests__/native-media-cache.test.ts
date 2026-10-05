@@ -62,6 +62,7 @@ vi.mock('@capacitor/core', () => ({
 import { NativeMediaCache } from '../native-media-cache';
 import { attachBodyMethods } from '../attach-body-methods';
 import type { NativeMediaCacheConfig, SignedUrlResolver } from '../definitions';
+import { CacheOnly, NetworkFirst } from '../strategies';
 
 const { native: mockNative, platform } = hoisted;
 
@@ -124,6 +125,21 @@ describe('NativeMediaCache', () => {
       stubCreate('cache-bare');
       await NativeMediaCache.create();
       expect(mockNative.create).toHaveBeenCalledWith({ config: {} });
+    });
+
+    it('carries the strategy and the strategies list to native as given', async () => {
+      stubCreate('cache-strategies');
+      await NativeMediaCache.create({
+        name: 'cache-strategies',
+        strategy: { type: 'network-first', fallbackAfterMs: 2_000 },
+        strategies: [new NetworkFirst({ fallbackAfterMs: 2_000 }), { type: 'wifi-only', cellularMaxBytes: 5 }],
+      });
+      const { config } = JSON.parse(JSON.stringify(mockNative.create.mock.calls[0][0]));
+      expect(config.strategy).toEqual({ type: 'network-first', fallbackAfterMs: 2_000 });
+      expect(config.strategies).toEqual([
+        { type: 'network-first', fallbackAfterMs: 2_000 },
+        { type: 'wifi-only', cellularMaxBytes: 5 },
+      ]);
     });
 
     it('carries transport timeouts to native as the nested object', async () => {
@@ -300,6 +316,17 @@ describe('NativeMediaCache', () => {
         options: { strategy: 'network-first', ttl: 60 },
         requestId: expect.any(Number),
       });
+    });
+
+    it('sends a strategy class as its type and own options', async () => {
+      mockNative.get.mockResolvedValue({ src: 'file:///x', key: 'https://cdn.test/a', sizeBytes: 5, fromCache: true });
+
+      await cache.get('https://cdn.test/a', { strategy: new NetworkFirst({ fallbackAfterMs: 300 }) });
+      await cache.get('https://cdn.test/a', { strategy: new NetworkFirst() });
+
+      // What crosses the bridge is the JSON form of the options.
+      const sent = mockNative.get.mock.calls.map((call) => JSON.parse(JSON.stringify(call[0])).options.strategy);
+      expect(sent).toEqual([{ type: 'network-first', fallbackAfterMs: 300 }, { type: 'network-first' }]);
     });
 
     it('passes per-request timeouts through untouched', async () => {
@@ -644,6 +671,18 @@ describe('NativeMediaCache', () => {
       // Resolver called exactly once (initial URL sign), no retry.
       expect(resolver).toHaveBeenCalledTimes(1);
       expect(mockNative.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('does NOT retry when the strategy is a cache-only object', async () => {
+      const resolver = vi.fn().mockResolvedValue({ url: 'https://signed.test/a?sig=1', expiresAt: 0 });
+      const cache = await createCache('cache-retry', {}, resolver);
+      mockNative.get.mockResolvedValue({ src: '', key: '', sizeBytes: 0, fromCache: false });
+
+      expect(await cache.get('https://cdn.test/a', { strategy: new CacheOnly() })).toBeNull();
+      expect(await cache.get('https://cdn.test/a', { strategy: { type: 'cache-only' } })).toBeNull();
+
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(mockNative.get).toHaveBeenCalledTimes(2);
     });
 
     it('does NOT retry when the refreshed URL equals the original', async () => {

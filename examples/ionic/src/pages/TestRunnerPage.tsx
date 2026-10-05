@@ -20,6 +20,7 @@ import {
   JsMediaCache,
   MediaCache,
   NativeMediaCache,
+  NetworkFirst,
   watchMedia,
   type CachedMediaState,
   type JsMediaCacheConfig,
@@ -888,6 +889,20 @@ const TestRunnerPage: React.FC = () => {
         const r = await cache.get(TEST_URL_A, { strategy: 'network-first' });
         const value = await cache.has(TEST_URL_A);
         return { ok: value, data: { fromCache: r?.fromCache, hasEntry: value } };
+      },
+    },
+    {
+      id: 'network-first-fallback-after',
+      label: 'strategy: NetworkFirst({ fallbackAfterMs }) answers from cache when the network is slow',
+      fn: async (): Promise<Result> => {
+        await cache.clear();
+        // The server holds every request to this URL for 2.5 s; the first one fills the cache.
+        const url = `${TEST_URL_A}?__delay_ms=2500`;
+        await cache.get(url);
+        const started = Date.now();
+        const r = await cache.get(url, { strategy: new NetworkFirst({ fallbackAfterMs: 300 }) });
+        const elapsedMs = Date.now() - started;
+        return { ok: r?.fromCache === true && elapsedMs < 2000, data: { fromCache: r?.fromCache, elapsedMs } };
       },
     },
     {

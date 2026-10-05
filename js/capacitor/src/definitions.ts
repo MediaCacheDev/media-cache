@@ -12,11 +12,43 @@ export type BuiltInStrategyName =
   | 'network-only';
 
 /**
- * A strategy type: a built-in, or a custom strategy's `type`. Custom types
- * resolve in the JS engine (`JsMediaCache`) through its `strategies` list; the
- * native engine accepts the built-ins until C++ strategies land.
+ * A strategy type: a built-in, or a custom strategy's `type`. This is what an
+ * entry persists. On the native engine a custom type names a C++ factory
+ * registered with `registerCacheStrategyFactory()`; on the JS engine
+ * (`JsMediaCache`) it resolves through that cache's `strategies` list.
  */
 export type CacheStrategy = BuiltInStrategyName | (string & {});
+
+/**
+ * A strategy by type plus scalar options, written as an object literal:
+ * `{ type: 'network-first', fallbackAfterMs: 3000 }`, or
+ * `{ type: 'wifi-only', cellularMaxBytes: 5_000_000 }` for a custom C++ one.
+ */
+export interface StrategyDescriptor {
+  type: CacheStrategy;
+  /** `network-first` only: answer from the cache once the network has gone this long without answering. */
+  fallbackAfterMs?: number;
+  [option: string]: number | string | boolean | undefined;
+}
+
+/**
+ * A strategy as a class: its `type`, with any options as its own scalar
+ * fields. The built-ins ship as such classes ({@link NetworkFirst}, …), and a
+ * custom C++ strategy gets one the same way:
+ *
+ * ```ts
+ * class WifiOnly implements StrategyConfig {
+ *   readonly type = 'wifi-only'; // the C++ factory name
+ *   constructor(public cellularMaxBytes = 0) {}
+ * }
+ * ```
+ */
+export interface StrategyConfig {
+  readonly type: CacheStrategy;
+}
+
+/** What a `strategy` option accepts: a type, a {@link StrategyDescriptor}, or a {@link StrategyConfig} instance. */
+export type StrategyOption = CacheStrategy | StrategyDescriptor | StrategyConfig;
 
 export type DownloadPriority = 'high' | 'normal' | 'low' | 'background';
 
@@ -352,7 +384,14 @@ export interface NativeMediaCacheConfig {
   /** Absolute path override (ignores `name` and `location`). */
   basePath?: string;
   maxSizeBytes?: number;
-  strategy?: CacheStrategy;
+  /** The strategy a request uses when neither it nor its entry names one (default: `'cache-first'`). */
+  strategy?: StrategyOption;
+  /**
+   * Configured strategy instances, so a bare type (per request, or persisted
+   * on an entry) resolves to the options given here. A duplicate or
+   * unregistered type is skipped with a `config.option_downgraded` warning.
+   */
+  strategies?: Array<StrategyDescriptor | StrategyConfig>;
   /**
    * Default TTL in seconds.
    *
@@ -717,7 +756,11 @@ export interface StoragePressureConfig {
 // ── Other types ───────────────────────────────────────────────────────
 
 export interface GetOptions {
-  strategy?: CacheStrategy;
+  /**
+   * Strategy for this request. Options given here apply to this request only
+   * and are not persisted; the entry stores the type.
+   */
+  strategy?: StrategyOption;
   /**
    * TTL in seconds for this request. Overrides config-level `ttl`.
    *
@@ -1109,7 +1152,8 @@ export type MemberKind = 'manifest' | 'segment' | 'key';
  * documented follow-up on the Capacitor bridge).
  */
 export interface VideoMemberStoreConfig {
-  strategy?: CacheStrategy;
+  /** Fetch strategy for member reads/fetches; members follow its type. Default: the cache-level strategy. */
+  strategy?: StrategyOption;
   manifestTtl?: number;
   segmentTtl?: number;
   keyTtl?: number;

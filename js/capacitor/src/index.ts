@@ -20,6 +20,7 @@
 import './media-cache-player';
 
 export * from './definitions';
+export * from './strategies';
 export {
   MediaCache,
   chooseMediaCache,

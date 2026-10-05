@@ -837,7 +837,8 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     const { url: fetchUrl, options: wire, resolver } = await this._forBridge(url, options);
     if (isWithdrawn?.()) return null;
     let result = await this._getOnce(fetchUrl, wire, resolver, requestId);
-    const canRetry = resolver && (options.strategy ?? 'cache-first') !== 'cache-only';
+    const strategyType = typeof options.strategy === 'object' ? options.strategy.type : options.strategy;
+    const canRetry = resolver && strategyType !== 'cache-only';
     if (result == null && canRetry) {
       const retry = await callResolver(resolver, wire.cacheKey ?? url);
       if (retry?.url && retry.url !== fetchUrl) {
