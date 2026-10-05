@@ -69,7 +69,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Populated last-write-wins by every successful put()/get() and replayed by
 // the 3-tier resolver on later refetches. -1 / nil means "unset" (falls
 // through to cache-config at resolve time).
-@property (nonatomic, readonly) int32_t requestStrategy;       // -1 = unset
+@property (nonatomic, copy, readonly, nullable) NSString *requestStrategy; // strategy type; nil = unset
 @property (nonatomic, readonly) int32_t requestPriority;       // -1 = unset
 @property (nonatomic, readonly) int requestIgnoreServerHeaders;// -1, 0, 1
 @property (nonatomic, readonly) int requestIncludeQueryString; // -1, 0, 1
@@ -145,7 +145,10 @@ typedef void(^MCCancellable)(void);
 typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonnull key);
 
 @interface MCGetOptions : NSObject
-@property (nonatomic) int32_t strategy;
+/// Strategy type; nil = unset (the entry's stored type, then the cache level).
+@property (nonatomic, copy, nullable) NSString *strategy;
+/// One-off strategy options as a JSON object of scalars; nil = none.
+@property (nonatomic, copy, nullable) NSString *strategyConfigJson;
 @property (nonatomic) int64_t ttl;
 @property (nonatomic, copy, nullable) NSString *cacheKey;
 @property (nonatomic) BOOL ignoreServerHeaders;
@@ -175,8 +178,6 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 @property (nonatomic, copy, nullable) NSString *naming;
 @property (nonatomic, copy, nullable) NSString *filename;
 @property (nonatomic, copy, nullable) NSString *version;
-/// `1` = caller explicitly chose `strategy` (overrides entry-stored default).
-@property (nonatomic) int strategySet;
 /// `1` = caller explicitly chose `priority` (overrides entry-stored default).
 @property (nonatomic) int prioritySet;
 /// Per-session head-prefetch for streaming (mirrors web cache.stream()'s
@@ -238,9 +239,9 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 
 /// Config for a per-video member store (mirror of C++ `VideoMemberStoreConfig`).
 @interface MCVideoMemberStoreConfig : NSObject
-/// CacheStrategy raw value (0=CacheFirst 1=NetworkFirst 2=StaleWhileRevalidate
-/// 3=NetworkOnly 4=CacheOnly).
-@property (nonatomic) int32_t strategy;
+/// Strategy type whose streaming behaviour gates member reads, writes and
+/// fetches; nil = the cache level.
+@property (nonatomic, copy, nullable) NSString *strategy;
 /// Per-class TTLs in seconds; -1 = unset.
 @property (nonatomic) int64_t manifestTtl;
 @property (nonatomic) int64_t segmentTtl;
@@ -348,7 +349,9 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 
 - (instancetype)initWithBasePath:(NSString *)basePath
                     maxSizeBytes:(int64_t)maxSize
-                        strategy:(int32_t)strategy
+                        strategy:(nullable NSString *)strategy
+              strategyConfigJson:(nullable NSString *)strategyConfigJson
+                  strategiesJson:(nullable NSString *)strategiesJson
                              ttl:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
@@ -454,6 +457,9 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 
 /// Whether the core is stripping credentials from logged URLs. Same reason.
 @property (nonatomic, readonly) BOOL redactsUrls;
+
+/// The cache-level strategy's type. Same reason.
+@property (nonatomic, readonly, copy) NSString *strategy;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
 - (BOOL)has:(NSString *)key;
@@ -603,17 +609,17 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                             downloadMode:(int32_t)downloadMode
-                               cacheStrategy:(int32_t)cacheStrategy;
+                               cacheStrategy:(nullable NSString *)cacheStrategy;
 
 /// Streaming session with the full per-request option bundle. `options` may be
-/// nil (equivalent to the 4-arg variant). When `options` is non-nil its
-/// `strategy`/`strategySet` decide the cache strategy; the positional
-/// `cacheStrategy` is then ignored. The video shape for this stream comes from
+/// nil (equivalent to the 4-arg variant). A `strategy` on `options` wins over
+/// the positional `cacheStrategy`; nil for both means the cache level. The
+/// video shape for this stream comes from
 /// `options.videoStorageMode`/`.videoEvictionMode`/`.chunkSizeBytes`.
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
-                               cacheStrategy:(int32_t)cacheStrategy
+                               cacheStrategy:(nullable NSString *)cacheStrategy
                                      options:(nullable MCGetOptions *)options;
 
 /// Feed-style stream prefetch (native analogue of web `cache.stream()` without

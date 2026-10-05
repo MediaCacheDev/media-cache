@@ -748,6 +748,11 @@ protected:
     }
 };
 
+TEST_F(PluggableStreamingTest, CacheReportsTheResolvedCacheLevelType) {
+    EXPECT_EQ(makeCache("test-offline-streaming")->strategy(), "test-offline-streaming");
+    EXPECT_EQ(makeCache("no-such-strategy")->strategy(), CacheStrategy::CacheFirst);
+}
+
 TEST_F(PluggableStreamingTest, MemberStoreFollowsTheCacheLevelCustomStrategy) {
     auto cache = makeCache("test-offline-streaming");
     auto store = cache->createVideoMemberStore(VideoMemberStoreConfig{});

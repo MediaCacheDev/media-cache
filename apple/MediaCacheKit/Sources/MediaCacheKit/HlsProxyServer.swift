@@ -257,7 +257,9 @@ public final class HlsProxyServer {
         let videoId = params["vid"]
         let store = videoId.flatMap { self.videoStore(forVideoId: $0) }
         var extraParts: [String] = []
-        if let strategy = params["strategy"] { extraParts.append("strategy=\(strategy)") }
+        if let strategy = params["strategy"].flatMap(Self.encodeQueryValue) {
+            extraParts.append("strategy=\(strategy)")
+        }
         if let videoId = videoId,
            let encodedVid = videoId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             extraParts.append("vid=\(encodedVid)")
@@ -366,9 +368,17 @@ public final class HlsProxyServer {
         }
     }
 
-    private static func parseStrategy(_ raw: String?) -> CacheStrategy {
-        guard let raw = raw, let val = Int32(raw) else { return .cacheFirst }
-        return CacheStrategy(rawValue: val) ?? .cacheFirst
+    /// `nil` (the cache's own resolution) when the URL carries no strategy.
+    private static func parseStrategy(_ raw: String?) -> CacheStrategy? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return CacheStrategy(type: raw)
+    }
+
+    private static let queryValueAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+
+    /// Strict enough for a query *value*: `.urlQueryAllowed` keeps `&` and `=`.
+    static func encodeQueryValue(_ value: String) -> String? {
+        value.addingPercentEncoding(withAllowedCharacters: queryValueAllowed)
     }
 
     // MARK: - HTTP Response helpers

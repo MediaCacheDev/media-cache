@@ -780,6 +780,84 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(second?.fromCache, true)
     }
 
+    // ─── Strategy types and options ─────────────────────────────
+
+    func testNetworkFirstFallbackAfterMsAnswersFromCacheWhenTheNetworkIsSlow() async throws {
+        server.enqueue("fresh-1")
+        server.enqueue("fresh-2", delay: 3)
+        let url = server.url("/nf-fallback.txt")
+        _ = try await cache.get(url, strategy: .networkFirst).value
+
+        let started = Date()
+        let second = try await cache.get(url, strategy: .networkFirst(fallbackAfterMs: 200)).value
+
+        XCTAssertEqual(second?.fromCache, true)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.0, "the fallback, not the server, should answer")
+    }
+
+    func testStrategiesListConfiguresTheBareType() async throws {
+        let listCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_list",
+            strategies: [.networkFirst(fallbackAfterMs: 200)]
+        ))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_list") }
+
+        server.enqueue("list-1")
+        server.enqueue("list-2", delay: 3)
+        let url = server.url("/nf-list.txt")
+        _ = try await listCache.get(url, strategy: .networkFirst).value
+
+        let started = Date()
+        let second = try await listCache.get(url, strategy: .networkFirst).value
+
+        XCTAssertEqual(second?.fromCache, true)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.0)
+    }
+
+    func testUnknownStrategyTypeFailsTheRequest() async throws {
+        do {
+            _ = try await cache.get(server.url("/unknown-strategy.txt"),
+                                    strategy: .custom("no-such-strategy")).value
+            XCTFail("an unregistered type must not fall back silently")
+        } catch MediaCacheError.getFailed(let message) {
+            XCTAssertTrue(message.contains("no-such-strategy"), message)
+        }
+        XCTAssertEqual(server.requestCount, 0)
+    }
+
+    func testEntryReportsItsStoredStrategyType() async throws {
+        server.enqueue("typed", headers: ["Cache-Control": "max-age=3600"])
+        let url = server.url("/typed.txt")
+        _ = try await cache.get(url, strategy: .networkFirst(fallbackAfterMs: 500)).value
+
+        let entry = cache.getEntry(for: cache.cacheKey(forUrl: url))
+        XCTAssertEqual(entry?.requestDefaults.strategy, .networkFirst, "only the type is persisted")
+    }
+
+    func testCacheLevelStrategyReadsBackFromTheCore() {
+        let unknownCache = MediaCache(config: CacheConfig(
+            basePath: basePath + "_unknown_level",
+            strategy: .custom("no-such-strategy")
+        ))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "_unknown_level") }
+
+        XCTAssertEqual(unknownCache.strategy, .cacheFirst)
+        XCTAssertEqual(cache.strategy, .cacheFirst)
+    }
+
+    func testIsKnownType() {
+        XCTAssertTrue(CacheStrategy.isKnown(type: "stale-while-revalidate"))
+        XCTAssertFalse(CacheStrategy.isKnown(type: "no-such-strategy"))
+    }
+
+    func testStrategyConfigSurvivesTheJsonBridge() {
+        let original = CacheStrategy.custom("wifi-only", config: [
+            "cellularMaxBytes": 5_000_000, "ratio": 0.5, "label": "x", "strict": true,
+        ])
+        XCTAssertEqual(CacheStrategy(type: original.type, configJson: original.configJson), original)
+        XCTAssertNil(CacheStrategy.cacheFirst.configJson)
+    }
+
     // ─── ETag / Conditional Revalidation ────────────────────────
 
     func testEtagStoredFromServerResponse() async throws{

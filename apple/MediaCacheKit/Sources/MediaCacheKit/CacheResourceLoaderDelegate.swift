@@ -67,14 +67,14 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             let cPrefetch: Int32 = (downloadMode == .full) ? 1 : 0
             self.session = cache.nativeWrapper.createSession(
                 withKey: key, url: originalURL.absoluteString,
-                downloadMode: cPrefetch, cacheStrategy: cacheStrategy.rawValue)
+                downloadMode: cPrefetch, cacheStrategy: cacheStrategy.type)
         }
         super.init()
         let mode = self.downloadMode
         let strategy = self.cacheStrategy
         log.debug(LogEvents.videoSessionOpened, [
             LogFields.downloadMode: mode == .full ? "full" : "progressive",
-            LogFields.strategy: String(describing: strategy),
+            LogFields.strategy: strategy.type,
             LogFields.totalBytes: contentLength,
         ])
     }

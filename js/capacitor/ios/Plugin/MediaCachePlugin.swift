@@ -1813,7 +1813,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         // shape on a refetch.
         var rd: [String: Any] = ["refetchable": e.requestDefaults.refetchable]
         if let s = e.requestDefaults.strategy {
-            rd["strategy"] = strategyToWireString(s)
+            rd["strategy"] = s.type
         }
         if let p = e.requestDefaults.priority {
             rd["priority"] = priorityToWireString(p)
@@ -1834,16 +1834,6 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         obj["requestDefaults"] = rd
         return obj
-    }
-
-    private func strategyToWireString(_ s: MediaCacheKit.CacheStrategy) -> String {
-        switch s {
-        case .cacheFirst: return "cache-first"
-        case .networkFirst: return "network-first"
-        case .staleWhileRevalidate: return "stale-while-revalidate"
-        case .cacheOnly: return "cache-only"
-        case .networkOnly: return "network-only"
-        }
     }
 
     private func priorityToWireString(_ p: MediaCacheKit.DownloadPriority) -> String {
@@ -2239,19 +2229,13 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func mapStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy {
-        switch s {
-        case "network-first": return .networkFirst
-        case "stale-while-revalidate": return .staleWhileRevalidate
-        case "cache-only": return .cacheOnly
-        case "network-only": return .networkOnly
-        default: return .cacheFirst
-        }
+        mapRequestStrategy(s) ?? .cacheFirst
     }
 
     /// `nil` when JS omitted the strategy, so the engine falls through to the
     /// entry's strategy, then the cache default.
     private func mapRequestStrategy(_ s: String?) -> MediaCacheKit.CacheStrategy? {
-        s.map { mapStrategy($0) }
+        s.flatMap { $0.isEmpty ? nil : MediaCacheKit.CacheStrategy(type: $0) }
     }
 
     /// Build a ``StreamingSessionOptions`` from a JS-facing streaming option

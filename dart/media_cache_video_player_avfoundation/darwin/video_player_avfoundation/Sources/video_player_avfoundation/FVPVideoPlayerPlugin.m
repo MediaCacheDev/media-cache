@@ -363,13 +363,19 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   NSString *key = originalURL.absoluteString;
 
   int downloadMode = options.downloadMode ? options.downloadMode.intValue : 0;
-  int cacheStrategy = options.cacheStrategy ? options.cacheStrategy.intValue : 0;
+  // The Dart `CacheStrategy` index; nil leaves the choice to the cache level.
+  static NSArray<NSString *> *const kStrategyTypes = @[
+    @"cache-first", @"network-first", @"stale-while-revalidate", @"cache-only", @"network-only"
+  ];
+  NSUInteger strategyIndex = options.cacheStrategy.unsignedIntegerValue;
+  NSString *cacheStrategy = (options.cacheStrategy && strategyIndex < kStrategyTypes.count)
+                                ? kStrategyTypes[strategyIndex]
+                                : nil;
 
   // Borrow the cache owned by the media_cache plugin (it owns the
   // cachePtr lifetime). Non-owning facade: it must not free the C++ cache.
   MCKitCache *kit =
-      [[MCKitCache alloc] initWithBorrowingHandle:(void *)options.cachePtr.longLongValue
-                                         strategy:(int32_t)cacheStrategy];
+      [[MCKitCache alloc] initWithBorrowingHandle:(void *)options.cachePtr.longLongValue];
 
   // HLS detection: an explicit `format` in the stream-options bundle wins
   // (handles signed manifest URLs with no extension); otherwise sniff the path
@@ -388,7 +394,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   AVPlayerItem *playerItem = [kit makePlayerItemForURL:originalURL
                                                    key:key
                                                  isHLS:isHLS
-                                              strategy:(int32_t)cacheStrategy
+                                              strategy:cacheStrategy
                                           downloadMode:downloadModeStr
                                      videoEvictionMode:options.videoEvictionMode
                                            optionsJSON:options.streamOptionsJson];

@@ -711,8 +711,6 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             // cache. Every consumer (JSI fast path, imperative calls, player)
             // borrows `kit.cppHandle`. The cache-level signed-URL resolver was
             // never set here (RN signs per VideoMemberStore), so pass nil.
-            int strategyInt = config[@"strategy"] ? [config[@"strategy"] intValue] : 0;
-
             NSMutableDictionary *cfgDict = [config mutableCopy];
             cfgDict[@"basePath"] = basePath;
             NSError *jsonErr = nil;
@@ -727,8 +725,7 @@ RCT_EXPORT_METHOD(create:(NSDictionary *)config
             NSString *configJSON = [[NSString alloc] initWithData:jsonData
                                                          encoding:NSUTF8StringEncoding];
 
-            MCKitCache *kit = [[MCKitCache alloc] initWithConfigJSON:configJSON
-                                                            strategy:static_cast<int32_t>(strategyInt)];
+            MCKitCache *kit = [[MCKitCache alloc] initWithConfigJSON:configJSON];
             if (!kit) {
                 reject(@"CREATE_ERROR", @"invalid cache config", nil);
                 return;

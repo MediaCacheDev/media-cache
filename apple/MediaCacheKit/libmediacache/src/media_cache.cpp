@@ -1203,6 +1203,10 @@ std::vector<ByteRange> MediaCache::getBufferedRanges(const std::string& key) con
     return store_->getRangeMap(key).getAll();
 }
 
+std::string MediaCache::strategy() const {
+    return strategy_->strategy();
+}
+
 CacheMetrics MediaCache::getMetrics() const {
     CacheMetrics m = metrics_->getMetrics();
     // Derived rather than counted: records come and go by several routes

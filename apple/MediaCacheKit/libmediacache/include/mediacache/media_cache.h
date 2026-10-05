@@ -528,6 +528,8 @@ public:
     std::vector<ByteRange> getBufferedRanges(const std::string& key) const;
 
     CacheMetrics getMetrics() const;
+    /** The cache-level strategy's type, as the strategy engine resolved it. */
+    std::string strategy() const;
     void resetMetrics();
 
     /**

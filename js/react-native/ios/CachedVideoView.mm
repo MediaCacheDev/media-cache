@@ -180,16 +180,9 @@
             cfg.maxSizeBytes = 500 * 1024 * 1024;
             cfg.http = mediacache::createURLSessionHttp();
             auto* c = new mediacache::MediaCache(cfg);
-            _ownedKit = [[MCKitCache alloc] initWithAdoptingHandle:c
-                                                          strategy:mediacache::legacyIntFromStrategyType(cfg.strategy)];
+            _ownedKit = [[MCKitCache alloc] initWithAdoptingHandle:c];
             kit = _ownedKit;
         }
-
-        int cacheStrat = 0;
-        if ([cacheStrategyStr isEqualToString:@"network-first"]) cacheStrat = 1;
-        else if ([cacheStrategyStr isEqualToString:@"stale-while-revalidate"]) cacheStrat = 2;
-        else if ([cacheStrategyStr isEqualToString:@"cache-only"]) cacheStrat = 3;
-        else if ([cacheStrategyStr isEqualToString:@"network-only"]) cacheStrat = 4;
 
         NSURL *originalURL = [NSURL URLWithString:url];
         // DASH isn't supported on iOS; only HLS playlists go the proxy route.
@@ -210,7 +203,7 @@
         item = [kit makePlayerItemForURL:originalURL
                                      key:key
                                    isHLS:isHLS
-                                strategy:static_cast<int32_t>(cacheStrat)
+                                strategy:cacheStrategyStr
                             downloadMode:strategy
                        videoEvictionMode:videoEvictionMode
                              optionsJSON:streamOptionsJson];

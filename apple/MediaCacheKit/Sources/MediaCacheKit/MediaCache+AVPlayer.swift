@@ -165,7 +165,8 @@ extension MediaCache {
 
         guard let encodedURL = url.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let encodedVid = videoId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedURL)&vid=\(encodedVid)&strategy=\(strategy.rawValue)") else {
+              let encodedStrategy = HlsProxyServer.encodeQueryValue(strategy.type),
+              let proxyURL = URL(string: "\(proxy.proxyBase)/playlist?url=\(encodedURL)&base=\(encodedURL)&vid=\(encodedVid)&strategy=\(encodedStrategy)") else {
             // Same bargain as the progressive path: play it uncached rather than
             // trap. Releasing the proxy reference we just took keeps the ref
             // count honest, so the port closes when the last real player goes.
@@ -182,7 +183,7 @@ extension MediaCache {
         log.debug(LogEvents.videoSessionOpened, [
             LogFields.cacheKey: videoId,
             LogFields.url: url.absoluteString,
-            LogFields.strategy: String(describing: strategy),
+            LogFields.strategy: strategy.type,
             LogFields.downloadMode: "hls_proxy",
             LogFields.port: Int(proxy.port),
         ])

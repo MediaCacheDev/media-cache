@@ -208,7 +208,7 @@ struct StrategiesView: View {
         case .staleWhileRevalidate: "Stale+Revalidate"
         case .cacheOnly: "Cache Only"
         case .networkOnly: "Network Only"
-        @unknown default: "Unknown"
+        default: s.type
         }
     }
 
@@ -219,7 +219,7 @@ struct StrategiesView: View {
         case .staleWhileRevalidate: .teal
         case .cacheOnly: .green
         case .networkOnly: .orange
-        @unknown default: .gray
+        default: .gray
         }
     }
 }

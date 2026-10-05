@@ -326,7 +326,8 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
         // Persisted request defaults - surfaced 1:1 from the C++ side.
         // -1 / nil means "unset"; the Swift facade maps these to optional
         // properties on the public `CacheEntry` struct.
-        _requestStrategy = mediacache::legacyIntFromStrategyType(e.strategy);
+        _requestStrategy = e.strategy.empty()
+            ? nil : [NSString stringWithUTF8String:e.strategy.c_str()];
         _requestPriority = e.priority;
         _requestIgnoreServerHeaders = e.ignoreServerHeaders;
         _requestIncludeQueryString = e.includeQueryString;
@@ -489,7 +490,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _strategy = 0; _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
+        _ttl = -1; _ignoreServerHeaders = NO; _pinned = NO;
         _includeQueryString = -1;
         _tags = @[]; _headers = @{};
         // Default to Normal (1) - matches the C++ engine's default priority.
@@ -536,7 +537,6 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _strategy = 0;  // CacheFirst
         _manifestTtl = -1;
         _segmentTtl = -1;
         _keyTtl = -1;
@@ -694,7 +694,9 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 
 - (instancetype)initWithBasePath:(NSString *)basePath
                     maxSizeBytes:(int64_t)maxSize
-                        strategy:(int32_t)strategy
+                        strategy:(nullable NSString *)strategy
+              strategyConfigJson:(nullable NSString *)strategyConfigJson
+                  strategiesJson:(nullable NSString *)strategiesJson
                              ttl:(int64_t)ttl
            maxConcurrentDownloads:(int)maxDownloads
               cleanupIntervalMs:(int64_t)cleanupMs
@@ -747,7 +749,13 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     mediacache::MediaCacheConfig cfg;
     cfg.basePath = basePath.UTF8String;
     if (maxSize > 0) cfg.maxSizeBytes = maxSize;
-    cfg.strategy = mediacache::strategyTypeFromLegacyInt(strategy);
+    if (strategy.length > 0) cfg.strategy = strategy.UTF8String;
+    if (strategyConfigJson.length > 0) {
+        cfg.strategyConfig = mediacache::scalarConfigFromJson(strategyConfigJson.UTF8String);
+    }
+    if (strategiesJson.length > 0) {
+        cfg.strategies = mediacache::parseStrategyDescriptorsJson(strategiesJson.UTF8String);
+    }
     cfg.ttl = ttl;
     cfg.includeQueryString = includeQueryString;
     if ([layout isEqualToString:@"flat"]) cfg.layout = mediacache::StorageLayout::Flat;
@@ -997,19 +1005,23 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     return target ? target->redactUrls() : YES;
 }
 
+- (NSString *)strategy {
+    return [NSString stringWithUTF8String:_cache->strategy().c_str()];
+}
+
 - (void)dealloc {
     if (_ownsCache) delete _cache;
 }
 
 // Shared converter so `get` and `put` populate the same C++ GetOptions
-// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp:
-// strategy 0 means "unset" unless the ObjC `strategySet` flag says the
-// caller meant cache-first.
+// struct. Mirrors `optsFromC` in libmediacache/src/mediacache_capi.cpp: a nil
+// strategy leaves the choice to the entry's stored type, then the cache level.
 static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::MediaCache* cache) {
     mediacache::GetOptions cOpts;
     if (!opts) return cOpts;
-    if (opts.strategySet != 0 || opts.strategy != 0) {
-        cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts.strategy);
+    if (opts.strategy.length > 0) cOpts.strategy = opts.strategy.UTF8String;
+    if (opts.strategyConfigJson.length > 0) {
+        cOpts.strategyConfig = mediacache::scalarConfigFromJson(opts.strategyConfigJson.UTF8String);
     }
     cOpts.ttl = opts.ttl;
     cOpts.ignoreServerHeaders = opts.ignoreServerHeaders;
@@ -1090,7 +1102,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     // put() always carries an explicit strategy/priority - the Swift facade
     // mirrors this. Without it, refetches would silently fall back to the
     // cache-level default and surprise users who set per-put options.
-    cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts ? opts.strategy : 0);
+    if (cOpts.strategy.empty()) cOpts.strategy = mediacache::CacheStrategy::CacheFirst;
     if (opts && opts.priority >= 0 && opts.priority <= 3) {
         cOpts.prioritySet = true;
     }
@@ -1107,7 +1119,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                   options:(MCGetOptions *)opts {
     if (srcPath.length == 0) return nil;
     mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
-    cOpts.strategy = mediacache::strategyTypeFromLegacyInt(opts ? opts.strategy : 0);
+    if (cOpts.strategy.empty()) cOpts.strategy = mediacache::CacheStrategy::CacheFirst;
     if (opts && opts.priority >= 0 && opts.priority <= 3) {
         cOpts.prioritySet = true;
     }
@@ -1411,7 +1423,7 @@ toNativeListener(MCEventHandler handler) {
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                             downloadMode:(int32_t)downloadMode
-                               cacheStrategy:(int32_t)cacheStrategy {
+                               cacheStrategy:(nullable NSString *)cacheStrategy {
     return [self createSessionWithKey:key url:url downloadMode:downloadMode
                         cacheStrategy:cacheStrategy options:nil];
 }
@@ -1419,22 +1431,18 @@ toNativeListener(MCEventHandler handler) {
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
-                               cacheStrategy:(int32_t)cacheStrategy
+                               cacheStrategy:(nullable NSString *)cacheStrategy
                                      options:(MCGetOptions *)options {
     mediacache::StreamingConfig sc;
     sc.downloadMode = static_cast<mediacache::DownloadMode>(downloadMode);
-    if (options) {
-        // Reuse the shared get/put marshaller so a streamed video honours the
-        // full per-request option set (ttl/tags/headers/credentials/priority/
-        // retry/resolveSignedUrl). Strategy comes from the bundle when the
-        // caller marked it explicit; otherwise from the positional arg.
-        sc.requestOptions = optsFromObjC(options, _cache);
-        sc.cacheStrategy = !sc.requestOptions.strategy.empty()
-            ? sc.requestOptions.strategy
-            : std::string(mediacache::strategyTypeFromLegacyInt(cacheStrategy));
-    } else {
-        sc.cacheStrategy = mediacache::strategyTypeFromLegacyInt(cacheStrategy);
-    }
+    // Reuse the shared get/put marshaller so a streamed video honours the
+    // full per-request option set (ttl/tags/headers/credentials/priority/
+    // retry/resolveSignedUrl). A strategy in the bundle wins over the
+    // positional one.
+    if (options) sc.requestOptions = optsFromObjC(options, _cache);
+    sc.cacheStrategy = !sc.requestOptions.strategy.empty()
+        ? sc.requestOptions.strategy
+        : std::string(cacheStrategy.length > 0 ? cacheStrategy.UTF8String : "");
     if (options) {
         sc.prefetchBytes = options.prefetchBytes;
         sc.prefetchSeconds = options.prefetchSeconds;
@@ -1610,7 +1618,7 @@ toNativeListener(MCEventHandler handler) {
 - (MCVideoMemberStore *)createVideoMemberStore:(MCVideoMemberStoreConfig *)config {
     mediacache::VideoMemberStoreConfig cfg;
     if (config) {
-        cfg.strategy = mediacache::strategyTypeFromLegacyInt(config.strategy);
+        if (config.strategy.length > 0) cfg.strategy = config.strategy.UTF8String;
         cfg.manifestTtl = config.manifestTtl;
         cfg.segmentTtl = config.segmentTtl;
         cfg.keyTtl = config.keyTtl;
