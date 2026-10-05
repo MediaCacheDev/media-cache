@@ -500,6 +500,16 @@ const PORTABLE_OPS: ReadonlyArray<{
     ],
   },
   {
+    // The demo C++ strategy's JS twin, counted the same way.
+    group: 'strategies',
+    ids: [
+      'strategy-custom-loaded',
+      'strategy-custom-by-type',
+      'strategy-custom-configured',
+      'strategy-custom-request-options',
+    ],
+  },
+  {
     // The browser's engine and the `<media-cache-player>` it drives: a
     // `<video>` inside the element, fed by MSE, with none of the native
     // overlay / cut-out presentation.

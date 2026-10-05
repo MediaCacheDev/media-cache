@@ -10,6 +10,7 @@
 #import <Flutter/Flutter.h>
 #import "demo_plugins.h"
 #import "demo_eviction_policies.h"
+#import "demo_strategies.h"
 #import "sqlite_adapters_example.h"
 
 static FlutterMethodChannel *gDemoPluginCountersChannel = nil;
@@ -59,6 +60,29 @@ extern "C" void DemoPluginCountersChannelRegister(
             result(@(mc_demo_policy_candidates_count([type UTF8String])));
         } else if ([@"resetPolicyCounters" isEqualToString:call.method]) {
             mc_demo_policy_reset_counters();
+            result(@(YES));
+        } else if ([@"strategiesLoaded" isEqualToString:call.method]) {
+            result(@(mc_demo_strategies_loaded() == 1));
+        } else if ([@"strategyCreatedCount" isEqualToString:call.method]) {
+            NSString *type = call.arguments[@"type"];
+            if (type == nil) {
+                result([FlutterError errorWithCode:@"bad_args"
+                                           message:@"type is required"
+                                           details:nil]);
+                return;
+            }
+            result(@(mc_demo_strategy_created_count([type UTF8String])));
+        } else if ([@"strategyHandledCount" isEqualToString:call.method]) {
+            NSString *type = call.arguments[@"type"];
+            if (type == nil) {
+                result([FlutterError errorWithCode:@"bad_args"
+                                           message:@"type is required"
+                                           details:nil]);
+                return;
+            }
+            result(@(mc_demo_strategy_handled_count([type UTF8String])));
+        } else if ([@"resetStrategyCounters" isEqualToString:call.method]) {
+            mc_demo_strategy_reset_counters();
             result(@(YES));
         } else if ([@"sqliteLoaded" isEqualToString:call.method]) {
             result(@(mc_sqlite_example_loaded() == 1));

@@ -19,6 +19,7 @@ import {
 import { NativeModules } from 'react-native';
 import { testRegistry } from '../testRegistry';
 import {
+  CountedCacheFirstWeb,
   demoPluginCountersWeb,
   demoWebPlugins,
   type JsPlugin,
@@ -158,11 +159,14 @@ async function createTestCache(
      */
     plugins?: Array<string | { type: string; [param: string]: number | string | boolean }>;
     webPlugins?: JsPlugin[];
+    /** Configured strategies, the same split: C++ descriptors natively, JS instances on web. */
+    strategies?: NativeMediaCacheConfig['strategies'];
+    webStrategies?: JsMediaCacheConfig['strategies'];
   },
 ): Promise<MediaCache> {
-  const { cookies, plugins, webPlugins, ...common } = config;
+  const { cookies, plugins, webPlugins, strategies, webStrategies, ...common } = config;
   const native = () =>
-    NativeMediaCache.create({ location: 'cache', ...common, cookies, plugins });
+    NativeMediaCache.create({ location: 'cache', ...common, cookies, plugins, strategies });
   return MediaCache.create({
     ios: native,
     android: native,
@@ -181,6 +185,7 @@ async function createTestCache(
         credentials:
           cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
         plugins: webPlugins,
+        strategies: webStrategies,
         storage: webStorageFor(common.name),
       }),
   });
@@ -299,6 +304,11 @@ const DemoPluginCounters = (NativeModules.DemoPluginCounters ??
   policyCreatedCount(typeName: string): Promise<number>;
   policyCandidatesCount(typeName: string): Promise<number>;
   resetPolicyCounters(): Promise<boolean>;
+  // Demo cache strategy (tester-plugins/demo_strategies.cpp; a JS twin on web).
+  strategiesLoaded(): Promise<boolean>;
+  strategyCreatedCount(typeName: string): Promise<number>;
+  strategyHandledCount(typeName: string): Promise<number>;
+  resetStrategyCounters(): Promise<boolean>;
   // Example SQLite storage/index backend (tester-plugins/sqlite_adapters_example.cpp).
   sqliteLoaded(): Promise<boolean>;
   sqliteIndexCreatedCount(): Promise<number>;
@@ -3891,6 +3901,124 @@ export function TestRunnerScreen() {
           return {
             ok: hasPinnedA && hasPinnedB && !(hasFreeC && hasFreeD) && evictCalls >= 1,
             data: { hasPinnedA, hasPinnedB, hasFreeC, hasFreeD, evictCalls },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    // ── Custom strategy e2e (the C++ factory in
+    //    tester-plugins/demo_strategies.cpp natively; its JS twin on web).
+    //    `counted-cache-first` is cache-first with an `allowNetwork` option,
+    //    and the handled counter tells "refused by the strategy" apart from
+    //    "never reached it" (an unknown type, say).
+    {
+      id: 'strategy-custom-loaded',
+      label: 'Strategies: demo library loaded + counted-cache-first registered',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        const loaded = await DemoPluginCounters.strategiesLoaded();
+        return { ok: loaded === true, data: { loaded } };
+      },
+    },
+    {
+      id: 'strategy-custom-by-type',
+      label: 'Strategies: a custom type resolves per request and from the stored entry',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const mc = await createTestCache({
+          name: `strategy_by_type_${Date.now()}`,
+          strategies: [{ type }],
+          webStrategies: [new CountedCacheFirstWeb()],
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?strategy-by-type=${Date.now()}`;
+          const r1 = await mc.get(url, { strategy: type });
+          // No strategy: the entry's stored type picks the strategy again.
+          const r2 = await mc.get(url);
+          const created = await DemoPluginCounters.strategyCreatedCount(type);
+          const handled = await DemoPluginCounters.strategyHandledCount(type);
+          return {
+            ok: r1.fromCache === false && r2.fromCache === true && created === 1 && handled === 2,
+            data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, created, handled },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'strategy-custom-configured',
+      label: 'Strategies: a configured instance carries its options to a bare-type request',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const mc = await createTestCache({
+          name: `strategy_configured_${Date.now()}`,
+          strategies: [{ type, allowNetwork: false }],
+          webStrategies: [new CountedCacheFirstWeb(false)],
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?strategy-configured=${Date.now()}`;
+          let refused = false;
+          try {
+            await mc.get(url, { strategy: type });
+          } catch {
+            refused = true;
+          }
+          const cached = await mc.has(url);
+          const created = await DemoPluginCounters.strategyCreatedCount(type);
+          const handled = await DemoPluginCounters.strategyHandledCount(type);
+          return {
+            ok: refused && !cached && created === 1 && handled === 1,
+            data: { refused, cached, created, handled },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    {
+      id: 'strategy-custom-request-options',
+      label: 'Strategies: per-request options build a one-off instance, not a replacement',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const mc = await createTestCache({
+          name: `strategy_request_options_${Date.now()}`,
+          strategies: [{ type }],
+          webStrategies: [new CountedCacheFirstWeb()],
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?strategy-request-options=${Date.now()}`;
+          // The JS engine ignores a custom descriptor's options (it resolves
+          // the registered instance), so web passes the configured twin.
+          const strict =
+            Platform.OS === 'web' ? new CountedCacheFirstWeb(false) : { type, allowNetwork: false };
+          let refused = false;
+          try {
+            await mc.get(url, { strategy: strict });
+          } catch {
+            refused = true;
+          }
+          const r2 = await mc.get(url, { strategy: type });
+          const created = await DemoPluginCounters.strategyCreatedCount(type);
+          const handled = await DemoPluginCounters.strategyHandledCount(type);
+          return {
+            ok: refused && r2.fromCache === false && created === 2 && handled === 2,
+            data: { refused, r2Cache: r2.fromCache, created, handled },
           };
         } finally {
           await mc.destroy();

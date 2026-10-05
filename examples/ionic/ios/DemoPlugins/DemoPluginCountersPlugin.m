@@ -21,6 +21,10 @@ CAP_PLUGIN(DemoPluginCountersPlugin, "DemoPluginCounters",
     CAP_PLUGIN_METHOD(policyCreatedCount,    CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(policyCandidatesCount, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(resetPolicyCounters,   CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(strategiesLoaded,      CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(strategyCreatedCount,  CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(strategyHandledCount,  CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(resetStrategyCounters, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sqliteLoaded,             CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sqliteIndexCreatedCount,  CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sqliteStorageCreatedCount, CAPPluginReturnPromise);

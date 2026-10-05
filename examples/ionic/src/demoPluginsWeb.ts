@@ -1,8 +1,9 @@
 /**
  * The web half of the demo plugins - JS twins of the four C++ plugins in
- * `native/tester-plugins/demo_plugins.cpp`, which this app reaches through a
- * symlink under `ios/DemoPlugins/` and `android/app/src/main/cpp/`, plus the
- * counters the ops read back.
+ * `native/tester-plugins/demo_plugins.cpp` and of the strategy in
+ * `demo_strategies.cpp`, which this app reaches through a symlink under
+ * `ios/DemoPlugins/` and `android/app/src/main/cpp/`, plus the counters the
+ * ops read back.
  *
  * `examples/rn/src/demoPluginsWeb.ts` is the same file for the RN app - a real
  * copy rather than a symlink to one canonical version, unlike the `.cpp`,
@@ -21,6 +22,7 @@
  * C++ eviction-policy registry and a C++ storage/index adapter, neither of
  * which has a web counterpart, so they stay native-only.
  */
+import { Strategy, type CachedMedia, type StrategyHandler } from 'media-cache';
 
 /** One counter per hook, mirroring the `Counters` struct in demo_plugins.cpp. */
 const counters: Record<string, number> = {};
@@ -96,6 +98,35 @@ export const demoWebPlugins = {
   }),
 };
 
+/** Per strategy type, mirroring the counters in demo_strategies.cpp. */
+const strategyCounters: Record<string, { created: number; handled: number }> = {};
+
+function strategyCounter(type: string): { created: number; handled: number } {
+  return (strategyCounters[type] ??= { created: 0, handled: 0 });
+}
+
+/**
+ * Twin of the C++ `counted-cache-first`. Construction counts as the factory
+ * call: the JS engine takes instances, so building one is where the C++ side
+ * would have run its factory.
+ */
+export class CountedCacheFirstWeb extends Strategy {
+  readonly type = 'counted-cache-first';
+
+  constructor(private readonly allowNetwork = true) {
+    super();
+    strategyCounter(this.type).created++;
+  }
+
+  async handle(h: StrategyHandler): Promise<CachedMedia> {
+    strategyCounter(this.type).handled++;
+    const hit = await h.cacheMatch();
+    if (hit) return hit;
+    if (!this.allowNetwork) throw new Error('counted-cache-first: network not allowed');
+    return h.fetchAndCachePut();
+  }
+}
+
 /**
  * Web implementation of the `DemoPluginCounters` plugin.
  *
@@ -127,6 +158,20 @@ export const demoPluginCountersWeb = {
   },
   async reset(): Promise<void> {
     for (const k of Object.keys(counters)) delete counters[k];
+  },
+  async strategiesLoaded(): Promise<{ loaded: boolean }> {
+    // Nothing to load: the twin is this module's export, and an op hands it
+    // to the JS engine itself.
+    return { loaded: true };
+  },
+  async strategyCreatedCount({ type }: { type: string }): Promise<{ value: number }> {
+    return { value: strategyCounters[type]?.created ?? 0 };
+  },
+  async strategyHandledCount({ type }: { type: string }): Promise<{ value: number }> {
+    return { value: strategyCounters[type]?.handled ?? 0 };
+  },
+  async resetStrategyCounters(): Promise<void> {
+    for (const k of Object.keys(strategyCounters)) delete strategyCounters[k];
   },
   policiesLoaded: webOnlyPlugins,
   policyCreatedCount: webOnlyPlugins,

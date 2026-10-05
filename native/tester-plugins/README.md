@@ -21,6 +21,10 @@ media-cache stack.
 - [`demo_eviction_policies.cpp`](./demo_eviction_policies.cpp) - three
   custom `IEvictionPolicy` implementations registered via
   `registerEvictionPolicyFactory`.
+- [`demo_strategies.h`](./demo_strategies.h) - counter read-back C API
+  for the custom cache-strategy factory registry.
+- [`demo_strategies.cpp`](./demo_strategies.cpp) - one custom
+  `ICacheStrategy` registered via `registerCacheStrategyFactory`.
 
 ## Plugins
 
@@ -39,6 +43,19 @@ media-cache stack.
 | `priority-prefix` | protected-prefix keys evicted last     | `protectedPrefix: string`   |
 | `evict-none`      | never returns any eviction candidate   | _(none)_                    |
 
+## Cache strategies
+
+| Type name             | Semantics                                                  | Config                               |
+|-----------------------|------------------------------------------------------------|--------------------------------------|
+| `counted-cache-first` | cache-first; on a miss fetches, or refuses when not allowed | `allowNetwork: bool` (default `true`) |
+
+Its counters are per type: `created` counts factory calls (a configured
+instance at construction, or a one-off built from per-request options) and
+`handled` counts requests the strategy resolved, so a refusal by the
+strategy reads differently from a request that never reached it. The RN and
+Ionic web stand-ins carry a JS twin (`CountedCacheFirstWeb` in
+`demoPluginsWeb.ts`) that the JS engine takes as an instance.
+
 ## How each tester app picks these up
 
 | Tester                    | Build hook                                                                                                                       |
@@ -53,3 +70,7 @@ media-cache stack.
 See also: the README "Cache Plugins" section for the user-facing
 story and the "Custom C++ Eviction Policies" section for the parallel
 pattern on eviction.
+
+The app build hooks above compile every `.cpp` here, `demo_strategies.cpp`
+included: the iOS targets glob the `DemoPlugins/` directory and the Android
+`CMakeLists.txt` files list it.

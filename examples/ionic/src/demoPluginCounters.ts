@@ -9,6 +9,9 @@
  *   - `mc_demo_plugins_loaded()` / `mc_demo_get_counter(hook)` / `mc_demo_reset_counters()`
  *   - `mc_demo_policies_loaded()` / `mc_demo_policy_created_count(type)` /
  *     `mc_demo_policy_candidates_count(type)` / `mc_demo_policy_reset_counters()`
+ *   - `mc_demo_strategies_loaded()` / `mc_demo_strategy_created_count(type)` /
+ *     `mc_demo_strategy_handled_count(type)` / `mc_demo_strategy_reset_counters()`
+ *     (custom cache-strategy factory counters, `tester-plugins/demo_strategies.cpp`)
  *
  * Used exclusively by the Maestro flows and the `TestRunnerPage` ops -
  * never by production code. Mirrors DemoPluginCounters on test-app-ios /
@@ -25,6 +28,11 @@ export interface DemoPluginCountersPluginShape {
   policyCreatedCount(opts: { type: string }): Promise<{ value: number }>;
   policyCandidatesCount(opts: { type: string }): Promise<{ value: number }>;
   resetPolicyCounters(): Promise<void>;
+  // Demo cache strategy (tester-plugins/demo_strategies.cpp; a JS twin on web).
+  strategiesLoaded(): Promise<{ loaded: boolean }>;
+  strategyCreatedCount(opts: { type: string }): Promise<{ value: number }>;
+  strategyHandledCount(opts: { type: string }): Promise<{ value: number }>;
+  resetStrategyCounters(): Promise<void>;
   // Example SQLite storage/index backend (tester-plugins/sqlite_adapters_example.cpp).
   sqliteLoaded(): Promise<{ loaded: boolean }>;
   sqliteIndexCreatedCount(): Promise<{ value: number }>;

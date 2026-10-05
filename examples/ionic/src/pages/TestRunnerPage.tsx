@@ -35,7 +35,7 @@ import { useCache, useEngine } from '../App';
 import { currentEngine, switchEngine } from '../engine';
 import { testRegistry } from '../testRegistry';
 import { DemoPluginCounters } from '../demoPluginCounters';
-import { demoWebPlugins } from '../demoPluginsWeb';
+import { CountedCacheFirstWeb, demoWebPlugins } from '../demoPluginsWeb';
 
 const TEST_SERVER =
   Capacitor.getPlatform() === 'android'
@@ -408,10 +408,13 @@ async function createTestCache(
      */
     plugins?: NativeMediaCacheConfig['plugins'];
     jsPlugins?: JsMediaCacheConfig['plugins'];
+    /** Configured strategies, the same split: C++ descriptors natively, JS instances for the JS engine. */
+    strategies?: NativeMediaCacheConfig['strategies'];
+    jsStrategies?: JsMediaCacheConfig['strategies'];
   },
 ): Promise<MediaCache> {
-  const { cookies, plugins, jsPlugins, ...common } = config;
-  const native = () => NativeMediaCache.create({ ...common, cookies, plugins });
+  const { cookies, plugins, jsPlugins, strategies, jsStrategies, ...common } = config;
+  const native = () => NativeMediaCache.create({ ...common, cookies, plugins, strategies });
   const js = () =>
     JsMediaCache.create({
       ...common,
@@ -423,6 +426,7 @@ async function createTestCache(
       // fetch's default, which still carries same-origin cookies.
       credentials: cookies === true ? 'include' : cookies === false ? 'omit' : undefined,
       plugins: jsPlugins,
+      strategies: jsStrategies,
       storage: jsStorageFor(common.name),
     });
   const device = currentEngine() === 'js' ? js : native;
@@ -1951,6 +1955,112 @@ const TestRunnerPage: React.FC = () => {
               freeC: fc, freeD: fd, evictCount,
             },
           };
+        } finally {
+          await scopedCache.destroy();
+        }
+      },
+    },
+    // ── Custom strategy e2e ──────────────────────────────────────────
+    // The demo `counted-cache-first` from
+    // `tester-plugins/demo_strategies.cpp` natively, its JS twin in
+    // `demoPluginsWeb.ts` on the JS engine. Cache-first with an
+    // `allowNetwork` option; the handled counter tells "refused by the
+    // strategy" apart from "never reached it" (an unknown type, say).
+    {
+      id: 'strategy-custom-loaded',
+      label: 'strategy: demo library loaded',
+      fn: async (): Promise<Result> => {
+        const { loaded } = await DemoPluginCounters.strategiesLoaded();
+        return { ok: loaded, data: { loaded } };
+      },
+    },
+    {
+      id: 'strategy-custom-by-type',
+      label: 'strategy: custom type per request + from stored entry',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const scopedCache = await createTestCache({
+          name: `strategy_by_type_${Date.now()}`,
+          strategies: [{ type }],
+          jsStrategies: [new CountedCacheFirstWeb()],
+        });
+        try {
+          const url = `${TEST_URL_A}?strategy-by-type=${Date.now()}`;
+          const first = await scopedCache.get(url, { strategy: type });
+          // No strategy: the entry's stored type picks the strategy again.
+          const second = await scopedCache.get(url);
+          const created = (await DemoPluginCounters.strategyCreatedCount({ type })).value;
+          const handled = (await DemoPluginCounters.strategyHandledCount({ type })).value;
+          const ok =
+            first !== null && !first.fromCache &&
+            second !== null && second.fromCache &&
+            created === 1 && handled === 2;
+          return {
+            ok,
+            data: { firstCache: first?.fromCache, secondCache: second?.fromCache, created, handled },
+          };
+        } finally {
+          await scopedCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'strategy-custom-configured',
+      label: 'strategy: configured options reach a bare-type request',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const scopedCache = await createTestCache({
+          name: `strategy_configured_${Date.now()}`,
+          strategies: [{ type, allowNetwork: false }],
+          jsStrategies: [new CountedCacheFirstWeb(false)],
+        });
+        try {
+          const url = `${TEST_URL_A}?strategy-configured=${Date.now()}`;
+          const refused = await scopedCache.get(url, { strategy: type }).then(
+            (r) => r === null,
+            () => true,
+          );
+          const cached = await scopedCache.has(url);
+          const created = (await DemoPluginCounters.strategyCreatedCount({ type })).value;
+          const handled = (await DemoPluginCounters.strategyHandledCount({ type })).value;
+          return {
+            ok: refused && !cached && created === 1 && handled === 1,
+            data: { refused, cached, created, handled },
+          };
+        } finally {
+          await scopedCache.destroy();
+        }
+      },
+    },
+    {
+      id: 'strategy-custom-request-options',
+      label: 'strategy: per-request options build a one-off instance',
+      fn: async (): Promise<Result> => {
+        await DemoPluginCounters.resetStrategyCounters();
+        const type = 'counted-cache-first';
+        const scopedCache = await createTestCache({
+          name: `strategy_request_options_${Date.now()}`,
+          strategies: [{ type }],
+          jsStrategies: [new CountedCacheFirstWeb()],
+        });
+        try {
+          const url = `${TEST_URL_A}?strategy-request-options=${Date.now()}`;
+          // The JS engine ignores a custom descriptor's options (it resolves
+          // the registered instance), so it gets the configured twin instead.
+          const jsEngine = currentEngine() === 'js' || platform === 'web';
+          const strict = jsEngine ? new CountedCacheFirstWeb(false) : { type, allowNetwork: false };
+          const refused = await scopedCache.get(url, { strategy: strict }).then(
+            (r) => r === null,
+            () => true,
+          );
+          const after = await scopedCache.get(url, { strategy: type });
+          const created = (await DemoPluginCounters.strategyCreatedCount({ type })).value;
+          const handled = (await DemoPluginCounters.strategyHandledCount({ type })).value;
+          const ok =
+            refused && after !== null && !after.fromCache && created === 2 && handled === 2;
+          return { ok, data: { refused, afterCache: after?.fromCache, created, handled } };
         } finally {
           await scopedCache.destroy();
         }

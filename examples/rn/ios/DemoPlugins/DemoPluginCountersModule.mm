@@ -11,6 +11,7 @@
 
 #import "demo_plugins.h"
 #import "demo_eviction_policies.h"
+#import "demo_strategies.h"
 #import "sqlite_adapters_example.h"
 
 @interface DemoPluginCounters : NSObject <RCTBridgeModule>
@@ -68,6 +69,35 @@ RCT_EXPORT_METHOD(resetPolicyCounters:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject)
 {
     mc_demo_policy_reset_counters();
+    resolve(@(YES));
+}
+
+// ─── Cache-strategy counter surface ──────────────────────────────────
+
+RCT_EXPORT_METHOD(strategiesLoaded:(RCTPromiseResolveBlock)resolve
+                            reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_demo_strategies_loaded() == 1));
+}
+
+RCT_EXPORT_METHOD(strategyCreatedCount:(NSString *)typeName
+                               resolve:(RCTPromiseResolveBlock)resolve
+                                reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_demo_strategy_created_count(typeName.UTF8String)));
+}
+
+RCT_EXPORT_METHOD(strategyHandledCount:(NSString *)typeName
+                               resolve:(RCTPromiseResolveBlock)resolve
+                                reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_demo_strategy_handled_count(typeName.UTF8String)));
+}
+
+RCT_EXPORT_METHOD(resetStrategyCounters:(RCTPromiseResolveBlock)resolve
+                                 reject:(RCTPromiseRejectBlock)reject)
+{
+    mc_demo_strategy_reset_counters();
     resolve(@(YES));
 }
 

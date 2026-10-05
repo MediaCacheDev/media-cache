@@ -56,6 +56,11 @@ class DemoPluginCountersPlugin : Plugin() {
         @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
         @JvmStatic external fun nativeResetPolicyCounters()
 
+        @JvmStatic external fun nativeStrategiesLoaded(): Boolean
+        @JvmStatic external fun nativeStrategyCreatedCount(type: String): Int
+        @JvmStatic external fun nativeStrategyHandledCount(type: String): Int
+        @JvmStatic external fun nativeResetStrategyCounters()
+
         @JvmStatic external fun nativeSqliteLoaded(): Boolean
         @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
         @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
@@ -128,6 +133,45 @@ class DemoPluginCountersPlugin : Plugin() {
     @PluginMethod
     fun resetPolicyCounters(call: PluginCall) {
         nativeResetPolicyCounters()
+        call.resolve()
+    }
+
+    // ─── Cache-strategy counter surface ──────────────────────────────
+
+    @PluginMethod
+    fun strategiesLoaded(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("loaded", nativeStrategiesLoaded())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun strategyCreatedCount(call: PluginCall) {
+        val type = call.getString("type")
+        if (type == null) {
+            call.reject("type is required")
+            return
+        }
+        val ret = JSObject()
+        ret.put("value", nativeStrategyCreatedCount(type))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun strategyHandledCount(call: PluginCall) {
+        val type = call.getString("type")
+        if (type == null) {
+            call.reject("type is required")
+            return
+        }
+        val ret = JSObject()
+        ret.put("value", nativeStrategyHandledCount(type))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun resetStrategyCounters(call: PluginCall) {
+        nativeResetStrategyCounters()
         call.resolve()
     }
 

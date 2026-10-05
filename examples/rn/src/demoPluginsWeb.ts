@@ -1,8 +1,9 @@
 /**
  * The web half of the demo plugins - JS twins of the four C++ plugins in
- * `native/tester-plugins/demo_plugins.cpp`, which every example app reaches
- * through a symlink (`android/app/src/main/cpp/`, `ios/DemoPlugins/`), plus
- * the counters the ops read back.
+ * `native/tester-plugins/demo_plugins.cpp` and of the strategy in
+ * `demo_strategies.cpp`, which every example app reaches through a symlink
+ * (`android/app/src/main/cpp/`, `ios/DemoPlugins/`), plus the counters the
+ * ops read back.
  *
  * Why twins rather than one implementation: a plugin's hooks run inside the
  * engine, and RN has two. The C++ engine is compiled into the app and named by
@@ -21,6 +22,7 @@
  * Not mirrored: `policy-*` and `sqlite-*`, which drive a C++ eviction-policy
  * registry and a C++ storage/index adapter. Neither has a web counterpart.
  */
+import { Strategy, type CachedMedia, type StrategyHandler } from 'media-cache';
 
 /** One counter per hook, mirroring the `Counters` struct in demo_plugins.cpp. */
 const counters: Record<string, number> = {};
@@ -96,6 +98,35 @@ export const demoWebPlugins = {
   }),
 };
 
+/** Per strategy type, mirroring the counters in demo_strategies.cpp. */
+const strategyCounters: Record<string, { created: number; handled: number }> = {};
+
+function strategyCounter(type: string): { created: number; handled: number } {
+  return (strategyCounters[type] ??= { created: 0, handled: 0 });
+}
+
+/**
+ * Twin of the C++ `counted-cache-first`. Construction counts as the factory
+ * call: the JS engine takes instances, so building one is where the C++ side
+ * would have run its factory.
+ */
+export class CountedCacheFirstWeb extends Strategy {
+  readonly type = 'counted-cache-first';
+
+  constructor(private readonly allowNetwork = true) {
+    super();
+    strategyCounter(this.type).created++;
+  }
+
+  async handle(h: StrategyHandler): Promise<CachedMedia> {
+    strategyCounter(this.type).handled++;
+    const hit = await h.cacheMatch();
+    if (hit) return hit;
+    if (!this.allowNetwork) throw new Error('counted-cache-first: network not allowed');
+    return h.fetchAndCachePut();
+  }
+}
+
 const nativeOnly = (what: string) => () => {
   // Answering zero would let a native-only op run green on web while
   // asserting nothing, so these say what is missing instead.
@@ -124,6 +155,21 @@ export const demoPluginCountersWeb = {
   },
   async reset(): Promise<boolean> {
     for (const k of Object.keys(counters)) delete counters[k];
+    return true;
+  },
+  async strategiesLoaded(): Promise<boolean> {
+    // Nothing to load: the twin is this module's export, and an op hands it
+    // to the JS engine itself.
+    return true;
+  },
+  async strategyCreatedCount(typeName: string): Promise<number> {
+    return strategyCounters[typeName]?.created ?? 0;
+  },
+  async strategyHandledCount(typeName: string): Promise<number> {
+    return strategyCounters[typeName]?.handled ?? 0;
+  },
+  async resetStrategyCounters(): Promise<boolean> {
+    for (const k of Object.keys(strategyCounters)) delete strategyCounters[k];
     return true;
   },
   policiesLoaded: nativeOnly('policiesLoaded'),

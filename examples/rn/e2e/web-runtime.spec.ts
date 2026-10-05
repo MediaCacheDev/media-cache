@@ -544,6 +544,16 @@ const PORTABLE_OPS: ReadonlyArray<{
       'plugin-evict-veto',
     ],
   },
+  {
+    // The demo C++ strategy's JS twin, counted the same way.
+    group: 'strategies',
+    ids: [
+      'strategy-custom-loaded',
+      'strategy-custom-by-type',
+      'strategy-custom-configured',
+      'strategy-custom-request-options',
+    ],
+  },
 ];
 
 for (const { group, slow, ids } of PORTABLE_OPS) {

@@ -88,6 +88,44 @@ class DemoPluginCounters {
     await _channel.invokeMethod<bool>('resetPolicyCounters');
   }
 
+  // ─── Cache-strategy counter surface ────────────────────────────────
+  //
+  // The shared `tester-plugins/demo_strategies.cpp` registers one
+  // `ICacheStrategy` factory, `counted-cache-first` (option
+  // `allowNetwork`, default true), at library-load time.
+
+  /// `true` when the demo strategy library is linked and its
+  /// `__attribute__((constructor))` has registered the factory.
+  static Future<bool> strategiesLoaded() async {
+    final result = await _channel.invokeMethod<bool>('strategiesLoaded');
+    return result ?? false;
+  }
+
+  /// How many instances the factory registered under [type] built since
+  /// the last [resetStrategyCounters].
+  static Future<int> strategyCreatedCount(String type) async {
+    final result = await _channel.invokeMethod<int>(
+      'strategyCreatedCount',
+      {'type': type},
+    );
+    return result ?? 0;
+  }
+
+  /// How many requests [type]'s `handle` resolved since the last
+  /// [resetStrategyCounters].
+  static Future<int> strategyHandledCount(String type) async {
+    final result = await _channel.invokeMethod<int>(
+      'strategyHandledCount',
+      {'type': type},
+    );
+    return result ?? 0;
+  }
+
+  /// Zeroes the demo strategy counters. Call from `setUp`.
+  static Future<void> resetStrategyCounters() async {
+    await _channel.invokeMethod<bool>('resetStrategyCounters');
+  }
+
   // ─── Example SQLite storage/index backend surface ──────────────────
   //
   // Backed by the same MethodChannel / native library as above - the

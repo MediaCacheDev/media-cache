@@ -1066,6 +1066,39 @@ describe("MediaCache Integration", () => {
     );
   });
 
+  // ── Custom strategy e2e: drives the demo C++ `ICacheStrategy` factory from
+  // `tester-plugins/demo_strategies.cpp`, compiled into the same
+  // tester-plugins target as the plugins and policies.
+
+  it("strategy: demo library loaded", async () => {
+    const r = await tapAndWaitForResult("strategy-custom-loaded");
+    assert.strictEqual(r.ok, true, `expected DemoPluginCounters.strategiesLoaded() === true, got: ${JSON.stringify(r)}`);
+  });
+
+  it("strategy: a custom type resolves per request and from the stored entry", async () => {
+    const r = await tapAndWaitForResult("strategy-custom-by-type");
+    assert.strictEqual(r.ok, true, `custom strategy by type failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.r1Cache, false, "first get should fetch");
+    assert.strictEqual(r.data?.r2Cache, true, "second get should hit through the stored type");
+    assert.strictEqual(r.data?.created, 1, `expected 1 instance (the configured one), got ${r.data?.created}`);
+    assert.strictEqual(r.data?.handled, 2, `expected both gets handled by the strategy, got ${r.data?.handled}`);
+  });
+
+  it("strategy: a configured instance's options reach a bare-type request", async () => {
+    const r = await tapAndWaitForResult("strategy-custom-configured");
+    assert.strictEqual(r.ok, true, `configured custom strategy failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.refused, true, "allowNetwork:false should refuse an uncached URL");
+    assert.strictEqual(r.data?.handled, 1, "the refusal must come from the strategy, not a lookup failure");
+  });
+
+  it("strategy: per-request options build a one-off instance", async () => {
+    const r = await tapAndWaitForResult("strategy-custom-request-options");
+    assert.strictEqual(r.ok, true, `per-request strategy options failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.refused, true, "the per-request allowNetwork:false should refuse");
+    assert.strictEqual(r.data?.r2Cache, false, "the registered instance should still fetch afterwards");
+    assert.strictEqual(r.data?.created, 2, `expected configured + one-off instance, got ${r.data?.created}`);
+  });
+
   // ── Custom eviction policy e2e: drives the three demo C++ `IEvictionPolicy`
   // factories from `tester-plugins/demo_eviction_policies.cpp`, compiled
   // alongside the plugin factories into the same tester-plugins target.

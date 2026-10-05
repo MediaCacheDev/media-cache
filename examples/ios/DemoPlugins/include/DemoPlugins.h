@@ -4,8 +4,8 @@
 /*
  * Module umbrella for the DemoPlugins SwiftPM target inside test-app-ios.
  *
- * The implementation lives in `demo_plugins.cpp` and
- * `demo_eviction_policies.cpp` - both symlinks into the shared repo-root
+ * The implementation lives in `demo_plugins.cpp`,
+ * `demo_eviction_policies.cpp` and `demo_strategies.cpp` - symlinks into the shared repo-root
  * `tester-plugins/` source tree. The matching private headers sit next
  * to the .cpp files so they can `#include "demo_plugins.h"` /
  * `#include "demo_eviction_policies.h"` at compile time. We re-declare
@@ -15,8 +15,9 @@
  * directly.
  *
  * Keep these declarations in sync with the shared
- * `tester-plugins/demo_plugins.h` and
- * `tester-plugins/demo_eviction_policies.h`.
+ * `tester-plugins/demo_plugins.h`,
+ * `tester-plugins/demo_eviction_policies.h` and
+ * `tester-plugins/demo_strategies.h`.
  */
 
 #ifdef __cplusplus
@@ -33,6 +34,12 @@ int mc_demo_policies_loaded(void);
 int mc_demo_policy_created_count(const char* typeName);
 int mc_demo_policy_candidates_count(const char* typeName);
 void mc_demo_policy_reset_counters(void);
+
+// ─── Cache-strategy counter API (see tester-plugins/demo_strategies.h) ─────
+int mc_demo_strategies_loaded(void);
+int mc_demo_strategy_created_count(const char* typeName);
+int mc_demo_strategy_handled_count(const char* typeName);
+void mc_demo_strategy_reset_counters(void);
 
 // ─── Example SQLite adapter API (see tester-plugins/sqlite_adapters_example.h) ─
 int mc_sqlite_example_loaded(void);

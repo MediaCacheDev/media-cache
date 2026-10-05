@@ -70,6 +70,27 @@ object DemoPluginCountersPlugin {
                         nativeResetPolicyCounters()
                         result.success(true)
                     }
+                    "strategiesLoaded" -> result.success(nativeStrategiesLoaded())
+                    "strategyCreatedCount" -> {
+                        val type = call.argument<String>("type")
+                        if (type == null) {
+                            result.error("bad_args", "type is required", null)
+                        } else {
+                            result.success(nativeStrategyCreatedCount(type))
+                        }
+                    }
+                    "strategyHandledCount" -> {
+                        val type = call.argument<String>("type")
+                        if (type == null) {
+                            result.error("bad_args", "type is required", null)
+                        } else {
+                            result.success(nativeStrategyHandledCount(type))
+                        }
+                    }
+                    "resetStrategyCounters" -> {
+                        nativeResetStrategyCounters()
+                        result.success(true)
+                    }
                     "sqliteLoaded" -> result.success(nativeSqliteLoaded())
                     "sqliteIndexCreatedCount" ->
                         result.success(nativeSqliteIndexCreatedCount())
@@ -92,6 +113,11 @@ object DemoPluginCountersPlugin {
     @JvmStatic external fun nativePolicyCreatedCount(type: String): Int
     @JvmStatic external fun nativePolicyCandidatesCount(type: String): Int
     @JvmStatic external fun nativeResetPolicyCounters()
+
+    @JvmStatic external fun nativeStrategiesLoaded(): Boolean
+    @JvmStatic external fun nativeStrategyCreatedCount(type: String): Int
+    @JvmStatic external fun nativeStrategyHandledCount(type: String): Int
+    @JvmStatic external fun nativeResetStrategyCounters()
 
     @JvmStatic external fun nativeSqliteLoaded(): Boolean
     @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int

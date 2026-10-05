@@ -67,6 +67,29 @@ class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
         promise.resolve(true)
     }
 
+    // ─── Cache-strategy counter surface (same .so, same module) ────────
+
+    @ReactMethod
+    fun strategiesLoaded(promise: Promise) {
+        promise.resolve(nativeStrategiesLoaded())
+    }
+
+    @ReactMethod
+    fun strategyCreatedCount(typeName: String, promise: Promise) {
+        promise.resolve(nativeStrategyCreatedCount(typeName))
+    }
+
+    @ReactMethod
+    fun strategyHandledCount(typeName: String, promise: Promise) {
+        promise.resolve(nativeStrategyHandledCount(typeName))
+    }
+
+    @ReactMethod
+    fun resetStrategyCounters(promise: Promise) {
+        nativeResetStrategyCounters()
+        promise.resolve(true)
+    }
+
     // ─── Example SQLite-adapter counter surface (same .so, same module) ───
     // Proves the RN app can drive a custom C++ storage/index backend from
     // tester-plugins/sqlite_adapters_example.cpp (not the cache core).
@@ -101,6 +124,11 @@ class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
         @JvmStatic external fun nativePolicyCreatedCount(typeName: String): Int
         @JvmStatic external fun nativePolicyCandidatesCount(typeName: String): Int
         @JvmStatic external fun nativeResetPolicyCounters()
+
+        @JvmStatic external fun nativeStrategiesLoaded(): Boolean
+        @JvmStatic external fun nativeStrategyCreatedCount(typeName: String): Int
+        @JvmStatic external fun nativeStrategyHandledCount(typeName: String): Int
+        @JvmStatic external fun nativeResetStrategyCounters()
 
         @JvmStatic external fun nativeSqliteLoaded(): Boolean
         @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
