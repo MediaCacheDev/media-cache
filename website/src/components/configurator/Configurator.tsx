@@ -453,6 +453,107 @@ const HYBRID_TARGETS = [
   { id: "android", label: "Android", icon: SiAndroid },
 ];
 
+// ─── Custom strategy ────────────────────────────────────────────────────────
+
+/** The "Custom" choice on the cache-level and per-item strategy pickers. */
+const CUSTOM_STRATEGY_ID = "custom-strategy";
+/** The type the generated code registers and selects a custom strategy by. */
+const CUSTOM_STRATEGY_TYPE = "my-strategy";
+const CUSTOM_STRATEGY_NATIVE_NOTE = "// registered with registerCacheStrategyFactory() in your app's C++";
+const CUSTOM_EVICTION_NOTE = "// registered with registerEvictionPolicyFactory() in your app's C++";
+const BUILT_IN_STRATEGIES = ["cache-first", "network-first", "stale-while-revalidate", "cache-only", "network-only"];
+
+const JS_CUSTOM_STRATEGY_IMPORT = 'import { Strategy, type StrategyHandler } from "media-cache";';
+const JS_CUSTOM_STRATEGY_CODE = `/** A cached copy first - even a stale one, refreshed behind it - else the network. */
+class MyStrategy extends Strategy {
+  readonly type = "${CUSTOM_STRATEGY_TYPE}";
+
+  async handle(h: StrategyHandler) {
+    const hit = await h.cacheMatch({ acceptStale: true });
+    if (hit) {
+      if (h.freshness !== "fresh") h.revalidate();
+      return hit;
+    }
+    return h.fetchAndCachePut();
+  }
+}`;
+
+const CPP_CUSTOM_STRATEGY_CODE = `// my_strategy.cpp - compiled into your app's native target
+#include <mediacache/cache_strategy.h>
+
+/** A cached copy first - even a stale one, refreshed behind it - else the network. */
+class MyStrategy final : public mediacache::ICacheStrategy {
+public:
+  std::string type() const override { return "${CUSTOM_STRATEGY_TYPE}"; }
+
+  mediacache::GetResult handle(mediacache::StrategyHandler& h) override {
+    mediacache::CacheMatchOptions match;
+    match.acceptStale = true;
+    if (auto hit = h.cacheMatch(match)) {
+      if (h.freshness() != mediacache::Freshness::Fresh) h.revalidate();
+      return *hit;
+    }
+    return h.fetchAndCachePut();
+  }
+};
+
+// Self-registers at library load; select it by type: "${CUSTOM_STRATEGY_TYPE}".
+__attribute__((constructor)) static void registerMyStrategy() {
+  mediacache::registerCacheStrategyFactory("${CUSTOM_STRATEGY_TYPE}",
+    [](const mediacache::ScalarConfig& /* cfg */) -> std::shared_ptr<mediacache::ICacheStrategy> {
+      return std::make_shared<MyStrategy>();
+    });
+}`;
+
+/** A strategy picker's choice id as the type it selects. */
+function strategyType(id: string): string {
+  return id === CUSTOM_STRATEGY_ID ? CUSTOM_STRATEGY_TYPE : id;
+}
+
+function isBuiltInStrategy(type: string): boolean {
+  return BUILT_IN_STRATEGIES.includes(type);
+}
+
+/** Where a native binding's custom type comes from, as a trailing comment; empty for a built-in. */
+function customStrategyNote(type: string): string {
+  return isBuiltInStrategy(type) ? "" : ` ${CUSTOM_STRATEGY_NATIVE_NOTE}`;
+}
+
+/** Where a JS-side request's custom type comes from, on whichever engines the stack runs. */
+function jsCustomStrategyNote(ctx: ConfigContext): string {
+  const js = isJsCore(ctx);
+  const cpp = isCppCore(ctx);
+  if (js && cpp) return " // MyStrategy on the JS core, registerCacheStrategyFactory() in your app's C++ on native";
+  if (js) return " // registered by MyStrategy in the cache config";
+  return ` ${CUSTOM_STRATEGY_NATIVE_NOTE}`;
+}
+
+/**
+ * A per-request custom type on the JS core must be registered with the cache,
+ * or the get rejects with UNKNOWN_STRATEGY. A cache-level `new MyStrategy()`
+ * registers it already; otherwise the JS factory lists it in `strategies`.
+ */
+function jsStrategiesEntry(ctx: ConfigContext, cacheLevelType: string, indent: string): string[] {
+  if (ctx.singleSelections.perItemStrategy !== CUSTOM_STRATEGY_ID) return [];
+  if (cacheLevelType === CUSTOM_STRATEGY_TYPE) return [];
+  return [`${indent}strategies: [new MyStrategy()], // registers "${CUSTOM_STRATEGY_TYPE}" for per-request use`];
+}
+
+/** `cache-first` → `cacheFirst`: the Swift and Dart member names of the built-ins. */
+function camelStrategy(type: string): string {
+  return type.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+}
+
+/** Swift's `CacheStrategy` for a type: `.cacheFirst`, or `.custom("my-strategy")`. */
+function swiftStrategy(type: string): string {
+  return isBuiltInStrategy(type) ? `.${camelStrategy(type)}` : `.custom(${JSON.stringify(type)})`;
+}
+
+/** Dart's `CacheStrategy` for a type: `CacheStrategy.cacheFirst`, or `CacheStrategy('my-strategy')`. */
+function dartStrategy(type: string): string {
+  return isBuiltInStrategy(type) ? `CacheStrategy.${camelStrategy(type)}` : `CacheStrategy('${type}')`;
+}
+
 // ─── Feature Sections (JS Core) ─────────────────────────────────────────────
 
 const JS_FEATURES: FeatureSection[] = [
@@ -589,20 +690,14 @@ class MyIndexAdapter implements IndexAdapter {
       {
         id: "custom-eviction", label: "Custom", icon: LuWrench, description: "Implement your own eviction strategy",
         configEntry: "evictionPolicy: new MyEvictionPolicy()",
-        interfaceCode: `interface EvictionPolicy {
-  readonly name: string;
-  shouldEvict(entry: CacheEntry, now: number): boolean;
-  score(entry: CacheEntry, now: number): number;
-  onAccess(entry: CacheEntry): void;
-  onWrite(entry: CacheEntry): void;
-}
-
-class MyEvictionPolicy implements EvictionPolicy {
-  readonly name = "my-policy";
-  shouldEvict(entry, now) { /* ... */ return false; }
-  score(entry, now) { /* lower = evict first */ return 0; }
-  onAccess(entry) { /* update access metadata */ }
-  onWrite(entry) { /* update write metadata */ }
+        importLine: 'import type { CacheEntry, EvictionPolicy } from "media-cache";',
+        interfaceCode: `class MyEvictionPolicy implements EvictionPolicy {
+  readonly type = "my-policy";
+  onAccess(entry: CacheEntry, now: number) { entry.lastAccessedAt = now; }
+  // First to evict first.
+  getEvictionCandidates(entries: CacheEntry[]) {
+    return entries.slice().sort((a, b) => a.createdAt - b.createdAt);
+  }
 }`,
       },
     ],
@@ -619,6 +714,13 @@ class MyEvictionPolicy implements EvictionPolicy {
       { id: "stale-while-revalidate", label: "Stale-While-Revalidate", icon: LuRefreshCw, configEntry: 'strategy: "stale-while-revalidate"', description: "Serve stale from cache, revalidate in background" },
       { id: "cache-only", label: "Cache Only", icon: LuWifiOff, configEntry: 'strategy: "cache-only"', description: "Only serve from cache, error if missing" },
       { id: "network-only", label: "Network Only", icon: LuCloudDownload, configEntry: 'strategy: "network-only"', description: "Always fetch from network, don't cache" },
+      {
+        id: CUSTOM_STRATEGY_ID, label: "Custom", icon: LuWrench,
+        description: "Extend Strategy and answer requests with the handler's building blocks",
+        importLine: JS_CUSTOM_STRATEGY_IMPORT,
+        configEntry: "strategy: new MyStrategy()",
+        interfaceCode: JS_CUSTOM_STRATEGY_CODE,
+      },
     ],
   },
   {
@@ -1661,17 +1763,28 @@ __attribute__((constructor)) static void registerMyIndex() {
       { id: "lru", label: "LRU", description: "Least Recently Used" },
       { id: "lfu", label: "LFU", description: "Least Frequently Used" },
       { id: "decay", label: "Decay", isDefault: true, description: "Time-weighted decay with configurable half-life" },
-      { id: "custom", label: "Custom (C++)", description: "Implement IEvictionPolicy in C++", interfaceCode: `class IEvictionPolicy {
+      { id: "custom", label: "Custom (C++)", description: "Implement IEvictionPolicy in C++, register a factory, select it by type", interfaceCode: `// my_policy.cpp - compiled into your app's native target
+#include <mediacache/eviction_policy.h>
+
+class MyPolicy final : public mediacache::IEvictionPolicy {
 public:
-  virtual ~IEvictionPolicy() = default;
-  virtual std::string name() const = 0;
-  virtual double score(const CacheEntry& e, int64_t now) const = 0;
-  virtual void onAccess(CacheEntry& e) = 0;
-  virtual void onWrite(CacheEntry& e) = 0;
-  virtual bool shouldEvict(const CacheEntry& e, int64_t now) const = 0;
+  std::string type() const override { return "my-policy"; }
+  void onAccess(mediacache::CacheEntry& entry, int64_t nowMs) override {
+    entry.lastAccessedAt = nowMs;
+  }
+  // Up to \`count\` keys, first to evict first.
+  std::vector<std::string> getEvictionCandidates(
+      const std::unordered_map<std::string, mediacache::CacheEntry>& entries,
+      int count) override { return {}; }
 };
 
-// Register: mc_set_eviction_policy(cache, myPolicyPtr);` },
+// Self-registers at library load; select it by type: "my-policy".
+__attribute__((constructor)) static void registerMyPolicy() {
+  mediacache::registerEvictionPolicyFactory("my-policy",
+    [](const mediacache::ScalarConfig& /* cfg */) -> std::shared_ptr<mediacache::IEvictionPolicy> {
+      return std::make_shared<MyPolicy>();
+    });
+}` },
     ],
   },
   {
@@ -1685,6 +1798,11 @@ public:
       { id: "stale-while-revalidate", label: "Stale-While-Revalidate" },
       { id: "cache-only", label: "Cache Only" },
       { id: "network-only", label: "Network Only" },
+      {
+        id: CUSTOM_STRATEGY_ID, label: "Custom (C++)",
+        description: "Implement ICacheStrategy in C++, register a factory, select it by type",
+        interfaceCode: CPP_CUSTOM_STRATEGY_CODE,
+      },
     ],
   },
   // No "Video Player" picker here. The player is not a cache-init choice -
@@ -2126,8 +2244,9 @@ function ttlDayComment(days: number): string {
   return `${days} day${days !== 1 ? "s" : ""}`;
 }
 
-/** Kotlin's built-in for a strategy type: `CacheStrategy.CacheFirst`, `CacheStrategy.NetworkFirst()`. */
+/** Kotlin's `CacheStrategy` for a type: `CacheStrategy.CacheFirst`, `CacheStrategy.NetworkFirst()`, `CacheStrategy.Custom("my-strategy")`. */
 function kotlinStrategy(type: string): string {
+  if (!isBuiltInStrategy(type)) return `CacheStrategy.Custom(${JSON.stringify(type)})`;
   const name = type.replace(/(^|-)(\w)/g, (_, _sep: string, c: string) => c.toUpperCase());
   // NetworkFirst is a class (it carries fallbackAfterMs); the others are objects.
   return name === "NetworkFirst" ? "CacheStrategy.NetworkFirst()" : `CacheStrategy.${name}`;
@@ -2660,6 +2779,7 @@ const PER_ITEM_STRATEGIES: FeatureSection = {
     { id: "stale-while-revalidate", label: "Stale-While-Revalidate" },
     { id: "cache-only", label: "Cache Only" },
     { id: "network-only", label: "Network Only" },
+    { id: CUSTOM_STRATEGY_ID, label: "Custom", description: `Your own strategy, selected by its type ("${CUSTOM_STRATEGY_TYPE}")` },
   ],
 };
 
@@ -4114,6 +4234,12 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       }
     }
   }
+  const perItemStrategies = jsStrategiesEntry(ctx, strategyType(ctx.singleSelections.strategy ?? "cache-first"), "  ");
+  if (perItemStrategies.length > 0) {
+    imports.push(JS_CUSTOM_STRATEGY_IMPORT);
+    configLines.push(...perItemStrategies);
+    interfaces.push(JS_CUSTOM_STRATEGY_CODE);
+  }
 
   const fw = ctx.platform;
   // Provider import - frameworks with a provider always wrap the app in it,
@@ -4629,7 +4755,7 @@ function generateJsUsageCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPT
 
 /** Per-item options resolved from `ctx`, in a platform-agnostic shape. */
 interface PerItemValues {
-  strategy?: string;       // e.g. "cache-first" or undefined when "inherit"
+  strategy?: string;       // a type, e.g. "cache-first", or undefined when "inherit"
   /** Per-request TTL: unset (inherit), a literal 0, or a day count. */
   ttl: TtlChoice;
   cacheKey?: string;
@@ -4658,7 +4784,7 @@ function resolvePerItem(ctx: ConfigContext): PerItemValues {
   const priority = ctx.singleSelections.perItemPriority;
   const credentials = ctx.singleSelections.perItemCredentials;
   return {
-    strategy: strat && strat !== "inherit" ? strat : undefined,
+    strategy: strat && strat !== "inherit" ? strategyType(strat) : undefined,
     ttl: resolveItemTtl(ctx),
     cacheKey: getText(ctx, "perItemCacheKey"),
     filename: getText(ctx, "perItemFilename"),
@@ -4731,10 +4857,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
   // iOS (Swift)
   if (p === "ios") {
     const opts: string[] = [];
-    if (v.strategy) {
-      const swiftStrategy = v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
-      opts.push(`    strategy: .${swiftStrategy},`);
-    }
+    if (v.strategy) opts.push(`    strategy: ${swiftStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`    ttl: ${v.ttl.seconds}, // ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`    ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -4803,9 +4926,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
   // Android (Kotlin)
   if (p === "android") {
     const opts: string[] = [];
-    if (v.strategy) {
-      opts.push(`    strategy = ${kotlinStrategy(v.strategy)},`);
-    }
+    if (v.strategy) opts.push(`    strategy = ${kotlinStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`    ttl = ${v.ttl.seconds}L, // ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`    ttl = 0L, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`    cacheKey = ${JSON.stringify(v.cacheKey)},`);
@@ -4905,7 +5026,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (v.range.kind !== "bytes") lines.push(`opts.from_bytes = opts.to_bytes = -1;`);
     if (v.range.kind !== "seconds") lines.push(`opts.from_seconds = opts.to_seconds = -1;`);
     if (v.strategy) {
-      lines.push(`opts.strategy = ${JSON.stringify(v.strategy)}; // explicit - overrides the entry-stored strategy`);
+      const note = isBuiltInStrategy(v.strategy) ? " // explicit - overrides the entry-stored strategy" : customStrategyNote(v.strategy);
+      lines.push(`opts.strategy = ${JSON.stringify(v.strategy)};${note}`);
     } else if (verbose) {
       lines.push(`opts.strategy = NULL; // default - inherits the entry's / cache's strategy`);
     }
@@ -4982,7 +5104,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
   // Flutter (Dart)
   if (p === "flutter") {
     const opts: string[] = [];
-    if (v.strategy) opts.push(`  strategy: CacheStrategy.${v.strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+    if (v.strategy) opts.push(`  strategy: ${dartStrategy(v.strategy)},${customStrategyNote(v.strategy)}`);
     if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.seconds}, // seconds - ${ttlDayComment(v.ttl.days)}`);
     if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
     if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -5063,7 +5185,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
 
   // JS / Hybrid (JS side) - used for vanilla JS, React, RN web/JS path, Ionic, etc.
   const opts: string[] = [];
-  if (v.strategy) opts.push(`  strategy: "${v.strategy}",`);
+  if (v.strategy) opts.push(`  strategy: "${v.strategy}",${isBuiltInStrategy(v.strategy) ? "" : jsCustomStrategyNote(ctx)}`);
   if (v.ttl.kind === "days") opts.push(`  ttl: ${v.ttl.days} * 86_400, // ${ttlDayComment(v.ttl.days)} in seconds`);
   if (v.ttl.kind === "immediate") opts.push(`  ttl: 0, // expire immediately - this read revalidates`);
   if (v.cacheKey && urlSrc !== "resolver") opts.push(`  cacheKey: ${JSON.stringify(v.cacheKey)},`);
@@ -5231,7 +5353,7 @@ handle.on("downloadProgress", (event) => {
 function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): GeneratedCode {
   const p = ctx.platform;
   const eviction = ctx.singleSelections["native-eviction"] ?? "decay";
-  const strategy = ctx.singleSelections["native-strategy"] ?? "cache-first";
+  const strategy = strategyType(ctx.singleSelections["native-strategy"] ?? "cache-first");
   const maxSize = ctx.numbers.maxSize ?? DEFAULT_MAX_CACHE_SIZE_MB;
   const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
   const evictionAtDefault = eviction === "decay";
@@ -5264,9 +5386,8 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   if (p === "ios") {
     const swiftEviction: Record<string, string> = {
       lru: "LRUEvictionPolicy()", lfu: "LFUEvictionPolicy()",
-      decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
+      decay: "DecayEvictionPolicy()", custom: 'NativeCustomEvictionPolicy(type: "my-policy")',
     };
-    const swiftStrategy = strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     const swiftLines: string[] = [];
     // `location` + `name`, not a hand-assembled path: MediaCacheKit resolves
     // the directory and marks the persistent locations excluded from backup,
@@ -5330,12 +5451,12 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     if (swiftDecay) {
       swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs: ${swiftDecay.halfLifeMs}, sizeWeight: ${swiftDecay.sizeWeight}, ageWeight: ${swiftDecay.ageWeight})), // half-life ${swiftDecay.days} days`);
     } else if (!evictionAtDefault) {
-      swiftLines.push(`    evictionPolicy: ${swiftEviction[eviction] ?? "DecayEvictionPolicy()"},`);
+      swiftLines.push(`    evictionPolicy: ${swiftEviction[eviction] ?? "DecayEvictionPolicy()"},${eviction === "custom" ? ` ${CUSTOM_EVICTION_NOTE}` : ""}`);
     } else if (opts.verbose) {
       swiftLines.push(`    evictionPolicy: DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      swiftLines.push(`    strategy: .${swiftStrategy},`);
+      swiftLines.push(`    strategy: ${swiftStrategy(strategy)},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       swiftLines.push(`    strategy: .cacheFirst, // default`);
     }
@@ -5489,7 +5610,7 @@ player.play()`,
   if (p === "android") {
     const ktEviction: Record<string, string> = {
       lru: "LRUEvictionPolicy()", lfu: "LFUEvictionPolicy()",
-      decay: "DecayEvictionPolicy()", custom: "MyEvictionPolicy()",
+      decay: "DecayEvictionPolicy()", custom: 'NativeCustomEvictionPolicy("my-policy")',
     };
     const ktLines: string[] = [];
     // `location` + `name`, not a hand-assembled path: `MediaCache.create`
@@ -5559,12 +5680,12 @@ player.play()`,
     if (ktDecay) {
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(DecayEvictionConfig(decayHalfLifeMs = ${ktDecay.halfLifeMs}, sizeWeight = ${ktDecay.sizeWeight}, ageWeight = ${ktDecay.ageWeight})), // half-life ${ktDecay.days} days`);
     } else if (!evictionAtDefault) {
-      ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},`);
+      ktLines.push(`    evictionPolicy = ${ktEviction[eviction] ?? "DecayEvictionPolicy()"},${eviction === "custom" ? ` ${CUSTOM_EVICTION_NOTE}` : ""}`);
     } else if (opts.verbose) {
       ktLines.push(`    evictionPolicy = DecayEvictionPolicy(), // default`);
     }
     if (!strategyAtDefault) {
-      ktLines.push(`    strategy = ${kotlinStrategy(strategy)},`);
+      ktLines.push(`    strategy = ${kotlinStrategy(strategy)},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       ktLines.push(`    strategy = CacheStrategy.CacheFirst, // default`);
     }
@@ -5882,11 +6003,16 @@ player.play()`,
     cppCore.push(`config.max_size_bytes = ${DEFAULT_MAX_CACHE_SIZE_MB}LL * 1024 * 1024; // default - 500 MiB`);
   }
   if (!strategyAtDefault) {
-    cppCore.push(`config.strategy = ${JSON.stringify(strategy)};`);
+    cppCore.push(`config.strategy = ${JSON.stringify(strategy)};${customStrategyNote(strategy)}`);
   } else if (opts.verbose) {
     cppCore.push(`config.strategy = NULL; // default - "cache-first"`);
   }
-  if (!evictionAtDefault) {
+  if (eviction === "custom") {
+    cppCore.push(
+      `// config.eviction_policy takes the built-ins only. A custom policy goes through the C++ API:`,
+      `//   mediacache::MediaCacheConfig::evictionPolicy = mediacache::createEvictionPolicyFromFactory("my-policy");`,
+    );
+  } else if (!evictionAtDefault) {
     cppCore.push(`config.eviction_policy = ${evictionMap[eviction] ?? "MC_EVICTION_DECAY"};`);
   } else if (opts.verbose) {
     cppCore.push(`config.eviction_policy = MC_EVICTION_DECAY; // default`);
@@ -5944,11 +6070,21 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
   // C++ core's own - both always hold a value, so `??` cannot choose.
   const jsPickers = isJsCore(ctx);
   const eviction = (jsPickers ? ctx.singleSelections.eviction : ctx.singleSelections["native-eviction"]) ?? "decay";
-  const strategy = (jsPickers ? ctx.singleSelections.strategy : ctx.singleSelections["native-strategy"]) ?? "cache-first";
+  const strategy = strategyType((jsPickers ? ctx.singleSelections.strategy : ctx.singleSelections["native-strategy"]) ?? "cache-first");
+  const customStrategy = !isBuiltInStrategy(strategy);
+  // One type, two implementations: the JS core takes the class, the C++ core the registered factory.
+  const strategyEntry = (indent: string, native: boolean): string[] => {
+    if (customStrategy) {
+      return native
+        ? [`${indent}strategy: "${strategy}", ${CUSTOM_STRATEGY_NATIVE_NOTE}`]
+        : [`${indent}strategy: new MyStrategy(), // your Strategy subclass, type "${strategy}"`];
+    }
+    if (!strategyAtDefault) return [`${indent}strategy: "${strategy}",`];
+    return opts.verbose ? [`${indent}strategy: "cache-first", // default`] : [];
+  };
   const maxSizeAtDefault = maxSize === DEFAULT_MAX_CACHE_SIZE_MB;
   const evictionAtDefault = eviction === "decay";
   const customEviction = eviction === "custom" || eviction === "custom-eviction";
-  const CUSTOM_EVICTION_NOTE = "// registered with registerEvictionPolicyFactory() in your app's C++";
   const strategyAtDefault = strategy === "cache-first";
   // Data store for C++-core backends: default filesystem, or a custom
   // adapter registered from the app's own C++ (registerStorageAdapterFactory).
@@ -6182,18 +6318,15 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       return lines;
     };
 
-    const coreInner = (indent: string): string[] => {
+    const coreInner = (indent: string, native: boolean): string[] => {
       const lines: string[] = [];
       if (!maxSizeAtDefault) {
         lines.push(`${indent}maxSizeBytes: ${maxSize} * 1024 * 1024,`);
       } else if (opts.verbose) {
         lines.push(`${indent}maxSizeBytes: ${DEFAULT_MAX_CACHE_SIZE_MB} * 1024 * 1024, // default - 500 MiB`);
       }
-      if (!strategyAtDefault) {
-        lines.push(`${indent}strategy: "${strategy}",`);
-      } else if (opts.verbose) {
-        lines.push(`${indent}strategy: "cache-first", // default`);
-      }
+      lines.push(...strategyEntry(indent, native));
+      if (!native) lines.push(...jsStrategiesEntry(ctx, strategy, indent));
       {
         const vc = resolveVideoShape(ctx);
         if (vc.on) {
@@ -6297,7 +6430,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
         if (companion.importLine) coreImports.push(companion.importLine);
         inner.push(`    ${companion.entry}, // default - ${companion.note}`);
       }
-      inner.push(...coreInner("    "), ...rnJsEviction.lines, ...sharedExtras("    ", false));
+      inner.push(...coreInner("    ", false), ...rnJsEviction.lines, ...sharedExtras("    ", false));
       // JS-core-only extras (RAM read cache) - never emitted on native backends.
       if (ctx.toggles.memoryReadCache) {
         const memMb = ctx.numbers.memoryReadCacheMB ?? 50;
@@ -6316,7 +6449,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     function nativeBackendBlock(platform: string): string {
       // `name` comes from sharedExtras, which emits it unconditionally for
       // native backends - hardcoding it here too produced a duplicate key.
-      const inner = [...coreInner("    "), ...nativeOnly("    "), ...sharedExtras("    ", true)];
+      const inner = [...coreInner("    ", true), ...nativeOnly("    "), ...sharedExtras("    ", true)];
       return `  ${platform}: () => NativeMediaCache.create({\n${inner.join("\n")}\n  }),`;
     }
 
@@ -6577,7 +6710,7 @@ function Player({ url }) {
       );
     }
     if (!strategyAtDefault) {
-      flutterLines.push(`    strategy: CacheStrategy.${strategy.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())},`);
+      flutterLines.push(`    strategy: ${dartStrategy(strategy)},${customStrategyNote(strategy)}`);
     } else if (opts.verbose) {
       flutterLines.push(`    strategy: CacheStrategy.cacheFirst, // default`);
     }
@@ -6793,11 +6926,13 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  naming: "original", // default - keep server file names`);
     }
-    if (!strategyAtDefault) {
-      ionicLines.push(`  strategy: "${strategy}",`);
-    } else if (opts.verbose) {
-      ionicLines.push(`  strategy: "cache-first", // default`);
+    if (customStrategy) {
+      nativeLines.push(...strategyEntry("    ", true));
+      jsLines.push(...strategyEntry("    ", false));
+    } else {
+      ionicLines.push(...strategyEntry("  ", false));
     }
+    jsLines.push(...jsStrategiesEntry(ctx, strategy, "    "));
     if (customEviction) {
       nativeLines.push(`    evictionPolicy: "my-policy", ${CUSTOM_EVICTION_NOTE}`);
     } else if (!evictionAtDefault) {

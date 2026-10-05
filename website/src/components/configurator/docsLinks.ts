@@ -88,6 +88,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "eviction.custom-eviction": "eviction-cleanup/eviction-expiry#custom-eviction-policies",
   strategy: "core-concepts/cache-strategies",
   "strategy.stale-while-revalidate": "core-concepts/cache-strategies#reactive-stale-while-revalidate",
+  "strategy.custom-strategy": "core-concepts/cache-strategies#custom-strategies",
   http: "platform-integration/networking-http-adapters",
   "http.fetch": "platform-integration/networking-http-adapters#default-fetch--headers",
   "http.axios": "platform-integration/networking-http-adapters#axios",
@@ -112,6 +113,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "native-eviction.custom": "eviction-cleanup/eviction-expiry#custom-c-eviction-policies-ios--android",
   "native-strategy": "core-concepts/cache-strategies",
   "native-strategy.stale-while-revalidate": "core-concepts/cache-strategies#reactive-stale-while-revalidate",
+  "native-strategy.custom-strategy": "core-concepts/cache-strategies#custom-c-strategies",
 
   // Toggle cards
   proactiveSweep: "eviction-cleanup/proactive-storage-sweep#configuration",
@@ -182,6 +184,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "perItemStrategy.stale-while-revalidate": "core-concepts/cache-strategies#reactive-stale-while-revalidate",
   "perItemStrategy.cache-only": "core-concepts/cache-strategies",
   "perItemStrategy.network-only": "core-concepts/cache-strategies",
+  "perItemStrategy.custom-strategy": "core-concepts/cache-strategies#custom-strategies",
   perItemNaming: "storage/storage-layout-filenaming#naming-cache-level-and-per-request",
   perItemPriority: "getting-started/per-request-options",
   perItemCredentials: "platform-integration/networking-http-adapters#cookies-and-sessions",
