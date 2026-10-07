@@ -107,6 +107,11 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+            // Robolectric's ParcelFileDescriptor.close() reflects into
+            // FileDescriptor.fd, which JDK 17 closes off by default.
+            all {
+                jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
+            }
         }
     }
 

@@ -31,7 +31,7 @@ extension HlsProxyServer {
         }
         guard let entry else { return nil }
         do {
-            return try Data(contentsOf: URL(fileURLWithPath: entry.src))
+            return try entry.data()
         } catch {
             cache.log.warn(LogEvents.storageReadFailed, [
                 LogFields.cacheKey: key,
@@ -48,8 +48,7 @@ extension HlsProxyServer {
         guard let entry = try await cache.get(url, strategy: strategy).value else {
             throw NSError(domain: "MediaCache", code: -1, userInfo: [NSLocalizedDescriptionKey: "Cache returned nil for \(url)"])
         }
-        let data = try Data(contentsOf: URL(fileURLWithPath: entry.src))
-        return (data, entry.fromCache)
+        return (try entry.data(), entry.fromCache)
     }
 
     /// Fetch and cache, returning only the raw data. Throws on failure.

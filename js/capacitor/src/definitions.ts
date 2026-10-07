@@ -553,6 +553,12 @@ export interface NativeMediaCacheConfig {
    */
   staleIfError?: boolean | number;
   /**
+   * Native engine: the largest body a `'network-only'` get holds in memory,
+   * in bytes. A larger one fails with `BODY_TOO_LARGE` before it is read in
+   * full. Omitted = 50 MB.
+   */
+  networkOnlyMaxBytes?: number;
+  /**
    * On-disk layout for cached entries inside the resolved cache directory.
    *
    * - `'mirror'` (default): cacheKey path segments preserved as folders

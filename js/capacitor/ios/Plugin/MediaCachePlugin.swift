@@ -389,6 +389,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             cookies: config["cookies"] as? Bool ?? true,
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError: (config["staleIfError"] as? NSNumber)?.int64Value,
+            networkOnlyMaxBytes: (config["networkOnlyMaxBytes"] as? NSNumber)?.int64Value,
             plugins: plugins,
             storageAdapterType: storageAdapterType,
             storageAdapterConfig: storageAdapterConfig,
@@ -502,12 +503,20 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     // ⇒ no identity (a plain `get` has no handle here).
                     requestId: requestId
                 )).value
-                call.resolve([
-                    "src": result?.src ?? "",
+                var reply: [String: Any] = [
                     "fromCache": result?.fromCache ?? false,
                     "sizeBytes": result?.sizeBytes ?? 0,
                     "key": result?.key ?? "",
-                ])
+                ]
+                // A network-only body has no file for the webview to load, so
+                // it crosses as base64 and the JS side wraps it in a blob: URL.
+                if let result, result.isInMemory {
+                    reply["src"] = ""
+                    reply["body"] = try result.data().base64EncodedString()
+                } else {
+                    reply["src"] = result?.src ?? ""
+                }
+                call.resolve(reply)
             } catch {
                 call.reject(error.localizedDescription)
             }

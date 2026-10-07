@@ -159,7 +159,7 @@ TEST_F(StrategyConformanceTest, MatchesTheSharedConformanceCases) {
         GetResult r = engine->get(url, opts);
 
         std::string served;
-        if (!r.error.empty() || r.uri.empty()) {
+        if (!r.error.empty() || (r.uri.empty() && !r.body)) {
             served = "error";
         } else {
             served = bodyOfSize(r.sizeBytes);

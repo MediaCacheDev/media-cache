@@ -1118,15 +1118,27 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val negativeCacheJson = call.argument<String>("negativeCacheJson")
 
         runOffThread(result, logFor(call), call.method, getLane) {
-            NativeBridge.get(
+            getReply(NativeBridge.get(
                 cachePtr, url, strategy, strategyConfigJson, ttl,
                 cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, fromBytes, toBytes,
                 fromSeconds, toSeconds, version, requestId, negativeCacheJson,
                 call.long("connectTimeoutMs"), call.long("stallTimeoutMs")
-            )
+            ))
         }
+    }
+
+    /**
+     * `{json, body}`: a network-only body crosses as a `Uint8List` beside the
+     * JSON, so it is copied once rather than encoded into it.
+     */
+    private fun getReply(json: String): Map<String, Any?> {
+        val parsed = org.json.JSONObject(json)
+        val handle = parsed.optLong("bodyHandle", 0L)
+        if (handle == 0L) return mapOf("json" to json)
+        parsed.remove("bodyHandle")
+        return mapOf("json" to parsed.toString(), "body" to NativeBridge.takeBody(handle))
     }
 
     private fun handlePut(call: MethodCall, result: MethodChannel.Result) {

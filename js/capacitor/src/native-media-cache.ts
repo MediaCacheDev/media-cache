@@ -10,7 +10,7 @@
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
-import { attachBodyMethods } from './attach-body-methods';
+import { attachBodyMethods, attachInMemoryBody } from './attach-body-methods';
 import { base64ToArrayBuffer, stripFileUriScheme, toBase64 } from './bytes';
 import type {
   CompositeEntry,
@@ -28,6 +28,7 @@ import type {
   CacheMetrics,
   CacheStats,
   CachedMedia,
+  CachedMediaWire,
   CompositeMemberInfo,
   DownloadPriority,
   EventType,
@@ -179,6 +180,8 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
   private _logSubscription?: Promise<PluginListenerHandle>;
   /** Handles still loading, by key, so {@link cancelDownload} can settle them. */
   private _liveHandles = new Map<string, Set<Handle>>();
+  /** `blob:` URLs minted for network-only results, by key, for {@link release}. */
+  private _blobSrcs = new Map<string, Set<string>>();
 
   /** @internal Use {@link NativeMediaCache.create}. */
   constructor(init: NativeMediaCacheInit) {
@@ -390,8 +393,16 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     return this._plugin.clear({ cacheId: this._cacheId });
   }
 
-  /** A native `src` is a file, so there is nothing to free. */
-  async release(_key: string): Promise<void> {}
+  /**
+   * Revoke the `blob:` URLs minted for `key`'s network-only results. A stored
+   * result's `src` is a file, so there is nothing else to free.
+   */
+  async release(key: string): Promise<void> {
+    const urls = this._blobSrcs.get(key);
+    if (!urls) return;
+    for (const url of urls) URL.revokeObjectURL(url);
+    this._blobSrcs.delete(key);
+  }
 
   async setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
     return (await this._plugin.setVideoEvictionMode({ cacheId: this._cacheId, key, mode })).value;
@@ -867,7 +878,13 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
       // The plugins resolve an empty placeholder when the SDK's `get()`
       // returned null (e.g. network/403); normalising it lets the retry run.
       if (!raw || !raw.key) return null;
-      return attachBodyMethods(raw);
+      const { body, ...wire } = raw as CachedMediaWire & { body?: string };
+      if (body === undefined) return attachBodyMethods(wire);
+      const media = attachInMemoryBody(wire, base64ToArrayBuffer(body));
+      const owned = this._blobSrcs.get(media.key) ?? new Set<string>();
+      owned.add(media.src);
+      this._blobSrcs.set(media.key, owned);
+      return media;
     } catch (e) {
       if (resolver && isForbiddenError(e)) return null;
       throw e;

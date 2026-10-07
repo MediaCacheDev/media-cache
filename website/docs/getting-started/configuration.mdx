@@ -393,6 +393,7 @@ final cache = await MediaCache.create(CacheConfig(
   shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
   includeQueryString: true,
   staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+  networkOnlyMaxBytes: null,                        // largest networkOnly body held in memory - null (default) = 50 MB; larger fails with BODY_TOO_LARGE
   maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 3600000,                       // 1 hour
 
@@ -755,6 +756,7 @@ let cache = MediaCache.create(CacheConfig(
     ignoreServerHeaders: false,
     cookies: true,                                      // app's cookie store attached to cache requests (iOS HTTPCookieStorage)
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch - nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+    networkOnlyMaxBytes: nil,                           // largest .networkOnly body held in memory - nil (default) = 50 MB; larger fails with BODY_TOO_LARGE
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
@@ -883,6 +885,7 @@ val cache = MediaCache.create(context, CacheConfig(
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString = true,
     staleIfError = null,                                // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
+    networkOnlyMaxBytes = null,                         // largest NetworkOnly body held in memory - null (default) = 50 MB; larger fails with BODY_TOO_LARGE
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }

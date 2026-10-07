@@ -14,6 +14,11 @@ NS_ASSUME_NONNULL_BEGIN
  * answered from a remembered failure and no request was made.
  */
 @property (nonatomic, copy, readonly, nullable) NSString *errorCode;
+/**
+ * The body of a network-only result, held in memory (`uri` is empty then).
+ * Wraps the C++ buffer without copying it. nil for every stored result.
+ */
+@property (nonatomic, readonly, nullable) NSData *body;
 @end
 
 @interface MCCacheStats : NSObject

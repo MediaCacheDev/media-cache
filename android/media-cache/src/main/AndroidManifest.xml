@@ -2,4 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.mediacache">
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <provider
+            android:name="dev.mediacache.NetworkOnlyBodyProvider"
+            android:authorities="${applicationId}.mediacache.body"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
 </manifest>

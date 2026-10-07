@@ -485,6 +485,7 @@ class MediaCachePlugin : Plugin() {
             includeQueryString = config.optBoolean("includeQueryString", true),
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError = if (config.has("staleIfError")) config.optLong("staleIfError") else null,
+            networkOnlyMaxBytes = if (config.has("networkOnlyMaxBytes")) config.optLong("networkOnlyMaxBytes") else null,
             layout = config.optString("layout", "mirror"),
             naming = config.optString("naming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
@@ -591,7 +592,15 @@ class MediaCachePlugin : Plugin() {
                 )
                 val result: CachedMedia? = handle.await()
                 val ret = JSObject()
-                ret.put("src", result?.src ?: "")
+                if (result != null && result.isInMemory) {
+                    // The webview cannot load the content:// src, so the body
+                    // crosses as base64 and the JS side wraps it in a blob: URL.
+                    ret.put("src", "")
+                    ret.put("body", android.util.Base64.encodeToString(result.data(), android.util.Base64.NO_WRAP))
+                    result.release()
+                } else {
+                    ret.put("src", result?.src ?: "")
+                }
                 ret.put("fromCache", result?.fromCache ?: false)
                 ret.put("sizeBytes", result?.sizeBytes ?: 0)
                 ret.put("key", result?.key ?: "")

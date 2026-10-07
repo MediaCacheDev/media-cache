@@ -172,11 +172,25 @@ struct GetOptions {
     uint64_t requestId = 0;
 };
 
+/**
+ * Default cap on a network-only body. Network-only results are held in memory
+ * (nothing may be written), so an unbounded body would be an unbounded
+ * allocation; video belongs on `stream()`, large files on `network-first`.
+ */
+inline constexpr int64_t kDefaultNetworkOnlyMaxBytes = 50LL * 1024 * 1024;
+
 struct GetResult {
+    /** Path of the stored bytes. Empty when there is no file - see `body`. */
     std::string uri;
     bool fromCache = false;
     int64_t sizeBytes = 0;
     std::string key;
+    /**
+     * The bytes of a result that was never stored - a network-only get, whole
+     * or ranged - held in memory instead of a file. Null otherwise. Shared, so
+     * a copied result is cheap and the bytes live as long as any holder.
+     */
+    std::shared_ptr<const std::vector<uint8_t>> body;
     std::string error;
     /**
      * Stable code for a failure; empty on success and for failures that only
@@ -314,6 +328,8 @@ public:
      * {@link kStaleIfErrorUnlimited} (default) / 0 = never / >0 = seconds.
      */
     void setStaleIfError(int64_t value);
+    /** Largest network-only body held in memory; over it the get fails. <= 0 = default. */
+    void setNetworkOnlyMaxBytes(int64_t bytes);
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
     /**
@@ -377,6 +393,7 @@ private:
     std::shared_ptr<StrategyRegistry> strategyRegistry() const;
     int64_t ttl_ = kTtlUnset;
     int64_t staleIfError_ = kStaleIfErrorUnlimited;
+    std::atomic<int64_t> networkOnlyMaxBytes_{kDefaultNetworkOnlyMaxBytes};
     bool ignoreServerHeaders_ = false;
     bool includeQueryString_ = true;
     std::string naming_ = "original";
@@ -462,6 +479,13 @@ private:
                        CacheEntry entry, std::chrono::steady_clock::time_point startedAt);
     /** Network-only's fetch: bypasses the cache as a source of bytes and as a destination. */
     GetResult fetchWithoutStore(const std::string& key, const std::string& url, const GetOptions& opts);
+    /**
+     * One request whose body lands in `GetResult::body`, never on disk - the
+     * whole resource, or `[range->first, range->second)` (end exclusive). The
+     * body is capped at `networkOnlyMaxBytes_`.
+     */
+    GetResult fetchIntoMemory(const std::string& key, const std::string& url, const GetOptions& opts,
+                              std::optional<std::pair<int64_t, int64_t>> range);
     /** Fire-and-forget conditional refetch; a 304 refreshes the entry, a 200 replaces it. */
     void revalidateInBackground(const std::string& key, const std::string& url, const GetOptions& opts);
     /** `fetchAndStore` on a tracked worker thread, for a caller that may stop waiting. */

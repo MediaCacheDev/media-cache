@@ -168,45 +168,45 @@ TEST_F(CachePluginIntegrationTest, CacheWillReadDoesNotFireOnMiss) {
     EXPECT_EQ(plugin->reads_.size(), 0u);
 }
 
-TEST_F(CachePluginIntegrationTest, CacheWillWriteTransformsFileInPlace) {
-    // Plugin can xor-mask the on-disk file; next read sees masked bytes.
-    class XorPlugin : public CachePlugin {
+// cacheWillWrite observes or rejects; it does not transform. A rejected
+// download (here: a failed checksum) is discarded, so nothing stale or
+// unverified is served afterwards and the next get fetches again.
+TEST_F(CachePluginIntegrationTest, CacheWillWriteRejectionDiscardsTheDownload) {
+    class RejectingPlugin : public CachePlugin {
     public:
-        std::string name() const override { return "xor"; }
+        std::string name() const override { return "checksum"; }
         void cacheWillWrite(const PluginContext&, const std::string& path) override {
-            xorFile(path);
-        }
-    private:
-        void xorFile(const std::string& path) {
             std::ifstream in(path, std::ios::binary);
-            std::vector<char> buf((std::istreambuf_iterator<char>(in)), {});
-            in.close();
-            for (auto& b : buf) b ^= 0x55;
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            out.write(buf.data(), static_cast<std::streamsize>(buf.size()));
+            std::vector<char> bytes((std::istreambuf_iterator<char>(in)), {});
+            seenBytes = bytes.size();
+            if (rejecting) throw std::runtime_error("checksum mismatch");
         }
+        bool rejecting = true;
+        size_t seenBytes = 0;
     };
 
-    auto xor_ = std::make_shared<XorPlugin>();
+    auto checker = std::make_shared<RejectingPlugin>();
     MediaCacheConfig config;
-    config.basePath = tmpDir.string() + "_xor";
+    config.basePath = tmpDir.string() + "_reject";
     fs::create_directories(config.basePath);
     config.maxSizeBytes = 10 * 1024 * 1024;
     config.http = mockHttp;
-    config.plugins = {xor_};
-    MediaCache xorCache(config);
+    config.plugins = {checker};
+    MediaCache checkedCache(config);
 
     std::string url = "https://example.com/e.mp4";
     setMockResponse(url, {'A', 'B', 'C', 'D'});
 
-    GetResult r = xorCache.get(url);
-    ASSERT_FALSE(r.uri.empty());
-    std::ifstream in(r.uri, std::ios::binary);
-    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), {});
-    ASSERT_EQ(bytes.size(), 4u);
-    // Each byte should be xor'd with 0x55
-    EXPECT_EQ(static_cast<uint8_t>(bytes[0]), 'A' ^ 0x55);
-    EXPECT_EQ(static_cast<uint8_t>(bytes[3]), 'D' ^ 0x55);
+    GetResult rejected = checkedCache.get(url);
+    EXPECT_FALSE(rejected.error.empty());
+    EXPECT_EQ(checker->seenBytes, 4u) << "the hook sees the complete, unmodified file";
+    EXPECT_TRUE(checkedCache.listAll().empty()) << "a rejected download must not be indexed";
+
+    checker->rejecting = false;
+    GetResult accepted = checkedCache.get(url);
+    EXPECT_TRUE(accepted.error.empty());
+    EXPECT_FALSE(accepted.fromCache) << "nothing was cached, so this is a fresh fetch";
+    EXPECT_EQ(mockHttp->getRequestCount(url), 2);
 
     fs::remove_all(config.basePath);
 }

@@ -226,6 +226,8 @@ class MediaCache {
       0 => -1,
       final v => v,
     };
+    // 0 (calloc default) = the core default.
+    configPtr.ref.networkOnlyMaxBytes = config.networkOnlyMaxBytes ?? 0;
 
     configPtr.ref.layout = switch (config.layout) {
       'flat' => 1,
@@ -497,7 +499,8 @@ class MediaCache {
     Future<CachedMedia?> callOnce(String u) async {
       try {
         if (_useChannel) {
-          return await _channel!.get(u, effectiveOpts, requestId: requestId);
+          return await _channel!.get(u, effectiveOpts,
+              requestId: requestId, onEmptySrcRead: _warnSrcUnavailable);
         }
         return _getNative(u, effectiveOpts, requestId);
       } catch (e) {
@@ -706,6 +709,36 @@ class MediaCache {
     }
   }
 
+  /// A view over a result's in-memory body, which owns it: the C++ buffer is
+  /// released when the view is garbage-collected, and is never copied.
+  Uint8List _bodyView(Pointer<Void> body) {
+    final b = _bindings!;
+    final size = b.bodySize(body);
+    if (size == 0) {
+      b.bodyRelease(body);
+      return Uint8List(0);
+    }
+    return b
+        .bodyData(body)
+        .asTypedList(size, finalizer: b.bodyReleasePtr, token: body);
+  }
+
+  bool _warnedSrcUnavailable = false;
+
+  void _warnSrcUnavailable(String key) {
+    if (_warnedSrcUnavailable) return;
+    _warnedSrcUnavailable = true;
+    _log.warn(LogEvents.storageSrcUnavailable, () => {
+          LogFields.cacheKey: key,
+          LogFields.message:
+              'src is empty: a network-only result is held in memory, not in a '
+                  'file, so no path points at it. Read it with data() / text() / '
+                  'json() - e.g. Image.memory(await media.data()). Warned once per '
+                  'cache.',
+          LogFields.reason: 'network_only_in_memory',
+        });
+  }
+
   CachedMedia? _getNative(String url, GetOptions opts, [int requestId = 0]) {
     final b = _bindings!;
     final urlPtr = url.toNativeUtf8();
@@ -825,20 +858,24 @@ class MediaCache {
         }
       }
 
+      final body = result.body == nullptr ? null : _bodyView(result.body);
       final src = result.uri == nullptr ? '' : result.uri.toDartString();
       final fromCache = result.fromCache != 0;
       final sizeBytes = result.sizeBytes;
 
-      if (src.isEmpty && !fromCache && sizeBytes == 0) {
+      if (src.isEmpty && !fromCache && sizeBytes == 0 && body == null) {
         // Soft miss (no error) - e.g. an unresolvable seconds-range window.
         return null;
       }
 
+      final key = result.key == nullptr ? '' : result.key.toDartString();
       return CachedMedia(
         src: src,
         fromCache: fromCache,
         sizeBytes: sizeBytes,
-        key: result.key == nullptr ? '' : result.key.toDartString(),
+        key: key,
+        body: body,
+        onEmptySrcRead: () => _warnSrcUnavailable(key),
       );
     } finally {
       calloc.free(urlPtr);
@@ -3040,7 +3077,7 @@ class Handle {
         ));
       } else {
         _setState(_state.copyWith(
-          src: result.src,
+          src: rawSrcOf(result),
           status: HandleStatus.cached,
           loading: false,
           entry: result,
@@ -3089,7 +3126,7 @@ class Handle {
   /// JS / Swift / Kotlin handles where the field is sync and `null`
   /// before resolution. Use [srcAsync] when you need to await
   /// completion explicitly.
-  String? get src => _state.src;
+  String? get src => _state.entry?.src ?? _state.src;
 
   /// Synchronous accessor for the resolved [CachedMedia] entry. `null`
   /// while loading / cancelled / errored. Same parity rationale as
@@ -3278,20 +3315,26 @@ class Handle {
 /// conditional export).
 extension CachedMediaBody on CachedMedia {
   File _srcAsFile() {
+    final src = rawSrcOf(this);
     final path = src.startsWith('file://') ? src.substring(7) : src;
     return File(path);
   }
 
-  /// Read the cached body as raw bytes.
+  /// Read the body as raw bytes - from memory for a result that was never
+  /// stored (`network-only`), otherwise from the cached file.
   ///
   /// Throws [FileSystemException] when the file is missing, unreadable,
   /// or [src] is a non-`file://` URI (e.g. an HLS proxy URL - those are
   /// streamed through the local proxy server, not materialised on disk).
-  Future<Uint8List> data() => _srcAsFile().readAsBytes();
+  Future<Uint8List> data() async =>
+      inMemoryBodyOf(this) ?? await _srcAsFile().readAsBytes();
 
-  /// Read the cached body as a UTF-8 string (mirrors `Response.text()`).
-  Future<String> text({Encoding encoding = utf8}) =>
-      _srcAsFile().readAsString(encoding: encoding);
+  /// Read the body as a string (mirrors `Response.text()`), UTF-8 by default.
+  Future<String> text({Encoding encoding = utf8}) async {
+    final body = inMemoryBodyOf(this);
+    if (body != null) return encoding.decode(body);
+    return _srcAsFile().readAsString(encoding: encoding);
+  }
 
   /// Read and JSON-parse the cached body as a [Map<String, dynamic>] -
   /// the common shape for JSON object payloads.

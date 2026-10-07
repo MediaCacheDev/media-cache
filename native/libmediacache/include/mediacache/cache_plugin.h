@@ -27,10 +27,15 @@ struct PluginContext {
 /**
  * Abstract plugin interface - the C++ equivalent of the JS `MediaCachePlugin`
  * type. The hook set is deliberately small (6 hooks) and mirrors the JS
- * surface 1:1, with one difference: the cache returns **file URIs** rather
- * than in-memory buffers, so `cacheWillWrite` / `cacheWillRead` operate on
- * file paths (plugins transform on-disk in place, e.g. encrypt into the same
- * path atomically).
+ * surface, with one difference: the cache returns **file URIs** rather than
+ * in-memory buffers, so `cacheWillWrite` / `cacheWillRead` are handed a file
+ * path, and they **observe or reject - they must not modify the file**. The
+ * path is the very file the caller receives, and on a hit it is often the
+ * stored entry itself: rewriting it in place would hand the caller the
+ * rewritten bytes and leave them at rest. That rules out encryption here -
+ * at-rest encryption belongs in a storage adapter, which sees every byte
+ * written. (The JS hooks differ: they take and return an `ArrayBuffer`, so
+ * they can transform.)
  *
  * All hooks run synchronously on the calling thread. Throwing from a hook
  * aborts the in-flight `get()` - the exception is caught by the engine, the
@@ -40,24 +45,18 @@ struct PluginContext {
  * Default implementations are no-ops / identity transforms so subclasses
  * only need to override the hooks they care about.
  *
- *     class EncryptPlugin : public mediacache::CachePlugin {
+ *     class ChecksumPlugin : public mediacache::CachePlugin {
  *     public:
- *         std::string name() const override { return "encrypt"; }
- *         void cacheWillWrite(const PluginContext&, const std::string& path) override {
- *             encryptFileInPlace(path, key_);
+ *         std::string name() const override { return "checksum"; }
+ *         void cacheWillWrite(const PluginContext& ctx, const std::string& path) override {
+ *             if (sha256OfFile(path) != expectedFor(ctx.url))
+ *                 throw std::runtime_error("checksum mismatch");  // not cached
  *         }
- *         void cacheWillRead(const PluginContext&, const std::string& path) override {
- *             decryptFileInPlace(path, key_);
- *         }
- *     private:
- *         std::string key_;
  *     };
  *
- *     mediacache::registerCachePluginFactory("encrypt",
- *         [](const ScalarConfig& cfg) -> std::shared_ptr<CachePlugin> {
- *             auto p = std::make_shared<EncryptPlugin>();
- *             p->key_ = configString(cfg, "key", "");
- *             return p;
+ *     mediacache::registerCachePluginFactory("checksum",
+ *         [](const ScalarConfig&) -> std::shared_ptr<CachePlugin> {
+ *             return std::make_shared<ChecksumPlugin>();
  *         });
  */
 class CachePlugin {
@@ -78,17 +77,17 @@ public:
         return key;
     }
 
-    /** Fired once per cache-hit path, before the URI is returned to the
-        caller. The plugin may transform the file at `filePath` in place
-        (decrypt / decompress / verify signature). Throwing aborts the read
-        and the caller receives an error. */
+    /** Fired once per whole-file cache hit, before the URI is returned to the
+        caller. Read-only: inspect the file at `filePath` (verify a signature
+        or checksum, audit) but do not modify it. Throwing fails this `get()`;
+        the entry stays cached - remove it yourself if it should go. */
     virtual void cacheWillRead(const PluginContext& /*ctx*/,
                                const std::string& /*filePath*/) {}
 
-    /** Fired after a download completes and the full file has been
-        assembled at `filePath`, before the URI is returned to the caller.
-        The plugin may transform the file in place (encrypt / sign / rewrite).
-        Throwing rolls the request back via the standard error path. */
+    /** Fired after a whole-file download completes and the file has been
+        assembled at `filePath`, before the entry is indexed. Read-only:
+        inspect the file but do not modify it. Throwing rejects the download -
+        it is discarded rather than cached, and the `get()` fails. */
     virtual void cacheWillWrite(const PluginContext& /*ctx*/,
                                 const std::string& /*filePath*/) {}
 
@@ -170,12 +169,10 @@ public:
     std::string runCacheKeyWillResolve(const PluginContext& ctx,
                                        const std::string& key);
 
-    /** Run `cacheWillRead` in order. No chaining - plugins transform the
-        file in-place. */
+    /** Run `cacheWillRead` in order; the first throw propagates. */
     void runCacheWillRead(const PluginContext& ctx, const std::string& filePath);
 
-    /** Run `cacheWillWrite` in order. No chaining - plugins transform the
-        file in-place. */
+    /** Run `cacheWillWrite` in order; the first throw propagates. */
     void runCacheWillWrite(const PluginContext& ctx, const std::string& filePath);
 
     /** Short-circuits on first `false`. Returns `true` iff all plugins

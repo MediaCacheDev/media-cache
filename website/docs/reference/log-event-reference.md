@@ -111,7 +111,7 @@ the situation provides them.
 | `storage.delete_failed` | `warn` | Bytes that were supposed to be removed are still there. The index has already forgotten them, so nothing will ever try again - the space stays used and the cache runs above its budget. Emitted at warn because it accumulates silently. | `reason` | `cacheKey`, `path`, `bytes`, `error`, `errorCode`, `plugin`, `message` |
 | `storage.corrupt` | `warn` | An on-disk structure could not be parsed and was reset or skipped. | `reason` | `cacheKey`, `path`, `error`, `errorCode` |
 | `storage.pressure` | `warn` | Low free space triggered a pressure response. | `freeBytes`, `thresholdBytes` | `freedBytes` |
-| `storage.src_unavailable` | `warn` | Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web - so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. | `cacheKey` | `message` |
+| `storage.src_unavailable` | `warn` | `src` is empty because no URL points at the bytes: either the storage is not file-backed and the runtime is not the web, or the result is a network-only one held in memory on a runtime with no in-memory URL (iOS, Flutter). Read them with `.data()`, call `.objectUrl()` for a blob URL where there is one, or configure a file-backed adapter. Emitted once per storage adapter (JS) or per cache (when an empty `src` is read): it is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. | `cacheKey` | `message` |
 
 ### `index`
 
@@ -285,3 +285,4 @@ Attached as `errorCode` on records that carry a failure, and returned by
 | `STRATEGY_RESULT_INVALID` | A strategy resolved with a result its own handler did not produce. |
 | `DEADLINE_EXCEEDED` | A strategy stopped waiting for a download at its deadline; the download itself keeps running. |
 | `BODY_UNAVAILABLE` | A response body was requested but is no longer available. |
+| `BODY_TOO_LARGE` | A network-only body exceeded networkOnlyMaxBytes. Network-only bodies are held in memory; use stream() for video or network-first for large files. |

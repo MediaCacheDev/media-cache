@@ -2,6 +2,7 @@ package dev.mediacache
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -16,7 +17,8 @@ import java.io.IOException
  *
  * Body methods read straight from the on-disk cache file pointed to by
  * `CachedMedia.src`, so we exercise them by writing temp files and pointing
- * `src` at them - no JNI / native cache involvement.
+ * `src` at them - no JNI / native cache involvement. A network-only result
+ * carries its body in memory instead.
  */
 class CachedMediaBodyTest {
 
@@ -83,6 +85,36 @@ class CachedMediaBodyTest {
         assertEquals(1, arr.getJSONObject(0).getInt("id"))
         assertEquals(2, arr.getJSONObject(1).getInt("id"))
         assertEquals(3, arr.getJSONObject(2).getInt("id"))
+    }
+
+    @Test
+    fun `a network-only body is read from memory`() {
+        val media = CachedMedia(
+            src = "",
+            fromCache = false,
+            sizeBytes = 0,
+            key = "https://cdn.example.com/live.json",
+            body = "{\"held\":\"in memory\"}".toByteArray(Charsets.UTF_8),
+        )
+        assertEquals("{\"held\":\"in memory\"}", media.text())
+        assertEquals("in memory", media.json().getString("held"))
+        assertArrayEquals("{\"held\":\"in memory\"}".toByteArray(Charsets.UTF_8), media.data())
+    }
+
+    @Test
+    fun `the body stays out of equality`() {
+        val bare = CachedMedia(src = "", fromCache = false, sizeBytes = 0, key = "k")
+        val withBody = CachedMedia("", false, 0, "k", byteArrayOf(1, 2, 3))
+        assertEquals(bare, withBody)
+        assertEquals(bare.hashCode(), withBody.hashCode())
+    }
+
+    @Test
+    fun `networkOnlyMaxBytes reaches the native config only when set`() {
+        val unset = MediaCache.nativeConfigJson(CacheConfig(basePath = "/c"), "/c")
+        val set = MediaCache.nativeConfigJson(CacheConfig(basePath = "/c", networkOnlyMaxBytes = 4096), "/c")
+        assertFalse(unset.has("networkOnlyMaxBytes"))
+        assertEquals(4096L, set.getLong("networkOnlyMaxBytes"))
     }
 
     @Test

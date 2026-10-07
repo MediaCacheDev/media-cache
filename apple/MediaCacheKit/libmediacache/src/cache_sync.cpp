@@ -180,7 +180,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
             if (!dirEntry.is_directory()) continue;
             const fs::path dir = dirEntry.path();
             const std::string name = dir.filename().string();
-            if (name == ".index" || name == ".assembled" || name == ".network-only") continue;  // internal
+            if (name == ".index" || name == ".assembled") continue;  // internal
 
             const std::string normalised = dir.lexically_normal().string();
             if (inFlightDirs.count(normalised) != 0) continue;

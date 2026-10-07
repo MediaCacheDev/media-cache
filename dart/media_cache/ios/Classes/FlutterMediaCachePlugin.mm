@@ -1461,9 +1461,20 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 @"key":       [NSString stringWithUTF8String:r.key.c_str()],
                 @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
             };
-            NSString *json = toJSON(dict);
+            // `{json, body}`: a network-only body crosses as a Uint8List
+            // beside the JSON, so it is copied once rather than encoded into it.
+            NSMutableDictionary *reply = [@{@"json": toJSON(dict)} mutableCopy];
+            if (r.body) {
+                auto owner = r.body;
+                NSData *bytes = owner->empty()
+                    ? [NSData data]
+                    : [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(owner->data())
+                                                   length:owner->size()
+                                              deallocator:^(void *, NSUInteger) { (void)owner; }];
+                reply[@"body"] = [FlutterStandardTypedData typedDataWithBytes:bytes];
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
-                result(json);
+                result(reply);
             });
         } @catch (NSException *ex) {
             dispatch_async(dispatch_get_main_queue(), ^{

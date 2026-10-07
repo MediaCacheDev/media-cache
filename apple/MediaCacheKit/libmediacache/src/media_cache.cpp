@@ -438,6 +438,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setStrategies({config.strategy, config.strategyConfig}, config.strategies);
     strategy_->setTtl(config.ttl);
     strategy_->setStaleIfError(config.staleIfError);
+    strategy_->setNetworkOnlyMaxBytes(config.networkOnlyMaxBytes);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
     strategy_->setNaming(config.naming);

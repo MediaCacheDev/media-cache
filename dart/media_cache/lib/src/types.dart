@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'log_vocabulary.dart';
 import 'logging.dart';
 
@@ -1101,6 +1103,11 @@ class CacheConfig {
   ///   - `0`              - never serve expired content,
   ///   - `> 0`            - only within N seconds past the entry's expiry.
   final int? staleIfError;
+
+  /// Largest body a [CacheStrategy.networkOnly] get holds in memory, in bytes.
+  /// A larger one fails with `BODY_TOO_LARGE` before it is read in full.
+  /// `null` = the core default (50 MB).
+  final int? networkOnlyMaxBytes;
   final SignedUrlResolver? resolveSignedUrl;
 
   /// Native C++ cache plugins registered via `registerCachePluginFactory()`
@@ -1204,6 +1211,7 @@ class CacheConfig {
     this.cookies = true,
     this.shareDartCookies = true,
     this.staleIfError,
+    this.networkOnlyMaxBytes,
     this.resolveSignedUrl,
     this.plugins = const [],
     this.storageAdapterType,
@@ -1668,20 +1676,45 @@ class CachedMedia {
   /// Capacitor / web `useCachedMedia` hooks. Pass it straight to
   /// `Image.file(File(result.src!))` or
   /// `VideoPlayerController.file(File(result.src!))`.
-  final String src;
+  ///
+  /// Empty (`''`) when the bytes are not in a file: a `network-only` result
+  /// keeps them in memory, since nothing may be written. Read them with
+  /// `data()` / `text()` / `json()` - `Image.memory(await media.data())`.
+  /// Reading an empty `src` logs a `storage.src_unavailable` warning, once
+  /// per cache.
+  String get src {
+    if (_src.isEmpty && _body != null) _onEmptySrcRead?.call();
+    return _src;
+  }
+
+  final String _src;
   final bool fromCache;
   final int sizeBytes;
   final String key;
   final String? error;
+  final Uint8List? _body;
+  final void Function()? _onEmptySrcRead;
 
   const CachedMedia({
-    required this.src,
+    required String src,
     required this.fromCache,
     required this.sizeBytes,
     required this.key,
     this.error,
-  });
+    Uint8List? body,
+    void Function()? onEmptySrcRead,
+  })  : _src = src,
+        _body = body,
+        _onEmptySrcRead = onEmptySrcRead;
 }
+
+/// [CachedMedia.src] without the empty-`src` warning, for SDK code that only
+/// passes it along. Not exported.
+String rawSrcOf(CachedMedia media) => media._src;
+
+/// The in-memory bytes of a result that was never stored, or `null`. Not
+/// exported.
+Uint8List? inMemoryBodyOf(CachedMedia media) => media._body;
 
 class CacheStats {
   final int totalSizeBytes;

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 
@@ -160,6 +159,7 @@ class MediaCacheChannel {
       // (`parseMediaCacheConfigJson`): 0 = never, >0 = seconds, omitted =
       // default (unlimited window).
       if (config.staleIfError != null) 'staleIfError': config.staleIfError,
+      if (config.networkOnlyMaxBytes != null) 'networkOnlyMaxBytes': config.networkOnlyMaxBytes,
       'plugins': config.plugins.map((p) {
         if (p is CachePluginConfig) {
           return {'type': p.type, ...p.config};
@@ -392,9 +392,9 @@ class MediaCacheChannel {
   }
 
   Future<CachedMedia?> get(String url, GetOptions opts,
-      {int requestId = 0}) async {
+      {int requestId = 0, void Function(String key)? onEmptySrcRead}) async {
     _checkDisposed();
-    final json = await _channel.invokeMethod<String>('get', {
+    final reply = await _channel.invokeMapMethod<String, Object?>('get', {
       'cachePtr': _cachePtr,
       'url': url,
       // Per-call identity for subscriber-aware cancellation; omitted when 0 so
@@ -435,7 +435,9 @@ class MediaCacheChannel {
       // plugin's handleGet maps it to mc_get_options_t.version.
       if (opts.version != null) 'version': opts.version,
     });
-    final map = jsonDecode(json!) as Map<String, dynamic>;
+    final map = jsonDecode(reply!['json'] as String) as Map<String, dynamic>;
+    // Set only for a network-only result, which is held in memory.
+    final body = reply['body'] as Uint8List?;
     // The C++ core reports failures on the wire `error` key (download
     // failure, cache-only miss, range fetch failure). Throw the real cause
     // - aligns with the JS core's rejection contract ("response or throw").
@@ -453,15 +455,18 @@ class MediaCacheChannel {
     final fromCache = map['fromCache'] as bool? ?? false;
     final sizeBytes = (map['sizeBytes'] as num?)?.toInt() ?? 0;
 
-    if (src.isEmpty && !fromCache && sizeBytes == 0) {
+    if (src.isEmpty && body == null && !fromCache && sizeBytes == 0) {
       // Soft miss (no error) - e.g. an unresolvable seconds-range window.
       return null;
     }
+    final key = map['key'] as String? ?? '';
     return CachedMedia(
       src: src,
       fromCache: fromCache,
       sizeBytes: sizeBytes,
-      key: map['key'] as String? ?? '',
+      key: key,
+      body: body,
+      onEmptySrcRead: onEmptySrcRead == null ? null : () => onEmptySrcRead(key),
     );
   }
 

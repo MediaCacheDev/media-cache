@@ -1050,8 +1050,28 @@ static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     if (!result.errorCode.empty()) {
         obj["errorCode"] = result.errorCode;
     }
+    // The caller must pass `bodyHandle` to `NativeBridge.takeBody` exactly
+    // once, or the body leaks.
+    if (result.body) {
+        obj["bodyHandle"] = reinterpret_cast<int64_t>(
+            new std::shared_ptr<const std::vector<uint8_t>>(result.body));
+    }
     std::string str = obj.dump();
     return env->NewStringUTF(str.c_str());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_dev_mediacache_NativeBridge_takeBody(JNIEnv* env, jobject, jlong handle) {
+    if (handle == 0) return nullptr;
+    std::unique_ptr<std::shared_ptr<const std::vector<uint8_t>>> holder(
+        reinterpret_cast<std::shared_ptr<const std::vector<uint8_t>>*>(handle));
+    const std::vector<uint8_t>& bytes = **holder;
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
+    if (out) {
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
+                                reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return out;
 }
 
 // Helper: call a Kotlin SignedUrlResolver from C++ via JNI.

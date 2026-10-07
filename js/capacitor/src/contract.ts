@@ -179,9 +179,9 @@ export interface MediaCache {
   /** Warm a time section of an HLS / DASH video. */
   warmVideoSection(url: string, options?: WarmVideoSectionOptions): Promise<WarmVideoSectionResult>;
   /**
-   * Free what backs `key`'s resolved `src`. On the JS engine that revokes the
-   * `blob:` URLs minted for it; on the native engine `src` is a file and this
-   * does nothing. Safe to call either way.
+   * Free what backs `key`'s resolved `src`: the `blob:` URLs minted for it -
+   * every result on the JS engine, network-only results on the native one,
+   * where any other `src` is a file. Safe to call either way.
    */
   release(key: string): Promise<void>;
   destroy(): Promise<void>;

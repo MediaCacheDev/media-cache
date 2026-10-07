@@ -313,6 +313,13 @@ object NativeBridge {
         connectTimeoutMs: Long = 0,
         stallTimeoutMs: Long = 0,
     ): String
+
+    /**
+     * Copy a network-only body out of native memory and free it. [handle] is
+     * the `bodyHandle` of a [get] result; take each one exactly once, or the
+     * body leaks.
+     */
+    external fun takeBody(handle: Long): ByteArray?
     external fun has(ptr: Long, key: String): Boolean
 
     /**

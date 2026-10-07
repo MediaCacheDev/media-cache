@@ -124,7 +124,7 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_LOG_EVENT_STORAGE_CORRUPT "storage.corrupt"
 /* Low free space triggered a pressure response. */
 #define MC_LOG_EVENT_STORAGE_PRESSURE "storage.pressure"
-/* Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web - so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
+/* `src` is empty because no URL points at the bytes: either the storage is not file-backed and the runtime is not the web, or the result is a network-only one held in memory on a runtime with no in-memory URL (iOS, Flutter). Read them with `.data()`, call `.objectUrl()` for a blob URL where there is one, or configure a file-backed adapter. Emitted once per storage adapter (JS) or per cache (when an empty `src` is read): it is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
 #define MC_LOG_EVENT_STORAGE_SRC_UNAVAILABLE "storage.src_unavailable"
 /* The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened. */
 #define MC_LOG_EVENT_INDEX_LOADED "index.loaded"
@@ -290,5 +290,6 @@ typedef void (*mc_log_callback_t)(int level, const char* event,
 #define MC_ERROR_STRATEGY_RESULT_INVALID "STRATEGY_RESULT_INVALID"
 #define MC_ERROR_DEADLINE_EXCEEDED "DEADLINE_EXCEEDED"
 #define MC_ERROR_BODY_UNAVAILABLE "BODY_UNAVAILABLE"
+#define MC_ERROR_BODY_TOO_LARGE "BODY_TOO_LARGE"
 
 #endif /* MEDIACACHE_LOG_EVENTS_H */

@@ -255,15 +255,27 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 @implementation MCGetResult
 - (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache
                   sizeBytes:(int64_t)sizeBytes key:(NSString *)key error:(NSString *)error
-                  errorCode:(NSString *)errorCode {
+                  errorCode:(NSString *)errorCode body:(NSData *)body {
     self = [super init];
     if (self) {
         _uri = [uri copy]; _fromCache = fromCache; _sizeBytes = sizeBytes;
         _key = [key copy]; _error = [error copy]; _errorCode = [errorCode copy];
+        _body = body;
     }
     return self;
 }
 @end
+
+/// The deallocator block owns a copy of the shared_ptr, so the bytes live
+/// exactly as long as the NSData does.
+static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& body) {
+    if (!body) return nil;
+    if (body->empty()) return [NSData data];
+    auto owner = body;
+    return [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(owner->data())
+                                        length:owner->size()
+                                   deallocator:^(void *, NSUInteger) { (void)owner; }];
+}
 
 @implementation MCCacheStats
 - (instancetype)initWith:(const mediacache::MediaCache::CacheStats&)s {
@@ -1094,7 +1106,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
                                   sizeBytes:r.sizeBytes
                                         key:[NSString stringWithUTF8String:r.key.c_str()]
                                       error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]
-                                  errorCode:r.errorCode.empty() ? nil : [NSString stringWithUTF8String:r.errorCode.c_str()]];
+                                  errorCode:r.errorCode.empty() ? nil : [NSString stringWithUTF8String:r.errorCode.c_str()]
+                                       body:bodyAsData(r.body)];
 }
 
 - (NSString *)put:(NSString *)url data:(NSData *)data options:(MCGetOptions *)opts {

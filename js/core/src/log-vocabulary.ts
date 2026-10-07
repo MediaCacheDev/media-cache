@@ -183,7 +183,7 @@ export const LogEvent = {
   storageCorrupt: "storage.corrupt",
   /** Low free space triggered a pressure response. */
   storagePressure: "storage.pressure",
-  /** Entries are cached but `src` is empty, because the storage is not file-backed and the runtime is not the web - so no URL points at the bytes. Read them with `.data()`, call `.objectUrl()` for a blob URL, or configure a file-backed adapter. Emitted once per storage adapter: memory is the default off the web, so this is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
+  /** `src` is empty because no URL points at the bytes: either the storage is not file-backed and the runtime is not the web, or the result is a network-only one held in memory on a runtime with no in-memory URL (iOS, Flutter). Read them with `.data()`, call `.objectUrl()` for a blob URL where there is one, or configure a file-backed adapter. Emitted once per storage adapter (JS) or per cache (when an empty `src` is read): it is a property of the configuration rather than an event, and repeating it on every read would drown the log it is meant to draw attention to. */
   storageSrcUnavailable: "storage.src_unavailable",
   /** The metadata index was loaded from disk. `mode` is `snapshot` when the consolidated copy in the meta doc was usable (one read) or `scan` when every per-entry record had to be opened. */
   indexLoaded: "index.loaded",
@@ -609,6 +609,8 @@ export const ERROR_CODES = {
   DEADLINE_EXCEEDED: "DEADLINE_EXCEEDED",
   /** A response body was requested but is no longer available. */
   BODY_UNAVAILABLE: "BODY_UNAVAILABLE",
+  /** A network-only body exceeded networkOnlyMaxBytes. Network-only bodies are held in memory; use stream() for video or network-first for large files. */
+  BODY_TOO_LARGE: "BODY_TOO_LARGE",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

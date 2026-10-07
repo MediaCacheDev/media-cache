@@ -178,23 +178,32 @@ TEST_F(StrategyTest, NetworkOnly) {
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
 
-static std::vector<uint8_t> readWholeFile(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+static std::vector<fs::path> filesUnder(const fs::path& dir) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    for (const auto& e : fs::recursive_directory_iterator(dir, ec)) {
+        if (e.is_regular_file()) files.push_back(e.path());
+    }
+    std::sort(files.begin(), files.end());
+    return files;
 }
 
-TEST_F(StrategyTest, NetworkOnly_ReturnsTheBodyAtAPathOutsideTheCache) {
+TEST_F(StrategyTest, NetworkOnly_ReturnsTheBodyInMemoryAndWritesNothing) {
     std::string url = "https://example.com/netonly-file.mp4";
     populateCache(url, {1, 1, 1});
     setMockResponse(url, {2, 2, 2, 2});
+    const auto filesBefore = filesUnder(tmpDir / "data");
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
     GetResult result = engine->get(url, opts);
 
-    ASSERT_FALSE(result.uri.empty()) << result.error;
-    EXPECT_EQ(readWholeFile(result.uri), (std::vector<uint8_t>{2, 2, 2, 2}));
-    EXPECT_EQ(fs::path(result.uri).extension(), ".mp4") << "players sniff the extension";
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    EXPECT_TRUE(result.uri.empty()) << "there is no file to point at";
+    ASSERT_TRUE(result.body);
+    EXPECT_EQ(*result.body, (std::vector<uint8_t>{2, 2, 2, 2}));
+    EXPECT_EQ(result.sizeBytes, 4);
+    EXPECT_EQ(filesUnder(tmpDir / "data"), filesBefore);
 
     auto entry = index->get(url);
     ASSERT_TRUE(entry.has_value());
@@ -202,21 +211,89 @@ TEST_F(StrategyTest, NetworkOnly_ReturnsTheBodyAtAPathOutsideTheCache) {
     EXPECT_EQ(store->readRange(url, 0, 3), (std::vector<uint8_t>{1, 1, 1}));
 }
 
-TEST_F(StrategyTest, NetworkOnly_BodyIsRemovedByClearAndWhenTheStoreReopens) {
-    std::string url = "https://example.com/netonly-gone.bin";
-    setMockResponse(url, {5, 5});
+TEST_F(StrategyTest, NetworkOnly_BodyOverTheCapFailsBeforeItIsRead) {
+    std::string url = "https://example.com/netonly-big.bin";
+    HttpResponse resp;
+    resp.statusCode = 200;
+    resp.body.assign(64, 7);
+    resp.headers["Content-Length"] = "64";
+    mockHttp->setResponse(url, resp);
+    engine->setNetworkOnlyMaxBytes(32);
+
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
+    GetResult result = engine->get(url, opts);
 
-    GetResult first = engine->get(url, opts);
-    ASSERT_TRUE(fs::exists(first.uri));
-    store->deleteAllData();
-    EXPECT_FALSE(fs::exists(first.uri));
+    EXPECT_EQ(result.errorCode, MC_ERROR_BODY_TOO_LARGE);
+    EXPECT_NE(result.error.find("networkOnlyMaxBytes"), std::string::npos) << result.error;
+    EXPECT_FALSE(result.body);
+    EXPECT_FALSE(engine->getFailure(url).has_value()) << "the origin answered fine";
+}
 
-    GetResult second = engine->get(url, opts);
-    ASSERT_TRUE(fs::exists(second.uri));
-    RangeStore reopened(tmpDir / "data");
-    EXPECT_FALSE(fs::exists(second.uri));
+TEST_F(StrategyTest, NetworkOnly_BodyOverTheCapFailsWithoutAContentLength) {
+    std::string url = "https://example.com/netonly-unannounced.bin";
+    setMockResponse(url, std::vector<uint8_t>(40000, 7));
+    engine->setNetworkOnlyMaxBytes(20000);
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    GetResult result = engine->get(url, opts);
+
+    EXPECT_EQ(result.errorCode, MC_ERROR_BODY_TOO_LARGE);
+    EXPECT_FALSE(result.body);
+}
+
+TEST_F(StrategyTest, NetworkOnly_RangeComesFromTheOriginIntoMemory) {
+    std::string url = "https://example.com/netonly-range.bin";
+    populateCache(url, {9, 9, 9, 9, 9, 9, 9, 9});
+    mockHttp->setRangeResponse(url, {0, 1, 2, 3, 4, 5, 6, 7});
+    const auto filesBefore = filesUnder(tmpDir / "data");
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    opts.fromBytes = 2;
+    opts.toBytes = 6;
+    GetResult result = engine->get(url, opts);
+
+    ASSERT_TRUE(result.error.empty()) << result.error;
+    ASSERT_TRUE(result.body);
+    EXPECT_EQ(*result.body, (std::vector<uint8_t>{2, 3, 4, 5})) << "not the cached 9s";
+    EXPECT_FALSE(result.fromCache);
+    EXPECT_TRUE(result.uri.empty());
+    EXPECT_EQ(getHeader(mockHttp->lastRequest(url)->headers, "Range"), "bytes=2-5");
+    EXPECT_EQ(filesUnder(tmpDir / "data"), filesBefore);
+    EXPECT_EQ(store->readRange(url, 0, 8), std::vector<uint8_t>(8, 9));
+}
+
+TEST_F(StrategyTest, NetworkOnly_RangeIsSlicedWhenTheOriginIgnoresRange) {
+    std::string url = "https://example.com/netonly-norange.bin";
+    setMockResponse(url, {0, 1, 2, 3, 4, 5, 6, 7});
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    opts.fromBytes = 5;
+    opts.toBytes = 8;
+    GetResult result = engine->get(url, opts);
+
+    ASSERT_TRUE(result.body) << result.error;
+    EXPECT_EQ(*result.body, (std::vector<uint8_t>{5, 6, 7}));
+    EXPECT_FALSE(index->get(url).has_value());
+}
+
+TEST_F(StrategyTest, NetworkOnly_FetchesTheSignedUrl) {
+    std::string url = "https://example.com/netonly-signed.bin";
+    std::string signedUrl = url + "?sig=abc";
+    setMockResponse(signedUrl, {4, 4});
+
+    GetOptions opts;
+    opts.strategy = CacheStrategy::NetworkOnly;
+    opts.resolveSignedUrl = [&](const std::string&) { return SignedUrlResult{signedUrl, 0}; };
+    GetResult result = engine->get(url, opts);
+
+    ASSERT_TRUE(result.body) << result.error;
+    EXPECT_EQ(*result.body, (std::vector<uint8_t>{4, 4}));
+    EXPECT_EQ(mockHttp->getRequestCount(signedUrl), 1);
+    EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
 
 TEST_F(StrategyTest, StaleWhileRevalidate) {

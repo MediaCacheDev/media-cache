@@ -685,6 +685,12 @@ std::shared_future<GetResult> StrategyEngine::fetchAndStoreDetached(const std::s
 
 GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::string& url,
                                             const GetOptions& opts) {
+    return fetchIntoMemory(key, url, opts, std::nullopt);
+}
+
+GetResult StrategyEngine::fetchIntoMemory(const std::string& key, const std::string& url,
+                                          const GetOptions& opts,
+                                          std::optional<std::pair<int64_t, int64_t>> range) {
     // Suppressed too, despite this strategy meaning "always go to the network".
     // The clash is only apparent: network-only is a statement about not reading
     // *bytes* from the cache, and this feature is not about bytes. Exempting it
@@ -701,8 +707,26 @@ GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::s
         events_->emit(ev);
     }
 
+    // Same signed-URL policy as the stored paths: reuse a recorded non-expired
+    // signature, mint a fresh one otherwise.
+    const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+    CallbackSignedUrlStore urlStore(
+        [this](const std::string& k) -> std::optional<SignedUrlResult> {
+            auto e = index_.get(k);
+            if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
+                return SignedUrlResult{e->url, e->signedUrlExpiresAt};
+            }
+            return std::nullopt;
+        },
+        /*save*/ [](const std::string&, const SignedUrlResult&) {},
+        /*erase*/ nullptr);
+    SignedUrlSession urlSession(resolver, urlStore);
+    urlSession.withLog(log_);
+    const ResolvedSignedUrl signedUrl = urlSession.resolve(key);
+    const std::string fetchUrl = signedUrl.url.empty() ? url : signedUrl.url;
+
     HttpRequest req;
-    req.url = url;
+    req.url = fetchUrl;
     req.method = "GET";
     // Network-only bypasses the cache as a *source of bytes*; it does not
     // discard what the entry remembers about how to reach the origin. The JS
@@ -712,15 +736,80 @@ GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::s
     auto storedEntry = index_.get(key);
     req.headers = replayRequestHeaders(storedEntry.has_value() ? &*storedEntry : nullptr, opts);
     req.applyTimeouts(opts.timeouts.over(downloads_.defaultTimeouts()));
+    if (range) {
+        req.headers["Range"] = "bytes=" + std::to_string(range->first) + "-" +
+                               std::to_string(range->second - 1);
+    }
+
+    // Nothing may be written, so the body is held in memory - and capped, since
+    // it is sized by the origin. Checked against Content-Length before any byte
+    // arrives, and again as bytes arrive, for a missing or wrong header.
+    const int64_t cap = networkOnlyMaxBytes_.load();
+    auto body = std::make_shared<std::vector<uint8_t>>();
+    int status = 0;
+    bool tooLarge = false;
+    const auto giveUpTooLarge = [&] {
+        tooLarge = true;
+        body->clear();
+        body->shrink_to_fit();
+        // Cancellation is per URL; a stored download of the same key may share it.
+        if (!downloads_.isKeyInFlight(key)) downloads_.http().cancel(fetchUrl);
+    };
 
     // This path bypasses the DownloadManager, so it has to time its own request
     // - otherwise its DownloadCompleted counts toward `avgNetworkLatencyMs`
     // carrying the default 0.
     const auto requestStartedAt = std::chrono::steady_clock::now();
-    HttpResponse resp = downloads_.http().execute(req);
+    HttpResponse resp;
+    downloads_.http().executeStreaming(
+        req,
+        [&](const uint8_t* data, size_t length) {
+            const bool success = status == 0 || (status >= 200 && status < 300);
+            if (tooLarge || !success) return;
+            if (static_cast<int64_t>(body->size() + length) > cap) {
+                giveUpTooLarge();
+                return;
+            }
+            body->insert(body->end(), data, data + length);
+        },
+        [&](const HttpResponse& final) { resp = final; },
+        [&](int statusCode, const std::unordered_map<std::string, std::string>& headers) {
+            status = statusCode;
+            if (statusCode < 200 || statusCode >= 300) return;
+            const auto contentLength = findHeader(headers, "Content-Length");
+            if (!contentLength) return;
+            const int64_t announced = std::strtoll(contentLength->c_str(), nullptr, 10);
+            if (announced > cap) {
+                giveUpTooLarge();
+            } else if (announced > 0) {
+                body->reserve(static_cast<size_t>(announced));
+            }
+        });
     const double requestLatencyMs = std::chrono::duration<double, std::milli>(
                                         std::chrono::steady_clock::now() - requestStartedAt)
                                         .count();
+
+    if (tooLarge) {
+        const std::string message =
+            "network-only: the response is larger than networkOnlyMaxBytes (" +
+            std::to_string(cap) +
+            " bytes). Network-only bodies are held in memory; use stream() for video, "
+            "or network-first to store large files";
+        if (events_) {
+            CacheEvent ev{};
+            ev.type = EventType::DownloadFailed;
+            ev.key = key;
+            ev.reason = message;
+            ev.httpStatus = status;
+            events_->emit(ev);
+        }
+        // Not remembered as a failure: the origin answered fine.
+        GetResult result;
+        result.key = key;
+        result.error = message;
+        result.errorCode = MC_ERROR_BODY_TOO_LARGE;
+        return result;
+    }
 
     // Any non-2xx is a failure - matches the JS core, which rejects on
     // `!response.ok` (a 404/403 must not report success).
@@ -742,11 +831,21 @@ GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::s
         return result;
     }
 
+    // An origin that ignores Range answers 200 with the whole resource.
+    if (range && resp.statusCode == 200) {
+        const auto size = static_cast<int64_t>(body->size());
+        const int64_t from = std::min(range->first, size);
+        const int64_t to = std::min(range->second, size);
+        body->erase(body->begin() + to, body->end());
+        body->erase(body->begin(), body->begin() + from);
+        body->shrink_to_fit();
+    }
+
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::DownloadCompleted;
         ev.key = key;
-        ev.sizeBytes = static_cast<int64_t>(resp.body.size());
+        ev.sizeBytes = static_cast<int64_t>(body->size());
         ev.latencyMs = requestLatencyMs;
         events_->emit(ev);
     }
@@ -754,14 +853,8 @@ GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::s
     GetResult result;
     result.key = key;
     result.fromCache = false;
-    result.sizeBytes = static_cast<int64_t>(resp.body.size());
-    // Every binding hands its caller a path, so the body has to land on disk -
-    // just not as a cache entry, which is the whole of network-only's promise.
-    if (auto path = store_.writeNetworkOnly(key, resp.body, urlExtensionSe(url))) {
-        result.uri = path->string();
-    } else {
-        result.error = "network-only: could not write the response body";
-    }
+    result.sizeBytes = static_cast<int64_t>(body->size());
+    result.body = std::move(body);
     return result;
 }
 
@@ -1286,6 +1379,40 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     // Persist call-time options as request defaults for replay on later refetches.
     applyRequestDefaultsToEntry(entry, opts);
 
+    GetResult result;
+    result.key = key;
+    result.fromCache = false;
+    result.sizeBytes = dr.bytesDownloaded;
+
+    if (effectiveTotal > 0) {
+        auto assembled = store_.assembleFile(key, effectiveTotal);
+        if (assembled.has_value()) {
+            result.uri = assembled->string();
+        }
+    }
+
+    // cacheWillWrite observes the fresh file and rejects it by throwing. It runs
+    // before the entry is indexed, so a rejected download is never served: its
+    // bytes are dropped, along with any older row for the key whose bytes the
+    // download has already overwritten.
+    try {
+        applyCacheWillWrite(plugins_, url, key, &opts, result.uri);
+    } catch (...) {
+        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORE_SKIPPED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                 log::reason("plugin-rejected"));
+        try {
+            store_.deleteAll(key);
+            index_.remove(key);
+        } catch (const std::exception& e) {
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
+                    log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                    log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
+                    log::reason("plugin-rejected-discard-failed"), log::err(e));
+        }
+        throw;
+    }
+
     // Any success voids the failure history - a single one, not a run of them,
     // because the alternative is an asset that recovered still being suppressed.
     // Before the put rather than after: `entry` is built fresh and carries no
@@ -1301,23 +1428,6 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         events_->emit(ev);
     }
 
-    GetResult result;
-    result.key = key;
-    result.fromCache = false;
-    result.sizeBytes = dr.bytesDownloaded;
-
-    if (effectiveTotal > 0) {
-        auto assembled = store_.assembleFile(key, effectiveTotal);
-        if (assembled.has_value()) {
-            result.uri = assembled->string();
-        }
-    }
-
-    // cacheWillWrite fires once per fresh download, after the assembled file
-    // is on disk but before the URI is returned. Plugins may transform the
-    // file in place (encrypt / sign / rewrite).
-    applyCacheWillWrite(plugins_, url, key, &opts, result.uri);
-
     return result;
 }
 
@@ -1330,6 +1440,12 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
     const StreamingFlags flags = streamingFlags(streaming);
     const bool preferCache = flags.readCache;
     const bool allowNetwork = flags.network;
+
+    // Network-only: the window comes from the origin into memory - no coverage
+    // read, nothing written, no entry - like a whole-file network-only get.
+    if (allowNetwork && !flags.writeCache) {
+        return fetchIntoMemory(key, url, opts, std::make_pair(fromBytes, toBytes));
+    }
 
     auto nowMs = []() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1853,6 +1969,10 @@ void StrategyEngine::setTtl(int64_t seconds) {
 
 void StrategyEngine::setStaleIfError(int64_t value) {
     staleIfError_ = value;
+}
+
+void StrategyEngine::setNetworkOnlyMaxBytes(int64_t bytes) {
+    networkOnlyMaxBytes_ = bytes > 0 ? bytes : kDefaultNetworkOnlyMaxBytes;
 }
 
 void StrategyEngine::setIgnoreServerHeaders(bool ignore) {

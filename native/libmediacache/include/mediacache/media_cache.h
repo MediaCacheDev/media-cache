@@ -143,6 +143,12 @@ struct MediaCacheConfig {
      * JSON accepts `true`/`false` or a number of seconds.
      */
     int64_t staleIfError = -1;
+    /**
+     * Largest network-only body, in bytes. Network-only results are held in
+     * memory rather than written, so a larger response fails with
+     * `BODY_TOO_LARGE`. <= 0 = default (50 MB).
+     */
+    int64_t networkOnlyMaxBytes = kDefaultNetworkOnlyMaxBytes;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     /** Cache-level transport timeouts; requests override field by field. */

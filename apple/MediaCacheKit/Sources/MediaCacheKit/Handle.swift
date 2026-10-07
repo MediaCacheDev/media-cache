@@ -415,7 +415,7 @@ public final class Handle: @unchecked Sendable {
                 let media = try await self?.task.value
                 self?.update {
                     $0.entry = media
-                    $0.src = media?.src
+                    $0.src = media?.rawSrc
                     if $0.status != .revalidated {
                         $0.status = .cached
                     }

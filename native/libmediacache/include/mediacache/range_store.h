@@ -230,24 +230,6 @@ public:
                         const std::filesystem::path& srcPath,
                         bool move);
 
-    /**
-     * Write the body of a network-only response where the caller can read it
-     * by path without it becoming a cache entry: under
-     * `baseDir_/.network-only/`, outside the index and the size budget, so a
-     * cached entry for the same key keeps its bytes. One file per key, replaced
-     * by the next network-only get for that key and removed by
-     * `deleteAllData`; the directory is emptied when the store opens. Not
-     * removed by `deleteAll(key)`, which runs on ordinary re-downloads and would
-     * pull the file from under a caller still reading it.
-     *
-     * `extension` (e.g. ".mp4", or empty) is kept so players that sniff the
-     * path still recognise the format. Returns the path, or nullopt when the
-     * file could not be written.
-     */
-    std::optional<std::filesystem::path> writeNetworkOnly(const std::string& key,
-                                                          const std::vector<uint8_t>& body,
-                                                          const std::string& extension);
-
     std::optional<std::vector<uint8_t>> readRange(const std::string& key, int64_t fromBytes, int64_t toBytes);
 
     // Zero-copy read: copies from mmap directly into caller-provided buffer.
@@ -423,7 +405,6 @@ private:
     /** On-disk temp path used to materialise a contiguous file from a non-FS
      *  storage adapter (assembleFile). Lives under `baseDir_/.assembled/`. */
     std::filesystem::path assembledPath(const std::string& key) const;
-    std::filesystem::path networkOnlyDir() const { return baseDir_ / ".network-only"; }
     /** Physical key (`<key>` sparse / `<key>#seg<N>` segmented) → on-disk path,
      *  applying the Mirror/Flat/Hashed layout + filename policy. This is the
      *  `PathResolver` handed to the default FilesystemStorageAdapter. Never

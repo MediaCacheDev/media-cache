@@ -20,12 +20,12 @@ import 'package:media_cache/src/bindings.dart';
 /// ```
 void main() {
   group('C struct mirrors', () {
-    test('mc_config_t', () => expect(sizeOf<McConfig>(), 488));
+    test('mc_config_t', () => expect(sizeOf<McConfig>(), 496));
     test('mc_get_options_t', () => expect(sizeOf<McGetOptions>(), 272));
     test('mc_entry_t', () => expect(sizeOf<McEntry>(), 176));
     test('mc_video_member_config_t',
         () => expect(sizeOf<McVideoMemberConfig>(), 184));
-    test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 48));
+    test('mc_get_result_t', () => expect(sizeOf<McGetResult>(), 56));
     test('mc_metrics_t', () => expect(sizeOf<McMetrics>(), 136));
     test('mc_event_t', () => expect(sizeOf<McEvent>(), 96));
   });

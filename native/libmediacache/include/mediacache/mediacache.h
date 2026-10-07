@@ -12,6 +12,7 @@ extern "C" {
 
 typedef void* mc_cache_t;
 typedef void* mc_session_t;
+typedef void* mc_body_t;
 
 /*
  * Retry configuration is expressed as a JSON string and applied identically at
@@ -269,6 +270,9 @@ typedef struct {
     // that keeps receiving bytes is never cut off.
     int64_t connect_timeout_ms;  // TCP + TLS handshake
     int64_t stall_timeout_ms;    // no bytes received for this long → abort the attempt
+    // Largest network-only body in bytes; network-only results are held in
+    // memory, so a larger response fails with BODY_TOO_LARGE. 0 = default (50 MB).
+    int64_t network_only_max_bytes;
 } mc_config_t;
 
 /*
@@ -413,6 +417,12 @@ typedef struct {
     // failed" from "we did not even ask"; mc_get_failure_json has the detail,
     // including when the asset will next be probed.
     const char* error_code;
+    // The bytes of a result that was never stored - a network-only get, whole
+    // or ranged - held in memory instead of a file; `uri` is empty then. NULL
+    // otherwise. The caller owns it: read it with mc_body_data / mc_body_size
+    // and free it with mc_body_release. Appended last for the Dart mirror (see
+    // mc_config_t.negative_cache_json).
+    mc_body_t body;
 } mc_get_result_t;
 
 // Get options - fromBytes from mc_get_options_init (declared after the struct), or
@@ -537,6 +547,12 @@ typedef struct {
 void mc_get_options_init(mc_get_options_t* options);
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
+
+/* mc_get_result_t.body accessors. The data pointer stays valid until
+ * mc_body_release; releasing NULL is a no-op. */
+const uint8_t* mc_body_data(mc_body_t body);
+int64_t mc_body_size(mc_body_t body);
+void mc_body_release(mc_body_t body);
 int mc_has(mc_cache_t cache, const char* key);
 
 /*

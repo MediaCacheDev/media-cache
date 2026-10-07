@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +41,9 @@ void main() {
         basePath: basePath,
         maxSizeBytes: 100 * 1024 * 1024,
       );
+
+  Map<String, Object?> getReply(Map<String, Object?> result, {Uint8List? body}) =>
+      {'json': jsonEncode(result), if (body != null) 'body': body};
 
   Future<void> initWithDefaults() async {
     nextResult = <String, dynamic>{'cachePtr': 42, 'connectivityPtr': 7};
@@ -87,6 +89,21 @@ void main() {
       expect(createCall.arguments['basePath'], isNull);
       expect(createCall.arguments['location'], 'files');
       expect(createCall.arguments['name'], 'thumbs');
+    });
+
+    test('init sends networkOnlyMaxBytes only when set', () async {
+      nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig(networkOnlyMaxBytes: 4096));
+      expect(log.firstWhere((c) => c.method == 'create').arguments['networkOnlyMaxBytes'], 4096);
+
+      log.clear();
+      cache = MediaCacheChannel(Log.silent);
+      nextResult = <String, dynamic>{'cachePtr': 16, 'connectivityPtr': 0};
+      await cache.init(const CacheConfig());
+      expect(
+          (log.firstWhere((c) => c.method == 'create').arguments as Map)
+              .containsKey('networkOnlyMaxBytes'),
+          isFalse);
     });
 
     test('init defaults to the reclaimable cache location', () async {
@@ -345,7 +362,7 @@ void main() {
 
     test('get sends a strategy\'s options as strategyConfigJson', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
       await cache.get('https://cdn.example.com/a',
           const GetOptions(strategy: NetworkFirst(fallbackAfterMs: 250)));
       expect(log[0].arguments['strategy'], 'network-first');
@@ -355,7 +372,7 @@ void main() {
 
     test('get leaves an unset strategy off the wire', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
+      nextResult = getReply({'src': '/c', 'fromCache': true, 'sizeBytes': 1, 'key': 'k'});
       await cache.get('https://cdn.example.com/a', const GetOptions());
       expect(log[0].arguments.containsKey('strategy'), isFalse);
       expect(log[0].arguments.containsKey('strategyConfigJson'), isFalse);
@@ -373,7 +390,7 @@ void main() {
   group('Core API', () {
     test('get serializes options and parses CachedMedia', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({
+      nextResult = getReply({
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
@@ -397,7 +414,7 @@ void main() {
 
     test('get omits an unset strategy so native resolves it', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
 
       await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
 
@@ -407,7 +424,7 @@ void main() {
 
     test('get sends only the timeouts the caller set', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
 
       await cache.get('https://cdn.example.com/v.mp4',
           const GetOptions(timeouts: TransportTimeouts(connectMs: 2000)));
@@ -422,7 +439,7 @@ void main() {
     // two guard the wire; the refcount semantics live in the native suite.
     test('get carries the caller identity that cancel will withdraw', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({
+      nextResult = getReply({
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
@@ -440,7 +457,7 @@ void main() {
 
     test('get omits the identity when there is no handle to cancel', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({
+      nextResult = getReply({
         'src': '/cached/video.mp4',
         'fromCache': true,
         'sizeBytes': 2048,
@@ -471,7 +488,7 @@ void main() {
 
     test('get returns null on empty result', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({
+      nextResult = getReply({
         'src': '',
         'fromCache': false,
         'sizeBytes': 0,
@@ -481,6 +498,26 @@ void main() {
         const GetOptions(),
       );
       expect(result, isNull);
+    });
+
+    test('get reads a network-only body from the reply, not a file', () async {
+      await initWithDefaults();
+      final warned = <String>[];
+      nextResult = getReply(
+        {'src': '', 'fromCache': false, 'sizeBytes': 0, 'key': 'live.json'},
+        body: Uint8List.fromList(utf8.encode('{"held":"in memory"}')),
+      );
+
+      final result = await cache.get(
+        'https://cdn.example.com/live.json',
+        const GetOptions(strategy: CacheStrategy.networkOnly),
+        onEmptySrcRead: warned.add,
+      );
+
+      expect(result, isNotNull);
+      expect(utf8.decode(inMemoryBodyOf(result!)!), '{"held":"in memory"}');
+      expect(result.src, '');
+      expect(warned, ['live.json']);
     });
 
     test('has returns true/false from native', () async {
@@ -984,7 +1021,7 @@ void main() {
 
     test('GetOptions.retry is serialised on per-request get', () async {
       await initWithDefaults();
-      nextResult = jsonEncode({
+      nextResult = getReply({
         'src': '', 'fromCache': false, 'sizeBytes': 0,
       });
       await cache.get('https://x', const GetOptions(

@@ -46,3 +46,27 @@ export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
     },
   };
 }
+
+/**
+ * A network-only result, whose body the plugin sent over the bridge because no
+ * file holds it. `src` is a `blob:` URL over the same bytes the readers return;
+ * the caller owns it and frees it with `URL.revokeObjectURL`.
+ */
+export function attachInMemoryBody(wire: CachedMediaWire, bytes: ArrayBuffer): CachedMedia {
+  const text = (): string => new TextDecoder('utf-8').decode(bytes);
+  return {
+    src: URL.createObjectURL(new Blob([bytes])),
+    fromCache: wire.fromCache,
+    sizeBytes: wire.sizeBytes,
+    key: wire.key,
+    async data(): Promise<ArrayBuffer> {
+      return bytes;
+    },
+    async text(): Promise<string> {
+      return text();
+    },
+    async json<T = unknown>(): Promise<T> {
+      return JSON.parse(text()) as T;
+    },
+  };
+}

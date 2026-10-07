@@ -59,7 +59,7 @@ Stream<CachedMediaState> buildWatchStream({
       }
 
       observedKey = result.key;
-      lastSrc = result.src;
+      lastSrc = rawSrcOf(result);
 
       // Pull mutable metadata so the version reflects entry-level state.
       // Tolerated to throw/return null - we still emit a src-only snapshot
@@ -84,7 +84,7 @@ Stream<CachedMediaState> buildWatchStream({
       lastVersion = version;
       lastEntry = result;
       controller.add(CachedMediaState(
-        src: result.src,
+        src: rawSrcOf(result),
         version: version,
         loading: false,
         status: HandleStatus.cached,

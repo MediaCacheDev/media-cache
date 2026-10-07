@@ -932,6 +932,12 @@ data class CacheConfig(
      */
     val staleIfError: Long? = null,
     /**
+     * Largest body a [CacheStrategy.NetworkOnly] get holds in memory, in bytes.
+     * A larger one fails with `BODY_TOO_LARGE` before it is read in full.
+     * `null` = the core default (50 MB).
+     */
+    val networkOnlyMaxBytes: Long? = null,
+    /**
      * Retry policy for this cache. `null` = use native defaults:
      * HTTP lane off, transport lane on (`waitForReconnect: true`,
      * `maxRetries: 3`).
@@ -1056,6 +1062,11 @@ data class CacheConfig(
  * used by the cross-platform [CachedMedia] types (TS / Dart / Swift) and
  * the `useCachedMedia` hooks. Pass [src] straight to
  * `BitmapFactory.decodeFile` / `MediaItem.fromUri`.
+ *
+ * A [CacheStrategy.NetworkOnly] result is held in memory and its [src] is a
+ * private `content://` URI that opens while this result is reachable (or
+ * until [release]). Load it with a `ContentResolver` consumer - Glide, Coil,
+ * `ImageView.setImageURI` - rather than as a file path.
  */
 data class CachedMedia(
     val src: String,
@@ -1064,11 +1075,44 @@ data class CachedMedia(
     val key: String,
 ) {
     /**
+     * The in-memory body of a network-only result, which [src] serves as a
+     * `content://` URI; null for stored results. Outside the constructor so it
+     * stays out of `equals`/`hashCode`, which would compare arrays by reference.
+     */
+    internal var body: ByteArray? = null
+        private set
+    private var released = false
+
+    /** True for a network-only result whose body [data] returns from memory (until [release]). */
+    val isInMemory: Boolean get() = body != null
+
+    internal constructor(src: String, fromCache: Boolean, sizeBytes: Long, key: String, body: ByteArray?) :
+        this(src, fromCache, sizeBytes, key) {
+        this.body = body
+    }
+
+    /**
+     * Free a network-only body now rather than when this result is garbage
+     * collected: [src] stops opening and [data] throws. Optional - the body
+     * goes anyway once nothing references this result. A no-op for stored
+     * results, whose [src] is a file.
+     *
+     * The `content://` [src] is tied to this instance, not to a [copy] of it.
+     */
+    fun release() {
+        if (body == null) return
+        body = null
+        released = true
+        if (src.startsWith("content://")) NetworkOnlyBodies.release(android.net.Uri.parse(src))
+    }
+
+    /**
      * Strip `file://` prefix from [src] so the path is usable with [File].
      * Crash-safe - non-`file://` schemes (HLS proxy URLs, etc.) are returned
      * as-is and will fail at [File.readBytes] time with a meaningful error.
      */
     private fun srcAsFile(): File {
+        if (released) throw java.io.IOException("network-only body for '$key' was released")
         val path = if (src.startsWith("file://")) src.removePrefix("file://") else src
         return File(path)
     }
@@ -1077,19 +1121,20 @@ data class CachedMedia(
      * Read the cached body as a raw byte array.
      *
      * Mirrors `Response.arrayBuffer()` / the cross-platform
-     * `CachedMedia.data()` method on TS / Swift / Dart. Reads directly from
-     * the on-disk cache file pointed to by [src] - bytes never cross the
-     * JNI bridge. Throws [java.io.IOException] when the file is missing,
+     * `CachedMedia.data()` method on TS / Swift / Dart. A network-only result
+     * returns its in-memory body; anything else is read directly from the
+     * on-disk cache file pointed to by [src] - bytes never cross the JNI
+     * bridge. Throws [java.io.IOException] when the file is missing,
      * unreadable, or [src] is a non-`file://` URI.
      *
      * Wrap in `withContext(Dispatchers.IO) { ... }` for use in coroutines -
      * disk reads will block the calling thread.
      */
-    fun data(): ByteArray = srcAsFile().readBytes()
+    fun data(): ByteArray = body ?: srcAsFile().readBytes()
 
     /** Read the cached body as a UTF-8 string (mirrors `Response.text()`). */
     fun text(charset: java.nio.charset.Charset = Charsets.UTF_8): String =
-        srcAsFile().readText(charset)
+        body?.toString(charset) ?: srcAsFile().readText(charset)
 
     /** Read and JSON-parse the cached body as a [JSONObject]. */
     fun json(): JSONObject = JSONObject(text())
@@ -3088,6 +3133,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
     private fun parseGetResult(jsonStr: String): CachedMedia? {
         val json = JSONObject(jsonStr)
+        val body = json.optLong("bodyHandle", 0L).takeIf { it != 0L }?.let(NativeBridge::takeBody)
         // The C++ core reports failures on `GetResult.error` (download
         // failure, cache-only miss, range fetch failure). Surface the real
         // cause instead of collapsing it into a null - aligns with the JS
@@ -3101,16 +3147,16 @@ class MediaCache private constructor(nativePtr: Long) {
         val src = json.optString("src", "")
         val fromCache = json.optBoolean("fromCache", false)
         val sizeBytes = json.optLong("sizeBytes", 0)
-        if (src.isEmpty() && !fromCache && sizeBytes == 0L) {
+        if (src.isEmpty() && body == null && !fromCache && sizeBytes == 0L) {
             // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return null
         }
-        return CachedMedia(
-            src = src,
-            fromCache = fromCache,
-            sizeBytes = sizeBytes,
-            key = json.optString("key", "")
-        )
+        val key = json.optString("key", "")
+        if (body == null) return CachedMedia(src, fromCache, sizeBytes, key)
+        val uri = NetworkOnlyBodies.newUri()
+        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, key, body).also { media ->
+            uri?.let { NetworkOnlyBodies.register(it, media) }
+        }
     }
 
     companion object {
@@ -3335,6 +3381,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("redactUrls", config.redactUrls)
                 put("ignoreServerHeaders", config.ignoreServerHeaders)
                 config.staleIfError?.let { put("staleIfError", it) }
+                config.networkOnlyMaxBytes?.let { put("networkOnlyMaxBytes", it) }
                 put("includeQueryString", config.includeQueryString)
                 put("layout", config.layout.lowercase())
                 put("naming", config.naming)

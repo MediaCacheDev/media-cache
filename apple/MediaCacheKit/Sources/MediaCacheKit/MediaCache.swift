@@ -771,6 +771,10 @@ public struct CacheConfig: @unchecked Sendable {
     ///   - `0`             - never serve expired content,
     ///   - `> 0`           - only within N seconds past the entry's expiry.
     public let staleIfError: Int64?
+    /// Largest body a `.networkOnly` get holds in memory, in bytes. A larger
+    /// one fails with `BODY_TOO_LARGE` before it is read in full. `nil` = the
+    /// core default (50 MB).
+    public let networkOnlyMaxBytes: Int64?
     public let resolveSignedUrl: SignedUrlResolver?
     /// Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
     ///
@@ -841,6 +845,7 @@ public struct CacheConfig: @unchecked Sendable {
         ignoreServerHeaders: Bool = false,
         cookies: Bool = true,
         staleIfError: Int64? = nil,
+        networkOnlyMaxBytes: Int64? = nil,
         resolveSignedUrl: SignedUrlResolver? = nil,
         plugins: [NativeCustomCachePlugin] = [],
         storageAdapterType: String? = nil,
@@ -886,6 +891,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.ignoreServerHeaders = ignoreServerHeaders
         self.cookies = cookies
         self.staleIfError = staleIfError
+        self.networkOnlyMaxBytes = networkOnlyMaxBytes
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
         self.storageAdapterType = storageAdapterType
@@ -984,27 +990,54 @@ public struct StoragePressureConfig: Sendable {
 /// and the `useCachedMedia` hooks. Pass `src` straight to
 /// `UIImage(contentsOfFile:)` / `AVPlayerItem(url: URL(fileURLWithPath:))`.
 public struct CachedMedia: Sendable {
-    public let src: String
+    /// Path of the cached file. Empty for a `.networkOnly` result: its body is
+    /// held in memory and iOS has no URL scheme that points at memory, so read
+    /// it with ``data()`` instead. Reading the empty value logs
+    /// `storage.src_unavailable` once per cache.
+    public var src: String {
+        if rawSrc.isEmpty, body != nil { onEmptySrcRead?() }
+        return rawSrc
+    }
     public let fromCache: Bool
     public let sizeBytes: Int64
     public let key: String
 
+    /// True for a `.networkOnly` result: its body is held in memory and
+    /// ``data()`` returns it; `src` is empty.
+    public var isInMemory: Bool { body != nil }
+
+    /// `src` without the empty-value warning, for internal reads.
+    internal let rawSrc: String
+    /// The in-memory body of a network-only result; nil for stored results.
+    internal let body: Data?
+    private let onEmptySrcRead: (@Sendable () -> Void)?
+
     public init(src: String, fromCache: Bool, sizeBytes: Int64, key: String) {
-        self.src = src
+        self.init(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key,
+                  body: nil, onEmptySrcRead: nil)
+    }
+
+    internal init(src: String, fromCache: Bool, sizeBytes: Int64, key: String,
+                  body: Data?, onEmptySrcRead: (@Sendable () -> Void)?) {
+        self.rawSrc = src
         self.fromCache = fromCache
         self.sizeBytes = sizeBytes
         self.key = key
+        self.body = body
+        self.onEmptySrcRead = onEmptySrcRead
     }
 
     /// Read the cached body as raw bytes (mirrors the JS `Response.arrayBuffer()`
     /// API and the cross-platform `CachedMedia.data()` method on TS / Kotlin /
-    /// Dart). Reads directly from the on-disk cache file pointed to by `src`.
+    /// Dart). A network-only result returns its in-memory body; anything else
+    /// is read from the on-disk cache file pointed to by `src`.
     ///
     /// Throws `CocoaError` when the file is missing, unreadable, or `src`
     /// is a non-`file://` URI (e.g. an HLS proxy URL - those are streamed
     /// through the local proxy server, not materialised on disk).
     public func data() throws -> Data {
-        let url = URL(fileURLWithPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src)
+        if let body { return body }
+        let url = URL(fileURLWithPath: rawSrc.hasPrefix("file://") ? String(rawSrc.dropFirst(7)) : rawSrc)
         return try Data(contentsOf: url, options: [.mappedIfSafe])
     }
 
@@ -1616,6 +1649,8 @@ public final class MediaCache: @unchecked Sendable {
     private var nextCancelId = 0
     /// Guards ``destroy()`` so the second call is a no-op. Under `lock`.
     private var destroyed = false
+    /// `storage.src_unavailable` is logged once per cache. Under `lock`.
+    private var warnedSrcUnavailable = false
     /// The cache-level strategy as the core resolved it - an unknown configured
     /// type reads back as `.cacheFirst`. Only the type: its options stay in the
     /// core, which applies them whenever a request names this type bare.
@@ -1746,6 +1781,9 @@ public final class MediaCache: @unchecked Sendable {
         // parseMediaCacheConfigJson understands `staleIfError` natively.
         if let sie = config.staleIfError {
             indexTuning["staleIfError"] = sie
+        }
+        if let cap = config.networkOnlyMaxBytes {
+            indexTuning["networkOnlyMaxBytes"] = cap
         }
         if let sp = config.storagePressure, sp.enabled {
             indexTuning["storagePressure"] = [
@@ -2117,19 +2155,36 @@ public final class MediaCache: @unchecked Sendable {
             }
             throw MediaCacheError.getFailed(message: message)
         }
-        if r.uri.isEmpty && !r.fromCache && r.sizeBytes == 0 {
+        if r.uri.isEmpty && r.body == nil && !r.fromCache && r.sizeBytes == 0 {
             // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return nil
         }
         // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors
         // C++ `mediacache::GetResult.uri`); the Swift-public
         // `CachedMedia.src` uses the cross-platform field name.
+        let key = r.key
         return CachedMedia(
             src: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
-            key: r.key
+            key: key,
+            body: r.body,
+            onEmptySrcRead: { [weak self] in self?.warnSrcUnavailableOnce(key: key) }
         )
+    }
+
+    private func warnSrcUnavailableOnce(key: String) {
+        lock.lock()
+        let first = !warnedSrcUnavailable
+        warnedSrcUnavailable = true
+        lock.unlock()
+        guard first else { return }
+        log.warn(LogEvents.storageSrcUnavailable, [
+            LogFields.cacheKey: key,
+            LogFields.reason: "network_only_in_memory",
+            LogFields.message: "A network-only body is held in memory and iOS has no URL for it, "
+                + "so src is empty. Read it with data(), or use network-first to get a file.",
+        ])
     }
 
     // MARK: Put
@@ -2660,11 +2715,11 @@ public final class MediaCache: @unchecked Sendable {
     /// ```
     #if canImport(UIKit)
     public func decodeImage(from result: CachedMedia) -> UIImage? {
-        decodeImage(forKey: result.key, fileURI: result.src)
+        decodeImage(forKey: result.key, fileURI: result.rawSrc, body: result.body)
     }
 
-    private func decodeImage(forKey key: String, fileURI: String) -> UIImage? {
-        if let data = mappedData(forKey: key), let image = UIImage(data: data) {
+    private func decodeImage(forKey key: String, fileURI: String, body: Data? = nil) -> UIImage? {
+        if let data = body ?? mappedData(forKey: key), let image = UIImage(data: data) {
             return image
         }
         if let image = UIImage(contentsOfFile: fileURI) { return image }
@@ -2774,7 +2829,7 @@ public final class MediaCache: @unchecked Sendable {
     ) -> Cancellable {
         bind(url: url, options: options) { [weak self, weak imageView] result in
             guard let self, let imageView else { return }
-            if let image = self.decodeImage(forKey: result.key, fileURI: result.src) {
+            if let image = self.decodeImage(forKey: result.key, fileURI: result.rawSrc, body: result.body) {
                 DispatchQueue.main.async { imageView.image = image }
             }
         }

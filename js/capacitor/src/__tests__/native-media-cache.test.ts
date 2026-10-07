@@ -1122,11 +1122,55 @@ describe('NativeMediaCache', () => {
       expect(mockNative.invalidateMany).toHaveBeenCalledTimes(1);
     });
 
-    it('release is a no-op that never reaches the bridge', async () => {
+    it('release never reaches the bridge', async () => {
       const cache = await createCache('cache-release');
       mockNative.release = vi.fn();
       await expect(cache.release('k')).resolves.toBeUndefined();
       expect(mockNative.release).not.toHaveBeenCalled();
+    });
+
+    describe('network-only results', () => {
+      const json = '{"held":"in memory"}';
+      let created: string[];
+      let revoked: string[];
+
+      beforeEach(() => {
+        created = [];
+        revoked = [];
+        URL.createObjectURL = vi.fn(() => {
+          const url = `blob:test/${created.length}`;
+          created.push(url);
+          return url;
+        });
+        URL.revokeObjectURL = vi.fn((url: string) => { revoked.push(url); });
+        mockNative.get.mockResolvedValue({
+          src: '', fromCache: false, sizeBytes: 0, key: 'live.json',
+          body: Buffer.from(json).toString('base64'),
+        });
+      });
+
+      it('serve the body sent over the bridge as a blob: URL', async () => {
+        const cache = await createCache('cache-network-only');
+        const media = await cache.get('https://cdn.test/live.json', { strategy: 'network-only' });
+
+        expect(media!.src).toBe('blob:test/0');
+        expect(await media!.text()).toBe(json);
+        expect(await media!.json()).toEqual({ held: 'in memory' });
+        expect(new TextDecoder().decode(await media!.data())).toBe(json);
+        expect(media).not.toHaveProperty('body');
+      });
+
+      it('have their blob: URLs revoked by release', async () => {
+        const cache = await createCache('cache-network-only-release');
+        await cache.get('https://cdn.test/live.json', { strategy: 'network-only' });
+        await cache.get('https://cdn.test/live.json', { strategy: 'network-only' });
+
+        await cache.release('live.json');
+
+        expect(revoked).toEqual(['blob:test/0', 'blob:test/1']);
+        await cache.release('live.json');
+        expect(revoked).toHaveLength(2);
+      });
     });
 
     it('does not answer `then`, so an instance is never mistaken for a promise', async () => {

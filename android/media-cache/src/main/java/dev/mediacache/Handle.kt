@@ -316,6 +316,16 @@ class Handle internal constructor(
     }
 
     /**
+     * Free the resolved entry's network-only body now; see
+     * [CachedMedia.release]. Optional - it goes anyway once neither this handle
+     * nor the entry is referenced. Mirrors the JS `handle.release()`. A no-op
+     * before the fetch resolves and for stored results.
+     */
+    fun release() {
+        mutableState.value.entry?.release()
+    }
+
+    /**
      * Reprioritise the in-flight fetch. No-op if the handle has
      * already resolved - once an entry is on disk there's nothing left
      * to reorder.

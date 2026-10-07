@@ -182,6 +182,10 @@ final class McConfig extends Struct {
   external int connectTimeoutMs;
   @Int64()
   external int stallTimeoutMs;
+
+  /// Largest network-only body in bytes; 0 = default (50 MB).
+  @Int64()
+  external int networkOnlyMaxBytes;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -213,6 +217,9 @@ final class McGetResult extends Struct {
   /// message. `"REQUEST_SUPPRESSED"` means the negative cache answered from a
   /// remembered failure and no request was made.
   external Pointer<Utf8> errorCode;
+  /// In-memory bytes of a result that was never stored (network-only); NULL
+  /// otherwise. Owned by the caller - free it with `mc_body_release`.
+  external Pointer<Void> body;
 }
 
 // ── mc_get_options_t ─────────────────────────────────────────────────────
@@ -372,6 +379,13 @@ typedef McGetNative = McGetResult Function(
     Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
 typedef McGetDart = McGetResult Function(
     Pointer<Void> cache, Pointer<Utf8> url, Pointer<McGetOptions> opts);
+
+typedef McBodyDataNative = Pointer<Uint8> Function(Pointer<Void> body);
+typedef McBodyDataDart = Pointer<Uint8> Function(Pointer<Void> body);
+typedef McBodySizeNative = Int64 Function(Pointer<Void> body);
+typedef McBodySizeDart = int Function(Pointer<Void> body);
+typedef McBodyReleaseNative = Void Function(Pointer<Void> body);
+typedef McBodyReleaseDart = void Function(Pointer<Void> body);
 
 typedef McHasNative = Int32 Function(Pointer<Void> cache, Pointer<Utf8> key);
 typedef McHasDart = int Function(Pointer<Void> cache, Pointer<Utf8> key);
@@ -1039,6 +1053,11 @@ class MediaCacheBindings {
   McCreateDart? createWithUrlsession;
   late final McDestroyDart destroy;
   late final McGetDart get;
+  late final McBodyDataDart bodyData;
+  late final McBodySizeDart bodySize;
+  late final McBodyReleaseDart bodyRelease;
+  /// `mc_body_release` as a finalizer, for views that own a body.
+  late final Pointer<NativeFinalizerFunction> bodyReleasePtr;
   late final McHasDart has;
   /// Looked up lazily - older embedded `libmediacache` binaries shipped
   /// before the `.put()` cross-SDK contract may be missing this symbol.
@@ -1157,6 +1176,13 @@ class MediaCacheBindings {
     destroy =
         _lib.lookupFunction<McDestroyNative, McDestroyDart>('mc_destroy');
     get = _lib.lookupFunction<McGetNative, McGetDart>('mc_get');
+    bodyData =
+        _lib.lookupFunction<McBodyDataNative, McBodyDataDart>('mc_body_data');
+    bodySize =
+        _lib.lookupFunction<McBodySizeNative, McBodySizeDart>('mc_body_size');
+    bodyRelease = _lib
+        .lookupFunction<McBodyReleaseNative, McBodyReleaseDart>('mc_body_release');
+    bodyReleasePtr = _lib.lookup<NativeFinalizerFunction>('mc_body_release');
     has = _lib.lookupFunction<McHasNative, McHasDart>('mc_has');
     try {
       put = _lib.lookupFunction<McPutNative, McPutDart>('mc_put');

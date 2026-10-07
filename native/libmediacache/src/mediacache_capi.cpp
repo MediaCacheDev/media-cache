@@ -51,6 +51,10 @@ mc_get_result_t failedGetResult() noexcept {
     return r;
 }
 
+struct BodyWrapper {
+    std::shared_ptr<const std::vector<uint8_t>> bytes;
+};
+
 struct SessionWrapper {
     std::shared_ptr<StreamingSession> session;
 };
@@ -347,6 +351,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         parseNegativeCachePolicyJson(std::string_view(c->negative_cache_json), cfg.negativeCache);
     }
     cfg.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms).over(cfg.timeouts);
+    if (c->network_only_max_bytes > 0) cfg.networkOnlyMaxBytes = c->network_only_max_bytes;
     if (c->connectivity) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
@@ -590,7 +595,20 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     out.key = storedKey.c_str();
     out.error = storedError.empty() ? nullptr : storedError.c_str();
     out.error_code = storedErrorCode.empty() ? nullptr : storedErrorCode.c_str();
+    out.body = r.body ? static_cast<mc_body_t>(new BodyWrapper{r.body}) : nullptr;
     return out;
+}
+
+const uint8_t* mc_body_data(mc_body_t body) {
+    return body ? static_cast<BodyWrapper*>(body)->bytes->data() : nullptr;
+}
+
+int64_t mc_body_size(mc_body_t body) {
+    return body ? static_cast<int64_t>(static_cast<BodyWrapper*>(body)->bytes->size()) : 0;
+}
+
+void mc_body_release(mc_body_t body) {
+    delete static_cast<BodyWrapper*>(body);
 }
 
 static GetOptions optsFromC(const mc_get_options_t* c) {

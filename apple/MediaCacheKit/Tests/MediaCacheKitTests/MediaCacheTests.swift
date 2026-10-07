@@ -446,6 +446,44 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertFalse(cache.has(server.url("/netonly.txt")))
     }
 
+    func testNetworkOnlyBodyIsReadFromMemory() async throws {
+        server.enqueue("{\"held\":\"in memory\"}")
+        let result = try await fetchAssertOk("/netonly.json", options: GetOptions(strategy: .networkOnly))
+
+        XCTAssertEqual(result.rawSrc, "")
+        XCTAssertEqual(try result.text(), "{\"held\":\"in memory\"}")
+        XCTAssertEqual(try result.json() as? [String: String], ["held": "in memory"])
+    }
+
+    func testNetworkOnlyEmptySrcWarnsOncePerCache() async throws {
+        let sink = RecordingLogger()
+        let logged = MediaCache(config: CacheConfig(basePath: basePath + "-logged", logger: sink))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "-logged") }
+        server.enqueue("one")
+        server.enqueue("two")
+
+        for path in ["/one.txt", "/two.txt"] {
+            let media = try await logged.get(server.url(path), options: GetOptions(strategy: .networkOnly)).value
+            XCTAssertEqual(media?.src, "")
+            XCTAssertEqual(media?.src, "")
+        }
+
+        XCTAssertEqual(sink.events(LogEvents.storageSrcUnavailable).count, 1)
+    }
+
+    func testNetworkOnlyBodyOverTheCapFails() async throws {
+        let capped = MediaCache(config: CacheConfig(basePath: basePath + "-capped", networkOnlyMaxBytes: 4))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "-capped") }
+        server.enqueue("more than four bytes")
+
+        do {
+            _ = try await capped.get(server.url("/big.txt"), options: GetOptions(strategy: .networkOnly)).value
+            XCTFail("a body over networkOnlyMaxBytes must fail")
+        } catch MediaCacheError.getFailed(let message) {
+            XCTAssertTrue(message.contains("networkOnlyMaxBytes"), message)
+        }
+    }
+
     func testCacheOnlyThrowsOnMiss() async throws{
         // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
         // terminal failure ("response or throw"), not a nil success.
