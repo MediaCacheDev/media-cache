@@ -3,8 +3,13 @@
 
 namespace mediacache {
 
-BlockingReader::BlockingReader(RangeStore& store, TeeBuffer& teeBuffer)
-    : store_(store), teeBuffer_(teeBuffer) {}
+BlockingReader::BlockingReader(RangeStore& store, TeeBuffer& teeBuffer,
+                               const SessionBuffers* sessionBuffers)
+    : store_(store), teeBuffer_(teeBuffer), sessionBuffers_(sessionBuffers) {}
+
+std::shared_ptr<SessionBuffer> BlockingReader::sessionBufferFor(const std::string& key) const {
+    return sessionBuffers_ ? sessionBuffers_->find(key) : nullptr;
+}
 
 bool BlockingReader::waitForRange(const std::string& key, int64_t fromBytes, int64_t toBytes,
                                   std::chrono::milliseconds timeout) {
@@ -17,9 +22,21 @@ bool BlockingReader::waitForRange(const std::string& key, int64_t fromBytes, int
     });
 }
 
+bool BlockingReader::waitForBuffered(SessionBuffer& buffer, int64_t fromBytes, int64_t toBytes,
+                                     std::chrono::milliseconds timeout) {
+    buffer.noteRead(fromBytes);
+    std::unique_lock<std::mutex> lock(mutex_);
+    return cv_.wait_for(lock, timeout, [&]() { return buffer.contains(fromBytes, toBytes); });
+}
+
 std::optional<std::vector<uint8_t>> BlockingReader::readBlocking(
     const std::string& key, int64_t fromBytes, int64_t toBytes,
     std::chrono::milliseconds timeout) {
+
+    if (auto buffer = sessionBufferFor(key)) {
+        if (!waitForBuffered(*buffer, fromBytes, toBytes, timeout)) return std::nullopt;
+        return buffer->read(fromBytes, toBytes);
+    }
 
     teeBuffer_.setReadCursor(key, fromBytes);
 
@@ -49,6 +66,11 @@ int BlockingReader::readBlockingInto(
     uint8_t* dest, size_t destSize,
     std::chrono::milliseconds timeout) {
 
+    if (auto buffer = sessionBufferFor(key)) {
+        if (!waitForBuffered(*buffer, fromBytes, toBytes, timeout)) return -1;
+        return buffer->read(fromBytes, toBytes, dest, destSize);
+    }
+
     teeBuffer_.setReadCursor(key, fromBytes);
 
     // Try TeeBuffer first (in-memory, no disk I/O)
@@ -70,6 +92,9 @@ int BlockingReader::readBlockingInto(
 }
 
 void BlockingReader::notifyDataAvailable() {
+    // Taken and dropped so that a reader between checking its range and
+    // starting to wait cannot miss this wake-up and sleep out its timeout.
+    { std::lock_guard<std::mutex> lock(mutex_); }
     cv_.notify_all();
 }
 

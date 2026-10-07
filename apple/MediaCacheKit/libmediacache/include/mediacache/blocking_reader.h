@@ -2,6 +2,7 @@
 #include "range_store.h"
 #include <cstdint>
 #include "logging.h"
+#include "session_buffer.h"
 #include "tee_buffer.h"
 #include <mutex>
 #include <condition_variable>
@@ -20,7 +21,12 @@ public:
      * standalone use of it (and most of the test suite) wants.
      */
     void setLog(log::Logger log) { log_ = std::move(log); }
-    BlockingReader(RangeStore& store, TeeBuffer& teeBuffer);
+    /**
+     * A key with a live buffer in `sessionBuffers` is being streamed
+     * network-only: it is read from that buffer alone, never from the store.
+     */
+    BlockingReader(RangeStore& store, TeeBuffer& teeBuffer,
+                   const SessionBuffers* sessionBuffers = nullptr);
 
     std::optional<std::vector<uint8_t>> readBlocking(
         const std::string& key, int64_t fromBytes, int64_t toBytes,
@@ -42,11 +48,16 @@ private:
     log::Logger log_;
     RangeStore& store_;
     TeeBuffer& teeBuffer_;
+    const SessionBuffers* sessionBuffers_;
     std::mutex mutex_;
     std::condition_variable cv_;
 
+    std::shared_ptr<SessionBuffer> sessionBufferFor(const std::string& key) const;
     bool waitForRange(const std::string& key, int64_t fromBytes, int64_t toBytes,
                       std::chrono::milliseconds timeout);
+    /** Waits for `buffer` to hold the range; it is asked to fetch it first. */
+    bool waitForBuffered(SessionBuffer& buffer, int64_t fromBytes, int64_t toBytes,
+                         std::chrono::milliseconds timeout);
 };
 
 }  // namespace mediacache

@@ -24,6 +24,19 @@ namespace mediacache {
 
 enum class DownloadPriority { High = 0, Normal = 1, Low = 2, Background = 3 };
 
+/**
+ * Where a download's bytes go instead of the cache - a network-only stream,
+ * which must write nothing. A request with a sink leaves the store, the tee,
+ * the index and the size and written-bytes callbacks alone.
+ */
+class DownloadSink {
+public:
+    virtual ~DownloadSink() = default;
+    /** The resource's full size, as soon as a response says it. */
+    virtual void onTotalSize(int64_t totalSize) = 0;
+    virtual void write(int64_t offset, const uint8_t* data, size_t length) = 0;
+};
+
 struct DownloadRequest {
     std::string key;
     std::string url;
@@ -37,6 +50,8 @@ struct DownloadRequest {
     std::optional<RetryPolicy> retryOverride;
     /** Per-request transport timeouts; unset fields inherit the manager's default. */
     TransportTimeouts timeouts;
+    /** Set: the bytes go here, not to the cache. Only for a ranged request. */
+    std::shared_ptr<DownloadSink> sink;
 };
 
 /**

@@ -39,12 +39,14 @@ void StreamingSession::announceRequest() {
     requested.key = key_;
     events_.emit(requested);
 
+    // A network-only session reads nothing from the cache, so it is a miss
+    // that saved nothing, whatever the cache holds for the key.
     // RangeStore carries its own lock, so this reads coverage without holding
     // mutex_ - emitting under it would let a listener re-enter and deadlock.
-    const int64_t cachedBytes = store_.getRangeMap(key_).getTotalBytes();
+    const int64_t cachedBytes = buffer_ ? 0 : store_.getRangeMap(key_).getTotalBytes();
     int64_t total;
     { std::lock_guard<std::mutex> lock(mutex_); total = totalSize_; }
-    const bool complete = total > 0 && store_.isComplete(key_, total);
+    const bool complete = !buffer_ && total > 0 && store_.isComplete(key_, total);
 
     CacheEvent outcome;
     outcome.key = key_;
@@ -60,6 +62,10 @@ void StreamingSession::announceRequest() {
 
 void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, DownloadPriority priority,
                                        std::function<void(const DownloadResult&)> then) {
+    if (buffer_) {
+        buffer_->fetch(fromBytes, toBytes, priority, std::move(then));
+        return;
+    }
     // Nothing missing means no download happens at all, and emitting a Started
     // whose Completed never came would leave activeDownloads permanently high.
     if (store_.getMissing(key_, fromBytes, toBytes).empty()) {
@@ -109,9 +115,32 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
         config_.requestOptions.timeouts);
 }
 
+void StreamingSession::fetchWindow(int64_t fromBytes, int64_t toBytes) {
+    if (buffer_) {
+        buffer_->want(fromBytes, toBytes);
+    } else {
+        downloadTracked(fromBytes, toBytes, DownloadPriority::Normal, nullptr);
+    }
+}
+
+std::optional<std::vector<uint8_t>> StreamingSession::readHeld(int64_t fromBytes,
+                                                               int64_t toBytes) const {
+    return buffer_ ? buffer_->read(fromBytes, toBytes) : store_.readRange(key_, fromBytes, toBytes);
+}
+
+RangeMap StreamingSession::heldRanges() const {
+    if (!buffer_) return store_.getRangeMap(key_);
+    RangeMap held;
+    for (const auto& range : buffer_->heldRanges()) held.add(range.fromBytes, range.toBytes);
+    return held;
+}
+
 int64_t StreamingSession::totalSize() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return totalSize_;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (totalSize_ > 0 || !buffer_) return totalSize_;
+    }
+    return buffer_->totalSize();
 }
 
 bool StreamingSession::supportsRanges() const {
@@ -135,16 +164,13 @@ bool StreamingSession::fastStart() const {
 }
 
 std::vector<ByteRange> StreamingSession::getBufferedRanges() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    RangeMap rm = store_.getRangeMap(key_);
-    return rm.getAll();
+    return heldRanges().getAll();
 }
 
 double StreamingSession::getBufferedPercent() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (totalSize_ <= 0) return 0.0;
-    RangeMap rm = store_.getRangeMap(key_);
-    return rm.getPercent(totalSize_);
+    const int64_t total = totalSize();
+    if (total <= 0) return 0.0;
+    return heldRanges().getPercent(total);
 }
 
 void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
@@ -164,7 +190,11 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
     // No cancel state to clear: a request queued now is stamped with the key's
     // current cancel epoch, so an earlier session's cancel cannot reach it and
     // this one's cannot be undone by the next window extension.
-    if (toBytes > fromBytes) {
+    if (buffer_) {
+        // Open-ended or not, the buffer fetches only its window ahead of the
+        // read position.
+        buffer_->want(std::max<int64_t>(fromBytes, 0), toBytes);
+    } else if (toBytes > fromBytes) {
         downloadTracked(fromBytes, toBytes, DownloadPriority::Normal, nullptr);
     } else {
         DownloadRequest req;
@@ -244,9 +274,7 @@ void StreamingSession::requestForTime(double timeMs, double prefetchMs) {
     }
     }
     announceRequest();
-    if (wantEnd > wantStart) {
-        downloadTracked(wantStart, wantEnd, DownloadPriority::Normal, nullptr);
-    }
+    if (wantEnd > wantStart) fetchWindow(wantStart, wantEnd);
 }
 
 void StreamingSession::startPrefetch(int64_t prefetchBytes, int64_t prefetchSeconds,
@@ -303,7 +331,7 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
         if (totalSize > 0) totalSize_ = totalSize;
     }
     const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
-    auto head = store_.readRange(key_, 0, probeEnd);
+    auto head = readHeld(0, probeEnd);
     if (!head || head->size() < 8) {
         MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
                 log::reason("head-unreadable"));
@@ -347,7 +375,7 @@ void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t fromBytes
         [weak, prefetchSeconds, fromBytes, len, keepAlive](const DownloadResult& res) {
             auto self = weak.lock();
             if (!self || !res.success) return;
-            auto buf = self->store_.readRange(self->key_, fromBytes, fromBytes + len);
+            auto buf = self->readHeld(fromBytes, fromBytes + len);
             if (!buf || buf->size() < 8) return;
             // The fetched range starts on a box boundary, so detectLayout finds
             // moov within it (offset relative to the buffer).
@@ -396,19 +424,21 @@ void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
 }
 
 bool StreamingSession::hasRange(int64_t fromBytes, int64_t toBytes) const {
+    if (buffer_) return buffer_->contains(fromBytes, toBytes);
     std::lock_guard<std::mutex> lock(mutex_);
     RangeMap rm = store_.getRangeMap(key_);
     return rm.contains(fromBytes, toBytes);
 }
 
 std::optional<std::vector<uint8_t>> StreamingSession::readRange(int64_t fromBytes, int64_t toBytes) {
-    return store_.readRange(key_, fromBytes, toBytes);
+    return readHeld(fromBytes, toBytes);
 }
 
 bool StreamingSession::isComplete() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (totalSize_ <= 0) return false;
-    return store_.isComplete(key_, totalSize_);
+    const int64_t total = totalSize();
+    if (total <= 0) return false;
+    if (buffer_) return buffer_->contains(0, total);
+    return store_.isComplete(key_, total);
 }
 
 void StreamingSession::abort() {
@@ -421,7 +451,10 @@ void StreamingSession::abort() {
 
 void StreamingSession::playerIdle() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (config_.downloadMode == DownloadMode::Progressive) {
+    // A network-only session keeps nothing it fetches, so there is no
+    // background download to finish in full mode: it idles like progressive.
+    if (buffer_) buffer_->pause();
+    if (buffer_ || config_.downloadMode == DownloadMode::Progressive) {
         downloads_.cancel(key_);
     }
 }
@@ -442,6 +475,7 @@ bool StreamingSession::networkAllowed() const {
 }
 
 void StreamingSession::setTotalSize(int64_t size) {
+    if (buffer_) buffer_->setTotalSize(size);
     std::lock_guard<std::mutex> lock(mutex_);
     totalSize_ = size;
 }

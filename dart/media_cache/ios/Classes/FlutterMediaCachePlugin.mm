@@ -799,8 +799,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"getTotalSize"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
-            auto opt = cache->getMetadata(std::string([strArg(args, @"key") UTF8String]));
-            result(@(opt.has_value() ? opt->totalSize : (int64_t)-1));
+            result(@(cache->getTotalSize(std::string([strArg(args, @"key") UTF8String]))));
         }
         else if ([m isEqualToString:@"getBufferedRanges"])       { [self handleGetBufferedRanges:args result:result]; }
         else if ([m isEqualToString:@"onEvent"])                 { [self handleOnEvent:args result:result]; }

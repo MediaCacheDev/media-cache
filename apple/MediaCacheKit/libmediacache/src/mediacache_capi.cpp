@@ -981,9 +981,7 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds) {
 int64_t mc_get_total_size(mc_cache_t cache, const char* key) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_total_size", "null-handle", -1);
-    auto entry = cast(cache)->getMetadata(key);
-    if (!entry.has_value()) return -1;
-    return entry->totalSize;
+    return cast(cache)->getTotalSize(key);
     MC_CAPI_EXIT("mc_get_total_size", -1);
 }
 

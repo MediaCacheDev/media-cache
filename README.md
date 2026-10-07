@@ -4345,7 +4345,9 @@ A `network-only` body is never written. On the JS core the result reads the resp
 
 Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
 
-Not yet covered: streaming sessions (`stream()`) under `network-only` still write what they fetch into the cache.
+A progressive video streamed under `network-only` on the native engines (the players on iOS, Android, Flutter and React Native) is held in memory too, never written. The session keeps a window around the playback position, at most `networkOnlyMaxBytes` per video, and drops what lies furthest behind it; seeking back fetches those bytes again. The cache gets no entry for the video, and a cached copy of it is neither read nor changed. `prefetchStream` does nothing under `network-only`, since there is nothing it may keep.
+
+Not yet covered: `stream()` on the JS core (web, and the JS engine in React Native and Capacitor) still writes what it fetches under `network-only`.
 
 ### `pin` vs TTL
 

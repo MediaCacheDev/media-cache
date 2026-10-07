@@ -547,6 +547,19 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // them. Everything downstream that differs between the two - the reset
     // below, whether coverage is worth persisting on a failure - keys off this.
     const bool wholeAsset = entry.request.fromBytes < 0;
+    const std::shared_ptr<DownloadSink> sink = entry.request.sink;
+    const auto reportTotal = [&](int64_t total) {
+        if (sink) {
+            sink->onTotalSize(total);
+            return;
+        }
+        TotalSizeCallback cb;
+        {
+            std::lock_guard<std::mutex> lk(mutex_);
+            cb = totalSizeCb_;
+        }
+        if (cb) cb(entry.request.key, total);
+    };
     std::atomic<bool> didReset{false};
     std::atomic<int64_t> totalReceived{0};
     std::atomic<bool> wasCancelled{false};
@@ -620,24 +633,27 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             // or tee. The existing cached bytes + range index stay untouched.
             if (!writable.load()) return;
 
-            // First body byte of a replacement: drop what the key held before
-            // overwriting it. Deferred to here rather than done up-front so a
-            // 403/500/304 - which never reaches this line - leaves the cached
-            // copy intact for stale-if-error to serve.
-            if (wholeAsset && !didReset.exchange(true)) {
-                store_.resetKey(entry.request.key);
-            }
-
             int64_t chunkOffset = writeOffset + totalReceived.load();
-            store_.writeRange(entry.request.key, chunkOffset, data, length);
-            teeBuffer_.write(entry.request.key, chunkOffset, data, length);
+            if (sink) {
+                sink->write(chunkOffset, data, length);
+            } else {
+                // First body byte of a replacement: drop what the key held
+                // before overwriting it. Deferred to here rather than done
+                // up-front so a 403/500/304 - which never reaches this line -
+                // leaves the cached copy intact for stale-if-error to serve.
+                if (wholeAsset && !didReset.exchange(true)) {
+                    store_.resetKey(entry.request.key);
+                }
+                store_.writeRange(entry.request.key, chunkOffset, data, length);
+                teeBuffer_.write(entry.request.key, chunkOffset, data, length);
 
-            DataWrittenCallback dwCb;
-            {
-                std::lock_guard<std::mutex> lk2(mutex_);
-                dwCb = dataWrittenCb_;
+                DataWrittenCallback dwCb;
+                {
+                    std::lock_guard<std::mutex> lk2(mutex_);
+                    dwCb = dataWrittenCb_;
+                }
+                if (dwCb) dwCb(entry.request.key, chunkOffset, length);
             }
-            if (dwCb) dwCb(entry.request.key, chunkOffset, length);
 
             totalReceived.fetch_add(static_cast<int64_t>(length));
 
@@ -724,14 +740,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 int64_t detectedTotal = parseTotalSizeFromHeaders(
                     finalResponse.headers, finalResponse.statusCode);
 
-                if (detectedTotal > 0 && !earlyTotalFired.load()) {
-                    TotalSizeCallback cb;
-                    {
-                        std::lock_guard<std::mutex> lk(mutex_);
-                        cb = totalSizeCb_;
-                    }
-                    if (cb) cb(entry.request.key, detectedTotal);
-                }
+                if (detectedTotal > 0 && !earlyTotalFired.load()) reportTotal(detectedTotal);
 
                 finalResult.httpStatus = finalResponse.statusCode;
                 finalResult.bytesDownloaded = totalReceived.load();
@@ -778,12 +787,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 // Captured for the per-chunk DownloadProgress emit: lets us
                 // populate `totalBytes` + `percent` on every chunk event.
                 contentLength.store(detectedTotal);
-                TotalSizeCallback cb;
-                {
-                    std::lock_guard<std::mutex> lk(mutex_);
-                    cb = totalSizeCb_;
-                }
-                if (cb) cb(entry.request.key, detectedTotal);
+                reportTotal(detectedTotal);
             }
         };
 
@@ -820,7 +824,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // are about to be discarded, and persisting first would upsert the very
     // provisional row that used to make a cancelled key look cached forever
     // (docs/partial-bytes-cancellation-and-coverage.md §4).
-    if (totalReceived.load() > 0 && (!wholeAsset || finalResult.success)) {
+    if (!sink && totalReceived.load() > 0 && (!wholeAsset || finalResult.success)) {
         store_.persistIndex(entry.request.key);
     }
 
@@ -839,6 +843,11 @@ void DownloadManager::enqueue(const DownloadRequest& request,
         std::lock_guard<std::mutex> lock(mutex_);
 
         std::string ifKey = makeInFlightKey(request.key, request.fromBytes, request.toBytes);
+        // A sinked download's bytes reach only its sink, so it can neither
+        // serve a stored download of the same range nor be served by one.
+        if (request.sink) {
+            ifKey += "|sink@" + std::to_string(reinterpret_cast<uintptr_t>(request.sink.get()));
+        }
 
         // Deduplication: same key AND same range → subscribe to existing
         auto it = inFlight_.find(ifKey);

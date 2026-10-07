@@ -84,6 +84,7 @@ set(MC_SOURCES
     src/signed_url_session.cpp
     src/video_member_store.cpp
     src/tee_buffer.cpp
+    src/session_buffer.cpp
     src/media_cache.cpp
     src/mediacache_capi.cpp
     src/retry_policy_json.cpp
@@ -239,6 +240,7 @@ if(MC_BUILD_TESTS)
         tests/test_warm_video_section.cpp
         tests/test_get_range.cpp
         tests/test_tee_buffer.cpp
+        tests/test_network_only_streaming.cpp
         tests/test_download_dedup.cpp
         tests/test_strategy_events.cpp
         tests/test_etag_revalidation.cpp

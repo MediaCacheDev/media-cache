@@ -1428,9 +1428,7 @@ toNativeListener(MCEventHandler handler) {
 }
 
 - (int64_t)getTotalSize:(NSString *)key {
-    auto entry = _cache->getMetadata(std::string(key.UTF8String));
-    if (!entry.has_value()) return -1;
-    return entry->totalSize;
+    return _cache->getTotalSize(std::string(key.UTF8String));
 }
 
 - (MCStreamingSession *)createSessionWithKey:(NSString *)key

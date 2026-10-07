@@ -371,6 +371,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         });
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
     teeBuffer_->setLog(log_);
+    sessionBuffers_ = std::make_unique<SessionBuffers>();
 
     downloads_ = std::make_unique<DownloadManager>(
         *store_, *teeBuffer_, config.http, config.maxConcurrentDownloads,
@@ -458,7 +459,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         eviction_->setPluginRegistry(pluginRegistry_.get());
     }
 
-    reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
+    reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_, sessionBuffers_.get());
     reader_->setLog(log_);
 
     metrics_ = std::make_unique<MetricsCollector>(*events_);
@@ -923,6 +924,14 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
 
     const GetOptions& opts = config.requestOptions;
 
+    if (!config.streaming.has_value()) {
+        config.streaming = strategy_->streamingBehaviourFor(config.cacheStrategy);
+    }
+    // Network-only streams into memory: the cache gets no entry, no storage
+    // shape and no bytes for this key.
+    const StreamingFlags flags = streamingFlags(*config.streaming);
+    const bool networkOnly = flags.network && !flags.writeCache;
+
     // Explicit options.cacheKey wins as the storage identity, mirroring get()'s
     // resolveKey (cacheKey over url). Otherwise fall back to the positional key.
     // This closes the streaming/session asymmetry where only the positional key
@@ -960,7 +969,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     }
 
     // Ensure an index entry exists so getTotalSize / setTotalSizeCallback work.
-    if (!index_->has(key)) {
+    if (!networkOnly && !index_->has(key)) {
         CacheEntry entry;
         entry.key = key;
         entry.url = resolvedUrl;
@@ -974,7 +983,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // honours TTL expiry, `invalidateByTag`, authed range fetches, pinning,
     // per-session priority, etc. - not just key/url. (Strategy is carried
     // separately on StreamingConfig and consumed by the session itself.)
-    {
+    if (!networkOnly) {
         auto entry = index_->get(key);
         if (entry.has_value()) {
             // TTL: a set opts.ttl wins; 0 = expire immediately; else fall back
@@ -1040,16 +1049,22 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             : 10000;
     }
 
-    if (!config.streaming.has_value()) {
-        config.streaming = strategy_->streamingBehaviourFor(config.cacheStrategy);
-    }
     auto session = std::make_shared<StreamingSession>(
         key, resolvedUrl, *store_, *downloads_, *events_, config);
-    // Hand the session the size a previous session already discovered. Without
-    // it a warm session starts at "unknown" and cannot tell that the key is
-    // fully cached until it has probed the network - so an offline replay
-    // reported a miss, and reached out to confirm what was already on disk.
-    if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
+    if (networkOnly) {
+        session->useBuffer(sessionBuffers_->acquire(key, [&] {
+            SessionBuffer::Source source{resolvedUrl, opts.headers, opts.retry, opts.timeouts};
+            auto buffer = std::make_shared<SessionBuffer>(
+                key, std::move(source), strategy_->networkOnlyMaxBytes(), *downloads_, *events_);
+            buffer->setLog(log_);
+            return buffer;
+        }));
+    } else if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
+        // Hand the session the size a previous session already discovered.
+        // Without it a warm session starts at "unknown" and cannot tell that
+        // the key is fully cached until it has probed the network - so an
+        // offline replay reported a miss, and reached out to confirm what was
+        // already on disk.
         session->seedTotalSize(existing->totalSize);
     }
     // Sessions are the one subsystem worth correlating on its own: several can
@@ -1105,6 +1120,10 @@ void MediaCache::prefetchStream(const std::string& key, const std::string& url,
     variant.preference = static_cast<VariantPreference>(variantPreference);
     variant.maxBitrate = maxBitrate;
     if (tryPrefetchAdaptiveSection(key, url, config, variant)) return;
+
+    const StreamingFlags flags = streamingFlags(
+        config.streaming.value_or(strategy_->streamingBehaviourFor(config.cacheStrategy)));
+    if (flags.network && !flags.writeCache) return;
 
     int64_t effBytes = 0, effSeconds = 0;
     auto session = makeStreamingSession(key, url, std::move(config),
@@ -1163,6 +1182,12 @@ MediaCache::CacheStats MediaCache::stats() const {
     s.activeDownloads = qs.active;
     s.queuedDownloads = qs.queued;
     return s;
+}
+
+int64_t MediaCache::getTotalSize(const std::string& key) const {
+    if (auto buffer = sessionBuffers_->find(key)) return buffer->totalSize();
+    auto entry = getMetadata(key);
+    return entry.has_value() ? entry->totalSize : -1;
 }
 
 std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const {

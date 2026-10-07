@@ -5,6 +5,7 @@
 #include "download_manager.h"
 #include "mp4_parser.h"
 #include "event_emitter.h"
+#include "session_buffer.h"
 #include "strategy_engine.h"
 #include <string>
 #include <optional>
@@ -90,6 +91,12 @@ public:
     StreamingSession(const std::string& key, const std::string& url,
                      RangeStore& store, DownloadManager& downloads,
                      EventEmitter& events, StreamingConfig config = {});
+
+    /**
+     * Stream through `buffer` instead of the cache - a network-only session,
+     * which reads and writes nothing in it. Set before the session is used.
+     */
+    void useBuffer(std::shared_ptr<SessionBuffer> buffer) { buffer_ = std::move(buffer); }
 
     int64_t totalSize() const;
     bool supportsRanges() const;
@@ -184,6 +191,11 @@ private:
      */
     void downloadTracked(int64_t fromBytes, int64_t toBytes, DownloadPriority priority,
                          std::function<void(const DownloadResult&)> then);
+    /** Fetch a window for playback: through the buffer's sliding window when set. */
+    void fetchWindow(int64_t fromBytes, int64_t toBytes);
+    /** The session's bytes: from the buffer when set, else the store. */
+    std::optional<std::vector<uint8_t>> readHeld(int64_t fromBytes, int64_t toBytes) const;
+    RangeMap heldRanges() const;
 
     std::string key_;
     std::string url_;
@@ -191,6 +203,7 @@ private:
     DownloadManager& downloads_;
     EventEmitter& events_;
     StreamingConfig config_;
+    std::shared_ptr<SessionBuffer> buffer_;
     mutable std::mutex mutex_;
 
     int64_t totalSize_ = -1;

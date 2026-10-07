@@ -146,7 +146,8 @@ struct MediaCacheConfig {
     /**
      * Largest network-only body, in bytes. Network-only results are held in
      * memory rather than written, so a larger response fails with
-     * `BODY_TOO_LARGE`. <= 0 = default (50 MB).
+     * `BODY_TOO_LARGE`. Also the most a network-only streaming session holds
+     * per video, as a window around the playback position. <= 0 = default (50 MB).
      */
     int64_t networkOnlyMaxBytes = kDefaultNetworkOnlyMaxBytes;
     std::shared_ptr<PlatformHttp> http;
@@ -495,6 +496,9 @@ public:
      * selected rendition's segment window (`seconds`, or the whole video when
      * `0`) so the pre-warmed rendition matches the one the player's ABR cap
      * selects (warm⇄playback coherence, design §5). Ignored for progressive URLs.
+     *
+     * A progressive URL under a network-only strategy is not warmed at all:
+     * nothing fetched may be kept, so there is nothing for playback to find.
      */
     void prefetchStream(const std::string& key, const std::string& url,
                         int64_t bytes = 0, int64_t seconds = 0,
@@ -530,6 +534,12 @@ public:
     CacheStats stats() const;
 
     std::optional<CacheEntry> getMetadata(const std::string& key) const;
+    /**
+     * The asset's full size in bytes, -1 when unknown. While a network-only
+     * session streams `key`, its size comes from that session, never from the
+     * index - the cached copy may be another version of the asset.
+     */
+    int64_t getTotalSize(const std::string& key) const;
     std::vector<CacheEntry> listAll() const;
     std::vector<CacheEntry> listChunks(const std::string& key) const;
     std::vector<CacheEntry> listByTag(const std::string& tag) const;
@@ -894,6 +904,9 @@ private:
     std::unique_ptr<RangeStore> store_;
     std::unique_ptr<CompositeStore> composite_;
     std::unique_ptr<TeeBuffer> teeBuffer_;
+    // The bytes of network-only streaming sessions, by key. Held weakly; the
+    // sessions own them.
+    std::unique_ptr<SessionBuffers> sessionBuffers_;
     std::unique_ptr<DownloadManager> downloads_;
     std::unique_ptr<EvictionManager> eviction_;
     std::unique_ptr<InvalidationEngine> invalidation_;

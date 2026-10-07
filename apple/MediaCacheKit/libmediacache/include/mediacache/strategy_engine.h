@@ -335,6 +335,7 @@ public:
     void setStaleIfError(int64_t value);
     /** Largest network-only body held in memory; over it the get fails. <= 0 = default. */
     void setNetworkOnlyMaxBytes(int64_t bytes);
+    int64_t networkOnlyMaxBytes() const { return networkOnlyMaxBytes_.load(); }
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
     /**

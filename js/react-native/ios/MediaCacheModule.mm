@@ -2841,12 +2841,7 @@ RCT_EXPORT_METHOD(getTotalSize:(double)instanceId
                 resolve(@(-1));
                 return;
             }
-            auto opt = cache->getMetadata(std::string(key.UTF8String));
-            if (!opt.has_value()) {
-                resolve(@(-1));
-                return;
-            }
-            resolve(@((double)opt->totalSize));
+            resolve(@((double)cache->getTotalSize(std::string(key.UTF8String))));
         } @catch (NSException *exception) {
             reject(@"TOTAL_SIZE_ERROR", exception.reason, nil);
         }

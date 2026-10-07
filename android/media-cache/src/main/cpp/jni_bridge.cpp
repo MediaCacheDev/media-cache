@@ -587,10 +587,7 @@ Java_dev_mediacache_NativeBridge_unmapFile(JNIEnv*, jobject, jlong handle) {
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_getTotalSize(JNIEnv* env, jobject, jlong ptr, jstring key) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
-    auto entry = cache->getMetadata(k);
-    if (!entry.has_value()) return -1;
-    return entry->totalSize;
+    return cache->getTotalSize(jstringToString(env, key));
 }
 
 JNIEXPORT void JNICALL
