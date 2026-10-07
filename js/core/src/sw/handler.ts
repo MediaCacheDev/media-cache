@@ -3,9 +3,9 @@ import { keyToUrl } from "./key-to-url.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
 import { asError } from "../errors.js";
 import { createLog, type Log } from "../logging/index.js";
-import { RangeStore } from "../range-store.js";
+import { RangeStore, type RangeManifestMeta } from "../range-store.js";
 import { DEFAULT_CACHE_NAME } from "../namespaced-storage.js";
-import { MCK_QS_PARAM, isSyntheticStreamUrl } from "../stream-tags.js";
+import { MCK_QS_PARAM, NETWORK_ONLY_QS_PARAM, isSyntheticStreamUrl } from "../stream-tags.js";
 import { isSignedUrlExpired, normalizeResolverResult } from "../signed-url.js";
 import type { SWHandlerConfig, SWInstanceConfig, SWRangeStorageConfig } from "./types.js";
 
@@ -36,14 +36,18 @@ const MC_QS_PARAM = "__mc";
  * When `cacheKey` is present it overrides the instance's `resolveKey(cleanUrl)`
  * - the SW routes by the page-supplied key, so a custom key or a URL-less
  * (signed) stream works regardless of what the URL looks like.
+ *
+ * `networkOnly` is set when the `__mcno` tag marks a `network-only` stream,
+ * carrying its signed-URL resolver scope if it has one.
  */
 export function parseInstanceTag(url: string): {
   instanceName: string | null;
   cacheKey: string | null;
   cleanUrl: string;
+  networkOnly: { resolverScope?: "item" | "cache" } | null;
 } {
   const qIdx = url.indexOf("?");
-  if (qIdx < 0) return { instanceName: null, cacheKey: null, cleanUrl: url };
+  if (qIdx < 0) return { instanceName: null, cacheKey: null, cleanUrl: url, networkOnly: null };
 
   const hashIdx = url.indexOf("#", qIdx);
   const fragment = hashIdx >= 0 ? url.slice(hashIdx) : "";
@@ -53,22 +57,26 @@ export function parseInstanceTag(url: string): {
   const params = queryStr.split("&");
   let instanceName: string | null = null;
   let cacheKey: string | null = null;
+  let networkOnly: { resolverScope?: "item" | "cache" } | null = null;
   const kept: string[] = [];
 
   for (const p of params) {
     const eqIdx = p.indexOf("=");
     const key = eqIdx >= 0 ? p.slice(0, eqIdx) : p;
+    const value = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
     if (key === MC_QS_PARAM) {
-      instanceName = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
+      instanceName = value;
     } else if (key === MCK_QS_PARAM) {
-      cacheKey = eqIdx >= 0 ? decodeURIComponent(p.slice(eqIdx + 1)) : "";
+      cacheKey = value;
+    } else if (key === NETWORK_ONLY_QS_PARAM) {
+      networkOnly = value === "item" || value === "cache" ? { resolverScope: value } : {};
     } else {
       kept.push(p);
     }
   }
 
   const cleanQuery = kept.length > 0 ? `?${kept.join("&")}` : "";
-  return { instanceName, cacheKey, cleanUrl: `${base}${cleanQuery}${fragment}` };
+  return { instanceName, cacheKey, cleanUrl: `${base}${cleanQuery}${fragment}`, networkOnly };
 }
 
 /**
@@ -291,7 +299,7 @@ async function serveRangeIfManifest(
  *   4. the request URL (regular video) / persisted URL (synthetic).
  */
 function makeFetchUrlResolver(
-  store: RangeStore,
+  store: Pick<RangeStore, "getMeta" | "setMeta">,
   physKey: string,
   key: string,
   cleanUrl: string,
@@ -636,6 +644,48 @@ async function fetchAndStoreRange(
   return true;
 }
 
+/**
+ * Answer a `network-only` stream's request from the network alone - no
+ * manifest, no stored bytes, no fill. A URL-less src has no origin of its own,
+ * so its signed URL is resolved the way a fill would resolve it, and kept for
+ * this request only.
+ */
+async function fetchNetworkOnly(
+  event: FetchEvent,
+  config: SWRangeStorageConfig | undefined,
+  key: string,
+  request: {
+    cleanUrl: string;
+    cleanRequest: Request;
+    resolverScope?: "item" | "cache";
+    log: Log;
+  },
+): Promise<Response> {
+  const { cleanUrl, cleanRequest, resolverScope, log } = request;
+  if (!isSyntheticStreamUrl(cleanUrl)) return fetch(cleanRequest);
+
+  let meta: RangeManifestMeta = { resolverScope };
+  const requestMeta = {
+    getMeta: async () => meta,
+    setMeta: async (_key: string, next: RangeManifestMeta) => {
+      meta = { ...meta, ...next };
+    },
+  };
+  const urlFor: FetchUrlResolver = config
+    ? makeFetchUrlResolver(requestMeta, key, key, cleanUrl, config, event.clientId, log)
+    : async () => null;
+  const range = event.request.headers.get("Range");
+  const attempt = await fetchRangeWithResolve(urlFor, range ? { Range: range } : {}, log);
+  if (attempt.response) return attempt.response;
+  log.error("download.failed", {
+    cacheKey: key,
+    reason: attempt.error === undefined ? "no-fetchable-url" : "network-error",
+    ...(attempt.url === undefined ? {} : { url: attempt.url }),
+    ...(attempt.error === undefined ? {} : { error: asError(attempt.error) }),
+  });
+  return Response.error();
+}
+
 /** Discover the resource's total size via a `bytes=0-0` probe. */
 async function discoverTotalSize(urlFor: FetchUrlResolver, log: Log): Promise<number | null> {
   const { response: resp } = await fetchRangeWithResolve(urlFor, { Range: "bytes=0-0" }, log);
@@ -785,7 +835,7 @@ export function createMediaCacheSWHandler(
     // to the top-level (single-instance) config. A `__mck` custom cache key (set
     // by cache.stream() for custom keys / URL-less signed streams) overrides the
     // instance's resolveKey.
-    const { instanceName, cacheKey: tagCacheKey, cleanUrl } = parseInstanceTag(
+    const { instanceName, cacheKey: tagCacheKey, cleanUrl, networkOnly } = parseInstanceTag(
       event.request.url,
     );
     const inst = resolveInstance(instanceName);
@@ -794,6 +844,18 @@ export function createMediaCacheSWHandler(
     const cleanRequest = cleanUrl !== event.request.url
       ? new Request(cleanUrl, event.request)
       : event.request;
+
+    if (networkOnly) {
+      event.respondWith(
+        fetchNetworkOnly(event, inst.rangeStorage, tagCacheKey ?? inst.resolveKey(cleanUrl), {
+          cleanUrl,
+          cleanRequest,
+          resolverScope: networkOnly.resolverScope,
+          log,
+        }),
+      );
+      return;
+    }
 
     // Deny-list: if the URL matches an exclude pattern, let it through to the network
     if (excludePatterns && excludePatterns.length > 0 && matchesPatterns(cleanUrl, excludePatterns)) return;

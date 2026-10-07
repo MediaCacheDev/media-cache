@@ -7,8 +7,8 @@ import type {
 } from "../types.js";
 import type { CacheEventEmitter } from "../event-emitter.js";
 import { streamingBehaviourOfOption, streamingFlags } from "../strategy.js";
-import { RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
+import { MemoryRangeStore, streamsIntoMemory, type SessionRangeStore } from "./memory-range-store.js";
 import { fetchRange, probeRangeSupport, RangeHttpError } from "../range-fetch.js";
 import type { RangeFetchResult } from "../range-fetch.js";
 import { asError } from "../errors.js";
@@ -48,8 +48,12 @@ export interface StreamingCacheConfig {
   onRangeWritten?: (parentKey: string, fromBytes: number, toBytes: number) => void;
   /**
    * Cache strategy. When its streaming behaviour is "cache-only", network
-   * fetches for missing ranges are skipped (offline mode). Pass a custom
-   * strategy as its instance: there is no registry here to resolve its type.
+   * fetches for missing ranges are skipped (offline mode). Under
+   * "network-only" the session neither reads nor writes `rangeStore`: it
+   * holds what it fetches in a {@link MemoryRangeStore} (the one passed, if
+   * `rangeStore` already is one) and never calls `onMetadataUpdate` or
+   * `onRangeWritten`. Pass a custom strategy as its instance: there is no
+   * registry here to resolve its type.
    */
   strategy?: StrategyOption;
   /**
@@ -137,7 +141,7 @@ export interface StreamingSession {
 export function createStreamingSession(
   key: string,
   url: string,
-  rangeStore: RangeStore,
+  store: SessionRangeStore,
   fetcher: Fetcher,
   emitter: CacheEventEmitter,
   config: StreamingCacheConfig = {}
@@ -148,9 +152,7 @@ export function createStreamingSession(
     probeSize = 32 * 1024,
     headers: configHeaders,
     credentials: configCredentials,
-    onMetadataUpdate,
     onChunkReceived,
-    onRangeWritten,
     strategy,
     resolveSignedUrl,
     resolverScope,
@@ -160,6 +162,11 @@ export function createStreamingSession(
   } = config;
   const fetchOpts = { headers: configHeaders, credentials: configCredentials, timeouts };
   const cacheOnly = !streamingFlags(streamingBehaviourOfOption(strategy)).network;
+  const inMemory = streamsIntoMemory(strategy);
+  const rangeStore: SessionRangeStore =
+    inMemory && !(store instanceof MemoryRangeStore) ? new MemoryRangeStore() : store;
+  const onMetadataUpdate = inMemory ? undefined : config.onMetadataUpdate;
+  const onRangeWritten = inMemory ? undefined : config.onRangeWritten;
 
   // ── Signed-URL resolution (resolve-once-and-cache) ──
   // When a resolver is configured the logical `url` is never fetched directly;
@@ -354,6 +361,27 @@ export function createStreamingSession(
     }
   }
 
+  async function storedCoverage(): Promise<{
+    cachedBytes: number;
+    knownSize: number | null;
+    complete: boolean;
+  }> {
+    try {
+      const meta = await rangeStore.getMeta(key);
+      const knownSize = meta.totalSize ?? null;
+      const cachedBytes = (await rangeStore.getRangeMap(key)).getTotalBytes();
+      // The store's own notion of complete, rather than comparing byte totals
+      // here - range ends are exclusive and a hand-rolled comparison gets the
+      // boundary wrong by one, which silently turns a hit into a miss.
+      const complete =
+        knownSize != null && (await rangeStore.isComplete(key, knownSize));
+      return { cachedBytes, knownSize, complete };
+    } catch {
+      // No manifest yet, which is simply a cold key - and a cold key is a miss.
+      return { cachedBytes: 0, knownSize: null, complete: false };
+    }
+  }
+
   /**
    * The once-per-session half of the cache-level accounting.
    *
@@ -376,21 +404,11 @@ export function createStreamingSession(
     const startedAt = Date.now();
     emitter.emit({ type: "mediaRequested", timestamp: startedAt, key, url });
 
-    let cachedBytes = 0;
-    let knownSize: number | null = null;
-    let complete = false;
-    try {
-      const meta = await rangeStore.getMeta(key);
-      knownSize = meta.totalSize ?? null;
-      cachedBytes = (await rangeStore.getRangeMap(key)).getTotalBytes();
-      // The store's own notion of complete, rather than comparing byte totals
-      // here - range ends are exclusive and a hand-rolled comparison gets the
-      // boundary wrong by one, which silently turns a hit into a miss.
-      complete =
-        knownSize != null && (await rangeStore.isComplete(key, knownSize));
-    } catch {
-      // No manifest yet, which is simply a cold key - and a cold key is a miss.
-    }
+    // A network-only session reads no cache, so whatever another session on
+    // its memory store already fetched saved this request nothing.
+    const { cachedBytes, knownSize, complete } = inMemory
+      ? { cachedBytes: 0, knownSize: null, complete: false }
+      : await storedCoverage();
 
     if (complete && knownSize != null) {
       emitter.emit({

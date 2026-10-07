@@ -32,8 +32,9 @@ import {
 import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer } from "../tee-buffer.js";
 import { resolveCacheKey } from "../cache-key.js";
-import { buildStreamSrc } from "../stream-tags.js";
+import { buildStreamSrc, tagNetworkOnly } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
+import { MemoryRangeStore, streamsIntoMemory } from "./memory-range-store.js";
 import { resolveStrategyThrough } from "../strategy.js";
 import {
   createCacheProgressCadence,
@@ -103,7 +104,15 @@ export function createStream(
   // - URL-less signed video → a synthetic same-origin `/__mc-stream?__mck=<key>`.
   // The real (volatile) signed URL never enters the DOM.
   const tagKey = options.cacheKey != null;
-  const handleSrc = buildStreamSrc(url, key, tagKey);
+  const fetcher = options.fetcher ?? cache._fetcher;
+  const strategy = resolveStrategyThrough(cache, options.strategy);
+  // Network-only keeps nothing: the bytes live in one memory store shared by
+  // the warm session and the attached MSE session, no entry is registered, and
+  // a controlling SW is told to pass the element's requests to the network.
+  const inMemory = streamsIntoMemory(strategy);
+  const keyedSrc = buildStreamSrc(url, key, tagKey);
+  const handleSrc =
+    inMemory && cache.isServiceWorkerControlled ? tagNetworkOnly(keyedSrc, resolverScope) : keyedSrc;
   // Logical URL used for metadata/registration and the non-SW native fallback.
   // For URL-less streams there is no real URL; fall back to the synthetic src.
   const logicalUrl = url ?? handleSrc;
@@ -119,31 +128,33 @@ export function createStream(
   const storage = cache._config?.storage ?? cache._storage;
   const mode: VideoStorageMode = physicalStorageMode(shape.storage, !!storage.writeAt);
 
-  const fetcher = options.fetcher ?? cache._fetcher;
-  const strategy = resolveStrategyThrough(cache, options.strategy);
   // Per-request `retry` merged over the cache-level default - same resolution
   // as the `get()` pipeline, so streamed fetches honor the same policy.
   const retryOptions = resolveRetryOptions(options.retry, cache._config?.retry) ?? undefined;
 
   // Register the streamed resource as a first-class parent cache entry so it
   // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
-  cache._registerStream(key, logicalUrl, {
-    ...options,
-    videoEvictionMode: shape.eviction,
-    videoStorageMode: shape.storage,
-  });
+  if (!inMemory) {
+    cache._registerStream(key, logicalUrl, {
+      ...options,
+      videoEvictionMode: shape.eviction,
+      videoStorageMode: shape.storage,
+    });
+  }
 
-  const tee = new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 });
   // Write through the cache's namespaced storage (config.storage), NOT the raw
   // user adapter: eviction, stats() and chunk deletes all operate on namespaced
   // keys, so raw-key writes would be invisible to the size budget and
   // undeletable by chunk eviction. The SW discovers the `${ns}::` prefix from
   // the on-disk manifest (see sw/handler.ts), so serve-and-fill still works.
-  const rangeStore = new RangeStore(storage, tee, {
-    mode,
-    modeExplicit: shape.storageExplicit,
-    segmentSize: shape.chunkSizeBytes,
-  });
+  const memoryStore = inMemory ? new MemoryRangeStore() : null;
+  const rangeStore =
+    memoryStore ??
+    new RangeStore(storage, new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 }), {
+      mode,
+      modeExplicit: shape.storageExplicit,
+      segmentSize: shape.chunkSizeBytes,
+    });
 
   // ── Handle-level event surface ──
   type Listener = (event: StreamEventMap[keyof StreamEventMap]) => void;
@@ -433,6 +444,7 @@ export function createStream(
       pauseOnPause: options.pauseOnPause,
       videoStorageMode: mode,
       segmentSize: shape.chunkSizeBytes,
+      memoryStore: memoryStore ?? undefined,
     });
     // Forward MSE session events onto the handle so `stream.on(...)` keeps
     // working through playback (the payloads are structurally identical).
@@ -500,7 +512,7 @@ export function createStream(
     key,
     src: handleSrc,
     serviceWorker: cache.isServiceWorkerControlled,
-    videoStorageMode: rangeStore.effectiveMode === "sparse" ? "whole" : "chunk",
+    videoStorageMode: mode === "sparse" ? "whole" : "chunk",
     get totalSize() {
       return session.totalSize;
     },

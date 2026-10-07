@@ -39,6 +39,8 @@ import type {
 import { isPutFilePath } from "./types.js";
 import { createStream } from "./video/stream.js";
 import { createStreamingSession } from "./video/streaming-cache.js";
+import { streamsIntoMemory } from "./video/memory-range-store.js";
+import { detectAdaptiveFormat } from "./video/adaptive-format.js";
 import { resolveRetryOptions } from "./retry.js";
 import { withTransportTimeouts } from "./transport-timeouts.js";
 import { normalizeResolverResult } from "./signed-url.js";
@@ -149,17 +151,14 @@ function isTimeRange(range: RangeRequest): range is TimeRange {
 }
 
 /**
- * Sub-ranges of `[fromBytes, toBytes)` not covered by `coverage`. When `ignore` is
- * true (e.g. `network-only`) the whole window is returned so cached bytes get
- * refetched. `coverage` need not be sorted.
+ * Sub-ranges of `[fromBytes, toBytes)` not covered by `coverage`. `coverage`
+ * need not be sorted.
  */
 function computeGaps(
   coverage: ByteRange[],
   fromBytes: number,
   toBytes: number,
-  ignore = false,
 ): ByteRange[] {
-  if (ignore) return fromBytes < toBytes ? [{ fromBytes, toBytes }] : [];
   const overlapping = coverage
     .filter((r) => r.toBytes > fromBytes && r.fromBytes < toBytes)
     .sort((a, b) => a.fromBytes - b.fromBytes);
@@ -792,7 +791,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    *   **soft reject**: `warn` + `handle.error`, no network, no throw.
    *
    * Strategy gating mirrors the engine: `cache-only` never hits the network;
-   * `network-only` ignores cached coverage and refetches the window;
+   * `network-only` fetches the window into memory, reading and writing no
+   * cache, and returns it as a blob `src`;
    * `network-first`/SWR fetch only the missing sub-ranges (revalidating
    * arbitrary byte windows isn't meaningful).
    */
@@ -878,6 +878,33 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     }
   }
 
+  /** The result of a ranged `get()`: the window's bytes, already in hand. */
+  function windowMedia(
+    bytes: ArrayBuffer,
+    entry: CacheEntry,
+    src: string,
+    fromCache: boolean,
+  ): CachedMedia {
+    return {
+      src,
+      status: fromCache ? "cached" : "downloaded",
+      metadata: entry,
+      fromCache,
+      async data() {
+        return bytes;
+      },
+      async text() {
+        return new TextDecoder().decode(bytes);
+      },
+      async json<T = unknown>() {
+        return JSON.parse(new TextDecoder().decode(bytes)) as T;
+      },
+      // A window already has a blob URL as its `src`; hand back that one
+      // rather than minting a second over the same bytes.
+      objectUrl: async () => src,
+    };
+  }
+
   function getRange(
     url: string,
     key: string,
@@ -885,6 +912,15 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   ): Handle {
     const log = requestLog(options);
     const range = options.range!;
+    // Network-only fetches the window and keeps it in memory only. Known before
+    // the request runs so the synchronous `src` agrees; an unknown strategy is
+    // reported by the request itself.
+    let unstored = false;
+    try {
+      unstored = streamsIntoMemory(strategyFor(options.strategy));
+    } catch {
+      /* rejected below */
+    }
     const outerAbort = new AbortController();
     const onCallerAbort = () => outerAbort.abort();
     if (options.signal) {
@@ -897,8 +933,6 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       const flags = streamingFlags(streamingBehaviourOf(strategy));
       const preferCache = flags.readCache;
       const allowNetwork = flags.network;
-      // Only network-only neither reads nor writes: refetch even covered bytes.
-      const ignoreCache = !flags.readCache && !flags.writeCache;
 
       await ensureInitialized();
       touchActivity();
@@ -949,14 +983,61 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         );
       }
 
+      const startedAt = Date.now();
+      const fetchHeaders = { ...config.headers, ...options.headers };
+      const fetchCredentials = options.credentials ?? config.credentials;
+
+      async function resolveFetchUrl(): Promise<string> {
+        let fetchUrl = url;
+        const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
+        if (resolver) fetchUrl = normalizeResolverResult(await resolver(key)).url;
+        if (!fetchUrl) {
+          throw new ConfigError(
+            `get({ range }) for "${key}" needs a URL or a resolveSignedUrl resolver`,
+          );
+        }
+        return fetchUrl;
+      }
+
+      // Network-only holds the window in memory: no composite, no entry.
+      if (unstored) {
+        const result = await fetchRange(await resolveFetchUrl(), fromBytes, toBytes, fetcher, {
+          headers: fetchHeaders,
+          credentials: fetchCredentials,
+          signal: outerAbort.signal,
+          timeouts: options.timeouts,
+        });
+        // A server that ignored Range sent the whole file from 0.
+        const end = Math.min(toBytes, result.fromBytes + result.data.byteLength);
+        if (result.fromBytes > fromBytes || end <= fromBytes) {
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          return null as unknown as CachedMedia;
+        }
+        const bytes = result.data.slice(fromBytes - result.fromBytes, end - result.fromBytes);
+        emitter.emit({
+          type: "downloadCompleted",
+          timestamp: Date.now(),
+          key,
+          url,
+          size: bytes.byteLength,
+          latencyMs: Date.now() - startedAt,
+        });
+        const contentType = result.contentType ?? "application/octet-stream";
+        return windowMedia(
+          bytes,
+          { key, url, contentType, size: bytes.byteLength, totalBytes: result.totalSize } as CacheEntry,
+          blobSrcForWindow(bytes, contentType, "a ranged read"),
+          false,
+        );
+      }
+
       const requested = toBytes - fromBytes;
       const entryHandle = compositeManager.composite(key, options);
-      const startedAt = Date.now();
 
       // 1. Cache-first read of the exact window.
       let fromCacheHit = false;
       let data: ArrayBuffer | null =
-        preferCache && !ignoreCache
+        preferCache
           ? await entryHandle.readChunk(fromBytes, requested)
           : null;
       if (data) fromCacheHit = true;
@@ -968,25 +1049,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
           return null as unknown as CachedMedia;
         }
 
-        let fetchUrl = url;
-        const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
-        if ((!fetchUrl || resolver) && resolver) {
-          const resolved = normalizeResolverResult(await resolver(key));
-          fetchUrl = resolved.url;
-        }
-        if (!fetchUrl) {
-          throw new ConfigError(
-            `get({ range }) for "${key}" needs a URL or a resolveSignedUrl resolver`,
-          );
-        }
-
+        const fetchUrl = await resolveFetchUrl();
         const coverage = await entryHandle.ranges();
-        const gaps = computeGaps(coverage, fromBytes, toBytes, ignoreCache);
+        const gaps = computeGaps(coverage, fromBytes, toBytes);
         for (const gap of gaps) {
           if (outerAbort.signal.aborted) throw createAbortError();
           const result = await fetchRange(fetchUrl, gap.fromBytes, gap.toBytes, fetcher, {
-            headers: { ...config.headers, ...options.headers },
-            credentials: options.credentials ?? config.credentials,
+            headers: fetchHeaders,
+            credentials: fetchCredentials,
             signal: outerAbort.signal,
             timeouts: options.timeouts,
           });
@@ -1050,33 +1120,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       } else {
         src = blobSrcForWindow(bytes, contentType, "a ranged read");
       }
-
-      const media: CachedMedia = {
-        src,
-        status: fromCacheHit ? "cached" : "downloaded",
-        metadata: entry,
-        fromCache: fromCacheHit,
-        async data() {
-          return bytes;
-        },
-        async text() {
-          return new TextDecoder().decode(bytes);
-        },
-        async json<T = unknown>() {
-          return JSON.parse(new TextDecoder().decode(bytes)) as T;
-        },
-        // A window already has a blob URL as its `src`; hand back that one
-        // rather than minting a second over the same bytes.
-        objectUrl: async () => src,
-      };
-      return media;
+      return windowMedia(bytes, entry, src, fromCacheHit);
     })();
 
     return createHandle({
       promise,
       cancel: onCallerAbort,
       setPriority: () => {},
-      immediateSrc: swControlled && url
+      immediateSrc: swControlled && url && !unstored
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
       // Bytes come from the CachedMedia's pre-built blob/url, not a whole-asset
@@ -2356,6 +2407,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // the session. A later `stream()` for the same key resumes from the warmed
       // head. On web this is `stream()` without `attach()`. Fire-and-forget -
       // never throws (mirrors `prefetch`'s `allSettled` contract).
+      // A progressive network-only video keeps nothing a later stream() could
+      // resume from, so there is nothing to warm.
+      const adaptive = options?.format ?? detectAdaptiveFormat(url);
+      if (!adaptive && streamsIntoMemory(strategyFor(options?.strategy))) return;
       const handle = cache.stream(url, options);
       try {
         await handle.ready;

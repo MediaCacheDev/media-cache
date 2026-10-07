@@ -14,6 +14,11 @@ import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
+import {
+  MemoryRangeStore,
+  NETWORK_ONLY_STREAM_MAX_BYTES,
+  streamsIntoMemory,
+} from "./memory-range-store.js";
 import type { Mp4TrackInfo } from "./mp4-parser.js";
 import {
   buildSampleTable,
@@ -104,6 +109,12 @@ export interface VideoSessionConfig {
   videoStorageMode?: import("../types.js").VideoStorageMode;
   /** Stored segment-file size for `videoStorageMode: "segmented"` (bytes). */
   segmentSize?: number;
+  /**
+   * The memory store of a `network-only` `cache.stream()` handle, so the feed
+   * reuses what the handle's warm session already fetched. Ignored under any
+   * other strategy. @internal
+   */
+  memoryStore?: MemoryRangeStore;
   /** Cache strategy. When its streaming behaviour is "cache-only", network fetches are skipped (offline mode). */
   strategy?: StrategyOption;
   /**
@@ -452,7 +463,13 @@ export function createVideoSession(
     config.bufferAheadMs ??
     (vpDefaults?.fetchAheadSeconds != null ? vpDefaults.fetchAheadSeconds * 1000 : undefined) ??
     10_000;
-  const downloadMode = config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive";
+  const strategy = resolveStrategyThrough(cacheInstance, config.strategy);
+  const inMemory = streamsIntoMemory(strategy);
+  // A network-only video is held in a bounded memory store, so downloading all
+  // of it would only evict what it fetched and fetch it again.
+  const downloadMode = inMemory
+    ? "progressive"
+    : (config.downloadMode ?? vpDefaults?.downloadMode ?? "progressive");
 
   if (typeof MediaSource === "undefined") {
     throw new Error(
@@ -469,18 +486,20 @@ export function createVideoSession(
   // A session created directly still needs an answer, so fall back to
   // resolving the cache-level config the same way.
   const sessionShape = resolveVideoShape(cacheInstance._config);
-  const rangeStore = new RangeStore(
-    storage,
-    tee,
-    {
-      mode:
-        config.videoStorageMode ??
-        physicalStorageMode(sessionShape.storage, !!storage.writeAt),
-      modeExplicit: config.videoStorageMode == null && sessionShape.storageExplicit,
-      segmentSize: config.segmentSize ?? sessionShape.chunkSizeBytes,
-    },
-    logOf(cacheInstance),
-  );
+  const rangeStore = inMemory
+    ? (config.memoryStore ?? new MemoryRangeStore())
+    : new RangeStore(
+        storage,
+        tee,
+        {
+          mode:
+            config.videoStorageMode ??
+            physicalStorageMode(sessionShape.storage, !!storage.writeAt),
+          modeExplicit: config.videoStorageMode == null && sessionShape.storageExplicit,
+          segmentSize: config.segmentSize ?? sessionShape.chunkSizeBytes,
+        },
+        logOf(cacheInstance),
+      );
   // A session id ties every record from one playback together, which is what
   // makes the log readable when two videos are streaming at once.
   const log = logOf(cacheInstance).child({ sessionId: `v${++sessionSeq}`, cacheKey });
@@ -500,7 +519,7 @@ export function createVideoSession(
     {
       log,
       prefetchWindowMs: bufferAheadMs,
-      strategy: resolveStrategyThrough(cacheInstance, config.strategy),
+      strategy,
       headers: config.headers ?? cacheInstance._config?.headers,
       credentials: config.credentials ?? cacheInstance._config?.credentials,
       resolveSignedUrl: config.resolveSignedUrl,
@@ -1193,7 +1212,17 @@ export function createVideoSession(
     return Math.floor((attachedVideo.currentTime * 1000 / durationMs) * total);
   }
 
+  /**
+   * How many bytes ahead of the playhead to keep fetched. A network-only
+   * window is held to half the memory store so filling it never evicts the
+   * part still to be fed.
+   */
   function getWindowBytes(): number {
+    const wanted = wantedWindowBytes();
+    return inMemory ? Math.min(wanted, NETWORK_ONLY_STREAM_MAX_BYTES / 2) : wanted;
+  }
+
+  function wantedWindowBytes(): number {
     const total = session.totalSize ?? 0;
     if (total <= 0) return chunkSize * 4;
     // MP4 path: derive bytes/ms from the sample table.

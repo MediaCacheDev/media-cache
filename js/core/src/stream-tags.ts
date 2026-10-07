@@ -24,6 +24,24 @@ export const MCK_QS_PARAM = "__mck";
 export const STREAM_SENTINEL_PATH = "/__mc-stream";
 
 /**
+ * Query-string tag marking `handle.src` as a `network-only` stream, so a
+ * controlling SW passes it to the network instead of serving or filling the
+ * cache. Its value is the signed-URL resolver scope (`item` / `cache`), or `1`
+ * when there is none.
+ */
+export const NETWORK_ONLY_QS_PARAM = "__mcno";
+
+/**
+ * Tag `src` as a `network-only` stream for a controlling SW (see
+ * {@link NETWORK_ONLY_QS_PARAM}). Only for a page a SW controls: without one the
+ * tag would reach the origin.
+ */
+export function tagNetworkOnly(src: string, resolverScope?: "item" | "cache"): string {
+  const sep = src.includes("?") ? "&" : "?";
+  return `${src}${sep}${NETWORK_ONLY_QS_PARAM}=${resolverScope ?? "1"}`;
+}
+
+/**
  * Build the `handle.src` to bind to a plain `<video src>` on the SW pull path.
  *
  * - `base` is the real (logical) stream URL when one was supplied, or `null`
