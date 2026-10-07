@@ -51,8 +51,19 @@ public final class HlsProxyServer {
     /// The port the proxy is listening on (available after `start()`).
     public private(set) var port: UInt16 = 0
 
-    /// The proxy origin, e.g. `http://127.0.0.1:54321`.
-    public var proxyBase: String { "http://127.0.0.1:\(port)" }
+    /// Random per-instance path segment every request must start with.
+    ///
+    /// Loopback is shared by every process on the device, and the `vid` token is
+    /// the master playlist URL - guessable. Without this, another process could
+    /// read cached segments through the proxy, or make it fetch with the app's
+    /// configured headers.
+    private let secret: String = (0..<16)
+        .map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }
+        .joined()
+
+    /// The proxy origin plus its secret, e.g. `http://127.0.0.1:54321/3f9a…`.
+    /// Every URL handed to a player is built from this.
+    public var proxyBase: String { "http://127.0.0.1:\(port)/\(secret)" }
 
     // MARK: - Per-video member stores
 
@@ -229,7 +240,10 @@ public final class HlsProxyServer {
             return (item.name, val)
         }, uniquingKeysWith: { _, last in last })
 
-        let routePath = components?.path ?? path
+        guard let routePath = Self.stripSecret(components?.path ?? path, secret: secret) else {
+            sendError(connection, status: 404, message: "Not Found")
+            return
+        }
 
         switch routePath {
         case "/playlist":
@@ -241,6 +255,22 @@ public final class HlsProxyServer {
         default:
             sendError(connection, status: 404, message: "Not Found")
         }
+    }
+
+    /// `/<secret>/playlist` → `/playlist`; nil when the first segment isn't the
+    /// secret. Compared in constant time, so response timing doesn't leak how
+    /// much of a guess was right.
+    static func stripSecret(_ path: String, secret: String) -> String? {
+        let segments = path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard segments.count == 2, segments[0].isEmpty else { return nil }
+        let rest = segments[1].split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        let candidate = Array(rest[0].utf8)
+        let expected = Array(secret.utf8)
+        guard candidate.count == expected.count else { return nil }
+        var diff: UInt8 = 0
+        for (a, b) in zip(candidate, expected) { diff |= a ^ b }
+        guard diff == 0 else { return nil }
+        return rest.count == 2 ? "/" + rest[1] : "/"
     }
 
     // MARK: - /playlist

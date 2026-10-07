@@ -55,6 +55,37 @@ final class HlsProxyStoreTests: XCTestCase {
         XCTAssertFalse(a === b)
     }
 
+    func testStripSecretAcceptsOnlyTheExactSecret() {
+        let secret = "0123456789abcdef0123456789abcdef"
+        XCTAssertEqual(HlsProxyServer.stripSecret("/\(secret)/playlist", secret: secret), "/playlist")
+        XCTAssertEqual(HlsProxyServer.stripSecret("/\(secret)/a/b", secret: secret), "/a/b")
+        XCTAssertNil(HlsProxyServer.stripSecret("/playlist", secret: secret))
+        XCTAssertNil(HlsProxyServer.stripSecret("/\(secret.dropLast())/playlist", secret: secret))
+        XCTAssertNil(HlsProxyServer.stripSecret("/\(secret)x/playlist", secret: secret))
+        XCTAssertNil(HlsProxyServer.stripSecret("\(secret)/playlist", secret: secret))
+        XCTAssertNil(HlsProxyServer.stripSecret("", secret: secret))
+    }
+
+    /// A request that doesn't carry the per-instance secret is refused before
+    /// routing, so another process on the device can't use the proxy.
+    func testRequestsWithoutTheSecretAreRefused() async throws {
+        let proxy = HlsProxyServer.acquire(cache: cache)
+        defer { HlsProxyServer.release() }
+
+        let base = try XCTUnwrap(URL(string: proxy.proxyBase))
+        XCTAssertEqual(base.pathComponents.count, 2, "proxyBase carries one secret path segment")
+        XCTAssertEqual(base.lastPathComponent.count, 32)
+
+        let bare = try XCTUnwrap(URL(string: "http://127.0.0.1:\(proxy.port)/playlist"))
+        let (_, bareResponse) = try await URLSession.shared.data(from: bare)
+        XCTAssertEqual((bareResponse as? HTTPURLResponse)?.statusCode, 404)
+
+        // With the secret the request is routed: /playlist without `url` is a 400.
+        let routed = try XCTUnwrap(URL(string: "\(proxy.proxyBase)/playlist"))
+        let (_, routedResponse) = try await URLSession.shared.data(from: routed)
+        XCTAssertEqual((routedResponse as? HTTPURLResponse)?.statusCode, 400)
+    }
+
     func testVideoStoreLookupReturnsNilForUnknownVid() {
         let proxy = HlsProxyServer.acquire(cache: cache)
         defer { HlsProxyServer.release() }
