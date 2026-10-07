@@ -1143,7 +1143,7 @@ std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
     auto entry = index_->get(key);
     if (!entry.has_value() || entry->totalSize <= 0) return std::nullopt;
 
-    auto path = store_->assembleFile(key, entry->totalSize);
+    auto path = store_->wholeFile(key, entry->totalSize);
     if (!path.has_value()) return std::nullopt;
 
     MappedFile mf(*path);

@@ -513,7 +513,9 @@ public:
 
     // Returns a long-lived mmap of the complete cached file for the given key.
     // The caller owns the MappedFile; the mapping stays valid until it is destroyed.
-    // Returns nullopt if the key is unknown, incomplete, or the file cannot be mapped.
+    // Returns nullopt if the key is unknown, incomplete, or the file cannot be mapped -
+    // and when there is no file to map: segmented storage, or a storage adapter
+    // that keeps no files (read those with readBlocking).
     std::optional<MappedFile> mapFile(const std::string& key);
 
     // Query & Audit

@@ -142,6 +142,15 @@ void main() {
     final second = await cache.get(url);
     expect(second!.fromCache, isTrue);
 
+    // No file holds the bytes, so there is no path; data() reads them through
+    // the adapter rather than from a plaintext copy on disk.
+    expect(second.src, isEmpty);
+    final bytes = await second.data();
+    expect(bytes, isNotEmpty);
+    expect(bytes.length, second.sizeBytes);
+    expect(await first.data(), bytes);
+    expect(Directory('$runDir/data/.assembled').existsSync(), isFalse);
+
     expect(
       await DemoPluginCounters.sqliteStorageCreatedCount(),
       greaterThanOrEqualTo(1),

@@ -292,6 +292,26 @@ whether it exists (`hasIndexAdapterFactory` / `hasStorageAdapterFactory`), or
 name is a hard error** at construction (it won't silently fall back to plaintext
 filesystem - important for an encrypted store).
 
+> **Results from an adapter that keeps no files.** When the stored bytes aren't
+> one file - an adapter that can't hand back a path (SQLite, an encrypting
+> adapter), or a video streamed with chunked storage - nothing is copied out to
+> disk. The bytes are read through the adapter when you ask for them, so an
+> encrypting adapter's bytes stay encrypted at rest:
+>
+> - **iOS (Swift) and Flutter:** `src` is empty; read the body with `data()`
+>   (`Image.memory(await media.data())` on Flutter). Reading the empty `src` logs
+>   `storage.src_unavailable` once per cache.
+> - **Android (Kotlin):** `src` is a private `content://` URI that streams the
+>   bytes through the cache, so Glide, Coil and `ImageView.setImageURI` load it as
+>   they would a file; `data()` reads them the same way.
+> - **Byte-range gets** return an empty `src`; read the window with
+>   `readRange(key, from, to)` (`readBlocking` on Flutter). `stream()` always
+>   reads through the adapter.
+> - **React Native and Capacitor** don't support these results yet: `data()`
+>   fails, and `src` is empty on iOS (the Android `content://` URI is passed
+>   through). Use a file-backed adapter with them for now.
+> - **`mapFile` / `mappedData`** return nothing, since there is no file to map.
+
 ### Example SQLite backend (`"sqlite"`)
 
 SQLite is **not bundled** in the cache core - keeping the shipped library slim

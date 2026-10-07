@@ -483,7 +483,7 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Signed URLs & plugins ───────────────────────────────────────
   resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
-  plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
+  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
@@ -612,7 +612,7 @@ const cache = await NativeMediaCache.create({
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
-  plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+  plugins: [],                                         // ['hook-counter'] or [{ type: 'size-guard', maxBytes: 5000000 }] - references native C++ factories
 
 })
 ```
@@ -760,7 +760,7 @@ let cache = MediaCache.create(CacheConfig(
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
-    plugins: [],                                        // [NativeCustomCachePlugin(type: "my-encrypt", config: ["key": 42])]
+    plugins: [],                                        // [NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 5_000_000])]
 
     // ── Pluggable backends (see §"The Metadata Index") ──────────────
     storageAdapterType: nil,                            // nil = filesystem store; "sqlite", or a name your C++ registered
@@ -889,7 +889,7 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
-    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42)))
+    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 5_000_000L)))
 ))
 ```
 

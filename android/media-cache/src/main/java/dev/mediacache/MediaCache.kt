@@ -1063,9 +1063,11 @@ data class CacheConfig(
  * the `useCachedMedia` hooks. Pass [src] straight to
  * `BitmapFactory.decodeFile` / `MediaItem.fromUri`.
  *
- * A [CacheStrategy.NetworkOnly] result is held in memory and its [src] is a
- * private `content://` URI that opens while this result is reachable (or
- * until [release]). Load it with a `ContentResolver` consumer - Glide, Coil,
+ * A result with no file behind it has a private `content://` [src] that opens
+ * while this result is reachable (or until [release]): a
+ * [CacheStrategy.NetworkOnly] result, held in memory, and a result from a
+ * storage adapter that keeps no files (SQLite, an encrypting store), streamed
+ * through the cache. Load it with a `ContentResolver` consumer - Glide, Coil,
  * `ImageView.setImageURI` - rather than as a file path.
  */
 data class CachedMedia(
@@ -1081,29 +1083,46 @@ data class CachedMedia(
      */
     internal var body: ByteArray? = null
         private set
+
+    /** Reads a stored body that has no file; null for the rest. */
+    internal var storedBody: StoredBody? = null
+        private set
     private var released = false
 
     /** True for a network-only result whose body [data] returns from memory (until [release]). */
     val isInMemory: Boolean get() = body != null
 
-    internal constructor(src: String, fromCache: Boolean, sizeBytes: Long, key: String, body: ByteArray?) :
-        this(src, fromCache, sizeBytes, key) {
+    internal val hasBody: Boolean get() = body != null || storedBody != null
+    internal val bodySize: Long get() = body?.size?.toLong() ?: storedBody?.size ?: 0L
+
+    internal constructor(
+        src: String, fromCache: Boolean, sizeBytes: Long, key: String,
+        body: ByteArray?, storedBody: StoredBody? = null,
+    ) : this(src, fromCache, sizeBytes, key) {
         this.body = body
+        this.storedBody = storedBody
     }
 
     /**
-     * Free a network-only body now rather than when this result is garbage
-     * collected: [src] stops opening and [data] throws. Optional - the body
-     * goes anyway once nothing references this result. A no-op for stored
-     * results, whose [src] is a file.
+     * Stop serving [src] now rather than when this result is garbage
+     * collected: the `content://` URI stops opening and [data] throws, and a
+     * network-only body is freed. Optional - it all goes anyway once nothing
+     * references this result. A no-op when [src] is a file.
      *
      * The `content://` [src] is tied to this instance, not to a [copy] of it.
      */
     fun release() {
-        if (body == null) return
+        if (!hasBody) return
         body = null
+        storedBody = null
         released = true
-        if (src.startsWith("content://")) NetworkOnlyBodies.release(android.net.Uri.parse(src))
+        if (src.startsWith("content://")) ResultBodies.release(android.net.Uri.parse(src))
+    }
+
+    internal fun writeBodyTo(out: java.io.OutputStream) {
+        body?.let { return out.write(it) }
+        val stored = storedBody ?: throw java.io.IOException("body for '$key' was released")
+        stored.copyTo(out)
     }
 
     /**
@@ -1112,7 +1131,7 @@ data class CachedMedia(
      * as-is and will fail at [File.readBytes] time with a meaningful error.
      */
     private fun srcAsFile(): File {
-        if (released) throw java.io.IOException("network-only body for '$key' was released")
+        if (released) throw java.io.IOException("body for '$key' was released")
         val path = if (src.startsWith("file://")) src.removePrefix("file://") else src
         return File(path)
     }
@@ -1122,19 +1141,20 @@ data class CachedMedia(
      *
      * Mirrors `Response.arrayBuffer()` / the cross-platform
      * `CachedMedia.data()` method on TS / Swift / Dart. A network-only result
-     * returns its in-memory body; anything else is read directly from the
+     * returns its in-memory body; a stored body with no file is read through
+     * the cache's storage adapter; anything else is read directly from the
      * on-disk cache file pointed to by [src] - bytes never cross the JNI
      * bridge. Throws [java.io.IOException] when the file is missing,
-     * unreadable, or [src] is a non-`file://` URI.
+     * unreadable, or [src] is a non-`file://` URI, and when a body with no
+     * file is no longer stored.
      *
      * Wrap in `withContext(Dispatchers.IO) { ... }` for use in coroutines -
      * disk reads will block the calling thread.
      */
-    fun data(): ByteArray = body ?: srcAsFile().readBytes()
+    fun data(): ByteArray = body ?: storedBody?.readAll() ?: srcAsFile().readBytes()
 
     /** Read the cached body as a UTF-8 string (mirrors `Response.text()`). */
-    fun text(charset: java.nio.charset.Charset = Charsets.UTF_8): String =
-        body?.toString(charset) ?: srcAsFile().readText(charset)
+    fun text(charset: java.nio.charset.Charset = Charsets.UTF_8): String = data().toString(charset)
 
     /** Read and JSON-parse the cached body as a [JSONObject]. */
     fun json(): JSONObject = JSONObject(text())
@@ -1758,7 +1778,7 @@ class MediaCache private constructor(nativePtr: Long) {
             options.negativeCache?.toJsonString(),
             options.timeouts?.connectMs ?: 0L,
             options.timeouts?.stallMs ?: 0L,
-        ))
+        ), wholeFile = options.range == null && options.rangeSeconds == null)
     }
 
     /**
@@ -2835,8 +2855,9 @@ class MediaCache private constructor(nativePtr: Long) {
      * Decodes a [android.graphics.Bitmap] from a [CachedMedia].
      *
      * Uses [BitmapFactory.decodeFile] which reads natively through Skia in chunks,
-     * letting the OS page in data from the file cache on demand. On API 28+ uses
-     * [android.graphics.ImageDecoder] when available for hardware bitmap support.
+     * letting the OS page in data from the file cache on demand. A result with
+     * no file (network-only, or a storage adapter that keeps no files) is
+     * decoded from [CachedMedia.data] instead.
      *
      * Useful with [getFlow]:
      * ```
@@ -2845,8 +2866,11 @@ class MediaCache private constructor(nativePtr: Long) {
      *     .collect { bitmap -> imageView.setImageBitmap(bitmap) }
      * ```
      */
-    fun decodeBitmap(result: CachedMedia): android.graphics.Bitmap? =
-        BitmapFactory.decodeFile(result.src)
+    fun decodeBitmap(result: CachedMedia): android.graphics.Bitmap? {
+        if (!result.hasBody) return BitmapFactory.decodeFile(result.src)
+        val bytes = runCatching { result.data() }.getOrNull() ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
 
     /**
      * Binds a cache entry to a callback. Calls [onUpdate] immediately with the
@@ -2915,7 +2939,7 @@ class MediaCache private constructor(nativePtr: Long) {
         url: String,
         options: GetOptions = GetOptions(strategy = CacheStrategy.StaleWhileRevalidate)
     ): Closeable = bind(url, options) { result ->
-        val bitmap = BitmapFactory.decodeFile(result.src)
+        val bitmap = decodeBitmap(result)
         imageView.post { imageView.setImageBitmap(bitmap) }
     }
 
@@ -3131,7 +3155,7 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
-    private fun parseGetResult(jsonStr: String): CachedMedia? {
+    private fun parseGetResult(jsonStr: String, wholeFile: Boolean): CachedMedia? {
         val json = JSONObject(jsonStr)
         val body = json.optLong("bodyHandle", 0L).takeIf { it != 0L }?.let(NativeBridge::takeBody)
         // The C++ core reports failures on `GetResult.error` (download
@@ -3152,12 +3176,30 @@ class MediaCache private constructor(nativePtr: Long) {
             return null
         }
         val key = json.optString("key", "")
-        if (body == null) return CachedMedia(src, fromCache, sizeBytes, key)
-        val uri = NetworkOnlyBodies.newUri()
-        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, key, body).also { media ->
-            uri?.let { NetworkOnlyBodies.register(it, media) }
+        // A ranged result is a window into the entry, so only a whole-file
+        // result can stand for "the body" when there is no file.
+        val storedBody = if (src.isEmpty() && body == null && wholeFile) {
+            val cache = java.lang.ref.WeakReference(this)
+            StoredBody(
+                key,
+                currentSize = { cache.get()?.storedSize(key) ?: -1L },
+                readRange = { offset, length -> cache.get()?.readStored(key, offset, length) },
+            )
+        } else {
+            null
+        }
+        if (body == null && storedBody == null) return CachedMedia(src, fromCache, sizeBytes, key)
+        val uri = ResultBodies.newUri()
+        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, key, body, storedBody).also { media ->
+            uri?.let { ResultBodies.register(it, media) }
         }
     }
+
+    private fun storedSize(key: String): Long =
+        if (destroyed) -1L else NativeBridge.getTotalSize(nativePtr, key)
+
+    private fun readStored(key: String, offset: Long, length: Int): ByteArray? =
+        if (destroyed) null else readRange(key, offset, offset + length)
 
     companion object {
         /**

@@ -153,8 +153,8 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // nullopt and fall back to the safe empty-dir sweep. `baseDir` is the
         // dedicated data subtree (basePath/data), never the index storage, and
         // we additionally restrict precise deletion to directories whose name is
-        // exactly the 16-hex hashKey shape - so internal dirs (`.index`,
-        // `.assembled`) or anything unexpected are never touched.
+        // exactly the 16-hex hashKey shape - so internal dirs (`.index`) or
+        // anything unexpected are never touched.
         std::unordered_set<std::string> ownedDirs;
         bool precise = false;
         for (const auto& e : activeEntries) {
@@ -180,7 +180,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
             if (!dirEntry.is_directory()) continue;
             const fs::path dir = dirEntry.path();
             const std::string name = dir.filename().string();
-            if (name == ".index" || name == ".assembled") continue;  // internal
+            if (name == ".index") continue;  // internal
 
             const std::string normalised = dir.lexically_normal().string();
             if (inFlightDirs.count(normalised) != 0) continue;

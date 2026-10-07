@@ -124,9 +124,9 @@ A `network-only` body is never written. On the JS core the result reads the resp
 - **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(key)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
 - **iOS (Swift) and Flutter:** no URL can point at app memory there, so `src` is empty. Reading it logs `storage.src_unavailable` once per cache. On Flutter, use `Image.memory(await media.data())`.
 
-Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window.
+Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
 
-Not yet covered: seconds-window gets (`rangeSeconds`) and streaming sessions under `network-only` still write what they fetch into the cache.
+Not yet covered: streaming sessions (`stream()`) under `network-only` still write what they fetch into the cache.
 
 ## `pin` vs TTL
 

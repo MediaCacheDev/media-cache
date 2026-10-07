@@ -255,27 +255,27 @@ TEST_F(RangeStoreTest, GetCachedBytesAdjacentMerged) {
     EXPECT_EQ(store_->getCachedBytes("file1"), 1000);
 }
 
-// --- assembleFile ---
+// --- wholeFile ---
 
-TEST_F(RangeStoreTest, AssembleFileReturnsPathWhenComplete) {
+TEST_F(RangeStoreTest, WholeFileReturnsPathWhenComplete) {
     auto data = makeData(1000);
     store_->writeRange("file1", 0, data.data(), data.size());
 
-    auto path = store_->assembleFile("file1", 1000);
+    auto path = store_->wholeFile("file1", 1000);
     ASSERT_TRUE(path.has_value());
     EXPECT_TRUE(fs::exists(*path));
 }
 
-TEST_F(RangeStoreTest, AssembleFileReturnsNulloptWhenIncomplete) {
+TEST_F(RangeStoreTest, WholeFileReturnsNulloptWhenIncomplete) {
     auto data = makeData(500);
     store_->writeRange("file1", 0, data.data(), data.size());
 
-    auto path = store_->assembleFile("file1", 1000);
+    auto path = store_->wholeFile("file1", 1000);
     EXPECT_FALSE(path.has_value());
 }
 
-TEST_F(RangeStoreTest, AssembleFileReturnsNulloptForMissingKey) {
-    EXPECT_FALSE(store_->assembleFile("nonexistent", 1000).has_value());
+TEST_F(RangeStoreTest, WholeFileReturnsNulloptForMissingKey) {
+    EXPECT_FALSE(store_->wholeFile("nonexistent", 1000).has_value());
 }
 
 // --- deleteAll ---

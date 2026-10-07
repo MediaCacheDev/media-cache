@@ -114,6 +114,12 @@ final class SqliteAdapterE2ETests: XCTestCase {
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, Int64(bytes.count))
 
+        // No file holds the bytes, so there is no path; data() reads them
+        // through the adapter rather than from a plaintext copy on disk.
+        XCTAssertEqual(result!.src, "")
+        XCTAssertEqual(try result!.data(), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: basePath + "/data/.assembled"))
+
         XCTAssertGreaterThan(
             mc_sqlite_example_storage_created_count(), 0,
             "storageAdapterType:\"sqlite\" must instantiate the example SqliteStorageAdapter")

@@ -4,9 +4,15 @@ import CMediaCache
 /// Reference to a C++ `CachePlugin` registered via the factory registry.
 ///
 /// MediaCache's plugin system is **pure C++ by design** - to avoid expensive
-/// bridge crossings on every cache read/write, plugin hook logic (encryption,
-/// hashing, signing, compression, etc.) runs entirely in the native layer and
-/// never copies file data across the Swift ↔ C++ boundary.
+/// bridge crossings on every cache read/write, plugin hook logic (size limits,
+/// checksums, signature checks, key rewriting, eviction vetoes) runs entirely
+/// in the native layer and never copies file data across the Swift ↔ C++
+/// boundary.
+///
+/// `cacheWillWrite` / `cacheWillRead` are handed the file path and **observe
+/// or reject**: they must not modify the file, which is the caller's file and
+/// often the stored entry itself. At-rest encryption belongs in a storage
+/// adapter.
 ///
 /// ## Registering a plugin (in your C++ code)
 ///
@@ -15,36 +21,29 @@ import CMediaCache
 ///
 /// ```cpp
 /// #include <mediacache/cache_plugin.h>
-/// #include <fstream>
+/// #include <stdexcept>
 ///
-/// class XorEncryptionPlugin : public mediacache::CachePlugin {
+/// class SizeGuardPlugin : public mediacache::CachePlugin {
 /// public:
-///     explicit XorEncryptionPlugin(uint8_t key) : key_(key) {}
-///     std::string name() const override { return "xor-encryption"; }
+///     explicit SizeGuardPlugin(int64_t maxBytes) : maxBytes_(maxBytes) {}
+///     std::string name() const override { return "size-guard"; }
 ///
-///     void cacheWillWrite(const mediacache::PluginContext&,
-///                         const std::string& filePath) override {
-///         xorFile(filePath, key_);
-///     }
-///     void cacheWillRead(const mediacache::PluginContext&,
-///                        const std::string& filePath) override {
-///         xorFile(filePath, key_);
+///     // Throwing rejects the download: the get fails and nothing is cached.
+///     void cacheWillWrite(const mediacache::PluginContext& ctx,
+///                         const std::string&) override {
+///         if (ctx.sizeBytes > maxBytes_)
+///             throw std::runtime_error("size-guard: body over maxBytes");
 ///     }
 /// private:
-///     uint8_t key_;
-///     static void xorFile(const std::string& path, uint8_t k) { /* ... */ }
+///     int64_t maxBytes_;
 /// };
 ///
 /// __attribute__((constructor))
-/// static void registerXorPlugin() {
-///     mediacache::registerCachePluginFactory("xor-encryption",
+/// static void registerSizeGuardPlugin() {
+///     mediacache::registerCachePluginFactory("size-guard",
 ///         [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::CachePlugin> {
-///             uint8_t k = 0x5A;
-///             auto it = cfg.find("key");
-///             if (it != cfg.end()) {
-///                 if (auto* n = std::get_if<int64_t>(&it->second)) k = static_cast<uint8_t>(*n);
-///             }
-///             return std::make_shared<XorEncryptionPlugin>(k);
+///             return std::make_shared<SizeGuardPlugin>(
+///                 mediacache::configInt(cfg, "maxBytes", 1024 * 1024));
 ///         });
 /// }
 /// ```
@@ -53,7 +52,7 @@ import CMediaCache
 ///
 /// ```swift
 /// let config = CacheConfig(
-///     plugins: [NativeCustomCachePlugin(type: "xor-encryption", config: ["key": 0x5A])]
+///     plugins: [NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 5_000_000])]
 /// )
 /// let cache = MediaCache.create(config)
 /// ```

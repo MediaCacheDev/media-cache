@@ -47,4 +47,43 @@ void main() {
     expect(media.src, '');
     expect(reported, 0);
   });
+
+  group('a stored body with no file', () {
+    CachedMedia stored(Future<Uint8List?> Function() readStored,
+            {void Function()? onEmptySrcRead}) =>
+        CachedMedia(
+          src: '',
+          fromCache: true,
+          sizeBytes: 7,
+          key: 'k',
+          readStored: readStored,
+          onEmptySrcRead: onEmptySrcRead,
+        );
+
+    test('data and text read through the cache', () async {
+      var reads = 0;
+      final media = stored(() async {
+        reads++;
+        return Uint8List.fromList(utf8.encode('{"b":2}'));
+      });
+
+      expect(await media.data(), utf8.encode('{"b":2}'));
+      expect(await media.text(), '{"b":2}');
+      expect(await media.json(), {'b': 2});
+      expect(reads, 3, reason: 'read when asked, not held');
+    });
+
+    test('data throws once the body is no longer stored', () {
+      final media = stored(() async => null);
+      expect(media.data(), throwsA(isA<MediaCacheException>()));
+    });
+
+    test('reading its empty src reports it', () {
+      var reported = 0;
+      final media = stored(() async => null, onEmptySrcRead: () => reported++);
+
+      expect(media.src, '');
+      expect(reported, 1);
+    });
+  });
 }

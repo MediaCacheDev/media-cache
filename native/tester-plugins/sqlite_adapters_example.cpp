@@ -411,8 +411,8 @@ public:
     }
 
     // No mmap / no rename(2): a SQLite-backed store loses zero-copy + install
-    // fast paths (acceptable - §11.4). Reads go through readAt; assembleFile
-    // materialises a temp file on the real filesystem when needed.
+    // fast paths (acceptable - §11.4). Every read goes through readAt; a get()
+    // result has no file path, and hosts read its bytes through the cache.
     Caps caps() const override { return Caps{/*mmap*/ false, /*installFile*/ false}; }
 
 private:

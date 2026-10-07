@@ -140,7 +140,7 @@ sequenceDiagram
         H-->>W: complete
         W->>DM: completion fan-out (inFlight_ callbacks)
         DM-->>SE: promise.set_value → future.get() wakes
-        SE->>ST: CacheIndex::put, assembleFile
+        SE->>ST: CacheIndex::put, wholeFile
         Note over SE: emit DownloadCompleted, CacheStored
         SE->>SE: leaderPromise->set_value
         SE-->>B: GetResult

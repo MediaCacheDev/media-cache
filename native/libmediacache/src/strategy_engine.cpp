@@ -306,24 +306,35 @@ GetResult StrategyEngine::get(const std::string& url, const GetOptions& opts) {
     }
 }
 
-// Helper: fire `cacheWillRead` against the assembled file URI, once per hit
-// path. Safe to call with no plugins registered (becomes a no-op).
-static void applyCacheWillRead(CachePluginRegistry* plugins, const std::string& url,
-                               const std::string& key, const GetOptions* opts,
-                               const std::string& filePath) {
-    if (!plugins || plugins->empty() || filePath.empty()) return;
+// What `cacheWillRead` / `cacheWillWrite` see of a stored body. The reader goes
+// through the storage adapter, so a backend with no files still has plugins.
+static PluginContext storedBodyContext(RangeStore& store, const std::string& url,
+                                       const std::string& key, const GetOptions* opts,
+                                       int64_t sizeBytes) {
     PluginContext ctx{url, key, opts};
-    plugins->runCacheWillRead(ctx, filePath);
+    ctx.sizeBytes = sizeBytes;
+    ctx.readRange = [&store, key](int64_t fromBytes, int64_t toBytes) {
+        return store.readRange(key, fromBytes, toBytes);
+    };
+    return ctx;
 }
 
-// Helper: fire `cacheWillWrite` against the freshly-assembled file URI after
-// a download completes. Called once per successful fetch in fetchAndStoreLeader.
-static void applyCacheWillWrite(CachePluginRegistry* plugins, const std::string& url,
-                                const std::string& key, const GetOptions* opts,
-                                const std::string& filePath) {
-    if (!plugins || plugins->empty() || filePath.empty()) return;
-    PluginContext ctx{url, key, opts};
-    plugins->runCacheWillWrite(ctx, filePath);
+// Fire `cacheWillRead` once per whole-file hit. A no-op with no plugins.
+static void applyCacheWillRead(CachePluginRegistry* plugins, RangeStore& store,
+                               const std::string& url, const std::string& key,
+                               const GetOptions* opts, const std::string& filePath,
+                               int64_t sizeBytes) {
+    if (!plugins || plugins->empty() || sizeBytes <= 0) return;
+    plugins->runCacheWillRead(storedBodyContext(store, url, key, opts, sizeBytes), filePath);
+}
+
+// Fire `cacheWillWrite` once per stored whole-file download, before indexing.
+static void applyCacheWillWrite(CachePluginRegistry* plugins, RangeStore& store,
+                                const std::string& url, const std::string& key,
+                                const GetOptions* opts, const std::string& filePath,
+                                int64_t sizeBytes) {
+    if (!plugins || plugins->empty() || sizeBytes <= 0) return;
+    plugins->runCacheWillWrite(storedBodyContext(store, url, key, opts, sizeBytes), filePath);
 }
 
 bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& key, const CacheEntry& entry) {
@@ -339,7 +350,7 @@ bool StrategyEngine::canServeCachedOrSelfHeal(const std::string& key, const Cach
     // Bytes are not the asset. Coverage counts what arrived, and a whole-asset
     // get needs all of it: a partial range warm, and (before the discard on the
     // fetch path) an interrupted download, both leave a row holding bytes that
-    // `assembleFile` will refuse to assemble - which reached the caller as
+    // are not the whole asset - which reached the caller as
     // fromCache=true with an empty URI, on every call, forever. A provisional
     // row is coverage with no entry behind it at all. Neither is a hit; both
     // keep their bytes and fall through to the network
@@ -441,13 +452,8 @@ std::optional<GetResult> StrategyEngine::tryServeStaleOnError(const std::string&
     result.key = key;
     result.fromCache = true;
     result.sizeBytes = entry->cachedBytes;
-    if (entry->totalSize > 0) {
-        auto assembled = store_.assembleFile(key, entry->totalSize);
-        if (assembled.has_value()) {
-            result.uri = assembled->string();
-        }
-    }
-    applyCacheWillRead(plugins_, url, key, &opts, result.uri);
+    if (auto file = store_.wholeFile(key, entry->totalSize)) result.uri = file->string();
+    applyCacheWillRead(plugins_, store_, url, key, &opts, result.uri, entry->totalSize);
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::CacheHit;
@@ -530,13 +536,8 @@ GetResult StrategyEngine::serveHit(const std::string& key, const std::string& ur
     result.key = key;
     result.fromCache = true;
     result.sizeBytes = entry.cachedBytes;
-    if (entry.totalSize > 0) {
-        auto assembled = store_.assembleFile(key, entry.totalSize);
-        if (assembled.has_value()) {
-            result.uri = assembled->string();
-        }
-    }
-    applyCacheWillRead(plugins_, url, key, &opts, result.uri);
+    if (auto file = store_.wholeFile(key, entry.totalSize)) result.uri = file->string();
+    applyCacheWillRead(plugins_, store_, url, key, &opts, result.uri, entry.totalSize);
     reportHit(key, entry.cachedBytes, startedAt);
     return result;
 }
@@ -690,7 +691,9 @@ GetResult StrategyEngine::fetchWithoutStore(const std::string& key, const std::s
 
 GetResult StrategyEngine::fetchIntoMemory(const std::string& key, const std::string& url,
                                           const GetOptions& opts,
-                                          std::optional<std::pair<int64_t, int64_t>> range) {
+                                          std::optional<std::pair<int64_t, int64_t>> range,
+                                          int64_t* totalSize) {
+    if (totalSize) *totalSize = -1;
     // Suppressed too, despite this strategy meaning "always go to the network".
     // The clash is only apparent: network-only is a statement about not reading
     // *bytes* from the cache, and this feature is not about bytes. Exempting it
@@ -829,6 +832,11 @@ GetResult StrategyEngine::fetchIntoMemory(const std::string& key, const std::str
         result.key = key;
         result.error = resp.error.empty() ? "HTTP " + std::to_string(resp.statusCode) : resp.error;
         return result;
+    }
+
+    if (totalSize) {
+        *totalSize = DownloadManager::parseTotalSizeFromHeaders(resp.headers, resp.statusCode);
+        if (*totalSize <= 0 && resp.statusCode == 200) *totalSize = static_cast<int64_t>(body->size());
     }
 
     // An origin that ignores Range answers 200 with the whole resource.
@@ -1303,13 +1311,8 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
         result.key = key;
         result.fromCache = true;
         result.sizeBytes = updated.cachedBytes;
-        if (updated.totalSize > 0) {
-            auto assembled = store_.assembleFile(key, updated.totalSize);
-            if (assembled.has_value()) {
-                result.uri = assembled->string();
-            }
-        }
-        applyCacheWillRead(plugins_, url, key, &opts, result.uri);
+        if (auto file = store_.wholeFile(key, updated.totalSize)) result.uri = file->string();
+        applyCacheWillRead(plugins_, store_, url, key, &opts, result.uri, updated.totalSize);
         return result;
     }
 
@@ -1383,20 +1386,14 @@ GetResult StrategyEngine::fetchAndStoreLeader(const std::string& key, const std:
     result.key = key;
     result.fromCache = false;
     result.sizeBytes = dr.bytesDownloaded;
+    if (auto file = store_.wholeFile(key, effectiveTotal)) result.uri = file->string();
 
-    if (effectiveTotal > 0) {
-        auto assembled = store_.assembleFile(key, effectiveTotal);
-        if (assembled.has_value()) {
-            result.uri = assembled->string();
-        }
-    }
-
-    // cacheWillWrite observes the fresh file and rejects it by throwing. It runs
+    // cacheWillWrite observes the fresh body and rejects it by throwing. It runs
     // before the entry is indexed, so a rejected download is never served: its
     // bytes are dropped, along with any older row for the key whose bytes the
     // download has already overwritten.
     try {
-        applyCacheWillWrite(plugins_, url, key, &opts, result.uri);
+        applyCacheWillWrite(plugins_, store_, url, key, &opts, result.uri, effectiveTotal);
     } catch (...) {
         MC_DEBUG(log_, MC_LOG_EVENT_CACHE_STORE_SKIPPED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
                  log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
@@ -1453,10 +1450,10 @@ GetResult StrategyEngine::getRange(const std::string& key, const std::string& ur
             .count();
     };
 
-    // The window's `uri` is only meaningful for SPARSE storage, where the bytes
-    // sit at [fromBytes,toBytes) in the single backing file. For SEGMENTED keys the
-    // bytes are spread across `<data>.seg.N` (no contiguous file - and a range
-    // get must not assembleFile the whole resource), so we leave `uri` empty and
+    // The window's `uri` is only meaningful for SPARSE storage on a file-backed
+    // adapter, where the bytes sit at [fromBytes,toBytes) in the single backing
+    // file. For SEGMENTED keys the bytes are spread across `<data>.seg.N`, and
+    // an adapter that keeps no files has no path at all, so `uri` is empty and
     // the caller reads the window via `readRangeInto`/`mc_read_blocking` (which
     // spans segments). Mirrors the web, which returns bytes from composite
     // fragments with `storage: undefined` rather than a whole-asset path.
@@ -1692,62 +1689,84 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         return std::nullopt;
     };
 
-    // Resolve a (possibly signed) fetch URL - same index-backed policy as the
-    // byte getRange (reuse a recorded non-expired signature, mint otherwise).
-    const auto& resolver =
-        opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
-    CallbackSignedUrlStore urlStore(
-        [this](const std::string& k) -> std::optional<SignedUrlResult> {
-            auto e = index_.get(k);
-            if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
-                return SignedUrlResult{e->url, e->signedUrlExpiresAt};
-            }
-            return std::nullopt;
-        },
-        [](const std::string&, const SignedUrlResult&) {}, nullptr);
-    SignedUrlSession urlSession(resolver, urlStore);
-    urlSession.withLog(log_);
-    std::string resolvedUrl = url;
-    ResolvedSignedUrl signedUrl = urlSession.resolve(key);
-    if (!signedUrl.url.empty()) resolvedUrl = signedUrl.url;
-    if (resolvedUrl.empty()) return giveUp("no-url");  // no byte source
-
-    auto blockingFill = [&](int64_t s, int64_t e) -> DownloadResult {
-        std::promise<DownloadResult> p;
-        std::future<DownloadResult> f = p.get_future();
-        downloads_.downloadMissing(
-            key, resolvedUrl, s, e, DownloadPriority::High, /*onProgress*/ nullptr,
-            [&p](const DownloadResult& r) { p.set_value(r); },
-            /*headers*/ {}, /*retry*/ std::nullopt, opts.timeouts);
-        return f.get();
-    };
-
-    // ── Probe the head: discover totalSize + locate the moov. ──
     constexpr int64_t kProbeEnd = 64 * 1024;
     int64_t totalSize = -1;
-    if (auto e = index_.get(key); e.has_value() && e->totalSize > 0) {
-        totalSize = e->totalSize;
-    }
-    if (totalSize <= 0 ||
-        !store_.getRangeMap(key).contains(0, std::min(totalSize, kProbeEnd))) {
-        if (!allowNetwork) {
-            if (totalSize <= 0) return giveUp("cache-only-unknown-size");  // cache-only, nothing known
-        } else {
-            DownloadResult dr = blockingFill(0, kProbeEnd);
-            if (!dr.success) return giveUp("probe-failed");
-            if (dr.totalSize > 0) totalSize = dr.totalSize;
+    std::optional<std::vector<uint8_t>> head;
+    // [s, e) of the resource, or nullopt when it can't be had.
+    std::function<std::optional<std::vector<uint8_t>>(int64_t, int64_t)> readWindow;
+
+    if (allowNetwork && !streamingFlags(streaming).writeCache) {
+        // Network-only writes nothing, so each probe goes from the origin into
+        // memory - the same request a byte-range network-only get makes.
+        readWindow = [&](int64_t s, int64_t e) -> std::optional<std::vector<uint8_t>> {
+            int64_t reportedTotal = -1;
+            GetResult r = fetchIntoMemory(key, url, opts, std::make_pair(s, e), &reportedTotal);
+            if (!r.error.empty() || !r.body || r.body->empty()) return std::nullopt;
+            if (reportedTotal > 0) totalSize = reportedTotal;
+            return *r.body;
+        };
+        head = readWindow(0, kProbeEnd);
+        if (!head) return giveUp("probe-failed");
+    } else {
+        // Resolve a (possibly signed) fetch URL - same index-backed policy as the
+        // byte getRange (reuse a recorded non-expired signature, mint otherwise).
+        const auto& resolver =
+            opts.resolveSignedUrl ? opts.resolveSignedUrl : resolveSignedUrl_;
+        CallbackSignedUrlStore urlStore(
+            [this](const std::string& k) -> std::optional<SignedUrlResult> {
+                auto e = index_.get(k);
+                if (e.has_value() && !e->url.empty() && e->signedUrlExpiresAt > 0) {
+                    return SignedUrlResult{e->url, e->signedUrlExpiresAt};
+                }
+                return std::nullopt;
+            },
+            [](const std::string&, const SignedUrlResult&) {}, nullptr);
+        SignedUrlSession urlSession(resolver, urlStore);
+        urlSession.withLog(log_);
+        ResolvedSignedUrl signedUrl = urlSession.resolve(key);
+        const std::string resolvedUrl = signedUrl.url.empty() ? url : signedUrl.url;
+        if (resolvedUrl.empty()) return giveUp("no-url");  // no byte source
+
+        auto blockingFill = [this, key, resolvedUrl, &opts](int64_t s, int64_t e) -> DownloadResult {
+            std::promise<DownloadResult> p;
+            std::future<DownloadResult> f = p.get_future();
+            downloads_.downloadMissing(
+                key, resolvedUrl, s, e, DownloadPriority::High, /*onProgress*/ nullptr,
+                [&p](const DownloadResult& r) { p.set_value(r); },
+                /*headers*/ {}, /*retry*/ std::nullopt, opts.timeouts);
+            return f.get();
+        };
+        // Served from the store, filling a gap first when the network is allowed.
+        readWindow = [this, key, allowNetwork, blockingFill](int64_t s, int64_t e)
+            -> std::optional<std::vector<uint8_t>> {
+            if (!store_.getRangeMap(key).contains(s, e)) {
+                if (!allowNetwork) return std::nullopt;
+                if (!blockingFill(s, e).success) return std::nullopt;
+            }
+            auto bytes = store_.readRange(key, s, e);
+            if (!bytes || bytes->empty()) return std::nullopt;
+            return bytes;
+        };
+
+        // ── Probe the head: discover totalSize + locate the moov. ──
+        if (auto e = index_.get(key); e.has_value() && e->totalSize > 0) {
+            totalSize = e->totalSize;
         }
+        if (totalSize <= 0 ||
+            !store_.getRangeMap(key).contains(0, std::min(totalSize, kProbeEnd))) {
+            if (!allowNetwork) {
+                if (totalSize <= 0) return giveUp("cache-only-unknown-size");  // cache-only, nothing known
+            } else {
+                DownloadResult dr = blockingFill(0, kProbeEnd);
+                if (!dr.success) return giveUp("probe-failed");
+                if (dr.totalSize > 0) totalSize = dr.totalSize;
+            }
+        }
+        if (totalSize <= 0) return giveUp("unknown-total-size");
+        head = readWindow(0, std::min(totalSize, kProbeEnd));
+        if (!head) return giveUp("head-fetch-failed");
     }
     if (totalSize <= 0) return giveUp("unknown-total-size");
-
-    const int64_t headEnd = std::min(totalSize, kProbeEnd);
-    if (!store_.getRangeMap(key).contains(0, headEnd)) {
-        if (!allowNetwork) return giveUp("head-fetch-failed");
-        DownloadResult dr = blockingFill(0, headEnd);
-        if (!dr.success) return giveUp("head-fetch-failed");
-    }
-    auto head = store_.readRange(key, 0, headEnd);
-    if (!head || head->empty()) return giveUp("head-empty");
 
     Mp4Layout layout = detectLayout(head->data(), head->size());
     std::vector<Mp4TrackInfo> tracks;
@@ -1762,13 +1781,8 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         // moov located but beyond the probe - fetch its exact byte range.
         const int64_t mOff = layout.moov->offset;
         const int64_t mSize = layout.moov->size;
-        if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
-            if (!allowNetwork) return giveUp("moov-fetch-failed");
-            DownloadResult dr = blockingFill(mOff, mOff + mSize);
-            if (!dr.success) return giveUp("moov-fetch-failed");
-        }
-        auto moov = store_.readRange(key, mOff, mOff + mSize);
-        if (!moov || moov->empty()) return giveUp("moov-fetch-failed");
+        auto moov = readWindow(mOff, mOff + mSize);
+        if (!moov) return giveUp("moov-fetch-failed");
         tracks = parseMoov(moov->data(), moov->size());
     } else if (layout.mdat && layout.mdat->size > 0) {
         // No moov in the head and not fast-fromBytes → infer a tail moov after mdat.
@@ -1776,13 +1790,8 @@ StrategyEngine::resolveSecondsToByteRange(const std::string& key,
         if (mdatEnd > static_cast<int64_t>(head->size()) && mdatEnd < totalSize) {
             const int64_t mOff = mdatEnd;
             const int64_t mSize = totalSize - mdatEnd;
-            if (!store_.getRangeMap(key).contains(mOff, mOff + mSize)) {
-                if (!allowNetwork) return giveUp("tail-fetch-failed");
-                DownloadResult dr = blockingFill(mOff, mOff + mSize);
-                if (!dr.success) return giveUp("tail-fetch-failed");
-            }
-            auto tail = store_.readRange(key, mOff, mOff + mSize);
-            if (!tail || tail->empty()) return giveUp("tail-fetch-failed");
+            auto tail = readWindow(mOff, mOff + mSize);
+            if (!tail) return giveUp("tail-fetch-failed");
             // The fetched range starts on the moov box boundary.
             Mp4Layout tailLayout = detectLayout(tail->data(), tail->size());
             if (tailLayout.moov && tailLayout.moov->size > 0) {

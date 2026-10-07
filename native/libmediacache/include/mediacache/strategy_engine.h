@@ -180,7 +180,12 @@ struct GetOptions {
 inline constexpr int64_t kDefaultNetworkOnlyMaxBytes = 50LL * 1024 * 1024;
 
 struct GetResult {
-    /** Path of the stored bytes. Empty when there is no file - see `body`. */
+    /**
+     * Path of the stored bytes. Empty when there is no file: a network-only
+     * result (see `body`), or stored bytes with no single file behind them -
+     * segmented storage, or a storage adapter that keeps no files. Those are
+     * read through the cache by key (`readBlocking`), never copied out.
+     */
     std::string uri;
     bool fromCache = false;
     int64_t sizeBytes = 0;
@@ -474,7 +479,7 @@ private:
     Freshness freshnessOf(const std::optional<CacheEntry>& entry) const;
 
     // ── Strategy building blocks (reached through StrategyHandler) ─────────
-    /** A servable hit: touch, persist call-time defaults, assemble, `cacheWillRead`, report. */
+    /** A servable hit: touch, persist call-time defaults, resolve the file, `cacheWillRead`, report. */
     GetResult serveHit(const std::string& key, const std::string& url, const GetOptions& opts,
                        CacheEntry entry, std::chrono::steady_clock::time_point startedAt);
     /** Network-only's fetch: bypasses the cache as a source of bytes and as a destination. */
@@ -482,10 +487,12 @@ private:
     /**
      * One request whose body lands in `GetResult::body`, never on disk - the
      * whole resource, or `[range->first, range->second)` (end exclusive). The
-     * body is capped at `networkOnlyMaxBytes_`.
+     * body is capped at `networkOnlyMaxBytes_`. `totalSize`, when given, gets
+     * the resource's full size if the response says (-1 otherwise).
      */
     GetResult fetchIntoMemory(const std::string& key, const std::string& url, const GetOptions& opts,
-                              std::optional<std::pair<int64_t, int64_t>> range);
+                              std::optional<std::pair<int64_t, int64_t>> range,
+                              int64_t* totalSize = nullptr);
     /** Fire-and-forget conditional refetch; a 304 refreshes the entry, a 200 replaces it. */
     void revalidateInBackground(const std::string& key, const std::string& url, const GetOptions& opts);
     /** `fetchAndStore` on a tracked worker thread, for a caller that may stop waiting. */
@@ -548,8 +555,8 @@ private:
      *
      * Three things make it false. A **provisional** row - coverage with no entry
      * behind it - and a **known-incomplete** plain entry, whose coverage falls
-     * short of the total the origin reported: both hold bytes, neither can be
-     * assembled into a file, and treating them as hits is how an interrupted
+     * short of the total the origin reported: both hold bytes, neither holds
+     * the whole asset, and treating them as hits is how an interrupted
      * download became a permanent empty result
      * (docs/partial-bytes-cancellation-and-coverage.md §4). Both keep their bytes
      * and fall through to the network. Composite parents are exempt from the

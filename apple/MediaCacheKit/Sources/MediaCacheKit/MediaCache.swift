@@ -990,12 +990,13 @@ public struct StoragePressureConfig: Sendable {
 /// and the `useCachedMedia` hooks. Pass `src` straight to
 /// `UIImage(contentsOfFile:)` / `AVPlayerItem(url: URL(fileURLWithPath:))`.
 public struct CachedMedia: Sendable {
-    /// Path of the cached file. Empty for a `.networkOnly` result: its body is
-    /// held in memory and iOS has no URL scheme that points at memory, so read
-    /// it with ``data()`` instead. Reading the empty value logs
-    /// `storage.src_unavailable` once per cache.
+    /// Path of the cached file. Empty when no file holds the bytes, and iOS has
+    /// no URL scheme for anything else: a `.networkOnly` result (held in
+    /// memory), or a cache whose storage adapter keeps no files (SQLite, an
+    /// encrypting store). Read those with ``data()``. Reading the empty value
+    /// logs `storage.src_unavailable` once per cache.
     public var src: String {
-        if rawSrc.isEmpty, body != nil { onEmptySrcRead?() }
+        if rawSrc.isEmpty, body != nil || readStored != nil { onEmptySrcRead?() }
         return rawSrc
     }
     public let fromCache: Bool
@@ -1010,33 +1011,46 @@ public struct CachedMedia: Sendable {
     internal let rawSrc: String
     /// The in-memory body of a network-only result; nil for stored results.
     internal let body: Data?
+    /// Reads a stored body that has no file, through the cache; nil otherwise.
+    private let readStored: (@Sendable () -> Data?)?
     private let onEmptySrcRead: (@Sendable () -> Void)?
 
     public init(src: String, fromCache: Bool, sizeBytes: Int64, key: String) {
         self.init(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key,
-                  body: nil, onEmptySrcRead: nil)
+                  body: nil, readStored: nil, onEmptySrcRead: nil)
     }
 
     internal init(src: String, fromCache: Bool, sizeBytes: Int64, key: String,
-                  body: Data?, onEmptySrcRead: (@Sendable () -> Void)?) {
+                  body: Data?, readStored: (@Sendable () -> Data?)?,
+                  onEmptySrcRead: (@Sendable () -> Void)?) {
         self.rawSrc = src
         self.fromCache = fromCache
         self.sizeBytes = sizeBytes
         self.key = key
         self.body = body
+        self.readStored = readStored
         self.onEmptySrcRead = onEmptySrcRead
     }
 
     /// Read the cached body as raw bytes (mirrors the JS `Response.arrayBuffer()`
     /// API and the cross-platform `CachedMedia.data()` method on TS / Kotlin /
-    /// Dart). A network-only result returns its in-memory body; anything else
+    /// Dart). A network-only result returns its in-memory body; a stored body
+    /// with no file is read through the cache's storage adapter; anything else
     /// is read from the on-disk cache file pointed to by `src`.
     ///
     /// Throws `CocoaError` when the file is missing, unreadable, or `src`
     /// is a non-`file://` URI (e.g. an HLS proxy URL - those are streamed
-    /// through the local proxy server, not materialised on disk).
+    /// through the local proxy server, not materialised on disk), and
+    /// `MediaCacheError.getFailed` when a body with no file is no longer
+    /// stored or the cache is gone.
     public func data() throws -> Data {
         if let body { return body }
+        if rawSrc.isEmpty, let readStored {
+            guard let stored = readStored() else {
+                throw MediaCacheError.getFailed(message: "'\(key)' is no longer stored")
+            }
+            return stored
+        }
         let url = URL(fileURLWithPath: rawSrc.hasPrefix("file://") ? String(rawSrc.dropFirst(7)) : rawSrc)
         return try Data(contentsOf: url, options: [.mappedIfSafe])
     }
@@ -2163,17 +2177,33 @@ public final class MediaCache: @unchecked Sendable {
         // C++ `mediacache::GetResult.uri`); the Swift-public
         // `CachedMedia.src` uses the cross-platform field name.
         let key = r.key
+        let inMemory = r.body != nil
+        // A ranged result is a window into the entry, so only a whole-file
+        // result can stand for "the body" when there is no file.
+        let storedWithoutFile = r.uri.isEmpty && !inMemory && options.range == nil
+            && options.rangeSeconds == nil
+        var readStored: (@Sendable () -> Data?)?
+        if storedWithoutFile {
+            // Sized when read, not now: a revalidation can replace the body.
+            readStored = { [weak self] in
+                guard let native = self?.native else { return nil }
+                let size = native.getTotalSize(key)
+                if size <= 0 { return size == 0 ? Data() : nil }
+                return native.readBlockingKey(key, fromBytes: 0, toBytes: size, timeoutMs: 0)
+            }
+        }
         return CachedMedia(
             src: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
             key: key,
             body: r.body,
-            onEmptySrcRead: { [weak self] in self?.warnSrcUnavailableOnce(key: key) }
+            readStored: readStored,
+            onEmptySrcRead: { [weak self] in self?.warnSrcUnavailableOnce(key: key, inMemory: inMemory) }
         )
     }
 
-    private func warnSrcUnavailableOnce(key: String) {
+    private func warnSrcUnavailableOnce(key: String, inMemory: Bool) {
         lock.lock()
         let first = !warnedSrcUnavailable
         warnedSrcUnavailable = true
@@ -2181,9 +2211,12 @@ public final class MediaCache: @unchecked Sendable {
         guard first else { return }
         log.warn(LogEvents.storageSrcUnavailable, [
             LogFields.cacheKey: key,
-            LogFields.reason: "network_only_in_memory",
-            LogFields.message: "A network-only body is held in memory and iOS has no URL for it, "
-                + "so src is empty. Read it with data(), or use network-first to get a file.",
+            LogFields.reason: inMemory ? "network_only_in_memory" : "storage_not_file_backed",
+            LogFields.message: inMemory
+                ? "A network-only body is held in memory and iOS has no URL for it, "
+                    + "so src is empty. Read it with data(), or use network-first to get a file."
+                : "The storage adapter keeps no files and iOS has no URL for its bytes, "
+                    + "so src is empty. Read them with data(), or configure a file-backed adapter.",
         ])
     }
 
@@ -2715,14 +2748,13 @@ public final class MediaCache: @unchecked Sendable {
     /// ```
     #if canImport(UIKit)
     public func decodeImage(from result: CachedMedia) -> UIImage? {
-        decodeImage(forKey: result.key, fileURI: result.rawSrc, body: result.body)
-    }
-
-    private func decodeImage(forKey key: String, fileURI: String, body: Data? = nil) -> UIImage? {
-        if let data = body ?? mappedData(forKey: key), let image = UIImage(data: data) {
+        let key = result.key
+        let bytes = result.body ?? mappedData(forKey: key)
+            ?? (result.rawSrc.isEmpty ? try? result.data() : nil)
+        if let bytes, let image = UIImage(data: bytes) {
             return image
         }
-        if let image = UIImage(contentsOfFile: fileURI) { return image }
+        if let image = UIImage(contentsOfFile: result.rawSrc) { return image }
         // The bytes are cached and readable, they just are not an image. Either
         // the origin served something else - an error page under a 200 is the
         // classic - or the payload is truncated. Both look identical from the
@@ -2829,7 +2861,7 @@ public final class MediaCache: @unchecked Sendable {
     ) -> Cancellable {
         bind(url: url, options: options) { [weak self, weak imageView] result in
             guard let self, let imageView else { return }
-            if let image = self.decodeImage(forKey: result.key, fileURI: result.rawSrc, body: result.body) {
+            if let image = self.decodeImage(from: result) {
                 DispatchQueue.main.async { imageView.image = image }
             }
         }

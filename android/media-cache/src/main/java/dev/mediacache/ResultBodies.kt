@@ -7,14 +7,15 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The network-only bodies [NetworkOnlyBodyProvider] serves as `content://` URIs.
+ * The results [ResultBodyProvider] serves as `content://` URIs: network-only
+ * bodies held in memory, and stored bodies that have no file.
  *
  * Holds each [CachedMedia] weakly: a URI opens for as long as the app keeps the
  * result (or a [Handle] holding it) reachable, and stops once it is collected
- * or [CachedMedia.release]d. The bytes live on the [CachedMedia] itself, so
- * nothing here keeps them alive.
+ * or [CachedMedia.release]d. The bytes, or the way to read them, live on the
+ * [CachedMedia] itself, so nothing here keeps them alive.
  */
-internal object NetworkOnlyBodies {
+internal object ResultBodies {
 
     /** Set by the provider when the app process starts; null if the provider was removed. */
     @Volatile
@@ -38,11 +39,11 @@ internal object NetworkOnlyBodies {
         entries[token] = Entry(token, media, collected)
     }
 
-    /** The body behind [uri], or null once it was released or collected. */
-    fun bodyFor(uri: Uri): ByteArray? {
+    /** The result behind [uri], or null once it was released or collected. */
+    fun mediaFor(uri: Uri): CachedMedia? {
         dropCollected()
         val token = uri.lastPathSegment ?: return null
-        return entries[token]?.get()?.body
+        return entries[token]?.get()?.takeIf { it.hasBody }
     }
 
     fun release(uri: Uri) {

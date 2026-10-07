@@ -1168,7 +1168,7 @@ void DownloadManager::clearProgressCadence(const std::string& key) {
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(
-    const std::unordered_map<std::string, std::string>& headers, int statusCode) const {
+    const std::unordered_map<std::string, std::string>& headers, int statusCode) {
     if (statusCode == 206) {
         // Content-Range: bytes 0-5242879/158008374
         if (auto cr = findHeader(headers, "content-range")) {

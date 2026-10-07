@@ -3,7 +3,7 @@
 // disk per segment, instead of the legacy sparse single-file (index-only)
 // reclaim. Verifies write/read fidelity across segment boundaries, real
 // per-segment unlink on deleteRange, whole-key cleanup, index round-trip, and
-// on-demand stitching via assembleFile.
+// that a complete key is read across segments rather than stitched to a file.
 #include <gtest/gtest.h>
 #include <cstdint>
 #include <mediacache/range_store.h>
@@ -204,27 +204,26 @@ TEST_F(SegmentedStorageTest, IndexPersistRestoresSegmentedMode) {
     EXPECT_TRUE(fs::exists(segPath("vid", 1)));
 }
 
-// --- assembleFile stitches segments into one playable file ---
+// --- A complete segmented key has no whole file; it reads across segments ---
 
-TEST_F(SegmentedStorageTest, AssembleFileStitchesSegments) {
+TEST_F(SegmentedStorageTest, CompleteKeyHasNoWholeFileAndWritesNoCopy) {
     store_->setStorageMode("vid", VideoStorageMode::Segmented, kSeg);
     auto data = makeData(2600);
     store_->writeRange("vid", 0, data.data(), data.size());
 
-    auto assembled = store_->assembleFile("vid", 2600);
-    ASSERT_TRUE(assembled.has_value());
-    ASSERT_TRUE(fs::exists(*assembled));
-    EXPECT_EQ(fs::file_size(*assembled), 2600u);
+    EXPECT_FALSE(store_->wholeFile("vid", 2600).has_value());
+    auto read = store_->readRange("vid", 0, 2600);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(*read, data);
 
-    std::ifstream f(*assembled, std::ios::binary);
-    std::vector<uint8_t> read((std::istreambuf_iterator<char>(f)),
-                              std::istreambuf_iterator<char>());
-    EXPECT_EQ(read, data);
-}
-
-TEST_F(SegmentedStorageTest, AssembleFileFailsWhenIncomplete) {
-    store_->setStorageMode("vid", VideoStorageMode::Segmented, kSeg);
-    auto data = makeData(kSeg);
-    store_->writeRange("vid", 0, data.data(), data.size());  // only segment 0
-    EXPECT_FALSE(store_->assembleFile("vid", 2 * kSeg).has_value());
+    // Only the segment files: nothing stitched together beside them.
+    size_t files = 0;
+    for (const auto& e : fs::recursive_directory_iterator(testDir_)) {
+        if (e.is_regular_file() && e.path().filename().string().find(".seg.") == std::string::npos &&
+            e.path().parent_path().filename() != ".index") {
+            ADD_FAILURE() << "unexpected file " << e.path();
+        }
+        if (e.is_regular_file()) ++files;
+    }
+    EXPECT_GE(files, 3u);
 }

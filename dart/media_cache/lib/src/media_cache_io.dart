@@ -498,11 +498,11 @@ class MediaCache {
 
     Future<CachedMedia?> callOnce(String u) async {
       try {
-        if (_useChannel) {
-          return await _channel!.get(u, effectiveOpts,
-              requestId: requestId, onEmptySrcRead: _warnSrcUnavailable);
-        }
-        return _getNative(u, effectiveOpts, requestId);
+        final media = _useChannel
+            ? await _channel!.get(u, effectiveOpts,
+                requestId: requestId, onEmptySrcRead: _warnSrcUnavailable)
+            : _getNative(u, effectiveOpts, requestId);
+        return _withStoredBodyReader(media, effectiveOpts);
       } catch (e) {
         final msg = e.toString();
         if (resolver != null &&
@@ -723,19 +723,54 @@ class MediaCache {
         .asTypedList(size, finalizer: b.bodyReleasePtr, token: body);
   }
 
+  /// A whole-file result with neither a file nor an in-memory body was stored
+  /// by an adapter that keeps no files: give it a reader through the cache. A
+  /// ranged result is a window into the entry, so it never stands for "the
+  /// body".
+  CachedMedia? _withStoredBodyReader(CachedMedia? media, GetOptions opts) {
+    if (media == null ||
+        rawSrcOf(media).isNotEmpty ||
+        inMemoryBodyOf(media) != null ||
+        opts.range != null ||
+        opts.rangeSeconds != null) {
+      return media;
+    }
+    final key = media.key;
+    return CachedMedia(
+      src: '',
+      fromCache: media.fromCache,
+      sizeBytes: media.sizeBytes,
+      key: key,
+      error: media.error,
+      // Sized when read, not now: a revalidation can replace the body.
+      readStored: () async {
+        final size = (await getEntry(key))?.totalSize;
+        if (size == null) return null;
+        final bytes = await readBlocking(key, 0, size);
+        return bytes.length == size ? bytes : null;
+      },
+      onEmptySrcRead: () => _warnSrcUnavailable(key, inMemory: false),
+    );
+  }
+
   bool _warnedSrcUnavailable = false;
 
-  void _warnSrcUnavailable(String key) {
+  void _warnSrcUnavailable(String key, {bool inMemory = true}) {
     if (_warnedSrcUnavailable) return;
     _warnedSrcUnavailable = true;
     _log.warn(LogEvents.storageSrcUnavailable, () => {
           LogFields.cacheKey: key,
-          LogFields.message:
-              'src is empty: a network-only result is held in memory, not in a '
-                  'file, so no path points at it. Read it with data() / text() / '
-                  'json() - e.g. Image.memory(await media.data()). Warned once per '
-                  'cache.',
-          LogFields.reason: 'network_only_in_memory',
+          LogFields.message: inMemory
+              ? 'src is empty: a network-only result is held in memory, not in '
+                  'a file, so no path points at it. Read it with data() / text() '
+                  '/ json() - e.g. Image.memory(await media.data()). Warned once '
+                  'per cache.'
+              : 'src is empty: the storage adapter keeps no files, so no path '
+                  'points at the bytes. Read them with data() / text() / json() - '
+                  'e.g. Image.memory(await media.data()) - or configure a '
+                  'file-backed adapter. Warned once per cache.',
+          LogFields.reason:
+              inMemory ? 'network_only_in_memory' : 'storage_not_file_backed',
         });
   }
 
@@ -3321,20 +3356,26 @@ extension CachedMediaBody on CachedMedia {
   }
 
   /// Read the body as raw bytes - from memory for a result that was never
-  /// stored (`network-only`), otherwise from the cached file.
+  /// stored (`network-only`), through the cache for a stored body with no
+  /// file (a storage adapter that keeps no files), otherwise from the cached
+  /// file.
   ///
   /// Throws [FileSystemException] when the file is missing, unreadable,
   /// or [src] is a non-`file://` URI (e.g. an HLS proxy URL - those are
-  /// streamed through the local proxy server, not materialised on disk).
-  Future<Uint8List> data() async =>
-      inMemoryBodyOf(this) ?? await _srcAsFile().readAsBytes();
+  /// streamed through the local proxy server, not materialised on disk), and
+  /// [MediaCacheException] when a body with no file is no longer stored.
+  Future<Uint8List> data() async {
+    final body = inMemoryBodyOf(this);
+    if (body != null) return body;
+    final readStored = storedBodyReaderOf(this);
+    if (readStored == null) return _srcAsFile().readAsBytes();
+    return await readStored() ??
+        (throw MediaCacheException("'$key' is no longer stored"));
+  }
 
   /// Read the body as a string (mirrors `Response.text()`), UTF-8 by default.
-  Future<String> text({Encoding encoding = utf8}) async {
-    final body = inMemoryBodyOf(this);
-    if (body != null) return encoding.decode(body);
-    return _srcAsFile().readAsString(encoding: encoding);
-  }
+  Future<String> text({Encoding encoding = utf8}) async =>
+      encoding.decode(await data());
 
   /// Read and JSON-parse the cached body as a [Map<String, dynamic>] -
   /// the common shape for JSON object payloads.

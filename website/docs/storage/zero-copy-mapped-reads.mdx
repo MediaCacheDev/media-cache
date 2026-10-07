@@ -79,7 +79,7 @@ cache.mapFile(key)?.use { mapped ->
 ```
 get(url) → CachedMedia.src (file path)
                  ↓
-mapFile(key) → assembleFile(key, totalSize)
+mapFile(key) → wholeFile(key, totalSize)   (none on a storage adapter that keeps no files)
                  ↓
            MappedFile(path)
                  ↓

@@ -361,7 +361,7 @@ sequenceDiagram
         H-->>W: complete
         W->>DM: completion fan-out (inFlight_ callbacks)
         DM-->>SE: promise.set_value → future.get() wakes
-        SE->>ST: CacheIndex::put, assembleFile
+        SE->>ST: CacheIndex::put, wholeFile
         Note over SE: emit DownloadCompleted, CacheStored
         SE->>SE: leaderPromise->set_value
         SE-->>B: GetResult
@@ -2454,7 +2454,7 @@ final cache = await MediaCache.create(CacheConfig(
 
   // ── Signed URLs & plugins ───────────────────────────────────────
   resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
-  plugins: const [],                                // ['my-encrypt'] or [CachePluginConfig('my-encrypt', { 'key': 42 })]
+  plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
   webStorageType: WebStorageType.cacheApi,          // cacheApi | indexeddb | opfs
@@ -2582,7 +2582,7 @@ const cache = await NativeMediaCache.create({
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
   resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
-  plugins: [],                                         // ['my-encrypt'] or [{ type: 'my-encrypt', key: 42 }] - references native C++ factories
+  plugins: [],                                         // ['hook-counter'] or [{ type: 'size-guard', maxBytes: 5000000 }] - references native C++ factories
 
 })
 ```
@@ -2729,7 +2729,7 @@ let cache = MediaCache.create(CacheConfig(
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
-    plugins: [],                                        // [NativeCustomCachePlugin(type: "my-encrypt", config: ["key": 42])]
+    plugins: [],                                        // [NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 5_000_000])]
 
     // ── Pluggable backends (see §"The Metadata Index") ──────────────
     storageAdapterType: nil,                            // nil = filesystem store; "sqlite", or a name your C++ registered
@@ -2857,7 +2857,7 @@ val cache = MediaCache.create(context, CacheConfig(
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
-    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("my-encrypt", mapOf("key" to 42)))
+    plugins = emptyList()                               // listOf(NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 5_000_000L)))
 ))
 ```
 
@@ -4343,9 +4343,9 @@ A `network-only` body is never written. On the JS core the result reads the resp
 - **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(key)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
 - **iOS (Swift) and Flutter:** no URL can point at app memory there, so `src` is empty. Reading it logs `storage.src_unavailable` once per cache. On Flutter, use `Image.memory(await media.data())`.
 
-Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window.
+Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
 
-Not yet covered: seconds-window gets (`rangeSeconds`) and streaming sessions under `network-only` still write what they fetch into the cache.
+Not yet covered: streaming sessions (`stream()`) under `network-only` still write what they fetch into the cache.
 
 ### `pin` vs TTL
 
@@ -9035,6 +9035,26 @@ whether it exists (`hasIndexAdapterFactory` / `hasStorageAdapterFactory`), or
 name is a hard error** at construction (it won't silently fall back to plaintext
 filesystem - important for an encrypted store).
 
+> **Results from an adapter that keeps no files.** When the stored bytes aren't
+> one file - an adapter that can't hand back a path (SQLite, an encrypting
+> adapter), or a video streamed with chunked storage - nothing is copied out to
+> disk. The bytes are read through the adapter when you ask for them, so an
+> encrypting adapter's bytes stay encrypted at rest:
+>
+> - **iOS (Swift) and Flutter:** `src` is empty; read the body with `data()`
+>   (`Image.memory(await media.data())` on Flutter). Reading the empty `src` logs
+>   `storage.src_unavailable` once per cache.
+> - **Android (Kotlin):** `src` is a private `content://` URI that streams the
+>   bytes through the cache, so Glide, Coil and `ImageView.setImageURI` load it as
+>   they would a file; `data()` reads them the same way.
+> - **Byte-range gets** return an empty `src`; read the window with
+>   `readRange(key, from, to)` (`readBlocking` on Flutter). `stream()` always
+>   reads through the adapter.
+> - **React Native and Capacitor** don't support these results yet: `data()`
+>   fails, and `src` is empty on iOS (the Android `content://` URI is passed
+>   through). Use a file-backed adapter with them for now.
+> - **`mapFile` / `mappedData`** return nothing, since there is no file to map.
+
 #### Example SQLite backend (`"sqlite"`)
 
 SQLite is **not bundled** in the cache core - keeping the shipped library slim
@@ -9460,7 +9480,7 @@ cache.mapFile(key)?.use { mapped ->
 ```
 get(url) → CachedMedia.src (file path)
                  ↓
-mapFile(key) → assembleFile(key, totalSize)
+mapFile(key) → wholeFile(key, totalSize)   (none on a storage adapter that keeps no files)
                  ↓
            MappedFile(path)
                  ↓
@@ -13512,16 +13532,18 @@ runtimes pass a custom [`request` fetcher](#networking--http-adapters).
 
 ## Cache Plugins
 
-Plugins let you hook into the cache lifecycle - the moments just before the cache resolves a key, reads a cached file, writes a new entry, evicts something, or when a handler errors. Common uses: **encryption / decryption**, **hashing / integrity checking**, **compression**, **request signing**, **custom URL rewriting**, and **audit logging**.
+Plugins let you hook into the cache lifecycle - the moments just before the cache resolves a key, reads a cached file, writes a new entry, evicts something, or when a handler errors. Common uses: **size limits and integrity checks**, **request signing**, **custom key rewriting**, **eviction vetoes**, and **audit logging** - plus, in JS, **byte transforms** such as compression.
 
 Plugins are intentionally split across two tiers:
 
 | Tier | Where hooks run | Data passed through hooks | Use for |
 |------|----------------|---------------------------|---------|
 | **JS plugins** | JavaScript (web, RN web layer) | `ArrayBuffer` / string | Per-request transforms in browser/web runtimes, or auditing in JS code |
-| **Native C++ plugins** | C++ core (iOS/Android/desktop) | File path (on-disk, zero-copy) | Heavy-duty transforms on native - encryption, hashing, compression |
+| **Native C++ plugins** | C++ core (iOS/Android/desktop) | File path (read-only, zero-copy) | Checks on native - size limits, checksums, signatures - that accept or reject |
 
-> **The data-bridge rule.** When running on a hybrid framework (React Native, Capacitor, Flutter), **only the plugin's string type name and scalar config cross the native bridge**, and they do so exactly once, at cache-creation time. Cache bytes **never** cross the bridge for plugin invocations. If you want to encrypt or hash every cache entry on mobile, you must write your plugin in C++ and register it in your app's native code - exactly like the [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android) flow.
+The two tiers differ in one way that matters. JS byte hooks take and return an `ArrayBuffer`, so they can transform. C++ byte hooks are handed a file path and **observe or reject - they must not modify the file**: it is the very file the caller receives, and on a hit it is often the stored entry itself, so rewriting it in place would hand the caller the rewritten bytes and leave them at rest. For at-rest encryption on native, write a [storage adapter](#writing-a-custom-c-adapter) instead - it sees every byte written and read.
+
+> **The data-bridge rule.** When running on a hybrid framework (React Native, Capacitor, Flutter), **only the plugin's string type name and scalar config cross the native bridge**, and they do so exactly once, at cache-creation time. Cache bytes **never** cross the bridge for plugin invocations. If you want to check or hash every cache entry on mobile, you must write your plugin in C++ and register it in your app's native code - exactly like the [Custom C++ Eviction Policies](#custom-c-eviction-policies-ios--android) flow.
 
 ### The 6 Hooks
 
@@ -13529,8 +13551,8 @@ Plugins are intentionally split across two tiers:
 |------|--------------|--------------------|
 | `requestWillStart` | Before any `cache.get()` work begins | Mutate headers / options |
 | `cacheKeyWillResolve` | After the cache key is derived but before lookup | Rewrite the key |
-| `cacheWillRead` | After a cached file is found, before returning it | Transform bytes / file (decrypt, decompress) |
-| `cacheWillWrite` | After a download completes, before writing to cache | Transform bytes / file (encrypt, compress) |
+| `cacheWillRead` | After a cached body is found, before returning it | JS: transform the bytes (decompress). C++: inspect the body; throwing fails this `get()` and leaves the entry cached |
+| `cacheWillWrite` | After a download completes, before the entry is stored | JS: transform the bytes (compress). C++: inspect the body; throwing rejects the download - it is discarded, not cached |
 | `cacheWillEvict` | Before the eviction manager removes an entry | Veto to keep the entry |
 | `handlerDidError` | After any hook throws or a handler fails | Recover by returning a replacement value |
 
@@ -13543,26 +13565,20 @@ All hooks are **synchronous and blocking** - the cache operation waits for them 
 ```typescript
 import { createCache, type MediaCachePlugin } from "media-cache";
 
-const xorEncrypt: MediaCachePlugin = {
-  type: "xor-encrypt",
-  cacheWillWrite: (url, key, bytes) => {
-    // Encrypt before persisting
-    const out = new Uint8Array(bytes);
-    for (let i = 0; i < out.length; i++) out[i] ^= 0x42;
-    return out.buffer;
+const sizeGuard: MediaCachePlugin = {
+  type: "size-guard",
+  cacheWillWrite: (ctx, data) => {
+    // Throwing rejects the download: the get fails and nothing is cached.
+    if (data.byteLength > 5_000_000) throw new Error(`${ctx.url} is over 5 MB`);
+    return data;
   },
-  cacheWillRead: (url, key, bytes) => {
-    // Decrypt on read
-    const out = new Uint8Array(bytes);
-    for (let i = 0; i < out.length; i++) out[i] ^= 0x42;
-    return out.buffer;
-  },
-  handlerDidError: (err, url, key) => {
-    console.warn("cache error:", err, url, key);
+  handlerDidError: (ctx, error) => {
+    console.warn("cache error:", error, ctx.url, ctx.key);
+    return null; // don't recover
   },
 };
 
-const cache = await createCache({ name: "my-cache", plugins: [xorEncrypt] });
+const cache = await createCache({ name: "my-cache", plugins: [sizeGuard] });
 ```
 
 <!-- docs:/platforms -->
@@ -13571,39 +13587,30 @@ const cache = await createCache({ name: "my-cache", plugins: [xorEncrypt] });
 
 ### Native C++ Plugins
 
-Native plugins live in your app's native code and operate on on-disk file paths - no data ever leaves C++.
+Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path.
 
 #### Step 1: Write the C++ plugin
 
 ```cpp
 #include <mediacache/cache_plugin.h>
-#include <fstream>
-#include <vector>
+#include <stdexcept>
 
-class XorEncryptPlugin : public mediacache::CachePlugin {
+class SizeGuardPlugin : public mediacache::CachePlugin {
  public:
-  explicit XorEncryptPlugin(uint8_t key) : key_(key) {}
+  explicit SizeGuardPlugin(int64_t maxBytes) : maxBytes_(maxBytes) {}
 
+  std::string name() const override { return "size-guard"; }
+
+  // Throwing rejects the download: it is discarded rather than cached, and
+  // the get() fails.
   void cacheWillWrite(const mediacache::PluginContext& ctx,
-                      const std::string& filePath) override {
-    xorFileInPlace(filePath);
-  }
-
-  void cacheWillRead(const mediacache::PluginContext& ctx,
-                     const std::string& filePath) override {
-    xorFileInPlace(filePath);
+                      const std::string& /*filePath*/) override {
+    if (ctx.sizeBytes > maxBytes_)
+      throw std::runtime_error("size-guard: " + ctx.url + " is over maxBytes");
   }
 
  private:
-  void xorFileInPlace(const std::string& path) {
-    std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
-    std::vector<char> buf((std::istreambuf_iterator<char>(f)), {});
-    for (auto& b : buf) b ^= key_;
-    f.seekp(0);
-    f.write(buf.data(), buf.size());
-  }
-
-  uint8_t key_;
+  int64_t maxBytes_;
 };
 
 // Register the factory at library-load time. The `type` string is the
@@ -13611,10 +13618,10 @@ class XorEncryptPlugin : public mediacache::CachePlugin {
 __attribute__((constructor))
 static void registerPlugins() {
   mediacache::registerCachePluginFactory(
-    "xor-encrypt",
+    "size-guard",
     [](const mediacache::ScalarConfig& cfg) {
-      auto key = mediacache::configInt(cfg, "key", 0x42);
-      return std::make_shared<XorEncryptPlugin>(static_cast<uint8_t>(key));
+      return std::make_shared<SizeGuardPlugin>(
+          mediacache::configInt(cfg, "maxBytes", 1024 * 1024));
     });
 }
 ```
@@ -13630,7 +13637,7 @@ import MediaCacheKit
 
 let cache = MediaCache.create(CacheConfig(
     plugins: [
-        NativeCustomCachePlugin(type: "xor-encrypt", config: ["key": 0x42])
+        NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 5_000_000])
     ]
 ))
 ```
@@ -13642,7 +13649,7 @@ import dev.mediacache.*
 
 val cache = MediaCache.create(context, CacheConfig(
     plugins = listOf(
-        NativeCustomCachePlugin("xor-encrypt", mapOf("key" to 0x42L))
+        NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 5_000_000L))
     )
 ))
 ```
@@ -13655,14 +13662,14 @@ Only the factory name + scalar config cross the bridge - no callbacks, no data:
 // React Native
 await MediaCache.create({
   name: "my-cache",
-  plugins: [{ type: "xor-encrypt", key: 0x42 }],
+  plugins: [{ type: "size-guard", maxBytes: 5_000_000 }],
 });
 
 // Capacitor
 await MediaCachePlugin.create({
   config: {
     name: "my-cache",
-    plugins: [{ type: "xor-encrypt", key: 0x42 }],
+    plugins: [{ type: "size-guard", maxBytes: 5_000_000 }],
   },
 });
 ```
@@ -13672,21 +13679,25 @@ await MediaCachePlugin.create({
 final cache = await MediaCache.create(CacheConfig(
   basePath: 'my-cache',
   plugins: const [
-    CachePluginConfig('xor-encrypt', {'key': 0x42}),
+    CachePluginConfig('size-guard', {'maxBytes': 5000000}),
   ],
 ));
 ```
 
-The C++ factory receives the scalar config (`int`, `double`, `String`, `bool` only) and instantiates the plugin natively. From that point on, every `cacheWillRead` / `cacheWillWrite` runs entirely in C++ on the on-disk file - **zero bridge traffic** per cache operation.
+The C++ factory receives the scalar config (`int`, `double`, `String`, `bool` only) and instantiates the plugin natively. From that point on, every `cacheWillRead` / `cacheWillWrite` runs entirely in C++ against the stored body - **zero bridge traffic** per cache operation.
 
 #### Writing your own integrity-check plugin
 
 The cache does not ship a built-in content-integrity feature - you own the trust model. The plugin system gives you the hooks you need; here is a sketch:
 
 ```cpp
-// cacheWillWrite: compute SHA-256 and store it alongside the file
-// cacheWillRead:  recompute SHA-256 and compare - on mismatch, throw;
-//                 the handlerDidError hook can then force a refetch.
+// cacheWillWrite: compute SHA-256 over ctx.readRange(0, ctx.sizeBytes) and
+//                 compare it with the digest you expect (from your manifest,
+//                 say) - on mismatch, throw: the download is discarded, never
+//                 cached.
+// cacheWillRead:  re-verify on a hit - on mismatch, throw: this get() fails
+//                 and the entry stays cached, so invalidate it yourself
+//                 (cache.invalidate(key)) and fetch again.
 ```
 
 For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](#reactive-stale-while-revalidate) - revalidation is already built in.
@@ -13697,7 +13708,7 @@ Every tester app under `test-app-*` ships four reference C++ plugin factories vi
 
 | Factory name | Demonstrates | Hooks exercised |
 |--------------|--------------|-----------------|
-| `xor-encrypt` | On-disk byte transform with scalar `key` config | `cacheWillWrite` + `cacheWillRead` |
+| `size-guard` | Observe-or-reject: refuses a download over a scalar `maxBytes` config, so nothing is cached | `cacheWillWrite` |
 | `hook-counter` | Passive observation w/ atomic counters (read out via a dedicated C API) | all 6 |
 | `key-prefix` | Cache key rewriting via scalar `prefix` config | `cacheKeyWillResolve` |
 | `evict-veto` | Per-key eviction veto based on a `protectedPrefix` | `cacheWillEvict` |
@@ -13787,7 +13798,7 @@ const cache = MediaCache.create({
    });
    ```
 
-   The six hook names are identical in both engines ([JS Plugins](#cache-plugins) and the C++ `CachePlugin`), so a pair of implementations is genuinely one plugin. Nothing checks that they agree, though: configure one side only and that platform behaves differently - an encrypting plugin set on native alone stores plaintext in the browser.
+   The six hook names are identical in both engines ([JS Plugins](#cache-plugins) and the C++ `CachePlugin`), so a pair of implementations is genuinely one plugin. Nothing checks that they agree, though: configure one side only and that platform behaves differently - a size guard set on native alone caches oversized bodies in the browser.
 
 <!-- docs:/platforms -->
 

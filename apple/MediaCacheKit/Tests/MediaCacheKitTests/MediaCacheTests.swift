@@ -484,6 +484,39 @@ final class MediaCacheLifecycleTests: XCTestCase {
         }
     }
 
+    /// "sqlite" is the example adapter CMediaCacheTestSupport links in; it keeps no files.
+    func testStoredBodyWithoutAFileIsReadThroughTheCache() async throws {
+        let dir = basePath + "-sqlite"
+        let fileless = MediaCache(config: CacheConfig(basePath: dir, storageAdapterType: "sqlite"))
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        server.enqueue("kept in a blob column")
+
+        let miss = try await fileless.get(server.url("/blob.txt")).value
+        let hit = try await fileless.get(server.url("/blob.txt")).value
+
+        XCTAssertEqual(miss?.rawSrc, "")
+        XCTAssertEqual(try miss?.text(), "kept in a blob column")
+        XCTAssertEqual(hit?.fromCache, true)
+        XCTAssertEqual(hit?.rawSrc, "")
+        XCTAssertEqual(hit?.isInMemory, false)
+        XCTAssertEqual(try hit?.text(), "kept in a blob column")
+        XCTAssertEqual(server.requestCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/data/.assembled"))
+    }
+
+    func testStoredBodyWithoutAFileThrowsOnceGone() async throws {
+        let dir = basePath + "-sqlite-gone"
+        let fileless = MediaCache(config: CacheConfig(basePath: dir, storageAdapterType: "sqlite"))
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        server.enqueue("short-lived")
+
+        let fetched = try await fileless.get(server.url("/gone.txt")).value
+        let media = try XCTUnwrap(fetched)
+        fileless.invalidate(media.key)
+
+        XCTAssertThrowsError(try media.data())
+    }
+
     func testCacheOnlyThrowsOnMiss() async throws{
         // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
         // terminal failure ("response or throw"), not a nil success.

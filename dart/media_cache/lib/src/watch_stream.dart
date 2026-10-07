@@ -169,13 +169,16 @@ Stream<CachedMediaState> buildWatchStream({
       // Reconstruct the `CachedMedia` snapshot with fresh sizeBytes from
       // the metadata read so callers reading `state.entry!.sizeBytes`
       // (or `state.sizeBytes`) see the post-revalidation byte count.
-      // `entry.data()` / `entry.text()` read straight from `lastSrc!` so
-      // body methods always see whatever bytes are currently on disk.
+      // `entry.data()` / `entry.text()` read straight from `lastSrc!` - or
+      // through the cache when there is no file - so body methods always see
+      // whatever bytes are currently stored.
+      final previous = lastEntry;
       lastEntry = CachedMedia(
         src: lastSrc!,
         fromCache: true,
         sizeBytes: entry.cachedBytes,
         key: observedKey!,
+        readStored: previous == null ? null : storedBodyReaderOf(previous),
       );
       controller.add(CachedMediaState(
         src: lastSrc,

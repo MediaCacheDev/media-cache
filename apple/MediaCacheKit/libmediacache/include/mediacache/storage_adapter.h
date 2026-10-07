@@ -16,7 +16,7 @@ namespace mediacache {
  * Host-swappable raw-bytes backend (design §7.1 / §11.2).
  *
  * `RangeStore` keeps ALL the valuable logic - `RangeMap` coverage, sparse vs
- * segmented bookkeeping, missing-range math, assembly - and derives an
+ * segmented bookkeeping, missing-range math - and derives an
  * already-namespaced *physical key* per object: sparse → `<key>`, segmented →
  * `<key>#seg<N>`. The adapter never sees a `RangeMap`; it is a dumb random-
  * access blob store keyed by that physical key. A custom backend therefore
@@ -77,7 +77,10 @@ struct IStorageAdapter {
 
     /// Capability flags - the core degrades gracefully when false (§9.4/§11.2).
     struct Caps {
-        bool mmap = false;         ///< zero-copy mmap of a whole object (FS only)
+        /// The object is a real file: `filePath` may be handed to callers and
+        /// mmapped. When false a get() result has no file path (`uri` empty)
+        /// and every read goes through `readAt` - nothing is copied to disk.
+        bool mmap = false;
         bool installFile = false;  ///< adopt an on-disk file via rename(2) (FS only)
     };
     virtual Caps caps() const { return {}; }
@@ -86,7 +89,7 @@ struct IStorageAdapter {
 
     /// Filesystem path of object `key` for zero-copy mmap / direct file serving
     /// (only meaningful when `caps().mmap`). nullopt → the caller reads via
-    /// `readAt` and/or materialises a temp file. Absent objects return nullopt.
+    /// `readAt`. Absent objects return nullopt.
     virtual std::optional<std::filesystem::path> filePath(std::string_view /*key*/) {
         return std::nullopt;
     }

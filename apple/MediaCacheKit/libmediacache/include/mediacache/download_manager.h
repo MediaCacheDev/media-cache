@@ -232,6 +232,13 @@ public:
     void setProgressCadence(const std::string& key, int intervalMs, int64_t minBytes);
     void clearProgressCadence(const std::string& key);
 
+    /**
+     * The resource's full size from a response: the `Content-Range` total on a
+     * 206, `Content-Length` on a 200. -1 when neither says.
+     */
+    static int64_t parseTotalSizeFromHeaders(
+        const std::unordered_map<std::string, std::string>& headers, int statusCode);
+
 private:
 
     log::Logger log_;
@@ -320,8 +327,6 @@ private:
     /** Forget a key's cancel counter once no work for it is left. Caller holds `mutex_`. */
     void pruneCancelEpochLocked(const std::string& key);
     void emitRetryEvent(const RetryEvent& ev);
-    int64_t parseTotalSizeFromHeaders(const std::unordered_map<std::string, std::string>& headers,
-                                       int statusCode) const;
 };
 
 }  // namespace mediacache

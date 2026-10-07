@@ -260,7 +260,15 @@ public:
      */
     bool hasPhysicalData(const std::string& key);
 
-    std::optional<std::filesystem::path> assembleFile(const std::string& key, int64_t totalSize);
+    /**
+     * The one file that holds all `totalSize` bytes of `key`, or nullopt when
+     * there is none: coverage incomplete, segmented storage, or a storage
+     * adapter that keeps no files (`caps().mmap` false - SQLite, an encrypting
+     * store). Without a file the bytes are read through the adapter with
+     * `readRange`/`readRangeInto`; nothing is copied out to disk, so an
+     * adapter's bytes never sit anywhere it did not put them.
+     */
+    std::optional<std::filesystem::path> wholeFile(const std::string& key, int64_t totalSize);
 
     void deleteAll(const std::string& key);
     void deleteAllData();  // wipes every key's data from disk + memory
@@ -330,7 +338,7 @@ public:
     /**
      * Replace the raw-bytes backend (design §7.1 / §11.2). `RangeStore` ALWAYS
      * has an adapter - the constructor installs a {@link FilesystemStorageAdapter}
-     * default - and all byte I/O (write/read/install/delete/assemble) routes
+     * default - and all byte I/O (write/read/install/delete) routes
      * through it using physical keys RangeStore derives (sparse → `<key>`,
      * segmented → `<key>#seg<N>`). The RangeMap coverage, segmentation and
      * missing-range logic stay here. Injecting a custom adapter swaps out the FS
@@ -356,6 +364,8 @@ public:
 
     void setFilename(const std::string& key, const std::string& filename);
     std::string getFilename(const std::string& key) const;
+    /** Where `key`'s sparse file lives (or will), not existence-checked. Empty
+     *  for a storage adapter that keeps no files. */
     std::filesystem::path getFilePath(const std::string& key) const;
 
     /**
@@ -402,9 +412,6 @@ private:
     /** Physical object key for the storage adapter: `<key>` (sparse) or
      *  `<key>#seg<N>` (segmented). Only used when `storageAdapter_` is set. */
     static std::string physSegKey(const std::string& key, int64_t segIndex);
-    /** On-disk temp path used to materialise a contiguous file from a non-FS
-     *  storage adapter (assembleFile). Lives under `baseDir_/.assembled/`. */
-    std::filesystem::path assembledPath(const std::string& key) const;
     /** Physical key (`<key>` sparse / `<key>#seg<N>` segmented) → on-disk path,
      *  applying the Mirror/Flat/Hashed layout + filename policy. This is the
      *  `PathResolver` handed to the default FilesystemStorageAdapter. Never

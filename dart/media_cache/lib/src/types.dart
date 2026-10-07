@@ -1678,12 +1678,15 @@ class CachedMedia {
   /// `VideoPlayerController.file(File(result.src!))`.
   ///
   /// Empty (`''`) when the bytes are not in a file: a `network-only` result
-  /// keeps them in memory, since nothing may be written. Read them with
-  /// `data()` / `text()` / `json()` - `Image.memory(await media.data())`.
-  /// Reading an empty `src` logs a `storage.src_unavailable` warning, once
-  /// per cache.
+  /// keeps them in memory, since nothing may be written, and a cache whose
+  /// storage adapter keeps no files (SQLite, an encrypting store) has no path
+  /// to give. Read them with `data()` / `text()` / `json()` -
+  /// `Image.memory(await media.data())`. Reading an empty `src` logs a
+  /// `storage.src_unavailable` warning, once per cache.
   String get src {
-    if (_src.isEmpty && _body != null) _onEmptySrcRead?.call();
+    if (_src.isEmpty && (_body != null || _readStored != null)) {
+      _onEmptySrcRead?.call();
+    }
     return _src;
   }
 
@@ -1693,6 +1696,7 @@ class CachedMedia {
   final String key;
   final String? error;
   final Uint8List? _body;
+  final Future<Uint8List?> Function()? _readStored;
   final void Function()? _onEmptySrcRead;
 
   const CachedMedia({
@@ -1702,9 +1706,11 @@ class CachedMedia {
     required this.key,
     this.error,
     Uint8List? body,
+    Future<Uint8List?> Function()? readStored,
     void Function()? onEmptySrcRead,
   })  : _src = src,
         _body = body,
+        _readStored = readStored,
         _onEmptySrcRead = onEmptySrcRead;
 }
 
@@ -1715,6 +1721,11 @@ String rawSrcOf(CachedMedia media) => media._src;
 /// The in-memory bytes of a result that was never stored, or `null`. Not
 /// exported.
 Uint8List? inMemoryBodyOf(CachedMedia media) => media._body;
+
+/// Reads a stored body that has no file through the cache - `null` bytes once
+/// it is gone - or is `null` itself for every other result. Not exported.
+Future<Uint8List?> Function()? storedBodyReaderOf(CachedMedia media) =>
+    media._readStored;
 
 class CacheStats {
   final int totalSizeBytes;

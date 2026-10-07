@@ -242,10 +242,6 @@ std::string RangeStore::physSegKey(const std::string& key, int64_t segIndex) {
     return key + "#seg" + std::to_string(segIndex);
 }
 
-std::filesystem::path RangeStore::assembledPath(const std::string& key) const {
-    return baseDir_ / ".assembled" / (hashKey(key) + ".assembled");
-}
-
 std::optional<std::filesystem::path> RangeStore::resolvePhysicalPath(
     std::string_view physKey) const {
     // Reverse physSegKey: `<key>#seg<N>` → segment file; anything else → the
@@ -688,7 +684,7 @@ bool RangeStore::hasPhysicalData(const std::string& key) {
     return sz > 0;
 }
 
-std::optional<std::filesystem::path> RangeStore::assembleFile(
+std::optional<std::filesystem::path> RangeStore::wholeFile(
     const std::string& key, int64_t totalSize) {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -697,50 +693,8 @@ std::optional<std::filesystem::path> RangeStore::assembleFile(
     auto it = indices_.find(key);
     if (it == indices_.end() || !it->second.contains(0, totalSize))
         return std::nullopt;
-
-    int64_t segSize = segmentSizeFor(key);
-
-    // Whole-object fast path: when the backend exposes a real contiguous file
-    // (sparse FS via caps().mmap + filePath) that file IS the assembly - hand it
-    // straight back for the core to mmap. Otherwise (segmented, or a non-mmap
-    // backend) materialise a contiguous temp under `.assembled/` by reading the
-    // bytes back through the adapter so callers still get one playable file.
-    if (storageAdapter_->caps().mmap) {
-        if (auto fp = storageAdapter_->filePath(key)) return *fp;
-    }
-
-    auto assembled = assembledPath(key);
-    std::error_code ec;
-    bool fresh = !std::filesystem::exists(assembled, ec) ||
-                 std::filesystem::file_size(assembled, ec) !=
-                     static_cast<uintmax_t>(totalSize);
-    if (fresh) {
-        mkdirs(assembled.parent_path().string());
-        int out = ::open(assembled.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (out < 0) return std::nullopt;
-        int64_t chunk = segSize > 0 ? segSize : (1 << 20);
-        std::vector<uint8_t> buf(static_cast<size_t>(std::min<int64_t>(chunk, totalSize)));
-        int64_t off = 0;
-        bool ok = true;
-        while (off < totalSize) {
-            int64_t take = std::min<int64_t>(static_cast<int64_t>(buf.size()), totalSize - off);
-            if (readViaAdapter(key, segSize, off, off + take, buf.data()) != take) {
-                ok = false;
-                break;
-            }
-            if (::pwrite(out, buf.data(), static_cast<size_t>(take), off) != take) {
-                ok = false;
-                break;
-            }
-            off += take;
-        }
-        ::close(out);
-        if (!ok) {
-            std::filesystem::remove(assembled, ec);
-            return std::nullopt;
-        }
-    }
-    return assembled;
+    if (segmentSizeFor(key) > 0 || !storageAdapter_->caps().mmap) return std::nullopt;
+    return storageAdapter_->filePath(key);
 }
 
 void RangeStore::deleteAll(const std::string& key) {
@@ -767,15 +721,6 @@ void RangeStore::deleteAll(const std::string& key) {
         }
     } else {
         storageAdapter_->remove(key);
-    }
-
-    // Drop any materialised assembly temp (both the current `.assembled/` path
-    // and the legacy `<data>.assembled` sibling from older builds).
-    std::filesystem::remove(assembledPath(key), ec);
-    {
-        auto legacyAssembled = dataPath(key);
-        legacyAssembled += ".assembled";
-        std::filesystem::remove(legacyAssembled, ec);
     }
 
     // For `Hashed` layout each entry owns its own dir - clean it up so empty
@@ -821,9 +766,6 @@ void RangeStore::resetKey(const std::string& key) {
     } else {
         storageAdapter_->remove(key);
     }
-
-    std::error_code ec;
-    std::filesystem::remove(assembledPath(key), ec);
 
     int64_t droppedBytes = 0;
     for (const auto& r : indices_[key].getAll()) droppedBytes += r.toBytes - r.fromBytes;
@@ -969,13 +911,12 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
     // Path-based backend (FS default, caps.mmap): the object's would-be on-disk
     // path. Deliberately NOT existence-checked - callers (e.g. strategy engine)
     // probe this for the sparse data file before the first write, and expect the
-    // deterministic `<layout>/<filename>` path. A non-mmap backend (segmented /
-    // opaque store, §11.4) has no single file, so hand back the materialised
-    // assembly temp instead.
+    // deterministic `<layout>/<filename>` path. A backend that keeps no files
+    // (§11.4) has no path to give: empty.
     if (storageAdapter_->caps().mmap) {
         if (auto p = resolvePhysicalPath(key)) return *p;
     }
-    return assembledPath(key);
+    return {};
 }
 
 std::optional<std::filesystem::path> RangeStore::exclusiveKeyDir(

@@ -192,8 +192,8 @@ TEST_F(PartialDiscardTest, PlainGetAfterAPartialRangeWarmFetchesTheWholeAsset) {
     EXPECT_TRUE(cache->has(url));
 
     // But a whole-asset get is not satisfied by 40% of one. It used to be:
-    // coverage said "bytes exist", the gate said "hit", and `assembleFile`
-    // refused to assemble partial coverage, so the caller got an empty URI.
+    // coverage said "bytes exist", the gate said "hit", and with partial
+    // coverage there was no whole file, so the caller got an empty URI.
     GetResult whole = cache->get(url, noRetries());
     EXPECT_TRUE(whole.error.empty());
     EXPECT_FALSE(whole.fromCache);

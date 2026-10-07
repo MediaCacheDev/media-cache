@@ -1,13 +1,18 @@
 package dev.mediacache.demo.android
 
+import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mediacache.CacheConfig
+import dev.mediacache.CacheStrategy
+import dev.mediacache.GetOptions
 import dev.mediacache.MediaCache
 import dev.mediacache.PutOptions
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -119,9 +124,20 @@ class SqliteAdapterE2ETest {
         val dir = newDir()
         val cache = makeCache(dir, storage = "sqlite")
         val key = "local:sqlite/storage-only"
-        cache.put(null, "bytes-in-a-blob-column".toByteArray(), PutOptions(cacheKey = key))
+        val bytes = "bytes-in-a-blob-column".toByteArray()
+        cache.put(null, bytes, PutOptions(cacheKey = key))
 
         assertTrue(cache.has(key))
+
+        // No file holds the bytes: src is a content:// URI streamed through the
+        // adapter, and data() reads the same way - no plaintext copy on disk.
+        val media = cache.get(key, GetOptions(strategy = CacheStrategy.CacheOnly)).await()!!
+        assertTrue("src=${media.src}", media.src.startsWith("content://"))
+        assertArrayEquals(bytes, media.data())
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val viaResolver = context.contentResolver.openInputStream(Uri.parse(media.src))!!.use { it.readBytes() }
+        assertArrayEquals(bytes, viaResolver)
+        assertFalse(File(dir, "data/.assembled").exists())
         assertTrue(
             "storageAdapterType=\"sqlite\" must instantiate the example SqliteStorageAdapter " +
                 "(storageCreatedCount=${DemoSqliteAdapterCounters.storageCreatedCount()})",

@@ -71,6 +71,20 @@ std::vector<uint8_t> buildFastStartMp4(uint32_t timescale, uint32_t durationUnit
     f.insert(f.end(), mdat.begin(), mdat.end());
     return f;
 }
+// ftyp + mdat + moov: the moov sits past the head probe, after mdat.
+std::vector<uint8_t> buildMoovAtEndMp4(uint32_t timescale, uint32_t durationUnits,
+                                       size_t mdatPayload) {
+    std::vector<uint8_t> f;
+    std::vector<uint8_t> ftyp; wU32(ftyp, 12); wType(ftyp, "ftyp"); wU32(ftyp, 0);
+    f.insert(f.end(), ftyp.begin(), ftyp.end());
+    std::vector<uint8_t> mdat; wU32(mdat, (uint32_t)(mdatPayload + 8));
+    wType(mdat, "mdat"); mdat.resize(mdat.size() + mdatPayload, 0);
+    for (size_t i = 8; i < mdat.size(); i++) mdat[i] = (uint8_t)(i & 0xFF);
+    f.insert(f.end(), mdat.begin(), mdat.end());
+    auto moov = buildMoov(timescale, durationUnits);
+    f.insert(f.end(), moov.begin(), moov.end());
+    return f;
+}
 }  // namespace
 
 class GetRangeTest : public ::testing::Test {
@@ -314,6 +328,47 @@ TEST_F(GetRangeTest, ResolvesSecondsWindowViaMoovForProgressiveMp4) {
 
     auto bytes = readUri(r.uri, 0, total / 2);
     EXPECT_EQ(bytes, std::vector<uint8_t>(mp4.begin(), mp4.begin() + total / 2));
+}
+
+// Network-only writes nothing on the seconds path either: the head probe, the
+// moov fetch and the window itself all go from the origin into memory.
+TEST_F(GetRangeTest, NetworkOnlySecondsWindowComesFromTheOriginIntoMemory) {
+    const std::string url = "https://cdn.example.com/indexed.mp4";
+    auto mp4 = buildFastStartMp4(1000, 2000, 100 * 1024);
+    mockHttp->setRangeResponse(url, mp4);
+    const int64_t total = static_cast<int64_t>(mp4.size());
+
+    GetOptions o = secondsOpts(0.0, 1.0);
+    o.strategy = CacheStrategy::NetworkOnly;
+    auto r = engine->get(url, o);
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    ASSERT_TRUE(r.body);
+    EXPECT_TRUE(r.uri.empty());
+    EXPECT_EQ(r.sizeBytes, total / 2);
+    EXPECT_EQ(*r.body, std::vector<uint8_t>(mp4.begin(), mp4.begin() + total / 2));
+
+    const std::string key = engine->resolveCacheKey(url, {});
+    EXPECT_FALSE(index->get(key).has_value()) << "network-only must not create an entry";
+    EXPECT_EQ(store->getCachedBytes(key), 0) << "network-only must not write the probes";
+}
+
+TEST_F(GetRangeTest, NetworkOnlySecondsWindowFetchesATrailingMoovIntoMemory) {
+    const std::string url = "https://cdn.example.com/moov-at-end.mp4";
+    auto mp4 = buildMoovAtEndMp4(1000, 2000, 100 * 1024);
+    mockHttp->setRangeResponse(url, mp4);
+    const int64_t total = static_cast<int64_t>(mp4.size());
+
+    GetOptions o = secondsOpts(1.0, 2.0);
+    o.strategy = CacheStrategy::NetworkOnly;
+    auto r = engine->get(url, o);
+    ASSERT_TRUE(r.error.empty()) << r.error;
+    ASSERT_TRUE(r.body);
+    EXPECT_EQ(r.sizeBytes, total - total / 2);
+    EXPECT_EQ(*r.body, std::vector<uint8_t>(mp4.begin() + total / 2, mp4.end()));
+
+    const std::string key = engine->resolveCacheKey(url, {});
+    EXPECT_FALSE(index->get(key).has_value());
+    EXPECT_EQ(store->getCachedBytes(key), 0);
 }
 
 TEST_F(GetRangeTest, SecondsWindowSoftMissesForNonMp4) {

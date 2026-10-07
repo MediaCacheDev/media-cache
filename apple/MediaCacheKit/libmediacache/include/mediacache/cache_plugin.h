@@ -1,6 +1,8 @@
 #pragma once
 #include "scalar_config.h"     // ScalarConfig / ConfigValue + config* helpers
 #include "strategy_engine.h"   // for GetOptions / GetResult
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,6 +24,15 @@ struct PluginContext {
     std::string url;
     std::string key;
     const GetOptions* opts = nullptr;
+    /** Size of the stored body `cacheWillWrite` / `cacheWillRead` are handed;
+        -1 in the other hooks. */
+    int64_t sizeBytes = -1;
+    /** Reads `[fromBytes, toBytes)` of that body through the storage adapter -
+        the way to see the bytes when there is no file (`filePath` empty).
+        nullopt when the range isn't stored. Unset in the other hooks; valid
+        only for the duration of the hook. */
+    std::function<std::optional<std::vector<uint8_t>>(int64_t fromBytes, int64_t toBytes)>
+        readRange;
 };
 
 /**
@@ -30,12 +41,16 @@ struct PluginContext {
  * surface, with one difference: the cache returns **file URIs** rather than
  * in-memory buffers, so `cacheWillWrite` / `cacheWillRead` are handed a file
  * path, and they **observe or reject - they must not modify the file**. The
- * path is the very file the caller receives, and on a hit it is often the
- * stored entry itself: rewriting it in place would hand the caller the
- * rewritten bytes and leave them at rest. That rules out encryption here -
- * at-rest encryption belongs in a storage adapter, which sees every byte
- * written. (The JS hooks differ: they take and return an `ArrayBuffer`, so
- * they can transform.)
+ * path is the stored entry itself: rewriting it in place would hand the
+ * caller the rewritten bytes and leave them at rest. That rules out
+ * encryption here - at-rest encryption belongs in a storage adapter, which
+ * sees every byte written. (The JS hooks differ: they take and return an
+ * `ArrayBuffer`, so they can transform.)
+ *
+ * The path is empty when the storage adapter keeps no files (SQLite, an
+ * encrypting store); the hooks still run, and `ctx.sizeBytes` and
+ * `ctx.readRange` see the body either way. A plugin meant for any backend
+ * should use those rather than open the path.
  *
  * All hooks run synchronously on the calling thread. Throwing from a hook
  * aborts the in-flight `get()` - the exception is caught by the engine, the
@@ -48,8 +63,9 @@ struct PluginContext {
  *     class ChecksumPlugin : public mediacache::CachePlugin {
  *     public:
  *         std::string name() const override { return "checksum"; }
- *         void cacheWillWrite(const PluginContext& ctx, const std::string& path) override {
- *             if (sha256OfFile(path) != expectedFor(ctx.url))
+ *         void cacheWillWrite(const PluginContext& ctx, const std::string&) override {
+ *             auto bytes = ctx.readRange(0, ctx.sizeBytes);
+ *             if (!bytes || sha256(*bytes) != expectedFor(ctx.url))
  *                 throw std::runtime_error("checksum mismatch");  // not cached
  *         }
  *     };
@@ -77,17 +93,18 @@ public:
         return key;
     }
 
-    /** Fired once per whole-file cache hit, before the URI is returned to the
-        caller. Read-only: inspect the file at `filePath` (verify a signature
-        or checksum, audit) but do not modify it. Throwing fails this `get()`;
-        the entry stays cached - remove it yourself if it should go. */
+    /** Fired once per whole-file cache hit, before the result is returned to
+        the caller. Read-only: inspect the body (verify a signature or
+        checksum, audit) but do not modify it. `filePath` is empty when the
+        storage adapter keeps no files. Throwing fails this `get()`; the entry
+        stays cached - remove it yourself if it should go. */
     virtual void cacheWillRead(const PluginContext& /*ctx*/,
                                const std::string& /*filePath*/) {}
 
-    /** Fired after a whole-file download completes and the file has been
-        assembled at `filePath`, before the entry is indexed. Read-only:
-        inspect the file but do not modify it. Throwing rejects the download -
-        it is discarded rather than cached, and the `get()` fails. */
+    /** Fired after a whole-file download has been stored, before the entry is
+        indexed. Read-only: inspect the body but do not modify it. `filePath`
+        is empty when the storage adapter keeps no files. Throwing rejects the
+        download - it is discarded rather than cached, and the `get()` fails. */
     virtual void cacheWillWrite(const PluginContext& /*ctx*/,
                                 const std::string& /*filePath*/) {}
 
