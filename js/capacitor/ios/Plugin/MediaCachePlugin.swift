@@ -6,6 +6,10 @@ import MediaCacheKit
 
 @objc(MediaCachePlugin)
 public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
+    /// Largest stored body `get` sends over the bridge (as base64) when no file
+    /// holds it; the same as the core's default `networkOnlyMaxBytes`.
+    static let maxBridgedBodyBytes: Int64 = 50 * 1024 * 1024
+
     public let identifier = "MediaCachePlugin"
     public let jsName = "MediaCache"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -508,11 +512,17 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     "sizeBytes": result?.sizeBytes ?? 0,
                     "key": result?.key ?? "",
                 ]
-                // A network-only body has no file for the webview to load, so
+                // A body with no file (network-only, or stored by an adapter
+                // that keeps no files) has nothing for the webview to load, so
                 // it crosses as base64 and the JS side wraps it in a blob: URL.
+                // A ranged one, or one too large to cross, keeps the empty src.
                 if let result, result.isInMemory {
                     reply["src"] = ""
                     reply["body"] = try result.data().base64EncodedString()
+                } else if let result, !result.hasSrc, result.sizeBytes <= MediaCachePlugin.maxBridgedBodyBytes,
+                          let stored = try? result.data() {
+                    reply["src"] = ""
+                    reply["body"] = stored.base64EncodedString()
                 } else {
                     reply["src"] = result?.src ?? ""
                 }

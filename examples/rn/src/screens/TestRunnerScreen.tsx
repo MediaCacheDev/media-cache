@@ -4233,9 +4233,19 @@ export function TestRunnerScreen() {
           const r1Cache = r1?.fromCache ?? false;
           const r2Cache = r2?.fromCache ?? false;
           const storageCreated = await DemoPluginCounters.sqliteStorageCreatedCount();
+          // No file holds a SQLite body: data() reads it through the cache,
+          // and the hit's src is a blob: (iOS) or content:// (Android) URL.
+          const fetched = new Uint8Array(r1 ? await r1.data() : new ArrayBuffer(0));
+          const cached = new Uint8Array(r2 ? await r2.data() : new ArrayBuffer(0));
+          const sameBytes =
+            fetched.length > 0 &&
+            fetched.length === cached.length &&
+            fetched.every((b, i) => b === cached[i]);
+          const hitSrc = r2?.src ?? '';
+          const srcLoadable = hitSrc.startsWith('blob:') || hitSrc.startsWith('content://');
           return {
-            ok: r1Cache === false && r2Cache === true && storageCreated >= 1,
-            data: { r1Cache, r2Cache, storageCreated },
+            ok: r1Cache === false && r2Cache === true && storageCreated >= 1 && sameBytes && srcLoadable,
+            data: { r1Cache, r2Cache, storageCreated, bytes: cached.length, sameBytes, hitSrc },
           };
         } finally {
           await mc.destroy();

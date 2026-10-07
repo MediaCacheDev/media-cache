@@ -370,7 +370,8 @@ export interface BackendHandleControls {
 
   /**
    * Free what backs this handle's `src` when it is not a stored file: its
-   * network-only body on iOS and Android, its `blob:` URLs on the JS engine.
+   * body held natively on iOS and Android (network-only, or stored by an
+   * adapter that keeps no files), its `blob:` URLs on the JS engine.
    * Only this handle's - other handles on the key keep theirs. A no-op for a
    * file or a Service Worker URL; called before the fetch settles, it frees
    * the result as it arrives. {@link MediaCache.release} frees a whole key.

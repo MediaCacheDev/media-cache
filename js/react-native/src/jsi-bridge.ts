@@ -110,9 +110,9 @@ type CompositeWriteJSI = (
   ttlSec: number,
 ) => void;
 
-/** Synchronous JSI host fn reading a network-only body; throws once released. */
+/** Synchronous JSI host fn reading a held body (a result with no file); throws once released. */
 type ReadHeldBodyJSI = (token: string) => ArrayBuffer;
-/** Returns a host object that frees the network-only body when it is collected. */
+/** Returns a host object that frees the held body when it is collected. */
 type HoldBodyJSI = (token: string) => object;
 
 declare global {
@@ -258,8 +258,9 @@ export async function readCachedBytes(
   key: string,
   bridgeReader?: BridgeReader,
 ): Promise<ArrayBuffer> {
-  // Tier 1: JSI fast path.
-  if (typeof globalThis.__mc_readBytes === 'function') {
+  // Tier 1: JSI fast path - it maps a file, so an empty `src` (a storage
+  // adapter that keeps no files) goes to the bridge, which reads the store.
+  if (src && typeof globalThis.__mc_readBytes === 'function') {
     const path = src.startsWith('file://') ? src.slice('file://'.length) : src;
     return globalThis.__mc_readBytes(path);
   }
@@ -281,7 +282,7 @@ export async function readCachedBytes(
 }
 
 /**
- * Read a network-only body native holds under `token`: JSI `__mc_readHeldBody`,
+ * Read a body native holds under `token` (a result with no file): JSI `__mc_readHeldBody`,
  * else the base64 bridge. Rejects once the body was released.
  */
 export async function readHeldBytes(
@@ -292,7 +293,7 @@ export async function readHeldBytes(
     return globalThis.__mc_readHeldBody(token);
   }
   if (bridge) return base64ToArrayBuffer(await bridge(token));
-  throw new Error(`[media-cache] network-only body unavailable: ${token} - no JSI host fn and no bridge`);
+  throw new Error(`[media-cache] held body unavailable: ${token} - no JSI host fn and no bridge`);
 }
 
 const HELD_BODY_KEEPER = Symbol('mediacache.heldBodyKeeper');

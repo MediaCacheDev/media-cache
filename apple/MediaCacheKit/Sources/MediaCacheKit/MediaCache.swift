@@ -1007,6 +1007,10 @@ public struct CachedMedia: Sendable {
     /// ``data()`` returns it; `src` is empty.
     public var isInMemory: Bool { body != nil }
 
+    /// False when `src` is empty and only ``data()`` reaches the bytes. Checking
+    /// this doesn't log the empty-`src` warning that reading `src` does.
+    public var hasSrc: Bool { !rawSrc.isEmpty }
+
     /// `src` without the empty-value warning, for internal reads.
     internal let rawSrc: String
     /// The in-memory body of a network-only result; nil for stored results.

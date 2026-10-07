@@ -571,8 +571,9 @@ export interface CachedMediaWire {
 }
 
 /**
- * The native `get` reply. A network-only result has no file: native holds its
- * body under the `heldBody` token, and `src` is a `blob:` URL (iOS), a
+ * The native `get` reply. A result with no file - network-only, or stored by an
+ * adapter that keeps no files (SQLite, an encrypting store) - has its body held
+ * natively under the `heldBody` token, and `src` is a `blob:` URL (iOS), a
  * `content://` URI (Android) or empty.
  */
 export interface HeldBodyReply extends CachedMediaWire {
@@ -1685,11 +1686,11 @@ export interface MediaCacheNativeModule {
    */
   readBytes?: (instanceId: number, key: string) => Promise<string>;
 
-  /** Bridge fallback for a network-only body (base64); see {@link HeldBodyReply}. */
+  /** Bridge fallback for a held body (base64); see {@link HeldBodyReply}. */
   readHeldBody?: (token: string) => Promise<string>;
-  /** Frees every network-only body handed out for `key`. */
+  /** Frees every held body handed out for `key`. */
   releaseHeldBodies?: (instanceId: number, key: string) => void;
-  /** Frees the one network-only body under `token`. */
+  /** Frees the one held body under `token`. */
   releaseHeldBody?: (token: string) => void;
 
   get(instanceId: number, url: string, options: Record<string, unknown>): Promise<HeldBodyReply | null>;

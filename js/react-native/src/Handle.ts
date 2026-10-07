@@ -428,10 +428,10 @@ export class Handle implements Promise<CachedMedia> {
   }
 
   /**
-   * Free this handle's network-only body: its `src` stops loading and its
-   * `data()` rejects. Other handles on the key keep theirs. A no-op for a
-   * stored result, whose `src` is a file. Before the fetch settles, the body is
-   * freed as it arrives.
+   * Free this handle's body when no file holds it (network-only, or stored by
+   * an adapter that keeps no files): its `src` stops loading and its `data()`
+   * rejects. Other handles on the key keep theirs. A no-op when `src` is a
+   * file. Before the fetch settles, the body is freed as it arrives.
    */
   release(): void {
     this._released = true;

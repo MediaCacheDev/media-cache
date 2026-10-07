@@ -1190,6 +1190,12 @@ describe("MediaCache Integration", () => {
       (r.data?.storageCreated ?? 0) >= 1,
       `expected the example SQLite storage factory to be invoked, got ${r.data?.storageCreated}`,
     );
+    assert.strictEqual(r.data?.sameBytes, true, "data() must read the hit's body through the cache");
+    assert.match(
+      String(r.data?.hitSrc),
+      /^(blob|content):/,
+      "a body with no file still gets a loadable src",
+    );
   });
 
   it("sqlite: both surfaces (index + storage) via C++ adapters", async () => {

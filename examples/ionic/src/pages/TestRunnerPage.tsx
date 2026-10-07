@@ -2247,9 +2247,20 @@ const TestRunnerPage: React.FC = () => {
           const r1 = await scopedCache.get(url);
           const r2 = await scopedCache.get(url);
           const storageCreated = (await DemoPluginCounters.sqliteStorageCreatedCount()).value;
+          // No file holds a SQLite body, so the plugin sends it over the
+          // bridge: data() returns it and src is a blob: URL over it.
+          const fetched = new Uint8Array(r1 ? await r1.data() : new ArrayBuffer(0));
+          const cached = new Uint8Array(r2 ? await r2.data() : new ArrayBuffer(0));
+          const sameBytes =
+            fetched.length > 0 &&
+            fetched.length === cached.length &&
+            fetched.every((b, i) => b === cached[i]);
+          const hitSrc = r2?.src ?? '';
           return {
-            ok: !!r1 && !r1.fromCache && !!r2 && r2.fromCache && storageCreated >= 1,
-            data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, storageCreated },
+            ok:
+              !!r1 && !r1.fromCache && !!r2 && r2.fromCache && storageCreated >= 1 &&
+              sameBytes && hitSrc.startsWith('blob:'),
+            data: { r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, storageCreated, bytes: cached.length, sameBytes, hitSrc },
           };
         } finally {
           await scopedCache.destroy();

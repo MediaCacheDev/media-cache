@@ -12,8 +12,8 @@
 namespace mediacache::rn {
 
 /**
- * How the platform module reaches the network-only bodies it holds, by the
- * token it returned from `get` as `heldBody`. Both are called on the JS
+ * How the platform module reaches the bodies it holds for results with no
+ * file, by the token it returned from `get` as `heldBody`. Both are called on the JS
  * thread, and `release` also from garbage collection, so both must be
  * thread-safe and `release` idempotent.
  */
@@ -24,7 +24,8 @@ struct HeldBodyHooks {
 };
 
 /**
- * Installs two host functions for network-only results:
+ * Installs two host functions for results with no file (network-only, or
+ * stored by an adapter that keeps no files):
  *
  * - `globalThis.__mc_readHeldBody(token): ArrayBuffer` - the body behind
  *   `CachedMedia.data()/.text()/.json()`; throws once it was released.

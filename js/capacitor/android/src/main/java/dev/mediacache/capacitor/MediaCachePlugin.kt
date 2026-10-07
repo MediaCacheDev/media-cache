@@ -65,6 +65,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/**
+ * Largest stored body `get` sends over the bridge (as base64) when no file
+ * holds it; the same as the core's default `networkOnlyMaxBytes`.
+ */
+private const val MAX_BRIDGED_BODY_BYTES = 50L * 1024 * 1024
+
 @UnstableApi
 @CapacitorPlugin(name = "MediaCache")
 class MediaCachePlugin : Plugin() {
@@ -592,11 +598,19 @@ class MediaCachePlugin : Plugin() {
                 )
                 val result: CachedMedia? = handle.await()
                 val ret = JSObject()
-                if (result != null && result.isInMemory) {
-                    // The webview cannot load the content:// src, so the body
-                    // crosses as base64 and the JS side wraps it in a blob: URL.
+                // A content:// src means no file holds the body (network-only,
+                // or an adapter that keeps no files). The webview cannot load
+                // it, so the body crosses as base64 and the JS side wraps it in
+                // a blob: URL. One too large to cross keeps the content:// src.
+                val bridged = result?.takeIf {
+                    it.src.startsWith("content://") &&
+                        (it.isInMemory || it.sizeBytes <= MAX_BRIDGED_BODY_BYTES)
+                }?.let { media ->
+                    try { media.data() } catch (_: java.io.IOException) { null }
+                }
+                if (result != null && bridged != null) {
                     ret.put("src", "")
-                    ret.put("body", android.util.Base64.encodeToString(result.data(), android.util.Base64.NO_WRAP))
+                    ret.put("body", android.util.Base64.encodeToString(bridged, android.util.Base64.NO_WRAP))
                     result.release()
                 } else {
                     ret.put("src", result?.src ?: "")

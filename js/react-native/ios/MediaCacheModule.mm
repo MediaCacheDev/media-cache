@@ -539,7 +539,8 @@ static NSMutableDictionary<NSNumber*, MCKitCache*> *sSharedInstances = nil;
 - (void)remove:(NSString *)blobId;
 @end
 
-// Network-only bodies handed to JS, by the token `get` returned as `heldBody`.
+// Bodies with no file (network-only, or stored by an adapter that keeps no
+// files) handed to JS, by the token `get` returned as `heldBody`.
 // Each is also in RN's blob store, so its `blob:` src loads in <Image>.
 // Static rather than per-module: the JSI keepers that release them can outlive
 // the module (runtime teardown runs their destructors).
@@ -592,6 +593,24 @@ static std::shared_ptr<const std::vector<uint8_t>> MCHeldBodyBytes(const std::st
     std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
     auto it = g_heldBodies.find(token);
     return it == g_heldBodies.end() ? nullptr : it->second.bytes;
+}
+
+// The body of a whole-file result whose storage adapter keeps no file (SQLite,
+// an encrypting store), read through the cache so it can be held like a
+// network-only one. Null for a result with a file, a ranged result (a window,
+// not the body), or a body too large to hold in memory; `data()` then reads
+// it through `readBytes` instead.
+static std::shared_ptr<const std::vector<uint8_t>> MCStoredBodyWithoutFile(
+    mediacache::MediaCache* cache, const mediacache::GetResult& r,
+    const mediacache::GetOptions& opts) {
+    bool ranged = opts.fromBytes >= 0 || opts.fromSeconds >= 0;
+    if (!r.uri.empty() || ranged) return nullptr;
+    int64_t size = cache->getTotalSize(r.key);
+    if (size < 0 || size > mediacache::kDefaultNetworkOnlyMaxBytes) return nullptr;
+    if (size == 0) return std::make_shared<const std::vector<uint8_t>>();
+    auto bytes = cache->readBlocking(r.key, 0, size, std::chrono::milliseconds(0));
+    if (!bytes || static_cast<int64_t>(bytes->size()) != size) return nullptr;
+    return std::make_shared<const std::vector<uint8_t>>(std::move(*bytes));
 }
 
 static std::shared_ptr<mediacache::rn::HeldBodyHooks> MCHeldBodyHooks() {
@@ -926,10 +945,12 @@ RCT_EXPORT_METHOD(get:(double)instanceId
                 BOOL isMiss = [msg hasPrefix:@"cache-only"];
                 reject(isMiss ? @"CACHE_ONLY_MISS" : @"GET_FAILED", msg, nil);
             } else if (r.body) {
-                resolve([self holdBody:r instanceId:(int)instanceId]);
+                resolve([self holdBody:r.body result:r instanceId:(int)instanceId]);
             } else if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
                 // Soft miss (no error) - e.g. an unresolvable seconds-range window.
                 resolve([NSNull null]);
+            } else if (auto stored = MCStoredBodyWithoutFile(cache, r, opts)) {
+                resolve([self holdBody:stored result:r instanceId:(int)instanceId]);
             } else {
                 resolve(@{
                     @"src": [NSString stringWithUTF8String:r.uri.c_str()],
@@ -944,11 +965,12 @@ RCT_EXPORT_METHOD(get:(double)instanceId
     }];
 }
 
-// A network-only result: the body goes into RN's blob store, so `src` is a
+// A result with no file: the body goes into RN's blob store, so `src` is a
 // `blob:` URL <Image> loads, and into the held table until JS releases it.
 // Without a blob store `src` is empty and `data()` still works.
-- (NSDictionary *)holdBody:(const mediacache::GetResult&)r instanceId:(int)instanceId {
-    auto owner = r.body;
+- (NSDictionary *)holdBody:(std::shared_ptr<const std::vector<uint8_t>>)owner
+                    result:(const mediacache::GetResult&)r
+                instanceId:(int)instanceId {
     NSData *bytes = owner->empty()
         ? [NSData data]
         : [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(owner->data())
@@ -960,7 +982,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
     NSString *token = [NSUUID UUID].UUIDString;
     {
         std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
-        g_heldBodies[std::string(token.UTF8String)] = MCHeldBody{instanceId, r.key, r.body, blobId, blobStore};
+        g_heldBodies[std::string(token.UTF8String)] = MCHeldBody{instanceId, r.key, owner, blobId, blobStore};
     }
     NSString *src = blobId
         ? [NSString stringWithFormat:@"blob:%@?offset=0&size=%lu", blobId, (unsigned long)bytes.length]
@@ -979,7 +1001,7 @@ RCT_EXPORT_METHOD(readHeldBody:(NSString *)token
                   reject:(RCTPromiseRejectBlock)reject) {
     auto bytes = MCHeldBodyBytes(std::string(token.UTF8String));
     if (!bytes) {
-        reject(@"BODY_RELEASED", [NSString stringWithFormat:@"network-only body was released: %@", token], nil);
+        reject(@"BODY_RELEASED", [NSString stringWithFormat:@"body was released: %@", token], nil);
         return;
     }
     NSData *data = [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(bytes->data())
@@ -1403,8 +1425,21 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
                 reject(@"READ_BYTES_ERROR", @"Invalid instance", nil);
                 return;
             }
-            auto mapped = cache->mapFile(std::string(key.UTF8String));
+            std::string k(key.UTF8String);
+            auto mapped = cache->mapFile(k);
             if (!mapped.has_value() || !mapped->valid()) {
+                // No file: an adapter that keeps none stores the body anyway,
+                // so read it through the cache.
+                int64_t size = cache->getTotalSize(k);
+                std::optional<std::vector<uint8_t>> stored;
+                if (size > 0) stored = cache->readBlocking(k, 0, size, std::chrono::milliseconds(0));
+                if (stored && static_cast<int64_t>(stored->size()) == size) {
+                    NSData *bytes = [[NSData alloc] initWithBytesNoCopy:stored->data()
+                                                                 length:stored->size()
+                                                           freeWhenDone:NO];
+                    resolve([bytes base64EncodedStringWithOptions:0]);
+                    return;
+                }
                 reject(@"READ_BYTES_NOT_FOUND",
                        [NSString stringWithFormat:@"No complete cached entry for key '%@'", key],
                        nil);

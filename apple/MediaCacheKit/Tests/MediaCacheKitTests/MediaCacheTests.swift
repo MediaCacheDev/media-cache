@@ -498,6 +498,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         XCTAssertEqual(try miss?.text(), "kept in a blob column")
         XCTAssertEqual(hit?.fromCache, true)
         XCTAssertEqual(hit?.rawSrc, "")
+        XCTAssertEqual(hit?.hasSrc, false)
         XCTAssertEqual(hit?.isInMemory, false)
         XCTAssertEqual(try hit?.text(), "kept in a blob column")
         XCTAssertEqual(server.requestCount, 1)

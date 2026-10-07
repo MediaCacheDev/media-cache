@@ -30,7 +30,7 @@ namespace mediacache { class MediaCache; }
 
 namespace {
 
-// Network-only bodies live in `MediaCacheModule.heldBodies` (Kotlin); these
+// Bodies with no file live in `MediaCacheModule.heldBodies` (Kotlin); these
 // hooks reach them through its two statics. `release` also runs from garbage
 // collection, possibly on a thread the JVM has not seen, hence the attach.
 JNIEnv* envForThisThread(JavaVM* vm) {
@@ -90,7 +90,7 @@ Java_dev_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
   if (jsiRuntimePtr == 0) return JNI_FALSE;
   auto* runtime = reinterpret_cast<facebook::jsi::Runtime*>(jsiRuntimePtr);
   try {
-    // Network-only bodies: read, and release when JS collects the result.
+    // Held bodies: read, and release when JS collects the result.
     // Created once - a reload reinstalls on a new runtime with the same hooks.
     static auto hooks = heldBodyHooks(env, clazz);
     if (hooks) mediacache::rn::installHeldBodyBindings(*runtime, hooks);

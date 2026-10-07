@@ -58,16 +58,22 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
         fun getCacheInstance(instanceId: Int): MediaCache? = sharedInstances[instanceId]
 
-        // Network-only results handed to JS, by the token `get` returned as
+        // Results with no file (network-only, or stored by an adapter that
+        // keeps no files) handed to JS, by the token `get` returned as
         // `heldBody`. Holding the result keeps its content:// src open until JS
         // calls `cache.release(key)` or, where JSI is installed, collects it.
         private class HeldBody(val instanceId: Int, val media: CachedMedia)
         private val heldBodies = java.util.concurrent.ConcurrentHashMap<String, HeldBody>()
 
-        /** Called from JNI (`mediacache_jsi.cpp`) and [readHeldBody]. */
+        /**
+         * Called from JNI (`mediacache_jsi.cpp`) and [readHeldBody]. Null once
+         * released; a stored body that is no longer stored is null too.
+         */
         @JvmStatic
-        fun heldBytes(token: String): ByteArray? =
-            heldBodies[token]?.media?.takeIf { it.isInMemory }?.data()
+        fun heldBytes(token: String): ByteArray? {
+            val media = heldBodies[token]?.media ?: return null
+            return try { media.data() } catch (_: java.io.IOException) { null }
+        }
 
         /** Called from JNI when JS collects the result, and from [releaseHeldBody]. */
         @JvmStatic
@@ -838,7 +844,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     map.putBoolean("fromCache", result.fromCache)
                     map.putDouble("sizeBytes", result.sizeBytes.toDouble())
                     map.putString("key", result.key)
-                    if (result.isInMemory) {
+                    // A content:// src means no file holds the body (network-only,
+                    // or an adapter that keeps no files); it opens only while the
+                    // result is reachable, so hold it for JS.
+                    if (result.src.startsWith("content://")) {
                         val token = java.util.UUID.randomUUID().toString()
                         heldBodies[token] = HeldBody(instanceId.toInt(), result)
                         map.putString("heldBody", token)
@@ -892,6 +901,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 cache.mapFile(key).use { mapped ->
                     if (mapped == null) {
+                        // No file: an adapter that keeps none stores the body
+                        // anyway, so read it through the cache.
+                        val size = NativeBridge.getTotalSize(cache.getNativePtr(), key)
+                        val stored = if (size in 1..Int.MAX_VALUE) cache.readRange(key, 0, size) else null
+                        if (stored != null) {
+                            promise.resolve(android.util.Base64.encodeToString(stored, android.util.Base64.NO_WRAP))
+                            return@execute
+                        }
                         promise.reject(
                             "READ_BYTES_NOT_FOUND",
                             "No complete cached entry for key '$key'",

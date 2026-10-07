@@ -9046,16 +9046,23 @@ filesystem - important for an encrypted store).
 >
 > - **iOS (Swift) and Flutter:** `src` is empty; read the body with `data()`
 >   (`Image.memory(await media.data())` on Flutter). Reading the empty `src` logs
->   `storage.src_unavailable` once per cache.
+>   `storage.src_unavailable` once per cache; Swift's `hasSrc` tells you without
+>   the warning.
 > - **Android (Kotlin):** `src` is a private `content://` URI that streams the
 >   bytes through the cache, so Glide, Coil and `ImageView.setImageURI` load it as
 >   they would a file; `data()` reads them the same way.
 > - **Byte-range gets** return an empty `src`; read the window with
 >   `readRange(key, from, to)` (`readBlocking` on Flutter). `stream()` always
 >   reads through the adapter.
-> - **React Native and Capacitor** don't support these results yet: `data()`
->   fails, and `src` is empty on iOS (the Android `content://` URI is passed
->   through). Use a file-backed adapter with them for now.
+> - **React Native:** `data()` reads the body through the cache. On Android `src`
+>   is the `content://` URI above; on iOS it is a `blob:` URL `<Image>` loads,
+>   for bodies up to 50 MB (larger ones get an empty `src`, and `data()` still
+>   works). Either stays loadable while you hold the result, or until
+>   `handle.release()` / `cache.release(key)`.
+> - **Capacitor:** the body crosses the bridge once, so `src` is a `blob:` URL
+>   the webview loads and `data()` returns the same bytes. Bodies over 50 MB keep
+>   an empty `src` (iOS) or the `content://` URI (Android), which the webview
+>   can't load; use a file-backed adapter for those.
 > - **`mapFile` / `mappedData`** return nothing, since there is no file to map.
 
 #### Example SQLite backend (`"sqlite"`)

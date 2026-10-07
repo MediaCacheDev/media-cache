@@ -1,6 +1,7 @@
 # Dispatches op 'sqlite-storage' via deep link. Round-trips bytes through the
-# example SQLite storage adapter (miss → hit) and asserts the custom C++
-# storage factory was invoked.
+# example SQLite storage adapter (miss → hit), asserts the custom C++
+# storage factory was invoked, and that the hit's data() and blob: src carry
+# the body no file holds.
 appId: ${APP_ID}
 ---
 - runFlow: flows/setup.yaml

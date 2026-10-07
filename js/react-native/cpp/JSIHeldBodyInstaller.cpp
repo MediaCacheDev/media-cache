@@ -46,7 +46,7 @@ void installHeldBodyBindings(jsi::Runtime& runtime, std::shared_ptr<HeldBodyHook
         std::string token = tokenArg(rt, args, count, "__mc_readHeldBody");
         auto bytes = hooks->read(token);
         if (!bytes) {
-          throw jsi::JSError(rt, "[media-cache] network-only body was released: " + token);
+          throw jsi::JSError(rt, "[media-cache] body was released: " + token);
         }
         return toArrayBuffer(rt, std::make_shared<VectorBuffer>(std::move(*bytes)));
       });

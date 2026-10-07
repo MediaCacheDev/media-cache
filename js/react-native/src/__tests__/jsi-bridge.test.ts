@@ -133,6 +133,17 @@ describe("readCachedBytes", () => {
     );
   });
 
+  it("reads a body with no file through the bridge even when the host fn is installed", async () => {
+    const readBytes = vi.fn();
+    setReadBytes(readBytes);
+    const bridge = vi.fn().mockResolvedValue(btoa("hi"));
+
+    const got = await readCachedBytes("", "sqlite-key", bridge);
+    expect(new TextDecoder().decode(got)).toBe("hi");
+    expect(bridge).toHaveBeenCalledWith("sqlite-key");
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+
   it("does NOT silently fall back to fetch when the JSI host fn throws", async () => {
     setReadBytes(() => {
       throw new Error("EACCES");
