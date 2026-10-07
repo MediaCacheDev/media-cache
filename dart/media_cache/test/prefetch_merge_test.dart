@@ -105,5 +105,37 @@ void main() {
       expect(merged.timeouts?.connectMs, 1000);
       expect(merged.timeouts?.stallMs, 3000);
     });
+
+    test('an item maxInMemoryBodyBytes wins; else inherits shared', () {
+      expect(
+        mergePrefetchOptions(
+          const GetOptions(maxInMemoryBodyBytes: 1000),
+          const GetOptions(maxInMemoryBodyBytes: 2000),
+        ).maxInMemoryBodyBytes,
+        2000,
+      );
+      expect(
+        mergePrefetchOptions(const GetOptions(maxInMemoryBodyBytes: 1000), const GetOptions())
+            .maxInMemoryBodyBytes,
+        1000,
+      );
+    });
+
+    test('an item negativeCache wins whole; else inherits shared', () {
+      const shared = NegativeCacheConfig(enabled: true);
+      const item = NegativeCacheConfig(consult: false);
+      expect(
+        mergePrefetchOptions(
+          const GetOptions(negativeCache: shared),
+          const GetOptions(negativeCache: item),
+        ).negativeCache,
+        same(item),
+      );
+      expect(
+        mergePrefetchOptions(const GetOptions(negativeCache: shared), const GetOptions())
+            .negativeCache,
+        same(shared),
+      );
+    });
   });
 }

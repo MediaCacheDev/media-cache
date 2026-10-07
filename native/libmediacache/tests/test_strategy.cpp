@@ -218,22 +218,51 @@ TEST_F(StrategyTest, NetworkOnly_BodyOverTheCapFailsBeforeItIsRead) {
     resp.body.assign(64, 7);
     resp.headers["Content-Length"] = "64";
     mockHttp->setResponse(url, resp);
-    engine->setNetworkOnlyMaxBytes(32);
+    engine->setMaxInMemoryBodyBytes(32);
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;
     GetResult result = engine->get(url, opts);
 
     EXPECT_EQ(result.errorCode, MC_ERROR_BODY_TOO_LARGE);
-    EXPECT_NE(result.error.find("networkOnlyMaxBytes"), std::string::npos) << result.error;
+    EXPECT_NE(result.error.find("maxInMemoryBodyBytes"), std::string::npos) << result.error;
     EXPECT_FALSE(result.body);
     EXPECT_FALSE(engine->getFailure(url).has_value()) << "the origin answered fine";
+}
+
+TEST_F(StrategyTest, NetworkOnly_DefaultCapIs100MB) {
+    EXPECT_EQ(kDefaultMaxInMemoryBodyBytes, 100LL * 1024 * 1024);
+    EXPECT_EQ(engine->maxInMemoryBodyBytes(), kDefaultMaxInMemoryBodyBytes);
+    engine->setMaxInMemoryBodyBytes(0);
+    EXPECT_EQ(engine->maxInMemoryBodyBytes(), kDefaultMaxInMemoryBodyBytes);
+}
+
+TEST_F(StrategyTest, NetworkOnly_RequestCapOverridesTheCacheCap) {
+    std::string url = "https://example.com/netonly-override.bin";
+    setMockResponse(url, std::vector<uint8_t>(64, 7));
+    engine->setMaxInMemoryBodyBytes(32);
+
+    GetOptions raised;
+    raised.strategy = CacheStrategy::NetworkOnly;
+    raised.maxInMemoryBodyBytes = 128;
+    GetResult fits = engine->get(url, raised);
+    EXPECT_TRUE(fits.error.empty()) << fits.error;
+    ASSERT_TRUE(fits.body);
+    EXPECT_EQ(fits.body->size(), 64u);
+
+    engine->setMaxInMemoryBodyBytes(1024);
+    GetOptions lowered;
+    lowered.strategy = CacheStrategy::NetworkOnly;
+    lowered.maxInMemoryBodyBytes = 16;
+    GetResult rejected = engine->get(url, lowered);
+    EXPECT_EQ(rejected.errorCode, MC_ERROR_BODY_TOO_LARGE);
+    EXPECT_NE(rejected.error.find("16 bytes"), std::string::npos) << rejected.error;
 }
 
 TEST_F(StrategyTest, NetworkOnly_BodyOverTheCapFailsWithoutAContentLength) {
     std::string url = "https://example.com/netonly-unannounced.bin";
     setMockResponse(url, std::vector<uint8_t>(40000, 7));
-    engine->setNetworkOnlyMaxBytes(20000);
+    engine->setMaxInMemoryBodyBytes(20000);
 
     GetOptions opts;
     opts.strategy = CacheStrategy::NetworkOnly;

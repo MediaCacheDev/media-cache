@@ -439,7 +439,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     strategy_->setStrategies({config.strategy, config.strategyConfig}, config.strategies);
     strategy_->setTtl(config.ttl);
     strategy_->setStaleIfError(config.staleIfError);
-    strategy_->setNetworkOnlyMaxBytes(config.networkOnlyMaxBytes);
+    strategy_->setMaxInMemoryBodyBytes(config.maxInMemoryBodyBytes);
     strategy_->setIgnoreServerHeaders(config.ignoreServerHeaders);
     strategy_->setIncludeQueryString(config.includeQueryString);
     strategy_->setNaming(config.naming);
@@ -1055,7 +1055,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
         session->useBuffer(sessionBuffers_->acquire(key, [&] {
             SessionBuffer::Source source{resolvedUrl, opts.headers, opts.retry, opts.timeouts};
             auto buffer = std::make_shared<SessionBuffer>(
-                key, std::move(source), strategy_->networkOnlyMaxBytes(), *downloads_, *events_);
+                key, std::move(source), maxInMemoryBodyBytes(opts), *downloads_, *events_);
             buffer->setLog(log_);
             return buffer;
         }));
@@ -1877,5 +1877,8 @@ DownloadManager& MediaCache::downloadManager() { return *downloads_; }
 BlockingReader& MediaCache::blockingReader() { return *reader_; }
 EventEmitter& MediaCache::eventEmitter() { return *events_; }
 TeeBuffer& MediaCache::teeBuffer() { return *teeBuffer_; }
+int64_t MediaCache::maxInMemoryBodyBytes(const GetOptions& opts) const {
+    return strategy_->maxInMemoryBodyBytes(opts);
+}
 
 }  // namespace mediacache

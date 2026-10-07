@@ -1152,12 +1152,13 @@ Java_dev_mediacache_NativeBridge_get(
         jlong fromBytes, jlong toBytes,
         jdouble fromSeconds, jdouble toSeconds,
         jstring version, jlong requestId, jstring negativeCacheJson,
-        jlong connectTimeoutMs, jlong stallTimeoutMs) {
+        jlong connectTimeoutMs, jlong stallTimeoutMs, jlong maxInMemoryBodyBytes) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
     mediacache::GetOptions opts;
     opts.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
+    opts.maxInMemoryBodyBytes = maxInMemoryBodyBytes;
     // Unset: the engine falls through to the entry's strategy, then the cache
     // default.
     strategyFromJni(env, strategy, strategyConfigJson, opts);
@@ -1377,7 +1378,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
         jlong chunkSizeBytes, jlong fetchAheadSeconds,
-        jlong connectTimeoutMs, jlong stallTimeoutMs) {
+        jlong connectTimeoutMs, jlong stallTimeoutMs, jlong maxInMemoryBodyBytes) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1395,6 +1396,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
     config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
+    config.requestOptions.maxInMemoryBodyBytes = maxInMemoryBodyBytes;
     config.cacheStrategy = config.requestOptions.strategy;
 
     jobject globalResolver = nullptr;
@@ -1439,7 +1441,7 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
         jstring credentials, jstring version, jstring videoEvictionMode,
         jlong prefetchBytes, jlong prefetchSeconds, jstring videoStorageMode,
         jlong chunkSizeBytes, jlong fetchAheadSeconds, jint variantPreference, jlong maxBitrate,
-        jlong connectTimeoutMs, jlong stallTimeoutMs) {
+        jlong connectTimeoutMs, jlong stallTimeoutMs, jlong maxInMemoryBodyBytes) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1455,6 +1457,7 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
         retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
     config.requestOptions.timeouts = timeoutsFromJni(connectTimeoutMs, stallTimeoutMs);
+    config.requestOptions.maxInMemoryBodyBytes = maxInMemoryBodyBytes;
     config.cacheStrategy = config.requestOptions.strategy;
 
     jobject globalResolver = nullptr;

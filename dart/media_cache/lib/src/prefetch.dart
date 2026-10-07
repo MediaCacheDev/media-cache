@@ -33,6 +33,8 @@ GetOptions mergePrefetchOptions(GetOptions? shared, GetOptions? item) {
     resolveSignedUrl: i?.resolveSignedUrl ?? s.resolveSignedUrl,
     retry: i?.retry ?? s.retry,
     timeouts: i?.timeouts?.over(s.timeouts) ?? s.timeouts,
+    negativeCache: i?.negativeCache ?? s.negativeCache,
+    maxInMemoryBodyBytes: i?.maxInMemoryBodyBytes ?? s.maxInMemoryBodyBytes,
     pinned: (i?.pinned ?? false) || s.pinned,
     priority: priority,
     range: i?.range ?? s.range,

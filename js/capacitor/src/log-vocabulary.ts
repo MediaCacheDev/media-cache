@@ -609,7 +609,7 @@ export const ERROR_CODES = {
   DEADLINE_EXCEEDED: "DEADLINE_EXCEEDED",
   /** A response body was requested but is no longer available. */
   BODY_UNAVAILABLE: "BODY_UNAVAILABLE",
-  /** A network-only body exceeded networkOnlyMaxBytes. Network-only bodies are held in memory; use stream() for video or network-first for large files. */
+  /** A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files. */
   BODY_TOO_LARGE: "BODY_TOO_LARGE",
 } as const;
 

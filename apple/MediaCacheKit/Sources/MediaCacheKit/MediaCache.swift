@@ -771,10 +771,11 @@ public struct CacheConfig: @unchecked Sendable {
     ///   - `0`             - never serve expired content,
     ///   - `> 0`           - only within N seconds past the entry's expiry.
     public let staleIfError: Int64?
-    /// Largest body a `.networkOnly` get holds in memory, in bytes. A larger
-    /// one fails with `BODY_TOO_LARGE` before it is read in full. `nil` = the
-    /// core default (50 MB).
-    public let networkOnlyMaxBytes: Int64?
+    /// Largest body held in memory, in bytes: a `.networkOnly` get over it fails
+    /// with `BODY_TOO_LARGE` before it is read in full, and it bounds a
+    /// network-only video's buffered window. ``GetOptions/maxInMemoryBodyBytes``
+    /// overrides it per request. `nil` = the core default (100 MB).
+    public let maxInMemoryBodyBytes: Int64?
     public let resolveSignedUrl: SignedUrlResolver?
     /// Native C++ cache plugins registered via `registerCachePluginFactory()` in C++.
     ///
@@ -845,7 +846,7 @@ public struct CacheConfig: @unchecked Sendable {
         ignoreServerHeaders: Bool = false,
         cookies: Bool = true,
         staleIfError: Int64? = nil,
-        networkOnlyMaxBytes: Int64? = nil,
+        maxInMemoryBodyBytes: Int64? = nil,
         resolveSignedUrl: SignedUrlResolver? = nil,
         plugins: [NativeCustomCachePlugin] = [],
         storageAdapterType: String? = nil,
@@ -891,7 +892,7 @@ public struct CacheConfig: @unchecked Sendable {
         self.ignoreServerHeaders = ignoreServerHeaders
         self.cookies = cookies
         self.staleIfError = staleIfError
-        self.networkOnlyMaxBytes = networkOnlyMaxBytes
+        self.maxInMemoryBodyBytes = maxInMemoryBodyBytes
         self.resolveSignedUrl = resolveSignedUrl
         self.plugins = plugins
         self.storageAdapterType = storageAdapterType
@@ -1215,6 +1216,9 @@ public struct GetOptions: Sendable {
     /// a user-facing "try again": it bypasses an active suppression window for
     /// this one request without erasing the history that justified it.
     public let negativeCache: NegativeCacheConfig?
+    /// Per-request cap on a body held in memory, in bytes. `nil` inherits
+    /// ``CacheConfig/maxInMemoryBodyBytes``.
+    public let maxInMemoryBodyBytes: Int64?
     /// Download priority for this request. Mirrors the cross-platform
     /// `DownloadPriority` enum used by every other binding's `GetOptions`
     /// (web `CacheRequestOptions.priority`, RN `BackendGetOptions.priority`,
@@ -1265,6 +1269,7 @@ public struct GetOptions: Sendable {
         retry: RetryConfig? = nil,
         timeouts: TransportTimeouts? = nil,
         negativeCache: NegativeCacheConfig? = nil,
+        maxInMemoryBodyBytes: Int64? = nil,
         priority: DownloadPriority = .normal,
         range: Range<Int64>? = nil,
         rangeSeconds: Range<Double>? = nil,
@@ -1283,6 +1288,7 @@ public struct GetOptions: Sendable {
         self.retry = retry
         self.timeouts = timeouts
         self.negativeCache = negativeCache
+        self.maxInMemoryBodyBytes = maxInMemoryBodyBytes
         self.priority = priority
         self.range = range
         self.rangeSeconds = rangeSeconds
@@ -1800,8 +1806,8 @@ public final class MediaCache: @unchecked Sendable {
         if let sie = config.staleIfError {
             indexTuning["staleIfError"] = sie
         }
-        if let cap = config.networkOnlyMaxBytes {
-            indexTuning["networkOnlyMaxBytes"] = cap
+        if let cap = config.maxInMemoryBodyBytes {
+            indexTuning["maxInMemoryBodyBytes"] = cap
         }
         if let sp = config.storagePressure, sp.enabled {
             indexTuning["storagePressure"] = [
@@ -2132,6 +2138,7 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
         mcOpts.connectTimeoutMs = options.timeouts?.connectMs ?? 0
         mcOpts.stallTimeoutMs = options.timeouts?.stallMs ?? 0
+        mcOpts.maxInMemoryBodyBytes = options.maxInMemoryBodyBytes ?? 0
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp - the C++ core writes it onto the
         // entry via `applyRequestDefaultsToEntry` on every resolve (hit or
@@ -3110,6 +3117,7 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.negativeCacheJson = options.negativeCache?.toJsonString()
         mcOpts.connectTimeoutMs = options.timeouts?.connectMs ?? 0
         mcOpts.stallTimeoutMs = options.timeouts?.stallMs ?? 0
+        mcOpts.maxInMemoryBodyBytes = options.maxInMemoryBodyBytes ?? 0
         mcOpts.priority = Int32(options.priority.rawValue)
         // Change-detection re-render stamp (parity with `performBlockingGet`);
         // carried through the streaming path too so a streamed entry re-stamps.

@@ -91,10 +91,10 @@ void main() {
       expect(createCall.arguments['name'], 'thumbs');
     });
 
-    test('init sends networkOnlyMaxBytes only when set', () async {
+    test('init sends maxInMemoryBodyBytes only when set', () async {
       nextResult = <String, dynamic>{'cachePtr': 15, 'connectivityPtr': 0};
-      await cache.init(const CacheConfig(networkOnlyMaxBytes: 4096));
-      expect(log.firstWhere((c) => c.method == 'create').arguments['networkOnlyMaxBytes'], 4096);
+      await cache.init(const CacheConfig(maxInMemoryBodyBytes: 4096));
+      expect(log.firstWhere((c) => c.method == 'create').arguments['maxInMemoryBodyBytes'], 4096);
 
       log.clear();
       cache = MediaCacheChannel(Log.silent);
@@ -102,7 +102,7 @@ void main() {
       await cache.init(const CacheConfig());
       expect(
           (log.firstWhere((c) => c.method == 'create').arguments as Map)
-              .containsKey('networkOnlyMaxBytes'),
+              .containsKey('maxInMemoryBodyBytes'),
           isFalse);
     });
 
@@ -432,6 +432,18 @@ void main() {
       final args = log[0].arguments as Map;
       expect(args['connectTimeoutMs'], 2000);
       expect(args.containsKey('stallTimeoutMs'), isFalse);
+    });
+
+    test('get sends maxInMemoryBodyBytes only when set', () async {
+      await initWithDefaults();
+      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      await cache.get('https://cdn.example.com/v.mp4', const GetOptions(maxInMemoryBodyBytes: 2048));
+      expect((log[0].arguments as Map)['maxInMemoryBodyBytes'], 2048);
+
+      log.clear();
+      nextResult = getReply({'src': '/cached/v.mp4', 'key': 'v.mp4'});
+      await cache.get('https://cdn.example.com/v.mp4', const GetOptions());
+      expect((log[0].arguments as Map).containsKey('maxInMemoryBodyBytes'), isFalse);
     });
 
     // Several handles on one key share a single native transfer, so a cancel

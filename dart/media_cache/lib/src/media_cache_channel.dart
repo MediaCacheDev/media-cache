@@ -159,7 +159,7 @@ class MediaCacheChannel {
       // (`parseMediaCacheConfigJson`): 0 = never, >0 = seconds, omitted =
       // default (unlimited window).
       if (config.staleIfError != null) 'staleIfError': config.staleIfError,
-      if (config.networkOnlyMaxBytes != null) 'networkOnlyMaxBytes': config.networkOnlyMaxBytes,
+      if (config.maxInMemoryBodyBytes != null) 'maxInMemoryBodyBytes': config.maxInMemoryBodyBytes,
       'plugins': config.plugins.map((p) {
         if (p is CachePluginConfig) {
           return {'type': p.type, ...p.config};
@@ -419,6 +419,7 @@ class MediaCacheChannel {
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       ..._timeoutArgs(opts.timeouts),
+      if (opts.maxInMemoryBodyBytes != null) 'maxInMemoryBodyBytes': opts.maxInMemoryBodyBytes,
       if (opts.negativeCache != null)
         'negativeCacheJson': jsonEncode(opts.negativeCache!.toJson()),
       // Byte-range slice get() - half-open [fromBytes, toBytes). The platform plugin's
@@ -1005,6 +1006,7 @@ class MediaCacheChannel {
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       ..._timeoutArgs(opts.timeouts),
+      if (opts.maxInMemoryBodyBytes != null) 'maxInMemoryBodyBytes': opts.maxInMemoryBodyBytes,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds - the C++ core converts to ms internally. Do NOT scale here.
@@ -1045,6 +1047,7 @@ class MediaCacheChannel {
       if (opts.includeQueryString != null) 'includeQueryString': opts.includeQueryString,
       if (opts.retry != null) 'retryConfigJson': jsonEncode(opts.retry!.toJson()),
       ..._timeoutArgs(opts.timeouts),
+      if (opts.maxInMemoryBodyBytes != null) 'maxInMemoryBodyBytes': opts.maxInMemoryBodyBytes,
       if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
       if (opts.prefetchSeconds != 0) 'prefetchSeconds': opts.prefetchSeconds,
       // Seconds - the C++ core converts to ms internally. Do NOT scale here.

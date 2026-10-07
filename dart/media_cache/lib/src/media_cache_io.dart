@@ -227,7 +227,7 @@ class MediaCache {
       final v => v,
     };
     // 0 (calloc default) = the core default.
-    configPtr.ref.networkOnlyMaxBytes = config.networkOnlyMaxBytes ?? 0;
+    configPtr.ref.maxInMemoryBodyBytes = config.maxInMemoryBodyBytes ?? 0;
 
     configPtr.ref.layout = switch (config.layout) {
       'flat' => 1,
@@ -478,23 +478,8 @@ class MediaCache {
       }
     }
 
-    final effectiveOpts = resolver != null
-        ? GetOptions(
-            strategy: opts.strategy,
-            ttl: opts.ttl,
-            cacheKey: cacheKey,
-            ignoreServerHeaders: opts.ignoreServerHeaders,
-            tags: opts.tags,
-            headers: opts.headers,
-            includeQueryString: opts.includeQueryString,
-            retry: opts.retry,
-            timeouts: opts.timeouts,
-            pinned: opts.pinned,
-            priority: opts.priority,
-            range: opts.range,
-            rangeSeconds: opts.rangeSeconds,
-          )
-        : opts;
+    final effectiveOpts =
+        resolver != null ? resolvedGetOptions(opts, cacheKey) : opts;
 
     Future<CachedMedia?> callOnce(String u) async {
       try {
@@ -852,6 +837,7 @@ class MediaCache {
       optsPtr.ref.retryConfigJson = retryJsonPtr;
       optsPtr.ref.connectTimeoutMs = opts.timeouts?.connectMs ?? 0;
       optsPtr.ref.stallTimeoutMs = opts.timeouts?.stallMs ?? 0;
+      optsPtr.ref.maxInMemoryBodyBytes = opts.maxInMemoryBodyBytes ?? 0;
       if (opts.negativeCache != null) {
         optsPtr.ref.negativeCacheJson =
             jsonEncode(opts.negativeCache!.toJson()).toNativeUtf8();
@@ -1871,6 +1857,7 @@ class MediaCache {
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
             timeouts: opts.timeouts,
+            maxInMemoryBodyBytes: opts.maxInMemoryBodyBytes,
             priority: opts.priority,
             downloadMode: opts.downloadMode,
             prefetchBytes: opts.prefetchBytes,
@@ -1935,6 +1922,7 @@ class MediaCache {
             includeQueryString: opts.includeQueryString,
             retry: opts.retry,
             timeouts: opts.timeouts,
+            maxInMemoryBodyBytes: opts.maxInMemoryBodyBytes,
             priority: opts.priority,
             downloadMode: opts.downloadMode,
             prefetchBytes: opts.prefetchBytes,
@@ -2073,6 +2061,7 @@ class MediaCache {
       optsPtr.ref.retryConfigJson = retryJsonPtr;
       optsPtr.ref.connectTimeoutMs = opts.timeouts?.connectMs ?? 0;
       optsPtr.ref.stallTimeoutMs = opts.timeouts?.stallMs ?? 0;
+      optsPtr.ref.maxInMemoryBodyBytes = opts.maxInMemoryBodyBytes ?? 0;
       optsPtr.ref.priority = opts.priority.value;
       optsPtr.ref.prefetchBytes = opts.prefetchBytes;
       optsPtr.ref.prefetchSeconds = opts.prefetchSeconds;

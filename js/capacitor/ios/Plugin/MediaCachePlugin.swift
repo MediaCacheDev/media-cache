@@ -7,8 +7,15 @@ import MediaCacheKit
 @objc(MediaCachePlugin)
 public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     /// Largest stored body `get` sends over the bridge (as base64) when no file
-    /// holds it; the same as the core's default `networkOnlyMaxBytes`.
-    static let maxBridgedBodyBytes: Int64 = 50 * 1024 * 1024
+    /// holds it and neither the request nor the cache sets
+    /// `maxInMemoryBodyBytes`; the same as the core's default.
+    static let defaultMaxInMemoryBodyBytes: Int64 = 100 * 1024 * 1024
+
+    /// A request's `maxInMemoryBodyBytes`; absent or non-positive inherits.
+    static func requestMaxInMemoryBodyBytes(_ opts: [String: Any]) -> Int64? {
+        guard let cap = (opts["maxInMemoryBodyBytes"] as? NSNumber)?.int64Value, cap > 0 else { return nil }
+        return cap
+    }
 
     public let identifier = "MediaCachePlugin"
     public let jsName = "MediaCache"
@@ -85,6 +92,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private var caches: [String: MediaCacheKit.MediaCache] = [:]
+    /// Each cache's configured `maxInMemoryBodyBytes`, for sizing what `get` bridges.
+    private var maxInMemoryBodyBytes: [String: Int64] = [:]
     private var sessions: [String: MediaCacheKit.StreamingSession] = [:]
     private var sessionCaches: [String: String] = [:]
     private var playerHolders: [String: PlayerHolder] = [:]
@@ -393,7 +402,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             cookies: config["cookies"] as? Bool ?? true,
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError: (config["staleIfError"] as? NSNumber)?.int64Value,
-            networkOnlyMaxBytes: (config["networkOnlyMaxBytes"] as? NSNumber)?.int64Value,
+            maxInMemoryBodyBytes: (config["maxInMemoryBodyBytes"] as? NSNumber)?.int64Value,
             plugins: plugins,
             storageAdapterType: storageAdapterType,
             storageAdapterConfig: storageAdapterConfig,
@@ -407,6 +416,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
         let cache = MediaCacheKit.MediaCache(config: cacheConfig)
         caches[cacheId] = cache
+        if let cap = cacheConfig.maxInMemoryBodyBytes, cap > 0 { maxInMemoryBodyBytes[cacheId] = cap }
         call.resolve(["cacheId": cacheId])
     }
 
@@ -422,6 +432,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         cleanupListenersForCache(cacheId)
         caches.removeValue(forKey: cacheId)
+        maxInMemoryBodyBytes.removeValue(forKey: cacheId)
         call.resolve()
     }
 
@@ -453,6 +464,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         let retry = parseRetryConfig(opts["retry"])
         let timeouts = MediaCacheKit.TransportTimeouts(dictionary: opts["timeouts"])
         let negativeCache = parseNegativeCacheConfig(opts["negativeCache"])
+        let requestCap = Self.requestMaxInMemoryBodyBytes(opts)
+        let bridgeCap = requestCap ?? maxInMemoryBodyBytes[cacheId] ?? Self.defaultMaxInMemoryBodyBytes
         let priority = mapPriority(opts["priority"] as? String ?? "normal")
         // Change-detection re-render stamp on the entry (parity with put()); the
         // C++ core writes it via applyRequestDefaultsToEntry on every resolve.
@@ -498,6 +511,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                     retry: retry,
                     timeouts: timeouts,
                     negativeCache: negativeCache,
+                    maxInMemoryBodyBytes: requestCap,
                     priority: priority,
                     range: range,
                     rangeSeconds: rangeSeconds,
@@ -519,7 +533,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 if let result, result.isInMemory {
                     reply["src"] = ""
                     reply["body"] = try result.data().base64EncodedString()
-                } else if let result, !result.hasSrc, result.sizeBytes <= MediaCachePlugin.maxBridgedBodyBytes,
+                } else if let result, !result.hasSrc, result.sizeBytes <= bridgeCap,
                           let stored = try? result.data() {
                     reply["src"] = ""
                     reply["body"] = stored.base64EncodedString()
@@ -2307,6 +2321,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             includeQueryString: opts["includeQueryString"] as? Bool,
             retry: parseRetryConfig(opts["retry"]),
             timeouts: MediaCacheKit.TransportTimeouts(dictionary: opts["timeouts"]),
+            maxInMemoryBodyBytes: Self.requestMaxInMemoryBodyBytes(opts),
             priority: mapPriority(opts["priority"] as? String ?? "normal")
         )
         return StreamingSessionOptions(

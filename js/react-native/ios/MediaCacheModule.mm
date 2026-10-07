@@ -424,6 +424,10 @@ static mediacache::GetOptions optsFromDict(NSDictionary *options, mediacache::Me
         }
     }
     opts.timeouts = timeoutsFromDict(options);
+    id maxInMemory = options[@"maxInMemoryBodyBytes"];
+    if ([maxInMemory isKindOfClass:[NSNumber class]]) {
+        opts.maxInMemoryBodyBytes = [maxInMemory longLongValue];
+    }
 
     {
         NSString *negJson = options[@"negativeCacheJson"];
@@ -598,7 +602,7 @@ static std::shared_ptr<const std::vector<uint8_t>> MCHeldBodyBytes(const std::st
 // The body of a whole-file result whose storage adapter keeps no file (SQLite,
 // an encrypting store), read through the cache so it can be held like a
 // network-only one. Null for a result with a file, a ranged result (a window,
-// not the body), or a body too large to hold in memory; `data()` then reads
+// not the body), or a body over `maxInMemoryBodyBytes`; `data()` then reads
 // it through `readBytes` instead.
 static std::shared_ptr<const std::vector<uint8_t>> MCStoredBodyWithoutFile(
     mediacache::MediaCache* cache, const mediacache::GetResult& r,
@@ -606,7 +610,7 @@ static std::shared_ptr<const std::vector<uint8_t>> MCStoredBodyWithoutFile(
     bool ranged = opts.fromBytes >= 0 || opts.fromSeconds >= 0;
     if (!r.uri.empty() || ranged) return nullptr;
     int64_t size = cache->getTotalSize(r.key);
-    if (size < 0 || size > mediacache::kDefaultNetworkOnlyMaxBytes) return nullptr;
+    if (size < 0 || size > cache->maxInMemoryBodyBytes(opts)) return nullptr;
     if (size == 0) return std::make_shared<const std::vector<uint8_t>>();
     auto bytes = cache->readBlocking(r.key, 0, size, std::chrono::milliseconds(0));
     if (!bytes || static_cast<int64_t>(bytes->size()) != size) return nullptr;

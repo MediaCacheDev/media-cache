@@ -351,7 +351,7 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
         parseNegativeCachePolicyJson(std::string_view(c->negative_cache_json), cfg.negativeCache);
     }
     cfg.timeouts = timeoutsFromC(c->connect_timeout_ms, c->stall_timeout_ms).over(cfg.timeouts);
-    if (c->network_only_max_bytes > 0) cfg.networkOnlyMaxBytes = c->network_only_max_bytes;
+    if (c->max_in_memory_body_bytes > 0) cfg.maxInMemoryBodyBytes = c->max_in_memory_body_bytes;
     if (c->connectivity) {
         auto* obs = static_cast<ConnectivityObserver*>(c->connectivity);
         cfg.connectivity = std::shared_ptr<ConnectivityObserver>(obs, [](ConnectivityObserver*){});
@@ -684,6 +684,7 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     } else if (c->stale_if_error > 0) {
         opts.staleIfError = c->stale_if_error;
     }
+    opts.maxInMemoryBodyBytes = c->max_in_memory_body_bytes;
     opts.requestId = c->request_id;
     return opts;
 }

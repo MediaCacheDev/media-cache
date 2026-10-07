@@ -553,11 +553,14 @@ export interface NativeMediaCacheConfig {
    */
   staleIfError?: boolean | number;
   /**
-   * Native engine: the largest body a `'network-only'` get holds in memory,
-   * in bytes. A larger one fails with `BODY_TOO_LARGE` before it is read in
-   * full. Omitted = 50 MB.
+   * Largest body held in memory, in bytes (default 100 MB). A `'network-only'`
+   * get over it fails with `BODY_TOO_LARGE`; it bounds a network-only video's
+   * buffered window; and it caps the stored body with no file (a SQLite-style
+   * storage adapter) that `get` copies over the bridge for a `blob:` src. On
+   * the web it caps reading a network-only body (`data()` and friends).
+   * Per-request `GetOptions.maxInMemoryBodyBytes` overrides it.
    */
-  networkOnlyMaxBytes?: number;
+  maxInMemoryBodyBytes?: number;
   /**
    * On-disk layout for cached entries inside the resolved cache directory.
    *
@@ -815,6 +818,11 @@ export interface GetOptions {
    * again" button should send.
    */
   negativeCache?: NegativeCacheConfig;
+  /**
+   * Per-request cap on a body held in memory, in bytes; unset inherits
+   * [NativeMediaCacheConfig.maxInMemoryBodyBytes].
+   */
+  maxInMemoryBodyBytes?: number;
   /** Resolve a fresh signed URL for the given cache key. Resolution runs in JS; the resolved URL is passed to native. */
   resolveSignedUrl?: SignedUrlResolver;
   /**

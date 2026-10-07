@@ -2022,6 +2022,7 @@ const cache = MediaCache.create({
   ignoreServerHeaders: false,                          // when true, server Cache-Control / Expires are ignored
   includeQueryString: true,                            // include ?query in derived cache keys (set false for token-in-URL signed URLs)
   staleIfError: true,                                  // RFC 5861: serve EXPIRED bytes as a last resort after a FAILED fetch. true (default) = unlimited window | false = never | seconds past expiry. Overridable per request
+  maxInMemoryBodyBytes: undefined,                     // largest body read into memory: a network-only result's data()/text()/json()/objectUrl() rejects with BODY_TOO_LARGE over it; also caps its video window. undefined = 100 MB. Overridable per request
 
   // ── Limits & lifecycle ──────────────────────────────────────────────
   maxSizeBytes: 500 * 1024 * 1024,                     // bytes; soft cap - eviction kicks in when exceeded
@@ -2201,6 +2202,7 @@ const cache = await NativeMediaCache.create({
   cookies: true,                                       // // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,                            // include ?query in derived cache keys
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
+  maxInMemoryBodyBytes: undefined,                     // largest body held in memory (network-only result, its video window, iOS blob: src of a file-less stored body) - undefined = 100 MB. Overridable per request
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,                   // ms - TTL/eviction sweep cadence
 
@@ -2364,7 +2366,7 @@ final cache = await MediaCache.create(CacheConfig(
   shareDartCookies: true,                           // also join dart:io (package:http, dio) to that store - installs a global HttpOverrides
   includeQueryString: true,
   staleIfError: null,                               // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-  networkOnlyMaxBytes: null,                        // largest networkOnly body held in memory - null (default) = 50 MB; larger fails with BODY_TOO_LARGE
+  maxInMemoryBodyBytes: null,                       // largest body held in memory (networkOnly result, its video window) - null (default) = 100 MB; larger fails with BODY_TOO_LARGE. Overridable per request
   maxConcurrentDownloads: 0,                        // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 3600000,                       // 1 hour
 
@@ -2495,6 +2497,7 @@ const cache = await NativeMediaCache.create({
   cookies: true,                                       // app's cookie store attached to cache requests (iOS storage / Android WebView store)
   includeQueryString: true,
   staleIfError: true,                                  // serve EXPIRED bytes after a FAILED fetch - true (default) = unlimited | false = never | seconds past expiry
+  maxInMemoryBodyBytes: undefined,                     // largest body held in memory (network-only result, its video window, the bridged blob: src of a file-less stored body) - undefined = 100 MB. Overridable per request
   maxConcurrentDownloads: 0,                           // 0 / -1 = unlimited (caps internally at 64); positive int = strict cap
   cleanupIntervalMs: 60 * 60 * 1000,
 
@@ -2628,6 +2631,7 @@ const cache = await JsMediaCache.create({
 | `ageWeight` | `number` | `0` | Native | Age influence on decay scoring |
 | `retry` | `RetryConfig` | see §Retry | Both | Two-lane retry policy (`transport` + `http` objects, each with its own switch, cap, and backoff; per-status-code overrides on the HTTP lane). See [Retry & Network Reconnect](#retry--network-reconnect). |
 | `negativeCache` | `NegativeCacheConfig` | off | Both | Remember failures and stop re-requesting a broken asset. Off until `enabled: true`; every other field has a recommended default that varies by status. See [Negative Caching](#negative-caching). |
+| `maxInMemoryBodyBytes` | `number` | 100 MB | Both | Largest body held in memory: a `network-only` result (larger fails with `BODY_TOO_LARGE`), its streamed video window, and the bridged `blob:` src of a body from an adapter that keeps no files (React Native iOS, Capacitor). On the JS core it caps reading a `network-only` body. Overridable per request in `GetOptions`. |
 | `cookies` | `boolean` | `true` | Native | Attach the app's cookie store to cache requests, so a session established elsewhere is presented and a `Set-Cookie` is stored for the next request. See [Cookies and sessions](#cookies-and-sessions). |
 | `credentials` | `RequestCredentials` | unset | JS | The JS engine's counterpart: in a WebView the browser owns the cookie store, so all a request can say is whether it carries it - `'include'` or `'omit'`. Unset leaves `fetch`'s default, which carries same-origin cookies and no cross-origin ones. |
 | `includeQueryString` | `boolean` | `true` | Both | Include URL query-string parameters in derived cache keys. Set to `false` if signed URL tokens are passed directly in the URL (without `resolveSignedUrl`) to prevent token churn from creating duplicate entries. Can be overridden per-request via `get()` options. |
@@ -2725,7 +2729,7 @@ let cache = MediaCache.create(CacheConfig(
     ignoreServerHeaders: false,
     cookies: true,                                      // app's cookie store attached to cache requests (iOS HTTPCookieStorage)
     staleIfError: nil,                                  // serve EXPIRED bytes after a FAILED fetch - nil (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-    networkOnlyMaxBytes: nil,                           // largest .networkOnly body held in memory - nil (default) = 50 MB; larger fails with BODY_TOO_LARGE
+    maxInMemoryBodyBytes: nil,                          // largest body held in memory (.networkOnly result, its video window) - nil (default) = 100 MB; larger fails with BODY_TOO_LARGE. Overridable per request
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl: nil,                              // @Sendable (String) async throws -> SignedUrlResult
@@ -2853,7 +2857,7 @@ val cache = MediaCache.create(context, CacheConfig(
     // ── Behaviour flags ─────────────────────────────────────────────
     includeQueryString = true,
     staleIfError = null,                                // serve EXPIRED bytes after a FAILED fetch - null (default) / -1 = unlimited | 0 = never | >0 = seconds past expiry
-    networkOnlyMaxBytes = null,                         // largest NetworkOnly body held in memory - null (default) = 50 MB; larger fails with BODY_TOO_LARGE
+    maxInMemoryBodyBytes = null,                        // largest body held in memory (NetworkOnly result, its video window) - null (default) = 100 MB; larger fails with BODY_TOO_LARGE. Overridable per request
 
     // ── Signed URLs & plugins ───────────────────────────────────────
     resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
@@ -3020,6 +3024,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 
   // ── Negative-cache override (merges onto cache.negativeCache) ─────
   negativeCache: undefined,                            // inherit the cache-level policy; { consult: false } forces this one request through an active suppression window
+  maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
 })
 ```
 
@@ -3049,6 +3054,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   resolveSignedUrl: undefined,
   retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
+  maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
 })
 ```
 
@@ -3070,6 +3076,7 @@ final result = await cache.get(url, options: GetOptions(
   resolveSignedUrl: null,
   retry: null,                                        // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   negativeCache: null,                                // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
+  maxInMemoryBodyBytes: null,                         // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
   pinned: false,                                      // survive eviction
   priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
@@ -3094,6 +3101,7 @@ const result = await cache.get('https://cdn.example.com/hero.jpg', {
     resolveSignedUrl: undefined,                         // per-request signed-URL resolver
     retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
+    maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
   },
 })
 ```
@@ -3117,6 +3125,7 @@ let result = try cache.get(url, options: GetOptions(
     includeQueryString: nil,
     retry: nil,                                         // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache: nil,                                 // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
+    maxInMemoryBodyBytes: nil,                          // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
     priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
@@ -3140,6 +3149,7 @@ val result = cache.get(url, GetOptions(
     includeQueryString = null,
     retry = null,                                       // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache = null,                               // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult = false) forces this request through an active suppression window
+    maxInMemoryBodyBytes = null,                        // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
     priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```
@@ -4343,12 +4353,12 @@ A `network-only` body is never written. On the JS core the result reads the resp
 - **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(key)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
 - **iOS (Swift) and Flutter:** no URL can point at app memory there, so `src` is empty. Reading it logs `storage.src_unavailable` once per cache. On Flutter, use `Image.memory(await media.data())`.
 
-Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
+Because the body is held in memory, it is capped by `maxInMemoryBodyBytes` (default 100 MB), set on the cache config and overridable per request in `GetOptions`. A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. On the JS core the `get()` itself succeeds, since `src` is the origin URL; reading the body (`data()`, `text()`, `json()`, `objectUrl()`) is what rejects, with a `BodyTooLargeError`. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
 
 A progressive video streamed under `network-only` is held in memory too, never written. The session keeps a window around the playback position and drops what lies furthest behind it; seeking back fetches those bytes again. The cache gets no entry for the video, and a cached copy of it is neither read nor changed. `prefetchStream` does nothing under `network-only`, since there is nothing it may keep.
 
-- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `networkOnlyMaxBytes` per video. The streamed bytes are read through the session (`StreamingSession.read`, `mc_session_read_blocking`). A by-key read (`readBlocking`, `readRange`, `data()`) of the same key keeps returning the cached copy, and so does a cache-first session of that key playing at the same time.
-- **JS core** (web, and the JS engine in React Native and Capacitor): at most 50 MB per video. The MSE feed fetches at most 25 MB ahead and always downloads progressively, whatever `downloadMode` says. Under a Service Worker, `handle.src` carries a `__mcno` tag, and the worker passes those requests straight to the network instead of serving or filling the cache.
+- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `maxInMemoryBodyBytes` per video. The streamed bytes are read through the session (`StreamingSession.read`, `mc_session_read_blocking`). A by-key read (`readBlocking`, `readRange`, `data()`) of the same key keeps returning the cached copy, and so does a cache-first session of that key playing at the same time.
+- **JS core** (web, and the JS engine in React Native and Capacitor): at most `maxInMemoryBodyBytes` per video too. The MSE feed fetches at most half of that ahead and always downloads progressively, whatever `downloadMode` says. Under a Service Worker, `handle.src` carries a `__mcno` tag, and the worker passes those requests straight to the network instead of serving or filling the cache.
 
 ### `pin` vs TTL
 
@@ -9056,11 +9066,12 @@ filesystem - important for an encrypted store).
 >   reads through the adapter.
 > - **React Native:** `data()` reads the body through the cache. On Android `src`
 >   is the `content://` URI above; on iOS it is a `blob:` URL `<Image>` loads,
->   for bodies up to 50 MB (larger ones get an empty `src`, and `data()` still
->   works). Either stays loadable while you hold the result, or until
+>   for bodies up to `maxInMemoryBodyBytes` (default 100 MB; larger ones get an
+>   empty `src`, and `data()` still works). Either stays loadable while you hold the result, or until
 >   `handle.release()` / `cache.release(key)`.
 > - **Capacitor:** the body crosses the bridge once, so `src` is a `blob:` URL
->   the webview loads and `data()` returns the same bytes. Bodies over 50 MB keep
+>   the webview loads and `data()` returns the same bytes. Bodies over
+>   `maxInMemoryBodyBytes` (default 100 MB) keep
 >   an empty `src` (iOS) or the `content://` URI (Android), which the webview
 >   can't load; use a file-backed adapter for those.
 > - **`mapFile` / `mappedData`** return nothing, since there is no file to map.

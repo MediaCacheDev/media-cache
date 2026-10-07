@@ -795,6 +795,15 @@ export interface MediaCacheConfig {
    * Per-request `options.staleIfError` overrides this.
    */
   staleIfError?: boolean | number;
+  /**
+   * Largest body held in memory, in bytes (default 100 MB). A `network-only`
+   * result's `data()` / `text()` / `json()` / `objectUrl()` rejects with
+   * `BODY_TOO_LARGE` (a `BodyTooLargeError`) over it - its `src` is the
+   * origin URL, so the browser loads that without the cap - and it bounds a
+   * network-only video's buffered window. Per-request
+   * `options.maxInMemoryBodyBytes` overrides this.
+   */
+  maxInMemoryBodyBytes?: number;
   resolveSignedUrl?: SignedUrlResolver;
   /**
    * Whether a 403 on a **freshly minted** signed URL also earns the single
@@ -1315,6 +1324,11 @@ export interface CacheRequestOptions {
    * {@link MediaCacheConfig.staleIfError}. `true`/`false`/seconds window.
    */
   staleIfError?: boolean | number;
+  /**
+   * Per-request cap on a body held in memory, in bytes - see
+   * {@link MediaCacheConfig.maxInMemoryBodyBytes}. Unset inherits it.
+   */
+  maxInMemoryBodyBytes?: number;
   retry?: RetryConfig;
   /** Per-request transport timeouts; unset fields inherit {@link MediaCacheConfig.timeouts}. */
   timeouts?: TransportTimeouts;

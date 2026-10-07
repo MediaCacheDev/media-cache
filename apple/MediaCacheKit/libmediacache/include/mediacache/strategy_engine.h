@@ -149,6 +149,12 @@ struct GetOptions {
      */
     int64_t staleIfError = kStaleIfErrorUnset;
     /**
+     * Per-request cap on a body held in memory, in bytes - see
+     * `MediaCacheConfig::maxInMemoryBodyBytes`. <= 0 = unset (the cache-level
+     * setting).
+     */
+    int64_t maxInMemoryBodyBytes = 0;
+    /**
      * Opaque per-call identity, minted by the SDK that owns the handle, so that
      * cancelling can be refcounted: K concurrent callers share one download, and
      * `cancelDownload(key, requestId)` only aborts it once the last of them has
@@ -173,11 +179,13 @@ struct GetOptions {
 };
 
 /**
- * Default cap on a network-only body. Network-only results are held in memory
- * (nothing may be written), so an unbounded body would be an unbounded
- * allocation; video belongs on `stream()`, large files on `network-first`.
+ * Default cap on a body held in memory: a network-only result (nothing may be
+ * written, so an unbounded body would be an unbounded allocation), a
+ * network-only video's buffered window, and the bytes a host bridge copies out
+ * for a stored body that has no file. Video belongs on `stream()`, large files
+ * on `network-first`.
  */
-inline constexpr int64_t kDefaultNetworkOnlyMaxBytes = 50LL * 1024 * 1024;
+inline constexpr int64_t kDefaultMaxInMemoryBodyBytes = 100LL * 1024 * 1024;
 
 struct GetResult {
     /**
@@ -333,9 +341,13 @@ public:
      * {@link kStaleIfErrorUnlimited} (default) / 0 = never / >0 = seconds.
      */
     void setStaleIfError(int64_t value);
-    /** Largest network-only body held in memory; over it the get fails. <= 0 = default. */
-    void setNetworkOnlyMaxBytes(int64_t bytes);
-    int64_t networkOnlyMaxBytes() const { return networkOnlyMaxBytes_.load(); }
+    /** Largest body held in memory; a network-only get over it fails. <= 0 = default. */
+    void setMaxInMemoryBodyBytes(int64_t bytes);
+    int64_t maxInMemoryBodyBytes() const { return maxInMemoryBodyBytes_.load(); }
+    /** The request's own cap when it sets one, else the cache-level one. */
+    int64_t maxInMemoryBodyBytes(const GetOptions& opts) const {
+        return opts.maxInMemoryBodyBytes > 0 ? opts.maxInMemoryBodyBytes : maxInMemoryBodyBytes();
+    }
     void setIncludeQueryString(bool include);
     void setResolveSignedUrl(SignedUrlResolver resolver);
     /**
@@ -399,7 +411,7 @@ private:
     std::shared_ptr<StrategyRegistry> strategyRegistry() const;
     int64_t ttl_ = kTtlUnset;
     int64_t staleIfError_ = kStaleIfErrorUnlimited;
-    std::atomic<int64_t> networkOnlyMaxBytes_{kDefaultNetworkOnlyMaxBytes};
+    std::atomic<int64_t> maxInMemoryBodyBytes_{kDefaultMaxInMemoryBodyBytes};
     bool ignoreServerHeaders_ = false;
     bool includeQueryString_ = true;
     std::string naming_ = "original";
@@ -488,7 +500,7 @@ private:
     /**
      * One request whose body lands in `GetResult::body`, never on disk - the
      * whole resource, or `[range->first, range->second)` (end exclusive). The
-     * body is capped at `networkOnlyMaxBytes_`. `totalSize`, when given, gets
+     * body is capped at `maxInMemoryBodyBytes(opts)`. `totalSize`, when given, gets
      * the resource's full size if the response says (-1 otherwise).
      */
     GetResult fetchIntoMemory(const std::string& key, const std::string& url, const GetOptions& opts,

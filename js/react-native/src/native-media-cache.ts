@@ -429,6 +429,8 @@ export function serializeRequestOptions(opts?: PutOptions): Record<string, unkno
   if (opts.retry) nativeOpts.retryConfigJson = JSON.stringify(opts.retry);
   const timeouts = (opts as GetOptions).timeouts;
   if (timeouts) nativeOpts.timeouts = timeouts;
+  const maxInMemoryBodyBytes = (opts as GetOptions).maxInMemoryBodyBytes;
+  if (maxInMemoryBodyBytes) nativeOpts.maxInMemoryBodyBytes = maxInMemoryBodyBytes;
   if (opts.negativeCache) {
     nativeOpts.negativeCacheJson = JSON.stringify(opts.negativeCache);
   }
@@ -496,6 +498,7 @@ export function serializeStreamOptions(
   }
   if (getOpts.retry) bundle.retryConfigJson = JSON.stringify(getOpts.retry);
   if (getOpts.timeouts) bundle.timeouts = getOpts.timeouts;
+  if (getOpts.maxInMemoryBodyBytes) bundle.maxInMemoryBodyBytes = getOpts.maxInMemoryBodyBytes;
   if (getOpts.prefetchBytes) bundle.prefetchBytes = getOpts.prefetchBytes;
   if (getOpts.prefetchSeconds) bundle.prefetchSeconds = getOpts.prefetchSeconds;
   if (getOpts.fetchAheadSeconds) bundle.fetchAheadSeconds = getOpts.fetchAheadSeconds;
@@ -684,6 +687,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
         : config.staleIfError === false
           ? 0
           : config.staleIfError,
+    maxInMemoryBodyBytes: config.maxInMemoryBodyBytes ?? 0,
     layout: config.layout ?? 'mirror',
     naming: config.naming ?? 'original',
     ignoreServerHeaders: config.ignoreServerHeaders ?? false,

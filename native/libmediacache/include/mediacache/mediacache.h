@@ -270,9 +270,10 @@ typedef struct {
     // that keeps receiving bytes is never cut off.
     int64_t connect_timeout_ms;  // TCP + TLS handshake
     int64_t stall_timeout_ms;    // no bytes received for this long → abort the attempt
-    // Largest network-only body in bytes; network-only results are held in
-    // memory, so a larger response fails with BODY_TOO_LARGE. 0 = default (50 MB).
-    int64_t network_only_max_bytes;
+    // Largest body held in memory, in bytes: a network-only response over it
+    // fails with BODY_TOO_LARGE, and it bounds a network-only video's buffered
+    // window. 0 = default (100 MB).
+    int64_t max_in_memory_body_bytes;
 } mc_config_t;
 
 /*
@@ -541,6 +542,9 @@ typedef struct {
     // cache-level value. Same meaning as on mc_config_t.
     int64_t connect_timeout_ms;
     int64_t stall_timeout_ms;
+    // Per-request cap on a body held in memory, in bytes; 0 (calloc default) =
+    // inherit mc_config_t.max_in_memory_body_bytes.
+    int64_t max_in_memory_body_bytes;
 } mc_get_options_t;
 
 /* Zeroes the struct and sets ttl to MC_TTL_UNSET. See mc_config_init. */

@@ -31,14 +31,14 @@ protected:
         fs::remove_all(testDir_);
     }
 
-    void createCache(int64_t networkOnlyMaxBytes = 0) {
+    void createCache(int64_t maxInMemoryBodyBytes = 0) {
         mc_config_t cfg;
         mc_config_init(&cfg);
         const std::string base = testDir_.string();
         cfg.base_path = base.c_str();
         std::shared_ptr<PlatformHttp> http = mockHttp_;
         cfg.http = &http;
-        cfg.network_only_max_bytes = networkOnlyMaxBytes;
+        cfg.max_in_memory_body_bytes = maxInMemoryBodyBytes;
         cache_ = mc_create(&cfg);
         ASSERT_NE(cache_, nullptr);
     }
@@ -98,7 +98,7 @@ TEST_F(NetworkOnlyCapiTest, StoredResultsCarryNoBody) {
 }
 
 TEST_F(NetworkOnlyCapiTest, ConfiguredCapRejectsALargerBody) {
-    createCache(/*networkOnlyMaxBytes=*/4);
+    createCache(/*maxInMemoryBodyBytes=*/4);
     const char* url = "https://example.com/big.bin";
     respond(url, std::vector<uint8_t>(8, 1));
 
@@ -108,6 +108,21 @@ TEST_F(NetworkOnlyCapiTest, ConfiguredCapRejectsALargerBody) {
     ASSERT_NE(r.error_code, nullptr);
     EXPECT_STREQ(r.error_code, MC_ERROR_BODY_TOO_LARGE);
     EXPECT_EQ(r.body, nullptr);
+}
+
+TEST_F(NetworkOnlyCapiTest, RequestCapOverridesTheConfiguredOne) {
+    createCache(/*maxInMemoryBodyBytes=*/4);
+    const char* url = "https://example.com/raised.bin";
+    respond(url, std::vector<uint8_t>(8, 1));
+
+    mc_get_options_t opts = withStrategy("network-only");
+    opts.max_in_memory_body_bytes = 16;
+    mc_get_result_t r = mc_get(cache_, url, &opts);
+
+    ASSERT_EQ(r.error, nullptr) << r.error;
+    ASSERT_NE(r.body, nullptr);
+    EXPECT_EQ(mc_body_size(r.body), 8);
+    mc_body_release(r.body);
 }
 
 TEST_F(NetworkOnlyCapiTest, BodyAccessorsTolerateNull) {

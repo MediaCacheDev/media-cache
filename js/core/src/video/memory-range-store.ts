@@ -1,6 +1,10 @@
 import type { RangeManifestMeta, RangeStore } from "../range-store.js";
 import { RangeMap } from "../range-map.js";
-import { streamingBehaviourOfOption, streamingFlags } from "../strategy.js";
+import {
+  DEFAULT_MAX_IN_MEMORY_BODY_BYTES,
+  streamingBehaviourOfOption,
+  streamingFlags,
+} from "../strategy.js";
 import type { StrategyOption } from "../types.js";
 
 /**
@@ -11,9 +15,6 @@ export type SessionRangeStore = Pick<
   RangeStore,
   "getMeta" | "setMeta" | "readRange" | "writeRange" | "getRangeMap" | "getMissing" | "isComplete"
 >;
-
-/** The most a network-only video holds in memory, matching the native `networkOnlyMaxBytes` default. */
-export const NETWORK_ONLY_STREAM_MAX_BYTES = 50 * 1024 * 1024;
 
 /**
  * Whether a stream under `strategy` fetches but may keep nothing - the
@@ -47,7 +48,7 @@ export class MemoryRangeStore implements SessionRangeStore {
   private meta: RangeManifestMeta = {};
   private cursor = 0;
 
-  constructor(private readonly maxBytes: number = NETWORK_ONLY_STREAM_MAX_BYTES) {}
+  constructor(readonly maxBytes: number = DEFAULT_MAX_IN_MEMORY_BODY_BYTES) {}
 
   async getMeta(_key: string): Promise<RangeManifestMeta> {
     return { ...this.meta };

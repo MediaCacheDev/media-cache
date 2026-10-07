@@ -346,6 +346,7 @@ export class JsMediaCache implements MediaCache {
       headers: options?.headers,
       retry: options?.retry,
       negativeCache: options?.negativeCache,
+      maxInMemoryBodyBytes: options?.maxInMemoryBodyBytes,
       // Byte-range slice get. The facade and the core name the same two
       // end-exclusive numbers identically now, so there is nothing to map.
       range: options?.range,
@@ -413,6 +414,7 @@ export class JsMediaCache implements MediaCache {
       headers: options.headers,
       retry: options.retry,
       negativeCache: options.negativeCache,
+      maxInMemoryBodyBytes: options.maxInMemoryBodyBytes,
       range: options.range,
     };
   }

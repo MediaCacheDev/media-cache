@@ -467,6 +467,11 @@ export interface GetOptions {
    */
   negativeCache?: NegativeCacheConfig;
   /**
+   * Per-request cap on a body held in memory, in bytes; unset inherits
+   * `NativeMediaCacheConfig.maxInMemoryBodyBytes`.
+   */
+  maxInMemoryBodyBytes?: number;
+  /**
    * Optional BYTE range for a slice `get()`, `{fromBytes, toBytes}` with `end`
    * EXCLUSIVE (matching {@link ByteRange}). Mirrors the cross-platform
    * top-level `range` option. When set, the get serves the slice from cached
@@ -1220,6 +1225,14 @@ export interface NativeMediaCacheConfig {
    */
   staleIfError?: boolean | number;
   /**
+   * Largest body held in memory, in bytes (default 100 MB): a `network-only`
+   * get over it fails with `BODY_TOO_LARGE`, it bounds a network-only video's
+   * buffered window, and on iOS it caps the copy behind the `blob:` src of a
+   * stored body with no file (a SQLite-style storage adapter). Per-request
+   * `GetOptions.maxInMemoryBodyBytes` overrides it.
+   */
+  maxInMemoryBodyBytes?: number;
+  /**
    * On-disk layout for cached entries inside the resolved cache directory.
    * - `"mirror"` (default): cacheKey path segments preserved as folders
    *    (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node
@@ -1594,6 +1607,8 @@ export interface NativeCreateConfig {
    * `0` = never, `>0` = seconds past expiry.
    */
   staleIfError: number;
+  /** Largest body held in memory, in bytes; `0` = the native default (100 MB). */
+  maxInMemoryBodyBytes: number;
   /** Storage layout - string form of `NativeMediaCacheConfig.layout`. */
   layout: 'mirror' | 'flat' | 'hashed';
   /** Cache-level default naming strategy. */

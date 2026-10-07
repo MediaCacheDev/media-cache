@@ -473,16 +473,26 @@ final class MediaCacheLifecycleTests: XCTestCase {
     }
 
     func testNetworkOnlyBodyOverTheCapFails() async throws {
-        let capped = MediaCache(config: CacheConfig(basePath: basePath + "-capped", networkOnlyMaxBytes: 4))
+        let capped = MediaCache(config: CacheConfig(basePath: basePath + "-capped", maxInMemoryBodyBytes: 4))
         defer { try? FileManager.default.removeItem(atPath: basePath + "-capped") }
         server.enqueue("more than four bytes")
 
         do {
             _ = try await capped.get(server.url("/big.txt"), options: GetOptions(strategy: .networkOnly)).value
-            XCTFail("a body over networkOnlyMaxBytes must fail")
+            XCTFail("a body over maxInMemoryBodyBytes must fail")
         } catch MediaCacheError.getFailed(let message) {
-            XCTAssertTrue(message.contains("networkOnlyMaxBytes"), message)
+            XCTAssertTrue(message.contains("maxInMemoryBodyBytes"), message)
         }
+    }
+
+    func testRequestCapOverridesTheCacheCap() async throws {
+        let capped = MediaCache(config: CacheConfig(basePath: basePath + "-raised", maxInMemoryBodyBytes: 4))
+        defer { try? FileManager.default.removeItem(atPath: basePath + "-raised") }
+        server.enqueue("more than four bytes")
+
+        let options = GetOptions(strategy: .networkOnly, maxInMemoryBodyBytes: 1024)
+        let media = try await capped.get(server.url("/raised.txt"), options: options).value
+        XCTAssertEqual(try XCTUnwrap(media).text(), "more than four bytes")
     }
 
     /// "sqlite" is the example adapter CMediaCacheTestSupport links in; it keeps no files.

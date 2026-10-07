@@ -199,6 +199,7 @@ object NativeBridge {
         fetchAheadSeconds: Long,
         connectTimeoutMs: Long = 0,
         stallTimeoutMs: Long = 0,
+        maxInMemoryBodyBytes: Long = 0,
     ): Long
     // Detached feed-warm - registers the entry + warms the head, no handle.
     external fun prefetchStream(
@@ -218,6 +219,7 @@ object NativeBridge {
         variantPreference: Int, maxBitrate: Long,
         connectTimeoutMs: Long = 0,
         stallTimeoutMs: Long = 0,
+        maxInMemoryBodyBytes: Long = 0,
     )
     external fun destroySession(sessionPtr: Long)
     /**
@@ -321,6 +323,8 @@ object NativeBridge {
         /** Transport timeouts in ms; `0` = inherit the cache-level value. */
         connectTimeoutMs: Long = 0,
         stallTimeoutMs: Long = 0,
+        /** Cap on a body held in memory, in bytes; `0` = inherit the cache-level value. */
+        maxInMemoryBodyBytes: Long = 0,
     ): String
 
     /**

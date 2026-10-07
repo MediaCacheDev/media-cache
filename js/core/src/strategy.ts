@@ -230,6 +230,23 @@ export class CacheOnly extends Strategy {
   }
 }
 
+/**
+ * Default cap on a body held in memory: a network-only result read into memory
+ * and a network-only video's buffered window. Matches the native default.
+ */
+export const DEFAULT_MAX_IN_MEMORY_BODY_BYTES = 100 * 1024 * 1024;
+
+/** The request's `maxInMemoryBodyBytes` when it sets one, else the cache's, else the default. */
+export function resolveMaxInMemoryBodyBytes(
+  options: { maxInMemoryBodyBytes?: number } | undefined,
+  config: { maxInMemoryBodyBytes?: number } | undefined,
+): number {
+  for (const cap of [options?.maxInMemoryBodyBytes, config?.maxInMemoryBodyBytes]) {
+    if (cap != null && cap > 0) return cap;
+  }
+  return DEFAULT_MAX_IN_MEMORY_BODY_BYTES;
+}
+
 /** Fetch every time; never read or write the cache. */
 export class NetworkOnly extends Strategy {
   readonly type = "network-only";

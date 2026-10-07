@@ -52,6 +52,7 @@ internal fun createStreamingSessionNative(
         opts.fetchAheadSeconds,
         o.timeouts?.connectMs ?: 0L,
         o.timeouts?.stallMs ?: 0L,
+        o.maxInMemoryBodyBytes ?: 0L,
     )
 }
 

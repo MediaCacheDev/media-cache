@@ -154,7 +154,7 @@ const std::unordered_set<std::string>& coreConfigKeys() {
     static const std::unordered_set<std::string> keys = {
         "basePath", "maxSizeBytes", "strategy", "strategies", "ttl", "maxConcurrentDownloads",
         "cleanupIntervalMs", "logLevel", "name", "ignoreServerHeaders",
-        "includeQueryString", "redactUrls", "staleIfError", "networkOnlyMaxBytes", "layout", "naming",
+        "includeQueryString", "redactUrls", "staleIfError", "maxInMemoryBodyBytes", "layout", "naming",
         "retryConfigJson", "timeouts", "negativeCache", "negativeCacheJson",
         "evictionPolicy", "decayHalfLifeMs", "sizeWeight", "ageWeight",
         "proactiveSweepEnabled", "proactiveSweepTargetPct", "proactiveSweepIntervalHours",
@@ -274,7 +274,7 @@ bool parseMediaCacheConfigJson(std::string_view json_sv,
             out.staleIfError = v < 0 ? -1 : v;
         }
     }
-    if (int64_t v = jInt(j, "networkOnlyMaxBytes", 0); v > 0) out.networkOnlyMaxBytes = v;
+    if (int64_t v = jInt(j, "maxInMemoryBodyBytes", 0); v > 0) out.maxInMemoryBodyBytes = v;
 
     {
         std::string layout = jStr(j, "layout", "");

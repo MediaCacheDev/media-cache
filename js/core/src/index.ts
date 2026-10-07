@@ -70,6 +70,7 @@ export {
   AbortedError,
   SuppressedRequestError,
   CacheOnlyMissError,
+  BodyTooLargeError,
   ConfigError,
   PlatformError,
   StorageError,

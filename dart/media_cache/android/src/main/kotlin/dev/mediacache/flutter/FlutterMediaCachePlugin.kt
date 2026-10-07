@@ -528,6 +528,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         call.argument<Number>("fetchAheadSeconds")?.toLong() ?: 0L,
                         call.long("connectTimeoutMs"),
                         call.long("stallTimeoutMs"),
+                        call.long("maxInMemoryBodyBytes"),
                     )
                     result.success(sessionPtr)
                 }
@@ -575,6 +576,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         prefetchBitrate.maxBitrate,
                         call.long("connectTimeoutMs"),
                         call.long("stallTimeoutMs"),
+                        call.long("maxInMemoryBodyBytes"),
                     )
                     result.success(null)
                 }
@@ -1140,7 +1142,8 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 tags, headerKeys, headerValues, null, pinned, includeQsInt,
                 retryConfigJson, priority, fromBytes, toBytes,
                 fromSeconds, toSeconds, version, requestId, negativeCacheJson,
-                call.long("connectTimeoutMs"), call.long("stallTimeoutMs")
+                call.long("connectTimeoutMs"), call.long("stallTimeoutMs"),
+                call.long("maxInMemoryBodyBytes"),
             ))
         }
     }

@@ -19,6 +19,7 @@ import { resolveTimeouts } from "./transport-timeouts.js";
 import { createRetryLog, type Log } from "./logging/index.js";
 import { normalizeResolverResult, isSignedUrlExpired } from "./signed-url.js";
 import {
+  BodyTooLargeError,
   HttpError,
   ContentLengthMismatchError,
   MediaCacheError,
@@ -29,6 +30,7 @@ import {
 } from "./errors.js";
 import {
   DeadlineExceededError,
+  resolveMaxInMemoryBodyBytes,
   strategyTypeOf,
   type CacheMatchOptions,
   type FetchAndCachePutOptions,
@@ -183,6 +185,11 @@ function isEligibleForNativeDownload(ctx: StrategyContext): boolean {
  * `Content-Length` drives `totalBytes` / `percent` on each event; when the
  * server omits it (chunked transfer encoding), `totalBytes` is null and
  * `percent` is null.
+ *
+ * With `maxBytes`, a body over it rejects with {@link BodyTooLargeError}: before
+ * any byte is read when `Content-Length` announces it, else as soon as the
+ * streamed bytes pass it. Capping needs the reader, so it streams even when
+ * nobody listens for progress.
  */
 async function readBodyWithProgress(
   response: Response,
@@ -193,13 +200,25 @@ async function readBodyWithProgress(
   intervalMs: number,
   minBytes: number,
   log: Log,
+  maxBytes?: number,
 ): Promise<ArrayBuffer> {
-  if (fetcherDeliveredProgress) return response.arrayBuffer();
-  if (!emitter.hasListenersFor("downloadProgress", key)) {
-    return response.arrayBuffer();
+  const cl = response.headers.get("Content-Length");
+  const totalBytes = cl ? parseInt(cl, 10) || null : null;
+  const tooLarge = (bytes: number) => maxBytes !== undefined && bytes > maxBytes;
+  if (totalBytes != null && tooLarge(totalBytes)) {
+    void response.body?.cancel().catch(() => {});
+    throw new BodyTooLargeError(key, maxBytes!);
   }
+  const readWhole = async () => {
+    const buf = await response.arrayBuffer();
+    if (tooLarge(buf.byteLength)) throw new BodyTooLargeError(key, maxBytes!);
+    return buf;
+  };
+
+  const emitting = !fetcherDeliveredProgress && emitter.hasListenersFor("downloadProgress", key);
+  if (!emitting && maxBytes === undefined) return response.arrayBuffer();
   const body = response.body;
-  if (!body) return response.arrayBuffer();
+  if (!body) return readWhole();
 
   let reader: ReadableStreamDefaultReader<Uint8Array>;
   try {
@@ -207,18 +226,17 @@ async function readBodyWithProgress(
   } catch (err) {
     // Without a reader the bytes still arrive, but in one piece - so no progress
     // events fire for this download and any progress UI stays at zero.
-    log.warn("config.option_downgraded", {
-      field: "onProgress",
-      cacheKey: key,
-      reason: "stream-reader-unavailable",
-      error: asError(err),
-      message: "the body is read in one piece, so no progress events are emitted",
-    });
-    return response.arrayBuffer();
+    if (emitting) {
+      log.warn("config.option_downgraded", {
+        field: "onProgress",
+        cacheKey: key,
+        reason: "stream-reader-unavailable",
+        error: asError(err),
+        message: "the body is read in one piece, so no progress events are emitted",
+      });
+    }
+    return readWhole();
   }
-
-  const cl = response.headers.get("Content-Length");
-  const totalBytes = cl ? parseInt(cl, 10) || null : null;
 
   const gate = makeProgressGate(
     () => resolveDownloadInterval(emitter, key, intervalMs),
@@ -242,8 +260,13 @@ async function readBodyWithProgress(
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
-      chunks.push(value);
       received += value.byteLength;
+      if (tooLarge(received)) {
+        void reader.cancel().catch(() => {});
+        throw new BodyTooLargeError(key, maxBytes!);
+      }
+      chunks.push(value);
+      if (!emitting) continue;
       const terminal = totalBytes != null && received >= totalBytes;
       if (gate(received, terminal)) {
         emitProgress(received);
@@ -253,7 +276,7 @@ async function readBodyWithProgress(
   }
   // Guarantee a terminal emit carrying the final byte count when coalescing
   // dropped the last chunk (e.g. unknown Content-Length → no byte-terminal).
-  if (received > 0 && lastEmittedBytes !== received) {
+  if (emitting && received > 0 && lastEmittedBytes !== received) {
     emitProgress(received);
   }
 
@@ -556,7 +579,8 @@ function withDeadline(
 
 /**
  * Network-only: always fetch from network. Never read or write cache.
- * Pure passthrough.
+ * Pure passthrough. Reading the body into memory is capped at
+ * `maxInMemoryBodyBytes`; `src` is the origin URL and is not.
  */
 async function networkOnly(
   url: string,
@@ -702,6 +726,7 @@ async function networkOnly(
         ctx.config.downloadProgressIntervalMs ?? 100,
         ctx.config.downloadProgressMinBytes ?? 0,
         ctx.log,
+        resolveMaxInMemoryBodyBytes(options, ctx.config),
       );
     }
     return cachedRead;

@@ -35,7 +35,7 @@ import { resolveCacheKey } from "../cache-key.js";
 import { buildStreamSrc, tagNetworkOnly } from "../stream-tags.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import { MemoryRangeStore, streamsIntoMemory } from "./memory-range-store.js";
-import { resolveStrategyThrough } from "../strategy.js";
+import { resolveMaxInMemoryBodyBytes, resolveStrategyThrough } from "../strategy.js";
 import {
   createCacheProgressCadence,
   makeCacheProgressThrottle,
@@ -147,7 +147,9 @@ export function createStream(
   // keys, so raw-key writes would be invisible to the size budget and
   // undeletable by chunk eviction. The SW discovers the `${ns}::` prefix from
   // the on-disk manifest (see sw/handler.ts), so serve-and-fill still works.
-  const memoryStore = inMemory ? new MemoryRangeStore() : null;
+  const memoryStore = inMemory
+    ? new MemoryRangeStore(resolveMaxInMemoryBodyBytes(options, cache._config))
+    : null;
   const rangeStore =
     memoryStore ??
     new RangeStore(storage, new TeeBuffer({ defaultCapacity: 2 * 1024 * 1024 }), {

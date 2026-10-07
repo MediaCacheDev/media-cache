@@ -1104,10 +1104,12 @@ class CacheConfig {
   ///   - `> 0`            - only within N seconds past the entry's expiry.
   final int? staleIfError;
 
-  /// Largest body a [CacheStrategy.networkOnly] get holds in memory, in bytes.
-  /// A larger one fails with `BODY_TOO_LARGE` before it is read in full.
-  /// `null` = the core default (50 MB).
-  final int? networkOnlyMaxBytes;
+  /// Largest body held in memory, in bytes: a [CacheStrategy.networkOnly] get
+  /// over it fails with `BODY_TOO_LARGE` before it is read in full, and it
+  /// bounds a network-only video's buffered window.
+  /// [GetOptions.maxInMemoryBodyBytes] overrides it per request. `null` = the
+  /// core default (100 MB).
+  final int? maxInMemoryBodyBytes;
   final SignedUrlResolver? resolveSignedUrl;
 
   /// Native C++ cache plugins registered via `registerCachePluginFactory()`
@@ -1211,7 +1213,7 @@ class CacheConfig {
     this.cookies = true,
     this.shareDartCookies = true,
     this.staleIfError,
-    this.networkOnlyMaxBytes,
+    this.maxInMemoryBodyBytes,
     this.resolveSignedUrl,
     this.plugins = const [],
     this.storageAdapterType,
@@ -1527,6 +1529,9 @@ class GetOptions {
   /// user-facing "try again": it bypasses an active suppression window for this
   /// one request without erasing the history that justified it.
   final NegativeCacheConfig? negativeCache;
+  /// Per-request cap on a body held in memory, in bytes. `null` inherits
+  /// [CacheConfig.maxInMemoryBodyBytes].
+  final int? maxInMemoryBodyBytes;
   /// When `true`, the entry is pinned on fetch - it survives eviction until
   /// explicitly unpinned via [MediaCache.unpin]. Mirrors `pinned` on every
   /// other binding's `GetOptions` (web, RN, Capacitor, Swift, Kotlin) and
@@ -1582,6 +1587,7 @@ class GetOptions {
     this.retry,
     this.timeouts,
     this.negativeCache,
+    this.maxInMemoryBodyBytes,
     this.pinned = false,
     this.priority = DownloadPriority.normal,
     this.range,
@@ -1589,6 +1595,28 @@ class GetOptions {
     this.version,
   });
 }
+
+/// [opts] for a `get` whose URL a resolver already minted: every field kept,
+/// [cacheKey] pinned so the signed URL never becomes the key, and the resolver
+/// left out. Not exported.
+GetOptions resolvedGetOptions(GetOptions opts, String cacheKey) => GetOptions(
+      strategy: opts.strategy,
+      ttl: opts.ttl,
+      cacheKey: cacheKey,
+      ignoreServerHeaders: opts.ignoreServerHeaders,
+      tags: opts.tags,
+      headers: opts.headers,
+      includeQueryString: opts.includeQueryString,
+      retry: opts.retry,
+      timeouts: opts.timeouts,
+      negativeCache: opts.negativeCache,
+      maxInMemoryBodyBytes: opts.maxInMemoryBodyBytes,
+      pinned: opts.pinned,
+      priority: opts.priority,
+      range: opts.range,
+      rangeSeconds: opts.rangeSeconds,
+      version: opts.version,
+    );
 
 /// One entry in a batch [MediaCache.prefetch] - a URL plus its own per-URL
 /// [GetOptions]. The only prefetch form that can carry a per-URL
@@ -1654,6 +1682,7 @@ class StreamingSessionOptions extends GetOptions {
     super.resolveSignedUrl,
     super.retry,
     super.timeouts,
+    super.maxInMemoryBodyBytes,
     super.pinned = false,
     super.priority = DownloadPriority.normal,
     super.version,

@@ -932,11 +932,12 @@ data class CacheConfig(
      */
     val staleIfError: Long? = null,
     /**
-     * Largest body a [CacheStrategy.NetworkOnly] get holds in memory, in bytes.
-     * A larger one fails with `BODY_TOO_LARGE` before it is read in full.
-     * `null` = the core default (50 MB).
+     * Largest body held in memory, in bytes: a [CacheStrategy.NetworkOnly] get
+     * over it fails with `BODY_TOO_LARGE` before it is read in full, and it
+     * bounds a network-only video's buffered window. [GetOptions.maxInMemoryBodyBytes]
+     * overrides it per request. `null` = the core default (100 MB).
      */
-    val networkOnlyMaxBytes: Long? = null,
+    val maxInMemoryBodyBytes: Long? = null,
     /**
      * Retry policy for this cache. `null` = use native defaults:
      * HTTP lane off, transport lane on (`waitForReconnect: true`,
@@ -1263,6 +1264,11 @@ data class GetOptions(
      */
     val negativeCache: NegativeCacheConfig? = null,
     /**
+     * Per-request cap on a body held in memory, in bytes. `null` inherits
+     * [CacheConfig.maxInMemoryBodyBytes].
+     */
+    val maxInMemoryBodyBytes: Long? = null,
+    /**
      * Optional BYTE range for a slice get(), `[fromBytes, toBytes)` with `end`
      * EXCLUSIVE (matching [ByteRange]), mirroring the cross-platform top-level
      * `range` option. When set, the get serves the slice from cached bytes,
@@ -1348,6 +1354,7 @@ data class GetOptions(
                     priority = priority,
                     retry = if (o.has("retryConfigJson")) RetryConfig.fromJsonString(o.getString("retryConfigJson")) else null,
                     timeouts = TransportTimeouts.fromJson(o.optJSONObject("timeouts")),
+                    maxInMemoryBodyBytes = if (o.has("maxInMemoryBodyBytes")) o.getLong("maxInMemoryBodyBytes") else null,
                     version = if (o.has("version")) o.getString("version") else null,
                 )
             } catch (e: Exception) {
@@ -1778,6 +1785,7 @@ class MediaCache private constructor(nativePtr: Long) {
             options.negativeCache?.toJsonString(),
             options.timeouts?.connectMs ?: 0L,
             options.timeouts?.stallMs ?: 0L,
+            options.maxInMemoryBodyBytes ?: 0L,
         ), wholeFile = options.range == null && options.rangeSeconds == null)
     }
 
@@ -2320,6 +2328,7 @@ class MediaCache private constructor(nativePtr: Long) {
             bitrate.maxBitrate,
             req.timeouts?.connectMs ?: 0L,
             req.timeouts?.stallMs ?: 0L,
+            req.maxInMemoryBodyBytes ?: 0L,
         )
     }
 
@@ -3423,7 +3432,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 put("redactUrls", config.redactUrls)
                 put("ignoreServerHeaders", config.ignoreServerHeaders)
                 config.staleIfError?.let { put("staleIfError", it) }
-                config.networkOnlyMaxBytes?.let { put("networkOnlyMaxBytes", it) }
+                config.maxInMemoryBodyBytes?.let { put("maxInMemoryBodyBytes", it) }
                 put("includeQueryString", config.includeQueryString)
                 put("layout", config.layout.lowercase())
                 put("naming", config.naming)

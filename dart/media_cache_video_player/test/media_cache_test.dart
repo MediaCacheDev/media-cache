@@ -290,12 +290,14 @@ void main() {
           prefetchSeconds: 3,
           bitrate: 'lowest',
           videoEvictionMode: VideoShape.chunk,
+          maxInMemoryBodyBytes: 4096,
         ),
         'dash',
         null,
       );
       final map = jsonDecode(json!) as Map<String, dynamic>;
       expect(map['ttl'], 60);
+      expect(map['maxInMemoryBodyBytes'], 4096);
       expect(map['tags'], <String>['a']);
       expect(map['headerKeys'], <String>['Authorization']);
       expect(map['headerValues'], <String>['Bearer x']);

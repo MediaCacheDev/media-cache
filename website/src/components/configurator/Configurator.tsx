@@ -2182,13 +2182,70 @@ function videoShapeNote(vc: ReturnType<typeof resolveVideoShape>): string {
 const DEFAULT_MAX_CACHE_SIZE_MB = 500;
 /** 1 hour in minutes - matches `cleanupIntervalMs: 3_600_000`. */
 const DEFAULT_CLEANUP_INTERVAL_MIN = 60;
+/** `maxInMemoryBodyBytes` default on every binding: 100 MB. */
+const DEFAULT_MAX_IN_MEMORY_BODY_MB = 100;
 
 const NUMBER_OPTIONS: NumberOption[] = [
   { id: "maxSize", label: "Max Cache Size (MB)", icon: LuHardDrive, value: DEFAULT_MAX_CACHE_SIZE_MB, min: 50, max: 5000, step: 50, unit: "MB" },
   { id: "maxConcurrent", label: "Max Concurrent Downloads (0 = unlimited)", icon: LuDownload, value: 0, min: 0, max: 20, step: 1 },
   { id: "defaultTTL", label: "Default TTL (days)", icon: LuTimer, value: 0, min: 0, max: 365, step: 1, unit: "days" },
   { id: "cleanupInterval", label: "Cleanup Sweep Interval (min)", icon: LuEraser, value: DEFAULT_CLEANUP_INTERVAL_MIN, min: 5, max: 1440, step: 5, unit: "min" },
+  { id: "maxInMemoryBodyMb", label: "Max In-Memory Body (MB)", icon: LuHardDrive, value: DEFAULT_MAX_IN_MEMORY_BODY_MB, min: 10, max: 2000, step: 10, unit: "MB" },
 ];
+
+const PER_ITEM_MAX_IN_MEMORY_BODY_OPTION: NumberOption = {
+  id: "perItemMaxInMemoryBodyMb", label: "maxInMemoryBodyBytes (0 = inherit)", icon: LuHardDrive, value: 0, min: 0, max: 2000, step: 10, unit: "MB",
+};
+
+type MaxInMemoryBodyTarget = "js" | "swift" | "kotlin" | "cpp" | "dart";
+
+/**
+ * The `maxInMemoryBodyBytes` row, or `[]` when nothing is emitted. Cache
+ * level: a value off the 100 MB default (verbose: the default too). Per item:
+ * a non-zero override, since 0 inherits; verbose spells out the inherit.
+ * Every row but C's carries its trailing comma.
+ */
+function buildMaxInMemoryBodyEntry(
+  ctx: ConfigContext,
+  target: MaxInMemoryBodyTarget,
+  level: "cache" | "item",
+  indentSpaces: number,
+  verbose: boolean,
+): string[] {
+  const indent = " ".repeat(indentSpaces);
+  const mb = level === "cache"
+    ? ctx.numbers.maxInMemoryBodyMb ?? DEFAULT_MAX_IN_MEMORY_BODY_MB
+    : ctx.numbers.perItemMaxInMemoryBodyMb ?? 0;
+  const isDefault = level === "cache" && mb === DEFAULT_MAX_IN_MEMORY_BODY_MB;
+
+  if (level === "item" && mb <= 0) {
+    if (!verbose) return [];
+    const inherit = "default - inherits the cache-level maxInMemoryBodyBytes";
+    switch (target) {
+      case "js": return [`${indent}maxInMemoryBodyBytes: undefined, // ${inherit}`];
+      case "swift": return [`${indent}maxInMemoryBodyBytes: nil, // ${inherit}`];
+      case "kotlin": return [`${indent}maxInMemoryBodyBytes = null, // ${inherit}`];
+      case "dart": return [`${indent}maxInMemoryBodyBytes: null, // ${inherit}`];
+      case "cpp": return [`${indent}// opts.max_in_memory_body_bytes = 0: ${inherit}`];
+    }
+  }
+  if (isDefault && !verbose) return [];
+
+  const note = isDefault
+    ? " // default - 100 MB"
+    : level === "cache"
+      ? " // largest body held in memory, e.g. a network-only result or its video window"
+      : " // this request's cap on a body held in memory";
+  const bytes = target === "kotlin" ? `${mb}L * 1024 * 1024`
+    : target === "cpp" ? `(int64_t)${mb} * 1024 * 1024`
+    : `${mb} * 1024 * 1024`;
+  if (target === "cpp") {
+    const receiver = level === "cache" ? "config" : "opts";
+    return [`${indent}${receiver}.max_in_memory_body_bytes = ${bytes};${note}`];
+  }
+  const assign = target === "kotlin" ? " = " : ": ";
+  return [`${indent}maxInMemoryBodyBytes${assign}${bytes},${note}`];
+}
 
 // ─── Transport timeouts ─────────────────────────────────────────────────────
 
@@ -2614,7 +2671,7 @@ const SWIFT_CACHE_CONFIG_ORDER = [
   "logger", "forwardTrace", "redactUrls", "retry", "timeouts", "negativeCache", "evictionPolicy",
   "proactiveSweep", "idleCacheDecay", "videoStorageMode", "videoEvictionMode", "chunkSizeBytes",
   "videoPrefetch", "includeQueryString", "layout", "naming", "ignoreServerHeaders",
-  "cookies", "staleIfError", "resolveSignedUrl", "plugins", "storageAdapterType",
+  "cookies", "staleIfError", "maxInMemoryBodyBytes", "resolveSignedUrl", "plugins", "storageAdapterType",
   "storageAdapterConfig", "indexAdapterType", "indexAdapterConfig", "indexPersistence",
   "indexCoherence", "storagePressure", "sync",
 ] as const;
@@ -2622,7 +2679,7 @@ const SWIFT_CACHE_CONFIG_ORDER = [
 /** `GetOptions.init` labels in declaration order. */
 const SWIFT_GET_OPTIONS_ORDER = [
   "strategy", "ttl", "cacheKey", "ignoreServerHeaders", "tags", "headers", "resolveSignedUrl",
-  "pinned", "includeQueryString", "version", "retry", "timeouts", "negativeCache", "priority", "range",
+  "pinned", "includeQueryString", "version", "retry", "timeouts", "negativeCache", "maxInMemoryBodyBytes", "priority", "range",
   "rangeSeconds", "requestId",
 ] as const;
 
@@ -4477,6 +4534,7 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
   } else if (opts.verbose) {
     configLines.push(`  staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
   }
+  configLines.push(...buildMaxInMemoryBodyEntry(ctx, "js", "cache", 2, opts.verbose));
   emitOpt(
     configLines,
     opts,
@@ -5031,6 +5089,7 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     const swiftNeg = buildPerItemNegativeCacheEntry(ctx, "swift", 4);
     if (swiftNeg) opts.push(swiftNeg + ",");
     opts.push(...buildTimeoutsEntry(ctx, "swift", "item", 4, verbose));
+    opts.push(...buildMaxInMemoryBodyEntry(ctx, "swift", "item", 4, verbose));
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy: .cacheFirst,       // default`));
       if (v.ttl.kind === "unset") opts.push(spelled(`ttl: nil,                    // default - inherits the cache ttl, then headers (0 = expire immediately)`));
@@ -5102,6 +5161,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (ktNeg) opts.push(ktNeg);
     const ktTimeouts = buildTimeoutsEntry(ctx, "kotlin", "item", 4, false);
     opts.push(...ktTimeouts);
+    const ktMemCap = buildMaxInMemoryBodyEntry(ctx, "kotlin", "item", 4, false);
+    opts.push(...ktMemCap);
     if (verbose) {
       if (!v.strategy) opts.push(spelled(`strategy = CacheStrategy.CacheFirst,  // default`));
       if (v.ttl.kind === "unset") opts.push(spelled(`ttl = null,                            // default - inherits the cache ttl, then headers (0L = expire immediately)`));
@@ -5116,6 +5177,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       if (v.range.kind === "none") opts.push(spelled(`range = null,                          // default - whole resource (ByteRange(from, to) for a byte window, rangeSeconds = for MP4)`));
       if (!ktRetry) opts.push(spelled(`retry = null,                          // default - inherits both cache-level lanes`));
       if (ktTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "kotlin", "item", 4, true));
+      if (ktMemCap.length === 0) opts.push(...buildMaxInMemoryBodyEntry(ctx, "kotlin", "item", 4, true));
     }
     if (opts.length === 0) opts.push(`    // (defaults inherited from cache config)`);
     if (opts.length > 0) opts[opts.length - 1] = opts[opts.length - 1].replace(/,$/, "");
@@ -5239,6 +5301,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
       lines.push(`opts.retry_config_json = NULL; // default - inherits the cache-level policy`);
     }
     lines.push(...buildTimeoutsEntry(ctx, "cpp", "item", 0, verbose));
+    lines.push(...buildMaxInMemoryBodyEntry(ctx, "cpp", "item", 0, verbose));
     return `${pre.length > 0 ? pre.join("\n") + "\n\n" : ""}${lines.join("\n")}
 
 mc_get_result_t result = mc_get(cache, ${urlSrc === "resolver" ? `${JSON.stringify(keyArg)} /* stable cache key - the resolver mints the URL */` : `"https://cdn.example.com/photo.jpg"`}, &opts);
@@ -5287,6 +5350,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     if (dartNeg) opts.push(dartNeg);
     const dartTimeouts = buildTimeoutsEntry(ctx, "dart", "item", 2, false);
     opts.push(...dartTimeouts);
+    const dartMemCap = buildMaxInMemoryBodyEntry(ctx, "dart", "item", 2, false);
+    opts.push(...dartMemCap);
     if (verbose) {
       const dartDefault = (line: string): string => `  ${line}`;
       if (!v.strategy) opts.push(dartDefault(`strategy: CacheStrategy.cacheFirst,  // default`));
@@ -5302,6 +5367,7 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
       if (v.range.kind === "none") opts.push(dartDefault(`range: null,                         // default - whole resource (ByteRange(...) for a byte window, rangeSeconds: for MP4)`));
       if (!dartRetry) opts.push(dartDefault(`retry: null,                         // default - inherits both cache-level lanes`));
       if (dartTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "dart", "item", 2, true));
+      if (dartMemCap.length === 0) opts.push(...buildMaxInMemoryBodyEntry(ctx, "dart", "item", 2, true));
     }
     if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
     const dartFirstArg = urlSrc === "resolver"
@@ -5385,6 +5451,8 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   if (jsNeg) opts.push(jsNeg);
   const jsTimeouts = buildTimeoutsEntry(ctx, "js", "item", 2, false);
   opts.push(...jsTimeouts);
+  const jsMemCap = buildMaxInMemoryBodyEntry(ctx, "js", "item", 2, false);
+  opts.push(...jsMemCap);
   if (verbose) {
     const jsDefault = (line: string): string => `  ${line}`;
     if (!v.strategy) opts.push(jsDefault(`strategy: undefined,          // default - inherits cache.strategy`));
@@ -5404,6 +5472,7 @@ ${opts.join("\n").replace(/^/gm, "  ")}
     if (v.range.kind === "none") opts.push(jsDefault(`range: undefined,             // default - whole resource ({ fromBytes, toBytes } or { fromSeconds, toSeconds } for a window)`));
     if (!jsRetry) opts.push(jsDefault(`retry: undefined,             // default - inherits both cache-level lanes`));
     if (jsTimeouts.length === 0) opts.push(...buildTimeoutsEntry(ctx, "js", "item", 2, true));
+    if (jsMemCap.length === 0) opts.push(...buildMaxInMemoryBodyEntry(ctx, "js", "item", 2, true));
     if (caps.methodBody) opts.push(jsDefault(`signal: undefined,            // default - cancel via an AbortController's signal (or handle.cancel())`));
   }
   if (opts.length === 0) opts.push(`  // (defaults inherited from cache config)`);
@@ -5636,6 +5705,7 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     } else if (opts.verbose) {
       swiftLines.push(`    staleIfError: nil, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
     }
+    swiftLines.push(...buildMaxInMemoryBodyEntry(ctx, "swift", "cache", 4, opts.verbose));
     if (!cleanupAtDefault) {
       swiftLines.push(`    cleanupIntervalMs: ${cleanupMin} * 60_000,`);
     } else if (opts.verbose) {
@@ -5866,6 +5936,7 @@ player.play()`,
     } else if (opts.verbose) {
       ktLines.push(`    staleIfError = null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
     }
+    ktLines.push(...buildMaxInMemoryBodyEntry(ctx, "kotlin", "cache", 4, opts.verbose));
     if (!cleanupAtDefault) {
       ktLines.push(`    cleanupIntervalMs = ${cleanupMin}L * 60_000,`);
     } else if (opts.verbose) {
@@ -6038,6 +6109,7 @@ player.play()`,
   } else if (opts.verbose) {
     cppExtras.push(`config.stale_if_error = 0; // default - unlimited stale-if-error window; MC_STALE_IF_ERROR_NEVER, or >0 seconds past expiry`);
   }
+  cppExtras.push(...buildMaxInMemoryBodyEntry(ctx, "cpp", "cache", 0, opts.verbose));
   if (!cleanupAtDefault) {
     cppExtras.push(`config.cleanup_interval_ms = ${cleanupMin}LL * 60000;`);
   } else if (opts.verbose) {
@@ -6379,6 +6451,7 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       } else if (opts.verbose) {
         lines.push(`${indent}staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
       }
+      lines.push(...buildMaxInMemoryBodyEntry(ctx, "js", "cache", indent.length, opts.verbose));
       if (!logLevelIsDefault) {
         lines.push(`${indent}logLevel: "${logLevel}",`);
       } else if (opts.verbose) {
@@ -6913,6 +6986,7 @@ function Player({ url }) {
     } else if (opts.verbose) {
       flutterLines.push(`    staleIfError: null, // default - serve expired bytes as a last resort after a failed fetch (>0 = window in seconds)`);
     }
+    flutterLines.push(...buildMaxInMemoryBodyEntry(ctx, "dart", "cache", 4, opts.verbose));
     if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
       flutterLines.push(`    logLevel: LogLevel.${logLevelOf(ctx)},`);
     } else if (opts.verbose) {
@@ -7138,6 +7212,7 @@ await controller.initialize();
     } else if (opts.verbose) {
       ionicLines.push(`  staleIfError: true, // default - serve expired bytes as a last resort after a failed fetch (or a number of seconds past expiry)`);
     }
+    ionicLines.push(...buildMaxInMemoryBodyEntry(ctx, "js", "cache", 2, opts.verbose));
     if (logLevelOf(ctx) !== DEFAULT_LOG_LEVEL) {
       ionicLines.push(`  logLevel: '${logLevelOf(ctx)}',`);
     } else if (opts.verbose) {
@@ -9113,6 +9188,7 @@ export function controlDocsKeys(): string[] {
   ];
   const numbers = [
     ...NUMBER_OPTIONS, ...VIDEO_NUMBER_OPTIONS, ...TIMEOUT_OPTIONS, DECAY_HALFLIFE_OPTION, ...DECAY_WEIGHT_OPTIONS,
+    PER_ITEM_MAX_IN_MEMORY_BODY_OPTION,
     ...TOGGLE_FEATURES.flatMap((t) => t.children ?? []),
   ];
   const texts = [...CACHE_TEXT_OPTIONS, ...PER_ITEM_TEXT_OPTIONS, PER_ITEM_BODY_OPTION];
@@ -9252,6 +9328,7 @@ export function buildDefaultNumbers(): Record<string, number> {
   for (const o of NUMBER_OPTIONS) n[o.id] = o.value;
   for (const o of VIDEO_NUMBER_OPTIONS) n[o.id] = o.value;
   for (const o of TIMEOUT_OPTIONS) n[o.id] = o.value;
+  n[PER_ITEM_MAX_IN_MEMORY_BODY_OPTION.id] = PER_ITEM_MAX_IN_MEMORY_BODY_OPTION.value;
   for (const t of TOGGLE_FEATURES) {
     for (const c of t.children ?? []) n[c.id] = c.value;
   }
@@ -9774,6 +9851,8 @@ export function ConfiguratorPage() {
         defaultTTL: "(^\\s*ttl[: =]|config\\.ttl)",
         defaultTtlUnset: "(^\\s*ttl[: =]|config\\.ttl)",
         cleanupInterval: "(cleanupIntervalMs|cleanup_interval_ms)",
+        maxInMemoryBodyMb: "(maxInMemoryBodyBytes|max_in_memory_body_bytes)",
+        perItemMaxInMemoryBodyMb: "(maxInMemoryBodyBytes|max_in_memory_body_bytes)",
         ignoreServerHeaders: "(ignoreServerHeaders|ignore_server_headers)",
         includeQueryString: "(includeQueryString|include_query_string)",
         staleIfError: "(staleIfError|stale_if_error)",
@@ -10355,7 +10434,7 @@ export function ConfiguratorPage() {
                 <span className="cfg-section-icon"><Glyph icon={LuSettings} /></span>
                 <div>
                   <SectionTitle docs="section:general">General</SectionTitle>
-                  <p className="cfg-section-desc">Cache size, concurrency, TTL, and cleanup interval</p>
+                  <p className="cfg-section-desc">Cache size, concurrency, TTL, cleanup interval, and the largest body held in memory (<code>maxInMemoryBodyBytes</code>, default 100 MB) - a <code>network-only</code> result, its video window, or a file-less body bridged to a webview / RN iOS</p>
                 </div>
               </div>
               <div className="cfg-numbers-grid">
@@ -11211,6 +11290,26 @@ export function ConfiguratorPage() {
             />
 
             <TimeoutsSection level="item" numbers={numbers} onNumberChange={handleNumberChange} />
+
+            <div className="cfg-section">
+              <div className="cfg-section-header">
+                <span className="cfg-section-icon"><Glyph icon={LuHardDrive} /></span>
+                <div>
+                  <SectionTitle docs="section:perItemMemory">Per-Item In-Memory Cap</SectionTitle>
+                  <p className="cfg-section-desc">
+                    Override the cache-level <code>maxInMemoryBodyBytes</code> for this request - the largest body it may hold
+                    in memory, such as a <code>network-only</code> result. Larger fails with <code>BODY_TOO_LARGE</code>. 0 inherits.
+                  </p>
+                </div>
+              </div>
+              <div className="cfg-numbers-grid">
+                <NumberStepper
+                  opt={PER_ITEM_MAX_IN_MEMORY_BODY_OPTION}
+                  value={numbers[PER_ITEM_MAX_IN_MEMORY_BODY_OPTION.id] ?? PER_ITEM_MAX_IN_MEMORY_BODY_OPTION.value}
+                  onChange={(v) => handleNumberChange(PER_ITEM_MAX_IN_MEMORY_BODY_OPTION.id, v)}
+                />
+              </div>
+            </div>
 
             {/* Per-item identity & overrides */}
             <div className="cfg-section">

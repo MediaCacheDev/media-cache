@@ -145,6 +145,7 @@ function toCoreRequest(options: GetOptions): CacheRequestOptions {
     retry: options.retry,
     timeouts: options.timeouts,
     negativeCache: options.negativeCache,
+    maxInMemoryBodyBytes: options.maxInMemoryBodyBytes,
     resolveSignedUrl: options.resolveSignedUrl,
     priority: options.priority,
     range: options.range,

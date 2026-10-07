@@ -67,14 +67,17 @@ import kotlinx.coroutines.launch
 
 /**
  * Largest stored body `get` sends over the bridge (as base64) when no file
- * holds it; the same as the core's default `networkOnlyMaxBytes`.
+ * holds it and neither the request nor the cache sets `maxInMemoryBodyBytes`;
+ * the same as the core's default.
  */
-private const val MAX_BRIDGED_BODY_BYTES = 50L * 1024 * 1024
+private const val DEFAULT_MAX_IN_MEMORY_BODY_BYTES = 100L * 1024 * 1024
 
 @UnstableApi
 @CapacitorPlugin(name = "MediaCache")
 class MediaCachePlugin : Plugin() {
     private val caches = mutableMapOf<String, MediaCache>()
+    /** Each cache's configured `maxInMemoryBodyBytes`, for sizing what `get` bridges. */
+    private val maxInMemoryBodyBytes = mutableMapOf<String, Long>()
     /**
      * The plugin's own log per cache, sharing the cache's sink and threshold so
      * bridge-side failures land in the same stream as the SDK's own records.
@@ -491,7 +494,7 @@ class MediaCachePlugin : Plugin() {
             includeQueryString = config.optBoolean("includeQueryString", true),
             // JS layer normalizes staleIfError to a number (-1 unlimited / 0 never / >0 s).
             staleIfError = if (config.has("staleIfError")) config.optLong("staleIfError") else null,
-            networkOnlyMaxBytes = if (config.has("networkOnlyMaxBytes")) config.optLong("networkOnlyMaxBytes") else null,
+            maxInMemoryBodyBytes = if (config.has("maxInMemoryBodyBytes")) config.optLong("maxInMemoryBodyBytes") else null,
             layout = config.optString("layout", "mirror"),
             naming = config.optString("naming", "original"),
             ignoreServerHeaders = config.optBoolean("ignoreServerHeaders", false),
@@ -514,6 +517,7 @@ class MediaCachePlugin : Plugin() {
             cache.registerStoragePressureReceiver(context)
         }
         caches[cacheId] = cache
+        cacheConfig.maxInMemoryBodyBytes?.takeIf { it > 0 }?.let { maxInMemoryBodyBytes[cacheId] = it }
         logs[cacheId] = MediaCacheLog(
             sink = cacheConfig.logger ?: MediaCacheLogger.logcat(),
             threshold = cacheConfig.logLevel,
@@ -527,6 +531,7 @@ class MediaCachePlugin : Plugin() {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         cleanupListenersForCache(cacheId)
         caches.remove(cacheId)?.destroy()
+        maxInMemoryBodyBytes.remove(cacheId)
         logs.remove(cacheId)
         call.resolve()
     }
@@ -561,6 +566,8 @@ class MediaCachePlugin : Plugin() {
                     ?.let { ByteRange(it.optLong("fromBytes", 0L), it.optLong("toBytes", 0L)) }
                 val secondsRange = rangeObj?.takeIf { it.has("fromSeconds") || it.has("toSeconds") }
                     ?.let { SecondsRange(it.optDouble("fromSeconds", -1.0), it.optDouble("toSeconds", -1.0)) }
+                val requestCap = opts.optLong("maxInMemoryBodyBytes", 0L).takeIf { it > 0 }
+                val bridgeCap = requestCap ?: maxInMemoryBodyBytes[cacheId] ?: DEFAULT_MAX_IN_MEMORY_BODY_BYTES
                 // `cache.get(...)` now returns a `Handle` (awaitable +
                 // observable), not a `CachedMedia?`. The Capacitor plugin's
                 // contract is to resolve the JS-side `MediaCache.get` Promise
@@ -583,6 +590,7 @@ class MediaCachePlugin : Plugin() {
                         retry = parseRetryConfig(opts.optJSONObject("retry")),
                         timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts")),
                         negativeCache = parseNegativeCacheConfig(opts.optJSONObject("negativeCache")),
+                        maxInMemoryBodyBytes = requestCap,
                         priority = mapPriority(opts.optString("priority", "normal")),
                         // Change-detection re-render stamp on the entry (parity with
                         // put()); the C++ core persists it on every resolve.
@@ -604,7 +612,7 @@ class MediaCachePlugin : Plugin() {
                 // a blob: URL. One too large to cross keeps the content:// src.
                 val bridged = result?.takeIf {
                     it.src.startsWith("content://") &&
-                        (it.isInMemory || it.sizeBytes <= MAX_BRIDGED_BODY_BYTES)
+                        (it.isInMemory || it.sizeBytes <= bridgeCap)
                 }?.let { media ->
                     try { media.data() } catch (_: java.io.IOException) { null }
                 }
@@ -1691,6 +1699,7 @@ class MediaCachePlugin : Plugin() {
                 opts.optLong("fetchAheadSeconds", 0L),
                 timeouts?.connectMs ?: 0L,
                 timeouts?.stallMs ?: 0L,
+                opts.optLong("maxInMemoryBodyBytes", 0L),
             )
         }
         val sessionId = genId("session")
@@ -1758,6 +1767,7 @@ class MediaCachePlugin : Plugin() {
             prefetchBitrate.maxBitrate,
             timeouts?.connectMs ?: 0L,
             timeouts?.stallMs ?: 0L,
+            opts.optLong("maxInMemoryBodyBytes", 0L),
         )
         call.resolve()
     }
@@ -2294,6 +2304,7 @@ class MediaCachePlugin : Plugin() {
             cache.destroy()
         }
         caches.clear()
+        maxInMemoryBodyBytes.clear()
     }
 
     // Marshals a [dev.mediacache.CacheEntry] (the cache index/listing

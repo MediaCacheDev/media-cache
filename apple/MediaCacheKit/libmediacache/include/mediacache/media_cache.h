@@ -144,12 +144,15 @@ struct MediaCacheConfig {
      */
     int64_t staleIfError = -1;
     /**
-     * Largest network-only body, in bytes. Network-only results are held in
+     * Largest body held in memory, in bytes. Network-only results are held in
      * memory rather than written, so a larger response fails with
      * `BODY_TOO_LARGE`. Also the most a network-only streaming session holds
-     * per video, as a window around the playback position. <= 0 = default (50 MB).
+     * per video, as a window around the playback position, and the most a host
+     * bridge copies out for a stored body that has no file (React Native's
+     * `blob:` src, Capacitor's bridged body). `GetOptions::maxInMemoryBodyBytes`
+     * overrides it per request. <= 0 = default (100 MB).
      */
-    int64_t networkOnlyMaxBytes = kDefaultNetworkOnlyMaxBytes;
+    int64_t maxInMemoryBodyBytes = kDefaultMaxInMemoryBodyBytes;
     std::shared_ptr<PlatformHttp> http;
     RetryPolicy retryPolicy;
     /** Cache-level transport timeouts; requests override field by field. */
@@ -769,6 +772,8 @@ public:
     const VideoPrefetchDefaults& videoPrefetchDefaults() const { return config_.videoPrefetch; }
     const RetryPolicy& retryPolicy() const { return config_.retryPolicy; }
     const NegativeCachePolicy& negativeCachePolicy() const { return config_.negativeCache; }
+    /** The request's `maxInMemoryBodyBytes` when it sets one, else this cache's. */
+    int64_t maxInMemoryBodyBytes(const GetOptions& opts) const;
 
     /**
      * Subscription-driven producer-cadence override (design §10). `kind`

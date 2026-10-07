@@ -21,7 +21,7 @@ import 'package:media_cache/src/bindings.dart';
 void main() {
   group('C struct mirrors', () {
     test('mc_config_t', () => expect(sizeOf<McConfig>(), 496));
-    test('mc_get_options_t', () => expect(sizeOf<McGetOptions>(), 272));
+    test('mc_get_options_t', () => expect(sizeOf<McGetOptions>(), 280));
     test('mc_entry_t', () => expect(sizeOf<McEntry>(), 176));
     test('mc_video_member_config_t',
         () => expect(sizeOf<McVideoMemberConfig>(), 184));

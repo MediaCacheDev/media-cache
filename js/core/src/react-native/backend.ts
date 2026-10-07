@@ -74,6 +74,11 @@ export interface BackendGetOptions {
    */
   negativeCache?: NegativeCacheConfig;
   /**
+   * Cap on a body held in memory for this get only, in bytes, overriding the
+   * cache-level `maxInMemoryBodyBytes`.
+   */
+  maxInMemoryBodyBytes?: number;
+  /**
    * Byte range `{ fromBytes, toBytes }` (`toBytes` EXCLUSIVE) for a slice get - serves the
    * window from cached coverage, gap-fills the rest over a ranged HTTP request,
    * and persists it under the same key (offline / partial playback, section

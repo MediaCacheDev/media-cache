@@ -405,6 +405,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // Stale-if-error window (C-ABI encoding: -1 unlimited / 0 never / >0 s).
                 val staleIfError: Long? = if (config.hasKey("staleIfError"))
                     config.getDouble("staleIfError").toLong() else null
+                val maxInMemoryBodyBytes = requestMaxInMemoryBodyBytes(config)
 
                 val decayHalfLifeMs = if (config.hasKey("decayHalfLifeMs"))
                     config.getDouble("decayHalfLifeMs").toLong() else 604_800_000L
@@ -628,6 +629,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     ),
                     includeQueryString = includeQueryString,
                     staleIfError = staleIfError,
+                    maxInMemoryBodyBytes = maxInMemoryBodyBytes,
                     plugins = plugins,
                     storageAdapterType = storageAdapterType,
                     storageAdapterConfig = storageAdapterConfig,
@@ -792,6 +794,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     retry = if (options.hasKey("retryConfigJson") && !options.isNull("retryConfigJson"))
                         RetryConfig.fromJsonString(options.getString("retryConfigJson")) else null,
                     timeouts = requestTimeouts(options),
+                    maxInMemoryBodyBytes = requestMaxInMemoryBodyBytes(options),
                     negativeCache =
                         if (options.hasKey("negativeCacheJson") && !options.isNull("negativeCacheJson"))
                             NegativeCacheConfig.fromJsonString(options.getString("negativeCacheJson")) else null,
@@ -1869,6 +1872,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         return TransportTimeouts(ms("connectMs"), ms("stallMs"))
     }
 
+    // A missing or non-positive cap stays null and inherits the cache-level one.
+    private fun requestMaxInMemoryBodyBytes(options: ReadableMap): Long? =
+        if (options.hasKey("maxInMemoryBodyBytes") && !options.isNull("maxInMemoryBodyBytes"))
+            options.getDouble("maxInMemoryBodyBytes").toLong().takeIf { it > 0 } else null
+
     // Build a Kotlin [PutOptions] from the JS bridge's `ReadableMap`. Mirrors
     // the field set marshalled by `serializeRequestOptions` in MediaCache.ts.
     private fun putOptionsFromMap(options: ReadableMap?): dev.mediacache.PutOptions {
@@ -2250,6 +2258,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     prefetchBytes, prefetchSeconds, videoStorageMode, chunkSizeBytes,
                     fetchAheadSeconds,
                     timeouts?.connectMs ?: 0L, timeouts?.stallMs ?: 0L,
+                    requestMaxInMemoryBodyBytes(options) ?: 0L,
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -2338,6 +2347,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     videoStorageMode, chunkSizeBytes, fetchAheadSeconds,
                     bitrate.preference, bitrate.maxBitrate,
                     timeouts?.connectMs ?: 0L, timeouts?.stallMs ?: 0L,
+                    requestMaxInMemoryBodyBytes(options) ?: 0L,
                 )
                 promise.resolve(null)
             } catch (e: Exception) {

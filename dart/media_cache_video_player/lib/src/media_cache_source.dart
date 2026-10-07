@@ -161,6 +161,8 @@ class MediaCacheSource {
         if (opts.retry != null)
           'retryConfigJson': jsonEncode(opts.retry!.toJson()),
         if (opts.timeouts != null) 'timeouts': opts.timeouts!.toJson(),
+        if (opts.maxInMemoryBodyBytes != null)
+          'maxInMemoryBodyBytes': opts.maxInMemoryBodyBytes,
         if (opts is StreamingSessionOptions) ...{
           if (opts.prefetchBytes != 0) 'prefetchBytes': opts.prefetchBytes,
           if (opts.prefetchSeconds != 0)

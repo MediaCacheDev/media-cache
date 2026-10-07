@@ -183,9 +183,9 @@ final class McConfig extends Struct {
   @Int64()
   external int stallTimeoutMs;
 
-  /// Largest network-only body in bytes; 0 = default (50 MB).
+  /// Largest body held in memory, in bytes; 0 = default (100 MB).
   @Int64()
-  external int networkOnlyMaxBytes;
+  external int maxInMemoryBodyBytes;
 }
 
 typedef McCreateNative = Pointer<Void> Function(Pointer<McConfig> config);
@@ -334,6 +334,10 @@ final class McGetOptions extends Struct {
   external int connectTimeoutMs;
   @Int64()
   external int stallTimeoutMs;
+  /// Per-request cap on a body held in memory, in bytes; 0 = inherit the
+  /// cache-level value.
+  @Int64()
+  external int maxInMemoryBodyBytes;
 }
 
 // ── mc_put ────────────────────────────────────────────────────────────────

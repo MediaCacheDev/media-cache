@@ -110,11 +110,17 @@ class CachedMediaBodyTest {
     }
 
     @Test
-    fun `networkOnlyMaxBytes reaches the native config only when set`() {
+    fun `maxInMemoryBodyBytes reaches the native config only when set`() {
         val unset = MediaCache.nativeConfigJson(CacheConfig(basePath = "/c"), "/c")
-        val set = MediaCache.nativeConfigJson(CacheConfig(basePath = "/c", networkOnlyMaxBytes = 4096), "/c")
-        assertFalse(unset.has("networkOnlyMaxBytes"))
-        assertEquals(4096L, set.getLong("networkOnlyMaxBytes"))
+        val set = MediaCache.nativeConfigJson(CacheConfig(basePath = "/c", maxInMemoryBodyBytes = 4096), "/c")
+        assertFalse(unset.has("maxInMemoryBodyBytes"))
+        assertEquals(4096L, set.getLong("maxInMemoryBodyBytes"))
+    }
+
+    @Test
+    fun `the player option bundle carries a per-request maxInMemoryBodyBytes`() {
+        assertEquals(2048L, GetOptions.fromJsonString("""{"maxInMemoryBodyBytes":2048}""")?.maxInMemoryBodyBytes)
+        assertEquals(null, GetOptions.fromJsonString("""{"ttl":5}""")?.maxInMemoryBodyBytes)
     }
 
     @Test

@@ -690,6 +690,6 @@
     "STRATEGY_RESULT_INVALID": "A strategy resolved with a result its own handler did not produce.",
     "DEADLINE_EXCEEDED": "A strategy stopped waiting for a download at its deadline; the download itself keeps running.",
     "BODY_UNAVAILABLE": "A response body was requested but is no longer available.",
-    "BODY_TOO_LARGE": "A network-only body exceeded networkOnlyMaxBytes. Network-only bodies are held in memory; use stream() for video or network-first for large files."
+    "BODY_TOO_LARGE": "A network-only body exceeded maxInMemoryBodyBytes (default 100 MB, set on the cache config or per request). Network-only bodies are held in memory; raise the cap, use stream() for video or network-first for large files."
   }
 }

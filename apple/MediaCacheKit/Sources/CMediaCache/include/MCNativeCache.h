@@ -172,6 +172,8 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// Transport timeouts in ms; 0 (default) = inherit the cache-level value.
 @property (nonatomic) int64_t connectTimeoutMs;
 @property (nonatomic) int64_t stallTimeoutMs;
+/// Cap on a body held in memory, in bytes; 0 (default) = inherit the cache-level value.
+@property (nonatomic) int64_t maxInMemoryBodyBytes;
 /// DownloadPriority for this request. Mirrors `mediacache::DownloadPriority`:
 /// 0=High, 1=Normal, 2=Low, 3=Background. Default: 1 (Normal). Any out-of-range
 /// value is interpreted by the C++ engine as "use default" (Normal).

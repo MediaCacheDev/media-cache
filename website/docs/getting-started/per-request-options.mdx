@@ -56,6 +56,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
 
   // ── Negative-cache override (merges onto cache.negativeCache) ─────
   negativeCache: undefined,                            // inherit the cache-level policy; { consult: false } forces this one request through an active suppression window
+  maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
 })
 ```
 
@@ -86,6 +87,7 @@ const result = await cache.get("https://cdn.example.com/hero.jpg", {
   resolveSignedUrl: undefined,
   retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
+  maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
 })
 ```
 
@@ -108,6 +110,7 @@ final result = await cache.get(url, options: GetOptions(
   resolveSignedUrl: null,
   retry: null,                                        // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
   negativeCache: null,                                // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
+  maxInMemoryBodyBytes: null,                         // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
   pinned: false,                                      // survive eviction
   priority: DownloadPriority.normal,                  // high | normal | low | background
 ));
@@ -133,6 +136,7 @@ const result = await cache.get('https://cdn.example.com/hero.jpg', {
     resolveSignedUrl: undefined,                         // per-request signed-URL resolver
     retry: undefined,                                    // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache: undefined,                            // sparse-merges onto the cache-level policy; { consult: false } forces this request through an active suppression window
+    maxInMemoryBodyBytes: undefined,                     // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
   },
 })
 ```
@@ -157,6 +161,7 @@ let result = try cache.get(url, options: GetOptions(
     includeQueryString: nil,
     retry: nil,                                         // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache: nil,                                 // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult: false) forces this request through an active suppression window
+    maxInMemoryBodyBytes: nil,                          // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
     priority: .normal                                   // .high | .normal | .low | .background
 ))
 ```
@@ -181,6 +186,7 @@ val result = cache.get(url, GetOptions(
     includeQueryString = null,
     retry = null,                                       // inherit per lane; transport ON by default, http OFF (opt in via retry.http.enabled)
     negativeCache = null,                               // sparse-merges onto the cache-level policy; NegativeCacheConfig(consult = false) forces this request through an active suppression window
+    maxInMemoryBodyBytes = null,                        // cap on a body held in memory for this request - inherits the cache-level maxInMemoryBodyBytes (default 100 MB)
     priority = DownloadPriority.NORMAL,                 // HIGH | NORMAL | LOW | BACKGROUND
 ))
 ```

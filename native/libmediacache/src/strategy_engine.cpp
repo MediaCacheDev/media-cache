@@ -747,7 +747,7 @@ GetResult StrategyEngine::fetchIntoMemory(const std::string& key, const std::str
     // Nothing may be written, so the body is held in memory - and capped, since
     // it is sized by the origin. Checked against Content-Length before any byte
     // arrives, and again as bytes arrive, for a missing or wrong header.
-    const int64_t cap = networkOnlyMaxBytes_.load();
+    const int64_t cap = maxInMemoryBodyBytes(opts);
     auto body = std::make_shared<std::vector<uint8_t>>();
     int status = 0;
     bool tooLarge = false;
@@ -794,10 +794,10 @@ GetResult StrategyEngine::fetchIntoMemory(const std::string& key, const std::str
 
     if (tooLarge) {
         const std::string message =
-            "network-only: the response is larger than networkOnlyMaxBytes (" +
+            "network-only: the response is larger than maxInMemoryBodyBytes (" +
             std::to_string(cap) +
-            " bytes). Network-only bodies are held in memory; use stream() for video, "
-            "or network-first to store large files";
+            " bytes). Network-only bodies are held in memory; raise maxInMemoryBodyBytes, "
+            "use stream() for video, or network-first to store large files";
         if (events_) {
             CacheEvent ev{};
             ev.type = EventType::DownloadFailed;
@@ -1980,8 +1980,8 @@ void StrategyEngine::setStaleIfError(int64_t value) {
     staleIfError_ = value;
 }
 
-void StrategyEngine::setNetworkOnlyMaxBytes(int64_t bytes) {
-    networkOnlyMaxBytes_ = bytes > 0 ? bytes : kDefaultNetworkOnlyMaxBytes;
+void StrategyEngine::setMaxInMemoryBodyBytes(int64_t bytes) {
+    maxInMemoryBodyBytes_ = bytes > 0 ? bytes : kDefaultMaxInMemoryBodyBytes;
 }
 
 void StrategyEngine::setIgnoreServerHeaders(bool ignore) {

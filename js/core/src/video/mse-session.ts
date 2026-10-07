@@ -6,7 +6,7 @@ import type {
   StrategyOption,
   TransportTimeouts,
 } from "../types.js";
-import { resolveStrategyThrough } from "../strategy.js";
+import { resolveMaxInMemoryBodyBytes, resolveStrategyThrough } from "../strategy.js";
 import { CacheEventEmitter } from "../event-emitter.js";
 import { RangeStore } from "../range-store.js";
 import { physicalStorageMode, resolveVideoShape } from "../video-shape.js";
@@ -14,11 +14,7 @@ import { resolveRetryOptions } from "../retry.js";
 import { TeeBuffer, computeTeeCapacity } from "../tee-buffer.js";
 import { createStreamingSession } from "./streaming-cache.js";
 import type { StreamingSession, StreamingCacheConfig } from "./streaming-cache.js";
-import {
-  MemoryRangeStore,
-  NETWORK_ONLY_STREAM_MAX_BYTES,
-  streamsIntoMemory,
-} from "./memory-range-store.js";
+import { MemoryRangeStore, streamsIntoMemory } from "./memory-range-store.js";
 import type { Mp4TrackInfo } from "./mp4-parser.js";
 import {
   buildSampleTable,
@@ -115,6 +111,11 @@ export interface VideoSessionConfig {
    * other strategy. @internal
    */
   memoryStore?: MemoryRangeStore;
+  /**
+   * Cap on what a `network-only` session holds in memory, in bytes. Unset
+   * inherits the cache's `maxInMemoryBodyBytes`. Ignored when `memoryStore` is given.
+   */
+  maxInMemoryBodyBytes?: number;
   /** Cache strategy. When its streaming behaviour is "cache-only", network fetches are skipped (offline mode). */
   strategy?: StrategyOption;
   /**
@@ -486,9 +487,12 @@ export function createVideoSession(
   // A session created directly still needs an answer, so fall back to
   // resolving the cache-level config the same way.
   const sessionShape = resolveVideoShape(cacheInstance._config);
-  const rangeStore = inMemory
-    ? (config.memoryStore ?? new MemoryRangeStore())
-    : new RangeStore(
+  const memoryStore = inMemory
+    ? (config.memoryStore ??
+      new MemoryRangeStore(resolveMaxInMemoryBodyBytes(config, cacheInstance._config)))
+    : null;
+  const rangeStore = memoryStore
+    ?? new RangeStore(
         storage,
         tee,
         {
@@ -1219,7 +1223,7 @@ export function createVideoSession(
    */
   function getWindowBytes(): number {
     const wanted = wantedWindowBytes();
-    return inMemory ? Math.min(wanted, NETWORK_ONLY_STREAM_MAX_BYTES / 2) : wanted;
+    return memoryStore ? Math.min(wanted, memoryStore.maxBytes / 2) : wanted;
   }
 
   function wantedWindowBytes(): number {

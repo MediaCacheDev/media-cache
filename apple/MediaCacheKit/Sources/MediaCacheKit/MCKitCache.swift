@@ -183,6 +183,7 @@ public final class MCKitCache: NSObject {
                              version: obj["version"] as? String,
                              retry: retry,
                              timeouts: TransportTimeouts(dictionary: obj["timeouts"]),
+                             maxInMemoryBodyBytes: (obj["maxInMemoryBodyBytes"] as? NSNumber)?.int64Value,
                              priority: priority)
 
         // Explicit args (separate view props) win over anything in the JSON bundle.

@@ -1063,6 +1063,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     }
     if (opts.connectTimeoutMs > 0) cOpts.timeouts.connectMs = opts.connectTimeoutMs;
     if (opts.stallTimeoutMs > 0) cOpts.timeouts.stallMs = opts.stallTimeoutMs;
+    cOpts.maxInMemoryBodyBytes = opts.maxInMemoryBodyBytes;
     if (opts.retryConfigJson && opts.retryConfigJson.length > 0) {
         mediacache::RetryPolicy merged = cache->retryPolicy();
         if (parseRetryPolicyJsonNS(opts.retryConfigJson, merged)) {

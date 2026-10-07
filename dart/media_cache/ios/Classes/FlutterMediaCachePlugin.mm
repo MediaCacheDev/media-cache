@@ -209,6 +209,12 @@ static mediacache::TransportTimeouts timeoutsFromArgs(NSDictionary *args) {
     return t;
 }
 
+// Absent or non-positive inherits the cache-level cap.
+static int64_t maxInMemoryBodyBytesFromArgs(NSDictionary *args) {
+    id cap = args[@"maxInMemoryBodyBytes"];
+    return [cap isKindOfClass:[NSNumber class]] ? [cap longLongValue] : 0;
+}
+
 static NSString *toJSON(id obj) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
     return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
@@ -650,6 +656,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 }
             }
             opts.timeouts = timeoutsFromArgs(args);
+            opts.maxInMemoryBodyBytes = maxInMemoryBodyBytesFromArgs(args);
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
             sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
@@ -723,6 +730,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 }
             }
             opts.timeouts = timeoutsFromArgs(args);
+            opts.maxInMemoryBodyBytes = maxInMemoryBodyBytesFromArgs(args);
             sc.requestOptions = opts;
             sc.cacheStrategy = opts.strategy;
             sc.videoStorageMode = videoShapeFromWire(args[@"videoStorageMode"]);
@@ -1434,6 +1442,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
     }
     opts.timeouts = timeoutsFromArgs(args);
+    opts.maxInMemoryBodyBytes = maxInMemoryBodyBytesFromArgs(args);
 
     // Per-request negative cache override - same shallow-merge shape as retry
     // above, so a caller passing only `enabled` keeps the cache's TTLs.

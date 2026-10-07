@@ -109,6 +109,28 @@ export class CacheOnlyMissError extends MediaCacheError {
 }
 
 /**
+ * A network-only body is larger than `maxInMemoryBodyBytes`. Nothing may be
+ * stored, so the body could only be held in memory; the origin answered fine,
+ * so this is not remembered as a failure.
+ */
+export class BodyTooLargeError extends MediaCacheError {
+  readonly key: string;
+  readonly maxBytes: number;
+
+  constructor(key: string, maxBytes: number) {
+    super(
+      "BODY_TOO_LARGE",
+      `network-only: the response for "${key}" is larger than maxInMemoryBodyBytes ` +
+        `(${maxBytes} bytes). Network-only bodies are held in memory; raise ` +
+        `maxInMemoryBodyBytes, use stream() for video, or network-first to store large files`
+    );
+    this.name = "BodyTooLargeError";
+    this.key = key;
+    this.maxBytes = maxBytes;
+  }
+}
+
+/**
  * The request was answered from a remembered failure instead of the network -
  * negative caching suppressed it. **No request was made.**
  *

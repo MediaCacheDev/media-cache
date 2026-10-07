@@ -382,6 +382,33 @@ class MediaCacheInstrumentedTest {
     }
 
     @Test
+    fun networkOnlyRequestCapOverridesTheCacheCap() {
+        val capped = MediaCache(CacheConfig(
+            basePath = File(basePath, "tmp_capped").absolutePath,
+            maxInMemoryBodyBytes = 4,
+        ))
+        try {
+            server.enqueue(MockResponse().setBody("more than four bytes").setResponseCode(200))
+            server.enqueue(MockResponse().setBody("more than four bytes").setResponseCode(200))
+
+            try {
+                capped.getBlocking(url("/capped.txt"), GetOptions(strategy = CacheStrategy.NetworkOnly))
+                fail("a body over maxInMemoryBodyBytes must fail")
+            } catch (e: MediaCacheException) {
+                assertEquals("BODY_TOO_LARGE", e.code)
+            }
+
+            val raised = capped.getBlocking(url("/capped.txt"), GetOptions(
+                strategy = CacheStrategy.NetworkOnly,
+                maxInMemoryBodyBytes = 1024,
+            ))
+            assertEquals("more than four bytes", raised!!.text())
+        } finally {
+            capped.destroy()
+        }
+    }
+
+    @Test
     fun cacheOnlyThrowsOnMiss() {
         // Parity with the JS core's CacheOnlyMissError: a cache-only miss is a
         // terminal failure ("response or throw"), not a null success.
