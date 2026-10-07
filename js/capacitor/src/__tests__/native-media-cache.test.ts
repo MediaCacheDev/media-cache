@@ -241,13 +241,13 @@ describe('NativeMediaCache', () => {
       const logger = { log: vi.fn() };
       await NativeMediaCache.create({
         name: 'cache-create',
-        plugins: [{ type: 'xor-encrypt', key: 0x42 }],
+        plugins: [{ type: 'size-guard', maxBytes: 1024 }],
         logger,
         resolveSignedUrl: vi.fn(),
       });
 
       const forwarded = mockNative.create.mock.calls[0][0].config;
-      expect(forwarded.plugins).toEqual([{ type: 'xor-encrypt', key: 0x42 }]);
+      expect(forwarded.plugins).toEqual([{ type: 'size-guard', maxBytes: 1024 }]);
       expect(forwarded.logger).toBeUndefined();
       expect(forwarded.forwardLogs).toBe(true);
       // On iOS the payload is structured-cloned by `postMessage`, which throws

@@ -1039,13 +1039,18 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.ok, true, `expected DemoPluginCounters.pluginsLoaded() === true, got: ${JSON.stringify(r)}`);
   });
 
-  it("plugin: xor-encrypt writes ciphertext on miss, decrypts on hit", async () => {
-    const r = await tapAndWaitForResult("plugin-xor");
-    assert.strictEqual(r.ok, true, `xor round-trip failed: ${JSON.stringify(r)}`);
-    assert.strictEqual(r.data?.r1Cache, false, "first get should be a miss");
-    assert.strictEqual(r.data?.r2Cache, true, "second get should be a hit");
-    assert.strictEqual(r.data?.writes, 1, `expected exactly 1 cacheWillWrite firing, got ${r.data?.writes}`);
-    assert.strictEqual(r.data?.reads, 1, `expected exactly 1 cacheWillRead firing on hit, got ${r.data?.reads}`);
+  it("plugin: size-guard caches a body within maxBytes, rejects one over it", async () => {
+    const r = await tapAndWaitForResult("plugin-size-guard");
+    assert.strictEqual(r.ok, true, `size-guard failed: ${JSON.stringify(r)}`);
+    const { accepted, rejected } = r.data ?? {};
+    assert.strictEqual(accepted?.r1Cache, false, "first get should be a miss");
+    assert.strictEqual(accepted?.r2Cache, true, "second get should be a hit");
+    assert.strictEqual(accepted?.bytesMatch, true, "the hit should return the bytes the miss fetched");
+    assert.strictEqual(accepted?.writes, 1, `expected exactly 1 cacheWillWrite firing, got ${accepted?.writes}`);
+    assert.strictEqual(accepted?.reads, 1, `expected exactly 1 cacheWillRead firing on hit, got ${accepted?.reads}`);
+    assert.strictEqual(rejected?.failures, 2, "both gets over maxBytes should fail");
+    assert.strictEqual(rejected?.cached, false, "a rejected download must not be cached");
+    assert.strictEqual(rejected?.writes, 2, "each rejected get downloads again, so cacheWillWrite fires twice");
   });
 
   it("plugin: key-prefix rewrites cache key via cacheKeyWillResolve", async () => {

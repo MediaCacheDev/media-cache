@@ -495,7 +495,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     group: 'plugins',
     ids: [
       'plugins-loaded',
-      'plugins-xor-roundtrip',
+      'plugins-size-guard',
       'plugins-key-prefix',
       'plugins-evict-veto',
     ],

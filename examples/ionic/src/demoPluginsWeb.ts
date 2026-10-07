@@ -12,7 +12,7 @@
  *
  * Why twins rather than a shared implementation: a plugin's hooks run inside
  * the engine, and there are two engines. The C++ one is compiled into the app
- * binary and named by `config.plugins: ['xor-encrypt']`; the JS one is handed
+ * binary and named by `config.plugins: ['size-guard']`; the JS one is handed
  * to the web engine as an object through `config.web.plugins`. The six hook
  * names are the same on both sides (`cache_plugin.h` and the core's
  * `MediaCachePlugin` agree), so these are two implementations of one plugin
@@ -42,20 +42,16 @@ interface JsPlugin {
   handlerDidError?(ctx: unknown, error: Error): null;
 }
 
-/** XOR is self-inverse, so one routine serves write and read - as in C++. */
-function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
-  const src = new Uint8Array(data);
-  const out = new Uint8Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = src[i] ^ key;
-  return out.buffer;
-}
-
 export const demoWebPlugins = {
-  /** Ciphertext at rest; plaintext to the caller. */
-  xorEncrypt: (key = 0x42): JsPlugin => ({
-    type: 'xor-encrypt',
-    cacheWillWrite: (_ctx, data) => xorBytes(data, key),
-    cacheWillRead: (_ctx, data) => xorBytes(data, key),
+  /** Refuses to cache a body over `maxBytes`: the get fails and nothing is stored. */
+  sizeGuard: (maxBytes = 1024 * 1024): JsPlugin => ({
+    type: 'size-guard',
+    cacheWillWrite: (_ctx, data) => {
+      if (data.byteLength > maxBytes) {
+        throw new Error(`size-guard: ${data.byteLength} bytes exceeds maxBytes ${maxBytes}`);
+      }
+      return data;
+    },
   }),
 
   /** Observational only: records every firing, changes nothing. */

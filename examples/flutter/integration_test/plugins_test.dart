@@ -77,7 +77,7 @@ void main() {
     // if any of them is missing from the C++ registry. Success here is
     // structural proof that every tester factory is reachable.
     final cache = await makeCache(plugins: [
-      const CachePluginConfig('xor-encrypt', {'key': 0x42}),
+      const CachePluginConfig('size-guard', {'maxBytes': 1024 * 1024}),
       const CachePluginConfig('hook-counter'),
       const CachePluginConfig('key-prefix', {'prefix': 'demo/'}),
       const CachePluginConfig('evict-veto', {'protectedPrefix': 'pinned/'}),
@@ -85,43 +85,62 @@ void main() {
     await cache.dispose();
   });
 
-  // ── XOR round-trip (cacheWillWrite + cacheWillRead) ─────────────────
+  // ── Size guard (cacheWillWrite observes or rejects) ─────────────────
+  //
+  // The shared test server's images are 20-30 KB: 1 MB lets image/a through,
+  // 1 KB rejects it.
 
-  testWidgets('xor-encrypt: writes ciphertext on miss, decrypts on hit',
+  testWidgets('size-guard: caches a body within the limit, unmodified',
       (tester) async {
     final cache = await makeCache(plugins: [
-      const CachePluginConfig('xor-encrypt', {'key': 0x42}),
+      const CachePluginConfig('size-guard', {'maxBytes': 1024 * 1024}),
       const CachePluginConfig('hook-counter'),
     ]);
     addTearDown(cache.dispose);
 
     final url = '$_testServerBase/image/a';
 
-    // First get → cold miss → cacheWillWrite fires → on-disk file is
-    // ciphertext. cacheWillRead must NOT fire on a miss.
+    // Miss: cacheWillWrite fires and accepts. cacheWillRead must NOT fire
+    // on a miss.
     final first = await cache.get(url);
     expect(first, isNotNull);
     expect(first!.fromCache, isFalse);
-
-    final writtenBytes = await File(first.src).readAsBytes();
-    // The shared test server serves 'image/a' - we can't assume its
-    // exact plaintext, but we CAN assert the XOR hooks fired as
-    // expected and that the bytes are NOT identical to the raw HTTP
-    // body (checked indirectly via the re-read below).
+    final fetched = await first.data();
     expect(await DemoPluginCounters.getCounter('cacheWillWrite'), 1);
     expect(await DemoPluginCounters.getCounter('cacheWillRead'), 0);
-    expect(writtenBytes.isNotEmpty, isTrue);
 
-    // Second get → hit → cacheWillRead fires → XOR self-inverts back to
-    // plaintext. We can't verify exact plaintext here (server-defined)
-    // but we can assert the symmetry: another read yields the same
-    // logical content as the first `get`'s in-memory copy.
+    // Hit: cacheWillRead fires, and the stored bytes are the response's -
+    // the hooks never modify the file.
     final second = await cache.get(url);
     expect(second, isNotNull);
     expect(second!.fromCache, isTrue);
+    expect(await second.data(), fetched);
     expect(await DemoPluginCounters.getCounter('cacheWillWrite'), 1);
     expect(await DemoPluginCounters.getCounter('cacheWillRead'), 1);
     expect(await DemoPluginCounters.getCounter('requestWillStart'), 2);
+  });
+
+  testWidgets('size-guard: rejects a body over the limit and caches nothing',
+      (tester) async {
+    final cache = await makeCache(plugins: [
+      const CachePluginConfig('size-guard', {'maxBytes': 1024}),
+      const CachePluginConfig('hook-counter'),
+    ]);
+    addTearDown(cache.dispose);
+
+    final url = '$_testServerBase/image/a';
+
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      await expectLater(cache.get(url), throwsA(isA<MediaCacheException>()),
+          reason: 'get #$attempt should fail: the body is over maxBytes');
+    }
+
+    // Both gets downloaded and were rejected: had the first been cached,
+    // the second would have been a hit (a read, not a second write).
+    expect(await DemoPluginCounters.getCounter('cacheWillWrite'), 2);
+    expect(await DemoPluginCounters.getCounter('cacheWillRead'), 0);
+    expect(await cache.listAll(), isEmpty,
+        reason: 'a rejected download must not be cached');
   });
 
   // ── Key-prefix (cacheKeyWillResolve) ────────────────────────────────

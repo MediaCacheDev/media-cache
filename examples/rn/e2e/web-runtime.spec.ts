@@ -540,7 +540,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     group: 'plugins',
     ids: [
       'plugin-loaded',
-      'plugin-xor',
+      'plugin-size-guard',
       'plugin-key-prefix',
       'plugin-evict-veto',
     ],

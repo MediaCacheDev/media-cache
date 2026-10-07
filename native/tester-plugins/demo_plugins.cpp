@@ -35,10 +35,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace demo_plugins {
 namespace {
@@ -63,41 +62,31 @@ Counters& counters() {
     return c;
 }
 
-// ─── Plugin 1: XOR-encrypt ─────────────────────────────────────────────────
+// ─── Plugin 1: Size guard ──────────────────────────────────────────────────
 //
-// Exercises the two heaviest hooks (cacheWillWrite + cacheWillRead) on the
-// *file* rather than byte buffers. XOR is self-inverse so the same routine
-// serves both directions.
+// Rejects a download larger than `maxBytes` from cacheWillWrite: the get
+// fails and nothing is cached, so the next get fetches again. It goes by
+// `ctx.sizeBytes` rather than the file, so it works on any storage adapter,
+// including one that keeps no files. C++ byte hooks observe or reject; they
+// never modify the stored body. (At-rest encryption belongs in a storage
+// adapter, not here.)
 
-class XorEncryptPlugin final : public mediacache::CachePlugin {
+class SizeGuardPlugin final : public mediacache::CachePlugin {
 public:
-    explicit XorEncryptPlugin(uint8_t key) : key_(key) {}
+    explicit SizeGuardPlugin(int64_t maxBytes) : maxBytes_(maxBytes) {}
 
-    std::string name() const override { return "xor-encrypt"; }
+    std::string name() const override { return "size-guard"; }
 
-    void cacheWillWrite(const mediacache::PluginContext& /*ctx*/,
-                        const std::string& filePath) override {
-        xorFileInPlace(filePath);
-    }
-
-    void cacheWillRead(const mediacache::PluginContext& /*ctx*/,
-                       const std::string& filePath) override {
-        xorFileInPlace(filePath);
+    void cacheWillWrite(const mediacache::PluginContext& ctx,
+                        const std::string& /*filePath*/) override {
+        if (ctx.sizeBytes > maxBytes_) {
+            throw std::runtime_error("size-guard: " + std::to_string(ctx.sizeBytes) +
+                                     " bytes exceeds maxBytes " + std::to_string(maxBytes_));
+        }
     }
 
 private:
-    void xorFileInPlace(const std::string& path) const {
-        std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
-        if (!f.is_open()) return;  // plugin contract: hooks may no-op on missing files
-        std::vector<char> buf((std::istreambuf_iterator<char>(f)),
-                              std::istreambuf_iterator<char>());
-        for (auto& b : buf) b = static_cast<char>(static_cast<uint8_t>(b) ^ key_);
-        f.clear();
-        f.seekp(0);
-        f.write(buf.data(), static_cast<std::streamsize>(buf.size()));
-    }
-
-    uint8_t key_;
+    int64_t maxBytes_;
 };
 
 // ─── Plugin 2: Hook counter ────────────────────────────────────────────────
@@ -204,11 +193,11 @@ std::atomic<bool> g_loaded{false};
 __attribute__((constructor))
 void registerDemoPlugins() {
     mediacache::registerCachePluginFactory(
-        "xor-encrypt",
+        "size-guard",
         [](const mediacache::ScalarConfig& cfg)
             -> std::shared_ptr<mediacache::CachePlugin> {
-            auto key = static_cast<uint8_t>(mediacache::configInt(cfg, "key", 0x42));
-            return std::make_shared<XorEncryptPlugin>(key);
+            return std::make_shared<SizeGuardPlugin>(
+                mediacache::configInt(cfg, "maxBytes", 1024 * 1024));
         });
 
     mediacache::registerCachePluginFactory(

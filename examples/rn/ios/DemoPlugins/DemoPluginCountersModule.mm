@@ -3,7 +3,7 @@
 //
 // The sibling `demo_plugins.cpp` compiled into the same pod target
 // auto-registers four demo `CachePlugin` factories
-// (xor-encrypt / hook-counter / key-prefix / evict-veto) via
+// (size-guard / hook-counter / key-prefix / evict-veto) via
 // `__attribute__((constructor))` when the app binary loads, so the JS
 // `MediaCache.create({ plugins: [...] })` call finds them ready to go.
 

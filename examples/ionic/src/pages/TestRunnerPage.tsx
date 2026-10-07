@@ -1833,7 +1833,7 @@ const TestRunnerPage: React.FC = () => {
         const scopedCache = await createTestCache({
             name: `plugins_loaded_${Date.now()}`,
             plugins: [
-              { type: 'xor-encrypt', key: 0x42 },
+              { type: 'size-guard', maxBytes: 1024 * 1024 },
               'hook-counter',
               { type: 'key-prefix', prefix: 'probe/' },
               { type: 'evict-veto', protectedPrefix: 'pinned/' },
@@ -1843,7 +1843,7 @@ const TestRunnerPage: React.FC = () => {
             // takes the objects. Neither field implies the other - this is
             // what configuring a plugin on both engines looks like.
             jsPlugins: [
-              demoWebPlugins.xorEncrypt(0x42),
+              demoWebPlugins.sizeGuard(1024 * 1024),
               demoWebPlugins.hookCounter(),
               demoWebPlugins.keyPrefix('probe/'),
               demoWebPlugins.evictVeto('pinned/'),
@@ -1857,44 +1857,66 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
-      id: 'plugins-xor-roundtrip',
-      label: 'plugins: xor-encrypt round-trip',
+      id: 'plugins-size-guard',
+      label: 'plugins: size-guard caches within maxBytes, rejects over it',
       fn: async (): Promise<Result> => {
-        await DemoPluginCounters.reset();
-        const scopedCache = await createTestCache({
-            name: `plugins_xor_${Date.now()}`,
-            plugins: [
-              { type: 'xor-encrypt', key: 0x42 },
-              'hook-counter',
-            ],
-            jsPlugins: [
-              demoWebPlugins.xorEncrypt(0x42),
-              demoWebPlugins.hookCounter(),
-            ],
+        // TEST_URL_A is ~20 KB: 1 MB lets it through, 1 KB doesn't.
+        const sizeGuarded = (name: string, maxBytes: number) =>
+          createTestCache({
+            name: `${name}_${Date.now()}`,
+            plugins: [{ type: 'size-guard', maxBytes }, 'hook-counter'],
+            jsPlugins: [demoWebPlugins.sizeGuard(maxBytes), demoWebPlugins.hookCounter()],
           });
+        const counter = async (hook: string) =>
+          (await DemoPluginCounters.getCounter({ hook })).value;
+
+        await DemoPluginCounters.reset();
+        const within = await sizeGuarded('plugins_size_ok', 1024 * 1024);
+        let accepted;
         try {
-          const first = await scopedCache.get(TEST_URL_A, { cacheKey: 'plugins/xor' });
-          const writeCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillWrite' })).value;
-          const readOnMiss = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
-
-          const second = await scopedCache.get(TEST_URL_A, { cacheKey: 'plugins/xor' });
-          const readCount = (await DemoPluginCounters.getCounter({ hook: 'cacheWillRead' })).value;
-          const startCount = (await DemoPluginCounters.getCounter({ hook: 'requestWillStart' })).value;
-
-          const ok =
-            first !== null && !first.fromCache &&
-            second !== null && second.fromCache &&
-            writeCount === 1 &&
-            readOnMiss === 0 &&
-            readCount === 1 &&
-            startCount === 2;
-          return {
-            ok,
-            data: { writeCount, readOnMiss, readCount, startCount },
+          const first = await within.get(TEST_URL_A, { cacheKey: 'plugins/size-ok' });
+          const readOnMiss = await counter('cacheWillRead');
+          const second = await within.get(TEST_URL_A, { cacheKey: 'plugins/size-ok' });
+          accepted = {
+            firstFromCache: first?.fromCache,
+            secondFromCache: second?.fromCache,
+            writeCount: await counter('cacheWillWrite'),
+            readOnMiss,
+            readCount: await counter('cacheWillRead'),
+            startCount: await counter('requestWillStart'),
           };
         } finally {
-          await scopedCache.destroy();
+          await within.destroy();
         }
+
+        await DemoPluginCounters.reset();
+        const over = await sizeGuarded('plugins_size_reject', 1024);
+        let rejected;
+        try {
+          // One after the other: concurrent gets would share one download.
+          let failures = 0;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            failures += await over
+              .get(TEST_URL_A, { cacheKey: 'plugins/size-reject' })
+              .then(() => 0, () => 1);
+          }
+          rejected = {
+            failures,
+            cached: await over.has('plugins/size-reject'),
+            writeCount: await counter('cacheWillWrite'),
+            readCount: await counter('cacheWillRead'),
+          };
+        } finally {
+          await over.destroy();
+        }
+
+        const ok =
+          accepted.firstFromCache === false && accepted.secondFromCache === true &&
+          accepted.writeCount === 1 && accepted.readOnMiss === 0 &&
+          accepted.readCount === 1 && accepted.startCount === 2 &&
+          rejected.failures === 2 && !rejected.cached &&
+          rejected.writeCount === 2 && rejected.readCount === 0;
+        return { ok, data: { accepted, rejected } };
       },
     },
     {

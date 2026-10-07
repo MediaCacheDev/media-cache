@@ -3827,37 +3827,63 @@ export function TestRunnerScreen() {
       },
     },
     {
-      id: 'plugin-xor',
-      label: 'Plugins: xor-encrypt writes ciphertext on miss, decrypts on hit',
+      id: 'plugin-size-guard',
+      label: 'Plugins: size-guard caches a body within maxBytes, rejects one over it',
       fn: async () => {
         if (!DemoPluginCounters) {
           return { ok: false, error: 'DemoPluginCounters native module not found' };
         }
-        await DemoPluginCounters.reset();
         // Through `createTestCache` rather than `MediaCache.create`, so the op
         // runs on web too: the low-level facade is native-only, and the
         // backend factory is where each engine gets its own half of the
-        // plugin config. On iOS/Android this is the same C++ cache with the
-        // same two plugins as before.
-        const mc = await createTestCache({
-          name: `plugin_xor_${Date.now()}`,
-          plugins: [{ type: 'xor-encrypt', key: 0x42 }, 'hook-counter'],
-          webPlugins: [demoWebPlugins.xorEncrypt(0x42), demoWebPlugins.hookCounter()],
+        // plugin config. image/a is ~20 KB: 1 MB lets it through, 1 KB doesn't.
+        const sizeGuarded = (name: string, maxBytes: number) =>
+          createTestCache({
+            name: `${name}_${Date.now()}`,
+            plugins: [{ type: 'size-guard', maxBytes }, 'hook-counter'],
+            webPlugins: [demoWebPlugins.sizeGuard(maxBytes), demoWebPlugins.hookCounter()],
+          });
+        const counts = async () => ({
+          writes: await DemoPluginCounters.getCounter('cacheWillWrite'),
+          reads: await DemoPluginCounters.getCounter('cacheWillRead'),
+          requests: await DemoPluginCounters.getCounter('requestWillStart'),
         });
+
+        await DemoPluginCounters.reset();
+        const within = await sizeGuarded('plugin_size_ok', 1024 * 1024);
+        let accepted;
         try {
-          const url = `${TEST_SERVER}/image/a?plugin-xor=${Date.now()}`;
-          const r1 = await mc.get(url);
-          const r2 = await mc.get(url);
-          const writes = await DemoPluginCounters.getCounter('cacheWillWrite');
-          const reads = await DemoPluginCounters.getCounter('cacheWillRead');
-          const requests = await DemoPluginCounters.getCounter('requestWillStart');
-          return {
-            ok: r1.fromCache === false && r2.fromCache === true && writes === 1 && reads === 1 && requests >= 2,
-            data: { r1Cache: r1.fromCache, r2Cache: r2.fromCache, writes, reads, requests },
-          };
+          const url = `${TEST_SERVER}/image/a?plugin-size-ok=${Date.now()}`;
+          const r1 = await within.get(url);
+          const r2 = await within.get(url);
+          const bytesMatch = (await r1.data()).byteLength === (await r2.data()).byteLength;
+          accepted = { r1Cache: r1.fromCache, r2Cache: r2.fromCache, bytesMatch, ...(await counts()) };
         } finally {
-          await mc.destroy();
+          await within.destroy();
         }
+
+        await DemoPluginCounters.reset();
+        const over = await sizeGuarded('plugin_size_reject', 1024);
+        let rejected;
+        try {
+          const url = `${TEST_SERVER}/image/a?plugin-size-reject=${Date.now()}`;
+          // One after the other: concurrent gets would share one download.
+          let failures = 0;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            failures += await over.get(url).then(() => 0, () => 1);
+          }
+          rejected = { failures, cached: await over.has(url), ...(await counts()) };
+        } finally {
+          await over.destroy();
+        }
+
+        return {
+          ok:
+            accepted.r1Cache === false && accepted.r2Cache === true && accepted.bytesMatch &&
+            accepted.writes === 1 && accepted.reads === 1 && accepted.requests >= 2 &&
+            rejected.failures === 2 && !rejected.cached && rejected.writes === 2 && rejected.reads === 0,
+          data: { accepted, rejected },
+        };
       },
     },
     {

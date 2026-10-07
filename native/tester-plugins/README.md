@@ -30,7 +30,7 @@ media-cache stack.
 
 | Type name      | Hooks                               | Config                |
 |----------------|-------------------------------------|-----------------------|
-| `xor-encrypt`  | `cacheWillWrite`, `cacheWillRead`   | `key: int` (0-255)    |
+| `size-guard`   | `cacheWillWrite` (rejects over `maxBytes`; never modifies the file) | `maxBytes: int` (default 1 MiB) |
 | `hook-counter` | every hook (invocation count only)  | _(none)_              |
 | `key-prefix`   | `cacheKeyWillResolve`               | `prefix: string`      |
 | `evict-veto`   | `cacheWillEvict`                    | `protectedPrefix: string` |

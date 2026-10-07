@@ -1,7 +1,7 @@
 # Dispatches op 'plugins-loaded' via deep link. Verifies that the
 # tester-plugins shared library (libtester_plugins.so on Android,
 # DemoPlugins pod on iOS) is linked and that all four factories
-# (xor-encrypt / hook-counter / key-prefix / evict-veto) can be
+# (size-guard / hook-counter / key-prefix / evict-veto) can be
 # instantiated from a ScalarConfig.
 appId: ${APP_ID}
 ---

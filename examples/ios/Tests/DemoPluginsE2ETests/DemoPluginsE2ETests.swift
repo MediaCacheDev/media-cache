@@ -6,7 +6,7 @@
 // integration would be. The `DemoPlugins` SwiftPM target compiles
 // `demo_plugins.cpp` once at package-build time, its
 // `__attribute__((constructor))` fires when the test binary loads, and
-// from then on `NativeCustomCachePlugin(type: "xor-encrypt", ...)` just
+// from then on `NativeCustomCachePlugin(type: "size-guard", ...)` just
 // works.
 //
 // Importantly, test-app-ios depends on MediaCacheKit purely as an
@@ -32,7 +32,7 @@ final class DemoPluginsE2ETests: XCTestCase {
             mc_demo_plugins_loaded(), 1,
             "DemoPlugins target is not linked; __attribute__((constructor)) did not run"
         )
-        for typeName in ["xor-encrypt", "hook-counter", "key-prefix", "evict-veto"] {
+        for typeName in ["size-guard", "hook-counter", "key-prefix", "evict-veto"] {
             XCTAssertTrue(
                 NativeCustomCachePlugin.isRegistered(type: typeName),
                 "expected factory '\(typeName)' to be registered"
@@ -40,46 +40,65 @@ final class DemoPluginsE2ETests: XCTestCase {
         }
     }
 
-    // MARK: - XOR round-trip (cacheWillWrite + cacheWillRead)
+    // MARK: - Size guard (cacheWillWrite observes or rejects)
 
-    func testXorEncryptWritesCiphertextOnMiss_andDecryptsOnHit() async throws {
-        // 4-byte payload keeps the assertion code trivial; the XOR key 0x42
-        // matches the plugin default in demo_plugins.cpp.
+    func testSizeGuardCachesABodyWithinTheLimit_unmodified() async throws {
         let server = try makeServer(body: "ABCD")
         defer { server.stop() }
 
         let cache = makeCache(plugins: [
-            NativeCustomCachePlugin(type: "xor-encrypt", config: ["key": 0x42]),
+            NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 8]),
             NativeCustomCachePlugin(type: "hook-counter"),
         ])
 
-        let url = server.url("/xor")
+        let url = server.url("/small")
 
-        // First get: cold miss → cacheWillWrite fires → on-disk file is
-        // ciphertext. (cacheWillRead does NOT fire on a miss by contract.)
+        // Miss: cacheWillWrite fires and accepts. (cacheWillRead does NOT
+        // fire on a miss by contract.)
         guard let first = (try await cache.get(url).value) else {
             return XCTFail("expected first get() to succeed")
         }
         XCTAssertFalse(first.fromCache)
-        let afterWrite = try Data(contentsOf: URL(fileURLWithPath: first.src))
-        XCTAssertEqual(afterWrite.count, 4)
-        XCTAssertEqual(afterWrite[0], UInt8(ascii: "A") ^ 0x42)
-        XCTAssertEqual(afterWrite[3], UInt8(ascii: "D") ^ 0x42)
+        XCTAssertEqual(String(data: try first.data(), encoding: .utf8), "ABCD")
         XCTAssertEqual(mc_demo_get_counter("cacheWillWrite"), 1)
         XCTAssertEqual(mc_demo_get_counter("cacheWillRead"), 0)
 
-        // Second get: hit → cacheWillRead fires → XOR self-inverts back to
-        // plaintext on disk.
+        // Hit: cacheWillRead fires, and the stored bytes are the response's -
+        // the hooks never modify the file.
         guard let second = (try await cache.get(url).value) else {
             return XCTFail("expected second get() to succeed")
         }
         XCTAssertTrue(second.fromCache)
-        let afterRead = try Data(contentsOf: URL(fileURLWithPath: second.src))
-        XCTAssertEqual(String(data: afterRead, encoding: .utf8), "ABCD")
+        XCTAssertEqual(String(data: try second.data(), encoding: .utf8), "ABCD")
         XCTAssertEqual(mc_demo_get_counter("cacheWillWrite"), 1)
         XCTAssertEqual(mc_demo_get_counter("cacheWillRead"), 1)
 
         XCTAssertEqual(mc_demo_get_counter("requestWillStart"), 2)
+    }
+
+    func testSizeGuardRejectsABodyOverTheLimit_andCachesNothing() async throws {
+        let server = try makeServer(body: "0123456789")
+        defer { server.stop() }
+
+        let cache = makeCache(plugins: [
+            NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 8]),
+            NativeCustomCachePlugin(type: "hook-counter"),
+        ])
+
+        let url = server.url("/large")
+
+        for attempt in 1...2 {
+            do {
+                _ = try await cache.get(url).value
+                XCTFail("get #\(attempt) should fail: the body is over maxBytes")
+            } catch {}
+        }
+
+        // Both gets downloaded and were rejected: had the first been cached,
+        // the second would have been a hit (a read, not a second write).
+        XCTAssertEqual(mc_demo_get_counter("cacheWillWrite"), 2)
+        XCTAssertEqual(mc_demo_get_counter("cacheWillRead"), 0)
+        XCTAssertTrue(cache.entries.isEmpty, "a rejected download must not be cached")
     }
 
     // MARK: - Key-prefix (cacheKeyWillResolve)

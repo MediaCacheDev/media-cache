@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.description  = <<-DESC
     Compiles the shared `tester-plugins/demo_plugins.cpp` (symlinked from
     `ios/DemoPlugins/`) into the test-app-rn iOS binary so the four demo
-    plugin factories (xor-encrypt / hook-counter / key-prefix / evict-veto)
+    plugin factories (size-guard / hook-counter / key-prefix / evict-veto)
     auto-register at process launch. Also ships a minimal React Native
     native module `DemoPluginCounters` that lets Detox tests query and
     reset the per-hook counters from JavaScript.

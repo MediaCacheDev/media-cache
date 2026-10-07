@@ -19,7 +19,7 @@ class DemoPluginCounters {
 
   /// `true` when libtester_plugins has been dynamically linked and its
   /// `__attribute__((constructor))` has fired - which is the signal that
-  /// the four demo factories (xor-encrypt / hook-counter / key-prefix /
+  /// the four demo factories (size-guard / hook-counter / key-prefix /
   /// evict-veto) are registered in the C++ `CachePluginRegistry`.
   static Future<bool> pluginsLoaded() async {
     final result = await _channel.invokeMethod<bool>('pluginsLoaded');

@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
     Compiles the shared `tester-plugins/demo_plugins.cpp` and
     `tester-plugins/demo_eviction_policies.cpp` (symlinked from
     `ios/DemoPlugins/`) into the test-app-ionic App binary so the
-    four demo CachePlugin factories (xor-encrypt / hook-counter /
+    four demo CachePlugin factories (size-guard / hook-counter /
     key-prefix / evict-veto) and the three demo IEvictionPolicy
     factories (fifo / priority-prefix / evict-none) auto-register at
     process launch. Also ships a minimal Capacitor plugin -

@@ -5,7 +5,7 @@ package dev.mediacache.demo.android
  * libtester_plugins.so (symlinked from repo-root `tester-plugins/`).
  *
  * libtester_plugins.so auto-registers four demo `CachePlugin` factories
- * (`xor-encrypt`, `hook-counter`, `key-prefix`, `evict-veto`) via
+ * (`size-guard`, `hook-counter`, `key-prefix`, `evict-veto`) via
  * `__attribute__((constructor))` when loaded. These counters let the
  * instrumented test suite assert hook invocation counts without any
  * Kotlin-side bookkeeping.

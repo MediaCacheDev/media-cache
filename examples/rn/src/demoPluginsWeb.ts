@@ -7,7 +7,7 @@
  *
  * Why twins rather than one implementation: a plugin's hooks run inside the
  * engine, and RN has two. The C++ engine is compiled into the app and named by
- * `plugins: ['xor-encrypt']` on the native backend; the JS engine takes the
+ * `plugins: ['size-guard']` on the native backend; the JS engine takes the
  * objects themselves on `JsMediaCache.create`. The six hook names are the same on
  * both sides, so these are two implementations of one plugin and the
  * `plugin-*` ops can assert the same things on every platform.
@@ -42,20 +42,16 @@ export interface JsPlugin {
   handlerDidError?(ctx: unknown, error: Error): null;
 }
 
-/** XOR is self-inverse, so one routine serves write and read - as in C++. */
-function xorBytes(data: ArrayBuffer, key: number): ArrayBuffer {
-  const src = new Uint8Array(data);
-  const out = new Uint8Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = src[i] ^ key;
-  return out.buffer;
-}
-
 export const demoWebPlugins = {
-  /** Ciphertext at rest; plaintext to the caller. */
-  xorEncrypt: (key = 0x42): JsPlugin => ({
-    type: 'xor-encrypt',
-    cacheWillWrite: (_ctx, data) => xorBytes(data, key),
-    cacheWillRead: (_ctx, data) => xorBytes(data, key),
+  /** Refuses to cache a body over `maxBytes`: the get fails and nothing is stored. */
+  sizeGuard: (maxBytes = 1024 * 1024): JsPlugin => ({
+    type: 'size-guard',
+    cacheWillWrite: (_ctx, data) => {
+      if (data.byteLength > maxBytes) {
+        throw new Error(`size-guard: ${data.byteLength} bytes exceeds maxBytes ${maxBytes}`);
+      }
+      return data;
+    },
   }),
 
   /** Observational only: records every firing, changes nothing. */

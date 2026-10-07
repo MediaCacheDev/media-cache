@@ -24,8 +24,8 @@ import java.util.UUID
  * End-to-end plugin tests for test-app-android.
  *
  * Mirrors `test-app-ios/Tests/DemoPluginsE2ETests/DemoPluginsE2ETests.swift`
- * so the same four cases - sanity / XOR round-trip / key-prefix / eviction
- * veto - run bit-identically against the same shared C++ plugin sources
+ * so the same cases - sanity / size guard / key-prefix / eviction veto - run
+ * bit-identically against the same shared C++ plugin sources
  * (`tester-plugins/demo_plugins.cpp`).
  *
  * The plugin .so is built by `app/src/main/cpp/CMakeLists.txt` (linked
@@ -61,7 +61,7 @@ class PluginE2ETest {
             "libtester_plugins.so is not linked; __attribute__((constructor)) did not run",
             DemoPluginCounters.pluginsLoaded()
         )
-        for (type in listOf("xor-encrypt", "hook-counter", "key-prefix", "evict-veto")) {
+        for (type in listOf("size-guard", "hook-counter", "key-prefix", "evict-veto")) {
             assertTrue(
                 "expected factory '$type' to be registered",
                 NativeCustomCachePlugin.isRegistered(type)
@@ -69,39 +69,62 @@ class PluginE2ETest {
         }
     }
 
-    // ─── XOR round-trip (cacheWillWrite + cacheWillRead) ───────────────
+    // ─── Size guard (cacheWillWrite observes or rejects) ───────────────
 
     @Test
-    fun xorEncryptWritesCiphertextOnMiss_andDecryptsOnHit() = runBlocking {
-        // 4-byte payload keeps the assertion code trivial; XOR key 0x42
-        // matches the plugin default in demo_plugins.cpp.
-        enqueue("ABCD")
+    fun sizeGuardCachesABodyWithinTheLimit_unmodified() = runBlocking {
         enqueue("ABCD")
         val cache = makeCache(
             plugins = listOf(
-                NativeCustomCachePlugin("xor-encrypt", mapOf("key" to 0x42L)),
+                NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 8L)),
                 NativeCustomCachePlugin("hook-counter"),
             )
         )
 
-        val url = server.url("/xor").toString()
+        val url = server.url("/small").toString()
 
+        // Miss: cacheWillWrite fires and accepts. cacheWillRead does not fire on a miss.
         val first = cache.get(url).await() ?: error("expected first get() to succeed")
         assertFalse(first.fromCache)
-        val afterWrite = File(first.src).readBytes()
-        assertEquals(4, afterWrite.size)
-        assertEquals(('A'.code xor 0x42).toByte(), afterWrite[0])
-        assertEquals(('D'.code xor 0x42).toByte(), afterWrite[3])
+        assertEquals("ABCD", first.text())
         assertEquals(1, DemoPluginCounters.get("cacheWillWrite"))
         assertEquals(0, DemoPluginCounters.get("cacheWillRead"))
 
+        // Hit: cacheWillRead fires, and the stored bytes are the response's -
+        // the hooks never modify the file.
         val second = cache.get(url).await() ?: error("expected second get() to succeed")
         assertTrue(second.fromCache)
-        val afterRead = File(second.src).readBytes()
-        assertEquals("ABCD", String(afterRead, Charsets.UTF_8))
+        assertEquals("ABCD", second.text())
         assertEquals(1, DemoPluginCounters.get("cacheWillWrite"))
         assertEquals(1, DemoPluginCounters.get("cacheWillRead"))
         assertEquals(2, DemoPluginCounters.get("requestWillStart"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun sizeGuardRejectsABodyOverTheLimit_andCachesNothing() = runBlocking {
+        enqueue("0123456789")
+        enqueue("0123456789")
+        val cache = makeCache(
+            plugins = listOf(
+                NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 8L)),
+                NativeCustomCachePlugin("hook-counter"),
+            )
+        )
+
+        val url = server.url("/large").toString()
+
+        repeat(2) { attempt ->
+            val result = runCatching { cache.get(url).await() }
+            assertTrue("get #${attempt + 1} should fail: the body is over maxBytes", result.isFailure)
+        }
+
+        // Both gets downloaded and were rejected: had the first been cached,
+        // the second would have been a hit.
+        assertEquals(2, server.requestCount)
+        assertEquals(2, DemoPluginCounters.get("cacheWillWrite"))
+        assertEquals(0, DemoPluginCounters.get("cacheWillRead"))
+        assertTrue("a rejected download must not be cached", cache.listAll().isEmpty())
     }
 
     // ─── Key-prefix (cacheKeyWillResolve) ──────────────────────────────

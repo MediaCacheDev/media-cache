@@ -11,7 +11,7 @@
 //
 //   Type name      | Hooks                               | Config
 //   ---------------+-------------------------------------+---------------------
-//   "xor-encrypt"  | cacheWillWrite, cacheWillRead       | key: int (0-255)
+//   "size-guard"   | cacheWillWrite (rejects, read-only) | maxBytes: int
 //   "hook-counter" | every hook (counts invocations)     | (none)
 //   "key-prefix"   | cacheKeyWillResolve                 | prefix: string
 //   "evict-veto"   | cacheWillEvict                      | protectedPrefix: str
@@ -49,7 +49,7 @@ void mc_demo_reset_counters(void);
 // been loaded into the process). Useful as the first assertion in every
 // e2e test so we fail fast with a clear message if the CMake / Podspec
 // wiring is wrong, rather than spending 30 seconds waiting for a
-// createCachePluginFromFactory("xor-encrypt") call to silently return
+// createCachePluginFromFactory("size-guard") call to silently return
 // nullptr.
 int mc_demo_plugins_loaded(void);
 
