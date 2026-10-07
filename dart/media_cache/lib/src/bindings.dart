@@ -680,6 +680,14 @@ typedef McRequestRangeDart = void Function(
 typedef McSessionPlayerIdleNative = Void Function(Pointer<Void> session);
 typedef McSessionPlayerIdleDart = void Function(Pointer<Void> session);
 
+typedef McSessionReadBlockingNative = Int32 Function(Pointer<Void> cache,
+    Pointer<Void> session, Int64 fromBytes, Int64 toBytes, Pointer<Uint8> buffer, Size bufferSize);
+typedef McSessionReadBlockingDart = int Function(Pointer<Void> cache,
+    Pointer<Void> session, int fromBytes, int toBytes, Pointer<Uint8> buffer, int bufferSize);
+
+typedef McSessionTotalSizeNative = Int64 Function(Pointer<Void> session);
+typedef McSessionTotalSizeDart = int Function(Pointer<Void> session);
+
 // ── Total size ───────────────────────────────────────────────────────────
 typedef McGetTotalSizeNative = Int64 Function(
     Pointer<Void> cache, Pointer<Utf8> key);
@@ -1101,6 +1109,8 @@ class MediaCacheBindings {
   late final McReadBlockingDart readBlocking;
   late final McRequestRangeDart requestRange;
   late final McSessionPlayerIdleDart sessionPlayerIdle;
+  late final McSessionReadBlockingDart sessionReadBlocking;
+  late final McSessionTotalSizeDart sessionTotalSize;
   late final McGetTotalSizeDart getTotalSize;
   late final McGetBufferedRangesDart getBufferedRanges;
   late final McOnEventDart onEvent;
@@ -1266,6 +1276,12 @@ class MediaCacheBindings {
     sessionPlayerIdle =
         _lib.lookupFunction<McSessionPlayerIdleNative, McSessionPlayerIdleDart>(
             'mc_session_player_idle');
+    sessionReadBlocking =
+        _lib.lookupFunction<McSessionReadBlockingNative, McSessionReadBlockingDart>(
+            'mc_session_read_blocking');
+    sessionTotalSize =
+        _lib.lookupFunction<McSessionTotalSizeNative, McSessionTotalSizeDart>(
+            'mc_session_total_size');
     getTotalSize =
         _lib.lookupFunction<McGetTotalSizeNative, McGetTotalSizeDart>(
             'mc_get_total_size');

@@ -154,6 +154,7 @@ object NativeBridge {
     external fun setOnline(observerPtr: Long, online: Boolean)
 
     // Data path
+    /** Blocking read of what the cache holds for [key]; never a network-only session's bytes. */
     external fun readBlocking(ptr: Long, key: String, offset: Long,
                               buffer: ByteArray, bufferOffset: Int, length: Int): Int
     external fun getTotalSize(ptr: Long, key: String): Long
@@ -219,6 +220,14 @@ object NativeBridge {
         stallTimeoutMs: Long = 0,
     )
     external fun destroySession(sessionPtr: Long)
+    /**
+     * A player's blocking read of what its session streams: a network-only
+     * session's bytes come from its memory buffer, any other's from the cache.
+     */
+    external fun sessionReadBlocking(ptr: Long, sessionPtr: Long, offset: Long,
+                                     buffer: ByteArray, bufferOffset: Int, length: Int): Int
+    /** The session's resource size, -1 while unknown. */
+    external fun sessionTotalSize(sessionPtr: Long): Long
     external fun sessionRequestRange(sessionPtr: Long, fromBytes: Long, toBytes: Long)
     external fun sessionPlayerIdle(sessionPtr: Long)
     /**

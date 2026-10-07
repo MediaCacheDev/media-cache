@@ -1115,6 +1115,35 @@ class MediaCacheChannel {
     });
   }
 
+  /// A player's read of what the session streams - a network-only session's
+  /// bytes live in its memory buffer, never under the key.
+  Future<Uint8List> sessionReadBlocking(int sessionPtr, int fromBytes, int toBytes) async {
+    _checkDisposed();
+    final size = toBytes - fromBytes;
+    if (size <= 0) return Uint8List(0);
+    final result = await _channel.invokeMethod<Uint8List>('sessionReadBlocking', {
+      'cachePtr': _cachePtr,
+      'sessionPtr': sessionPtr,
+      'offset': fromBytes,
+      'length': size,
+    });
+    if (result == null) {
+      _log.warn(LogEvents.storageReadFailed, () => {
+            LogFields.fromBytes: fromBytes,
+            LogFields.rangeLength: size,
+            LogFields.reason: 'null-result',
+          });
+      return Uint8List(0);
+    }
+    return result;
+  }
+
+  Future<int> sessionTotalSize(int sessionPtr) async {
+    return await _channel.invokeMethod<int>('sessionTotalSize', {
+      'sessionPtr': sessionPtr,
+    }) ?? -1;
+  }
+
   Future<int> getTotalSize(String key) async {
     _checkDisposed();
     return await _channel.invokeMethod<int>('getTotalSize', {

@@ -459,7 +459,7 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         eviction_->setPluginRegistry(pluginRegistry_.get());
     }
 
-    reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_, sessionBuffers_.get());
+    reader_ = std::make_unique<BlockingReader>(*store_, *teeBuffer_);
     reader_->setLog(log_);
 
     metrics_ = std::make_unique<MetricsCollector>(*events_);
@@ -1158,6 +1158,25 @@ int MediaCache::readBlockingInto(
     return reader_->readBlockingInto(key, fromBytes, toBytes, dest, destSize, timeout);
 }
 
+std::optional<std::vector<uint8_t>> MediaCache::readSessionBlocking(
+    const StreamingSession& session, int64_t fromBytes, int64_t toBytes,
+    std::chrono::milliseconds timeout) {
+    if (auto buffer = session.buffer()) {
+        return reader_->readBuffered(*buffer, fromBytes, toBytes, timeout);
+    }
+    return reader_->readBlocking(session.key(), fromBytes, toBytes, timeout);
+}
+
+int MediaCache::readSessionBlockingInto(
+    const StreamingSession& session, int64_t fromBytes, int64_t toBytes,
+    uint8_t* dest, size_t destSize,
+    std::chrono::milliseconds timeout) {
+    if (auto buffer = session.buffer()) {
+        return reader_->readBufferedInto(*buffer, fromBytes, toBytes, dest, destSize, timeout);
+    }
+    return reader_->readBlockingInto(session.key(), fromBytes, toBytes, dest, destSize, timeout);
+}
+
 std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
     auto entry = index_->get(key);
     if (!entry.has_value() || entry->totalSize <= 0) return std::nullopt;
@@ -1185,7 +1204,6 @@ MediaCache::CacheStats MediaCache::stats() const {
 }
 
 int64_t MediaCache::getTotalSize(const std::string& key) const {
-    if (auto buffer = sessionBuffers_->find(key)) return buffer->totalSize();
     auto entry = getMetadata(key);
     return entry.has_value() ? entry->totalSize : -1;
 }

@@ -2930,9 +2930,35 @@ class StreamingSession {
     }
   }
 
+  /// Reads what this session streams, waiting for the bytes to land. A
+  /// network-only session's bytes live only in its memory buffer, so they
+  /// are read here and never by [MediaCache.readBlocking] on the key.
   Future<Uint8List> read(int fromBytes, int toBytes) async {
     if (_destroyed) return Uint8List(0);
-    return _cache.readBlocking(key, fromBytes, toBytes);
+    _cache._checkDisposed();
+    if (MediaCache._useChannel) {
+      return _cache._channel!.sessionReadBlocking(_sessionHandle, fromBytes, toBytes);
+    }
+    final size = toBytes - fromBytes;
+    if (size <= 0) return Uint8List(0);
+    final buffer = calloc<Uint8>(size);
+    try {
+      final bytesRead = MediaCache._bindings!.sessionReadBlocking(
+          _cache._native, _session!, fromBytes, toBytes, buffer, size);
+      if (bytesRead <= 0) return Uint8List(0);
+      return Uint8List.fromList(buffer.asTypedList(bytesRead));
+    } finally {
+      calloc.free(buffer);
+    }
+  }
+
+  /// The resource size this session knows, -1 while unknown.
+  Future<int> totalSize() async {
+    if (_destroyed) return -1;
+    if (MediaCache._useChannel) {
+      return _cache._channel!.sessionTotalSize(_sessionHandle);
+    }
+    return MediaCache._bindings!.sessionTotalSize(_session!);
   }
 
   Future<void> playerIdle() async {

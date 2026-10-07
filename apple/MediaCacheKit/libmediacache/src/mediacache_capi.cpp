@@ -949,6 +949,23 @@ int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64
     MC_CAPI_EXIT("mc_read_blocking", -1);
 }
 
+int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t fromBytes,
+                             int64_t toBytes, uint8_t* buffer, size_t buffer_size) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(cache != nullptr && session != nullptr, "mc_session_read_blocking",
+                    "null-handle", -1);
+    return cast(cache)->readSessionBlockingInto(*castSession(session)->session, fromBytes,
+                                                toBytes, buffer, buffer_size);
+    MC_CAPI_EXIT("mc_session_read_blocking", -1);
+}
+
+int64_t mc_session_total_size(mc_session_t session) {
+    MC_CAPI_ENTER();
+    MC_CAPI_REQUIRE(session != nullptr, "mc_session_total_size", "null-handle", -1);
+    return castSession(session)->session->totalSize();
+    MC_CAPI_EXIT("mc_session_total_size", -1);
+}
+
 void mc_request_range(mc_session_t session, int64_t fromBytes, int64_t toBytes) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(session != nullptr, "mc_request_range", "null-handle");

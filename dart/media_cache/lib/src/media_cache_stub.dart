@@ -213,6 +213,7 @@ class StreamingSession {
       throw UnsupportedError(_kUnsupported);
   Future<Uint8List> read(int fromBytes, int toBytes) async =>
       throw UnsupportedError(_kUnsupported);
+  Future<int> totalSize() async => throw UnsupportedError(_kUnsupported);
   Future<void> playerIdle() async => throw UnsupportedError(_kUnsupported);
   Future<List<ByteRange>> bufferedRanges() async =>
       throw UnsupportedError(_kUnsupported);

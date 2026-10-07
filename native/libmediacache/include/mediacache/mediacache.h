@@ -662,8 +662,17 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
                                     int download_mode, const char* cache_strategy,
                                     const mc_get_options_t* options);
 void mc_destroy_session(mc_session_t session);
+// Blocking read of what the cache holds for `key`. Never a network-only
+// session's bytes: a player reads its own session with mc_session_read_blocking.
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
                      uint8_t* buffer, size_t buffer_size);
+// A player's blocking read of what `session` streams: a network-only session's
+// bytes come from its memory buffer, any other session's from the cache (as
+// mc_read_blocking on its key). Returns bytes copied, or -1 on timeout.
+int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t fromBytes,
+                             int64_t toBytes, uint8_t* buffer, size_t buffer_size);
+// The session's resource size in bytes, -1 while unknown.
+int64_t mc_session_total_size(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t fromBytes, int64_t toBytes);
 void mc_session_player_idle(mc_session_t session);
 

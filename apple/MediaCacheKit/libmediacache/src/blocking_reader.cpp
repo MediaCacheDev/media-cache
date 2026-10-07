@@ -3,13 +3,8 @@
 
 namespace mediacache {
 
-BlockingReader::BlockingReader(RangeStore& store, TeeBuffer& teeBuffer,
-                               const SessionBuffers* sessionBuffers)
-    : store_(store), teeBuffer_(teeBuffer), sessionBuffers_(sessionBuffers) {}
-
-std::shared_ptr<SessionBuffer> BlockingReader::sessionBufferFor(const std::string& key) const {
-    return sessionBuffers_ ? sessionBuffers_->find(key) : nullptr;
-}
+BlockingReader::BlockingReader(RangeStore& store, TeeBuffer& teeBuffer)
+    : store_(store), teeBuffer_(teeBuffer) {}
 
 bool BlockingReader::waitForRange(const std::string& key, int64_t fromBytes, int64_t toBytes,
                                   std::chrono::milliseconds timeout) {
@@ -29,14 +24,24 @@ bool BlockingReader::waitForBuffered(SessionBuffer& buffer, int64_t fromBytes, i
     return cv_.wait_for(lock, timeout, [&]() { return buffer.contains(fromBytes, toBytes); });
 }
 
+std::optional<std::vector<uint8_t>> BlockingReader::readBuffered(
+    SessionBuffer& buffer, int64_t fromBytes, int64_t toBytes,
+    std::chrono::milliseconds timeout) {
+    if (!waitForBuffered(buffer, fromBytes, toBytes, timeout)) return std::nullopt;
+    return buffer.read(fromBytes, toBytes);
+}
+
+int BlockingReader::readBufferedInto(
+    SessionBuffer& buffer, int64_t fromBytes, int64_t toBytes,
+    uint8_t* dest, size_t destSize,
+    std::chrono::milliseconds timeout) {
+    if (!waitForBuffered(buffer, fromBytes, toBytes, timeout)) return -1;
+    return buffer.read(fromBytes, toBytes, dest, destSize);
+}
+
 std::optional<std::vector<uint8_t>> BlockingReader::readBlocking(
     const std::string& key, int64_t fromBytes, int64_t toBytes,
     std::chrono::milliseconds timeout) {
-
-    if (auto buffer = sessionBufferFor(key)) {
-        if (!waitForBuffered(*buffer, fromBytes, toBytes, timeout)) return std::nullopt;
-        return buffer->read(fromBytes, toBytes);
-    }
 
     teeBuffer_.setReadCursor(key, fromBytes);
 
@@ -65,11 +70,6 @@ int BlockingReader::readBlockingInto(
     const std::string& key, int64_t fromBytes, int64_t toBytes,
     uint8_t* dest, size_t destSize,
     std::chrono::milliseconds timeout) {
-
-    if (auto buffer = sessionBufferFor(key)) {
-        if (!waitForBuffered(*buffer, fromBytes, toBytes, timeout)) return -1;
-        return buffer->read(fromBytes, toBytes, dest, destSize);
-    }
 
     teeBuffer_.setReadCursor(key, fromBytes);
 

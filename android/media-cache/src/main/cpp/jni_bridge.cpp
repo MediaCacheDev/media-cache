@@ -673,6 +673,31 @@ Java_dev_mediacache_NativeBridge_sessionRequestRange(JNIEnv*, jobject, jlong ses
     toSession(sessionPtr)->session->requestRange(start, end);
 }
 
+JNIEXPORT jint JNICALL
+Java_dev_mediacache_NativeBridge_sessionReadBlocking(JNIEnv* env, jobject, jlong ptr,
+                                                     jlong sessionPtr, jlong offset,
+                                                     jbyteArray buffer, jint bufferOffset,
+                                                     jint length) {
+    auto* cache = toCache(ptr);
+    // Held for the whole wait so a concurrent destroySession can't free it.
+    auto session = toSession(sessionPtr)->session;
+    jbyte* arrayPtr = env->GetByteArrayElements(buffer, nullptr);
+    if (!arrayPtr) return -1;
+
+    int result = cache->readSessionBlockingInto(
+        *session, offset, offset + length,
+        reinterpret_cast<uint8_t*>(arrayPtr + bufferOffset),
+        static_cast<size_t>(length));
+
+    env->ReleaseByteArrayElements(buffer, arrayPtr, 0);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL
+Java_dev_mediacache_NativeBridge_sessionTotalSize(JNIEnv*, jobject, jlong sessionPtr) {
+    return toSession(sessionPtr)->session->totalSize();
+}
+
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_sessionPlayerIdle(JNIEnv*, jobject, jlong sessionPtr) {
     toSession(sessionPtr)->session->playerIdle();

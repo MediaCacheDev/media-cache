@@ -232,8 +232,17 @@ mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* key,
 /* 1 if `type` is a built-in strategy or has a registered C++ factory, else 0. */
 int mc_is_known_strategy_type(const char* _Nullable type);
 void mc_destroy_session(mc_session_t _Nullable session);
+/* Blocking read of what the cache holds for `key`; never a network-only
+   session's bytes. A player reads its own session with mc_session_read_blocking. */
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
+/* A player's blocking read of what `session` streams: a network-only session's
+   bytes come from its memory buffer, any other's from the cache. Returns bytes
+   copied, or -1 on timeout. */
+int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t start, int64_t end,
+                             uint8_t* buffer, size_t buffer_size);
+/* The session's resource size in bytes, -1 while unknown. */
+int64_t mc_session_total_size(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
 /* Issue a seconds-based prefetch. Returns the byte count actually requested,

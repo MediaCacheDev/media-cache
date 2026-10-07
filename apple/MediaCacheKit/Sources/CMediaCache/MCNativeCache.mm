@@ -584,6 +584,10 @@ static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& bod
 - (void)setTotalSize:(int64_t)totalSize {
     (*_sessionPtr)->setTotalSize(totalSize);
 }
+
+- (int64_t)totalSize {
+    return (*_sessionPtr)->totalSize();
+}
 - (void)playerIdle {
     (*_sessionPtr)->playerIdle();
 }
@@ -1409,6 +1413,16 @@ toNativeListener(MCEventHandler handler) {
     std::vector<uint8_t> buf(length);
     int n = _cache->readBlockingInto(std::string(key.UTF8String), fromBytes, toBytes, buf.data(), length,
                                      std::chrono::milliseconds(timeoutMs));
+    if (n <= 0) return nil;
+    return [NSData dataWithBytes:buf.data() length:n];
+}
+
+- (NSData *)readBlockingSession:(MCStreamingSession *)session fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
+    int length = (int)(toBytes - fromBytes);
+    if (length <= 0) return nil;
+    std::shared_ptr<mediacache::StreamingSession> native = *session.sessionPtr;
+    std::vector<uint8_t> buf(length);
+    int n = _cache->readSessionBlockingInto(*native, fromBytes, toBytes, buf.data(), length);
     if (n <= 0) return nil;
     return [NSData dataWithBytes:buf.data() length:n];
 }

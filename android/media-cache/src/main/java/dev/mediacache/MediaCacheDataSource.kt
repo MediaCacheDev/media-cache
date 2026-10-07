@@ -243,7 +243,12 @@ class MediaCacheDataSource(
             VideoDownloadMode.PROGRESSIVE -> 0
         }
 
-        totalSize = NativeBridge.getTotalSize(nativeCachePtr, currentKey)
+        // The player reads through this session, and so learns the size from
+        // it: a network-only session's size is its own, not the cache's.
+        sessionPtr = createStreamingSessionNative(
+            nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+            streamOptions)
+        totalSize = NativeBridge.sessionTotalSize(sessionPtr)
 
         if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
             remainingBytes = dataSpec.length
@@ -257,11 +262,6 @@ class MediaCacheDataSource(
             VideoDownloadMode.FULL -> {
                 // Use factory-level persistent background session for the full download
                 factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
-
-                // Create a lightweight read session
-                sessionPtr = createStreamingSessionNative(
-                    nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
-                    streamOptions)
 
                 // If seeking ahead of what's cached, start a second download from seek position
                 if (currentOffset > 0 && totalSize > 0) {
@@ -299,9 +299,6 @@ class MediaCacheDataSource(
                 }
             }
             VideoDownloadMode.PROGRESSIVE -> {
-                sessionPtr = createStreamingSessionNative(
-                    nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
-                    streamOptions)
                 val windowEnd = if (totalSize > 0) {
                     min(currentOffset + effectiveWindowBytes, totalSize)
                 } else {
@@ -351,8 +348,8 @@ class MediaCacheDataSource(
         if (downloadMode == VideoDownloadMode.PROGRESSIVE) {
             var result: Int
             while (true) {
-                result = NativeBridge.readBlocking(
-                    nativeCachePtr, currentKey, currentOffset, buffer, offset, toRead
+                result = NativeBridge.sessionReadBlocking(
+                    nativeCachePtr, sessionPtr, currentOffset, buffer, offset, toRead
                 )
                 if (result > 0 || !opened) break
                 // One of these is a hiccup; a run of them is a visible stall,
@@ -373,16 +370,16 @@ class MediaCacheDataSource(
             if (!opened) return C.RESULT_END_OF_INPUT
             bytesRead = result
         } else {
-            var result = NativeBridge.readBlocking(
-                nativeCachePtr, currentKey, currentOffset, buffer, offset, toRead
+            var result = NativeBridge.sessionReadBlocking(
+                nativeCachePtr, sessionPtr, currentOffset, buffer, offset, toRead
             )
             if (result <= 0 && remainingBytes == C.LENGTH_UNSET.toLong()) {
                 refreshTotalSizeIfNeeded()
                 if (remainingBytes == 0L) return C.RESULT_END_OF_INPUT
                 if (remainingBytes > 0) {
                     val retryRead = minOf(length.toLong(), remainingBytes).toInt()
-                    result = NativeBridge.readBlocking(
-                        nativeCachePtr, currentKey, currentOffset, buffer, offset, retryRead
+                    result = NativeBridge.sessionReadBlocking(
+                        nativeCachePtr, sessionPtr, currentOffset, buffer, offset, retryRead
                     )
                 }
             }
@@ -440,7 +437,7 @@ class MediaCacheDataSource(
 
     private fun refreshTotalSizeIfNeeded() {
         if (totalSize <= 0) {
-            val ts = NativeBridge.getTotalSize(nativeCachePtr, currentKey)
+            val ts = NativeBridge.sessionTotalSize(sessionPtr)
             if (ts > 0) {
                 totalSize = ts
                 if (remainingBytes == C.LENGTH_UNSET.toLong()) {

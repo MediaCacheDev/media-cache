@@ -4347,7 +4347,7 @@ Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (defau
 
 A progressive video streamed under `network-only` is held in memory too, never written. The session keeps a window around the playback position and drops what lies furthest behind it; seeking back fetches those bytes again. The cache gets no entry for the video, and a cached copy of it is neither read nor changed. `prefetchStream` does nothing under `network-only`, since there is nothing it may keep.
 
-- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `networkOnlyMaxBytes` per video.
+- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `networkOnlyMaxBytes` per video. The streamed bytes are read through the session (`StreamingSession.read`, `mc_session_read_blocking`). A by-key read (`readBlocking`, `readRange`, `data()`) of the same key keeps returning the cached copy, and so does a cache-first session of that key playing at the same time.
 - **JS core** (web, and the JS engine in React Native and Capacitor): at most 50 MB per video. The MSE feed fetches at most 25 MB ahead and always downloads progressively, whatever `downloadMode` says. Under a Service Worker, `handle.src` carries a `__mcno` tag, and the worker passes those requests straight to the network instead of serving or filling the cache.
 
 ### `pin` vs TTL
@@ -11059,7 +11059,7 @@ await controller.dispose();
 
 Coming from `video_player`, swap the dependency and the import; `networkUrl`, `file`, `asset` and `contentUri` controllers behave exactly as upstream and don't touch the cache.
 
-The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that calls `mc_read_blocking` via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
+The Flutter video player is built on forked versions of the official `video_player`, `video_player_android` and `video_player_avfoundation` plugins (`media_cache_video_player` / `media_cache_video_player_android` / `media_cache_video_player_avfoundation`). On Android, ExoPlayer reads through a `MediaCacheDataSource` from `media-cache-android` that reads its streaming session (`readSessionBlockingInto`) via JNI. On iOS, AVPlayer reads through a `CacheResourceLoaderDelegate` (Obj-C++) from `MediaCacheKit` via the `mediacache://` custom URL scheme.
 
 <!-- docs:/platforms -->
 
@@ -11084,7 +11084,8 @@ final session = cache.createStreamingSession(
 
 session.requestRange(0, 2 * 1024 * 1024);
 final ranges = session.bufferedRanges();
-final data = session.read(0, 65536);
+final data = session.read(0, 65536);   // the session's bytes, in memory under network-only
+final size = session.totalSize();      // -1 while unknown
 session.playerIdle();
 
 session.destroy();
@@ -14078,12 +14079,17 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
 void mc_destroy_session(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
+int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t start, int64_t end,
+                             uint8_t* buffer, size_t buffer_size);
+int64_t mc_session_total_size(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 int64_t mc_get_total_size(mc_cache_t cache, const char* key);
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);
 ```
+
+A player reads with `mc_session_read_blocking` and sizes the resource with `mc_session_total_size`. A `network-only` session's bytes live only in its memory buffer, so only these see them. `mc_read_blocking` reads what the cache holds for `key`.
 
 `mc_get_total_size` returns the total file size for a cache entry (resolved from the HTTP `Content-Length` header on first download), or `-1` if unknown.
 

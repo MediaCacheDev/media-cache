@@ -505,6 +505,11 @@ public:
                         StreamingConfig config = {},
                         int variantPreference = 0, int64_t maxBitrate = -1);
 
+    /**
+     * Block until the cache holds `[fromBytes, toBytes)` of `key`, then read
+     * it. Only the cache: a network-only session's bytes are its own, read
+     * with `readSessionBlocking`.
+     */
     std::optional<std::vector<uint8_t>> readBlocking(
         const std::string& key, int64_t fromBytes, int64_t toBytes,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
@@ -512,6 +517,21 @@ public:
     // Zero-copy: blocks until range available, then copies via mmap into dest.
     int readBlockingInto(
         const std::string& key, int64_t fromBytes, int64_t toBytes,
+        uint8_t* dest, size_t destSize,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+
+    /**
+     * A player's read of what its own `session` streams. A network-only
+     * session's bytes come from its memory buffer, any other session's from
+     * the cache, exactly as `readBlocking(session.key(), ...)`. Players read
+     * here so that another reader of the same key, on another strategy, keeps
+     * reading the cache.
+     */
+    std::optional<std::vector<uint8_t>> readSessionBlocking(
+        const StreamingSession& session, int64_t fromBytes, int64_t toBytes,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+    int readSessionBlockingInto(
+        const StreamingSession& session, int64_t fromBytes, int64_t toBytes,
         uint8_t* dest, size_t destSize,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
@@ -535,9 +555,9 @@ public:
 
     std::optional<CacheEntry> getMetadata(const std::string& key) const;
     /**
-     * The asset's full size in bytes, -1 when unknown. While a network-only
-     * session streams `key`, its size comes from that session, never from the
-     * index - the cached copy may be another version of the asset.
+     * The cached asset's full size in bytes, -1 when unknown. A network-only
+     * session's size is its own (`StreamingSession::totalSize`): the cached
+     * copy may be another version of the asset.
      */
     int64_t getTotalSize(const std::string& key) const;
     std::vector<CacheEntry> listAll() const;

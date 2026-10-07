@@ -97,6 +97,9 @@ public:
      * which reads and writes nothing in it. Set before the session is used.
      */
     void useBuffer(std::shared_ptr<SessionBuffer> buffer) { buffer_ = std::move(buffer); }
+    /** The buffer a network-only session streams through; null for any other. */
+    std::shared_ptr<SessionBuffer> buffer() const { return buffer_; }
+    const std::string& key() const { return key_; }
 
     int64_t totalSize() const;
     bool supportsRanges() const;

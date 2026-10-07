@@ -173,7 +173,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
             let chunkEnd = min(currentOffset + chunkSize, toBytes)
 
-            guard let data = nativeCache.readBlockingKey(key, fromBytes: currentOffset, toBytes: chunkEnd) else {
+            guard let data = nativeCache.readBlockingSession(session, fromBytes: currentOffset, toBytes: chunkEnd) else {
                 // Not a slow read: the loading request is failed here and
                 // AVPlayer stops, so this is the one thing in the read loop that
                 // ends playback.
@@ -212,7 +212,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         session.requestRange(from: 0, to: contentLength)
     }
 
-    /// Resolves content length. Checks cache metadata first (instant), then
+    /// Resolves content length. Checks what the session knows first (instant), then
     /// falls back to HEAD / Range GET if the size isn't known yet.
     private func resolveContentLengthIfNeeded() {
         var shouldResolve = false
@@ -226,10 +226,9 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
 
         if contentLength > 0 { return }
 
-        let cachedSize = nativeCache.getTotalSize(key)
-        if cachedSize > 0 {
-            contentLength = cachedSize
-            session.setTotalSize(cachedSize)
+        let knownSize = session.totalSize()
+        if knownSize > 0 {
+            contentLength = knownSize
             return
         }
 

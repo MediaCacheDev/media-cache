@@ -128,7 +128,7 @@ Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (defau
 
 A progressive video streamed under `network-only` is held in memory too, never written. The session keeps a window around the playback position and drops what lies furthest behind it; seeking back fetches those bytes again. The cache gets no entry for the video, and a cached copy of it is neither read nor changed. `prefetchStream` does nothing under `network-only`, since there is nothing it may keep.
 
-- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `networkOnlyMaxBytes` per video.
+- **Native engines** (the players on iOS, Android, Flutter and React Native): at most `networkOnlyMaxBytes` per video. The streamed bytes are read through the session (`StreamingSession.read`, `mc_session_read_blocking`). A by-key read (`readBlocking`, `readRange`, `data()`) of the same key keeps returning the cached copy, and so does a cache-first session of that key playing at the same time.
 - **JS core** (web, and the JS engine in React Native and Capacitor): at most 50 MB per video. The MSE feed fetches at most 25 MB ahead and always downloads progressively, whatever `downloadMode` says. Under a Service Worker, `handle.src` carries a `__mcno` tag, and the worker passes those requests straight to the network instead of serving or filling the cache.
 
 ## `pin` vs TTL

@@ -342,6 +342,8 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 @interface MCStreamingSession : NSObject
 - (void)requestRangeFrom:(int64_t)fromBytes to:(int64_t)toBytes;
 - (void)setTotalSize:(int64_t)totalSize;
+/// The resource size this session knows, -1 while unknown.
+- (int64_t)totalSize;
 - (void)playerIdle;
 /// Teardown: cancel this session's in-flight download so its cached bytes stop
 /// being eviction-protected. Unlike -playerIdle (a no-op in full mode so a
@@ -602,8 +604,12 @@ NS_SWIFT_NAME(setProgressCadence(_:key:intervalMs:minBytes:));
                          key:(NSString *)key
 NS_SWIFT_NAME(clearProgressCadence(_:key:));
 
+/// What the cache holds for `key`; never a network-only session's bytes.
 - (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
 - (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs;
+/// A player's read of what `session` streams: a network-only session's bytes
+/// come from its memory buffer, any other's from the cache.
+- (nullable NSData *)readBlockingSession:(MCStreamingSession *)session fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
 
 /// Returns an NSData backed directly by mmap'd cache storage (zero-copy).
 /// The mapping stays valid for the lifetime of the returned NSData.

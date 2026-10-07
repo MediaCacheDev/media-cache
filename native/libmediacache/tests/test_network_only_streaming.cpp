@@ -228,7 +228,8 @@ TEST_F(NetworkOnlyStreamingTest, StreamsWithoutAnEntryOrStoredBytes) {
     auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     session->requestRange(0, 256 * kKiB);
 
-    EXPECT_EQ(cache->readBlocking(kUrl, 0, 256 * kKiB, 5000ms), slice(origin, 0, 256 * kKiB));
+    EXPECT_EQ(cache->readSessionBlocking(*session, 0, 256 * kKiB, 5000ms),
+              slice(origin, 0, 256 * kKiB));
     EXPECT_FALSE(cache->getMetadata(kUrl).has_value());
     EXPECT_TRUE(cache->getBufferedRanges(kUrl).empty());
     expectNowhereOnDisk(tmpDir, origin);
@@ -237,10 +238,10 @@ TEST_F(NetworkOnlyStreamingTest, StreamsWithoutAnEntryOrStoredBytes) {
 TEST_F(NetworkOnlyStreamingTest, TheSizeComesFromTheStream) {
     auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     session->requestRange(0, 64 * kKiB);
-    ASSERT_TRUE(cache->readBlocking(kUrl, 0, 64 * kKiB, 5000ms).has_value());
+    ASSERT_TRUE(cache->readSessionBlocking(*session, 0, 64 * kKiB, 5000ms).has_value());
 
-    EXPECT_EQ(cache->getTotalSize(kUrl), kFileSize);
     EXPECT_EQ(session->totalSize(), kFileSize);
+    EXPECT_EQ(cache->getTotalSize(kUrl), -1);
 }
 
 TEST_F(NetworkOnlyStreamingTest, ReadsTheOriginNotTheCachedCopy) {
@@ -248,12 +249,40 @@ TEST_F(NetworkOnlyStreamingTest, ReadsTheOriginNotTheCachedCopy) {
 
     auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     session->requestRange(0, 64 * kKiB);
-    EXPECT_EQ(cache->readBlocking(kUrl, 0, 64 * kKiB, 5000ms), slice(origin, 0, 64 * kKiB));
+    EXPECT_EQ(cache->readSessionBlocking(*session, 0, 64 * kKiB, 5000ms),
+              slice(origin, 0, 64 * kKiB));
 
-    // Once the session is gone the key reads from the cache again, untouched.
     session.reset();
     EXPECT_EQ(cache->readBlocking(kUrl, 0, 64 * kKiB, 100ms), slice(stale, 0, 64 * kKiB));
     EXPECT_EQ(cache->getTotalSize(kUrl), kFileSize);
+}
+
+TEST_F(NetworkOnlyStreamingTest, AReaderOfTheKeyStillReadsTheCache) {
+    const auto stale = cacheStaleCopy();
+    auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
+    session->requestRange(0, 64 * kKiB);
+    ASSERT_TRUE(cache->readSessionBlocking(*session, 0, 64 * kKiB, 5000ms).has_value());
+
+    EXPECT_EQ(cache->readBlocking(kUrl, 0, 64 * kKiB, 0ms), slice(stale, 0, 64 * kKiB));
+    EXPECT_EQ(cache->readBlocking(kUrl, kFileSize - kKiB, kFileSize, 0ms),
+              slice(stale, kFileSize - kKiB, kFileSize));
+}
+
+TEST_F(NetworkOnlyStreamingTest, ACacheFirstSessionOnTheSameKeyReadsTheCache) {
+    const auto stale = cacheStaleCopy();
+    auto streamed = cache->createStreamingSession(kUrl, kUrl, networkOnly());
+    streamed->requestRange(0, 64 * kKiB);
+
+    StreamingConfig cacheFirst;
+    cacheFirst.cacheStrategy = CacheStrategy::CacheFirst;
+    auto cached = cache->createStreamingSession(kUrl, kUrl, cacheFirst);
+    cached->requestRange(0, 64 * kKiB);
+
+    EXPECT_EQ(cache->readSessionBlocking(*cached, 0, 64 * kKiB, 1000ms),
+              slice(stale, 0, 64 * kKiB));
+    EXPECT_EQ(cache->readSessionBlocking(*streamed, 0, 64 * kKiB, 5000ms),
+              slice(origin, 0, 64 * kKiB));
+    EXPECT_EQ(cached->totalSize(), kFileSize);
 }
 
 TEST_F(NetworkOnlyStreamingTest, CountsAsAMissThatSavedNothing) {
@@ -269,7 +298,7 @@ TEST_F(NetworkOnlyStreamingTest, CountsAsAMissThatSavedNothing) {
 
     auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     session->requestRange(0, 64 * kKiB);
-    ASSERT_TRUE(cache->readBlocking(kUrl, 0, 64 * kKiB, 5000ms).has_value());
+    ASSERT_TRUE(cache->readSessionBlocking(*session, 0, 64 * kKiB, 5000ms).has_value());
     unsubHit();
     unsubMiss();
 
@@ -282,23 +311,24 @@ TEST_F(NetworkOnlyStreamingTest, CountsAsAMissThatSavedNothing) {
 TEST_F(NetworkOnlyStreamingTest, SessionsOnOneKeyShareTheBytes) {
     auto first = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     first->requestRange(0, 256 * kKiB);
-    ASSERT_TRUE(cache->readBlocking(kUrl, 0, 256 * kKiB, 5000ms).has_value());
+    ASSERT_TRUE(cache->readSessionBlocking(*first, 0, 256 * kKiB, 5000ms).has_value());
 
     // A player opens a new session per seek; what the last one fetched stays.
     auto second = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     first.reset();
-    EXPECT_EQ(cache->readBlocking(kUrl, 0, 256 * kKiB, 0ms), slice(origin, 0, 256 * kKiB));
+    EXPECT_EQ(cache->readSessionBlocking(*second, 0, 256 * kKiB, 0ms),
+              slice(origin, 0, 256 * kKiB));
 }
 
 TEST_F(NetworkOnlyStreamingTest, ReleasingTheLastSessionDropsTheBytes) {
     auto session = cache->createStreamingSession(kUrl, kUrl, networkOnly());
     session->requestRange(0, 64 * kKiB);
-    ASSERT_TRUE(cache->readBlocking(kUrl, 0, 64 * kKiB, 5000ms).has_value());
+    ASSERT_TRUE(cache->readSessionBlocking(*session, 0, 64 * kKiB, 5000ms).has_value());
+    std::weak_ptr<SessionBuffer> buffer = session->buffer();
 
     // A download worker may hold the buffer for a moment past the session.
     session.reset();
-    ASSERT_TRUE(waitUntil([&] { return cache->getTotalSize(kUrl) == -1; }));
-    EXPECT_FALSE(cache->readBlocking(kUrl, 0, 64 * kKiB, 50ms).has_value());
+    EXPECT_TRUE(waitUntil([&] { return buffer.expired(); }));
 }
 
 TEST_F(NetworkOnlyStreamingTest, PrefetchStreamWarmsNothing) {

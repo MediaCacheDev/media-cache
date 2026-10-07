@@ -283,6 +283,29 @@ final class StreamingSessionPipelineTests: XCTestCase {
         XCTAssertEqual(server.requestCount, requestsBefore, "No new request for cached data")
     }
 
+    // ─── Network-only session reads its stream, not the cache ────
+
+    func testNetworkOnlySessionReadsItsStreamNotTheCache() {
+        let key = server.url("/no.bin")
+        let stale = body(4096)
+        server.enqueueData(stale)
+        let seed = cache.createSession(key: key, url: key, downloadMode: .progressive)
+        seed.requestRange(fromBytes: 0, toBytes: Int64(stale.count))
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(seed.read(fromBytes: 0, toBytes: Int64(stale.count)), stale)
+
+        let fresh = Data(stale.reversed())
+        server.enqueueData(fresh)
+        let streamed = cache.createSession(
+            key: key, url: key, downloadMode: .progressive, strategy: .networkOnly)
+        streamed.requestRange(fromBytes: 0, toBytes: Int64(fresh.count))
+
+        XCTAssertEqual(streamed.read(fromBytes: 0, toBytes: Int64(fresh.count)), fresh)
+        XCTAssertEqual(streamed.totalSize, Int64(fresh.count))
+        XCTAssertEqual(cache.readBlocking(key: key, fromBytes: 0, toBytes: Int64(stale.count)), stale,
+                       "A by-key read sees the cache, never the session's stream")
+    }
+
     // ─── Session with cacheOnly returns nil for uncached ─────────
 
     func testSessionWithCacheOnlyReturnsNilForUncached() {

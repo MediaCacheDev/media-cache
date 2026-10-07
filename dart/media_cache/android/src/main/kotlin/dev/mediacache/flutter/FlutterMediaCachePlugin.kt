@@ -597,6 +597,22 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         result.success(ByteArray(0))
                     }
                 }
+                "sessionReadBlocking" -> {
+                    val length = call.argument<Int>("length") ?: 0
+                    val buffer = ByteArray(length)
+                    val bytesRead = NativeBridge.sessionReadBlocking(
+                        call.long("cachePtr"), call.long("sessionPtr"), call.long("offset"),
+                        buffer, 0, length
+                    )
+                    result.success(when {
+                        bytesRead <= 0 -> ByteArray(0)
+                        bytesRead == length -> buffer
+                        else -> buffer.copyOfRange(0, bytesRead)
+                    })
+                }
+                "sessionTotalSize" -> {
+                    result.success(NativeBridge.sessionTotalSize(call.long("sessionPtr")))
+                }
                 "requestRange" -> {
                     NativeBridge.sessionRequestRange(
                         call.long("sessionPtr"),

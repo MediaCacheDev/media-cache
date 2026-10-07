@@ -3005,6 +3005,8 @@ public final class MediaCache: @unchecked Sendable {
     // MARK: Streaming
 
     /// Read a byte range synchronously, blocking until data is available or timeout.
+    /// Only the cache's bytes: a network-only session's are read with
+    /// ``StreamingSession/read(fromBytes:toBytes:)``.
     public func readBlocking(key: String, fromBytes: Int64, toBytes: Int64) -> Data? {
         native.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
     }
@@ -3317,9 +3319,15 @@ public final class StreamingSession: @unchecked Sendable {
         session.playerIdle()
     }
 
+    /// Reads what this session streams, waiting for the bytes to land. A
+    /// network-only session's bytes live only in its memory buffer, so they
+    /// are read here and never by ``MediaCache/readBlocking(key:fromBytes:toBytes:)``.
     public func read(fromBytes: Int64, toBytes: Int64) -> Data? {
-        nativeCache.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
+        nativeCache.readBlockingSession(session, fromBytes: fromBytes, toBytes: toBytes)
     }
+
+    /// The resource size this session knows, -1 while unknown.
+    public var totalSize: Int64 { session.totalSize() }
 }
 
 // MARK: - Composite members

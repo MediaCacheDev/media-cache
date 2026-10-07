@@ -785,6 +785,12 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             result(nil);
         }
         else if ([m isEqualToString:@"readBlocking"])            { [self handleReadBlocking:args result:result]; }
+        else if ([m isEqualToString:@"sessionReadBlocking"])     { [self handleSessionReadBlocking:args result:result]; }
+        else if ([m isEqualToString:@"sessionTotalSize"]) {
+            auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
+                static_cast<intptr_t>(llArg(args, @"sessionPtr")));
+            result(@((*ptr)->totalSize()));
+        }
         else if ([m isEqualToString:@"requestRange"]) {
             auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
                 static_cast<intptr_t>(llArg(args, @"sessionPtr")));
@@ -1794,6 +1800,29 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
         free(buf);
         result([FlutterStandardTypedData typedDataWithBytes:[NSData data]]);
     }
+}
+
+- (void)handleSessionReadBlocking:(NSDictionary *)args result:(FlutterResult)result {
+    auto* cache = toCache(llArg(args, @"cachePtr"));
+    auto* ptr = reinterpret_cast<std::shared_ptr<mediacache::StreamingSession>*>(
+        static_cast<intptr_t>(llArg(args, @"sessionPtr")));
+    int64_t offset = llArg(args, @"offset");
+    int length     = intArg(args, @"length", 0);
+
+    if (length <= 0) {
+        result([FlutterStandardTypedData typedDataWithBytes:[NSData data]]);
+        return;
+    }
+
+    // Held for the whole wait so a concurrent destroySession can't free it.
+    std::shared_ptr<mediacache::StreamingSession> session = *ptr;
+    std::vector<uint8_t> buf((size_t)length);
+    int bytesRead = cache->readSessionBlockingInto(
+        *session, offset, offset + length, buf.data(), buf.size());
+    NSData *data = bytesRead > 0
+        ? [NSData dataWithBytes:buf.data() length:(NSUInteger)bytesRead]
+        : [NSData data];
+    result([FlutterStandardTypedData typedDataWithBytes:data]);
 }
 
 #pragma mark - getBufferedRanges

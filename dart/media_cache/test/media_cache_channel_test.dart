@@ -865,6 +865,26 @@ void main() {
       expect(log, isEmpty);
     });
 
+    test('sessionReadBlocking reads through the session, not the key', () async {
+      await initWithDefaults();
+      nextResult = Uint8List.fromList([9, 8, 7]);
+      final data = await cache.sessionReadBlocking(123, 10, 13);
+      expect(data, [9, 8, 7]);
+      expect(log[0].method, 'sessionReadBlocking');
+      expect(log[0].arguments['sessionPtr'], 123);
+      expect(log[0].arguments['offset'], 10);
+      expect(log[0].arguments['length'], 3);
+      expect(log[0].arguments.containsKey('key'), isFalse);
+    });
+
+    test('sessionTotalSize asks the session', () async {
+      await initWithDefaults();
+      nextResult = 4096;
+      expect(await cache.sessionTotalSize(123), 4096);
+      expect(log[0].method, 'sessionTotalSize');
+      expect(log[0].arguments['sessionPtr'], 123);
+    });
+
     test('getTotalSize returns size', () async {
       await initWithDefaults();
       nextResult = 65536;

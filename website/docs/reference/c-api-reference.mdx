@@ -38,12 +38,17 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
 void mc_destroy_session(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
 void mc_session_player_idle(mc_session_t session);
+int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t start, int64_t end,
+                             uint8_t* buffer, size_t buffer_size);
+int64_t mc_session_total_size(mc_session_t session);
 int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 int64_t mc_get_total_size(mc_cache_t cache, const char* key);
 int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
                            int64_t* out_ranges, int max_ranges);
 ```
+
+A player reads with `mc_session_read_blocking` and sizes the resource with `mc_session_total_size`. A `network-only` session's bytes live only in its memory buffer, so only these see them. `mc_read_blocking` reads what the cache holds for `key`.
 
 `mc_get_total_size` returns the total file size for a cache entry (resolved from the HTTP `Content-Length` header on first download), or `-1` if unknown.
 
