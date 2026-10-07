@@ -570,6 +570,15 @@ export interface CachedMediaWire {
   key: string;
 }
 
+/**
+ * The native `get` reply. A network-only result has no file: native holds its
+ * body under the `heldBody` token, and `src` is a `blob:` URL (iOS), a
+ * `content://` URI (Android) or empty.
+ */
+export interface HeldBodyReply extends CachedMediaWire {
+  heldBody?: string;
+}
+
 export interface CachedMedia extends CachedMediaWire {
   /**
    * `file://` URI for the cached entry (or a web blob/object URL).
@@ -1676,7 +1685,14 @@ export interface MediaCacheNativeModule {
    */
   readBytes?: (instanceId: number, key: string) => Promise<string>;
 
-  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<CachedMediaWire | null>;
+  /** Bridge fallback for a network-only body (base64); see {@link HeldBodyReply}. */
+  readHeldBody?: (token: string) => Promise<string>;
+  /** Frees every network-only body handed out for `key`. */
+  releaseHeldBodies?: (instanceId: number, key: string) => void;
+  /** Frees the one network-only body under `token`. */
+  releaseHeldBody?: (token: string) => void;
+
+  get(instanceId: number, url: string, options: Record<string, unknown>): Promise<HeldBodyReply | null>;
   /**
    * Insert a fully-formed blob into the cache. `dataBase64` is the raw
    * bytes encoded as base64 - keeping the bridge payload language-neutral

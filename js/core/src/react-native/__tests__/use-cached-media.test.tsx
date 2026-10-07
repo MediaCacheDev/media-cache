@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import React from "react";
 import { useCachedMedia } from "../use-cached-media.js";
 import { StoreProvider } from "../context.js";
-import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../../state-store.js";
+import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState, InMemoryBody } from "../../state-store.js";
+import { createBackendCacheStore } from "../backend-store.js";
+import type { MediaCache } from "../backend.js";
+import { fakeHandle } from "./handle-test-utils.js";
+import { unmockedMediaCache } from "./mock-media-cache.js";
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -364,6 +368,51 @@ describe("useCachedMedia", () => {
     expect(typeof entry?.json).toBe("function");
   });
 
+  it("a network-only row reads the body the store holds, not its src", async () => {
+    const url = "https://cdn/live.json";
+    const body: InMemoryBody = {
+      data: async () => new ArrayBuffer(4),
+      text: async () => "live",
+      json: async <T,>() => ({ live: true }) as T,
+    };
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const heldStore = { ...store, inMemoryBody: vi.fn((key: string) => (key === url ? body : null)) };
+    heldStore._setEntries({
+      [url]: makeStoreEntry({ key: url, src: "blob:live?offset=0&size=4", size: 4, complete: true }),
+    });
+    const heldWrapper = (props: { children: React.ReactNode }): React.ReactElement =>
+      React.createElement(StoreProvider, { value: heldStore }, props.children);
+
+    const { result } = renderHook(() => useCachedMedia(url), { wrapper: heldWrapper });
+
+    const entry = result.current.entry;
+    expect(entry?.fromCache).toBe(false);
+    await expect(entry?.text()).resolves.toBe("live");
+    await expect(entry?.json()).resolves.toEqual({ live: true });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(store.resolve).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it("a network-only row with an empty src still exposes its body", async () => {
+    const url = "https://cdn/live.bin";
+    const body: InMemoryBody = {
+      data: async () => new ArrayBuffer(4),
+      text: async () => "",
+      json: async <T,>() => null as T,
+    };
+    const heldStore = { ...store, inMemoryBody: vi.fn(() => body) };
+    heldStore._setEntries({ [url]: makeStoreEntry({ key: url, src: "", size: 4, complete: true }) });
+    const heldWrapper = (props: { children: React.ReactNode }): React.ReactElement =>
+      React.createElement(StoreProvider, { value: heldStore }, props.children);
+
+    const { result } = renderHook(() => useCachedMedia(url), { wrapper: heldWrapper });
+
+    expect(result.current.src).toBe("");
+    expect(result.current.status).toBe("cached");
+    await expect(result.current.entry?.data()).resolves.toBeInstanceOf(ArrayBuffer);
+  });
+
   it("refresh() re-issues store.resolve() with the original options", () => {
     const opts = { strategy: "stale-while-revalidate" as const, tags: ["x"] };
 
@@ -391,5 +440,50 @@ describe("useCachedMedia", () => {
         tags: ["x"],
       }),
     );
+  });
+});
+
+describe("useCachedMedia over the backend store - network-only", () => {
+  it("fetches once, keeps the body while mounted, and frees it on unmount", async () => {
+    const url = "https://cdn/live.json";
+    let fetches = 0;
+    const backend: MediaCache = {
+      ...unmockedMediaCache(),
+      get: vi.fn(() => {
+        fetches++;
+        return fakeHandle(
+          Promise.resolve({
+            src: `blob:live-${fetches}?offset=0&size=4`,
+            fromCache: false,
+            key: url,
+            sizeBytes: 4,
+            data: async () => new ArrayBuffer(4),
+            text: async () => "live",
+            json: async <T,>() => "live" as T,
+          }),
+        );
+      }),
+      getEntry: vi.fn(async () => null),
+      listAll: vi.fn(async () => []),
+      metrics: vi.fn(async () => ({}) as Awaited<ReturnType<MediaCache["metrics"]>>),
+      stats: vi.fn(async () => ({}) as Awaited<ReturnType<MediaCache["stats"]>>),
+      on: vi.fn(() => () => {}),
+    };
+    const backendStore = createBackendCacheStore(backend);
+    const wrapper = (props: { children: React.ReactNode }): React.ReactElement =>
+      React.createElement(StoreProvider, { value: backendStore }, props.children);
+
+    const { result, unmount } = renderHook(() => useCachedMedia(url), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe("cached"));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(backend.get).toHaveBeenCalledTimes(1);
+    expect(result.current.src).toMatch(/^blob:live-1\?offset=0&size=4#v=/);
+    await expect(result.current.entry?.text()).resolves.toBe("live");
+
+    unmount();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(backendStore.inMemoryBody?.(url)).toBeNull();
+    backendStore.destroy();
   });
 });

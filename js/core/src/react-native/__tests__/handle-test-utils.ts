@@ -25,6 +25,7 @@ export function fakeHandle(
     onChange: () => () => {},
     cancel: () => {},
     setPriority: () => {},
+    release: () => {},
     ...overrides,
   };
   return Object.assign(promise, controls) as BackendHandle;

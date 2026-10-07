@@ -925,6 +925,101 @@ describe("createBackendCacheStore", () => {
     expect(entry.src).toBe("/cache/pending.jpg");
   });
 
+  // ─── Network-only results ───────────────────────────────
+
+  describe("network-only results (no index entry behind the get)", () => {
+    const KEY = "live.json";
+    const URL = "https://cdn/live.json";
+
+    function heldMedia(src = "blob:live?offset=0&size=4"): BackendCachedMedia {
+      return {
+        src,
+        fromCache: false,
+        key: KEY,
+        sizeBytes: 4,
+        data: async () => new TextEncoder().encode("live").buffer as ArrayBuffer,
+        text: async () => "live",
+        json: async <T,>() => "live" as T,
+      };
+    }
+
+    async function resolveHeld(media = heldMedia()): Promise<BackendCachedMedia> {
+      vi.mocked(backend.get).mockResolvedValueOnce(media);
+      store.resolve(URL, { cacheKey: KEY });
+      await flush();
+      return media;
+    }
+
+    it("shows the row as complete and keeps the result's body", async () => {
+      const media = await resolveHeld();
+      const entry = store.getSnapshot().entries[KEY];
+      expect(entry).toMatchObject({
+        src: media.src,
+        complete: true,
+        size: 4,
+        strategy: "network-only",
+      });
+      expect(store.inMemoryBody?.(KEY)).toBe(media);
+    });
+
+    it("survives the index refresh a cacheMiss triggers", async () => {
+      await resolveHeld();
+      backend._emit({ type: "cacheMiss", key: KEY });
+      await flush();
+      expect(store.getSnapshot().entries[KEY]?.complete).toBe(true);
+      expect(store.inMemoryBody?.(KEY)).not.toBeNull();
+    });
+
+    it("goes back to the network on the next resolve", async () => {
+      await resolveHeld();
+      const next = await resolveHeld(heldMedia("blob:next?offset=0&size=4"));
+      expect(backend.get).toHaveBeenCalledTimes(2);
+      expect(store.getSnapshot().entries[KEY]?.src).toBe(next.src);
+      expect(store.inMemoryBody?.(KEY)).toBe(next);
+    });
+
+    it("drops the row once its last key subscriber leaves", async () => {
+      const unsub = store.subscribeKey(KEY, () => {});
+      await resolveHeld();
+      unsub();
+      await flush();
+      expect(store.getSnapshot().entries[KEY]).toBeUndefined();
+      expect(store.inMemoryBody?.(KEY)).toBeNull();
+    });
+
+    it("keeps the row across a same-tick resubscribe", async () => {
+      const unsub = store.subscribeKey(KEY, () => {});
+      await resolveHeld();
+      unsub();
+      store.subscribeKey(KEY, () => {});
+      await flush();
+      expect(store.inMemoryBody?.(KEY)).not.toBeNull();
+    });
+
+    it("forgets the result when the key is invalidated", async () => {
+      await resolveHeld();
+      backend._emit({ type: "cacheInvalidated", key: KEY });
+      await flush();
+      expect(store.getSnapshot().entries[KEY]).toBeUndefined();
+      expect(store.inMemoryBody?.(KEY)).toBeNull();
+    });
+
+    it("forgets every result when the cache is cleared", async () => {
+      await resolveHeld();
+      backend._emit({ type: "cacheCleared", key: "" });
+      expect(store.inMemoryBody?.(KEY)).toBeNull();
+    });
+
+    it("a stored entry replaces the result and clears its src", async () => {
+      await resolveHeld();
+      backend._setEntries([makeEntry(KEY, 4)]);
+      backend._emit({ type: "cacheStored", key: KEY });
+      await flush();
+      expect(store.inMemoryBody?.(KEY)).toBeNull();
+      expect(store.getSnapshot().entries[KEY]?.src).toBeNull();
+    });
+  });
+
   // ─── Lazy `downloadProgress` subscription ────────────────
 
   describe("Lazy downloadProgress subscription", () => {

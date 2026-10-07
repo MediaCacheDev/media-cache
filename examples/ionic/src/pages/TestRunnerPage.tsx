@@ -843,6 +843,25 @@ const TestRunnerPage: React.FC = () => {
       },
     },
     {
+      // Nothing is written; the body is read from memory and `src` is a
+      // `blob:` URL, which release revokes.
+      id: 'network-only-body',
+      label: 'network-only: in-memory body + release',
+      fn: async (): Promise<Result> => {
+        await cache.invalidate(TEST_URL_A);
+        const r = await cache.get(TEST_URL_A, { strategy: 'network-only' });
+        if (!r) return { ok: false, data: { result: null } };
+        const bytes = (await r.data()).byteLength;
+        const stored = await cache.has(TEST_URL_A);
+        const scheme = r.src === '' ? '' : r.src.split(':')[0];
+        await cache.release(r.key);
+        return {
+          ok: !r.fromCache && !stored && r.sizeBytes > 0 && bytes === r.sizeBytes,
+          data: { scheme, bytes, sizeBytes: r.sizeBytes, stored },
+        };
+      },
+    },
+    {
       id: 'streaming',
       label: 'streaming session',
       fn: async (): Promise<Result> => {

@@ -110,7 +110,16 @@ type CompositeWriteJSI = (
   ttlSec: number,
 ) => void;
 
+/** Synchronous JSI host fn reading a network-only body; throws once released. */
+type ReadHeldBodyJSI = (token: string) => ArrayBuffer;
+/** Returns a host object that frees the network-only body when it is collected. */
+type HoldBodyJSI = (token: string) => object;
+
 declare global {
+  // eslint-disable-next-line no-var
+  var __mc_readHeldBody: ReadHeldBodyJSI | undefined;
+  // eslint-disable-next-line no-var
+  var __mc_holdBody: HoldBodyJSI | undefined;
   // eslint-disable-next-line no-var
   var __mc_readBytes: ReadBytesJSI | undefined;
   // eslint-disable-next-line no-var
@@ -269,6 +278,40 @@ export async function readCachedBytes(
     );
   }
   return res.arrayBuffer();
+}
+
+/**
+ * Read a network-only body native holds under `token`: JSI `__mc_readHeldBody`,
+ * else the base64 bridge. Rejects once the body was released.
+ */
+export async function readHeldBytes(
+  token: string,
+  bridge?: (token: string) => Promise<string>,
+): Promise<ArrayBuffer> {
+  if (typeof globalThis.__mc_readHeldBody === 'function') {
+    return globalThis.__mc_readHeldBody(token);
+  }
+  if (bridge) return base64ToArrayBuffer(await bridge(token));
+  throw new Error(`[media-cache] network-only body unavailable: ${token} - no JSI host fn and no bridge`);
+}
+
+const HELD_BODY_KEEPER = Symbol('mediacache.heldBodyKeeper');
+const HELD_BODY_TOKEN = Symbol('mediacache.heldBodyToken');
+
+/**
+ * Ties the native body under `token` to `owner`: when JS collects `owner`, the
+ * keeper goes with it and native frees the body. Without JSI the body lives
+ * until `handle.release()` or `cache.release(key)`.
+ */
+export function holdBodyWhileReachable(owner: object, token: string): void {
+  Object.defineProperty(owner, HELD_BODY_TOKEN, { value: token });
+  if (typeof globalThis.__mc_holdBody !== 'function') return;
+  Object.defineProperty(owner, HELD_BODY_KEEPER, { value: globalThis.__mc_holdBody(token) });
+}
+
+/** The token of the native body `owner` holds, if it is a network-only result. */
+export function heldBodyTokenOf(owner: object | null | undefined): string | undefined {
+  return owner ? (owner as { [HELD_BODY_TOKEN]?: string })[HELD_BODY_TOKEN] : undefined;
 }
 
 /** Bridge fallback for a byte-range read: base64 bytes (or `""` when absent). */

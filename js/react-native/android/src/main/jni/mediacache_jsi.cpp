@@ -13,23 +13,87 @@
 #include <jni.h>
 #include <jsi/jsi.h>
 
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "../../../../cpp/JSIReadBytesInstaller.h"
 #include "../../../../cpp/JSIWriteBytesInstaller.h"
 #include "../../../../cpp/JSIIndexInstaller.h"
 #include "../../../../cpp/JSICompositeInstaller.h"
+#include "../../../../cpp/JSIHeldBodyInstaller.h"
 #include "../../../../cpp/MediaCacheInstanceRegistry.h"
 
 namespace mc { class MediaCache; }
 namespace mediacache { class MediaCache; }
 
+namespace {
+
+// Network-only bodies live in `MediaCacheModule.heldBodies` (Kotlin); these
+// hooks reach them through its two statics. `release` also runs from garbage
+// collection, possibly on a thread the JVM has not seen, hence the attach.
+JNIEnv* envForThisThread(JavaVM* vm) {
+  JNIEnv* env = nullptr;
+  if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_EDETACHED) {
+    vm->AttachCurrentThreadAsDaemon(&env, nullptr);
+  }
+  return env;
+}
+
+std::shared_ptr<mediacache::rn::HeldBodyHooks> heldBodyHooks(JNIEnv* env, jclass moduleClass) {
+  JavaVM* vm = nullptr;
+  env->GetJavaVM(&vm);
+  auto cls = static_cast<jclass>(env->NewGlobalRef(moduleClass));
+  jmethodID bytesMethod = env->GetStaticMethodID(cls, "heldBytes", "(Ljava/lang/String;)[B");
+  jmethodID releaseMethod = env->GetStaticMethodID(cls, "releaseHeld", "(Ljava/lang/String;)V");
+  if (!bytesMethod || !releaseMethod) {
+    env->ExceptionClear();
+    return nullptr;
+  }
+
+  auto hooks = std::make_shared<mediacache::rn::HeldBodyHooks>();
+  hooks->read = [vm, cls, bytesMethod](const std::string& token) -> std::optional<std::vector<uint8_t>> {
+    JNIEnv* e = envForThisThread(vm);
+    if (!e) return std::nullopt;
+    jstring jToken = e->NewStringUTF(token.c_str());
+    auto array = static_cast<jbyteArray>(e->CallStaticObjectMethod(cls, bytesMethod, jToken));
+    e->DeleteLocalRef(jToken);
+    if (e->ExceptionCheck()) {
+      e->ExceptionClear();
+      return std::nullopt;
+    }
+    if (!array) return std::nullopt;
+    std::vector<uint8_t> bytes(static_cast<size_t>(e->GetArrayLength(array)));
+    e->GetByteArrayRegion(array, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+    e->DeleteLocalRef(array);
+    return bytes;
+  };
+  hooks->release = [vm, cls, releaseMethod](const std::string& token) {
+    JNIEnv* e = envForThisThread(vm);
+    if (!e) return;
+    jstring jToken = e->NewStringUTF(token.c_str());
+    e->CallStaticVoidMethod(cls, releaseMethod, jToken);
+    e->DeleteLocalRef(jToken);
+    if (e->ExceptionCheck()) e->ExceptionClear();
+  };
+  return hooks;
+}
+
+} // namespace
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_reactnative_MediaCacheModule_nativeInstallJSI(
-    JNIEnv* /*env*/,
-    jclass /*clazz*/,
+    JNIEnv* env,
+    jclass clazz,
     jlong jsiRuntimePtr) {
   if (jsiRuntimePtr == 0) return JNI_FALSE;
   auto* runtime = reinterpret_cast<facebook::jsi::Runtime*>(jsiRuntimePtr);
   try {
+    // Network-only bodies: read, and release when JS collects the result.
+    // Created once - a reload reinstalls on a new runtime with the same hooks.
+    static auto hooks = heldBodyHooks(env, clazz);
+    if (hooks) mediacache::rn::installHeldBodyBindings(*runtime, hooks);
     mediacache::rn::installReadBytesBinding(*runtime);
     mediacache::rn::installWriteBytesBinding(*runtime);
     // Zero-copy index access (`globalThis.__mc_index`) - same registry

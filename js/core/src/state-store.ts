@@ -305,7 +305,20 @@ export interface CacheStore {
    *    second time).
    */
   resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null;
+  /**
+   * The body of `key`'s network-only result, which no entry stores: the React
+   * Native store keeps the result while a hook shows its row. `null` for a
+   * stored entry; absent on stores whose rows are all stored.
+   */
+  inMemoryBody?(key: string): InMemoryBody | null;
   destroy(): void;
+}
+
+/** A network-only result's body, read from memory. */
+export interface InMemoryBody {
+  data(): Promise<ArrayBuffer>;
+  text(): Promise<string>;
+  json<T = unknown>(): Promise<T>;
 }
 
 // ─── All event types we subscribe to ─────────────────────

@@ -9,6 +9,7 @@ import type {
 } from './types';
 import { asError, silentLog, type Log } from './logging';
 import { LogEvent } from './log-vocabulary';
+import { heldBodyTokenOf } from './jsi-bridge';
 
 // ─── Public Handle types ───────────────────────────────────────────────────
 //
@@ -239,6 +240,7 @@ export class Handle implements Promise<CachedMedia> {
   private _state: HandleState;
   private _changeListeners = new Set<(state: HandleState) => void>();
   private _cancelled = false;
+  private _released = false;
   /** See {@link HandleInit.requestId}. */
   private _requestId: number;
 
@@ -258,6 +260,7 @@ export class Handle implements Promise<CachedMedia> {
     this.once = this.once.bind(this);
     this.src = this.src.bind(this);
     this.entry = this.entry.bind(this);
+    this.release = this.release.bind(this);
 
     this._cache = init.cache;
     this.url = init.url;
@@ -291,6 +294,7 @@ export class Handle implements Promise<CachedMedia> {
 
     void init.promise.then(
       (entry) => {
+        if (this._released) this._releaseBody(entry);
         if (this._cancelled) return;
         if (entry) {
           this._setState({
@@ -421,6 +425,22 @@ export class Handle implements Promise<CachedMedia> {
     if (this._cancelled || this._state.status !== 'loading') return;
     this._cancelled = true;
     this._settleCancelled();
+  }
+
+  /**
+   * Free this handle's network-only body: its `src` stops loading and its
+   * `data()` rejects. Other handles on the key keep theirs. A no-op for a
+   * stored result, whose `src` is a file. Before the fetch settles, the body is
+   * freed as it arrives.
+   */
+  release(): void {
+    this._released = true;
+    this._releaseBody(this._state.entry);
+  }
+
+  private _releaseBody(entry: CachedMedia | null): void {
+    const token = heldBodyTokenOf(entry);
+    if (token !== undefined) this._cache.nm.releaseHeldBody?.(token);
   }
 
   private _settleCancelled(): void {

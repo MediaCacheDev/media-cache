@@ -295,6 +295,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     group: 'strategies',
     ids: [
       'network-only',
+      'network-only-body',
       'network-first',
       'network-first-fallback-after',
       'cache-only',

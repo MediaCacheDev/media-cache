@@ -4336,7 +4336,16 @@ These directives tell MediaCache: "you may cache this, but always check with the
 
 To fetch **without** persisting, choose the `network-only` strategy - that is the explicit, predictable way to opt out of storage. This keeps read/write behaviour driven entirely by the chosen strategy rather than by origin headers.
 
-On the native bindings a result is always a file, so a `network-only` body is written to a scratch folder inside the cache directory (`.network-only/`). It never becomes a cache entry: it doesn't count toward `maxSizeBytes`, an existing entry for the same key keeps its own bytes, and a later read won't find it. The path stays valid until the next `network-only` get for the same key, `clear()`, or the cache being opened again. On the JS core nothing is written; the result reads the response body directly.
+A `network-only` body is never written. On the JS core the result reads the response body directly. On the native bindings the body is held in memory, and `data()` / `text()` / `json()` return it:
+
+- **Android (Kotlin):** `src` is a private `content://` URI served from memory, so Glide, Coil and `ImageView.setImageURI` load it. It opens while the `CachedMedia` (or the `Handle` holding it) is still referenced. Call `media.release()` or `handle.release()` to free it sooner.
+- **Capacitor:** `src` is a `blob:` URL in the webview. `cache.release(key)` revokes it, as on the JS engine.
+- **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(key)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
+- **iOS (Swift) and Flutter:** no URL can point at app memory there, so `src` is empty. Reading it logs `storage.src_unavailable` once per cache. On Flutter, use `Image.memory(await media.data())`.
+
+Because the body is held in memory, it is capped by `networkOnlyMaxBytes` (default 50 MB). A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window.
+
+Not yet covered: seconds-window gets (`rangeSeconds`) and streaming sessions under `network-only` still write what they fetch into the cache.
 
 ### `pin` vs TTL
 

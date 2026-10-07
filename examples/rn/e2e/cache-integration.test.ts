@@ -195,6 +195,13 @@ describe("MediaCache Integration", () => {
     assert.strictEqual(r.data?.fromCache, false);
   });
 
+  it("network-only: body is read from memory, src is native, release frees it", async () => {
+    const r = await tapAndWaitForResult("network-only-body");
+    assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.scheme, device.getPlatform() === "ios" ? "blob" : "content");
+    assert.strictEqual(r.data?.readAfterRelease, "rejected");
+  });
+
   it("getEntry: returns entry details", async () => {
     const r = await tapAndWaitForResult("get-entry");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);

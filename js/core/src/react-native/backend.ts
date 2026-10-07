@@ -367,6 +367,15 @@ export interface BackendHandleControls {
 
   /** Re-prioritise a request that is still queued. */
   setPriority(priority: Priority): void;
+
+  /**
+   * Free what backs this handle's `src` when it is not a stored file: its
+   * network-only body on iOS and Android, its `blob:` URLs on the JS engine.
+   * Only this handle's - other handles on the key keep theirs. A no-op for a
+   * file or a Service Worker URL; called before the fetch settles, it frees
+   * the result as it arrives. {@link MediaCache.release} frees a whole key.
+   */
+  release(): void;
 }
 
 /**
@@ -538,6 +547,15 @@ export interface MediaCache {
 
   /** Remove a cached entry and its bytes. */
   invalidate(key: string): Promise<void>;
+
+  /**
+   * Free what backs `key`'s resolved `src` when it is not a stored file: the
+   * body native holds for a network-only result (otherwise freed when JS
+   * collects the result, where JSI is installed), or a `blob:` URL on the JS
+   * engine. `data()` rejects and `src` stops loading afterwards. Safe to call
+   * for any key.
+   */
+  release(key: string): Promise<void>;
 
   /**
    * Remove several entries in one pass over the index. Resolves how many of

@@ -74,6 +74,13 @@ describe("JsMediaCache - real integration", () => {
       expect(fetcher).not.toHaveBeenCalled();
     });
 
+    it("release is safe for any key and leaves the entry cached", async () => {
+      await backend.get(URL_A);
+      await backend.release(URL_A);
+      await backend.release("never-fetched");
+      expect(await backend.has(URL_A)).toBe(true);
+    });
+
     it("has returns true after get, false before", async () => {
       const key = URL_A;
       expect(await backend.has(key)).toBe(false);

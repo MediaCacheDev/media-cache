@@ -4,12 +4,14 @@ import type {
   BackendCacheEvent,
   BackendCacheMetrics,
   BackendCacheEntry,
+  BackendCachedMedia,
   BackendEventType,
 } from "./backend.js";
 import type {
   CacheStore,
   CacheSnapshot,
   DownloadState,
+  InMemoryBody,
   StoreEntry,
   ResolveOptions,
 } from "../state-store.js";
@@ -344,6 +346,9 @@ export function createBackendCacheStore(
 
   let entriesMap: Record<string, StoreEntry> = {};
   let frozenEntries: Readonly<Record<string, StoreEntry>> = Object.freeze({});
+  // Network-only results, by key: nothing in the index backs their rows. Kept
+  // because native frees the body (and its `src`) once JS collects the result.
+  const heldResults = new Map<string, BackendCachedMedia>();
   let lastMetrics: CacheMetrics = EMPTY_METRICS;
   let metricsRefreshScheduled = false;
   let initialLoadScheduled = false;
@@ -464,8 +469,10 @@ export function createBackendCacheStore(
       const idx = resolveIndex();
       const entry = idx ? idx.get(key) : await backend.getEntry(key);
       if (entry) {
-        entriesMap[key] = backendEntryToStoreEntry(entry, entriesMap[key]);
-      } else {
+        // A stored entry replaces a held result, whose `src` dies with it.
+        const current = heldResults.delete(key) ? { ...entriesMap[key], src: null } : entriesMap[key];
+        entriesMap[key] = backendEntryToStoreEntry(entry, current);
+      } else if (!heldResults.has(key)) {
         delete entriesMap[key];
       }
       freezeEntries();
@@ -535,7 +542,11 @@ export function createBackendCacheStore(
         // expired entry's metadata (stale flag / expiresAt) has changed
         // under us - either way re-read so consumers stop rendering a stale
         // row. Keyless bulk invalidations surface separately as
-        // `cacheCleared`, so a missing key here is a safe no-op.
+        // `cacheCleared`, so a missing key here is a safe no-op. Invalidating
+        // a network-only key forgets its result too, so a hook fetches again.
+        if (backendEvent.type === "cacheInvalidated" && backendEvent.key) {
+          heldResults.delete(backendEvent.key);
+        }
         if (backendEvent.key) refreshEntry(backendEvent.key);
         break;
 
@@ -548,6 +559,7 @@ export function createBackendCacheStore(
 
       case "cacheCleared":
         entriesMap = {};
+        heldResults.clear();
         freezeEntries();
         break;
 
@@ -655,6 +667,15 @@ export function createBackendCacheStore(
   const inFlightResolves = new Map<string, ReturnType<MediaCache["get"]>>();
   const SIGNED_URL_BUFFER_MS = 30_000;
 
+  /** Forget a network-only row nothing shows any more, freeing its body. */
+  function dropHeldResult(key: string): void {
+    if (!heldResults.delete(key)) return;
+    delete entriesMap[key];
+    freezeEntries();
+    rebuildSnapshotForResolveSideEffects();
+    notifyGlobal();
+  }
+
   function rebuildSnapshotForResolveSideEffects(): void {
     snapshot = buildSnapshot(
       lastMetrics,
@@ -679,7 +700,8 @@ export function createBackendCacheStore(
     const existing = entriesMap[key];
     const inflight = inFlightResolves.get(key);
     if (inflight) return null;
-    if (existing?.complete && existing.src !== null) {
+    // A network-only row always goes back to the network.
+    if (existing?.complete && existing.src !== null && !heldResults.has(key)) {
       // Mirror the signed-URL refresh logic that lives in `backend.get` -
       // serve from cache without going to the network if still valid.
       if (
@@ -725,9 +747,12 @@ export function createBackendCacheStore(
           ? resolveIdx.get(result.key)
           : await backend.getEntry(result.key);
         const current = entriesMap[result.key] ?? entriesMap[key];
+        // No index entry after a successful get: a network-only result.
+        if (freshEntry) heldResults.delete(result.key);
+        else heldResults.set(result.key, result);
         const merged = freshEntry
           ? backendEntryToStoreEntry(freshEntry, current)
-          : (current ?? createPlaceholderEntry(result.key, urlOrKey));
+          : heldEntry(current ?? createPlaceholderEntry(result.key, urlOrKey), result);
         entriesMap[result.key] = {
           ...merged,
           src: result.src,
@@ -784,9 +809,20 @@ export function createBackendCacheStore(
         const b = keyedListeners.get(key);
         if (!b) return;
         b.delete(listener);
-        if (b.size === 0) keyedListeners.delete(key);
+        if (b.size === 0) {
+          keyedListeners.delete(key);
+          // Deferred so a resubscribe in the same tick (StrictMode, a key
+          // that only changed identity) keeps the body.
+          queueMicrotask(() => {
+            if (!keyedListeners.has(key)) dropHeldResult(key);
+          });
+        }
         syncLazyListeners();
       };
+    },
+
+    inMemoryBody(key: string): InMemoryBody | null {
+      return heldResults.get(key) ?? null;
     },
 
     getSnapshot(): CacheSnapshot {
@@ -810,7 +846,21 @@ export function createBackendCacheStore(
       listeners.clear();
       keyedListeners.clear();
       downloads.clear();
+      heldResults.clear();
     },
+  };
+}
+
+/** The row for a network-only result: complete, though no entry stores it. */
+function heldEntry(base: StoreEntry, result: BackendCachedMedia): StoreEntry {
+  return {
+    ...base,
+    size: result.sizeBytes,
+    bytesReceived: result.sizeBytes,
+    totalBytes: result.sizeBytes,
+    complete: true,
+    strategy: "network-only",
+    lastAccessedAt: Date.now(),
   };
 }
 

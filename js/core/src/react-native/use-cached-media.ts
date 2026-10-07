@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import type { ResolveOptions, StoreEntry, DownloadState } from "../state-store.js";
+import type { ResolveOptions, StoreEntry, DownloadState, InMemoryBody } from "../state-store.js";
 import type { CachedMedia, HandleStatus } from "../types.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCachedEntry, useCacheDownload } from "./use-cache-state.js";
@@ -99,8 +99,11 @@ function stampUri(uri: string, version: string): string {
  * Image component reads bytes off disk itself, so the `data()` / `text()` /
  * `json()` methods on the returned entry are an escape hatch (kept around
  * for cross-platform shape parity) rather than the primary flow.
+ *
+ * A network-only row has no file behind `src`, so its `body` (held by the
+ * store) is read instead.
  */
-function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
+function toCachedMedia(storeEntry: StoreEntry, src: string, body: InMemoryBody | null): CachedMedia {
   const readResponse = async (): Promise<Response> => {
     const res = await fetch(src);
     if (!res.ok) {
@@ -114,15 +117,15 @@ function toCachedMedia(storeEntry: StoreEntry, src: string): CachedMedia {
     src,
     status: "cached",
     metadata: storeEntry,
-    fromCache: true,
+    fromCache: body === null,
     async data(): Promise<ArrayBuffer> {
-      return (await readResponse()).arrayBuffer();
+      return body ? body.data() : (await readResponse()).arrayBuffer();
     },
     async text(): Promise<string> {
-      return (await readResponse()).text();
+      return body ? body.text() : (await readResponse()).text();
     },
     async json<T = unknown>(): Promise<T> {
-      return (await readResponse()).json() as Promise<T>;
+      return body ? body.json<T>() : ((await readResponse()).json() as Promise<T>);
     },
     objectUrl: () =>
       objectUrlFor(
@@ -205,10 +208,12 @@ export function useCachedMedia(
   // pass the *stamped* `src` so `entry.src === state.src`, matching the
   // JS-core / Capacitor / Flutter contract. The fragment is stripped by
   // `fetch()` before opening the file, so body methods still read the
-  // correct bytes from disk.
+  // correct bytes from disk. A network-only row may have an empty `src` and
+  // still have a body.
+  const body = entry ? store.inMemoryBody?.(entry.key) ?? null : null;
   const cachedMedia = useMemo<CachedMedia | null>(
-    () => (src && entry?.src ? toCachedMedia(entry, src) : null),
-    [entry, src],
+    () => (entry && (src || body) ? toCachedMedia(entry, src ?? "", body) : null),
+    [entry, src, body],
   );
 
   return useMemo(

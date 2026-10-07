@@ -6,11 +6,14 @@ import {
   compositeWriteBytes,
   tryInstallJSI,
   base64ToArrayBuffer,
+  readHeldBytes,
+  holdBodyWhileReachable,
   type BridgeReader,
 } from './jsi-bridge';
 import type {
   CachedMedia,
   CachedMediaWire,
+  HeldBodyReply,
   CacheStats,
   CacheEntry,
   CacheMetrics,
@@ -133,13 +136,14 @@ export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
 export function attachBodyMethods(
   wire: CachedMediaWire,
   bridgeReader?: BridgeReader,
+  readBody?: () => Promise<ArrayBuffer>,
 ): CachedMedia {
   const ensureInstalled = (): void => {
     if (_cachedNm) tryInstallJSI(_cachedNm);
   };
   const readBytes = async (): Promise<ArrayBuffer> => {
     ensureInstalled();
-    return readCachedBytes(wire.src, wire.key, bridgeReader);
+    return readBody ? readBody() : readCachedBytes(wire.src, wire.key, bridgeReader);
   };
   return {
     // The public `src` is a URI; `readBytes` above keeps the raw path.
@@ -1149,6 +1153,18 @@ export class NativeMediaCache implements MediaCache {
    * hard failures - including cache-only misses - reject with the
    * native error). Wrapped by the public `get()` into a {@link Handle}.
    */
+  /** A network-only reply reads its body from native, which holds it until released. */
+  private _toCachedMedia(reply: HeldBodyReply): CachedMedia {
+    const { heldBody, ...wire } = reply;
+    if (heldBody === undefined) return attachBodyMethods(wire, this._bridgeReader);
+    const nm = this._nm;
+    const bridge = nm.readHeldBody?.bind(nm);
+    const media = attachBodyMethods(wire, undefined, () => readHeldBytes(heldBody, bridge));
+    tryInstallJSI(nm, this._log);
+    holdBodyWhileReachable(media, heldBody);
+    return media;
+  }
+
   private async _performGet(
     url: string,
     opts?: GetOptions,
@@ -1186,7 +1202,7 @@ export class NativeMediaCache implements MediaCache {
     const callNative = async (u: string): Promise<CachedMedia | null> => {
       try {
         const r = await this._nm.get(this._instanceId, u, nativeOpts);
-        return r ? attachBodyMethods(r as CachedMediaWire, this._bridgeReader) : null;
+        return r ? this._toCachedMedia(r) : null;
       } catch (e) {
         const msg = (e as Error)?.message ?? String(e);
         if (resolver && /\b403\b|forbidden/i.test(msg)) {
@@ -1643,6 +1659,10 @@ export class NativeMediaCache implements MediaCache {
   async invalidate(key: string): Promise<void> {
     this.ensureAlive();
     await this._nm.invalidate(this._instanceId, key);
+  }
+
+  async release(key: string): Promise<void> {
+    this._nm.releaseHeldBodies?.(this._instanceId, key);
   }
 
   async pin(key: string): Promise<void> {

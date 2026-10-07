@@ -1784,6 +1784,28 @@ export function TestRunnerScreen() {
       },
     },
     {
+      // Nothing is written; the body is read from memory. Native `src` is a
+      // `blob:` URL (iOS) or `content://` URI (Android); release frees it.
+      id: 'network-only-body',
+      label: 'network-only: in-memory body + release',
+      fn: async () => {
+        await backend.invalidate(TEST_URL_A);
+        const r = await backend.get(TEST_URL_A, { strategy: 'network-only' });
+        const bytes = (await r.data()).byteLength;
+        const stored = await backend.has(TEST_URL_A);
+        const scheme = r.src === '' ? '' : r.src.split(':')[0];
+        await backend.release(r.key);
+        const readAfterRelease = await r.data().then(
+          () => 'ok',
+          () => 'rejected',
+        );
+        return {
+          ok: !r.fromCache && !stored && r.sizeBytes > 0 && bytes === r.sizeBytes,
+          data: { scheme, bytes, sizeBytes: r.sizeBytes, stored, readAfterRelease },
+        };
+      },
+    },
+    {
       id: 'eviction',
       label: 'eviction',
       fn: async () => {

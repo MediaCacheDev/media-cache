@@ -225,6 +225,9 @@ function attachHandleControls(
     setPriority(priority) {
       handle.setPriority(priority);
     },
+    release() {
+      handle.release();
+    },
   };
 
   return Object.defineProperties(
@@ -287,6 +290,8 @@ export type JsMediaCacheConfig = MediaCacheConfig;
  */
 export class JsMediaCache implements MediaCache {
   private _cache: CoreMediaCache;
+  /** The `blob:` srcs results were handed, by key, for {@link release}. */
+  private _blobSrcs = new Map<string, Set<string>>();
 
   /**
    * Open a stream - only where there is a player for it: the web, whose
@@ -356,6 +361,13 @@ export class JsMediaCache implements MediaCache {
         (e) => cb({ bytesReceived: e.bytesReceived, totalBytes: e.totalBytes, percent: e.percent }),
       );
     }
+
+    // Every `blob:` src the handle settles on - the first and each SWR
+    // revalidation's - so `release(key)` can revoke them.
+    handle.onChange((state) => {
+      const src = state.entry?.src;
+      if (src?.startsWith("blob:")) this._trackBlobSrc(state.entry!.metadata.key, src);
+    });
 
     // A withdrawn caller rejects, as on the native engine, even when the shared
     // download it left finishes for someone else - the core's own handle hands
@@ -453,6 +465,17 @@ export class JsMediaCache implements MediaCache {
 
   invalidate(key: string): Promise<void> {
     return this._cache.invalidate(key);
+  }
+
+  async release(key: string): Promise<void> {
+    for (const url of this._blobSrcs.get(key) ?? []) revokeBlobUrl(url);
+    this._blobSrcs.delete(key);
+  }
+
+  private _trackBlobSrc(key: string, url: string): void {
+    let urls = this._blobSrcs.get(key);
+    if (!urls) this._blobSrcs.set(key, (urls = new Set()));
+    urls.add(url);
   }
 
   invalidateMany(keys: string[]): Promise<number> {
@@ -771,8 +794,19 @@ export class JsMediaCache implements MediaCache {
   }
 
   async destroy(): Promise<void> {
+    for (const urls of this._blobSrcs.values()) urls.forEach(revokeBlobUrl);
+    this._blobSrcs.clear();
     // Awaited, so this promise means what a caller assumes: the final index
     // flush has landed, not merely that teardown was started.
     await this._cache.destroy();
+  }
+}
+
+// React Native's `URL.revokeObjectURL` throws ("not implemented").
+function revokeBlobUrl(url: string): void {
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    /* nothing to free */
   }
 }

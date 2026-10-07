@@ -22,6 +22,9 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun destroy(instanceId: Double, promise: Promise)
     abstract fun installJSI(): Boolean
     abstract fun readBytes(instanceId: Double, key: String, promise: Promise)
+    abstract fun readHeldBody(token: String, promise: Promise)
+    abstract fun releaseHeldBodies(instanceId: Double, key: String)
+    abstract fun releaseHeldBody(token: String)
     abstract fun get(instanceId: Double, url: String, options: ReadableMap, promise: Promise)
     abstract fun put(instanceId: Double, url: String?, dataBase64: String, options: ReadableMap, promise: Promise)
     abstract fun putFromPath(instanceId: Double, url: String?, srcPath: String, move: Boolean, options: ReadableMap, promise: Promise)

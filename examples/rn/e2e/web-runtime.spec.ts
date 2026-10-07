@@ -303,6 +303,7 @@ const PORTABLE_OPS: ReadonlyArray<{
     ids: [
       'get-entry',
       'network-only',
+      'network-only-body',
       'cache-only',
       'cache-key',
       'sync',

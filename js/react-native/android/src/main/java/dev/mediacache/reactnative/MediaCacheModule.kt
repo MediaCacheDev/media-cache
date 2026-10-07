@@ -12,6 +12,7 @@ import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import dev.mediacache.ByteRange
 import dev.mediacache.CacheConfig
+import dev.mediacache.CachedMedia
 import dev.mediacache.CacheLocation
 import dev.mediacache.CacheStrategy
 import dev.mediacache.LogEvents
@@ -56,6 +57,32 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         private val sharedInstances = mutableMapOf<Int, MediaCache>()
 
         fun getCacheInstance(instanceId: Int): MediaCache? = sharedInstances[instanceId]
+
+        // Network-only results handed to JS, by the token `get` returned as
+        // `heldBody`. Holding the result keeps its content:// src open until JS
+        // calls `cache.release(key)` or, where JSI is installed, collects it.
+        private class HeldBody(val instanceId: Int, val media: CachedMedia)
+        private val heldBodies = java.util.concurrent.ConcurrentHashMap<String, HeldBody>()
+
+        /** Called from JNI (`mediacache_jsi.cpp`) and [readHeldBody]. */
+        @JvmStatic
+        fun heldBytes(token: String): ByteArray? =
+            heldBodies[token]?.media?.takeIf { it.isInMemory }?.data()
+
+        /** Called from JNI when JS collects the result, and from [releaseHeldBody]. */
+        @JvmStatic
+        fun releaseHeld(token: String) {
+            heldBodies.remove(token)?.media?.release()
+        }
+
+        /** Every body [instanceId] handed out for [key], or for any key when it is null. */
+        private fun releaseHeld(instanceId: Int, key: String?) {
+            heldBodies.entries.removeIf { (_, held) ->
+                val matches = held.instanceId == instanceId && (key == null || held.media.key == key)
+                if (matches) held.media.release()
+                matches
+            }
+        }
 
         // The JNI library that hosts `nativeInstallJSI`. The library is built
         // alongside (and packaged with) the codegen-generated TurboModule lib
@@ -677,6 +704,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         }
                     }
                 }
+                releaseHeld(id, null)
                 instanceSessions.remove(id)?.values?.forEach { NativeBridge.destroySession(it) }
                 // Release any per-video member stores owned by this instance
                 // BEFORE the cache pointer is freed - they borrow its storage.
@@ -810,6 +838,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     map.putBoolean("fromCache", result.fromCache)
                     map.putDouble("sizeBytes", result.sizeBytes.toDouble())
                     map.putString("key", result.key)
+                    if (result.isInMemory) {
+                        val token = java.util.UUID.randomUUID().toString()
+                        heldBodies[token] = HeldBody(instanceId.toInt(), result)
+                        map.putString("heldBody", token)
+                    }
                     promise.resolve(map)
                 }
             } catch (e: MediaCacheException) {
@@ -821,6 +854,23 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 promise.reject("CACHE_ERROR", e.message, e)
             }
         }
+    }
+
+    @ReactMethod
+    override fun readHeldBody(token: String, promise: Promise) {
+        val bytes = heldBytes(token)
+            ?: return promise.reject("BODY_RELEASED", "network-only body was released: $token")
+        promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    }
+
+    @ReactMethod
+    override fun releaseHeldBody(token: String) {
+        releaseHeld(token)
+    }
+
+    @ReactMethod
+    override fun releaseHeldBodies(instanceId: Double, key: String) {
+        releaseHeld(instanceId.toInt(), key)
     }
 
     @ReactMethod

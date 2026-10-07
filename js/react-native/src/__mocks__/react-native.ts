@@ -39,6 +39,9 @@ const mockNm: Record<string, any> = {
   // C++ host fn registration. Per-test code can override this.
   installJSI: vi.fn(() => true),
   readBytes: vi.fn(),
+  readHeldBody: vi.fn(),
+  releaseHeldBodies: vi.fn(),
+  releaseHeldBody: vi.fn(),
   listChunks: vi.fn().mockResolvedValue([]),
   setVideoEvictionMode: vi.fn().mockResolvedValue(true),
   sync: vi.fn().mockResolvedValue({ orphanedEntries: 1, orphanedFiles: 2, removedFiles: 2 }),

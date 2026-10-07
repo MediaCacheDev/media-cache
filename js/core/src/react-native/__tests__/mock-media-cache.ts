@@ -31,6 +31,7 @@ export function unmockedMediaCache(): MediaCache {
     put: unmocked("put"),
     has: unmocked("has"),
     invalidate: unmocked("invalidate"),
+    release: unmocked("release"),
     invalidateMany: unmocked("invalidateMany"),
     invalidateByTag: unmocked("invalidateByTag"),
     pin: unmocked("pin"),

@@ -28,9 +28,11 @@
 #include "JSIWriteBytesInstaller.h"
 #include "JSIIndexInstaller.h"
 #include "JSICompositeInstaller.h"
+#include "JSIHeldBodyInstaller.h"
 #include "MediaCacheInstanceRegistry.h"
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <mutex>
@@ -530,6 +532,101 @@ static std::unordered_map<int, std::shared_ptr<PendingSignedUrl>> g_pendingSigne
 // `cppHandle`.
 static NSMutableDictionary<NSNumber*, MCKitCache*> *sSharedInstances = nil;
 
+// The two RCTBlobManager methods we use, declared here so the pod needs no
+// React-RCTBlob dependency; the module is looked up by name at runtime.
+@protocol MCBlobStore <NSObject>
+- (NSString *)store:(NSData *)data;
+- (void)remove:(NSString *)blobId;
+@end
+
+// Network-only bodies handed to JS, by the token `get` returned as `heldBody`.
+// Each is also in RN's blob store, so its `blob:` src loads in <Image>.
+// Static rather than per-module: the JSI keepers that release them can outlive
+// the module (runtime teardown runs their destructors).
+namespace {
+struct MCHeldBody {
+    int instanceId;
+    std::string key;
+    std::shared_ptr<const std::vector<uint8_t>> bytes;
+    NSString *blobId;
+    __weak id<MCBlobStore> blobStore;
+};
+std::mutex g_heldBodiesMutex;
+std::unordered_map<std::string, MCHeldBody> g_heldBodies;
+}
+
+static void MCDropBlob(const MCHeldBody& held) {
+    if (held.blobId) [held.blobStore remove:held.blobId];
+}
+
+static void MCReleaseHeldBody(const std::string& token) {
+    MCHeldBody held;
+    {
+        std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
+        auto it = g_heldBodies.find(token);
+        if (it == g_heldBodies.end()) return;
+        held = std::move(it->second);
+        g_heldBodies.erase(it);
+    }
+    MCDropBlob(held);
+}
+
+// Every body `instanceId` handed out for `key`, or for any key when `key` is null.
+static void MCReleaseHeldBodies(int instanceId, const std::string* key) {
+    std::vector<MCHeldBody> released;
+    {
+        std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
+        for (auto it = g_heldBodies.begin(); it != g_heldBodies.end();) {
+            if (it->second.instanceId == instanceId && (!key || it->second.key == *key)) {
+                released.push_back(std::move(it->second));
+                it = g_heldBodies.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (const auto& held : released) MCDropBlob(held);
+}
+
+static std::shared_ptr<const std::vector<uint8_t>> MCHeldBodyBytes(const std::string& token) {
+    std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
+    auto it = g_heldBodies.find(token);
+    return it == g_heldBodies.end() ? nullptr : it->second.bytes;
+}
+
+static std::shared_ptr<mediacache::rn::HeldBodyHooks> MCHeldBodyHooks() {
+    static auto hooks = [] {
+        auto h = std::make_shared<mediacache::rn::HeldBodyHooks>();
+        h->read = [](const std::string& token) -> std::optional<std::vector<uint8_t>> {
+            auto bytes = MCHeldBodyBytes(token);
+            if (!bytes) return std::nullopt;
+            return *bytes;
+        };
+        h->release = MCReleaseHeldBody;
+        return h;
+    }();
+    return hooks;
+}
+
+static void MCInstallJSIBindings(facebook::jsi::Runtime& runtime) {
+    mediacache::rn::installReadBytesBinding(runtime);
+    // The write-bytes binding mirrors the read fast path: callers
+    // get zero-copy `cache.put(url, ArrayBuffer, ...)` without
+    // base64-over-bridge. Cache lookups go through
+    // `InstanceRegistry`, populated from `create:`/`destroyInstance:`.
+    mediacache::rn::installWriteBytesBinding(runtime);
+    // Zero-copy index access (`globalThis.__mc_index`). Reads the
+    // same C++ metadata index the SDK holds, via the registry -
+    // lets `createBackendCacheStore` skip the JS-side mirror.
+    mediacache::rn::installIndexBinding(runtime);
+    // Zero-copy byte-range read + composite member read/write
+    // (`__mc_readRange` / `__mc_composite*`) - fast path for
+    // `cache.readRange` and `cache.composite(...)`.
+    mediacache::rn::installCompositeBindings(runtime);
+    // Network-only bodies: read, and release when JS collects the result.
+    mediacache::rn::installHeldBodyBindings(runtime, MCHeldBodyHooks());
+}
+
 @interface MediaCacheModule : RCTEventEmitter <RCTBridgeModule>
 // Borrowed raw handle for the player view's progressive path / cache-progress poll.
 + (mediacache::MediaCache*)sharedCacheForInstanceId:(int)instanceId;
@@ -613,21 +710,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
         void *rawRuntime = [bridge runtime];
         if (rawRuntime == nullptr) return @NO;
 
-        auto& runtime = *(facebook::jsi::Runtime *)rawRuntime;
-        mediacache::rn::installReadBytesBinding(runtime);
-        // The write-bytes binding mirrors the read fast path: callers
-        // get zero-copy `cache.put(url, ArrayBuffer, ...)` without
-        // base64-over-bridge. Cache lookups go through
-        // `InstanceRegistry`, populated from `create:`/`destroyInstance:`.
-        mediacache::rn::installWriteBytesBinding(runtime);
-        // Zero-copy index access (`globalThis.__mc_index`). Reads the
-        // same C++ metadata index the SDK holds, via the registry -
-        // lets `createBackendCacheStore` skip the JS-side mirror.
-        mediacache::rn::installIndexBinding(runtime);
-        // Zero-copy byte-range read + composite member read/write
-        // (`__mc_readRange` / `__mc_composite*`) - fast path for
-        // `cache.readRange` and `cache.composite(...)`.
-        mediacache::rn::installCompositeBindings(runtime);
+        MCInstallJSIBindings(*(facebook::jsi::Runtime *)rawRuntime);
         _jsiInstalled = YES;
         return @YES;
     } @catch (NSException *exception) {
@@ -654,6 +737,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(installJSI) {
 }
 
 - (void)destroyInstance:(int)instanceId {
+    MCReleaseHeldBodies(instanceId, nullptr);
     NSMutableDictionary *sessMap = _sessions[@(instanceId)];
     if (sessMap) {
         [sessMap removeAllObjects];
@@ -841,6 +925,8 @@ RCT_EXPORT_METHOD(get:(double)instanceId
                 NSString *msg = [NSString stringWithUTF8String:r.error.c_str()];
                 BOOL isMiss = [msg hasPrefix:@"cache-only"];
                 reject(isMiss ? @"CACHE_ONLY_MISS" : @"GET_FAILED", msg, nil);
+            } else if (r.body) {
+                resolve([self holdBody:r instanceId:(int)instanceId]);
             } else if (r.uri.empty() && !r.fromCache && r.sizeBytes == 0) {
                 // Soft miss (no error) - e.g. an unresolvable seconds-range window.
                 resolve([NSNull null]);
@@ -856,6 +942,59 @@ RCT_EXPORT_METHOD(get:(double)instanceId
             reject(@"CACHE_ERROR", exception.reason, nil);
         }
     }];
+}
+
+// A network-only result: the body goes into RN's blob store, so `src` is a
+// `blob:` URL <Image> loads, and into the held table until JS releases it.
+// Without a blob store `src` is empty and `data()` still works.
+- (NSDictionary *)holdBody:(const mediacache::GetResult&)r instanceId:(int)instanceId {
+    auto owner = r.body;
+    NSData *bytes = owner->empty()
+        ? [NSData data]
+        : [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(owner->data())
+                                       length:owner->size()
+                                  deallocator:^(void *, NSUInteger) { (void)owner; }];
+    id<MCBlobStore> blobStore = [self.moduleRegistry moduleForName:"BlobModule"];
+    if (![blobStore respondsToSelector:@selector(store:)]) blobStore = nil;
+    NSString *blobId = [blobStore store:bytes];
+    NSString *token = [NSUUID UUID].UUIDString;
+    {
+        std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
+        g_heldBodies[std::string(token.UTF8String)] = MCHeldBody{instanceId, r.key, r.body, blobId, blobStore};
+    }
+    NSString *src = blobId
+        ? [NSString stringWithFormat:@"blob:%@?offset=0&size=%lu", blobId, (unsigned long)bytes.length]
+        : @"";
+    return @{
+        @"src": src,
+        @"fromCache": @(r.fromCache),
+        @"sizeBytes": @(r.sizeBytes),
+        @"key": [NSString stringWithUTF8String:r.key.c_str()],
+        @"heldBody": token,
+    };
+}
+
+RCT_EXPORT_METHOD(readHeldBody:(NSString *)token
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    auto bytes = MCHeldBodyBytes(std::string(token.UTF8String));
+    if (!bytes) {
+        reject(@"BODY_RELEASED", [NSString stringWithFormat:@"network-only body was released: %@", token], nil);
+        return;
+    }
+    NSData *data = [[NSData alloc] initWithBytesNoCopy:const_cast<uint8_t *>(bytes->data())
+                                                length:bytes->size()
+                                          freeWhenDone:NO];
+    resolve([data base64EncodedStringWithOptions:0]);
+}
+
+RCT_EXPORT_METHOD(releaseHeldBody:(NSString *)token) {
+    MCReleaseHeldBody(std::string(token.UTF8String));
+}
+
+RCT_EXPORT_METHOD(releaseHeldBodies:(double)instanceId key:(NSString *)key) {
+    std::string k(key.UTF8String);
+    MCReleaseHeldBodies((int)instanceId, &k);
 }
 
 RCT_EXPORT_METHOD(put:(double)instanceId
@@ -2781,10 +2920,7 @@ RCT_EXPORT_METHOD(clearProgressCadence:(double)instanceId
         MediaCacheModule *strongSelf = weakSelf;
         if (!strongSelf || strongSelf->_jsiInstalled) return;
         @try {
-            mediacache::rn::installReadBytesBinding(rt);
-            mediacache::rn::installWriteBytesBinding(rt);
-            mediacache::rn::installIndexBinding(rt);
-            mediacache::rn::installCompositeBindings(rt);
+            MCInstallJSIBindings(rt);
             strongSelf->_jsiInstalled = YES;
         } @catch (NSException *) {
             // Swallow - JS will fall back to the Tier-2 native bridge

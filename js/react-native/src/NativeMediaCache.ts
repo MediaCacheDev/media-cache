@@ -51,6 +51,23 @@ export interface Spec extends TurboModule {
    */
   readBytes(instanceId: number, key: string): Promise<string>;
 
+  /**
+   * Bridge fallback for a network-only result's body when
+   * `globalThis.__mc_readHeldBody` is not installed: base64, like
+   * {@link readBytes}. `token` is the `heldBody` the `get` reply carried.
+   * Rejects with `BODY_RELEASED` once the body was released.
+   */
+  readHeldBody(token: string): Promise<string>;
+
+  /**
+   * Free every network-only body this cache handed out for `key`: their `src`
+   * stops loading and their readers reject. Called by `cache.release(key)`.
+   */
+  releaseHeldBodies(instanceId: number, key: string): void;
+
+  /** Free the one network-only body under `token`. Called by `handle.release()`. */
+  releaseHeldBody(token: string): void;
+
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;
   /**
