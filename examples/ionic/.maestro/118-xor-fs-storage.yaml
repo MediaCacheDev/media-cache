@@ -1,0 +1,16 @@
+# Dispatches op 'xor-fs-storage' via deep link. Round-trips bytes through the
+# example "xor-fs" encrypting storage adapter (miss → hit), asserts the custom
+# C++ factory was invoked, and that the hit's data() and blob: src carry the
+# decrypted body.
+appId: ${APP_ID}
+---
+- runFlow: flows/setup.yaml
+- openLink: "mctest://run/xor-fs-storage"
+- runFlow:
+    when:
+      visible: "Open"
+    file: flows/confirm-open.yaml
+- extendedWaitUntil:
+    visible: "RESULT OK"
+    timeout: 20000
+- assertVisible: "RESULT OK"

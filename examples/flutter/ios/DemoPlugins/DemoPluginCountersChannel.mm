@@ -12,6 +12,7 @@
 #import "demo_eviction_policies.h"
 #import "demo_strategies.h"
 #import "sqlite_adapters_example.h"
+#import "xor_fs_adapter_example.h"
 
 static FlutterMethodChannel *gDemoPluginCountersChannel = nil;
 
@@ -92,6 +93,13 @@ extern "C" void DemoPluginCountersChannelRegister(
             result(@(mc_sqlite_example_storage_created_count()));
         } else if ([@"resetSqliteCounters" isEqualToString:call.method]) {
             mc_sqlite_example_reset_counters();
+            result(@(YES));
+        } else if ([@"xorFsLoaded" isEqualToString:call.method]) {
+            result(@(mc_xor_fs_example_loaded() == 1));
+        } else if ([@"xorFsCreatedCount" isEqualToString:call.method]) {
+            result(@(mc_xor_fs_example_created_count()));
+        } else if ([@"resetXorFsCounters" isEqualToString:call.method]) {
+            mc_xor_fs_example_reset_counters();
             result(@(YES));
         } else {
             result(FlutterMethodNotImplemented);

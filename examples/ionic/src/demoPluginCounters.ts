@@ -38,6 +38,10 @@ export interface DemoPluginCountersPluginShape {
   sqliteIndexCreatedCount(): Promise<{ value: number }>;
   sqliteStorageCreatedCount(): Promise<{ value: number }>;
   resetSqliteCounters(): Promise<void>;
+  // Example encrypting storage backend (tester-plugins/xor_fs_adapter_example.cpp).
+  xorFsLoaded(): Promise<{ loaded: boolean }>;
+  xorFsCreatedCount(): Promise<{ value: number }>;
+  resetXorFsCounters(): Promise<void>;
 }
 
 export const DemoPluginCounters = registerPlugin<DemoPluginCountersPluginShape>(

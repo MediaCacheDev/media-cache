@@ -160,4 +160,29 @@ class DemoPluginCounters {
   static Future<void> resetSqliteCounters() async {
     await _channel.invokeMethod<bool>('resetSqliteCounters');
   }
+
+  // ─── Example "xor-fs" encrypting storage surface ───────────────────
+  //
+  // `tester-plugins/xor_fs_adapter_example.cpp` registers the `"xor-fs"`
+  // storage factory at library-load time, selectable via
+  // `CacheConfig(storageAdapterType: 'xor-fs')`.
+
+  /// `true` when the example's `__attribute__((constructor))` has registered
+  /// the `"xor-fs"` factory.
+  static Future<bool> xorFsLoaded() async {
+    final result = await _channel.invokeMethod<bool>('xorFsLoaded');
+    return result ?? false;
+  }
+
+  /// How many adapters the `"xor-fs"` factory built since the last
+  /// [resetXorFsCounters].
+  static Future<int> xorFsCreatedCount() async {
+    final result = await _channel.invokeMethod<int>('xorFsCreatedCount');
+    return result ?? 0;
+  }
+
+  /// Zeroes the example `"xor-fs"` counter. Call from `setUp`.
+  static Future<void> resetXorFsCounters() async {
+    await _channel.invokeMethod<bool>('resetXorFsCounters');
+  }
 }

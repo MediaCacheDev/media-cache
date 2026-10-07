@@ -43,6 +43,7 @@ add_library(tester_plugins SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/demo_plugins.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/demo_eviction_policies.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/demo_strategies.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/xor_fs_adapter_example.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/demo_plugin_counters_jni.cpp)
 
 target_include_directories(tester_plugins PRIVATE

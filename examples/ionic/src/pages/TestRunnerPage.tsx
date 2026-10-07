@@ -2294,6 +2294,43 @@ const TestRunnerPage: React.FC = () => {
         }
       },
     },
+    {
+      id: 'xor-fs-storage',
+      label: 'xor-fs: sealed bytes read back plain through the C++ storage adapter',
+      fn: async (): Promise<Result> => {
+        // The EXAMPLE encrypting adapter (tester-plugins/xor_fs_adapter_example.cpp):
+        // its files hold sealed bytes, so the hit has no file and the plugin
+        // sends the decrypted body over the bridge.
+        const loaded = (await DemoPluginCounters.xorFsLoaded()).loaded;
+        await DemoPluginCounters.resetXorFsCounters();
+        const scopedCache = await NativeMediaCache.create({
+          name: `xor_fs_storage_${Date.now()}`,
+          storageAdapterType: 'xor-fs',
+          storageAdapterConfig: { key: 'ionic-e2e-key' },
+        });
+        try {
+          const url = `${TEST_URL_A}?xor-fs=${Date.now()}`;
+          const r1 = await scopedCache.get(url);
+          const r2 = await scopedCache.get(url);
+          const created = (await DemoPluginCounters.xorFsCreatedCount()).value;
+          const fetched = new Uint8Array(r1 ? await r1.data() : new ArrayBuffer(0));
+          const cached = new Uint8Array(r2 ? await r2.data() : new ArrayBuffer(0));
+          const sameBytes =
+            fetched.length > 0 &&
+            fetched.length === cached.length &&
+            fetched.every((b, i) => b === cached[i]);
+          const hitSrc = r2?.src ?? '';
+          return {
+            ok:
+              loaded && !!r1 && !r1.fromCache && !!r2 && r2.fromCache && created >= 1 &&
+              sameBytes && hitSrc.startsWith('blob:'),
+            data: { loaded, r1Cache: r1?.fromCache, r2Cache: r2?.fromCache, created, bytes: cached.length, sameBytes, hitSrc },
+          };
+        } finally {
+          await scopedCache.destroy();
+        }
+      },
+    },
     // ── Index persistence & coherence (index-persistence design §5) ──
     //
     // Exercises the new config groups + flushIndex() end-to-end through the

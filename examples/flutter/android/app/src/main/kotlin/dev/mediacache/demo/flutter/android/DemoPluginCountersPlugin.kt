@@ -100,6 +100,12 @@ object DemoPluginCountersPlugin {
                         nativeResetSqliteCounters()
                         result.success(true)
                     }
+                    "xorFsLoaded" -> result.success(nativeXorFsLoaded())
+                    "xorFsCreatedCount" -> result.success(nativeXorFsCreatedCount())
+                    "resetXorFsCounters" -> {
+                        nativeResetXorFsCounters()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -123,4 +129,8 @@ object DemoPluginCountersPlugin {
     @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
     @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
     @JvmStatic external fun nativeResetSqliteCounters()
+
+    @JvmStatic external fun nativeXorFsLoaded(): Boolean
+    @JvmStatic external fun nativeXorFsCreatedCount(): Int
+    @JvmStatic external fun nativeResetXorFsCounters()
 }

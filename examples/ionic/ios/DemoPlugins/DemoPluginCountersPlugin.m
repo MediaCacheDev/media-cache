@@ -28,5 +28,8 @@ CAP_PLUGIN(DemoPluginCountersPlugin, "DemoPluginCounters",
     CAP_PLUGIN_METHOD(sqliteLoaded,             CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sqliteIndexCreatedCount,  CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(sqliteStorageCreatedCount, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(xorFsLoaded,              CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(xorFsCreatedCount,        CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(resetXorFsCounters,       CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(resetSqliteCounters,      CAPPluginReturnPromise);
 )

@@ -19,8 +19,9 @@
  * carries a scar from the last time a symlink crossed that boundary. Two
  * copies of 90 lines beats a bundler that will not start.
  *
- * Not mirrored: `policy-*` and `sqlite-*`, which drive a C++ eviction-policy
- * registry and a C++ storage/index adapter. Neither has a web counterpart.
+ * Not mirrored: `policy-*`, `sqlite-*` and `xor-fs-*`, which drive a C++
+ * eviction-policy registry and C++ storage/index adapters. None has a web
+ * counterpart.
  */
 import { Strategy, type CachedMedia, type StrategyHandler } from 'media-cache';
 
@@ -128,7 +129,7 @@ const nativeOnly = (what: string) => () => {
   // asserting nothing, so these say what is missing instead.
   throw new Error(
     `DemoPluginCounters.${what} is native-only: the C++ eviction-policy ` +
-      'registry and SQLite adapters have no web counterpart',
+      'registry and storage/index adapters have no web counterpart',
   );
 };
 
@@ -176,4 +177,7 @@ export const demoPluginCountersWeb = {
   sqliteIndexCreatedCount: nativeOnly('sqliteIndexCreatedCount'),
   sqliteStorageCreatedCount: nativeOnly('sqliteStorageCreatedCount'),
   resetSqliteCounters: nativeOnly('resetSqliteCounters'),
+  xorFsLoaded: nativeOnly('xorFsLoaded'),
+  xorFsCreatedCount: nativeOnly('xorFsCreatedCount'),
+  resetXorFsCounters: nativeOnly('resetXorFsCounters'),
 };

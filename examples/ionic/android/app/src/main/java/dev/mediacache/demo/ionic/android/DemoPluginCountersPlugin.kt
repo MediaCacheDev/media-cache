@@ -65,6 +65,10 @@ class DemoPluginCountersPlugin : Plugin() {
         @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
         @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
         @JvmStatic external fun nativeResetSqliteCounters()
+
+        @JvmStatic external fun nativeXorFsLoaded(): Boolean
+        @JvmStatic external fun nativeXorFsCreatedCount(): Int
+        @JvmStatic external fun nativeResetXorFsCounters()
     }
 
     override fun load() {
@@ -203,6 +207,29 @@ class DemoPluginCountersPlugin : Plugin() {
     @PluginMethod
     fun resetSqliteCounters(call: PluginCall) {
         nativeResetSqliteCounters()
+        call.resolve()
+    }
+
+    // ─── Example "xor-fs" encrypting storage surface ─────────────────
+    // From tester-plugins/xor_fs_adapter_example.cpp (compiled into libtester_plugins.so).
+
+    @PluginMethod
+    fun xorFsLoaded(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("loaded", nativeXorFsLoaded())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun xorFsCreatedCount(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("value", nativeXorFsCreatedCount())
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun resetXorFsCounters(call: PluginCall) {
+        nativeResetXorFsCounters()
         call.resolve()
     }
 }

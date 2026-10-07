@@ -69,8 +69,8 @@ Ionic web stand-ins carry a JS twin (`CountedCacheFirstWeb` in
 
 `xor-fs` is how encryption at rest is meant to be done natively: in a storage
 adapter, since plugin byte hooks only observe or reject. The XOR stands in for
-a real cipher. It is compiled into the core `mediacache_tests` suite and the
-`MediaCacheKit` tests; the tester apps don't build it yet.
+a real cipher. Besides the tester apps, it is compiled into the core
+`mediacache_tests` suite and the `MediaCacheKit` tests.
 
 ## How each tester app picks these up
 
@@ -87,6 +87,6 @@ See also: the README "Cache Plugins" section for the user-facing
 story and the "Custom C++ Eviction Policies" section for the parallel
 pattern on eviction.
 
-The app build hooks above compile every `.cpp` here except
-`xor_fs_adapter_example.cpp`: the iOS targets glob their `DemoPlugins/`
-directory of symlinks and the Android `CMakeLists.txt` files list each file.
+The app build hooks above compile every `.cpp` here: the iOS targets glob
+their `DemoPlugins/` directory of symlinks and the Android `CMakeLists.txt`
+files list each file.

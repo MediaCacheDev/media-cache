@@ -1205,6 +1205,28 @@ describe("MediaCache Integration", () => {
     assert.ok((r.data?.storageCreated ?? 0) >= 1, "storage factory must run");
   });
 
+  // The EXAMPLE encrypting storage adapter from
+  // tester-plugins/xor_fs_adapter_example.cpp. Parallels test-app-ios
+  // XorFsAdapterE2ETests and test-app-android XorFsAdapterE2ETest.kt, which
+  // also check the files on disk hold no plaintext.
+  it("xor-fs: sealed bytes read back plain through the C++ storage adapter", async () => {
+    const r = await tapAndWaitForResult("xor-fs-storage");
+    assert.strictEqual(r.ok, true, `xor-fs storage backend failed: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.data?.loaded, true, "xor_fs_adapter_example.cpp must be compiled in");
+    assert.strictEqual(r.data?.r1Cache, false, "first get should be a miss");
+    assert.strictEqual(r.data?.r2Cache, true, "second get should be a hit");
+    assert.ok(
+      (r.data?.created ?? 0) >= 1,
+      `expected the example "xor-fs" factory to be invoked, got ${r.data?.created}`,
+    );
+    assert.strictEqual(r.data?.sameBytes, true, "data() must decrypt the hit's body");
+    assert.match(
+      String(r.data?.hitSrc),
+      /^(blob|content):/,
+      "a sealed body still gets a loadable src",
+    );
+  });
+
   // ── Index persistence & coherence ────────────────────────────────
   // New config groups (indexPersistence / indexCoherence) + flushIndex()
   // through the RN module into the C++ core. Two instances on one basePath

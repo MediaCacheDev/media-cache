@@ -559,6 +559,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ['sqlite-index', 'native SQLite index/storage plugin; no web counterpart'],
   ['sqlite-storage', 'native SQLite index/storage plugin; no web counterpart'],
   ['sqlite-both', 'native SQLite index/storage plugin; no web counterpart'],
+  ['xor-fs-storage', 'native encrypting storage adapter; no web counterpart'],
   // `putFromPath` rejects on web with an error that says to pass the bytes
   // instead - browsers have no on-disk path to rename or copy from.
   ['put-from-file-copy', 'no real-FS path on web; putFromPath throws'],

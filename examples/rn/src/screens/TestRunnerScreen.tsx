@@ -314,6 +314,10 @@ const DemoPluginCounters = (NativeModules.DemoPluginCounters ??
   sqliteIndexCreatedCount(): Promise<number>;
   sqliteStorageCreatedCount(): Promise<number>;
   resetSqliteCounters(): Promise<boolean>;
+  // Example encrypting storage backend (tester-plugins/xor_fs_adapter_example.cpp).
+  xorFsLoaded(): Promise<boolean>;
+  xorFsCreatedCount(): Promise<number>;
+  resetXorFsCounters(): Promise<boolean>;
 } | undefined;
 
 const TEST_SERVER =
@@ -4280,6 +4284,47 @@ export function TestRunnerScreen() {
               indexCreated >= 1 &&
               storageCreated >= 1,
             data: { r1Cache, r2Cache, indexCreated, storageCreated },
+          };
+        } finally {
+          await mc.destroy();
+        }
+      },
+    },
+    // The EXAMPLE encrypting storage adapter (tester-plugins/xor_fs_adapter_example.cpp):
+    // files keep the default layout but hold sealed bytes, so the hit has no
+    // file and its body is read back through the adapter, decrypted.
+    {
+      id: 'xor-fs-storage',
+      label: 'xor-fs backend: sealed bytes read back plain through the C++ adapter',
+      fn: async () => {
+        if (!DemoPluginCounters) {
+          return { ok: false, error: 'DemoPluginCounters native module not found' };
+        }
+        const loaded = await DemoPluginCounters.xorFsLoaded();
+        await DemoPluginCounters.resetXorFsCounters();
+        const mc = await NativeMediaCache.create({
+          name: `xor_fs_storage_${Date.now()}`,
+          storageAdapterType: 'xor-fs',
+          storageAdapterConfig: { key: 'rn-e2e-key' },
+        });
+        try {
+          const url = `${TEST_SERVER}/image/a?xor-fs=${Date.now()}`;
+          const r1 = await mc.get(url);
+          const r2 = await mc.get(url);
+          const r1Cache = r1?.fromCache ?? false;
+          const r2Cache = r2?.fromCache ?? false;
+          const created = await DemoPluginCounters.xorFsCreatedCount();
+          const fetched = new Uint8Array(r1 ? await r1.data() : new ArrayBuffer(0));
+          const cached = new Uint8Array(r2 ? await r2.data() : new ArrayBuffer(0));
+          const sameBytes =
+            fetched.length > 0 &&
+            fetched.length === cached.length &&
+            fetched.every((b, i) => b === cached[i]);
+          const hitSrc = r2?.src ?? '';
+          const srcLoadable = hitSrc.startsWith('blob:') || hitSrc.startsWith('content://');
+          return {
+            ok: loaded && r1Cache === false && r2Cache === true && created >= 1 && sameBytes && srcLoadable,
+            data: { loaded, r1Cache, r2Cache, created, bytes: cached.length, sameBytes, hitSrc },
           };
         } finally {
           await mc.destroy();

@@ -13,6 +13,7 @@
 #import "demo_eviction_policies.h"
 #import "demo_strategies.h"
 #import "sqlite_adapters_example.h"
+#import "xor_fs_adapter_example.h"
 
 @interface DemoPluginCounters : NSObject <RCTBridgeModule>
 @end
@@ -129,6 +130,28 @@ RCT_EXPORT_METHOD(resetSqliteCounters:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject)
 {
     mc_sqlite_example_reset_counters();
+    resolve(@(YES));
+}
+
+// ─── Example "xor-fs" encrypting storage counter surface ─────────────
+// From tester-plugins/xor_fs_adapter_example.cpp (compiled into this pod).
+
+RCT_EXPORT_METHOD(xorFsLoaded:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_xor_fs_example_loaded() == 1));
+}
+
+RCT_EXPORT_METHOD(xorFsCreatedCount:(RCTPromiseResolveBlock)resolve
+                             reject:(RCTPromiseRejectBlock)reject)
+{
+    resolve(@(mc_xor_fs_example_created_count()));
+}
+
+RCT_EXPORT_METHOD(resetXorFsCounters:(RCTPromiseResolveBlock)resolve
+                              reject:(RCTPromiseRejectBlock)reject)
+{
+    mc_xor_fs_example_reset_counters();
     resolve(@(YES));
 }
 

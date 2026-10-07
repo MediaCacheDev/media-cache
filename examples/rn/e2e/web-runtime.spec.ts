@@ -592,6 +592,7 @@ const WEB_UNSUPPORTED_OPS: ReadonlyArray<[id: string, reason: string]> = [
   ['sqlite-index', 'selects a C++ index adapter by type name'],
   ['sqlite-storage', 'selects a C++ storage adapter by type name'],
   ['sqlite-both', 'selects C++ storage and index adapters by type name'],
+  ['xor-fs-storage', 'selects a C++ storage adapter by type name'],
   ['put-from-file-copy', 'needs expo-file-system writes; no file:// on web'],
   ['put-from-file-move', 'needs expo-file-system writes; no file:// on web'],
   [

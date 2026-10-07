@@ -18,9 +18,9 @@
  * `MediaCachePlugin` agree), so these are two implementations of one plugin
  * and the `plugins-*` ops can assert the same things on every platform.
  *
- * What is deliberately not mirrored: `policy-*` and `sqlite-*`. Those drive a
- * C++ eviction-policy registry and a C++ storage/index adapter, neither of
- * which has a web counterpart, so they stay native-only.
+ * What is deliberately not mirrored: `policy-*`, `sqlite-*` and `xor-fs-*`.
+ * Those drive a C++ eviction-policy registry and C++ storage/index adapters,
+ * none of which has a web counterpart, so they stay native-only.
  */
 import { Strategy, type CachedMedia, type StrategyHandler } from 'media-cache';
 
@@ -130,14 +130,14 @@ export class CountedCacheFirstWeb extends Strategy {
  * this one reads the module-scope counters the `hookCounter` twin writes. Same
  * shape, so an op does not branch.
  *
- * The policy and SQLite methods reject rather than answering zero: those ops
+ * The policy and adapter methods reject rather than answering zero: those ops
  * are native-only, and a zero here would let one run green on web while
  * asserting nothing.
  */
 const webOnlyPlugins = () => {
   throw new Error(
-    'DemoPluginCounters: policy/sqlite counters are native-only - the C++ ' +
-      'eviction-policy registry and SQLite adapters have no web counterpart',
+    'DemoPluginCounters: policy/adapter counters are native-only - the C++ ' +
+      'eviction-policy registry and storage/index adapters have no web counterpart',
   );
 };
 
@@ -177,4 +177,7 @@ export const demoPluginCountersWeb = {
   sqliteIndexCreatedCount: webOnlyPlugins,
   sqliteStorageCreatedCount: webOnlyPlugins,
   resetSqliteCounters: webOnlyPlugins,
+  xorFsLoaded: webOnlyPlugins,
+  xorFsCreatedCount: webOnlyPlugins,
+  resetXorFsCounters: webOnlyPlugins,
 };

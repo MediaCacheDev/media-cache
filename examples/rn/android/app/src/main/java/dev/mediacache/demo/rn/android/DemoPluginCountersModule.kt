@@ -115,6 +115,25 @@ class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
         promise.resolve(true)
     }
 
+    // ─── Example "xor-fs" encrypting storage counter surface ───
+    // From tester-plugins/xor_fs_adapter_example.cpp.
+
+    @ReactMethod
+    fun xorFsLoaded(promise: Promise) {
+        promise.resolve(nativeXorFsLoaded())
+    }
+
+    @ReactMethod
+    fun xorFsCreatedCount(promise: Promise) {
+        promise.resolve(nativeXorFsCreatedCount())
+    }
+
+    @ReactMethod
+    fun resetXorFsCounters(promise: Promise) {
+        nativeResetXorFsCounters()
+        promise.resolve(true)
+    }
+
     companion object {
         @JvmStatic external fun nativePluginsLoaded(): Boolean
         @JvmStatic external fun nativeGetCounter(hookName: String): Int
@@ -134,5 +153,9 @@ class DemoPluginCountersModule(reactContext: ReactApplicationContext) :
         @JvmStatic external fun nativeSqliteIndexCreatedCount(): Int
         @JvmStatic external fun nativeSqliteStorageCreatedCount(): Int
         @JvmStatic external fun nativeResetSqliteCounters()
+
+        @JvmStatic external fun nativeXorFsLoaded(): Boolean
+        @JvmStatic external fun nativeXorFsCreatedCount(): Int
+        @JvmStatic external fun nativeResetXorFsCounters()
     }
 }

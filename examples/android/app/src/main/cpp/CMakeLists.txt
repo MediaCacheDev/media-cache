@@ -21,6 +21,7 @@ add_library(tester_plugins SHARED
     demo_plugins.cpp
     demo_eviction_policies.cpp
     demo_strategies.cpp
+    xor_fs_adapter_example.cpp
     demo_plugin_counters_jni.cpp
 )
 

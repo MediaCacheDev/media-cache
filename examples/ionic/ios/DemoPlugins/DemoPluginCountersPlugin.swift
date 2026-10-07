@@ -29,6 +29,10 @@ import Capacitor
 @_silgen_name("mc_sqlite_example_storage_created_count") private func mc_sqlite_example_storage_created_count() -> Int32
 @_silgen_name("mc_sqlite_example_reset_counters") private func mc_sqlite_example_reset_counters()
 
+@_silgen_name("mc_xor_fs_example_loaded") private func mc_xor_fs_example_loaded() -> Int32
+@_silgen_name("mc_xor_fs_example_created_count") private func mc_xor_fs_example_created_count() -> Int32
+@_silgen_name("mc_xor_fs_example_reset_counters") private func mc_xor_fs_example_reset_counters()
+
 @objc(DemoPluginCountersPlugin)
 public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "DemoPluginCountersPlugin"
@@ -49,6 +53,9 @@ public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "sqliteIndexCreatedCount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sqliteStorageCreatedCount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resetSqliteCounters", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "xorFsLoaded", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "xorFsCreatedCount", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resetXorFsCounters", returnType: CAPPluginReturnPromise),
     ]
 
     @objc func pluginsLoaded(_ call: CAPPluginCall) {
@@ -145,6 +152,22 @@ public class DemoPluginCountersPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func resetSqliteCounters(_ call: CAPPluginCall) {
         mc_sqlite_example_reset_counters()
+        call.resolve()
+    }
+
+    // ─── Example "xor-fs" encrypting storage surface ─────────────────
+    // From tester-plugins/xor_fs_adapter_example.cpp (compiled into the DemoPlugins pod).
+
+    @objc func xorFsLoaded(_ call: CAPPluginCall) {
+        call.resolve(["loaded": mc_xor_fs_example_loaded() == 1])
+    }
+
+    @objc func xorFsCreatedCount(_ call: CAPPluginCall) {
+        call.resolve(["value": Int(mc_xor_fs_example_created_count())])
+    }
+
+    @objc func resetXorFsCounters(_ call: CAPPluginCall) {
+        mc_xor_fs_example_reset_counters()
         call.resolve()
     }
 }

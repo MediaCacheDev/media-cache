@@ -10,6 +10,7 @@
 #include "demo_eviction_policies.h"
 #include "demo_strategies.h"
 #include "sqlite_adapters_example.h"
+#include "xor_fs_adapter_example.h"
 
 extern "C" {
 
@@ -125,6 +126,26 @@ JNIEXPORT void JNICALL
 Java_dev_mediacache_demo_android_DemoSqliteAdapterCounters_nativeResetCounters(
     JNIEnv*, jclass) {
     mc_sqlite_example_reset_counters();
+}
+
+// ─── Example "xor-fs" adapter counters ─────────────────────────────────────
+
+JNIEXPORT jboolean JNICALL
+Java_dev_mediacache_demo_android_DemoXorFsAdapterCounters_nativeLoaded(
+    JNIEnv*, jclass) {
+    return mc_xor_fs_example_loaded() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_mediacache_demo_android_DemoXorFsAdapterCounters_nativeCreatedCount(
+    JNIEnv*, jclass) {
+    return static_cast<jint>(mc_xor_fs_example_created_count());
+}
+
+JNIEXPORT void JNICALL
+Java_dev_mediacache_demo_android_DemoXorFsAdapterCounters_nativeResetCounters(
+    JNIEnv*, jclass) {
+    mc_xor_fs_example_reset_counters();
 }
 
 }  // extern "C"
