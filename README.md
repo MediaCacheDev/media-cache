@@ -9070,7 +9070,7 @@ filesystem - important for an encrypted store).
 SQLite is **not bundled** in the cache core - keeping the shipped library slim
 (no ~1 MB/arch amalgamation, no SQLite in your binary unless you ask for it). The
 `"sqlite"` backend is instead provided as a **complete, copy-paste example** at
-[`tester-plugins/sqlite_adapters_example.{h,cpp}`](tester-plugins/sqlite_adapters_example.cpp):
+[`tester-plugins/sqlite_adapters_example.{h,cpp}`](native/tester-plugins/sqlite_adapters_example.cpp):
 a single file that implements **both** the storage and index contracts over
 SQLite and self-registers under the name `"sqlite"`. It's the worked reference for
 ["Writing a custom C++ adapter"](#writing-a-custom-c-adapter) below - compile it
@@ -9160,8 +9160,15 @@ Drop a `.cpp` into your **app's own native target** (not inside `libmediacache`)
 implement `IStorageAdapter` and/or `IIndexAdapter`, and self-register a factory at
 library-load - identical to the custom-eviction / plugin pattern. The factory
 receives a `ScalarConfig` (with `basePath` injected); use the
-`configString` / `configInt` / `configBool` helpers. The [SQLite example](tester-plugins/sqlite_adapters_example.cpp)
-is a complete, both-surfaces reference; the snippet below is a minimal storage-only one.
+`configString` / `configInt` / `configBool` helpers. The [SQLite example](native/tester-plugins/sqlite_adapters_example.cpp)
+is a complete, both-surfaces reference; the snippet below is a storage-only one.
+
+**Encryption at rest belongs here, in a storage adapter** - not in a
+[cache plugin](#cache-plugins), whose byte hooks only observe or reject. Wrap the
+public `FilesystemStorageAdapter` so the files keep the default layout, and
+transform the bytes on their way through. The
+[`"xor-fs"` example](native/tester-plugins/xor_fs_adapter_example.cpp) is this pattern,
+complete and tested, with a repeating-key XOR standing in for the cipher:
 
 ```cpp
 // my_encrypted_store.cpp - compiled into your app target
@@ -9170,18 +9177,36 @@ is a complete, both-surfaces reference; the snippet below is a minimal storage-o
 #else
 #  include <mediacache/storage_adapter.h>               // Android NDK source build
 #endif
+#include <filesystem>
 #include <memory>
+#include <vector>
 
 class EncryptedFsStorage final : public mediacache::IStorageAdapter {
 public:
-    explicit EncryptedFsStorage(std::string keyId) : keyId_(std::move(keyId)) {}
-    void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* AES over FS */ }
-    int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
-    int64_t size   (std::string_view key) override { return -1; }
-    void    remove (std::string_view key) override {}
-    int64_t totalBytes() override { return 0; }
-    // Caps default to { mmap:false, installFile:false } → the core degrades gracefully.
+    EncryptedFsStorage(std::filesystem::path dataDir, std::string keyId)
+        : files_(std::move(dataDir)), keyId_(std::move(keyId)) {}
+    // The core names the files; pass its path policy to the filesystem adapter.
+    void attachPathResolver(PathResolver r) override { files_.attachPathResolver(std::move(r)); }
+    void writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override {
+        std::vector<uint8_t> sealed(d, d + n);
+        crypt(sealed.data(), n, off);
+        files_.writeAt(key, off, sealed.data(), n);
+    }
+    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
+        int64_t n = files_.readAt(key, off, len, dst);
+        if (n > 0) crypt(dst, static_cast<size_t>(n), off);
+        return n;
+    }
+    int64_t size(std::string_view key) override { return files_.size(key); }
+    void    remove(std::string_view key) override { files_.remove(key); }
+    int64_t totalBytes() override { return files_.totalBytes(); }
+    // Caps stay at the default { mmap:false, installFile:false }: no file is
+    // handed out or adopted, so every read comes back through readAt.
 private:
+    // The core reads and writes at arbitrary offsets, so use a cipher that can
+    // start anywhere - e.g. AES-CTR with the counter derived from `off`.
+    void crypt(uint8_t* bytes, size_t n, int64_t off);
+    mediacache::FilesystemStorageAdapter files_;
     std::string keyId_;
 };
 
@@ -9189,10 +9214,17 @@ __attribute__((constructor))   // fires at dlopen/load, before any cache is crea
 static void registerMyStore() {
     mediacache::registerStorageAdapterFactory("encrypted-fs",
         [](const mediacache::ScalarConfig& cfg) -> std::shared_ptr<mediacache::IStorageAdapter> {
+            std::string base = mediacache::configString(cfg, "basePath", ".");
             return std::make_shared<EncryptedFsStorage>(
+                std::filesystem::path(base) / "data",
                 mediacache::configString(cfg, "keyId", "default"));
         });
+}
 ```
+
+Because the adapter turns off `mmap`, its results have no file (see "Results
+from an adapter that keeps no files" above): the plaintext lives only in the
+buffers you read into.
 
 An `IIndexAdapter` is the same shape - implement `getEntry` / `putEntry` /
 `removeEntry` / `iterate` / `getMeta` / `putMeta` (the core owns serialization;
@@ -9208,7 +9240,7 @@ your adapter just moves opaque record strings) and register with
 > it per segment (O(segments²) over a download). These methods are **additive and
 > default to no-ops**, so a tier-0/1 adapter that ignores them keeps working
 > unchanged; the core only calls them when the capability is declared. The
-> [SQLite example](tester-plugins/sqlite_adapters_example.cpp) implements them
+> [SQLite example](native/tester-plugins/sqlite_adapters_example.cpp) implements them
 > against a `chunks(parent, id, record)` table.
 
 ```typescript
@@ -13598,7 +13630,7 @@ const cache = await createCache({ name: "my-cache", plugins: [sizeGuard] });
 
 ### Native C++ Plugins
 
-Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path.
+Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path. To encrypt or compress what's stored natively, write a [storage adapter](#writing-a-custom-c-adapter) instead.
 
 #### Step 1: Write the C++ plugin
 

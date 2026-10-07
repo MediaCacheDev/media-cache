@@ -279,23 +279,28 @@ if(MC_BUILD_TESTS)
         tests/test_index_layout.cpp
         tests/test_storage_pressure.cpp
         tests/test_query_pushdown.cpp
+        tests/test_xor_fs_adapter.cpp
     )
+
+    # The tester-plugins "xor-fs" encrypting storage example needs only the
+    # public headers, so its test always builds.
+    set(MC_TESTER_PLUGINS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
+    list(APPEND MC_TEST_SOURCES ${MC_TESTER_PLUGINS_DIR}/xor_fs_adapter_example.cpp)
 
     # Optionally compile the tester-plugins SQLite example + the fetched
     # amalgamation into the test binary so the end-to-end "sqlite" adapter path
     # is exercised (design §11.4). OFF by default - run scripts/fetch_sqlite.sh
     # then configure with -DMC_BUILD_SQLITE_EXAMPLE_TESTS=ON.
-    set(MC_SQLITE_EXAMPLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tester-plugins)
     if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
         enable_language(C)
-        if(NOT EXISTS ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c)
+        if(NOT EXISTS ${MC_TESTER_PLUGINS_DIR}/third_party/sqlite3/sqlite3.c)
             message(FATAL_ERROR
                 "MC_BUILD_SQLITE_EXAMPLE_TESTS=ON but the SQLite amalgamation is "
                 "missing - run scripts/fetch_sqlite.sh first.")
         endif()
         list(APPEND MC_TEST_SOURCES
-            ${MC_SQLITE_EXAMPLE_DIR}/sqlite_adapters_example.cpp
-            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c)
+            ${MC_TESTER_PLUGINS_DIR}/sqlite_adapters_example.cpp
+            ${MC_TESTER_PLUGINS_DIR}/third_party/sqlite3/sqlite3.c)
     endif()
 
     add_executable(mediacache_tests ${MC_TEST_SOURCES})
@@ -303,6 +308,7 @@ if(MC_BUILD_TESTS)
         nlohmann_json::nlohmann_json)
     target_include_directories(mediacache_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${MC_TESTER_PLUGINS_DIR}
     )
     target_compile_definitions(mediacache_tests PRIVATE
         MC_CONFORMANCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../conformance")
@@ -310,10 +316,10 @@ if(MC_BUILD_TESTS)
     if(MC_BUILD_SQLITE_EXAMPLE_TESTS)
         target_compile_definitions(mediacache_tests PRIVATE MEDIACACHE_SQLITE_EXAMPLE)
         target_include_directories(mediacache_tests PRIVATE
-            ${MC_SQLITE_EXAMPLE_DIR}
-            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3)
+            ${MC_TESTER_PLUGINS_DIR}
+            ${MC_TESTER_PLUGINS_DIR}/third_party/sqlite3)
         set_source_files_properties(
-            ${MC_SQLITE_EXAMPLE_DIR}/third_party/sqlite3/sqlite3.c PROPERTIES
+            ${MC_TESTER_PLUGINS_DIR}/third_party/sqlite3/sqlite3.c PROPERTIES
             COMPILE_OPTIONS "-w")
         target_compile_definitions(mediacache_tests PRIVATE
             SQLITE_OMIT_LOAD_EXTENSION

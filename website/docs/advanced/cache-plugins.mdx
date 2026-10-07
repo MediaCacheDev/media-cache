@@ -64,7 +64,7 @@ const cache = await createCache({ name: "my-cache", plugins: [sizeGuard] });
 
 ## Native C++ Plugins
 
-Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path.
+Native plugins live in your app's native code - no data ever leaves C++. The byte hooks observe or reject; they never modify the stored body. Each is handed the body's file path, plus `ctx.sizeBytes` and `ctx.readRange(from, to)`, which read the body through the storage adapter. The path is empty when the adapter keeps no files (SQLite, an encrypting store), so a plugin meant for any backend should use those two rather than open the path. To encrypt or compress what's stored natively, write a [storage adapter](/storage/metadata-index#writing-a-custom-c-adapter) instead.
 
 ### Step 1: Write the C++ plugin
 

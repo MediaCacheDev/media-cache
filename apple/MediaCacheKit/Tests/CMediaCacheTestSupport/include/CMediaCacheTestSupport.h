@@ -45,6 +45,13 @@ int mc_sqlite_example_index_created_count(void);
 int mc_sqlite_example_storage_created_count(void);
 void mc_sqlite_example_reset_counters(void);
 
+/* ── Example "xor-fs" encrypting storage adapter counters ────────────────
+ * Re-declarations from tester-plugins/xor_fs_adapter_example.h (symlinked).
+ */
+int mc_xor_fs_example_loaded(void);
+int mc_xor_fs_example_created_count(void);
+void mc_xor_fs_example_reset_counters(void);
+
 #ifdef __cplusplus
 }
 #endif

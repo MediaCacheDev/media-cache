@@ -25,6 +25,10 @@ media-cache stack.
   for the custom cache-strategy factory registry.
 - [`demo_strategies.cpp`](./demo_strategies.cpp) - one custom
   `ICacheStrategy` registered via `registerCacheStrategyFactory`.
+- [`sqlite_adapters_example.cpp`](./sqlite_adapters_example.cpp) - SQLite
+  storage and index adapters (needs `scripts/fetch_sqlite.sh`).
+- [`xor_fs_adapter_example.cpp`](./xor_fs_adapter_example.cpp) - an
+  encrypting storage adapter over the default filesystem layout.
 
 ## Plugins
 
@@ -56,6 +60,18 @@ strategy reads differently from a request that never reached it. The RN and
 Ionic web stand-ins carry a JS twin (`CountedCacheFirstWeb` in
 `demoPluginsWeb.ts`) that the JS engine takes as an instance.
 
+## Storage and index adapters
+
+| Type name | Surface         | Semantics                                              | Config |
+|-----------|-----------------|--------------------------------------------------------|--------|
+| `sqlite`  | storage + index | bytes in a BLOB column; one row per index entry        | `path: string` |
+| `xor-fs`  | storage         | files under `<basePath>/data`, XOR-sealed at their byte offset; no `mmap` or `installFile`, so results have no file and reads decrypt | `key: string` |
+
+`xor-fs` is how encryption at rest is meant to be done natively: in a storage
+adapter, since plugin byte hooks only observe or reject. The XOR stands in for
+a real cipher. It is compiled into the core `mediacache_tests` suite and the
+`MediaCacheKit` tests; the tester apps don't build it yet.
+
 ## How each tester app picks these up
 
 | Tester                    | Build hook                                                                                                                       |
@@ -71,6 +87,6 @@ See also: the README "Cache Plugins" section for the user-facing
 story and the "Custom C++ Eviction Policies" section for the parallel
 pattern on eviction.
 
-The app build hooks above compile every `.cpp` here, `demo_strategies.cpp`
-included: the iOS targets glob the `DemoPlugins/` directory and the Android
-`CMakeLists.txt` files list it.
+The app build hooks above compile every `.cpp` here except
+`xor_fs_adapter_example.cpp`: the iOS targets glob their `DemoPlugins/`
+directory of symlinks and the Android `CMakeLists.txt` files list each file.

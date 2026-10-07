@@ -1,5 +1,6 @@
 import XCTest
 import Network
+import CMediaCacheTestSupport
 @testable import MediaCacheKit
 
 // MARK: - Lightweight HTTP Server for Tests
@@ -516,6 +517,35 @@ final class MediaCacheLifecycleTests: XCTestCase {
         fileless.invalidate(media.key)
 
         XCTAssertThrowsError(try media.data())
+    }
+
+    func testEncryptingStorageAdapterKeepsOnlySealedBytesOnDisk() async throws {
+        XCTAssertEqual(mc_xor_fs_example_loaded(), 1)
+        mc_xor_fs_example_reset_counters()
+        let dir = basePath + "-xor-fs"
+        let sealed = MediaCache(config: CacheConfig(
+            basePath: dir, storageAdapterType: "xor-fs",
+            storageAdapterConfig: ["key": "swift-test-key"]))
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let plaintext = "stored sealed, read back plain"
+        server.enqueue(plaintext)
+
+        _ = try await sealed.get(server.url("/sealed.txt")).value
+        let fetched = try await sealed.get(server.url("/sealed.txt")).value
+        let hit = try XCTUnwrap(fetched)
+
+        XCTAssertEqual(mc_xor_fs_example_created_count(), 1)
+        XCTAssertEqual(hit.fromCache, true)
+        XCTAssertEqual(hit.hasSrc, false)
+        XCTAssertEqual(try hit.text(), plaintext)
+        XCTAssertEqual(server.requestCount, 1)
+
+        let dataDir = URL(fileURLWithPath: dir + "/data")
+        let stored = (FileManager.default.enumerator(at: dataDir, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL } ?? [])
+            .compactMap { try? Data(contentsOf: $0) }
+        XCTAssertTrue(stored.contains { $0.count == plaintext.utf8.count })
+        XCTAssertFalse(stored.contains { $0 == Data(plaintext.utf8) })
     }
 
     func testCacheOnlyThrowsOnMiss() async throws{
