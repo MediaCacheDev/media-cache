@@ -37,6 +37,11 @@ decoded bitmaps and parsed manifests are complementary, not duplicated bytes -
   writes its own cache.
 - **Android** - the `OkHttpClient` is built without a `Cache`, and OkHttp
   installs no response cache unless you supply one.
+- **JS core (browser, Node)** - the default fetcher sends
+  `cache: 'no-store'`, so the browser's HTTP cache neither answers MediaCache's
+  requests nor keeps a second copy. Under React Native the mode is left unset,
+  because React Native's `fetch` polyfill implements `no-store` by appending
+  `_=<timestamp>` to the URL, which breaks signed URLs.
 
 **Bringing your own HTTP layer** - a custom `PlatformHttp`, your own
 `request` fetcher, or a pre-configured client handed to the SDK - turn its cache
@@ -46,7 +51,7 @@ off explicitly:
 |---|---|
 | `NSURLSession` | `config.URLCache = nil` and `config.requestCachePolicy = .reloadIgnoringLocalCacheData` |
 | `OkHttp` | don't call `.cache(…)` on the builder (no cache is the default) - remove it if present |
-| `fetch` / Axios / ky (JS `request`) | pass `cache: 'no-store'` in the `RequestInit` |
+| `fetch` / Axios / ky (JS `request`) | pass `cache: 'no-store'` in the `RequestInit` (not under React Native - see above) |
 | cURL or another custom `PlatformHttp` | disable any on-disk response cache |
 
 Also don't add your own `If-None-Match` / `If-Modified-Since` headers: MediaCache

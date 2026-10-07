@@ -44,3 +44,33 @@ export function taggedPlatform(): string | undefined {
 export function tagPlatform(os: string): void {
   (globalThis as Record<string, unknown>)[PLATFORM_TAG] = os;
 }
+
+/**
+ * Is this a React Native runtime?
+ *
+ * Asked before importing `react-native`, because merely having the package
+ * installed says nothing about where the code is running: in Node, importing it
+ * resolves `Platform.ios.js` and cheerfully reports `"ios"`, so a server-rendered
+ * app in any React Native monorepo would pick the iOS backend. These globals are
+ * set by the runtime itself, not by the package being present.
+ *
+ * `navigator.product` is React Native's own long-standing marker, set during
+ * `InitializeCore` and so in place well before app code runs. The other three
+ * cover a runtime whose navigator shim has not been set up: Hermes, the old
+ * architecture's bridge config, and bridgeless.
+ */
+export function isReactNativeRuntime(): boolean {
+  const nav = (globalThis as { navigator?: { product?: string } }).navigator;
+  if (nav?.product === "ReactNative") return true;
+
+  const g = globalThis as {
+    HermesInternal?: unknown;
+    __fbBatchedBridgeConfig?: unknown;
+    RN$Bridgeless?: unknown;
+  };
+  return (
+    g.HermesInternal != null ||
+    g.__fbBatchedBridgeConfig != null ||
+    g.RN$Bridgeless != null
+  );
+}

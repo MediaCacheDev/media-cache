@@ -92,6 +92,7 @@ import {
   type MemberPlan,
 } from "./video/manifest-plan.js";
 import { MemoryStorageAdapter } from "./storage/memory-storage.js";
+import { isReactNativeRuntime } from "./platform-tag.js";
 import { CacheApiStorageAdapter } from "./web/storage/cache-api-storage.js";
 
 /**
@@ -3077,11 +3078,22 @@ async function loadNodeFs(): Promise<{
   }
 }
 
+/**
+ * The runtime's `fetch`, kept out of the runtime's own HTTP cache: MediaCache
+ * does its own storage and revalidation, so a browser cache underneath would
+ * answer revalidations and network-only gets, and keep a second copy on disk.
+ */
 function globalFetch(): (url: string, init?: RequestInit) => Promise<Response> {
-  if (typeof fetch !== "undefined") return fetch.bind(globalThis);
-  throw new ConfigError(
-    "No fetch function available. Pass a `request` function to new MediaCache()."
-  );
+  if (typeof fetch === "undefined") {
+    throw new ConfigError(
+      "No fetch function available. Pass a `request` function to new MediaCache()."
+    );
+  }
+  const runtimeFetch = fetch.bind(globalThis);
+  // React Native's fetch polyfill implements `no-store` by appending
+  // `_=<timestamp>` to GET URLs, which breaks signed URLs and CDN cache keys.
+  if (isReactNativeRuntime()) return runtimeFetch;
+  return (url, init) => runtimeFetch(url, init?.cache ? init : { ...init, cache: "no-store" });
 }
 
 function createMetricsCounter(): CacheMetrics {
