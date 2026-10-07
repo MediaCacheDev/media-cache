@@ -3271,9 +3271,7 @@ class MediaCache private constructor(nativePtr: Long) {
             val waitForReconnect = transport?.waitForReconnect ?: true
             val connPtr = if (transportEnabled && waitForReconnect)
                 NativeBridge.createConnectivityObserver() else 0L
-            val policy = config.evictionPolicy
-            val nativeCustom = policy as? NativeCustomEvictionPolicy
-            val builtIn = policy as? BuiltInEvictionPolicy
+            val nativeCustom = config.evictionPolicy as? NativeCustomEvictionPolicy
             val customHandle = nativeCustom?.createNativeHandle() ?: 0L
 
             // Create fresh C++ plugin instances via the factory registry.
@@ -3283,14 +3281,43 @@ class MediaCache private constructor(nativePtr: Long) {
                 config.plugins.forEachIndexed { i, p -> arr[i] = p.createNativeHandle() }
             }
 
-            // Serialise the plain-data + factory fields of CacheConfig into the
-            // canonical JSON the shared C++ parser understands (iOS/Android
-            // parity). In-process objects that JSON can't carry - a custom
-            // native eviction policy, cache-plugin handles, the OkHttp executor,
-            // the connectivity observer, and the signed-URL resolver - are passed
-            // out-of-band and injected native-side. When a custom native policy
-            // is supplied we OMIT the eviction keys so the native override wins.
-            val cfgJson = JSONObject().apply {
+            val cfgJson = nativeConfigJson(config, basePath)
+
+            // Null here is meaningful: it tells the core to write to logcat
+            // itself rather than call back into the JVM for every record.
+            val logCallback = config.logger?.let { sink ->
+                NativeBridge.LogCallback { level, event, context ->
+                    val parsed = LogLevel.fromValue(level) ?: LogLevel.INFO
+                    sink.log(parsed, event, context)
+                }
+            }
+
+            val ptr = NativeBridge.createCacheFromJson(
+                cfgJson.toString(),
+                OkHttpExecutor(cookies = config.cookies).also { it.log = log },
+                connPtr,
+                customHandle,
+                pluginHandles,
+                config.resolveSignedUrl,
+                logCallback,
+                config.forwardTrace
+            )
+            pendingData[ptr] = InitData(connPtr, log)
+            return ptr
+        }
+
+        /**
+         * The plain-data + factory fields of [config] as the canonical JSON the
+         * shared C++ parser understands (iOS/Android parity). In-process objects
+         * that JSON can't carry - a custom native eviction policy, cache-plugin
+         * handles, the OkHttp executor, the connectivity observer, the logger
+         * and the signed-URL resolver - are passed out-of-band. With a custom
+         * native policy the eviction keys are OMITTED so the native override wins.
+         */
+        @JvmStatic
+        internal fun nativeConfigJson(config: CacheConfig, basePath: String): JSONObject {
+            val builtIn = config.evictionPolicy as? BuiltInEvictionPolicy
+            return JSONObject().apply {
                 put("basePath", basePath)
                 put("maxSizeBytes", config.maxSizeBytes)
                 put("strategy", config.strategy.let { if (it.config.isEmpty()) it.type else it.toDescriptor() })
@@ -3391,28 +3418,36 @@ class MediaCache private constructor(nativePtr: Long) {
                     put("removeOrphanedFiles", config.sync.removeOrphanedFiles)
                 })
             }
+        }
 
-            // Null here is meaningful: it tells the core to write to logcat
-            // itself rather than call back into the JVM for every record.
-            val logCallback = config.logger?.let { sink ->
-                NativeBridge.LogCallback { level, event, context ->
-                    val parsed = LogLevel.fromValue(level) ?: LogLevel.INFO
-                    sink.log(parsed, event, context)
-                }
-            }
-
+        /**
+         * Open a native cache from a [nativeConfigJson] snapshot, run [block] on
+         * its pointer, and destroy it. For [CacheSweepWorker], which may run in a
+         * process that never built the [CacheConfig]: the in-process objects the
+         * snapshot can't carry (logger, signed-URL resolver, connectivity
+         * observer) are absent, which a sweep doesn't need.
+         */
+        internal fun <T> withDetachedNativeCache(
+            configJson: String,
+            plugins: List<NativeCustomCachePlugin>,
+            customEvictionPolicy: NativeCustomEvictionPolicy?,
+            block: (nativePtr: Long) -> T,
+        ): T {
             val ptr = NativeBridge.createCacheFromJson(
-                cfgJson.toString(),
-                OkHttpExecutor(cookies = config.cookies).also { it.log = log },
-                connPtr,
-                customHandle,
-                pluginHandles,
-                config.resolveSignedUrl,
-                logCallback,
-                config.forwardTrace
+                configJson,
+                OkHttpExecutor(cookies = false),
+                0L,
+                customEvictionPolicy?.createNativeHandle() ?: 0L,
+                LongArray(plugins.size) { plugins[it].createNativeHandle() },
+                null,
+                null,
+                false
             )
-            pendingData[ptr] = InitData(connPtr, log)
-            return ptr
+            try {
+                return block(ptr)
+            } finally {
+                NativeBridge.destroyCache(ptr)
+            }
         }
 
         /**

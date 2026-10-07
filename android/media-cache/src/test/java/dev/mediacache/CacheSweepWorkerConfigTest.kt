@@ -1,121 +1,113 @@
 package dev.mediacache
 
-import androidx.work.workDataOf
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Tests for CacheSweepWorker's config serialization round-trip.
- * Verifies that CacheConfig values survive the workDataOf encoding
- * and can be reconstructed from inputData keys.
+ * Tests for the input the CacheSweepWorker reopens the cache from. The worker
+ * must see the same storage as the app's own cache - a narrower config would
+ * sweep a different index or delete the wrong paths.
  */
 class CacheSweepWorkerConfigTest {
+
+    private fun configJson(config: CacheConfig, basePath: String = "/data/cache"): JSONObject =
+        JSONObject(CacheSweepWorker.inputData(config, basePath).getString(CacheSweepWorker.KEY_CONFIG_JSON)!!)
 
     @Test
     fun `key constants are unique`() {
         val keys = listOf(
-            CacheSweepWorker.KEY_BASE_PATH,
-            CacheSweepWorker.KEY_MAX_SIZE,
-            CacheSweepWorker.KEY_EVICTION_POLICY,
-            CacheSweepWorker.KEY_DECAY_HALF_LIFE,
-            CacheSweepWorker.KEY_SIZE_WEIGHT,
-            CacheSweepWorker.KEY_AGE_WEIGHT,
+            CacheSweepWorker.KEY_CONFIG_JSON,
+            CacheSweepWorker.KEY_PLUGINS,
             CacheSweepWorker.KEY_CUSTOM_POLICY_TYPE,
             CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG,
-            CacheSweepWorker.KEY_PS_ENABLED,
-            CacheSweepWorker.KEY_PS_TARGET,
-            CacheSweepWorker.KEY_PS_INTERVAL,
-            CacheSweepWorker.KEY_ID_ENABLED,
-            CacheSweepWorker.KEY_ID_HALF_LIFE,
-            CacheSweepWorker.KEY_ID_MIN_BUDGET,
-            CacheSweepWorker.KEY_ID_SWEEP_INTERVAL,
         )
         assertEquals(keys.size, keys.toSet().size)
     }
 
     @Test
-    fun `workData round-trip preserves LRU config`() {
+    fun `input carries the same config JSON the app's cache is built from`() {
         val config = CacheConfig(
             basePath = "/data/cache",
             maxSizeBytes = 100_000_000,
             evictionPolicy = LRUEvictionPolicy(),
             proactiveSweep = ProactiveSweepConfig(enabled = true, targetPercent = 60.0, intervalHours = 6.0),
-            idleCacheDecay = IdleCacheDecayConfig(enabled = false),
-        )
-        val builtIn = config.evictionPolicy as BuiltInEvictionPolicy
-
-        val data = workDataOf(
-            CacheSweepWorker.KEY_BASE_PATH to config.basePath,
-            CacheSweepWorker.KEY_MAX_SIZE to config.maxSizeBytes,
-            CacheSweepWorker.KEY_EVICTION_POLICY to builtIn.nativeType,
-            CacheSweepWorker.KEY_DECAY_HALF_LIFE to builtIn.decayHalfLifeMs,
-            CacheSweepWorker.KEY_SIZE_WEIGHT to builtIn.sizeWeight,
-            CacheSweepWorker.KEY_AGE_WEIGHT to builtIn.ageWeight,
-            CacheSweepWorker.KEY_PS_ENABLED to config.proactiveSweep.enabled,
-            CacheSweepWorker.KEY_PS_TARGET to config.proactiveSweep.targetPercent,
-            CacheSweepWorker.KEY_PS_INTERVAL to config.proactiveSweep.intervalHours,
-            CacheSweepWorker.KEY_ID_ENABLED to config.idleCacheDecay.enabled,
-            CacheSweepWorker.KEY_ID_HALF_LIFE to config.idleCacheDecay.halfLifeDays,
-            CacheSweepWorker.KEY_ID_MIN_BUDGET to config.idleCacheDecay.minBudgetBytes,
-            CacheSweepWorker.KEY_ID_SWEEP_INTERVAL to config.idleCacheDecay.sweepIntervalHours,
+            storageAdapterType = "encrypted-fs",
+            storageAdapterConfig = mapOf("keyId" to "k1"),
+            indexAdapterType = "sqlite",
+            layout = "flat",
+            naming = "uuid",
+            videoStorageMode = VideoShape.CHUNK,
+            chunkSizeBytes = 1024L * 1024,
+            indexCoherence = IndexCoherenceConfig(shared = true),
         )
 
-        assertEquals("/data/cache", data.getString(CacheSweepWorker.KEY_BASE_PATH))
-        assertEquals(100_000_000L, data.getLong(CacheSweepWorker.KEY_MAX_SIZE, 0))
-        assertEquals(0, data.getInt(CacheSweepWorker.KEY_EVICTION_POLICY, -1)) // LRU = 0
-        assertTrue(data.getBoolean(CacheSweepWorker.KEY_PS_ENABLED, false))
-        assertEquals(60.0, data.getDouble(CacheSweepWorker.KEY_PS_TARGET, 0.0), 0.01)
-        assertEquals(6.0, data.getDouble(CacheSweepWorker.KEY_PS_INTERVAL, 0.0), 0.01)
-        assertFalse(data.getBoolean(CacheSweepWorker.KEY_ID_ENABLED, true))
+        assertEquals(
+            MediaCache.nativeConfigJson(config, "/resolved/cache").toString(),
+            CacheSweepWorker.inputData(config, "/resolved/cache").getString(CacheSweepWorker.KEY_CONFIG_JSON),
+        )
+
+        val json = configJson(config, basePath = "/resolved/cache")
+        assertEquals("/resolved/cache", json.getString("basePath"))
+        assertEquals("encrypted-fs", json.getString("storageAdapterType"))
+        assertEquals("k1", JSONObject(json.getString("storageAdapterConfigJson")).getString("keyId"))
+        assertEquals("sqlite", json.getString("indexAdapterType"))
+        assertEquals("flat", json.getString("layout"))
+        assertEquals("uuid", json.getString("naming"))
+        assertEquals("chunk", json.getString("videoStorageMode"))
+        assertEquals(1024L * 1024, json.getLong("chunkSizeBytes"))
+        assertTrue(json.getJSONObject("indexCoherence").getBoolean("shared"))
+        assertEquals("lru", json.getString("evictionPolicy"))
+        assertEquals(60.0, json.getDouble("proactiveSweepTargetPct"), 0.01)
     }
 
     @Test
-    fun `workData round-trip preserves Decay config with custom weights`() {
-        val decayConfig = DecayEvictionConfig(
-            decayHalfLifeMs = 1_000_000,
-            sizeWeight = 0.5,
-            ageWeight = -0.3
-        )
-        val policy = DecayEvictionPolicy(decayConfig)
-        val builtIn = policy as BuiltInEvictionPolicy
-
-        val data = workDataOf(
-            CacheSweepWorker.KEY_EVICTION_POLICY to builtIn.nativeType,
-            CacheSweepWorker.KEY_DECAY_HALF_LIFE to builtIn.decayHalfLifeMs,
-            CacheSweepWorker.KEY_SIZE_WEIGHT to builtIn.sizeWeight,
-            CacheSweepWorker.KEY_AGE_WEIGHT to builtIn.ageWeight,
+    fun `custom eviction policy travels as a factory reference, not as eviction keys`() {
+        val config = CacheConfig(
+            basePath = "/data/cache",
+            evictionPolicy = NativeCustomEvictionPolicy("fifo", mapOf("threshold" to 42)),
         )
 
-        assertEquals(2, data.getInt(CacheSweepWorker.KEY_EVICTION_POLICY, -1)) // Decay = 2
-        assertEquals(1_000_000L, data.getLong(CacheSweepWorker.KEY_DECAY_HALF_LIFE, 0))
-        assertEquals(0.5, data.getDouble(CacheSweepWorker.KEY_SIZE_WEIGHT, 0.0), 0.001)
-        assertEquals(-0.3, data.getDouble(CacheSweepWorker.KEY_AGE_WEIGHT, 0.0), 0.001)
-    }
-
-    @Test
-    fun `workData round-trip preserves NativeCustomEvictionPolicy type`() {
-        val policy = NativeCustomEvictionPolicy("fifo", mapOf("threshold" to 42))
-        val configJson = org.json.JSONObject(policy.config).toString()
-
-        val data = workDataOf(
-            CacheSweepWorker.KEY_CUSTOM_POLICY_TYPE to policy.type,
-            CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG to configJson,
-        )
+        val data = CacheSweepWorker.inputData(config, "/data/cache")
 
         assertEquals("fifo", data.getString(CacheSweepWorker.KEY_CUSTOM_POLICY_TYPE))
-        val parsed = org.json.JSONObject(data.getString(CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG)!!)
-        assertEquals(42, parsed.getInt("threshold"))
+        assertEquals(42, JSONObject(data.getString(CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG)!!).getInt("threshold"))
+        assertFalse(configJson(config).has("evictionPolicy"))
     }
 
     @Test
-    fun `workData with null custom policy type stores null`() {
-        val data = workDataOf(
-            CacheSweepWorker.KEY_CUSTOM_POLICY_TYPE to null,
-            CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG to null,
-        )
+    fun `built-in eviction policy leaves the custom policy keys unset`() {
+        val data = CacheSweepWorker.inputData(CacheConfig(basePath = "/data/cache"), "/data/cache")
 
         assertNull(data.getString(CacheSweepWorker.KEY_CUSTOM_POLICY_TYPE))
         assertNull(data.getString(CacheSweepWorker.KEY_CUSTOM_POLICY_CONFIG))
+    }
+
+    @Test
+    fun `plugins round-trip so an eviction veto also holds in the background`() {
+        val config = CacheConfig(
+            basePath = "/data/cache",
+            plugins = listOf(
+                NativeCustomCachePlugin("evict-veto", mapOf("protectedPrefix" to "keep/")),
+                NativeCustomCachePlugin("hook-counter"),
+            ),
+        )
+
+        val plugins = CacheSweepWorker.parsePlugins(
+            CacheSweepWorker.inputData(config, "/data/cache").getString(CacheSweepWorker.KEY_PLUGINS)
+        )
+
+        assertEquals(listOf("evict-veto", "hook-counter"), plugins.map { it.type })
+        assertEquals(mapOf("protectedPrefix" to "keep/"), plugins[0].config)
+        assertTrue(plugins[1].config.isEmpty())
+    }
+
+    @Test
+    fun `no plugins stores nothing`() {
+        val data = CacheSweepWorker.inputData(CacheConfig(basePath = "/data/cache"), "/data/cache")
+
+        assertNull(data.getString(CacheSweepWorker.KEY_PLUGINS))
+        assertTrue(CacheSweepWorker.parsePlugins(null).isEmpty())
     }
 
     @Test
@@ -133,17 +125,6 @@ class CacheSweepWorkerConfigTest {
         assertFalse(config.enabled)
         assertEquals(50.0, config.targetPercent, 0.01)
         assertEquals(24.0, config.intervalHours, 0.01)
-    }
-
-    @Test
-    fun `schedule is no-op when both sweeps disabled`() {
-        val config = CacheConfig(
-            basePath = "/tmp/test",
-            proactiveSweep = ProactiveSweepConfig(enabled = false),
-            idleCacheDecay = IdleCacheDecayConfig(enabled = false),
-        )
-        assertFalse(config.proactiveSweep.enabled)
-        assertFalse(config.idleCacheDecay.enabled)
     }
 
     @Test

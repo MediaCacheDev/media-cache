@@ -8366,6 +8366,8 @@ val cache = MediaCache.create(context, CacheConfig(
 CacheSweepWorker.schedule(context, cacheConfig)
 ```
 
+The worker reopens the cache with the config it was scheduled with - storage and index adapters, `layout`, `naming`, video shape and `plugins` included - so the background sweep sees the same index and files as your app, and a `cacheWillEvict` veto still holds. Custom C++ plugins, policies and adapters are re-created from their factories, so register those at library load (`__attribute__((constructor))`), not lazily from app code. Call `schedule` again after changing the config.
+
 <!-- docs:/platforms -->
 
 <!-- docs:platforms cpp -->
