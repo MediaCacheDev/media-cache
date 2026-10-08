@@ -623,7 +623,7 @@ const JS_FEATURES: FeatureSection[] = [
   delete(cacheKey: string): Promise<void>;
   exists(cacheKey: string): Promise<boolean>;
   getSize(cacheKey: string): Promise<number | null>;
-  listKeys(): Promise<string[]>;
+  listCacheKeys(): Promise<string[]>;
   getTotalSize(): Promise<number>;
 }
 
@@ -633,7 +633,7 @@ class MyStorageAdapter implements StorageAdapter {
   async delete(cacheKey: string) { /* ... */ }
   async exists(cacheKey: string) { return false; }
   async getSize(cacheKey: string) { return null; }
-  async listKeys() { return []; }
+  async listCacheKeys() { return []; }
   async getTotalSize() { return 0; }
 }`,
       },

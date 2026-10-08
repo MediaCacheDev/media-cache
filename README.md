@@ -7336,9 +7336,9 @@ you name an entry, it goes.
 | Operation | What it does | Platforms |
 |---|---|---|
 | `invalidate(cacheKey)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
-| `invalidateMany(keys)` | Delete a known set of keys in one call. Returns how many of them had an entry, so a list built from stale state tells you what was actually there. | All |
+| `invalidateMany(cacheKeys)` | Delete a known set of keys in one call. Returns how many of them had an entry, so a list built from stale state tells you what was actually there. | All |
 | `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
-| `delete(cacheKey)` / `deleteMany(keys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
+| `delete(cacheKey)` / `deleteMany(cacheKeys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
 | `clear()` | Delete everything - bytes, index, stats. | All |
 
 <!-- docs:tabs fences -->
@@ -7347,7 +7347,7 @@ you name an entry, it goes.
 // Web / JS - hard delete, soft (revalidate) delete, batch, tag, all
 await cache.invalidate("https://cdn.example.com/image.jpg");
 await cache.invalidate("https://cdn.example.com/config.json", { mode: "soft" });
-const gone = await cache.invalidateMany(staleKeys);       // → keys that were there
+const gone = await cache.invalidateMany(staleCacheKeys);       // → keys that were there
 const n = await cache.invalidateByTag("user-avatars");   // → entries removed
 await cache.clear();
 ```
@@ -7355,7 +7355,7 @@ await cache.clear();
 ```swift
 // iOS
 cache.invalidate("https://cdn.example.com/image.jpg")
-let gone = cache.invalidateMany(staleKeys)
+let gone = cache.invalidateMany(staleCacheKeys)
 let n = cache.invalidateByTag("user-avatars")
 cache.clear()
 ```
@@ -7363,7 +7363,7 @@ cache.clear()
 ```kotlin
 // Android
 cache.invalidate("https://cdn.example.com/image.jpg")
-val gone = cache.invalidateMany(staleKeys)
+val gone = cache.invalidateMany(staleCacheKeys)
 val n = cache.invalidateByTag("user-avatars")
 cache.clear()
 ```
@@ -7371,7 +7371,7 @@ cache.clear()
 ```dart
 // Flutter
 await cache.invalidate('https://cdn.example.com/image.jpg');
-final gone = await cache.invalidateMany(staleKeys);
+final gone = await cache.invalidateMany(staleCacheKeys);
 final n = await cache.invalidateByTag('user-avatars');
 await cache.clear();
 ```
@@ -7379,7 +7379,7 @@ await cache.clear();
 ```typescript
 // Ionic / Capacitor
 await cache.invalidate('image.jpg');
-await cache.invalidateMany(staleKeys);
+await cache.invalidateMany(staleCacheKeys);
 await cache.invalidateByTag('user-avatars');
 await cache.clear();
 ```

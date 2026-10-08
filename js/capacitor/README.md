@@ -312,7 +312,7 @@ if (cache instanceof NativeMediaCache) {
   minted for the key. On the native engine (file URLs) it does nothing, so
   call it unconditionally when the consuming element is done - `watchMedia`
   calls it from `destroy()`.
-- `cache.invalidate(cacheKey)` / `cache.invalidateMany(keys)` → `number` / `cache.invalidateByTag(tag)` → `number`
+- `cache.invalidate(cacheKey)` / `cache.invalidateMany(cacheKeys)` → `number` / `cache.invalidateByTag(tag)` → `number`
 - `cache.pin(cacheKey)` / `cache.unpin(cacheKey)`
 - `cache.clear()`
 - `cache.cancelDownload(cacheKey)` / `cache.cancelAllDownloads()`
