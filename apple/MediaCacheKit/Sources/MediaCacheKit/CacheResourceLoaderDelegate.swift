@@ -12,11 +12,11 @@ public enum VideoDownloadMode: Sendable, Hashable {
 }
 
 /// `AVAssetResourceLoaderDelegate` that serves byte-range requests through the
-/// media cache. Attach via `MediaCache.streamingAsset(for:key:)` or manually.
+/// media cache. Attach via `MediaCache.streamingAsset(for:cacheKey:)` or manually.
 public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelegate {
     private let nativeCache: MCNativeCache
     private let session: MCStreamingSession
-    private let key: String
+    private let cacheKey: String
     private let originalURL: URL
     private let downloadMode: VideoDownloadMode
     private let cacheStrategy: CacheStrategy
@@ -34,15 +34,15 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
     private var fullDownloadStarted = false
     private var teeResized = false
 
-    public init(cache: MediaCache, key: String, originalURL: URL,
+    public init(cache: MediaCache, cacheKey: String, originalURL: URL,
                 contentLength: Int64 = -1,
                 contentType: String = "public.mpeg-4",
                 downloadMode: VideoDownloadMode = .progressive,
                 cacheStrategy: CacheStrategy = .cacheFirst,
                 options: StreamingSessionOptions? = nil) {
         self.nativeCache = cache.nativeWrapper
-        self.log = cache.log.with([LogFields.cacheKey: key])
-        self.key = key
+        self.log = cache.log.with([LogFields.cacheKey: cacheKey])
+        self.cacheKey = cacheKey
         self.originalURL = originalURL
         self.contentLength = contentLength
         self.contentType = contentType
@@ -58,7 +58,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             let cPrefetch: Int32 = (options.downloadMode == .full) ? 1 : 0
             let mcOpts = cache.makeMCStreamingOptions(options)
             self.session = cache.nativeWrapper.createSession(
-                withKey: key, url: originalURL.absoluteString,
+                withCacheKey: cacheKey, url: originalURL.absoluteString,
                 downloadMode: cPrefetch, cacheStrategy: mcOpts.strategy,
                 options: mcOpts)
         } else {
@@ -66,7 +66,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
             self.cacheStrategy = cacheStrategy
             let cPrefetch: Int32 = (downloadMode == .full) ? 1 : 0
             self.session = cache.nativeWrapper.createSession(
-                withKey: key, url: originalURL.absoluteString,
+                withCacheKey: cacheKey, url: originalURL.absoluteString,
                 downloadMode: cPrefetch, cacheStrategy: cacheStrategy.type)
         }
         super.init()
@@ -347,7 +347,7 @@ public final class CacheResourceLoaderDelegate: NSObject, AVAssetResourceLoaderD
         guard !teeResized, contentLength > 0, durationMs > 0 else { return }
         teeResized = true
         let capacity = nativeCache.computeTeeCapacity(Int64(contentLength), durationMs: durationMs)
-        nativeCache.resizeTee(key, capacity: capacity)
+        nativeCache.resizeTee(cacheKey, capacity: capacity)
         log.debug(LogEvents.videoTeeResized, [
             LogFields.bytes: capacity,
             LogFields.totalBytes: contentLength,

@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSString *uri;
 @property (nonatomic, readonly) BOOL fromCache;
 @property (nonatomic, readonly) int64_t sizeBytes;
-@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, copy, readonly) NSString *cacheKey;
 @property (nonatomic, copy, readonly, nullable) NSString *error;
 /**
  * Stable code for a failure; nil on success and for failures that only have a
@@ -55,7 +55,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface MCCacheEntryObj : NSObject
-@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, copy, readonly) NSString *cacheKey;
 @property (nonatomic, copy, readonly) NSString *url;
 @property (nonatomic, readonly) int64_t totalSize;
 @property (nonatomic, readonly) int64_t cachedBytes;
@@ -101,7 +101,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface MCCacheEvent : NSObject
 @property (nonatomic, readonly) int type;
-@property (nonatomic, copy, readonly) NSString *key;
+@property (nonatomic, copy, readonly) NSString *cacheKey;
 @property (nonatomic, readonly) int64_t sizeBytes;
 @property (nonatomic, readonly) double percent;
 /// Bytes received so far. Populated on `DownloadProgress` events.
@@ -147,7 +147,7 @@ typedef void(^MCCancellable)(void);
 - (instancetype)initWithUrl:(NSString *)url expiresAt:(int64_t)expiresAt;
 @end
 
-typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonnull key);
+typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonnull cacheKey);
 
 @interface MCGetOptions : NSObject
 /// Strategy type; nil = unset (the entry's stored type, then the cache level).
@@ -309,7 +309,7 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 /// Note a request so the parent key / master manifest can be established.
 - (void)note:(NSString *)url isManifest:(BOOL)isManifest;
 /// Resolved parent key (empty until the first note/fetch).
-- (NSString *)parentKey;
+- (NSString *)parentCacheKey;
 /// Member id for `url` (+ optional byte range). Pass fromBytes < 0 for "no
 /// range"; toBytes < 0 with fromBytes >= 0 means open-ended. Master → "manifest".
 - (NSString *)memberIdForUrl:(NSString *)url
@@ -471,7 +471,7 @@ typedef NS_ENUM(int32_t, MCMemberKind) {
 @property (nonatomic, readonly, copy) NSString *strategy;
 
 - (MCGetResult *)get:(NSString *)url options:(nullable MCGetOptions *)opts;
-- (BOOL)has:(NSString *)key;
+- (BOOL)has:(NSString *)cacheKey;
 
 /// Warm N whole files, low priority, fire-and-forget. Each item runs the full
 /// `get:` path (idempotent cache-first, real key resolution, honors options) on
@@ -513,7 +513,7 @@ NS_SWIFT_NAME(prefetch(_:shared:));
                            options:(nullable MCGetOptions *)opts
 NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
-- (void)invalidate:(NSString *)key;
+- (void)invalidate:(NSString *)cacheKey;
 - (int)invalidateMany:(NSArray<NSString *> *)keys;
 - (int)invalidateByTag:(NSString *)tag;
 - (void)clear;
@@ -528,14 +528,14 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
 // ── Negative cache (docs/negative-caching-design.md) ─────────────────────
 /// The failure record for a URL or key as JSON; nil when none is held.
-- (nullable NSString *)failureJSONFor:(NSString *)urlOrKey;
+- (nullable NSString *)failureJSONFor:(NSString *)urlOrCacheKey;
 /// Forget the record for one URL or key. YES if one was held.
-- (BOOL)clearFailure:(NSString *)urlOrKey;
+- (BOOL)clearFailure:(NSString *)urlOrCacheKey;
 /// Forget every record. Returns how many were dropped.
 - (int)clearFailures;
 
 - (NSArray<MCCacheEntryObj *> *)listAll;
-- (nullable MCCacheEntryObj *)getEntry:(NSString *)key;
+- (nullable MCCacheEntryObj *)getEntry:(NSString *)cacheKey;
 
 /// `nil` inherits the cache's configured `sync.removeOrphanedFiles`, which is
 /// not the same as `@NO` - a host that asked for deletion still gets it from a
@@ -544,22 +544,22 @@ NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
 - (MCCancellable)on:(int32_t)eventType handler:(MCEventHandler)handler;
 
-/// Per-key event subscription - fires only when `event.key` equals `key`.
+/// Per-key event subscription - fires only when `event.cacheKey` equals `cacheKey`.
 /// Backed by the C++ EventEmitter's `Map<type, Map<key, listeners>>`
 /// index - emit fan-out is a single hash lookup, no key comparison runs
 /// in the hot path. Used by Swift `Handle.on(_:handler:)`.
-- (MCCancellable)onForKey:(NSString *)key
+- (MCCancellable)onForCacheKey:(NSString *)cacheKey
                 eventType:(int32_t)eventType
               wantsRanges:(BOOL)wantsRanges
                   handler:(MCEventHandler)handler
-NS_SWIFT_NAME(onForKey(_:eventType:wantsRanges:handler:));
+NS_SWIFT_NAME(onForCacheKey(_:eventType:wantsRanges:handler:));
 
 /// Producer-side gate: returns YES when at least one cache-level OR
 /// per-key listener is registered for `(eventType, key)`. Lets host code
 /// skip building expensive event payloads when nobody is listening.
-- (BOOL)hasListenersForKey:(NSString *)key
+- (BOOL)hasListenersForCacheKey:(NSString *)cacheKey
                  eventType:(int32_t)eventType
-NS_SWIFT_NAME(hasListenersForKey(_:eventType:));
+NS_SWIFT_NAME(hasListenersForCacheKey(_:eventType:));
 
 /// Resolve the cache key for `url + options` without dispatching a fetch.
 /// Used by `Handle` to attach per-key listeners *before* `get()` so a
@@ -568,58 +568,58 @@ NS_SWIFT_NAME(hasListenersForKey(_:eventType:));
                      options:(nullable MCGetOptions *)opts
 NS_SWIFT_NAME(cacheKey(forUrl:options:));
 
-- (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key;
+- (NSArray<MCByteRange *> *)bufferedRangesForCacheKey:(NSString *)cacheKey;
 
-- (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
+- (void)enqueueDownloadWithCacheKey:(NSString *)cacheKey url:(NSString *)url
                     fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes
                       priority:(int32_t)priority;
-/// Stop the download for `key` outright, aborting it and discarding its partial
+/// Stop the download for `cacheKey` outright, aborting it and discarding its partial
 /// bytes even if other `get`s were sharing it.
-- (void)cancelDownload:(NSString *)key;
+- (void)cancelDownload:(NSString *)cacheKey;
 /// Withdraw one caller's interest - the `requestId` its `get` carried - and stop
 /// the download only if nobody else is waiting on it. `0`, or an unknown id with
 /// nothing else registered, behaves as `cancelDownload:`.
-- (void)cancelDownload:(NSString *)key requestId:(uint64_t)requestId;
+- (void)cancelDownload:(NSString *)cacheKey requestId:(uint64_t)requestId;
 - (void)cancelAllDownloads;
 
 /**
  * Re-prioritise an in-flight download. `priority` is the raw
  * `mediacache::DownloadPriority` enum value (0=high, 1=normal, 2=low,
- * 3=background). No-op when `key` has no active download.
+ * 3=background). No-op when `cacheKey` has no active download.
  */
-- (void)setPriority:(NSString *)key priority:(int32_t)priority;
+- (void)setPriority:(NSString *)cacheKey priority:(int32_t)priority;
 
 /**
  * Subscription-driven producer-cadence override (design §10). `kind` selects
- * the stream (0 = downloadProgress, 1 = cacheProgress); `key` is the cache key
+ * the stream (0 = downloadProgress, 1 = cacheProgress); `cacheKey` is the cache key
  * or `"*"` for a global floor; `intervalMs` / `minBytes` are the resolved
  * values (a negative field inherits the configured default). The Swift SDK
  * computes the finest rate across live subscribers and pushes it here;
  * `clearProgressCadence` relaxes the key back to the default.
  */
 - (void)setProgressCadence:(int32_t)kind
-                       key:(NSString *)key
+                  cacheKey:(NSString *)cacheKey
                 intervalMs:(int32_t)intervalMs
                   minBytes:(int64_t)minBytes
-NS_SWIFT_NAME(setProgressCadence(_:key:intervalMs:minBytes:));
+NS_SWIFT_NAME(setProgressCadence(_:cacheKey:intervalMs:minBytes:));
 - (void)clearProgressCadence:(int32_t)kind
-                         key:(NSString *)key
-NS_SWIFT_NAME(clearProgressCadence(_:key:));
+                         cacheKey:(NSString *)cacheKey
+NS_SWIFT_NAME(clearProgressCadence(_:cacheKey:));
 
-/// What the cache holds for `key`; never a network-only session's bytes.
-- (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
-- (nullable NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs;
+/// What the cache holds for `cacheKey`; never a network-only session's bytes.
+- (nullable NSData *)readBlockingCacheKey:(NSString *)cacheKey fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
+- (nullable NSData *)readBlockingCacheKey:(NSString *)cacheKey fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs;
 /// A player's read of what `session` streams: a network-only session's bytes
 /// come from its memory buffer, any other's from the cache.
 - (nullable NSData *)readBlockingSession:(MCStreamingSession *)session fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes;
 
 /// Returns an NSData backed directly by mmap'd cache storage (zero-copy).
 /// The mapping stays valid for the lifetime of the returned NSData.
-- (nullable NSData *)mappedDataForKey:(NSString *)key;
+- (nullable NSData *)mappedDataForCacheKey:(NSString *)cacheKey;
 
-- (int64_t)getTotalSize:(NSString *)key;
+- (int64_t)getTotalSize:(NSString *)cacheKey;
 
-- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+- (MCStreamingSession *)createSessionWithCacheKey:(NSString *)cacheKey
                                          url:(NSString *)url
                             downloadMode:(int32_t)downloadMode
                                cacheStrategy:(nullable NSString *)cacheStrategy;
@@ -629,19 +629,19 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
 /// the positional `cacheStrategy`; nil for both means the cache level. The
 /// video shape for this stream comes from
 /// `options.videoStorageMode`/`.videoEvictionMode`/`.chunkSizeBytes`.
-- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+- (MCStreamingSession *)createSessionWithCacheKey:(NSString *)cacheKey
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
                                cacheStrategy:(nullable NSString *)cacheStrategy
                                      options:(nullable MCGetOptions *)options;
 
 /// Feed-style stream prefetch (native analogue of web `cache.stream()` without
-/// `attach()`): registers `key` as a first-class cache entry and warms just its
+/// `attach()`): registers `cacheKey` as a first-class cache entry and warms just its
 /// head - `bytes` (preferred) or `seconds` of the start, also resolvable from
 /// `options.prefetchBytes`/`prefetchSeconds` - then forgets it. No session is
 /// returned; a later `createSessionWithKey:` for the same key resumes from the
 /// cached head. `options` applies as in the session variant.
-- (void)prefetchStreamWithKey:(NSString *)key
+- (void)prefetchStreamWithCacheKey:(NSString *)cacheKey
                           url:(NSString *)url
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
@@ -667,44 +667,44 @@ NS_SWIFT_NAME(clearProgressCadence(_:key:));
                       signalled:(BOOL)signalled
 NS_SWIFT_NAME(checkStoragePressure(_:signalled:));
 
-- (void)pin:(NSString *)key;
-- (void)unpin:(NSString *)key;
+- (void)pin:(NSString *)cacheKey;
+- (void)unpin:(NSString *)cacheKey;
 
 /// Change what unit an existing video evicts by. `mode` is 1 = whole, 2 = chunk.
 /// Returns NO when the entry cannot honour the request - asking a whole-stored
 /// video to evict by chunk when there are no chunks to reclaim.
-- (BOOL)setVideoEvictionMode:(NSString *)key mode:(int)mode;
-- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key;
+- (BOOL)setVideoEvictionMode:(NSString *)cacheKey mode:(int)mode;
+- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)cacheKey;
 
 - (size_t)computeTeeCapacity:(int64_t)totalSize durationMs:(double)durationMs;
-- (void)resizeTee:(NSString *)key capacity:(size_t)capacity;
+- (void)resizeTee:(NSString *)cacheKey capacity:(size_t)capacity;
 
 - (void)setOnline:(BOOL)online;
 - (BOOL)hasConnectivityObserver;
 
 // ── Composite members (Layer 2: one entry, many parts) ─────────────────
-// id-addressed sub-resources of a single `parentKey`; presence is derived from
+// id-addressed sub-resources of a single `parentCacheKey`; presence is derived from
 // the parent's byte coverage. Mirror of C++ `CompositeStore`.
 
-- (void)compositeWriteMember:(NSString *)parentKey
+- (void)compositeWriteMember:(NSString *)parentCacheKey
                     memberId:(NSString *)memberId
                         data:(NSData *)data
                       ttlSec:(int64_t)ttlSec
 NS_SWIFT_NAME(compositeWriteMember(_:memberId:data:ttlSec:));
 
 /// Member bytes, or nil if unknown / not fully present.
-- (nullable NSData *)compositeReadMember:(NSString *)parentKey
+- (nullable NSData *)compositeReadMember:(NSString *)parentCacheKey
                                 memberId:(NSString *)memberId
 NS_SWIFT_NAME(compositeReadMember(_:memberId:));
 
-- (BOOL)compositeHasMember:(NSString *)parentKey
+- (BOOL)compositeHasMember:(NSString *)parentCacheKey
                   memberId:(NSString *)memberId
 NS_SWIFT_NAME(compositeHasMember(_:memberId:));
 
-- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentKey
+- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentCacheKey
 NS_SWIFT_NAME(compositeListMembers(_:));
 
-- (void)compositeEvictMember:(NSString *)parentKey
+- (void)compositeEvictMember:(NSString *)parentCacheKey
                     memberId:(NSString *)memberId
 NS_SWIFT_NAME(compositeEvictMember(_:memberId:));
 
@@ -719,27 +719,27 @@ NS_SWIFT_NAME(compositeByteRangeMemberId(forUrl:fromBytes:toBytes:));
 //    Offsets are caller-chosen and operate directly on the parent key's
 //    RangeStore coverage (unlike id-addressed Layer-2 members). ──────────────
 
-/// Write `data` at caller-chosen `offset` under `key` (half-open slot
+/// Write `data` at caller-chosen `offset` under `cacheKey` (half-open slot
 /// `[offset, offset+data.length)`), then persist the range manifest.
-- (void)compositeWriteChunk:(NSString *)key
+- (void)compositeWriteChunk:(NSString *)cacheKey
                      offset:(int64_t)offset
                        data:(NSData *)data
 NS_SWIFT_NAME(compositeWriteChunk(_:offset:data:));
 
 /// Non-blocking present-or-nil read of the `[offset, offset+length)` slot. Does
 /// NOT wait for an in-flight streaming download (matches the web `readChunk`).
-- (nullable NSData *)compositeReadChunk:(NSString *)key
+- (nullable NSData *)compositeReadChunk:(NSString *)cacheKey
                                  offset:(int64_t)offset
                                  length:(int64_t)length
 NS_SWIFT_NAME(compositeReadChunk(_:offset:length:));
 
-/// Cached byte ranges for `key` as `[fromBytes, toBytes)` pairs (== bufferedRangesForKey).
-- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)key
+/// Cached byte ranges for `cacheKey` as `[fromBytes, toBytes)` pairs (== bufferedRangesForKey).
+- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)cacheKey
 NS_SWIFT_NAME(compositeGetRanges(_:));
 
 /// Drop the bytes in the `[offset, offset+length)` slot (reclaims real disk in
 /// Segmented storage), then persist the range manifest.
-- (void)compositeEvictChunk:(NSString *)key
+- (void)compositeEvictChunk:(NSString *)cacheKey
                      offset:(int64_t)offset
                      length:(int64_t)length
 NS_SWIFT_NAME(compositeEvictChunk(_:offset:length:));

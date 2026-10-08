@@ -99,10 +99,10 @@ final class DemoEvictionPoliciesE2ETests: XCTestCase {
         // All four MUST remain - the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even
         // though we're over the size budget.
-        for key in ["a", "b", "c", "d"] {
+        for cacheKey in ["a", "b", "c", "d"] {
             XCTAssertTrue(
-                cache.has(key),
-                "expected key '\(key)' to survive because evict-none returned no candidates"
+                cache.has(cacheKey),
+                "expected key '\(cacheKey)' to survive because evict-none returned no candidates"
             )
         }
         XCTAssertEqual(

@@ -107,7 +107,7 @@ public final class MCKitCache: NSObject {
     /// fields plus the streaming knobs). The signed-URL resolver is inherited
     /// from the cache-level config the bridge set on the C++ cache.
     @objc public func makePlayerItem(forURL url: URL,
-                                     key: String?,
+                                     cacheKey: String?,
                                      isHLS: Bool,
                                      strategy: String?,
                                      downloadMode: String?,
@@ -119,7 +119,7 @@ public final class MCKitCache: NSObject {
                                               downloadMode: downloadMode,
                                               videoEvictionMode: videoEvictionMode,
                                               log: cache.log)
-        return cache.playerItem(for: url, key: key, strategy: strat, isHLS: isHLS, options: options)
+        return cache.playerItem(for: url, cacheKey: cacheKey, strategy: strat, isHLS: isHLS, options: options)
     }
 
     /// Release this player's HLS proxy reference. Call on player teardown (no-op

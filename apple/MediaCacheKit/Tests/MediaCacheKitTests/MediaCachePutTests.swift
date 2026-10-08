@@ -30,10 +30,10 @@ final class MediaCachePutTests: XCTestCase {
     func testPutWithUrlStoresAndExposesEntry() throws {
         let url = "https://urlful.test/blob.bin"
         let bytes = Data("hello-put".utf8)
-        let key = try cache.put(url, data: bytes)
-        XCTAssertEqual(key, url)
-        XCTAssertTrue(cache.has(key))
-        let entry = cache.getEntry(for: key)
+        let cacheKey = try cache.put(url, data: bytes)
+        XCTAssertEqual(cacheKey, url)
+        XCTAssertTrue(cache.has(cacheKey))
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertNotNil(entry)
         XCTAssertEqual(entry?.totalSize, Int64(bytes.count))
         XCTAssertEqual(entry?.url, url)
@@ -50,19 +50,19 @@ final class MediaCachePutTests: XCTestCase {
     }
 
     func testPutWithoutUrlIsNonRefetchable() throws {
-        let key = try cache.put(
+        let cacheKey = try cache.put(
             nil, data: Data("u".utf8),
             options: PutOptions(cacheKey: "https://urlless.test/k1")
         )
-        XCTAssertEqual(key, "https://urlless.test/k1")
-        let entry = cache.getEntry(for: key)
+        XCTAssertEqual(cacheKey, "https://urlless.test/k1")
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertEqual(entry?.url, "")
         XCTAssertEqual(entry?.requestDefaults.refetchable, false)
     }
 
     func testPutPersistsAllRequestDefaults() throws {
         let url = "https://urlful.test/withopts.bin"
-        let key = try cache.put(
+        let cacheKey = try cache.put(
             url, data: Data("o".utf8),
             options: PutOptions(
                 strategy: .staleWhileRevalidate,
@@ -76,7 +76,7 @@ final class MediaCachePutTests: XCTestCase {
                 naming: "uuid"
             )
         )
-        let entry = cache.getEntry(for: key)
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertNotNil(entry)
         let rd = entry!.requestDefaults
         XCTAssertEqual(rd.strategy, .staleWhileRevalidate)
@@ -91,10 +91,10 @@ final class MediaCachePutTests: XCTestCase {
     }
 
     func testPutThenCacheOnlyGetServesBlob() async throws {
-        let key = "https://urlless.test/cache-only"
+        let cacheKey = "https://urlless.test/cache-only"
         let bytes = Data("cached-only".utf8)
-        try cache.put(nil, data: bytes, options: PutOptions(cacheKey: key))
-        let result = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
+        try cache.put(nil, data: bytes, options: PutOptions(cacheKey: cacheKey))
+        let result = try await cache.get(cacheKey, options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNotNil(result)
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, Int64(bytes.count))
@@ -135,12 +135,12 @@ final class MediaCachePutTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: src) }
         let url = "https://urlful.test/file-copy.bin"
 
-        let key = try cache.put(url, filePath: src, move: false)
-        XCTAssertEqual(key, url)
+        let cacheKey = try cache.put(url, filePath: src, move: false)
+        XCTAssertEqual(cacheKey, url)
         XCTAssertTrue(FileManager.default.fileExists(atPath: src),
                       "copy must not unlink the source")
 
-        let entry = cache.getEntry(for: key)
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertEqual(entry?.totalSize, 18)
         XCTAssertEqual(entry?.filename, (src as NSString).lastPathComponent)
         XCTAssertTrue(entry?.requestDefaults.refetchable == true)
@@ -150,12 +150,12 @@ final class MediaCachePutTests: XCTestCase {
         let src = try makeSourceFile(named: "moveme.bin", contents: "move-payload")
         let url = "https://urlful.test/file-move.bin"
 
-        let key = try cache.put(url, filePath: src, move: true)
-        XCTAssertEqual(key, url)
+        let cacheKey = try cache.put(url, filePath: src, move: true)
+        XCTAssertEqual(cacheKey, url)
         XCTAssertFalse(FileManager.default.fileExists(atPath: src),
                        "move must unlink the source after install")
 
-        let entry = cache.getEntry(for: key)
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertEqual(entry?.totalSize, 12)
     }
 
@@ -164,10 +164,10 @@ final class MediaCachePutTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: src) }
         let url = "https://urlful.test/named.bin"
 
-        let key = try cache.put(url, filePath: src, move: false,
+        let cacheKey = try cache.put(url, filePath: src, move: false,
                                 options: PutOptions(filename: "renamed.dat"))
-        XCTAssertEqual(key, url)
-        let entry = cache.getEntry(for: key)
+        XCTAssertEqual(cacheKey, url)
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertEqual(entry?.filename, "renamed.dat")
     }
 
@@ -196,10 +196,10 @@ final class MediaCachePutTests: XCTestCase {
 
     func testPutFromPathUrlLessWithCacheKeyServesFromCache() async throws {
         let src = try makeSourceFile(named: "src.bin", contents: "local-asset-bytes")
-        let key = try cache.put(nil, filePath: src, move: true,
+        let cacheKey = try cache.put(nil, filePath: src, move: true,
                                 options: PutOptions(cacheKey: "local:asset/42"))
-        XCTAssertEqual(key, "local:asset/42")
-        let result = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
+        XCTAssertEqual(cacheKey, "local:asset/42")
+        let result = try await cache.get(cacheKey, options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNotNil(result)
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, 17)

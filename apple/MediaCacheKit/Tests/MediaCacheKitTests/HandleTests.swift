@@ -35,12 +35,12 @@ final class HandleTests: XCTestCase {
         let cache = makeCache()
         let url = "https://example.com/match.bin"
 
-        let resolvedKey = cache.cacheKey(forUrl: url)
-        XCTAssertFalse(resolvedKey.isEmpty)
+        let resolvedCacheKey = cache.cacheKey(forUrl: url)
+        XCTAssertFalse(resolvedCacheKey.isEmpty)
 
         // `put()` returns the cache key it stored under - must match.
         let stored = try? cache.put(url, data: Data([1, 2, 3]))
-        XCTAssertEqual(stored, resolvedKey,
+        XCTAssertEqual(stored, resolvedCacheKey,
                        "cacheKey(forUrl:) must match the key used by put()")
     }
 
@@ -51,7 +51,7 @@ final class HandleTests: XCTestCase {
         XCTAssertEqual(cache.cacheKey(forUrl: url, options: opts), "my-explicit-key")
     }
 
-    /// - The Handle's `key` matches the explicit `cacheKey`, NOT the URL.
+    /// - The Handle's `cacheKey` matches the explicit `cacheKey`, NOT the URL.
     /// - A listener attached via the Handle fires when an event is emitted
     ///   under that explicit key.
     /// - A Handle built for the same URL but with NO explicit key gets a
@@ -63,8 +63,8 @@ final class HandleTests: XCTestCase {
         let handleExplicit = cache.handle(for: url, options: GetOptions(cacheKey: "mykey"))
         let handleUrlDerived = cache.handle(for: url)
 
-        XCTAssertEqual(handleExplicit.key, "mykey")
-        XCTAssertNotEqual(handleUrlDerived.key, "mykey",
+        XCTAssertEqual(handleExplicit.cacheKey, "mykey")
+        XCTAssertNotEqual(handleUrlDerived.cacheKey, "mykey",
                           "URL-derived key must differ from the explicit one")
 
         let explicitEvents = EventBox()
@@ -86,7 +86,7 @@ final class HandleTests: XCTestCase {
         let explicit = explicitEvents.snapshot()
         let url0 = urlEvents.snapshot()
         XCTAssertEqual(explicit.count, 1)
-        XCTAssertEqual(explicit.first?.key, "mykey")
+        XCTAssertEqual(explicit.first?.cacheKey, "mykey")
         XCTAssertEqual(url0.count, 0,
                        "URL-derived Handle wrongly received event for explicit cacheKey")
     }
@@ -111,7 +111,7 @@ final class HandleTests: XCTestCase {
 
         let snap = events.snapshot()
         XCTAssertEqual(snap.count, 1)
-        XCTAssertEqual(snap.first?.key, handle.key)
+        XCTAssertEqual(snap.first?.cacheKey, handle.cacheKey)
     }
 
     func testHandleOn_DoesNotReceiveEventsForOtherKeys() {
@@ -135,7 +135,7 @@ final class HandleTests: XCTestCase {
 
         let snap = aEvents.snapshot()
         XCTAssertEqual(snap.count, 1)
-        XCTAssertEqual(snap.first?.key, handleA.key)
+        XCTAssertEqual(snap.first?.cacheKey, handleA.cacheKey)
     }
 
     func testHandleOn_UnsubscribeStopsEvents() {
@@ -172,26 +172,26 @@ final class HandleTests: XCTestCase {
 
         let resolved = try await event
         XCTAssertEqual(resolved.type, EventType.cacheStored)
-        XCTAssertEqual(resolved.key, handle.key)
+        XCTAssertEqual(resolved.cacheKey, handle.cacheKey)
     }
 
     // ─── hasListeners gate ───────────────────────────────────────────────
 
     func testHasListenersFor_ReflectsBothTiers() {
         let cache = makeCache()
-        let key = cache.cacheKey(forUrl: "https://example.com/has.bin")
+        let cacheKey = cache.cacheKey(forUrl: "https://example.com/has.bin")
 
-        XCTAssertFalse(cache.hasListeners(forKey: key, eventType: EventType.downloadProgress))
+        XCTAssertFalse(cache.hasListeners(forCacheKey: cacheKey, eventType: EventType.downloadProgress))
 
-        let cancel1 = cache.onForKey(EventType.downloadProgress, key: key) { _ in }
-        XCTAssertTrue(cache.hasListeners(forKey: key, eventType: EventType.downloadProgress))
+        let cancel1 = cache.onForCacheKey(EventType.downloadProgress, cacheKey: cacheKey) { _ in }
+        XCTAssertTrue(cache.hasListeners(forCacheKey: cacheKey, eventType: EventType.downloadProgress))
         cancel1()
-        XCTAssertFalse(cache.hasListeners(forKey: key, eventType: EventType.downloadProgress))
+        XCTAssertFalse(cache.hasListeners(forCacheKey: cacheKey, eventType: EventType.downloadProgress))
 
         // Cache-level listener wins for any key.
         let cancel2 = cache.on(EventType.downloadProgress) { _ in }
-        XCTAssertTrue(cache.hasListeners(forKey: key, eventType: EventType.downloadProgress))
-        XCTAssertTrue(cache.hasListeners(forKey: "anything-else", eventType: EventType.downloadProgress))
+        XCTAssertTrue(cache.hasListeners(forCacheKey: cacheKey, eventType: EventType.downloadProgress))
+        XCTAssertTrue(cache.hasListeners(forCacheKey: "anything-else", eventType: EventType.downloadProgress))
         cancel2()
     }
 }

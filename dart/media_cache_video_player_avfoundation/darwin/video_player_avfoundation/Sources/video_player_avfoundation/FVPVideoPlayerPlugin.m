@@ -360,7 +360,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
 - (nonnull NSObject<FVPAVPlayerItem> *)cachedPlayerItemWithOptions:
     (nonnull FVPCreationOptions *)options {
   NSURL *originalURL = [NSURL URLWithString:options.uri];
-  NSString *key = originalURL.absoluteString;
+  NSString *cacheKey = originalURL.absoluteString;
 
   int downloadMode = options.downloadMode ? options.downloadMode.intValue : 0;
   // A strategy type; nil leaves the choice to the cache level.
@@ -386,7 +386,7 @@ static void upgradeAudioSessionCategory(NSObject<FVPAVAudioSession> *session,
   NSString *downloadModeStr = (downloadMode == 1) ? @"full" : @"progressive";
 
   AVPlayerItem *playerItem = [kit makePlayerItemForURL:originalURL
-                                                   key:key
+                                              cacheKey:cacheKey
                                                  isHLS:isHLS
                                               strategy:cacheStrategy
                                           downloadMode:downloadModeStr

@@ -356,11 +356,11 @@ final class MediaCacheLifecycleTests: XCTestCase {
         try await fetchAssertOk("/pin.txt")
 
         cache.pin(server.url("/pin.txt"))
-        let entry = cache.entries.first { $0.key == server.url("/pin.txt") }
+        let entry = cache.entries.first { $0.cacheKey == server.url("/pin.txt") }
         XCTAssertTrue(entry!.pinned)
 
         cache.unpin(server.url("/pin.txt"))
-        let entry2 = cache.entries.first { $0.key == server.url("/pin.txt") }
+        let entry2 = cache.entries.first { $0.cacheKey == server.url("/pin.txt") }
         XCTAssertFalse(entry2!.pinned)
     }
 
@@ -370,11 +370,11 @@ final class MediaCacheLifecycleTests: XCTestCase {
         try await fetchAssertOk("/pin-survive.txt")
 
         cache.pin(server.url("/pin-survive.txt"))
-        let pinned = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
+        let pinned = cache.entries.first { $0.cacheKey == server.url("/pin-survive.txt") }
         XCTAssertTrue(pinned!.pinned, "entry should be pinned after pin()")
 
         try await fetchAssertOk("/pin-survive.txt")
-        let afterGet = cache.entries.first { $0.key == server.url("/pin-survive.txt") }
+        let afterGet = cache.entries.first { $0.cacheKey == server.url("/pin-survive.txt") }
         XCTAssertTrue(afterGet!.pinned, "pin must survive a subsequent get()")
     }
 
@@ -382,7 +382,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
         server.enqueue("pinopt")
         try await fetchAssertOk("/pinopt.txt", options: GetOptions(pinned: true))
 
-        let entry = cache.entries.first { $0.key == server.url("/pinopt.txt") }
+        let entry = cache.entries.first { $0.cacheKey == server.url("/pinopt.txt") }
         XCTAssertTrue(entry!.pinned)
     }
 
@@ -524,7 +524,7 @@ final class MediaCacheLifecycleTests: XCTestCase {
 
         let fetched = try await fileless.get(server.url("/gone.txt")).value
         let media = try XCTUnwrap(fetched)
-        fileless.invalidate(media.key)
+        fileless.invalidate(media.cacheKey)
 
         XCTAssertThrowsError(try media.data())
     }
@@ -1130,14 +1130,14 @@ final class MediaCacheLifecycleTests: XCTestCase {
         server.enqueue(bodyStr)
         let result = try await fetchAssertOk("/mmap.txt")
 
-        let data = cache.mappedData(forKey: result.key)
+        let data = cache.mappedData(forCacheKey: result.cacheKey)
         XCTAssertNotNil(data, "mappedData should return non-nil for a cached entry")
         XCTAssertEqual(data!.count, bodyStr.utf8.count)
         XCTAssertEqual(String(data: data!, encoding: .utf8), bodyStr)
     }
 
     func testMappedDataReturnsNilForUnknownKey() {
-        let data = cache.mappedData(forKey: "nonexistent_key")
+        let data = cache.mappedData(forCacheKey: "nonexistent_key")
         XCTAssertNil(data)
     }
 
@@ -1349,7 +1349,7 @@ final class MediaCacheEvictionTests: XCTestCase {
         cache.runProactiveSweep()
 
         XCTAssertTrue(cache.has(server.url("/pf0.txt")), "Pinned entry should survive eviction")
-        let entry = cache.entries.first { $0.key == server.url("/pf0.txt") }
+        let entry = cache.entries.first { $0.cacheKey == server.url("/pf0.txt") }
         XCTAssertNotNil(entry)
         XCTAssertTrue(entry!.pinned)
     }
@@ -1828,7 +1828,7 @@ final class HandleSurfaceTests: XCTestCase {
         XCTAssertNotNil(media, "handle.value resolved to nil")
         XCTAssertGreaterThan(media!.sizeBytes, 0)
         XCTAssertFalse(media!.fromCache)
-        XCTAssertEqual(media!.key, handle.key,
+        XCTAssertEqual(media!.cacheKey, handle.cacheKey,
                        "CachedMedia.key must equal handle.key for the same fetch")
     }
 
@@ -1944,10 +1944,10 @@ final class HandleSurfaceTests: XCTestCase {
     func testCancel_isNonBlockingAndMarksTaskCancelled() async throws {
         // Seed the cache with a URL-less entry so `.cacheOnly` can
         // resolve it without ever touching the network.
-        let key = "https://example.com/cancel-key.bin"
-        _ = try cache.put(key, data: Data([1, 2, 3]))
+        let cacheKey = "https://example.com/cancel-key.bin"
+        _ = try cache.put(cacheKey, data: Data([1, 2, 3]))
 
-        let handle = cache.get(key, options: GetOptions(strategy: .cacheOnly))
+        let handle = cache.get(cacheKey, options: GetOptions(strategy: .cacheOnly))
 
         let t0 = Date()
         handle.cancel()

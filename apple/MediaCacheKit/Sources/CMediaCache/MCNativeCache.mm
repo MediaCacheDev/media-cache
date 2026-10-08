@@ -164,12 +164,12 @@ static void swiftSink(int level, const char* event, const mc_log_field_t* fields
 /// accept. All three now come out as an empty URL, which the engine already
 /// treats as "resolution failed" and logs as such.
 static mediacache::SignedUrlResult invokeSignedUrlBlock(MCSignedUrlResolverBlock block,
-                                                        const std::string& key) {
+                                                        const std::string& cacheKey) {
     @autoreleasepool {
-        NSString *nsKey = [NSString stringWithUTF8String:key.c_str()];
+        NSString *nsCacheKey = [NSString stringWithUTF8String:cacheKey.c_str()];
         MCSignedUrlResult *result = nil;
         @try {
-            result = block(nsKey ?: @"");
+            result = block(nsCacheKey ?: @"");
         } @catch (NSException *e) {
             return {};
         }
@@ -223,13 +223,13 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 
 @interface MCCacheEvent ()
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb;
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
@@ -238,7 +238,7 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 // Designated initialiser - the one that fills every property. The shorter
 // forms above delegate to it.
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
@@ -254,12 +254,12 @@ static void installStoragePressureProvider(mediacache::MediaCache* cache,
 
 @implementation MCGetResult
 - (instancetype)initWithUri:(NSString *)uri fromCache:(BOOL)fromCache
-                  sizeBytes:(int64_t)sizeBytes key:(NSString *)key error:(NSString *)error
+                  sizeBytes:(int64_t)sizeBytes cacheKey:(NSString *)cacheKey error:(NSString *)error
                   errorCode:(NSString *)errorCode body:(NSData *)body {
     self = [super init];
     if (self) {
         _uri = [uri copy]; _fromCache = fromCache; _sizeBytes = sizeBytes;
-        _key = [key copy]; _error = [error copy]; _errorCode = [errorCode copy];
+        _cacheKey = [cacheKey copy]; _error = [error copy]; _errorCode = [errorCode copy];
         _body = body;
     }
     return self;
@@ -313,7 +313,7 @@ static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& bod
                    cache:(mediacache::MediaCache*)cache {
     self = [super init];
     if (self) {
-        _key = [NSString stringWithUTF8String:e.cacheKey.c_str()];
+        _cacheKey = [NSString stringWithUTF8String:e.cacheKey.c_str()];
         _url = [NSString stringWithUTF8String:e.url.c_str()];
         _totalSize = e.totalSize; _cachedBytes = e.cachedBytes;
         _complete = e.complete; _pinned = e.pinned;
@@ -437,32 +437,32 @@ static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& bod
 @end
 
 @implementation MCCacheEvent
-- (instancetype)initWithType:(int)type key:(NSString *)key sizeBytes:(int64_t)sb percent:(double)p {
-    return [self initWithType:type key:key sizeBytes:sb percent:p bytesReceived:0 totalBytes:0];
+- (instancetype)initWithType:(int)type cacheKey:(NSString *)cacheKey sizeBytes:(int64_t)sb percent:(double)p {
+    return [self initWithType:type cacheKey:cacheKey sizeBytes:sb percent:p bytesReceived:0 totalBytes:0];
 }
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb {
-    return [self initWithType:type key:key sizeBytes:sb percent:p
+    return [self initWithType:type cacheKey:cacheKey sizeBytes:sb percent:p
                 bytesReceived:br totalBytes:tb ranges:@[]];
 }
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
                   totalBytes:(int64_t)tb
                       ranges:(NSArray<MCByteRange *> *)ranges {
-    return [self initWithType:type key:key sizeBytes:sb percent:p
+    return [self initWithType:type cacheKey:cacheKey sizeBytes:sb percent:p
                 bytesReceived:br totalBytes:tb ranges:ranges
                        reason:nil httpStatus:0 consecutiveFailures:0
                 suppressUntil:0];
 }
 - (instancetype)initWithType:(int)type
-                         key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                    sizeBytes:(int64_t)sb
                      percent:(double)p
                bytesReceived:(int64_t)br
@@ -475,7 +475,7 @@ static NSData *bodyAsData(const std::shared_ptr<const std::vector<uint8_t>>& bod
     self = [super init];
     if (self) {
         _type = type;
-        _key = [key copy];
+        _cacheKey = [cacheKey copy];
         _sizeBytes = sb;
         _percent = p;
         _bytesReceived = br;
@@ -630,7 +630,7 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 - (void)note:(NSString *)url isManifest:(BOOL)isManifest {
     (*_storePtr)->note(std::string(url.UTF8String), isManifest);
 }
-- (NSString *)parentKey {
+- (NSString *)parentCacheKey {
     return [NSString stringWithUTF8String:(*_storePtr)->parentCacheKey().c_str()];
 }
 - (NSString *)memberIdForUrl:(NSString *)url
@@ -868,8 +868,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
 
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
-        cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
-            return invokeSignedUrlBlock(block, key);
+        cfg.resolveSignedUrl = [block](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+            return invokeSignedUrlBlock(block, cacheKey);
         };
     }
 
@@ -976,8 +976,8 @@ static std::optional<mediacache::MemberByteRange> mcRangeFromObjC(int64_t fromBy
     }
     if (resolveSignedUrl) {
         MCSignedUrlResolverBlock block = [resolveSignedUrl copy];
-        cfg.resolveSignedUrl = [block](const std::string& key) -> mediacache::SignedUrlResult {
-            return invokeSignedUrlBlock(block, key);
+        cfg.resolveSignedUrl = [block](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+            return invokeSignedUrlBlock(block, cacheKey);
         };
     }
 
@@ -1049,8 +1049,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     }
     if (opts.resolveSignedUrl) {
         MCSignedUrlResolverBlock resolver = opts.resolveSignedUrl;
-        cOpts.resolveSignedUrl = [resolver](const std::string& key) -> mediacache::SignedUrlResult {
-            return invokeSignedUrlBlock(resolver, key);
+        cOpts.resolveSignedUrl = [resolver](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+            return invokeSignedUrlBlock(resolver, cacheKey);
         };
     }
     cOpts.pinned = opts.pinned;
@@ -1109,7 +1109,7 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [[MCGetResult alloc] initWithUri:[NSString stringWithUTF8String:r.uri.c_str()]
                                   fromCache:r.fromCache
                                   sizeBytes:r.sizeBytes
-                                        key:[NSString stringWithUTF8String:r.cacheKey.c_str()]
+                                   cacheKey:[NSString stringWithUTF8String:r.cacheKey.c_str()]
                                       error:r.error.empty() ? nil : [NSString stringWithUTF8String:r.error.c_str()]
                                   errorCode:r.errorCode.empty() ? nil : [NSString stringWithUTF8String:r.errorCode.c_str()]
                                        body:bodyAsData(r.body)];
@@ -1126,9 +1126,9 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     }
     std::string urlStr = url ? std::string(url.UTF8String) : std::string{};
     const uint8_t* bytes = static_cast<const uint8_t*>(data.bytes);
-    std::string key = _cache->put(urlStr, bytes, data.length, cOpts);
-    if (key.empty()) return nil;
-    return [NSString stringWithUTF8String:key.c_str()];
+    std::string cacheKey = _cache->put(urlStr, bytes, data.length, cOpts);
+    if (cacheKey.empty()) return nil;
+    return [NSString stringWithUTF8String:cacheKey.c_str()];
 }
 
 - (NSString *)putFromPath:(NSString *)url
@@ -1143,13 +1143,13 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     }
     std::string urlStr = url ? std::string(url.UTF8String) : std::string{};
     std::string srcStr(srcPath.UTF8String);
-    std::string key = _cache->putFromPath(urlStr, srcStr, cOpts, move ? true : false);
-    if (key.empty()) return nil;
-    return [NSString stringWithUTF8String:key.c_str()];
+    std::string cacheKey = _cache->putFromPath(urlStr, srcStr, cOpts, move ? true : false);
+    if (cacheKey.empty()) return nil;
+    return [NSString stringWithUTF8String:cacheKey.c_str()];
 }
 
-- (BOOL)has:(NSString *)key {
-    return _cache->has(std::string(key.UTF8String));
+- (BOOL)has:(NSString *)cacheKey {
+    return _cache->has(std::string(cacheKey.UTF8String));
 }
 
 - (void)prefetch:(NSArray<MCPrefetchItem *> *)items shared:(MCGetOptions *)shared {
@@ -1172,15 +1172,15 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     _cache->prefetch(list, sharedOpts);
 }
 
-- (void)invalidate:(NSString *)key {
-    _cache->invalidate(std::string(key.UTF8String));
+- (void)invalidate:(NSString *)cacheKey {
+    _cache->invalidate(std::string(cacheKey.UTF8String));
 }
 
 - (int)invalidateMany:(NSArray<NSString *> *)keys {
     std::vector<std::string> list;
     list.reserve(keys.count);
-    for (NSString *key in keys) {
-        list.emplace_back(key.UTF8String);
+    for (NSString *cacheKey in keys) {
+        list.emplace_back(cacheKey.UTF8String);
     }
     return _cache->invalidateMany(list);
 }
@@ -1210,8 +1210,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
 }
 
 // ── Negative cache (docs/negative-caching-design.md) ─────────────────────
-- (nullable NSString *)failureJSONFor:(NSString *)urlOrKey {
-    auto record = _cache->getFailure(std::string(urlOrKey.UTF8String));
+- (nullable NSString *)failureJSONFor:(NSString *)urlOrCacheKey {
+    auto record = _cache->getFailure(std::string(urlOrCacheKey.UTF8String));
     if (!record) return nil;
     NSDictionary *obj = @{
         @"status": @(record->status),
@@ -1228,8 +1228,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
-- (BOOL)clearFailure:(NSString *)urlOrKey {
-    return _cache->clearFailure(std::string(urlOrKey.UTF8String)) ? YES : NO;
+- (BOOL)clearFailure:(NSString *)urlOrCacheKey {
+    return _cache->clearFailure(std::string(urlOrCacheKey.UTF8String)) ? YES : NO;
 }
 
 - (int)clearFailures {
@@ -1245,8 +1245,8 @@ static mediacache::GetOptions optsFromObjC(MCGetOptions *opts, mediacache::Media
     return [arr copy];
 }
 
-- (MCCacheEntryObj *)getEntry:(NSString *)key {
-    auto opt = _cache->getMetadata(std::string(key.UTF8String));
+- (MCCacheEntryObj *)getEntry:(NSString *)cacheKey {
+    auto opt = _cache->getMetadata(std::string(cacheKey.UTF8String));
     if (!opt.has_value()) return nil;
     return [[MCCacheEntryObj alloc] initWith:*opt cache:_cache];
 }
@@ -1296,7 +1296,7 @@ toNativeListener(MCEventHandler handler) {
                 : [NSString stringWithUTF8String:event.reason.c_str()];
         MCCacheEvent *evt = [[MCCacheEvent alloc]
             initWithType:static_cast<int>(event.type)
-                     key:[NSString stringWithUTF8String:event.cacheKey.c_str()]
+                cacheKey:[NSString stringWithUTF8String:event.cacheKey.c_str()]
                sizeBytes:event.sizeBytes
                  percent:event.percent
            bytesReceived:event.bytesReceived
@@ -1326,32 +1326,32 @@ toNativeListener(MCEventHandler handler) {
     return wrapUnsubscribe(std::move(unsub));
 }
 
-- (MCCancellable)onForKey:(NSString *)key
+- (MCCancellable)onForCacheKey:(NSString *)cacheKey
                 eventType:(int32_t)eventType
               wantsRanges:(BOOL)wantsRanges
                   handler:(MCEventHandler)handler {
     auto unsub = _cache->eventEmitter().onForCacheKey(
         static_cast<mediacache::EventType>(eventType),
-        std::string(key.UTF8String),
+        std::string(cacheKey.UTF8String),
         toNativeListener(handler),
         wantsRanges ? true : false);
     return wrapUnsubscribe(std::move(unsub));
 }
 
-- (BOOL)hasListenersForKey:(NSString *)key eventType:(int32_t)eventType {
+- (BOOL)hasListenersForCacheKey:(NSString *)cacheKey eventType:(int32_t)eventType {
     return _cache->eventEmitter().hasListenersFor(
         static_cast<mediacache::EventType>(eventType),
-        std::string(key.UTF8String));
+        std::string(cacheKey.UTF8String));
 }
 
 - (NSString *)cacheKeyForUrl:(NSString *)url options:(MCGetOptions *)opts {
     mediacache::GetOptions cOpts = optsFromObjC(opts, _cache);
-    std::string key = _cache->resolveCacheKey(std::string(url.UTF8String), cOpts);
-    return [NSString stringWithUTF8String:key.c_str()];
+    std::string cacheKey = _cache->resolveCacheKey(std::string(url.UTF8String), cOpts);
+    return [NSString stringWithUTF8String:cacheKey.c_str()];
 }
 
-- (NSArray<MCByteRange *> *)bufferedRangesForKey:(NSString *)key {
-    auto ranges = _cache->getBufferedRanges(std::string(key.UTF8String));
+- (NSArray<MCByteRange *> *)bufferedRangesForCacheKey:(NSString *)cacheKey {
+    auto ranges = _cache->getBufferedRanges(std::string(cacheKey.UTF8String));
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size()];
     for (const auto& r : ranges) {
         [arr addObject:[[MCByteRange alloc] initWithFromBytes:r.fromBytes toBytes:r.toBytes]];
@@ -1359,11 +1359,11 @@ toNativeListener(MCEventHandler handler) {
     return [arr copy];
 }
 
-- (void)enqueueDownloadWithKey:(NSString *)key url:(NSString *)url
+- (void)enqueueDownloadWithCacheKey:(NSString *)cacheKey url:(NSString *)url
                     fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes
                       priority:(int32_t)priority {
     mediacache::DownloadRequest req;
-    req.cacheKey = key.UTF8String;
+    req.cacheKey = cacheKey.UTF8String;
     req.url = url.UTF8String;
     req.fromBytes = fromBytes;
     req.toBytes = toBytes;
@@ -1371,48 +1371,48 @@ toNativeListener(MCEventHandler handler) {
     _cache->downloadManager().enqueue(req);
 }
 
-- (void)cancelDownload:(NSString *)key {
-    _cache->cancelDownload(std::string(key.UTF8String));
+- (void)cancelDownload:(NSString *)cacheKey {
+    _cache->cancelDownload(std::string(cacheKey.UTF8String));
 }
 
-- (void)cancelDownload:(NSString *)key requestId:(uint64_t)requestId {
-    _cache->cancelDownload(std::string(key.UTF8String), requestId);
+- (void)cancelDownload:(NSString *)cacheKey requestId:(uint64_t)requestId {
+    _cache->cancelDownload(std::string(cacheKey.UTF8String), requestId);
 }
 
-- (void)setPriority:(NSString *)key priority:(int32_t)priority {
-    _cache->setPriority(std::string(key.UTF8String),
+- (void)setPriority:(NSString *)cacheKey priority:(int32_t)priority {
+    _cache->setPriority(std::string(cacheKey.UTF8String),
                         static_cast<mediacache::DownloadPriority>(priority));
 }
 
 - (void)setProgressCadence:(int32_t)kind
-                       key:(NSString *)key
+                  cacheKey:(NSString *)cacheKey
                 intervalMs:(int32_t)intervalMs
                   minBytes:(int64_t)minBytes {
     auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                          : mediacache::MediaCache::ProgressKind::Download;
-    _cache->setProgressCadence(k, std::string(key.UTF8String),
+    _cache->setProgressCadence(k, std::string(cacheKey.UTF8String),
                                (int)intervalMs, (int64_t)minBytes);
 }
 
-- (void)clearProgressCadence:(int32_t)kind key:(NSString *)key {
+- (void)clearProgressCadence:(int32_t)kind cacheKey:(NSString *)cacheKey {
     auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                          : mediacache::MediaCache::ProgressKind::Download;
-    _cache->clearProgressCadence(k, std::string(key.UTF8String));
+    _cache->clearProgressCadence(k, std::string(cacheKey.UTF8String));
 }
 
 - (void)cancelAllDownloads {
     _cache->cancelAllDownloads();
 }
 
-- (NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
-    return [self readBlockingKey:key fromBytes:fromBytes toBytes:toBytes timeoutMs:10000];
+- (NSData *)readBlockingCacheKey:(NSString *)cacheKey fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes {
+    return [self readBlockingCacheKey:cacheKey fromBytes:fromBytes toBytes:toBytes timeoutMs:10000];
 }
 
-- (NSData *)readBlockingKey:(NSString *)key fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs {
+- (NSData *)readBlockingCacheKey:(NSString *)cacheKey fromBytes:(int64_t)fromBytes toBytes:(int64_t)toBytes timeoutMs:(int64_t)timeoutMs {
     int length = (int)(toBytes - fromBytes);
     if (length <= 0) return nil;
     std::vector<uint8_t> buf(length);
-    int n = _cache->readBlockingInto(std::string(key.UTF8String), fromBytes, toBytes, buf.data(), length,
+    int n = _cache->readBlockingInto(std::string(cacheKey.UTF8String), fromBytes, toBytes, buf.data(), length,
                                      std::chrono::milliseconds(timeoutMs));
     if (n <= 0) return nil;
     return [NSData dataWithBytes:buf.data() length:n];
@@ -1428,8 +1428,8 @@ toNativeListener(MCEventHandler handler) {
     return [NSData dataWithBytes:buf.data() length:n];
 }
 
-- (NSData *)mappedDataForKey:(NSString *)key {
-    auto mf = _cache->mapFile(std::string(key.UTF8String));
+- (NSData *)mappedDataForCacheKey:(NSString *)cacheKey {
+    auto mf = _cache->mapFile(std::string(cacheKey.UTF8String));
     if (!mf.has_value() || !mf->valid()) return nil;
 
     auto* heap = new mediacache::MappedFile(std::move(*mf));
@@ -1442,19 +1442,19 @@ toNativeListener(MCEventHandler handler) {
     }];
 }
 
-- (int64_t)getTotalSize:(NSString *)key {
-    return _cache->getTotalSize(std::string(key.UTF8String));
+- (int64_t)getTotalSize:(NSString *)cacheKey {
+    return _cache->getTotalSize(std::string(cacheKey.UTF8String));
 }
 
-- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+- (MCStreamingSession *)createSessionWithCacheKey:(NSString *)cacheKey
                                          url:(NSString *)url
                             downloadMode:(int32_t)downloadMode
                                cacheStrategy:(nullable NSString *)cacheStrategy {
-    return [self createSessionWithKey:key url:url downloadMode:downloadMode
+    return [self createSessionWithCacheKey:cacheKey url:url downloadMode:downloadMode
                         cacheStrategy:cacheStrategy options:nil];
 }
 
-- (MCStreamingSession *)createSessionWithKey:(NSString *)key
+- (MCStreamingSession *)createSessionWithCacheKey:(NSString *)cacheKey
                                          url:(NSString *)url
                                 downloadMode:(int32_t)downloadMode
                                cacheStrategy:(nullable NSString *)cacheStrategy
@@ -1483,11 +1483,11 @@ toNativeListener(MCEventHandler handler) {
             sc.prefetchWindowMs = options.fetchAheadSeconds * 1000;
     }
     auto session = _cache->createStreamingSession(
-        std::string(key.UTF8String), std::string(url.UTF8String), sc);
+        std::string(cacheKey.UTF8String), std::string(url.UTF8String), sc);
     return [[MCStreamingSession alloc] initWithSession:session];
 }
 
-- (void)prefetchStreamWithKey:(NSString *)key
+- (void)prefetchStreamWithCacheKey:(NSString *)cacheKey
                           url:(NSString *)url
                         bytes:(int64_t)bytes
                       seconds:(int64_t)seconds
@@ -1508,7 +1508,7 @@ toNativeListener(MCEventHandler handler) {
         if (options.fetchAheadSeconds > 0)
             sc.prefetchWindowMs = options.fetchAheadSeconds * 1000;
     }
-    _cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
+    _cache->prefetchStream(std::string(cacheKey.UTF8String), std::string(url.UTF8String),
                            bytes, seconds, std::move(sc), variantPreference,
                            maxBitrate);
 }
@@ -1522,17 +1522,17 @@ toNativeListener(MCEventHandler handler) {
 - (int)runIdleSweep { return _cache->runIdleSweep(); }
 - (int)runBackgroundSweep { return _cache->runBackgroundSweep(); }
 
-- (void)pin:(NSString *)key { _cache->pin(std::string(key.UTF8String)); }
-- (void)unpin:(NSString *)key { _cache->unpin(std::string(key.UTF8String)); }
+- (void)pin:(NSString *)cacheKey { _cache->pin(std::string(cacheKey.UTF8String)); }
+- (void)unpin:(NSString *)cacheKey { _cache->unpin(std::string(cacheKey.UTF8String)); }
 
-- (BOOL)setVideoEvictionMode:(NSString *)key mode:(int)mode {
+- (BOOL)setVideoEvictionMode:(NSString *)cacheKey mode:(int)mode {
     auto shape = MCVideoShapeFromABI(mode);
     if (!shape.has_value()) return NO;
-    return _cache->setVideoEvictionMode(std::string(key.UTF8String), *shape) ? YES : NO;
+    return _cache->setVideoEvictionMode(std::string(cacheKey.UTF8String), *shape) ? YES : NO;
 }
 
-- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)key {
-    auto chunks = _cache->listChunks(std::string(key.UTF8String));
+- (NSArray<MCCacheEntryObj *> *)listChunks:(NSString *)cacheKey {
+    auto chunks = _cache->listChunks(std::string(cacheKey.UTF8String));
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
     for (const auto& e : chunks) {
         [arr addObject:[[MCCacheEntryObj alloc] initWith:e cache:_cache]];
@@ -1544,8 +1544,8 @@ toNativeListener(MCEventHandler handler) {
     return mediacache::computeTeeCapacity(totalSize, durationMs);
 }
 
-- (void)resizeTee:(NSString *)key capacity:(size_t)capacity {
-    _cache->teeBuffer().resize(std::string(key.UTF8String), capacity);
+- (void)resizeTee:(NSString *)cacheKey capacity:(size_t)capacity {
+    _cache->teeBuffer().resize(std::string(cacheKey.UTF8String), capacity);
 }
 
 - (void)setOnline:(BOOL)online {
@@ -1558,30 +1558,30 @@ toNativeListener(MCEventHandler handler) {
 
 // MARK: - Composite members
 
-- (void)compositeWriteMember:(NSString *)parentKey
+- (void)compositeWriteMember:(NSString *)parentCacheKey
                     memberId:(NSString *)memberId
                         data:(NSData *)data
                       ttlSec:(int64_t)ttlSec {
     _cache->compositeStore().writeMember(
-        std::string(parentKey.UTF8String), std::string(memberId.UTF8String),
+        std::string(parentCacheKey.UTF8String), std::string(memberId.UTF8String),
         static_cast<const uint8_t*>(data.bytes), data.length, ttlSec);
 }
 
-- (NSData *)compositeReadMember:(NSString *)parentKey memberId:(NSString *)memberId {
+- (NSData *)compositeReadMember:(NSString *)parentCacheKey memberId:(NSString *)memberId {
     auto bytes = _cache->compositeStore().readMember(
-        std::string(parentKey.UTF8String), std::string(memberId.UTF8String));
+        std::string(parentCacheKey.UTF8String), std::string(memberId.UTF8String));
     if (!bytes) return nil;
     return [NSData dataWithBytes:bytes->data() length:bytes->size()];
 }
 
-- (BOOL)compositeHasMember:(NSString *)parentKey memberId:(NSString *)memberId {
-    return _cache->compositeStore().hasMember(std::string(parentKey.UTF8String),
+- (BOOL)compositeHasMember:(NSString *)parentCacheKey memberId:(NSString *)memberId {
+    return _cache->compositeStore().hasMember(std::string(parentCacheKey.UTF8String),
                                               std::string(memberId.UTF8String));
 }
 
-- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentKey {
+- (NSArray<MCCompositeMemberInfo *> *)compositeListMembers:(NSString *)parentCacheKey {
     auto members = _cache->compositeStore().listMembers(
-        std::string(parentKey.UTF8String));
+        std::string(parentCacheKey.UTF8String));
     NSMutableArray<MCCompositeMemberInfo *> *out =
         [NSMutableArray arrayWithCapacity:members.size()];
     for (const auto& m : members) {
@@ -1594,8 +1594,8 @@ toNativeListener(MCEventHandler handler) {
     return out;
 }
 
-- (void)compositeEvictMember:(NSString *)parentKey memberId:(NSString *)memberId {
-    _cache->compositeStore().evictMember(std::string(parentKey.UTF8String),
+- (void)compositeEvictMember:(NSString *)parentCacheKey memberId:(NSString *)memberId {
+    _cache->compositeStore().evictMember(std::string(parentCacheKey.UTF8String),
                                          std::string(memberId.UTF8String));
 }
 
@@ -1609,31 +1609,31 @@ toNativeListener(MCEventHandler handler) {
 
 // MARK: - Composite Layer-1 offset chunks
 
-- (void)compositeWriteChunk:(NSString *)key offset:(int64_t)offset data:(NSData *)data {
-    if (!key || !data || offset < 0 || data.length == 0) return;
-    std::string k(key.UTF8String);
+- (void)compositeWriteChunk:(NSString *)cacheKey offset:(int64_t)offset data:(NSData *)data {
+    if (!cacheKey || !data || offset < 0 || data.length == 0) return;
+    std::string k(cacheKey.UTF8String);
     auto& store = _cache->rangeStore();
     store.writeRange(k, offset, static_cast<const uint8_t*>(data.bytes), data.length);
     store.persistIndex(k);
 }
 
-- (NSData *)compositeReadChunk:(NSString *)key offset:(int64_t)offset length:(int64_t)length {
-    if (!key || offset < 0 || length <= 0) return nil;
+- (NSData *)compositeReadChunk:(NSString *)cacheKey offset:(int64_t)offset length:(int64_t)length {
+    if (!cacheKey || offset < 0 || length <= 0) return nil;
     // Non-blocking present-or-nil read (matches the web composite readChunk) -
     // does NOT block on an in-flight streaming download covering the window.
-    auto bytes = _cache->rangeStore().readRange(std::string(key.UTF8String),
+    auto bytes = _cache->rangeStore().readRange(std::string(cacheKey.UTF8String),
                                                 offset, offset + length);
     if (!bytes) return nil;
     return [NSData dataWithBytes:bytes->data() length:bytes->size()];
 }
 
-- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)key {
-    return [self bufferedRangesForKey:key];
+- (NSArray<MCByteRange *> *)compositeGetRanges:(NSString *)cacheKey {
+    return [self bufferedRangesForCacheKey:cacheKey];
 }
 
-- (void)compositeEvictChunk:(NSString *)key offset:(int64_t)offset length:(int64_t)length {
-    if (!key || offset < 0 || length <= 0) return;
-    std::string k(key.UTF8String);
+- (void)compositeEvictChunk:(NSString *)cacheKey offset:(int64_t)offset length:(int64_t)length {
+    if (!cacheKey || offset < 0 || length <= 0) return;
+    std::string k(cacheKey.UTF8String);
     auto& store = _cache->rangeStore();
     store.deleteRange(k, offset, offset + length);
     store.persistIndex(k);
@@ -1688,8 +1688,8 @@ toNativeListener(MCEventHandler handler) {
         if (config.resolveSignedUrl) {
             MCSignedUrlResolverBlock block = [config.resolveSignedUrl copy];
             cfg.resolveSignedUrl =
-                [block](const std::string& key) -> mediacache::SignedUrlResult {
-                    return invokeSignedUrlBlock(block, key);
+                [block](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+                    return invokeSignedUrlBlock(block, cacheKey);
                 };
         }
         // else: leave empty - createVideoMemberStore inherits the cache-level resolver.

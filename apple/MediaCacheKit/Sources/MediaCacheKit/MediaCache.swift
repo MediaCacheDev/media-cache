@@ -1002,7 +1002,7 @@ public struct CachedMedia: Sendable {
     }
     public let fromCache: Bool
     public let sizeBytes: Int64
-    public let key: String
+    public let cacheKey: String
 
     /// True for a `.networkOnly` result: its body is held in memory and
     /// ``data()`` returns it; `src` is empty.
@@ -1020,18 +1020,18 @@ public struct CachedMedia: Sendable {
     private let readStored: (@Sendable () -> Data?)?
     private let onEmptySrcRead: (@Sendable () -> Void)?
 
-    public init(src: String, fromCache: Bool, sizeBytes: Int64, key: String) {
-        self.init(src: src, fromCache: fromCache, sizeBytes: sizeBytes, key: key,
+    public init(src: String, fromCache: Bool, sizeBytes: Int64, cacheKey: String) {
+        self.init(src: src, fromCache: fromCache, sizeBytes: sizeBytes, cacheKey: cacheKey,
                   body: nil, readStored: nil, onEmptySrcRead: nil)
     }
 
-    internal init(src: String, fromCache: Bool, sizeBytes: Int64, key: String,
+    internal init(src: String, fromCache: Bool, sizeBytes: Int64, cacheKey: String,
                   body: Data?, readStored: (@Sendable () -> Data?)?,
                   onEmptySrcRead: (@Sendable () -> Void)?) {
         self.rawSrc = src
         self.fromCache = fromCache
         self.sizeBytes = sizeBytes
-        self.key = key
+        self.cacheKey = cacheKey
         self.body = body
         self.readStored = readStored
         self.onEmptySrcRead = onEmptySrcRead
@@ -1052,7 +1052,7 @@ public struct CachedMedia: Sendable {
         if let body { return body }
         if rawSrc.isEmpty, let readStored {
             guard let stored = readStored() else {
-                throw MediaCacheError.getFailed(message: "'\(key)' is no longer stored")
+                throw MediaCacheError.getFailed(message: "'\(cacheKey)' is no longer stored")
             }
             return stored
         }
@@ -1069,7 +1069,7 @@ public struct CachedMedia: Sendable {
                 code: -1,
                 userInfo: [
                     NSLocalizedDescriptionKey:
-                        "Cached body for key '\(key)' is not valid UTF-8"
+                        "Cached body for key '\(cacheKey)' is not valid UTF-8"
                 ]
             )
         }
@@ -1137,7 +1137,7 @@ public typealias SignedUrlResolver = @Sendable (String) async throws -> SignedUr
 /// `SignedUrlResult`.
 internal func bridgeAsyncResolver(
     _ resolver: @escaping SignedUrlResolver,
-    key: String,
+    cacheKey: String,
     log: MediaCacheLog = .silent
 ) -> MCSignedUrlResult {
     let semaphore = DispatchSemaphore(value: 0)
@@ -1153,7 +1153,7 @@ internal func bridgeAsyncResolver(
     Task {
         defer { semaphore.signal() }
         do {
-            let r = try await resolver(key)
+            let r = try await resolver(cacheKey)
             box.url = r.url
             box.expiresAt = r.expiresAt
         } catch {
@@ -1162,7 +1162,7 @@ internal func bridgeAsyncResolver(
             // resolver that throws on every key otherwise looks like an origin
             // rejecting every request.
             log.warn(LogEvents.signedUrlResolveFailed, [
-                LogFields.cacheKey: key,
+                LogFields.cacheKey: cacheKey,
                 LogFields.error: String(describing: error),
             ])
         }
@@ -1386,8 +1386,8 @@ public struct CacheStats: Sendable {
 /// and the Flutter plugin. Surfaces from `entries`, `getEntry(for:)`,
 /// `listChunks(_:)`, and the SWR revalidation events.
 public struct CacheEntry: Sendable, Identifiable {
-    public var id: String { key }
-    public let key: String
+    public var id: String { cacheKey }
+    public let cacheKey: String
     public let url: String
     public let totalSize: Int64
     public let cachedBytes: Int64
@@ -1558,7 +1558,7 @@ public struct SyncResult: Sendable {
 
 public struct CacheEvent: Sendable {
     public let type: EventType
-    public let key: String
+    public let cacheKey: String
     public let sizeBytes: Int64
     public let percent: Double
     /// Bytes received so far. Populated on `.downloadProgress` events
@@ -1586,7 +1586,7 @@ public struct CacheEvent: Sendable {
 
     public init(
         type: EventType,
-        key: String,
+        cacheKey: String,
         sizeBytes: Int64,
         percent: Double,
         bytesReceived: Int64 = 0,
@@ -1598,7 +1598,7 @@ public struct CacheEvent: Sendable {
         suppressUntil: Int64 = 0
     ) {
         self.type = type
-        self.key = key
+        self.cacheKey = cacheKey
         self.sizeBytes = sizeBytes
         self.percent = percent
         self.bytesReceived = bytesReceived
@@ -1623,7 +1623,7 @@ public enum MediaCacheError: Error, Sendable {
     /// `get()` with `.cacheOnly` found nothing cached. Parity with the JS
     /// core's `CacheOnlyMissError` - the strategy never attempts the network,
     /// so a miss is a terminal failure, not a `nil` success.
-    case cacheOnlyMiss(key: String, message: String)
+    case cacheOnlyMiss(cacheKey: String, message: String)
     /// `get()` failed: the download failed (transport error or non-2xx) and
     /// nothing servable was cached. `message` carries the real cause reported
     /// by the C++ core.
@@ -1634,7 +1634,7 @@ public enum MediaCacheError: Error, Sendable {
     /// suppressed too. ``MediaCache/getFailure(_:)`` has the detail, including
     /// when the asset will next be probed; ``MediaCache/clearFailure(_:)`` is
     /// the escape hatch behind a "try again" button.
-    case suppressed(key: String, message: String)
+    case suppressed(cacheKey: String, message: String)
 }
 
 // `LocalizedError` so `error.localizedDescription` surfaces the underlying
@@ -1647,12 +1647,12 @@ extension MediaCacheError: LocalizedError {
         switch self {
         case let .timeout(eventType, timeoutMs):
             return "Timed out waiting for \(eventType) after \(timeoutMs)ms"
-        case let .cacheOnlyMiss(key, message):
-            return message.isEmpty ? "cache-only miss for \(key)" : message
+        case let .cacheOnlyMiss(cacheKey, message):
+            return message.isEmpty ? "cache-only miss for \(cacheKey)" : message
         case let .getFailed(message):
             return message.isEmpty ? "get failed" : message
-        case let .suppressed(key, message):
-            return message.isEmpty ? "\(key) is suppressed; no request was made" : message
+        case let .suppressed(cacheKey, message):
+            return message.isEmpty ? "\(cacheKey) is suppressed; no request was made" : message
         }
     }
 }
@@ -1695,11 +1695,11 @@ public final class MediaCache: @unchecked Sendable {
     /// producer (design refinement A); `deltaBytes` stays a pure JS/consumer filter.
     private static func makeProgressCadence(native: MCNativeCache) -> ProgressCadence {
         ProgressCadence(
-            push: { kind, key, intervalMs in
-                native.setProgressCadence(kind, key: key, intervalMs: intervalMs, minBytes: -1)
+            push: { kind, cacheKey, intervalMs in
+                native.setProgressCadence(kind, cacheKey: cacheKey, intervalMs: intervalMs, minBytes: -1)
             },
-            clear: { kind, key in
-                native.clearProgressCadence(kind, key: key)
+            clear: { kind, cacheKey in
+                native.clearProgressCadence(kind, cacheKey: cacheKey)
             }
         )
     }
@@ -1890,8 +1890,8 @@ public final class MediaCache: @unchecked Sendable {
             resolveSignedUrl: config.resolveSignedUrl.map { resolver in
                 // The local rather than `self.log`: this closure outlives the
                 // initializer and must not capture a half-built self.
-                { (key: String) -> MCSignedUrlResult in
-                    bridgeAsyncResolver(resolver, key: key, log: instanceLog)
+                { (cacheKey: String) -> MCSignedUrlResult in
+                    bridgeAsyncResolver(resolver, cacheKey: cacheKey, log: instanceLog)
                 }
             },
             plugins: pluginHandles.isEmpty ? nil : pluginHandles,
@@ -2044,8 +2044,8 @@ public final class MediaCache: @unchecked Sendable {
     /// Existence only - an expired entry answers `true`, and so does a video
     /// with a single byte range cached. For "can I play this offline?" inspect
     /// the entry's coverage instead.
-    public func has(_ urlOrKey: String) -> Bool {
-        native.has(urlOrKey)
+    public func has(_ urlOrCacheKey: String) -> Bool {
+        native.has(urlOrCacheKey)
     }
 
     // MARK: Prefetch
@@ -2147,8 +2147,8 @@ public final class MediaCache: @unchecked Sendable {
 
         if let resolver = options.resolveSignedUrl {
             let log = self.log
-            mcOpts.resolveSignedUrl = { key in
-                bridgeAsyncResolver(resolver, key: key, log: log)
+            mcOpts.resolveSignedUrl = { cacheKey in
+                bridgeAsyncResolver(resolver, cacheKey: cacheKey, log: log)
             }
         }
         // Byte-range warm: route a partial fetch into the same entry. Mirrors
@@ -2170,13 +2170,13 @@ public final class MediaCache: @unchecked Sendable {
         // cause instead of collapsing it into a nil.
         if let message = r.error, !message.isEmpty {
             if message.hasPrefix("cache-only") {
-                throw MediaCacheError.cacheOnlyMiss(key: r.key, message: message)
+                throw MediaCacheError.cacheOnlyMiss(cacheKey: r.cacheKey, message: message)
             }
             // The negative cache is the one failure that carries a stable code
             // rather than only a message, because "we did not even ask" is a
             // different thing for a caller to handle than "the request failed".
             if r.errorCode == "REQUEST_SUPPRESSED" {
-                throw MediaCacheError.suppressed(key: r.key, message: message)
+                throw MediaCacheError.suppressed(cacheKey: r.cacheKey, message: message)
             }
             throw MediaCacheError.getFailed(message: message)
         }
@@ -2187,7 +2187,7 @@ public final class MediaCache: @unchecked Sendable {
         // `MCGetResult.uri` is the lower-level ObjC bridge name (mirrors
         // C++ `mediacache::GetResult.uri`); the Swift-public
         // `CachedMedia.src` uses the cross-platform field name.
-        let key = r.key
+        let cacheKey = r.cacheKey
         let inMemory = r.body != nil
         // A ranged result is a window into the entry, so only a whole-file
         // result can stand for "the body" when there is no file.
@@ -2198,30 +2198,30 @@ public final class MediaCache: @unchecked Sendable {
             // Sized when read, not now: a revalidation can replace the body.
             readStored = { [weak self] in
                 guard let native = self?.native else { return nil }
-                let size = native.getTotalSize(key)
+                let size = native.getTotalSize(cacheKey)
                 if size <= 0 { return size == 0 ? Data() : nil }
-                return native.readBlockingKey(key, fromBytes: 0, toBytes: size, timeoutMs: 0)
+                return native.readBlockingCacheKey(cacheKey, fromBytes: 0, toBytes: size, timeoutMs: 0)
             }
         }
         return CachedMedia(
             src: r.uri,
             fromCache: r.fromCache,
             sizeBytes: r.sizeBytes,
-            key: key,
+            cacheKey: cacheKey,
             body: r.body,
             readStored: readStored,
-            onEmptySrcRead: { [weak self] in self?.warnSrcUnavailableOnce(key: key, inMemory: inMemory) }
+            onEmptySrcRead: { [weak self] in self?.warnSrcUnavailableOnce(cacheKey: cacheKey, inMemory: inMemory) }
         )
     }
 
-    private func warnSrcUnavailableOnce(key: String, inMemory: Bool) {
+    private func warnSrcUnavailableOnce(cacheKey: String, inMemory: Bool) {
         lock.lock()
         let first = !warnedSrcUnavailable
         warnedSrcUnavailable = true
         lock.unlock()
         guard first else { return }
         log.warn(LogEvents.storageSrcUnavailable, [
-            LogFields.cacheKey: key,
+            LogFields.cacheKey: cacheKey,
             LogFields.reason: inMemory ? "network_only_in_memory" : "storage_not_file_backed",
             LogFields.message: inMemory
                 ? "A network-only body is held in memory and iOS has no URL for it, "
@@ -2270,10 +2270,10 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.naming = options.naming
         mcOpts.filename = options.filename
         mcOpts.version = options.version
-        guard let key = native.put(url, data: data, options: mcOpts) else {
+        guard let cacheKey = native.put(url, data: data, options: mcOpts) else {
             throw MediaCachePutError.nativePutFailed
         }
-        return key
+        return cacheKey
     }
 
     /// Convenience: put raw bytes from a contiguous buffer.
@@ -2332,17 +2332,17 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.naming = options.naming
         mcOpts.filename = options.filename
         mcOpts.version = options.version
-        guard let key = native.putFromPath(url, srcPath: srcPath, move: move, options: mcOpts) else {
+        guard let cacheKey = native.putFromPath(url, srcPath: srcPath, move: move, options: mcOpts) else {
             throw MediaCachePutError.nativePutFailed
         }
-        return key
+        return cacheKey
     }
 
     /// Returns `Data` backed directly by the cache's memory-mapped file storage (zero-copy).
     /// The mapping stays valid for the lifetime of the returned `Data`.
     /// Returns `nil` if the key is unknown, incomplete, or the file cannot be mapped.
-    public func mappedData(forKey key: String) -> Data? {
-        native.mappedData(forKey: key)
+    public func mappedData(forCacheKey cacheKey: String) -> Data? {
+        native.mappedData(forCacheKey: cacheKey)
     }
 
     // MARK: Connectivity
@@ -2353,8 +2353,8 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Invalidation
 
-    public func invalidate(_ key: String) {
-        native.invalidate(key)
+    public func invalidate(_ cacheKey: String) {
+        native.invalidate(cacheKey)
     }
 
     /// Invalidate a known set of keys in one call, returning how many of them
@@ -2420,8 +2420,8 @@ public final class MediaCache: @unchecked Sendable {
 
     /// The negative cache's record for a URL or key, or `nil` if none is held.
     /// See ``NegativeCacheConfig``.
-    public func getFailure(_ urlOrKey: String) -> FailureRecord? {
-        guard let json = native.failureJSON(for: urlOrKey),
+    public func getFailure(_ urlOrCacheKey: String) -> FailureRecord? {
+        guard let json = native.failureJSON(for: urlOrCacheKey),
               let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(FailureRecord.self, from: data)
     }
@@ -2432,8 +2432,8 @@ public final class MediaCache: @unchecked Sendable {
     /// without erasing the history wants `GetOptions(negativeCache:)` with
     /// `consult: false` instead.
     @discardableResult
-    public func clearFailure(_ urlOrKey: String) -> Bool {
-        native.clearFailure(urlOrKey)
+    public func clearFailure(_ urlOrCacheKey: String) -> Bool {
+        native.clearFailure(urlOrCacheKey)
     }
 
     /// Forget every failure record. Returns how many were dropped.
@@ -2448,8 +2448,8 @@ public final class MediaCache: @unchecked Sendable {
         native.listAll().map { _entryFromObj($0) }
     }
 
-    public func getEntry(for key: String) -> CacheEntry? {
-        guard let obj = native.getEntry(key) else { return nil }
+    public func getEntry(for cacheKey: String) -> CacheEntry? {
+        guard let obj = native.getEntry(cacheKey) else { return nil }
         return _entryFromObj(obj)
     }
 
@@ -2510,7 +2510,7 @@ public final class MediaCache: @unchecked Sendable {
         // A keyless cache-level progress subscriber contributes a *global*
         // producer-cadence floor across every key (design §10.8-A). No-op for
         // non-progress types or when no `everyMs` was requested.
-        let offCadence = registerProgressCadence(eventType, key: nil, everyMs: options.everyMs)
+        let offCadence = registerProgressCadence(eventType, cacheKey: nil, everyMs: options.everyMs)
 
         return { [weak self] in
             offCadence()
@@ -2528,36 +2528,36 @@ public final class MediaCache: @unchecked Sendable {
     /// a cache key registers a per-key request. Returns a disposer that relaxes
     /// the native producer once the finest observer of that rate unsubscribes.
     /// `internal` so ``Handle/on(_:options:handler:)`` can register per-key.
-    internal func registerProgressCadence(_ eventType: EventType, key: String?, everyMs: Int) -> @Sendable () -> Void {
+    internal func registerProgressCadence(_ eventType: EventType, cacheKey: String?, everyMs: Int) -> @Sendable () -> Void {
         let kind: Int32
         switch eventType {
         case .downloadProgress: kind = 0
         case .cacheProgress: kind = 1
         default: return {}
         }
-        return progressCadence.register(kind: kind, key: key, everyMs: everyMs)
+        return progressCadence.register(kind: kind, cacheKey: cacheKey, everyMs: everyMs)
     }
 
     public func onEntryRevalidated(handler: @escaping @Sendable (String, Int64) -> Void) -> Cancellable {
         on(.entryRevalidated) { event in
-            handler(event.key, event.sizeBytes)
+            handler(event.cacheKey, event.sizeBytes)
         }
     }
 
-    /// Per-key event subscription. Fires only for events whose `key` matches.
+    /// Per-key event subscription. Fires only for events whose `cacheKey` matches.
     /// Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
     /// index - emit fan-out is a single hash lookup, no key comparison runs
     /// in the hot path. Used by `Handle.on(_:handler:)`; can also be called
     /// directly when the caller already knows the cache key.
     @discardableResult
-    public func onForKey(
+    public func onForCacheKey(
         _ eventType: EventType,
-        key: String,
+        cacheKey: String,
         wantsRanges: Bool = false,
         handler: @escaping @Sendable (CacheEvent) -> Void
     ) -> Cancellable {
-        let cancel: MCCancellable = native.onForKey(
-            key, eventType: eventType.rawValue, wantsRanges: wantsRanges
+        let cancel: MCCancellable = native.onForCacheKey(
+            cacheKey, eventType: eventType.rawValue, wantsRanges: wantsRanges
         ) { mcEvent in
             handler(MediaCache.bridge(mcEvent))
         }
@@ -2578,12 +2578,12 @@ public final class MediaCache: @unchecked Sendable {
     /// Returns `true` when at least one cache-level OR per-key listener is
     /// registered for `(eventType, key)`. Producer-side gate - lets host
     /// code skip building expensive event payloads when nobody is watching.
-    public func hasListeners(forKey key: String, eventType: EventType) -> Bool {
-        return native.hasListenersForKey(key, eventType: eventType.rawValue)
+    public func hasListeners(forCacheKey cacheKey: String, eventType: EventType) -> Bool {
+        return native.hasListenersForCacheKey(cacheKey, eventType: eventType.rawValue)
     }
 
     /// Resolve the cache key for a `(url, options)` pair without dispatching
-    /// a fetch. Useful when you want to attach `onForKey` listeners *before*
+    /// a fetch. Useful when you want to attach `onForCacheKey` listeners *before*
     /// calling `get()` so a fast cache-hit can't fire events between the
     /// two calls.
     public func cacheKey(forUrl url: String, options: GetOptions = GetOptions()) -> String {
@@ -2623,7 +2623,7 @@ public final class MediaCache: @unchecked Sendable {
             : mcEvent.ranges.map { ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes) }
         return CacheEvent(
             type: EventType(rawValue: Int32(mcEvent.type)) ?? .error,
-            key: mcEvent.key,
+            cacheKey: mcEvent.cacheKey,
             sizeBytes: mcEvent.sizeBytes,
             percent: mcEvent.percent,
             bytesReceived: mcEvent.bytesReceived,
@@ -2718,9 +2718,9 @@ public final class MediaCache: @unchecked Sendable {
                 continuation.yield(media)
 
                 if stratIsSWR {
-                    let key = media.key
+                    let cacheKey = media.cacheKey
                     let cancel = self.on(.entryRevalidated) { [weak self] event in
-                        guard event.key == key, let self else { return }
+                        guard event.cacheKey == cacheKey, let self else { return }
                         let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
                         Task { [weak self] in
                             guard let self else { return }
@@ -2733,7 +2733,7 @@ public final class MediaCache: @unchecked Sendable {
                                 // stream stays open, so this is a missed refresh
                                 // rather than a failure - reported, not thrown.
                                 self.log.warn(LogEvents.revalidateFailed, [
-                                    LogFields.cacheKey: key,
+                                    LogFields.cacheKey: cacheKey,
                                     LogFields.reason: "post_revalidate_read_failed",
                                     LogFields.error: String(describing: error),
                                 ])
@@ -2759,8 +2759,8 @@ public final class MediaCache: @unchecked Sendable {
     /// ```
     #if canImport(UIKit)
     public func decodeImage(from result: CachedMedia) -> UIImage? {
-        let key = result.key
-        let bytes = result.body ?? mappedData(forKey: key)
+        let cacheKey = result.cacheKey
+        let bytes = result.body ?? mappedData(forCacheKey: cacheKey)
             ?? (result.rawSrc.isEmpty ? try? result.data() : nil)
         if let bytes, let image = UIImage(data: bytes) {
             return image
@@ -2771,7 +2771,7 @@ public final class MediaCache: @unchecked Sendable {
         // classic - or the payload is truncated. Both look identical from the
         // outside: an image view that stays blank.
         log.warn(LogEvents.storageCorrupt, [
-            LogFields.cacheKey: key,
+            LogFields.cacheKey: cacheKey,
             LogFields.reason: "image_decode_failed",
         ])
         return nil
@@ -2825,10 +2825,10 @@ public final class MediaCache: @unchecked Sendable {
             return {}
         }
 
-        let key = handle.key
+        let cacheKey = handle.cacheKey
         let urlCopy = url
         let cancel = on(.entryRevalidated) { [weak self] event in
-            guard event.key == key, let self else { return }
+            guard event.cacheKey == cacheKey, let self else { return }
             Task { [weak self] in
                 guard let self else { return }
                 let cacheOnlyOpts = GetOptions(strategy: .cacheOnly)
@@ -2840,7 +2840,7 @@ public final class MediaCache: @unchecked Sendable {
                     // The binding survives and the stale value stands, so this
                     // is a missed refresh rather than a broken bind.
                     self.log.warn(LogEvents.revalidateFailed, [
-                        LogFields.cacheKey: key,
+                        LogFields.cacheKey: cacheKey,
                         LogFields.reason: "post_revalidate_read_failed",
                         LogFields.error: String(describing: error),
                     ])
@@ -2898,8 +2898,8 @@ public final class MediaCache: @unchecked Sendable {
         public var length: Int64 { toBytes - fromBytes }
     }
 
-    public func bufferedRanges(for key: String) -> [ByteRange] {
-        native.bufferedRanges(forKey: key).map {
+    public func bufferedRanges(for cacheKey: String) -> [ByteRange] {
+        native.bufferedRanges(forCacheKey: cacheKey).map {
             ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes)
         }
     }
@@ -2908,7 +2908,7 @@ public final class MediaCache: @unchecked Sendable {
     /// cached byte `ranges` plus totals, mirroring the web `cacheProgress`
     /// event so a buffer bar can be driven identically across platforms.
     public struct CacheProgress: Sendable {
-        public let key: String
+        public let cacheKey: String
         public let cachedBytes: Int64
         public let totalSize: Int64
         /// 0–100.
@@ -2916,7 +2916,7 @@ public final class MediaCache: @unchecked Sendable {
         public let ranges: [ByteRange]
     }
 
-    /// Push subscription for **cache** progress on a streamed/cached `key`,
+    /// Push subscription for **cache** progress on a streamed/cached `cacheKey`,
     /// enriched with the cached byte `ranges`. Built on the first-class,
     /// emit-side-coalesced core `.cacheProgress` event (no client polling): the
     /// core pushes cachedBytes (`bytesReceived`) + totalSize (`totalBytes`) as
@@ -2925,20 +2925,20 @@ public final class MediaCache: @unchecked Sendable {
     /// driven without polling. Returns a cancellation closure.
     @discardableResult
     public func onCacheProgress(
-        for key: String,
+        for cacheKey: String,
         handler: @escaping @Sendable (CacheProgress) -> Void
     ) -> Cancellable {
-        return onForKey(.cacheProgress, key: key, wantsRanges: true) { [weak self] event in
+        return onForCacheKey(.cacheProgress, cacheKey: cacheKey, wantsRanges: true) { [weak self] event in
             guard let self else { return }
             // CacheProgress payload: bytesReceived = cachedBytes,
             // totalBytes = totalSize (0 = unknown → fall back to the entry).
             let cached = event.bytesReceived
             let total = event.totalBytes > 0
                 ? event.totalBytes
-                : (self.getEntry(for: key)?.totalSize ?? 0)
+                : (self.getEntry(for: cacheKey)?.totalSize ?? 0)
             // Ranges ride the payload (wantsRanges opt-in) - no round-trip.
             handler(CacheProgress(
-                key: key,
+                cacheKey: cacheKey,
                 cachedBytes: cached,
                 totalSize: total,
                 percent: total > 0 ? (Double(cached) / Double(total)) * 100.0 : 0.0,
@@ -2949,21 +2949,21 @@ public final class MediaCache: @unchecked Sendable {
 
     // MARK: Downloads
 
-    public func enqueueDownload(key: String, url: String,
+    public func enqueueDownload(cacheKey: String, url: String,
                                 fromBytes: Int64 = -1, toBytes: Int64 = -1,
                                 priority: DownloadPriority = .normal) {
-        native.enqueueDownload(withKey: key, url: url,
+        native.enqueueDownload(withCacheKey: cacheKey, url: url,
                                fromBytes: fromBytes, toBytes: toBytes,
                                priority: priority.rawValue)
     }
 
-    /// Stop the download for `key` outright. The transfer is aborted and its
+    /// Stop the download for `cacheKey` outright. The transfer is aborted and its
     /// partial bytes discarded even if other `get`s were sharing it, and those
     /// callers get a cancelled result - this is an imperative statement about the
     /// download. ``Handle/cancel()`` is the one that expresses a single caller's
     /// waning interest and leaves the download alone while others want it.
-    public func cancelDownload(_ key: String) {
-        native.cancelDownload(key)
+    public func cancelDownload(_ cacheKey: String) {
+        native.cancelDownload(cacheKey)
     }
 
     /// The lane this cache's blocking `get`s run on. Process-wide by default - see
@@ -2979,38 +2979,38 @@ public final class MediaCache: @unchecked Sendable {
     /// Public for host bridges that mint their own ids (see
     /// ``GetOptions/requestId``) - direct Swift callers should use
     /// ``Handle/cancel()``, which already carries the right id.
-    public func cancelDownload(_ key: String, requestId: UInt64) {
-        native.cancelDownload(key, requestId: requestId)
+    public func cancelDownload(_ cacheKey: String, requestId: UInt64) {
+        native.cancelDownload(cacheKey, requestId: requestId)
     }
 
     public func cancelAllDownloads() {
         native.cancelAllDownloads()
     }
 
-    /// Re-prioritise an in-flight download. No-op when `key` has no
+    /// Re-prioritise an in-flight download. No-op when `cacheKey` has no
     /// active download. Safe to call from any thread; the C++ download
     /// queue serialises priority updates internally.
-    public func setPriority(forKey key: String, priority: DownloadPriority) {
-        native.setPriority(key, priority: priority.rawValue)
+    public func setPriority(forCacheKey cacheKey: String, priority: DownloadPriority) {
+        native.setPriority(cacheKey, priority: priority.rawValue)
     }
 
     /// Imperatively set a subscription-driven producer-cadence override
     /// (design §10). `kind` selects the stream (`0` = downloadProgress,
-    /// `1` = cacheProgress); `key` is the cache key or `"*"` for a global floor;
+    /// `1` = cacheProgress); `cacheKey` is the cache key or `"*"` for a global floor;
     /// `intervalMs` / `minBytes` are the resolved values (`-1` inherits the
     /// configured default). Most callers should not call this directly - the
     /// `handle.on`/`cache.on` facades wire cadence automatically via the
     /// internal aggregator. Exposed for framework bridges (e.g. Capacitor) that
     /// own their own JS-side aggregator and push resolved values here.
-    public func setProgressCadence(kind: Int, key: String, intervalMs: Int, minBytes: Int64 = -1) {
-        native.setProgressCadence(Int32(kind), key: key,
+    public func setProgressCadence(kind: Int, cacheKey: String, intervalMs: Int, minBytes: Int64 = -1) {
+        native.setProgressCadence(Int32(kind), cacheKey: cacheKey,
                                   intervalMs: Int32(intervalMs), minBytes: minBytes)
     }
 
     /// Remove a cadence override set via ``setProgressCadence(kind:key:intervalMs:minBytes:)``;
     /// relaxes the producer back to the configured default.
-    public func clearProgressCadence(kind: Int, key: String) {
-        native.clearProgressCadence(Int32(kind), key: key)
+    public func clearProgressCadence(kind: Int, cacheKey: String) {
+        native.clearProgressCadence(Int32(kind), cacheKey: cacheKey)
     }
 
     // MARK: Streaming
@@ -3018,8 +3018,8 @@ public final class MediaCache: @unchecked Sendable {
     /// Read a byte range synchronously, blocking until data is available or timeout.
     /// Only the cache's bytes: a network-only session's are read with
     /// ``StreamingSession/read(fromBytes:toBytes:)``.
-    public func readBlocking(key: String, fromBytes: Int64, toBytes: Int64) -> Data? {
-        native.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
+    public func readBlocking(cacheKey: String, fromBytes: Int64, toBytes: Int64) -> Data? {
+        native.readBlockingCacheKey(cacheKey, fromBytes: fromBytes, toBytes: toBytes)
     }
 
     /// Read a byte range `[fromBytes, toBytes)` (toBytes EXCLUSIVE) from a cached key,
@@ -3028,8 +3028,8 @@ public final class MediaCache: @unchecked Sendable {
     /// read bytes written by a byte-range ``get(_:options:)`` (whose result
     /// `uri` is empty for segmented keys). Returns `nil` if the bytes are not
     /// fully present.
-    public func readRange(key: String, fromBytes: Int64, toBytes: Int64) -> Data? {
-        native.readBlockingKey(key, fromBytes: fromBytes, toBytes: toBytes)
+    public func readRange(cacheKey: String, fromBytes: Int64, toBytes: Int64) -> Data? {
+        native.readBlockingCacheKey(cacheKey, fromBytes: fromBytes, toBytes: toBytes)
     }
 
     /// Create a streaming session for progressive download / playback, driven by
@@ -3040,10 +3040,10 @@ public final class MediaCache: @unchecked Sendable {
     /// knobs (`downloadMode`/`prefetchBytes`/`prefetchSeconds`/`fetchAheadSeconds`/
     /// `videoStorageMode`/`videoEvictionMode`/`chunkSizeBytes`). The session's
     /// cache strategy is taken from `options.request.strategy`.
-    public func createSession(key: String, url: String,
+    public func createSession(cacheKey: String, url: String,
                               options: StreamingSessionOptions = .init()) -> StreamingSession {
         let ps: Int32 = options.downloadMode == .full ? 1 : 0
-        return StreamingSession(native: native, key: key, url: url,
+        return StreamingSession(native: native, cacheKey: cacheKey, url: url,
                                 downloadMode: ps,
                                 options: makeMCStreamingOptions(options))
     }
@@ -3051,28 +3051,28 @@ public final class MediaCache: @unchecked Sendable {
     /// Legacy convenience: create a streaming session from a download mode and an
     /// optional strategy, without the full option bundle. Retained for callers
     /// that only need the simple case; prefer ``createSession(key:url:options:)``.
-    public func createSession(key: String, url: String,
+    public func createSession(cacheKey: String, url: String,
                               downloadMode: VideoDownloadMode,
                               strategy: CacheStrategy? = nil) -> StreamingSession {
         let resolvedStrategy = strategy ?? self.strategy
         let ps: Int32 = downloadMode == .full ? 1 : 0
-        return StreamingSession(native: native, key: key, url: url,
+        return StreamingSession(native: native, cacheKey: cacheKey, url: url,
                                 downloadMode: ps, cacheStrategy: resolvedStrategy)
     }
 
     /// `stream()` - the native counterpart of web `cache.stream()`. Creates a
-    /// streaming session (registering `key` as a first-class cache entry and
+    /// streaming session (registering `cacheKey` as a first-class cache entry and
     /// auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
     /// returns the ``StreamingSession`` handle. A thin, web-symmetric alias for
     /// ``createSession(key:url:options:)``. For feed warming without keeping a
     /// session open, prefer ``prefetchStream``.
-    public func stream(key: String, url: String,
+    public func stream(cacheKey: String, url: String,
                        options: StreamingSessionOptions = .init()) -> StreamingSession {
-        createSession(key: key, url: url, options: options)
+        createSession(cacheKey: cacheKey, url: url, options: options)
     }
 
     /// Feed-style stream prefetch - the native analogue of web `cache.stream()`
-    /// called without attaching a player. Registers `key` as a first-class cache
+    /// called without attaching a player. Registers `cacheKey` as a first-class cache
     /// entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
     /// written) and warms just its head - `options.prefetchBytes` (preferred) or
     /// `options.prefetchSeconds` of the start - then forgets it. No session is
@@ -3083,13 +3083,13 @@ public final class MediaCache: @unchecked Sendable {
     /// core `cache.prefetchStream(url, options)`.
     public func prefetchStream(_ url: String,
                                options: StreamingSessionOptions = .init()) {
-        let key = options.request.cacheKey ?? url
+        let cacheKey = options.request.cacheKey ?? url
         let mcOpts = makeMCStreamingOptions(options)
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects - parse `bitrate` to the native (preference, maxBitrate) wire
         // pair. No-op for progressive URLs (the core ignores it).
         let (preference, maxBitrate) = BitrateOption.parse(options.bitrate)
-        native.prefetchStream(withKey: key, url: url,
+        native.prefetchStream(withCacheKey: cacheKey, url: url,
                               bytes: options.prefetchBytes,
                               seconds: options.prefetchSeconds,
                               options: mcOpts,
@@ -3124,8 +3124,8 @@ public final class MediaCache: @unchecked Sendable {
         mcOpts.version = options.version
         if let resolver = options.resolveSignedUrl {
             let log = self.log
-            mcOpts.resolveSignedUrl = { key in
-                bridgeAsyncResolver(resolver, key: key, log: log)
+            mcOpts.resolveSignedUrl = { cacheKey in
+                bridgeAsyncResolver(resolver, cacheKey: cacheKey, log: log)
             }
         }
         if let range = options.range {
@@ -3208,12 +3208,12 @@ public final class MediaCache: @unchecked Sendable {
         native.checkStoragePressure(deviceFreeBytes, signalled: signalled)
     }
 
-    public func pin(_ key: String) {
-        native.pin(key)
+    public func pin(_ cacheKey: String) {
+        native.pin(cacheKey)
     }
 
-    public func unpin(_ key: String) {
-        native.unpin(key)
+    public func unpin(_ cacheKey: String) {
+        native.unpin(cacheKey)
     }
 
     /// Change what unit an existing video evicts by.
@@ -3223,12 +3223,12 @@ public final class MediaCache: @unchecked Sendable {
     /// rather than silently recorded and never acted on. Decide the shape at
     /// stream time if you need chunk eviction.
     @discardableResult
-    public func setVideoEvictionMode(_ key: String, mode: VideoShape) -> Bool {
-        native.setVideoEvictionMode(key, mode: mode.abiValue)
+    public func setVideoEvictionMode(_ cacheKey: String, mode: VideoShape) -> Bool {
+        native.setVideoEvictionMode(cacheKey, mode: mode.abiValue)
     }
 
-    public func listChunks(_ key: String) -> [CacheEntry] {
-        native.listChunks(key).map { _entryFromObj($0) }
+    public func listChunks(_ cacheKey: String) -> [CacheEntry] {
+        native.listChunks(cacheKey).map { _entryFromObj($0) }
     }
 
     /// Register a BGProcessingTask for background sweeps (iOS 13+).
@@ -3300,24 +3300,24 @@ public final class MediaCache: @unchecked Sendable {
 public final class StreamingSession: @unchecked Sendable {
     private let nativeCache: MCNativeCache
     private let session: MCStreamingSession
-    public let key: String
+    public let cacheKey: String
 
-    init(native: MCNativeCache, key: String, url: String,
+    init(native: MCNativeCache, cacheKey: String, url: String,
          downloadMode: Int32 = 0, cacheStrategy: CacheStrategy = .cacheFirst) {
         self.nativeCache = native
-        self.key = key
-        self.session = native.createSession(withKey: key, url: url,
+        self.cacheKey = cacheKey
+        self.session = native.createSession(withCacheKey: cacheKey, url: url,
                                             downloadMode: downloadMode,
                                             cacheStrategy: cacheStrategy.type)
     }
 
     /// Options-aware initializer - threads the full per-request bundle into the
     /// native session. The cache strategy is carried inside `options`.
-    init(native: MCNativeCache, key: String, url: String,
+    init(native: MCNativeCache, cacheKey: String, url: String,
          downloadMode: Int32, options: MCGetOptions) {
         self.nativeCache = native
-        self.key = key
-        self.session = native.createSession(withKey: key, url: url,
+        self.cacheKey = cacheKey
+        self.session = native.createSession(withCacheKey: cacheKey, url: url,
                                             downloadMode: downloadMode,
                                             cacheStrategy: options.strategy,
                                             options: options)
@@ -3356,34 +3356,34 @@ public struct CompositeMemberInfo: Sendable {
 
 /// Fluent handle for the members of one composite entry (`one cache entry per
 /// video`). Mirrors the web `cache.composite(parent).members()` shape - sub-
-/// resources are id-addressed and stored under a single `parentKey`.
+/// resources are id-addressed and stored under a single `parentCacheKey`.
 public struct CompositeEntry {
     let native: MCNativeCache
-    public let parentKey: String
+    public let parentCacheKey: String
 
     /// Persist a member's bytes. `ttl` in seconds; `-1` = inherit cache default.
     public func write(memberId: String, data: Data, ttl: Int64 = -1) {
-        native.compositeWriteMember(parentKey, memberId: memberId, data: data, ttlSec: ttl)
+        native.compositeWriteMember(parentCacheKey, memberId: memberId, data: data, ttlSec: ttl)
     }
 
     /// Member bytes, or `nil` if unknown / not fully present.
     public func read(memberId: String) -> Data? {
-        native.compositeReadMember(parentKey, memberId: memberId)
+        native.compositeReadMember(parentCacheKey, memberId: memberId)
     }
 
     public func has(memberId: String) -> Bool {
-        native.compositeHasMember(parentKey, memberId: memberId)
+        native.compositeHasMember(parentCacheKey, memberId: memberId)
     }
 
     public func list() -> [CompositeMemberInfo] {
-        native.compositeListMembers(parentKey).map {
+        native.compositeListMembers(parentCacheKey).map {
             CompositeMemberInfo(id: $0.memberId, offset: $0.offset,
                                 length: $0.len, present: $0.present)
         }
     }
 
     public func evict(memberId: String) {
-        native.compositeEvictMember(parentKey, memberId: memberId)
+        native.compositeEvictMember(parentCacheKey, memberId: memberId)
     }
 
     // MARK: Layer-1 offset chunks
@@ -3394,20 +3394,20 @@ public struct CompositeEntry {
     /// members, offsets are yours to choose - useful for tiled assets / model
     /// shards / any "one entry, many offset-addressed chunks" layout.
     public func writeChunk(offset: Int64, data: Data) {
-        native.compositeWriteChunk(parentKey, offset: offset, data: data)
+        native.compositeWriteChunk(parentCacheKey, offset: offset, data: data)
     }
 
     /// Low-level Layer-1: non-blocking present-or-`nil` read of the
     /// `[offset, offset+length)` slot (does NOT wait for an in-flight streaming
     /// download). Mirrors the web `readChunk(offset, length)`.
     public func readChunk(offset: Int64, length: Int64) -> Data? {
-        native.compositeReadChunk(parentKey, offset: offset, length: length)
+        native.compositeReadChunk(parentCacheKey, offset: offset, length: length)
     }
 
     /// Low-level Layer-1: cached byte ranges (`[fromBytes, toBytes)`) under the parent
     /// key. Mirrors the web `ranges()`.
     public func ranges() -> [MediaCache.ByteRange] {
-        native.compositeGetRanges(parentKey).map {
+        native.compositeGetRanges(parentCacheKey).map {
             MediaCache.ByteRange(fromBytes: $0.fromBytes, toBytes: $0.toBytes)
         }
     }
@@ -3415,7 +3415,7 @@ public struct CompositeEntry {
     /// Low-level Layer-1: drop the bytes in the `[offset, offset+length)` slot
     /// (reclaims real disk in Segmented storage). Mirrors the web `evictChunk`.
     public func evictChunk(offset: Int64, length: Int64) {
-        native.compositeEvictChunk(parentKey, offset: offset, length: length)
+        native.compositeEvictChunk(parentCacheKey, offset: offset, length: length)
     }
 
     /// The shared byte-range member-id convention ("<url>#<fromBytes>-<toBytes>").
@@ -3583,7 +3583,7 @@ public final class VideoMemberStore: @unchecked Sendable {
     }
 
     /// Resolved parent key (empty until the first note/fetch).
-    public var parentKey: String { store.parentKey() }
+    public var parentCacheKey: String { store.parentCacheKey() }
 
     /// Member id for `url` (+ optional half-open byte range).
     public func memberId(forUrl url: String, range: Range<Int64>? = nil) -> String {
@@ -3635,8 +3635,8 @@ public final class VideoMemberStore: @unchecked Sendable {
 
 extension MediaCache {
     /// Address the members of a composite entry (`one cache entry per video`).
-    public func composite(_ parentKey: String) -> CompositeEntry {
-        CompositeEntry(native: native, parentKey: parentKey)
+    public func composite(_ parentCacheKey: String) -> CompositeEntry {
+        CompositeEntry(native: native, parentCacheKey: parentCacheKey)
     }
 
     /// Build a per-video member store bound to this cache. Release it before the
@@ -3665,7 +3665,7 @@ extension MediaCache {
         mc.stallTimeoutMs = config.timeouts?.stallMs ?? 0
         if let resolver = config.resolveSignedUrl {
             let log = self.log
-            mc.resolveSignedUrl = { key in bridgeAsyncResolver(resolver, key: key, log: log) }
+            mc.resolveSignedUrl = { cacheKey in bridgeAsyncResolver(resolver, cacheKey: cacheKey, log: log) }
         }
         return VideoMemberStore(store: native.createVideoMemberStore(mc))
     }
@@ -3830,7 +3830,7 @@ private func _entryFromObj(_ e: MCCacheEntryObj) -> CacheEntry {
         refetchable: e.refetchable
     )
     return CacheEntry(
-        key: e.key,
+        cacheKey: e.cacheKey,
         url: e.url,
         totalSize: e.totalSize,
         cachedBytes: e.cachedBytes,

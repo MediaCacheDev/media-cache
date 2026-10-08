@@ -38,11 +38,11 @@ final class XorFsAdapterE2ETests: XCTestCase {
             strategy: .cacheFirst,
             storageAdapterType: "xor-fs",
             storageAdapterConfig: ["key": "ios-e2e-key"]))
-        let key = "local:xor-fs/secret"
+        let cacheKey = "local:xor-fs/secret"
         let plaintext = Data("sealed at rest, plain when read".utf8)
 
-        try cache.put(nil, data: plaintext, options: PutOptions(cacheKey: key))
-        let fetched = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
+        try cache.put(nil, data: plaintext, options: PutOptions(cacheKey: cacheKey))
+        let fetched = try await cache.get(cacheKey, options: GetOptions(strategy: .cacheOnly)).value
         let result = try XCTUnwrap(fetched, "bytes must round-trip through the xor-fs adapter")
 
         XCTAssertGreaterThan(

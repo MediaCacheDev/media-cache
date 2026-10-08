@@ -133,8 +133,8 @@ struct DownloadsView: View {
 
                         // Prefer the live overlay (patched from the
                         // downloadProgress payload) over the last snapshot.
-                        let cached = liveCached[entry.key] ?? entry.cachedBytes
-                        let total = liveTotal[entry.key] ?? entry.totalSize
+                        let cached = liveCached[entry.cacheKey] ?? entry.cachedBytes
+                        let total = liveTotal[entry.cacheKey] ?? entry.totalSize
                         let progress: Double = total > 0
                             ? Double(cached) / Double(total)
                             : (entry.complete ? 1.0 : 0.0)
@@ -165,7 +165,7 @@ struct DownloadsView: View {
         isEnqueuing = true
         for url in DemoConfig.imageURLs {
             cache.enqueueDownload(
-                key: url.absoluteString,
+                cacheKey: url.absoluteString,
                 url: url.absoluteString,
                 priority: .normal
             )
@@ -178,7 +178,7 @@ struct DownloadsView: View {
         isPrefetching = true
         let url = DemoConfig.videoURL
         cache.enqueueDownload(
-            key: url.absoluteString,
+            cacheKey: url.absoluteString,
             url: url.absoluteString,
             priority: .high
         )
@@ -188,7 +188,7 @@ struct DownloadsView: View {
 
     private func cancelAll() {
         for entry in entries {
-            cache.cancelDownload(entry.key)
+            cache.cancelDownload(entry.cacheKey)
         }
         refreshState()
     }
@@ -201,7 +201,7 @@ struct DownloadsView: View {
         // Structural events → one debounced snapshot reconcile.
         for eventType in Self.structuralEvents {
             let cancel = cache.on(eventType) { event in
-                let key = event.key
+                let cacheKey = event.cacheKey
                 let isTerminal = event.type == .downloadCompleted
                     || event.type == .downloadFailed
                     || event.type == .downloadCancelled
@@ -209,8 +209,8 @@ struct DownloadsView: View {
                     // Drop the overlay for terminal keys so the reconciled
                     // snapshot is authoritative.
                     if isTerminal {
-                        liveCached[key] = nil
-                        liveTotal[key] = nil
+                        liveCached[cacheKey] = nil
+                        liveTotal[cacheKey] = nil
                     }
                     coalescer.schedule { refreshState() }
                 }
@@ -219,13 +219,13 @@ struct DownloadsView: View {
         }
         // Hot path: patch the overlay straight from the payload - no re-pull.
         let progressCancel = cache.on(.downloadProgress) { event in
-            let key = event.key
+            let cacheKey = event.cacheKey
             let cached = event.bytesReceived
             let total = event.totalBytes
-            guard !key.isEmpty else { return }
+            guard !cacheKey.isEmpty else { return }
             DispatchQueue.main.async {
-                liveCached[key] = cached
-                if total > 0 { liveTotal[key] = total }
+                liveCached[cacheKey] = cached
+                if total > 0 { liveTotal[cacheKey] = total }
             }
         }
         cancellables.append(progressCancel)

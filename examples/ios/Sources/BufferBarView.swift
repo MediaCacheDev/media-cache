@@ -5,7 +5,7 @@ struct BufferBarView: View {
     let currentTime: Double
     let duration: Double
     let entries: [CacheEntry]
-    let key: String
+    let cacheKey: String
 
     var body: some View {
         GeometryReader { geo in
@@ -13,7 +13,7 @@ struct BufferBarView: View {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(Color.gray.opacity(0.2))
 
-                if let entry = entries.first(where: { $0.key == key }), entry.totalSize > 0 {
+                if let entry = entries.first(where: { $0.cacheKey == cacheKey }), entry.totalSize > 0 {
                     let fraction = min(CGFloat(entry.cachedBytes) / CGFloat(entry.totalSize), 1.0)
                     RoundedRectangle(cornerRadius: 4)
                         .fill(Color.green.opacity(0.5))

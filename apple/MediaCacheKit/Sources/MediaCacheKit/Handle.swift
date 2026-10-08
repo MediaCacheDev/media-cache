@@ -128,7 +128,7 @@ public struct SubscribeOptions: Sendable {
 /// | `await handle` | `try await handle.value` |
 /// | `handle.entry` | `handle.entry` (async) / `state.entry` (sync) |
 /// | `handle.src` | `handle.src` (async) / `state.src` (sync) |
-/// | `handle.key` | `handle.key` (sync) |
+/// | `handle.cacheKey` | `handle.cacheKey` (sync) |
 /// | `handle.status` / `loading` / `error` | `handle.status` / `loading` / `error` (sync) |
 /// | `handle.onChange(listener)` | `handle.onChange(listener)` / `handle.statePublisher` |
 /// | `handle.on(type, listener, opts?)` | `handle.on(type, options:, handler:)` |
@@ -147,9 +147,9 @@ public final class Handle: @unchecked Sendable {
     /// Resolved cache key. Stable across retries and revalidations of
     /// the same `(url, options)` pair. Available synchronously the
     /// moment the handle is created - same value reported by
-    /// ``CachedMedia/key`` once resolved, and by every `CacheEvent.key`
+    /// ``CachedMedia/cacheKey`` once resolved, and by every `CacheEvent.cacheKey`
     /// scoped to this download.
-    public let key: String
+    public let cacheKey: String
 
     /// The underlying fetch task. Exposed for power users who want
     /// direct cancellation / `Task` chaining; most callers should use
@@ -158,7 +158,7 @@ public final class Handle: @unchecked Sendable {
 
     private let cache: MediaCache
     private let stateSubject: CurrentValueSubject<HandleState, Never>
-    private var perKeyCancellables: [Cancellable] = []
+    private var perCacheKeyCancellables: [Cancellable] = []
     private let lock = NSLock()
     private var disposed = false
 
@@ -184,7 +184,7 @@ public final class Handle: @unchecked Sendable {
     fileprivate init(cache: MediaCache, url: String, options: GetOptions) {
         self.cache = cache
         self.url = url
-        self.key = cache.cacheKey(forUrl: url, options: options)
+        self.cacheKey = cache.cacheKey(forUrl: url, options: options)
         // Identity for this one fetch, so `cancel()` can say "*this* caller is
         // done" rather than "stop this key". Several handles on the same key
         // share one download in the C++ engine; without an id the first cancel
@@ -283,13 +283,13 @@ public final class Handle: @unchecked Sendable {
     /// a download regardless of who is waiting.
     public func cancel() {
         task.cancel()
-        cache.cancelDownload(key, requestId: requestId)
+        cache.cancelDownload(cacheKey, requestId: requestId)
     }
 
     /// Re-prioritise the in-flight download. No-op once the entry is
     /// already cached or the task has settled.
     public func setPriority(_ priority: DownloadPriority) {
-        cache.setPriority(forKey: key, priority: priority)
+        cache.setPriority(forCacheKey: cacheKey, priority: priority)
     }
 
     // MARK: Subscriptions
@@ -309,12 +309,12 @@ public final class Handle: @unchecked Sendable {
     ) -> Cancellable {
         let throttled = makeThrottled(handler: handler, options: options,
                                       eventType: eventType)
-        let offEvent = cache.onForKey(eventType, key: key, handler: throttled)
+        let offEvent = cache.onForCacheKey(eventType, cacheKey: cacheKey, handler: throttled)
         // Retune the per-key native producer to this subscriber's requested
         // rate (progress events only; no-op otherwise). `throttled` still
         // filters this view - the producer just emits at the finest rate any
         // live observer of the key wants, and relaxes when they leave (§10).
-        let offCadence = cache.registerProgressCadence(eventType, key: key, everyMs: options.everyMs)
+        let offCadence = cache.registerProgressCadence(eventType, cacheKey: cacheKey, everyMs: options.everyMs)
         return {
             offCadence()
             offEvent()
@@ -367,7 +367,7 @@ public final class Handle: @unchecked Sendable {
     /// Producer-side gate - `true` when at least one cache-level OR
     /// per-key listener is registered for `eventType` on this key.
     public func hasListeners(_ eventType: EventType) -> Bool {
-        cache.hasListeners(forKey: key, eventType: eventType)
+        cache.hasListeners(forCacheKey: cacheKey, eventType: eventType)
     }
 
     // MARK: Private - state bindings
@@ -376,32 +376,32 @@ public final class Handle: @unchecked Sendable {
         // Subscribe to the lifecycle events that drive HandleState.
         // Each subscription is per-key (emitter uses the indexed map),
         // so creating a handle adds one entry to ~6 per-key buckets.
-        let started = cache.onForKey(.downloadStarted, key: key) { [weak self] _ in
+        let started = cache.onForCacheKey(.downloadStarted, cacheKey: cacheKey) { [weak self] _ in
             self?.update { $0.status = .downloading; $0.loading = true; $0.error = nil }
         }
-        let completed = cache.onForKey(.downloadCompleted, key: key) { [weak self] _ in
+        let completed = cache.onForCacheKey(.downloadCompleted, cacheKey: cacheKey) { [weak self] _ in
             // `entry`/`src` are populated by `forwardTaskCompletionToState`
             // when the task itself resolves, so we don't double-set them
             // here - just mark the lifecycle phase.
             self?.update { $0.status = .cached; $0.loading = false; $0.error = nil }
         }
-        let failed = cache.onForKey(.downloadFailed, key: key) { [weak self] _ in
+        let failed = cache.onForCacheKey(.downloadFailed, cacheKey: cacheKey) { [weak self] _ in
             self?.update { $0.status = .error; $0.loading = false }
         }
-        let cancelled = cache.onForKey(.downloadCancelled, key: key) { [weak self] _ in
+        let cancelled = cache.onForCacheKey(.downloadCancelled, cacheKey: cacheKey) { [weak self] _ in
             self?.update {
                 $0.status = .error; $0.loading = false
                 $0.error = $0.error ?? CancellationError()
             }
         }
-        let cacheHit = cache.onForKey(.cacheHit, key: key) { [weak self] _ in
+        let cacheHit = cache.onForCacheKey(.cacheHit, cacheKey: cacheKey) { [weak self] _ in
             self?.update { $0.status = .cached; $0.loading = false; $0.error = nil }
         }
-        let revalidated = cache.onForKey(.entryRevalidated, key: key) { [weak self] _ in
+        let revalidated = cache.onForCacheKey(.entryRevalidated, cacheKey: cacheKey) { [weak self] _ in
             self?.update { $0.status = .revalidated; $0.loading = false }
         }
         lock.lock(); defer { lock.unlock() }
-        perKeyCancellables.append(contentsOf: [
+        perCacheKeyCancellables.append(contentsOf: [
             started, completed, failed, cancelled, cacheHit, revalidated,
         ])
     }
@@ -450,8 +450,8 @@ public final class Handle: @unchecked Sendable {
         lock.lock()
         if disposed { lock.unlock(); return }
         disposed = true
-        let cancels = perKeyCancellables
-        perKeyCancellables.removeAll()
+        let cancels = perCacheKeyCancellables
+        perCacheKeyCancellables.removeAll()
         lock.unlock()
         for c in cancels { c() }
     }

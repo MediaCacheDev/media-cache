@@ -182,8 +182,8 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         }
     }
 
-    private func cachedBytes(_ cache: MediaCache, _ key: String) -> Int64 {
-        cache.bufferedRanges(for: key).reduce(0) { $0 + $1.length }
+    private func cachedBytes(_ cache: MediaCache, _ cacheKey: String) -> Int64 {
+        cache.bufferedRanges(for: cacheKey).reduce(0) { $0 + $1.length }
     }
 
     private func fullyCache(_ cache: MediaCache, _ url: String, totalBytes: Int64) {
@@ -268,7 +268,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         }
 
         let window: Int64 = 64 * 1024
-        let got = cache.readRange(key: url, fromBytes: 0, toBytes: window)
+        let got = cache.readRange(cacheKey: url, fromBytes: 0, toBytes: window)
         XCTAssertNotNil(got, "readRange must serve out of the SQLite blob store")
         let expected = try httpGetBytes("/media/\(Self.long)", range: "bytes=0-\(window - 1)")
         XCTAssertEqual(got, expected, "bytes out of SQLite must equal origin bytes")
@@ -307,7 +307,7 @@ final class SqliteVideoPlaybackE2ETests: XCTestCase {
         let rangesAfter = reopened.bufferedRanges(for: url).map { [$0.fromBytes, $0.toBytes] }
         XCTAssertEqual(rangesBefore, rangesAfter,
                        "buffered ranges must survive the restart")
-        let got = reopened.readRange(key: url, fromBytes: 0, toBytes: 256 * 1024)
+        let got = reopened.readRange(cacheKey: url, fromBytes: 0, toBytes: 256 * 1024)
         XCTAssertNotNil(got, "cached span must be readable offline after restart")
         XCTAssertEqual(got, expected, "restart must not corrupt cached bytes")
     }

@@ -34,7 +34,7 @@ final class ProgressCadence: @unchecked Sendable {
     // kind → global everyMs multiset
     private var global: [Int32: [Int]] = [:]
     // kind → key → everyMs multiset
-    private var perKey: [Int32: [String: [Int]]] = [:]
+    private var perCacheKey: [Int32: [String: [Int]]] = [:]
     // kind → (key|"*") → last value pushed to native (diff suppression)
     private var lastPushed: [Int32: [String: Int]] = [:]
 
@@ -48,11 +48,11 @@ final class ProgressCadence: @unchecked Sendable {
     /// registers a global (keyless) floor. No-op (inert disposer) for a
     /// non-positive `everyMs`. The returned disposer removes exactly this
     /// request and relaxes the producer if it was the finest.
-    func register(kind: Int32, key: String?, everyMs: Int) -> @Sendable () -> Void {
+    func register(kind: Int32, cacheKey: String?, everyMs: Int) -> @Sendable () -> Void {
         if everyMs <= 0 { return {} }
         lock.lock()
-        if let k = key {
-            perKey[kind, default: [:]][k, default: []].append(everyMs)
+        if let k = cacheKey {
+            perCacheKey[kind, default: [:]][k, default: []].append(everyMs)
         } else {
             global[kind, default: []].append(everyMs)
         }
@@ -63,17 +63,17 @@ final class ProgressCadence: @unchecked Sendable {
         return { [self] in
             guard latch.tryDispose() else { return }
             lock.lock()
-            removeLocked(kind: kind, key: key, everyMs: everyMs)
+            removeLocked(kind: kind, cacheKey: cacheKey, everyMs: everyMs)
             recompute(kind: kind)
             lock.unlock()
         }
     }
 
-    private func removeLocked(kind: Int32, key: String?, everyMs: Int) {
-        if let k = key {
-            if var arr = perKey[kind]?[k], let idx = arr.firstIndex(of: everyMs) {
+    private func removeLocked(kind: Int32, cacheKey: String?, everyMs: Int) {
+        if let k = cacheKey {
+            if var arr = perCacheKey[kind]?[k], let idx = arr.firstIndex(of: everyMs) {
                 arr.remove(at: idx)
-                if arr.isEmpty { perKey[kind]?[k] = nil } else { perKey[kind]?[k] = arr }
+                if arr.isEmpty { perCacheKey[kind]?[k] = nil } else { perCacheKey[kind]?[k] = arr }
             }
         } else {
             if var arr = global[kind], let idx = arr.firstIndex(of: everyMs) {
@@ -91,10 +91,10 @@ final class ProgressCadence: @unchecked Sendable {
         let globalMin = global[kind]?.min()
         var desired: [String: Int] = [:]
         if let gm = globalMin { desired["*"] = gm }
-        if let keys = perKey[kind] {
+        if let keys = perCacheKey[kind] {
             for (k, arr) in keys {
-                guard let keyMin = arr.min() else { continue }
-                desired[k] = min(globalMin ?? Int.max, keyMin)
+                guard let cacheKeyMin = arr.min() else { continue }
+                desired[k] = min(globalMin ?? Int.max, cacheKeyMin)
             }
         }
         var last = lastPushed[kind] ?? [:]

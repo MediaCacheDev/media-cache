@@ -88,7 +88,7 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         let segment = "https://cdn.example.com/hls/seg_00001.ts"
 
         store.note(url: master, isManifest: true)
-        XCTAssertFalse(store.parentKey.isEmpty)
+        XCTAssertFalse(store.parentCacheKey.isEmpty)
 
         let bytes = Data(repeating: 0xAB, count: 4096)
         store.write(url: segment, data: bytes, kind: .segment)
@@ -133,7 +133,7 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         store.note(url: "https://cdn.example.com/hls/master.m3u8?token=abc",
                    isManifest: true)
         // Parent key is the explicit cacheKey, not normalizeUrl(master).
-        XCTAssertEqual(store.parentKey, "my-video-id")
+        XCTAssertEqual(store.parentCacheKey, "my-video-id")
         // URLs are still used for member ids (master → "manifest").
         XCTAssertEqual(store.memberId(forUrl: "https://cdn.example.com/hls/master.m3u8?token=abc"),
                        "manifest")
@@ -149,12 +149,12 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         let a = cache.createVideoMemberStore(cfg)
         a.note(url: "https://cdn.example.com/hls/master.m3u8", isManifest: true)
         a.write(url: seg, data: bytes, kind: .segment)
-        XCTAssertEqual(a.parentKey, "shared-key")
+        XCTAssertEqual(a.parentCacheKey, "shared-key")
 
         let b = cache.createVideoMemberStore(cfg)
         b.note(url: "https://cdn.example.com/hls/master.m3u8?token=other",
                isManifest: true)
-        XCTAssertEqual(b.parentKey, "shared-key")
+        XCTAssertEqual(b.parentCacheKey, "shared-key")
         XCTAssertEqual(b.read(url: seg), bytes)
     }
 
@@ -172,9 +172,9 @@ final class CompositeAndVideoMemberTests: XCTestCase {
         // Far-future expiry (epoch ms) so the first result is reused.
         let expiresAt = Int64(Date().timeIntervalSince1970 * 1000) + 600_000
         let store = cache.createVideoMemberStore(
-            VideoMemberStoreConfig(resolveSignedUrl: { key in
+            VideoMemberStoreConfig(resolveSignedUrl: { cacheKey in
                 let n = calls.increment()
-                return SignedUrlResult(url: "\(key)?sig=\(n)", expiresAt: expiresAt)
+                return SignedUrlResult(url: "\(cacheKey)?sig=\(n)", expiresAt: expiresAt)
             })
         )
         let url = "https://s3.example.com/hls/seg_1.ts"

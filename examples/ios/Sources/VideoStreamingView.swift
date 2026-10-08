@@ -379,7 +379,7 @@ struct VideoStreamingView: View {
             }
         }
 
-        let item = cache.playerItem(for: url, key: cacheKey, isHLS: isHLS, options: opts)
+        let item = cache.playerItem(for: url, cacheKey: cacheKey, isHLS: isHLS, options: opts)
         usingHlsProxy = isHLS
         startPlayer(with: item)
     }
@@ -388,10 +388,10 @@ struct VideoStreamingView: View {
     /// resolved on-disk `file://` copy.
     private func loadDownloadPlayer() {
         playerState = "Downloading…"
-        let key = cacheKey
+        let cacheKey = cacheKey
         let requestURL = url
         downloadTask = Task { @MainActor in
-            let handle = cache.get(requestURL, options: GetOptions(cacheKey: key))
+            let handle = cache.get(requestURL, options: GetOptions(cacheKey: cacheKey))
             do {
                 guard let media = try await handle.value else {
                     playerState = "Error"
@@ -493,8 +493,8 @@ struct VideoStreamingView: View {
     /// current `cacheKey` whenever the selection changes.
     private func subscribeCacheProgress() {
         progressCancellable?()
-        let key = cacheKey
-        progressCancellable = cache.onCacheProgress(for: key) { progress in
+        let cacheKey = cacheKey
+        progressCancellable = cache.onCacheProgress(for: cacheKey) { progress in
             DispatchQueue.main.async {
                 cachedRanges = progress.ranges
                 cachedBytes = progress.cachedBytes

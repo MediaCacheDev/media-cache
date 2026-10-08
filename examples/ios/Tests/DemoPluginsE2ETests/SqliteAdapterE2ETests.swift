@@ -62,11 +62,11 @@ final class SqliteAdapterE2ETests: XCTestCase {
         let url = "https://sqlite.test/blob.bin"
         let bytes = Data("sqlite-index-payload".utf8)
 
-        let key = try cache.put(url, data: bytes)
-        XCTAssertEqual(key, url)
-        XCTAssertTrue(cache.has(key))
+        let cacheKey = try cache.put(url, data: bytes)
+        XCTAssertEqual(cacheKey, url)
+        XCTAssertTrue(cache.has(cacheKey))
 
-        let entry = cache.getEntry(for: key)
+        let entry = cache.getEntry(for: cacheKey)
         XCTAssertNotNil(entry, "entry must be readable through the SQLite index")
         XCTAssertEqual(entry?.totalSize, Int64(bytes.count))
 
@@ -105,11 +105,11 @@ final class SqliteAdapterE2ETests: XCTestCase {
 
     func testSqliteStorageRoundTripUsesExample() async throws {
         let cache = makeCache(storage: "sqlite")
-        let key = "local:sqlite/storage-only"
+        let cacheKey = "local:sqlite/storage-only"
         let bytes = Data("bytes-in-a-blob-column".utf8)
 
-        try cache.put(nil, data: bytes, options: PutOptions(cacheKey: key))
-        let result = try await cache.get(key, options: GetOptions(strategy: .cacheOnly)).value
+        try cache.put(nil, data: bytes, options: PutOptions(cacheKey: cacheKey))
+        let result = try await cache.get(cacheKey, options: GetOptions(strategy: .cacheOnly)).value
         XCTAssertNotNil(result, "bytes must round-trip through the SQLite storage adapter")
         XCTAssertTrue(result!.fromCache)
         XCTAssertEqual(result!.sizeBytes, Int64(bytes.count))
@@ -131,9 +131,9 @@ final class SqliteAdapterE2ETests: XCTestCase {
         let cache = makeCache(storage: "sqlite", index: "sqlite")
         let url = "https://sqlite.test/both.bin"
         let bytes = Data("both-surfaces".utf8)
-        let key = try cache.put(url, data: bytes)
-        XCTAssertEqual(key, url)
-        XCTAssertEqual(cache.getEntry(for: key)?.totalSize, Int64(bytes.count))
+        let cacheKey = try cache.put(url, data: bytes)
+        XCTAssertEqual(cacheKey, url)
+        XCTAssertEqual(cache.getEntry(for: cacheKey)?.totalSize, Int64(bytes.count))
 
         XCTAssertGreaterThan(mc_sqlite_example_index_created_count(), 0)
         XCTAssertGreaterThan(mc_sqlite_example_storage_created_count(), 0)

@@ -11,7 +11,7 @@ extension MediaCache {
     ///
     /// - Parameters:
     ///   - url:              Original remote URL (e.g. `https://cdn.example.com/video.mp4`).
-    ///   - key:              Cache key. Defaults to `url.absoluteString`.
+    ///   - cacheKey:         Cache key. Defaults to `url.absoluteString`.
     ///   - contentLength:    Known file size in bytes, or `-1` if unknown.
     ///   - contentType:      UTI string (e.g. `"public.mpeg-4"`). Defaults to `"public.mpeg-4"`.
     ///   - downloadMode: `.progressive` downloads only what the player needs;
@@ -25,7 +25,7 @@ extension MediaCache {
     /// - Returns: A configured asset ready for `AVPlayer` / `AVPlayerItem`.
     public func streamingAsset(
         for url: URL,
-        key: String? = nil,
+        cacheKey: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
         downloadMode: VideoDownloadMode = .progressive,
@@ -40,9 +40,9 @@ extension MediaCache {
         let resolvedStrategy = options?.request.strategy ?? strategy ?? self.strategy
 
         if useHLS {
-            return hlsAsset(for: url, key: key, strategy: resolvedStrategy, options: options)
+            return hlsAsset(for: url, cacheKey: cacheKey, strategy: resolvedStrategy, options: options)
         }
-        let resolvedKey = key ?? url.absoluteString
+        let resolvedCacheKey = cacheKey ?? url.absoluteString
 
         // A URL this SDK cannot rewrite is a reason not to cache it, not a reason
         // to kill the host app mid-playback. The player still gets a working
@@ -56,7 +56,7 @@ extension MediaCache {
                 LogFields.field: "streamingAsset",
                 LogFields.reason: "url_not_rewritable",
                 LogFields.url: url.absoluteString,
-                LogFields.cacheKey: resolvedKey,
+                LogFields.cacheKey: resolvedCacheKey,
             ])
             return AVURLAsset(url: url)
         }
@@ -64,7 +64,7 @@ extension MediaCache {
         let asset = AVURLAsset(url: customURL)
         let delegate = CacheResourceLoaderDelegate(
             cache: self,
-            key: resolvedKey,
+            cacheKey: resolvedCacheKey,
             originalURL: url,
             contentLength: contentLength,
             contentType: contentType,
@@ -75,7 +75,7 @@ extension MediaCache {
 
         objc_setAssociatedObject(asset, &_AssociatedKeys.delegate, delegate, .OBJC_ASSOCIATION_RETAIN)
 
-        let queue = DispatchQueue(label: "dev.mediacache.resourceloader.\(resolvedKey.hashValue)")
+        let queue = DispatchQueue(label: "dev.mediacache.resourceloader.\(resolvedCacheKey.hashValue)")
         asset.resourceLoader.setDelegate(delegate, queue: queue)
 
         return asset
@@ -88,7 +88,7 @@ extension MediaCache {
     /// `0`/unset, AVPlayer's automatic default is left untouched.
     public func playerItem(
         for url: URL,
-        key: String? = nil,
+        cacheKey: String? = nil,
         contentLength: Int64 = -1,
         contentType: String = "public.mpeg-4",
         downloadMode: VideoDownloadMode = .progressive,
@@ -96,7 +96,7 @@ extension MediaCache {
         isHLS: Bool? = nil,
         options: StreamingSessionOptions? = nil
     ) -> AVPlayerItem {
-        let asset = streamingAsset(for: url, key: key,
+        let asset = streamingAsset(for: url, cacheKey: cacheKey,
                                    contentLength: contentLength,
                                    contentType: contentType,
                                    downloadMode: downloadMode,
@@ -137,18 +137,18 @@ extension MediaCache {
     /// `/segment` and `/key` request to that store via a `vid` token carried in
     /// the rewritten URLs, so caching, offline replay, TTLs and the
     /// native→JS signed-URL resolver all flow through ``VideoMemberStore``.
-    private func hlsAsset(for url: URL, key: String?, strategy: CacheStrategy, options: StreamingSessionOptions?) -> AVURLAsset {
+    private func hlsAsset(for url: URL, cacheKey: String?, strategy: CacheStrategy, options: StreamingSessionOptions?) -> AVURLAsset {
         let proxy = HlsProxyServer.acquire(cache: self)
-        // Explicit cache key (`options.request.cacheKey`, or a positional `key`
+        // Explicit cache key (`options.request.cacheKey`, or a positional `cacheKey`
         // that differs from the URL) becomes the composite parent identity, so
         // distinct manifest URLs can share one video entry; otherwise derive the
         // parent key from the manifest URL (legacy - callers that pass `key ==
         // url`, e.g. the RN view's default, keep the normalizeUrl derivation).
         // The URL is still used for proxy fetches + member ids. The key also
         // serves as the proxy's per-video store lookup token (`vid`).
-        let explicitKey =
-            options?.request.cacheKey ?? key.flatMap { $0 != url.absoluteString ? $0 : nil }
-        let videoId = explicitKey ?? url.absoluteString
+        let explicitCacheKey =
+            options?.request.cacheKey ?? cacheKey.flatMap { $0 != url.absoluteString ? $0 : nil }
+        let videoId = explicitCacheKey ?? url.absoluteString
 
         // A `nil` resolver on the request inherits the cache-level resolver
         // inside `createVideoMemberStore`.
@@ -156,7 +156,7 @@ extension MediaCache {
             VideoMemberStoreConfig.forPlayer(request: options?.request,
                                              strategy: strategy,
                                              format: "hls",
-                                             cacheKey: explicitKey,
+                                             cacheKey: explicitCacheKey,
                                              videoEvictionMode: options?.videoEvictionMode,
                                              chunkSizeBytes: options?.chunkSizeBytes ?? 0)
         }

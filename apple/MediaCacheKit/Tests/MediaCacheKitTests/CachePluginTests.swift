@@ -101,8 +101,8 @@ final class CachePluginTests: XCTestCase {
         // The key-rewriter plugin prepends "plug-" to whatever cacheKey the
         // native core resolved, so the final stored key must start with it.
         XCTAssertTrue(
-            result?.key.hasPrefix("plug-") ?? false,
-            "expected key to start with 'plug-' but got '\(result?.key ?? "<nil>")'"
+            result?.cacheKey.hasPrefix("plug-") ?? false,
+            "expected key to start with 'plug-' but got '\(result?.cacheKey ?? "<nil>")'"
         )
     }
 

@@ -87,7 +87,7 @@
         _videoVolume = 1.0f;
         _playbackRate = 1.0f;
         _streamCache = nullptr;
-        _streamKey = nil;
+        _streamCacheKey = nil;
         _reportCacheProgress = NO;
     }
     return self;
@@ -107,7 +107,7 @@
         strongSelf.setupScheduled = NO;
         if (!strongSelf.cacheInstanceIdSet || !strongSelf.pendingSource) return;
         NSDictionary *src = strongSelf.pendingSource;
-        NSString *key = src[@"key"];
+        NSString *cacheKey = src[@"key"];
         NSString *url = src[@"url"];
         NSString *strategy = src[@"downloadMode"] ?: @"progressive";
         NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";
@@ -120,8 +120,8 @@
         NSString *format = [src[@"format"] isKindOfClass:[NSString class]]
             ? src[@"format"] : nil;
         strongSelf.pendingSource = nil;
-        if (key && url) {
-            [strongSelf setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategy
+        if (cacheKey && url) {
+            [strongSelf setSourceWithCacheKey:cacheKey url:url strategy:strategy cacheStrategy:cacheStrategy
                        streamOptionsJson:streamOptionsJson videoEvictionMode:videoEvictionMode
                                   format:format];
         }
@@ -134,12 +134,12 @@
     _playerVC.view.frame = self.bounds;
 }
 
-- (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
-    [self setSourceWithKey:key url:url strategy:strategy cacheStrategy:cacheStrategyStr
+- (void)setSourceWithCacheKey:(NSString *)cacheKey url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr {
+    [self setSourceWithCacheKey:cacheKey url:url strategy:strategy cacheStrategy:cacheStrategyStr
          streamOptionsJson:nil videoEvictionMode:nil format:nil];
 }
 
-- (void)setSourceWithKey:(NSString *)key url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr
+- (void)setSourceWithCacheKey:(NSString *)cacheKey url:(NSString *)url strategy:(NSString *)strategy cacheStrategy:(NSString *)cacheStrategyStr
        streamOptionsJson:(NSString *)streamOptionsJson videoEvictionMode:(NSString *)videoEvictionMode
                   format:(NSString *)format {
     [self tearDown];
@@ -154,7 +154,7 @@
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:fileURL options:nil];
         item = [AVPlayerItem playerItemWithAsset:asset];
         _streamCache = nullptr;
-        _streamKey = nil;
+        _streamCacheKey = nil;
     } else {
         // SDK-owns model (Android parity): borrow the shared MediaCacheKit facade
         // for this instance (or build a view-owned fallback), then let the SDK
@@ -201,7 +201,7 @@
         }
 
         item = [kit makePlayerItemForURL:originalURL
-                                     key:key
+                                cacheKey:cacheKey
                                    isHLS:isHLS
                                 strategy:cacheStrategyStr
                             downloadMode:strategy
@@ -209,11 +209,11 @@
                              optionsJSON:streamOptionsJson];
 
         // Retain for teardown (proxy refcount balance) + cache-progress
-        // subscription (keyed by the resolved `key`, matching the write path).
+        // subscription (keyed by the resolved `cacheKey`, matching the write path).
         _streamKit = kit;
         _streamIsHLS = isHLS;
         _streamCache = (mediacache::MediaCache*)[kit cppHandle];
-        _streamKey = key;
+        _streamCacheKey = cacheKey;
     }
 
     _player = [AVPlayer playerWithPlayerItem:item];
@@ -298,12 +298,12 @@
     if (_cacheProgressUnsub) { _cacheProgressUnsub(); _cacheProgressUnsub = nullptr; }
     if (!_reportCacheProgress) return;
     mediacache::MediaCache *cache = _streamCache;
-    NSString *key = _streamKey;
-    if (cache == nullptr || key == nil) return;
-    std::string k = key.UTF8String;
+    NSString *cacheKey = _streamCacheKey;
+    if (cache == nullptr || cacheKey == nil) return;
+    std::string k = cacheKey.UTF8String;
     __weak CachedVideoView *weakSelf = self;
     try {
-        _cacheProgressUnsub = cache->eventEmitter().onForKey(
+        _cacheProgressUnsub = cache->eventEmitter().onForCacheKey(
             mediacache::EventType::CacheProgress, k,
             [weakSelf, cache, k](const mediacache::CacheEvent &ev) {
                 // The core callback may fire off the main thread. Pull ranges +
@@ -451,7 +451,7 @@
     _streamKit = nil;
     _streamIsHLS = NO;
     _streamCache = nullptr;
-    _streamKey = nil;
+    _streamCacheKey = nil;
     // Dropping the facade frees the view-owned fallback cache (SDK-owns).
     _ownedKit = nil;
 }

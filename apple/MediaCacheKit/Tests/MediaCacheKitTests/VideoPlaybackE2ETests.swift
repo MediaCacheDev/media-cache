@@ -176,8 +176,8 @@ final class VideoPlaybackE2ETests: XCTestCase {
         }
     }
 
-    private func cachedBytes(_ key: String) -> Int64 {
-        cache.bufferedRanges(for: key).reduce(0) { $0 + $1.length }
+    private func cachedBytes(_ cacheKey: String) -> Int64 {
+        cache.bufferedRanges(for: cacheKey).reduce(0) { $0 + $1.length }
     }
 
     /// Play `url` in FULL mode until every byte is cached, then tear down.

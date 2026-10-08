@@ -81,7 +81,7 @@ struct StrategiesView: View {
             } else if let result = lastResult {
                 LabeledContent("From Cache", value: result.fromCache ? "Yes" : "No")
                 LabeledContent("Size", value: formatBytes(result.sizeBytes))
-                LabeledContent("Key", value: result.key)
+                LabeledContent("Key", value: result.cacheKey)
                     .font(.caption.monospaced())
                     .lineLimit(1)
                 if let ms = lastElapsedMs {

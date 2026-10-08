@@ -12,18 +12,18 @@ extension HlsProxyServer {
 
     /// Read a cached segment from `MediaCache` by its original URL.
     /// Returns the raw bytes, or `nil` if not cached.
-    func cachedSegmentRead(key: String) async -> Data? {
-        guard cache.has(key) else { return nil }
+    func cachedSegmentRead(cacheKey: String) async -> Data? {
+        guard cache.has(cacheKey) else { return nil }
         // Past `has`, absence is not an ordinary miss: the index says these
         // bytes exist. Falling through to a network fetch keeps playback going,
         // so this reports rather than throws - but a run of them means the
         // index and the disk disagree, and offline playback will not work.
         let entry: CachedMedia?
         do {
-            entry = try await cache.get(key, strategy: .cacheOnly).value
+            entry = try await cache.get(cacheKey, strategy: .cacheOnly).value
         } catch {
             cache.log.warn(LogEvents.storageReadFailed, [
-                LogFields.cacheKey: key,
+                LogFields.cacheKey: cacheKey,
                 LogFields.reason: "hls_member_read_failed",
                 LogFields.error: String(describing: error),
             ])
@@ -34,7 +34,7 @@ extension HlsProxyServer {
             return try entry.data()
         } catch {
             cache.log.warn(LogEvents.storageReadFailed, [
-                LogFields.cacheKey: key,
+                LogFields.cacheKey: cacheKey,
                 LogFields.reason: "hls_member_file_unreadable",
                 LogFields.error: String(describing: error),
             ])

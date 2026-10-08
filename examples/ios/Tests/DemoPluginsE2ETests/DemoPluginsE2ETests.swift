@@ -117,11 +117,11 @@ final class DemoPluginsE2ETests: XCTestCase {
             return XCTFail("expected get() to succeed")
         }
         XCTAssertTrue(
-            result.key.hasPrefix("demo/"),
-            "expected key to start with 'demo/' but got '\(result.key)'"
+            result.cacheKey.hasPrefix("demo/"),
+            "expected key to start with 'demo/' but got '\(result.cacheKey)'"
         )
         XCTAssertGreaterThanOrEqual(mc_demo_get_counter("cacheKeyWillResolve"), 1)
-        XCTAssertTrue(cache.has(result.key))
+        XCTAssertTrue(cache.has(result.cacheKey))
     }
 
     // MARK: - Eviction veto (cacheWillEvict)

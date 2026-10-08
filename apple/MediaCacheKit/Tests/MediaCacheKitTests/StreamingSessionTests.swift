@@ -124,12 +124,12 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/vid.mp4"),
+            cacheKey: server.url("/vid.mp4"),
             url: server.url("/vid.mp4"),
             downloadMode: .progressive
         )
 
-        XCTAssertEqual(session.key, server.url("/vid.mp4"))
+        XCTAssertEqual(session.cacheKey, server.url("/vid.mp4"))
     }
 
     // ─── Request range then read returns data ────────────────────
@@ -139,7 +139,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/data.bin"),
+            cacheKey: server.url("/data.bin"),
             url: server.url("/data.bin"),
             downloadMode: .progressive
         )
@@ -160,7 +160,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/exact.bin"),
+            cacheKey: server.url("/exact.bin"),
             url: server.url("/exact.bin"),
             downloadMode: .progressive
         )
@@ -181,7 +181,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/sub.bin"),
+            cacheKey: server.url("/sub.bin"),
             url: server.url("/sub.bin"),
             downloadMode: .progressive
         )
@@ -203,7 +203,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/full.bin"),
+            cacheKey: server.url("/full.bin"),
             url: server.url("/full.bin"),
             downloadMode: .full
         )
@@ -224,7 +224,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session = cache.createSession(
-            key: server.url("/chunked.bin"),
+            cacheKey: server.url("/chunked.bin"),
             url: server.url("/chunked.bin"),
             downloadMode: .progressive
         )
@@ -256,7 +256,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         server.enqueueData(payload)
 
         let session1 = cache.createSession(
-            key: server.url("/cached.bin"),
+            cacheKey: server.url("/cached.bin"),
             url: server.url("/cached.bin"),
             downloadMode: .progressive
         )
@@ -269,7 +269,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let requestsBefore = server.requestCount
 
         let session2 = cache.createSession(
-            key: server.url("/cached.bin"),
+            cacheKey: server.url("/cached.bin"),
             url: server.url("/cached.bin"),
             downloadMode: .progressive,
             strategy: .cacheFirst
@@ -286,10 +286,10 @@ final class StreamingSessionPipelineTests: XCTestCase {
     // ─── Network-only session reads its stream, not the cache ────
 
     func testNetworkOnlySessionReadsItsStreamNotTheCache() {
-        let key = server.url("/no.bin")
+        let cacheKey = server.url("/no.bin")
         let stale = body(4096)
         server.enqueueData(stale)
-        let seed = cache.createSession(key: key, url: key, downloadMode: .progressive)
+        let seed = cache.createSession(cacheKey: cacheKey, url: cacheKey, downloadMode: .progressive)
         seed.requestRange(fromBytes: 0, toBytes: Int64(stale.count))
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertEqual(seed.read(fromBytes: 0, toBytes: Int64(stale.count)), stale)
@@ -297,12 +297,12 @@ final class StreamingSessionPipelineTests: XCTestCase {
         let fresh = Data(stale.reversed())
         server.enqueueData(fresh)
         let streamed = cache.createSession(
-            key: key, url: key, downloadMode: .progressive, strategy: .networkOnly)
+            cacheKey: cacheKey, url: cacheKey, downloadMode: .progressive, strategy: .networkOnly)
         streamed.requestRange(fromBytes: 0, toBytes: Int64(fresh.count))
 
         XCTAssertEqual(streamed.read(fromBytes: 0, toBytes: Int64(fresh.count)), fresh)
         XCTAssertEqual(streamed.totalSize, Int64(fresh.count))
-        XCTAssertEqual(cache.readBlocking(key: key, fromBytes: 0, toBytes: Int64(stale.count)), stale,
+        XCTAssertEqual(cache.readBlocking(cacheKey: cacheKey, fromBytes: 0, toBytes: Int64(stale.count)), stale,
                        "A by-key read sees the cache, never the session's stream")
     }
 
@@ -310,7 +310,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
 
     func testSessionWithCacheOnlyReturnsNilForUncached() {
         let session = cache.createSession(
-            key: "http://example.com/missing.bin",
+            cacheKey: "http://example.com/missing.bin",
             url: "http://example.com/missing.bin",
             downloadMode: .progressive,
             strategy: .cacheOnly
@@ -319,7 +319,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
         session.requestRange(fromBytes: 0, toBytes: 1024)
         Thread.sleep(forTimeInterval: 0.5)
 
-        let data = cache.nativeWrapper.readBlockingKey(
+        let data = cache.nativeWrapper.readBlockingCacheKey(
             "http://example.com/missing.bin",
             fromBytes: 0, toBytes: 1024, timeoutMs: 500
         )
@@ -334,8 +334,8 @@ final class StreamingSessionPipelineTests: XCTestCase {
 
         let url = server.url("/multi.bin")
 
-        let s1 = cache.createSession(key: url, url: url, downloadMode: .progressive)
-        let s2 = cache.createSession(key: url, url: url, downloadMode: .progressive)
+        let s1 = cache.createSession(cacheKey: url, url: url, downloadMode: .progressive)
+        let s2 = cache.createSession(cacheKey: url, url: url, downloadMode: .progressive)
 
         s1.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
         s2.requestRange(fromBytes: 0, toBytes: Int64(payload.count))
@@ -353,7 +353,7 @@ final class StreamingSessionPipelineTests: XCTestCase {
     // ─── Read with short timeout on unrequested range ────────────
 
     func testReadUnrequestedRangeTimesOut() {
-        let data = cache.nativeWrapper.readBlockingKey(
+        let data = cache.nativeWrapper.readBlockingCacheKey(
             "http://example.com/nonexistent.bin",
             fromBytes: 0, toBytes: 1024, timeoutMs: 200
         )
@@ -416,7 +416,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         let original = URL(string: server.url("/known.mp4"))!
         let delegate = CacheResourceLoaderDelegate(
             cache: cache,
-            key: original.absoluteString,
+            cacheKey: original.absoluteString,
             originalURL: original,
             contentLength: 1_000_000,
             contentType: "public.mpeg-4",
@@ -444,7 +444,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
 
         let delegate = CacheResourceLoaderDelegate(
             cache: cache,
-            key: server.url("/head-test.mp4"),
+            cacheKey: server.url("/head-test.mp4"),
             originalURL: original,
             contentLength: -1,
             downloadMode: .progressive
@@ -513,7 +513,7 @@ final class CacheResourceLoaderDelegateTests: XCTestCase {
         autoreleasepool {
             let delegate = CacheResourceLoaderDelegate(
                 cache: cache,
-                key: original.absoluteString,
+                cacheKey: original.absoluteString,
                 originalURL: original,
                 contentLength: 1000,
                 downloadMode: .progressive

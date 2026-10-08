@@ -48,8 +48,8 @@ struct EventsView: View {
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
-                                if !entry.key.isEmpty {
-                                    Text(entry.key)
+                                if !entry.cacheKey.isEmpty {
+                                    Text(entry.cacheKey)
                                         .font(.caption2.monospaced())
                                         .lineLimit(1)
                                         .foregroundStyle(.secondary)
@@ -93,7 +93,7 @@ struct EventsView: View {
             let cancel = cache.on(eventType) { event in
                 let entry = EventLogEntry(
                     type: event.type,
-                    key: event.key,
+                    cacheKey: event.cacheKey,
                     sizeBytes: event.sizeBytes,
                     percent: event.percent
                 )
@@ -153,7 +153,7 @@ private struct EventLogEntry: Identifiable {
     let id = UUID()
     let timestamp = Date()
     let type: EventType
-    let key: String
+    let cacheKey: String
     let sizeBytes: Int64
     let percent: Double
 }
