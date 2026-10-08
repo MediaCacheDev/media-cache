@@ -99,7 +99,7 @@ private:
     int64_t windowBytes() const { return capacityBytes_ / 2; }
     int64_t pieceBytes() const;
 
-    const std::string key_;
+    const std::string cacheKey_;
     const Source source_;
     const int64_t capacityBytes_;
     DownloadManager& downloads_;

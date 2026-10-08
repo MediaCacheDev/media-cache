@@ -21,7 +21,7 @@ struct CompletionGuard {
 StreamingSession::StreamingSession(const std::string& cacheKey, const std::string& url,
                                    RangeStore& store, DownloadManager& downloads,
                                    EventEmitter& events, StreamingConfig config)
-    : key_(cacheKey), url_(url), store_(store), downloads_(downloads),
+    : cacheKey_(cacheKey), url_(url), store_(store), downloads_(downloads),
       events_(events), config_(config) {}
 
 void StreamingSession::seedTotalSize(int64_t totalSize) {
@@ -36,20 +36,20 @@ void StreamingSession::announceRequest() {
 
     CacheEvent requested;
     requested.type = EventType::MediaRequested;
-    requested.cacheKey = key_;
+    requested.cacheKey = cacheKey_;
     events_.emit(requested);
 
     // A network-only session reads nothing from the cache, so it is a miss
     // that saved nothing, whatever the cache holds for the key.
     // RangeStore carries its own lock, so this reads coverage without holding
     // mutex_ - emitting under it would let a listener re-enter and deadlock.
-    const int64_t cachedBytes = buffer_ ? 0 : store_.getRangeMap(key_).getTotalBytes();
+    const int64_t cachedBytes = buffer_ ? 0 : store_.getRangeMap(cacheKey_).getTotalBytes();
     int64_t total;
     { std::lock_guard<std::mutex> lock(mutex_); total = totalSize_; }
-    const bool complete = !buffer_ && total > 0 && store_.isComplete(key_, total);
+    const bool complete = !buffer_ && total > 0 && store_.isComplete(cacheKey_, total);
 
     CacheEvent outcome;
-    outcome.cacheKey = key_;
+    outcome.cacheKey = cacheKey_;
     if (complete) {
         outcome.type = EventType::CacheHit;
         outcome.sizeBytes = total;
@@ -68,10 +68,10 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
     }
     // Nothing missing means no download happens at all, and emitting a Started
     // whose Completed never came would leave activeDownloads permanently high.
-    if (store_.getMissing(key_, fromBytes, toBytes).empty()) {
+    if (store_.getMissing(cacheKey_, fromBytes, toBytes).empty()) {
         if (then) {
             DownloadResult cached;
-            cached.cacheKey = key_;
+            cached.cacheKey = cacheKey_;
             cached.success = true;
             then(cached);
         }
@@ -80,16 +80,16 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
 
     CacheEvent started;
     started.type = EventType::DownloadStarted;
-    started.cacheKey = key_;
+    started.cacheKey = cacheKey_;
     started.fromBytes = fromBytes;
     started.rangeLength = toBytes > fromBytes ? toBytes - fromBytes : 0;
     events_.emit(started);
 
     const auto startedAt = std::chrono::steady_clock::now();
     EventEmitter* events = &events_;
-    std::string cacheKey = key_;
+    std::string cacheKey = cacheKey_;
     downloads_.downloadMissing(
-        key_, url_, fromBytes, toBytes, priority, nullptr,
+        cacheKey_, url_, fromBytes, toBytes, priority, nullptr,
         [events, cacheKey, startedAt, then](const DownloadResult& res) {
             CacheEvent done;
             done.cacheKey = cacheKey;
@@ -125,11 +125,11 @@ void StreamingSession::fetchWindow(int64_t fromBytes, int64_t toBytes) {
 
 std::optional<std::vector<uint8_t>> StreamingSession::readHeld(int64_t fromBytes,
                                                                int64_t toBytes) const {
-    return buffer_ ? buffer_->read(fromBytes, toBytes) : store_.readRange(key_, fromBytes, toBytes);
+    return buffer_ ? buffer_->read(fromBytes, toBytes) : store_.readRange(cacheKey_, fromBytes, toBytes);
 }
 
 RangeMap StreamingSession::heldRanges() const {
-    if (!buffer_) return store_.getRangeMap(key_);
+    if (!buffer_) return store_.getRangeMap(cacheKey_);
     RangeMap held;
     for (const auto& range : buffer_->heldRanges()) held.add(range.fromBytes, range.toBytes);
     return held;
@@ -184,7 +184,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
         if (aborted_) return;
         // Once per seek or window extension - a handful per minute of playback
         // in the normal case, far more while someone scrubs, so trace.
-        MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+        MC_TRACE(log_, MC_LOG_EVENT_VIDEO_WINDOW_EXTENDED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
                  log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                  log::i64(MC_LOG_FIELD_RANGE_LENGTH, toBytes > fromBytes ? toBytes - fromBytes : 0));
     }
@@ -203,7 +203,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
         downloadTracked(fromBytes, toBytes, DownloadPriority::Normal, nullptr);
     } else {
         DownloadRequest req;
-        req.cacheKey = key_;
+        req.cacheKey = cacheKey_;
         req.url = url_;
         req.fromBytes = (fromBytes > 0) ? fromBytes : -1;
         req.toBytes = -1;
@@ -338,7 +338,7 @@ void StreamingSession::onHeadProbed(int64_t prefetchSeconds, int64_t totalSize,
     const int64_t probeEnd = std::max<int64_t>(config_.probeSize, 64 * 1024);
     auto head = readHeld(0, probeEnd);
     if (!head || head->size() < 8) {
-        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
                 log::reason("head-unreadable"));
         return;
     }
@@ -389,7 +389,7 @@ void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t fromBytes
                 // Without a moov there is no duration, so seconds-based warming
                 // and seek-by-time quietly stop working for this file.
                 MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED,
-                        log::str(MC_LOG_FIELD_CACHE_KEY, self->key_),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, self->cacheKey_),
                         log::reason("no-moov-in-tail"));
                 return;
             }
@@ -397,7 +397,7 @@ void StreamingSession::fetchMoovRange(int64_t prefetchSeconds, int64_t fromBytes
             const int64_t mSize = layout.moov->size;
             if (mSize <= 0 || mOff + mSize > static_cast<int64_t>(buf->size())) {
                 MC_WARN(self->log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED,
-                        log::str(MC_LOG_FIELD_CACHE_KEY, self->key_),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, self->cacheKey_),
                         log::i64(MC_LOG_FIELD_BYTES, mSize), log::reason("moov-truncated"));
                 return;
             }
@@ -418,10 +418,10 @@ void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
         }
     }
     if (probed_) {
-        MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_MOOV_RESOLVED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+        MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_MOOV_RESOLVED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
                  log::i64(MC_LOG_FIELD_TOTAL_BYTES, totalSize_));
     } else {
-        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+        MC_WARN(log_, MC_LOG_EVENT_VIDEO_MOOV_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
                 log::reason("no-tracks-parsed"));
     }
     // Keyframe-aware warm of the first N seconds, reusing the seek path.
@@ -431,7 +431,7 @@ void StreamingSession::applyTracksAndWarm(int64_t prefetchSeconds,
 bool StreamingSession::hasRange(int64_t fromBytes, int64_t toBytes) const {
     if (buffer_) return buffer_->contains(fromBytes, toBytes);
     std::lock_guard<std::mutex> lock(mutex_);
-    RangeMap rm = store_.getRangeMap(key_);
+    RangeMap rm = store_.getRangeMap(cacheKey_);
     return rm.contains(fromBytes, toBytes);
 }
 
@@ -443,14 +443,14 @@ bool StreamingSession::isComplete() const {
     const int64_t total = totalSize();
     if (total <= 0) return false;
     if (buffer_) return buffer_->contains(0, total);
-    return store_.isComplete(key_, total);
+    return store_.isComplete(cacheKey_, total);
 }
 
 void StreamingSession::abort() {
     std::lock_guard<std::mutex> lock(mutex_);
     aborted_ = true;
-    downloads_.cancel(key_);
-    MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SESSION_CLOSED, log::str(MC_LOG_FIELD_CACHE_KEY, key_),
+    downloads_.cancel(cacheKey_);
+    MC_DEBUG(log_, MC_LOG_EVENT_VIDEO_SESSION_CLOSED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey_),
              log::reason("aborted"));
 }
 
@@ -460,7 +460,7 @@ void StreamingSession::playerIdle() {
     // background download to finish in full mode: it idles like progressive.
     if (buffer_) buffer_->pause();
     if (buffer_ || config_.downloadMode == DownloadMode::Progressive) {
-        downloads_.cancel(key_);
+        downloads_.cancel(cacheKey_);
     }
 }
 

@@ -99,7 +99,7 @@ public:
     void useBuffer(std::shared_ptr<SessionBuffer> buffer) { buffer_ = std::move(buffer); }
     /** The buffer a network-only session streams through; null for any other. */
     std::shared_ptr<SessionBuffer> buffer() const { return buffer_; }
-    const std::string& cacheKey() const { return key_; }
+    const std::string& cacheKey() const { return cacheKey_; }
 
     int64_t totalSize() const;
     bool supportsRanges() const;
@@ -206,7 +206,7 @@ private:
     std::optional<std::vector<uint8_t>> readHeld(int64_t fromBytes, int64_t toBytes) const;
     RangeMap heldRanges() const;
 
-    std::string key_;
+    std::string cacheKey_;
     std::string url_;
     RangeStore& store_;
     DownloadManager& downloads_;

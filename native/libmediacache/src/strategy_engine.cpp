@@ -872,7 +872,7 @@ StrategyHandler::StrategyHandler(StrategyEngine& engine, std::string cacheKey, s
                                  const GetOptions& opts, std::optional<CacheEntry> entry,
                                  Freshness freshness)
     : engine_(engine),
-      key_(std::move(cacheKey)),
+      cacheKey_(std::move(cacheKey)),
       url_(std::move(url)),
       opts_(opts),
       entry_(std::move(entry)),
@@ -894,14 +894,14 @@ bool StrategyHandler::producedHere(const GetResult& result) const {
 std::optional<GetResult> StrategyHandler::cacheMatch(CacheMatchOptions match) {
     // The live entry, not the snapshot: a strategy may have fetched before
     // looking (a cache/network race), and the answer should reflect that.
-    auto current = engine_.index_.get(key_);
+    auto current = engine_.index_.get(cacheKey_);
     if (current.has_value()) {
         const Freshness freshness = engine_.freshnessOf(current);
         const bool accepted = freshness == Freshness::Fresh ||
                               (match.acceptStale && freshness == Freshness::Stale) ||
                               (match.acceptMustRevalidate && !engine_.isExpired(*current));
-        if (accepted && engine_.canServeCachedOrSelfHeal(key_, *current)) {
-            return produced(engine_.serveHit(key_, url_, opts_, std::move(*current), startedAt_));
+        if (accepted && engine_.canServeCachedOrSelfHeal(cacheKey_, *current)) {
+            return produced(engine_.serveHit(cacheKey_, url_, opts_, std::move(*current), startedAt_));
         }
     }
     missPending_ = true;
@@ -918,23 +918,23 @@ GetResult StrategyHandler::fetchAndCachePut(int64_t deadlineMs) {
         // counting it as one would let a broken asset re-requested on every
         // render drag the hit rate to nothing. Suppression stops the
         // *request*, not the serve - `serveStale()` can still hand over bytes.
-        if (auto suppressed = engine_.consultNegativeCache(key_, opts_)) {
+        if (auto suppressed = engine_.consultNegativeCache(cacheKey_, opts_)) {
             missPending_ = false;
-            return StrategyEngine::suppressedResult(key_, *suppressed);
+            return StrategyEngine::suppressedResult(cacheKey_, *suppressed);
         }
         if (missPending_) {
             missPending_ = false;
-            engine_.reportMiss(key_);
+            engine_.reportMiss(cacheKey_);
         }
-        if (deadlineMs < 0) return produced(engine_.fetchAndStore(key_, url_, opts_));
-        download = engine_.fetchAndStoreDetached(key_, url_, opts_);
+        if (deadlineMs < 0) return produced(engine_.fetchAndStore(cacheKey_, url_, opts_));
+        download = engine_.fetchAndStoreDetached(cacheKey_, url_, opts_);
     }
 
     if (deadlineMs >= 0 &&
         download.wait_for(std::chrono::milliseconds(deadlineMs)) != std::future_status::ready) {
         pendingDownload_ = download;
         GetResult late;
-        late.cacheKey = key_;
+        late.cacheKey = cacheKey_;
         late.error = "no answer from the network within " + std::to_string(deadlineMs) +
                      "ms; the download continues in the background";
         late.errorCode = MC_ERROR_DEADLINE_EXCEEDED;
@@ -945,22 +945,22 @@ GetResult StrategyHandler::fetchAndCachePut(int64_t deadlineMs) {
 }
 
 GetResult StrategyHandler::fetch() {
-    return produced(engine_.fetchWithoutStore(key_, url_, opts_));
+    return produced(engine_.fetchWithoutStore(cacheKey_, url_, opts_));
 }
 
 std::optional<GetResult> StrategyHandler::serveStale() {
-    auto stale = engine_.tryServeStaleOnError(key_, url_, opts_);
+    auto stale = engine_.tryServeStaleOnError(cacheKey_, url_, opts_);
     if (!stale.has_value()) return std::nullopt;
     return produced(std::move(*stale));
 }
 
 void StrategyHandler::revalidate() {
-    engine_.revalidateInBackground(key_, url_, opts_);
+    engine_.revalidateInBackground(cacheKey_, url_, opts_);
 }
 
 GetResult StrategyHandler::miss(const std::string& message) const {
     GetResult result;
-    result.cacheKey = key_;
+    result.cacheKey = cacheKey_;
     result.error = message;
     return result;
 }
