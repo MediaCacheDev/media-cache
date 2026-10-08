@@ -49,34 +49,34 @@ public:
 
     /// Change the capacity for a specific key.
     /// Existing buffered data is preserved up to the new capacity.
-    void resize(const std::string& key, size_t newCapacity);
+    void resize(const std::string& cacheKey, size_t newCapacity);
 
     // Called by BlockingReader to indicate the current playback read position.
     // Updates the hot zone to [offset, offset + capacity).
-    void setReadCursor(const std::string& key, int64_t offset);
+    void setReadCursor(const std::string& cacheKey, int64_t offset);
 
     // Called by DownloadManager's onChunk. Returns true if data was within the
     // hot zone and was buffered. Data outside the hot zone is silently ignored.
-    bool write(const std::string& key, int64_t offset, const uint8_t* data, size_t len);
+    bool write(const std::string& cacheKey, int64_t offset, const uint8_t* data, size_t len);
 
     // Called by BlockingReader before falling back to RangeStore.
     // Copies data into dest. Returns bytes copied, or -1 if the requested
     // range is not fully contained in the buffer.
-    int read(const std::string& key, int64_t fromBytes, int64_t toBytes,
+    int read(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
              uint8_t* dest, size_t destSize);
 
     // Variant that returns a vector (used by readBlocking).
     // Returns nullopt if the range is not fully in the buffer.
-    bool readInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
+    bool readInto(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                   std::vector<uint8_t>& out);
 
     // Remove buffer for a key (on session destroy).
-    void clear(const std::string& key);
+    void clear(const std::string& cacheKey);
 
     size_t defaultCapacity() const { return defaultCapacity_; }
 
     /// Get current capacity for a key (or default if key not yet seen).
-    size_t capacityForKey(const std::string& key) const;
+    size_t capacityForCacheKey(const std::string& cacheKey) const;
 
 private:
 

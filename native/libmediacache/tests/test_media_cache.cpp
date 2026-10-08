@@ -55,7 +55,7 @@ TEST_F(MediaCacheTest, GetAndCache) {
     GetResult first = cache->get(url);
     EXPECT_FALSE(first.fromCache);
     EXPECT_EQ(first.sizeBytes, 5);
-    EXPECT_EQ(first.key, url);
+    EXPECT_EQ(first.cacheKey, url);
 
     GetResult second = cache->get(url);
     EXPECT_TRUE(second.fromCache);
@@ -81,8 +81,8 @@ TEST_F(MediaCacheTest, HasAcceptsAnUnnormalizedUrl) {
     setMockResponse(url, {1, 2, 3});
     cache->get(url);
 
-    const std::string key = cache->resolveCacheKey(url);
-    ASSERT_TRUE(cache->has(key));
+    const std::string cacheKey = cache->resolveCacheKey(url);
+    ASSERT_TRUE(cache->has(cacheKey));
     EXPECT_TRUE(cache->has(url + "#t=30"));
 }
 
@@ -153,12 +153,12 @@ TEST_F(MediaCacheTest, Metrics) {
 
     CacheEvent miss{};
     miss.type = EventType::CacheMiss;
-    miss.key = "https://example.com/m.mp4";
+    miss.cacheKey = "https://example.com/m.mp4";
     emitter.emit(miss);
 
     CacheEvent hit{};
     hit.type = EventType::CacheHit;
-    hit.key = "https://example.com/m.mp4";
+    hit.cacheKey = "https://example.com/m.mp4";
     hit.sizeBytes = 500;
     emitter.emit(hit);
 
@@ -178,12 +178,12 @@ TEST_F(MediaCacheTest, Events) {
 
     auto unsub = cache->on(EventType::CacheHit, [&](const CacheEvent& e) {
         hitCount++;
-        hitKey = e.key;
+        hitKey = e.cacheKey;
     });
 
     CacheEvent event{};
     event.type = EventType::CacheHit;
-    event.key = "event-test-key";
+    event.cacheKey = "event-test-key";
     event.sizeBytes = 1024;
     cache->eventEmitter().emit(event);
 
@@ -279,7 +279,7 @@ TEST_F(MediaCacheTest, StreamingSessionPerCallEvictionMode) {
 TEST_F(MediaCacheTest, StreamingSessionResolvesSignedUrl) {
     StreamingConfig config;
     int calls = 0;
-    config.requestOptions.resolveSignedUrl = [&](const std::string& key) {
+    config.requestOptions.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++calls;
         SignedUrlResult r;
         r.url = "https://cdn.example.com/signed.mp4?token=abc";
@@ -305,7 +305,7 @@ TEST_F(MediaCacheTest, StreamingSessionReusesValidStoredSignedUrl) {
 
     StreamingConfig config;
     int calls = 0;
-    config.requestOptions.resolveSignedUrl = [&](const std::string& key) {
+    config.requestOptions.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++calls;
         SignedUrlResult r;
         r.url = "https://cdn.example.com/fresh.mp4?token=" + std::to_string(calls);
@@ -514,7 +514,7 @@ TEST_F(MediaCacheTest, GetMetadataReturnsSingleEntry) {
 
     auto entry = cache->getMetadata("https://example.com/single.mp4");
     EXPECT_TRUE(entry.has_value());
-    EXPECT_EQ(entry->key, "https://example.com/single.mp4");
+    EXPECT_EQ(entry->cacheKey, "https://example.com/single.mp4");
     EXPECT_EQ(entry->totalSize, 3);
     EXPECT_TRUE(entry->complete);
 }
@@ -656,7 +656,7 @@ TEST_F(MediaCacheTest, InvalidateManyRemovesEveryKnownKey) {
     cache->get(url3);
     EXPECT_EQ(cache->listAll().size(), 3u);
 
-    int removed = cache->invalidateMany({r1.key, r2.key});
+    int removed = cache->invalidateMany({r1.cacheKey, r2.cacheKey});
     EXPECT_EQ(removed, 2);
 
     EXPECT_FALSE(cache->has(url1));
@@ -671,8 +671,8 @@ TEST_F(MediaCacheTest, InvalidateManyCountsOnlyKeysThatWereThere) {
 
     // A caller working from stale state hands over keys that are already gone;
     // the count tells it what was actually removed.
-    EXPECT_EQ(cache->invalidateMany({r.key, "never-cached", "also-not-here"}), 1);
-    EXPECT_EQ(cache->invalidateMany({r.key}), 0);
+    EXPECT_EQ(cache->invalidateMany({r.cacheKey, "never-cached", "also-not-here"}), 1);
+    EXPECT_EQ(cache->invalidateMany({r.cacheKey}), 0);
     EXPECT_EQ(cache->invalidateMany({}), 0);
 }
 
@@ -684,12 +684,12 @@ TEST_F(MediaCacheTest, InvalidateManySoftKeepsTheBytesAndExpiresTheEntries) {
     auto r1 = cache->get(url1);
     auto r2 = cache->get(url2);
 
-    EXPECT_EQ(cache->invalidateMany({r1.key, r2.key}, InvalidationMode::Soft), 2);
+    EXPECT_EQ(cache->invalidateMany({r1.cacheKey, r2.cacheKey}, InvalidationMode::Soft), 2);
 
     // Soft leaves the rows in place, expired, so stale-while-revalidate can
     // still serve them - the opposite of the hard pass above.
     EXPECT_EQ(cache->listAll().size(), 2u);
-    auto e1 = cache->getMetadata(r1.key);
+    auto e1 = cache->getMetadata(r1.cacheKey);
     ASSERT_TRUE(e1.has_value());
     EXPECT_EQ(e1->expiresAt, 0);
 }
@@ -703,7 +703,7 @@ TEST_F(MediaCacheTest, MapFileReturnsValidMapping) {
     auto result = cache->get(url);
     ASSERT_TRUE(result.error.empty());
 
-    auto mf = cache->mapFile(result.key);
+    auto mf = cache->mapFile(result.cacheKey);
     ASSERT_TRUE(mf.has_value());
     ASSERT_TRUE(mf->valid());
     EXPECT_EQ(mf->size(), body.size());
@@ -721,7 +721,7 @@ TEST_F(MediaCacheTest, MapFileMoveSemantics) {
     setMockResponse(url, body);
 
     auto result = cache->get(url);
-    auto mf = cache->mapFile(result.key);
+    auto mf = cache->mapFile(result.cacheKey);
     ASSERT_TRUE(mf.has_value());
 
     MappedFile moved(std::move(*mf));
@@ -736,17 +736,17 @@ TEST_F(MediaCacheTest, PinUnpinBasic) {
     auto result = cache->get(url);
     ASSERT_TRUE(result.error.empty());
 
-    auto before = cache->getMetadata(result.key);
+    auto before = cache->getMetadata(result.cacheKey);
     ASSERT_TRUE(before.has_value());
     EXPECT_FALSE(before->pinned);
 
-    cache->pin(result.key);
-    auto afterPin = cache->getMetadata(result.key);
+    cache->pin(result.cacheKey);
+    auto afterPin = cache->getMetadata(result.cacheKey);
     ASSERT_TRUE(afterPin.has_value());
     EXPECT_TRUE(afterPin->pinned);
 
-    cache->unpin(result.key);
-    auto afterUnpin = cache->getMetadata(result.key);
+    cache->unpin(result.cacheKey);
+    auto afterUnpin = cache->getMetadata(result.cacheKey);
     ASSERT_TRUE(afterUnpin.has_value());
     EXPECT_FALSE(afterUnpin->pinned);
 }
@@ -757,15 +757,15 @@ TEST_F(MediaCacheTest, PinSurvivesSubsequentGet) {
     auto r1 = cache->get(url);
     ASSERT_TRUE(r1.error.empty());
 
-    cache->pin(r1.key);
-    auto pinned = cache->getMetadata(r1.key);
+    cache->pin(r1.cacheKey);
+    auto pinned = cache->getMetadata(r1.cacheKey);
     ASSERT_TRUE(pinned.has_value());
     EXPECT_TRUE(pinned->pinned);
 
     auto r2 = cache->get(url);
     ASSERT_TRUE(r2.error.empty());
 
-    auto afterGet = cache->getMetadata(r1.key);
+    auto afterGet = cache->getMetadata(r1.cacheKey);
     ASSERT_TRUE(afterGet.has_value());
     EXPECT_TRUE(afterGet->pinned) << "pin must survive a subsequent get()";
 }

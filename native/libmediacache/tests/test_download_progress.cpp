@@ -55,7 +55,7 @@ protected:
     }
 
     // Drive a single download synchronously and return when CompletionCallback fires.
-    void drive(const std::string& url, const std::string& key, size_t bodySize,
+    void drive(const std::string& url, const std::string& cacheKey, size_t bodySize,
                const std::string& contentLengthHeaderName = "content-length") {
         HttpResponse resp;
         resp.statusCode = 200;
@@ -66,7 +66,7 @@ protected:
         mockHttp->setResponse(url, resp);
 
         DownloadRequest req;
-        req.key = key;
+        req.cacheKey = cacheKey;
         req.url = url;
 
         std::promise<void> done;
@@ -102,9 +102,9 @@ TEST_F(DownloadProgressTest, PerKeyListener_OnlyFiresForMatchingKey) {
     std::vector<CacheEvent> aEvents;
     std::vector<CacheEvent> bEvents;
 
-    auto offA = emitter->onForKey(EventType::DownloadProgress, "a.mp4",
+    auto offA = emitter->onForCacheKey(EventType::DownloadProgress, "a.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); aEvents.push_back(e); });
-    auto offB = emitter->onForKey(EventType::DownloadProgress, "b.mp4",
+    auto offB = emitter->onForCacheKey(EventType::DownloadProgress, "b.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); bEvents.push_back(e); });
 
     drive("https://example.com/a.mp4", "a.mp4", 64 * 1024);
@@ -120,8 +120,8 @@ TEST_F(DownloadProgressTest, PerKeyListener_OnlyFiresForMatchingKey) {
     }
 
     // Per-key listeners only see their own key's events.
-    for (const auto& e : aEvents) EXPECT_EQ(e.key, "a.mp4");
-    for (const auto& e : bEvents) EXPECT_EQ(e.key, "b.mp4");
+    for (const auto& e : aEvents) EXPECT_EQ(e.cacheKey, "a.mp4");
+    for (const auto& e : bEvents) EXPECT_EQ(e.cacheKey, "b.mp4");
 
     offA();
     offB();
@@ -151,7 +151,7 @@ TEST_F(DownloadProgressTest, Coalescing_CollapsesBurstButFlushesTerminal) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "c.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "c.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/c.mp4", "c.mp4", 64 * 1024);  // 4 chunks @ 16KB
@@ -177,7 +177,7 @@ TEST_F(DownloadProgressTest, PerKeyCadence_MakesInFlightProducerFiner) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "fine.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "fine.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/fine.mp4", "fine.mp4", 64 * 1024);  // 4 chunks @ 16KB
@@ -193,9 +193,9 @@ TEST_F(DownloadProgressTest, PerKeyCadence_ScopedToItsKey) {
 
     std::mutex m;
     std::vector<CacheEvent> slow, fast;
-    auto offS = emitter->onForKey(EventType::DownloadProgress, "slow.mp4",
+    auto offS = emitter->onForCacheKey(EventType::DownloadProgress, "slow.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); slow.push_back(e); });
-    auto offF = emitter->onForKey(EventType::DownloadProgress, "fast.mp4",
+    auto offF = emitter->onForCacheKey(EventType::DownloadProgress, "fast.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); fast.push_back(e); });
 
     drive("https://example.com/slow.mp4", "slow.mp4", 64 * 1024);
@@ -214,7 +214,7 @@ TEST_F(DownloadProgressTest, GlobalCadence_CoarsensEveryKey) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "g.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "g.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/g.mp4", "g.mp4", 64 * 1024);
@@ -230,7 +230,7 @@ TEST_F(DownloadProgressTest, ClearCadence_RelaxesBackToDefault) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "r.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "r.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/r.mp4", "r.mp4", 64 * 1024);
@@ -246,7 +246,7 @@ TEST_F(DownloadProgressTest, NegativeCadenceField_InheritsDefault) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "inh.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "inh.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/inh.mp4", "inh.mp4", 64 * 1024);
@@ -260,7 +260,7 @@ TEST_F(DownloadProgressTest, NegativeCadenceField_InheritsDefault) {
 TEST_F(DownloadProgressTest, ContentLength_PopulatesTotalBytesAndPercent) {
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = emitter->onForKey(EventType::DownloadProgress, "p.mp4",
+    auto off = emitter->onForCacheKey(EventType::DownloadProgress, "p.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
     drive("https://example.com/p.mp4", "p.mp4", 64 * 1024);
@@ -295,14 +295,14 @@ TEST_F(DownloadProgressTest, ContentLength_IsCaseInsensitive) {
 
         std::vector<CacheEvent> events;
         std::mutex m;
-        const std::string key = "case-" + casing + ".mp4";
-        auto off = emitter->onForKey(EventType::DownloadProgress, key,
+        const std::string cacheKey = "case-" + casing + ".mp4";
+        auto off = emitter->onForCacheKey(EventType::DownloadProgress, cacheKey,
             [&](const CacheEvent& e) {
                 std::lock_guard<std::mutex> lk(m);
                 events.push_back(e);
             });
 
-        drive("https://example.com/" + key, key, 64 * 1024, casing);
+        drive("https://example.com/" + cacheKey, cacheKey, 64 * 1024, casing);
 
         ASSERT_FALSE(events.empty());
         EXPECT_EQ(events.back().totalBytes, 64 * 1024)

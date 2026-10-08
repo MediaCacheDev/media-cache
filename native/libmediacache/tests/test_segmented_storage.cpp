@@ -42,8 +42,8 @@ protected:
 
     // Mirror layout, no filename → dataPath is `<base>/<key>`; segment files are
     // `<base>/<key>.seg.<N>`.
-    fs::path segPath(const std::string& key, int64_t idx) const {
-        return testDir_ / (key + ".seg." + std::to_string(idx));
+    fs::path segPath(const std::string& cacheKey, int64_t idx) const {
+        return testDir_ / (cacheKey + ".seg." + std::to_string(idx));
     }
 };
 

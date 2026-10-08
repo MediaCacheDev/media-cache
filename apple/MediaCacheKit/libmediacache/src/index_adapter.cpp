@@ -35,15 +35,15 @@ bool mkdirs_ia(const std::string& path) {
 
 // FNV-1a hash → 16 hex chars, matching CacheIndex's legacy `entryFileName`
 // so an index written by the pre-adapter build still loads.
-std::string entryFileStem(std::string_view key) {
-    uint64_t h = fnv1a64(std::string(key));
+std::string entryFileStem(std::string_view cacheKey) {
+    uint64_t h = fnv1a64(std::string(cacheKey));
     std::ostringstream oss;
     oss << std::hex << std::setfill('0') << std::setw(16) << h;
     return oss.str();
 }
 
-std::string entryFileName(std::string_view key) { return entryFileStem(key) + ".json"; }
-std::string tombstoneFileName(std::string_view key) { return entryFileStem(key) + ".del"; }
+std::string entryFileName(std::string_view cacheKey) { return entryFileStem(cacheKey) + ".json"; }
+std::string tombstoneFileName(std::string_view cacheKey) { return entryFileStem(cacheKey) + ".del"; }
 
 std::optional<std::string> readFileIfPresent(const std::filesystem::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -62,10 +62,10 @@ std::optional<std::string> readFileIfPresent(const std::filesystem::path& p) {
  * the opaque strings the contract says they are, and the core parses once, as
  * it would have for a directory of files.
  */
-std::string framePackedRecord(std::string_view key, std::string_view recordJson) {
-    std::string line = std::to_string(key.size());
+std::string framePackedRecord(std::string_view cacheKey, std::string_view recordJson) {
+    std::string line = std::to_string(cacheKey.size());
     line += ' ';
-    line.append(key);
+    line.append(cacheKey);
     line.append(recordJson);
     line += '\n';
     return line;
@@ -75,7 +75,7 @@ std::string framePackedRecord(std::string_view key, std::string_view recordJson)
 /// truncated or malformed tail stops the walk, yielding the records before it.
 void forEachPackedRecord(
     const std::filesystem::path& path,
-    const std::function<void(std::string_view key, std::string_view recordJson)>& fn) {
+    const std::function<void(std::string_view cacheKey, std::string_view recordJson)>& fn) {
     auto content = readFileIfPresent(path);
     if (!content) return;
     const std::string& buf = *content;
@@ -158,14 +158,14 @@ void IIndexAdapter::replaceAll(
     // override this method - there is nothing here to name its orphans with.
     std::unordered_set<std::string_view> keep;
     keep.reserve(records.size());
-    for (const auto& [key, _] : records) keep.insert(key);
+    for (const auto& [cacheKey, _] : records) keep.insert(cacheKey);
 
     std::vector<std::string> stale;
-    iterate([&](std::string_view key, std::string_view) {
-        if (!key.empty() && keep.count(key) == 0) stale.emplace_back(key);
+    iterate([&](std::string_view cacheKey, std::string_view) {
+        if (!cacheKey.empty() && keep.count(cacheKey) == 0) stale.emplace_back(cacheKey);
     });
-    for (const auto& key : stale) removeEntry(key);
-    for (const auto& [key, record] : records) putEntry(key, record);
+    for (const auto& cacheKey : stale) removeEntry(cacheKey);
+    for (const auto& [cacheKey, record] : records) putEntry(cacheKey, record);
 }
 
 // ─── FilesystemIndexAdapter ─────────────────────────────────────────────────
@@ -193,14 +193,14 @@ std::filesystem::path FilesystemIndexAdapter::packPath(uint64_t gen) const {
     return indexDir() / ("entries.pack." + std::to_string(gen));
 }
 
-std::filesystem::path FilesystemIndexAdapter::tailRecordPath(std::string_view key,
+std::filesystem::path FilesystemIndexAdapter::tailRecordPath(std::string_view cacheKey,
                                                              uint64_t gen) const {
-    return tailDir(gen) / entryFileName(key);
+    return tailDir(gen) / entryFileName(cacheKey);
 }
 
-std::filesystem::path FilesystemIndexAdapter::tombstonePath(std::string_view key,
+std::filesystem::path FilesystemIndexAdapter::tombstonePath(std::string_view cacheKey,
                                                             uint64_t gen) const {
-    return tailDir(gen) / tombstoneFileName(key);
+    return tailDir(gen) / tombstoneFileName(cacheKey);
 }
 
 void FilesystemIndexAdapter::setFollowsExternalWrites(bool follows) {
@@ -232,13 +232,13 @@ uint64_t FilesystemIndexAdapter::generation() const {
     return g;
 }
 
-std::optional<std::string> FilesystemIndexAdapter::getEntry(std::string_view key) {
+std::optional<std::string> FilesystemIndexAdapter::getEntry(std::string_view cacheKey) {
     const uint64_t gen = generation();
 
     // Tail first: it is newer than the pack by construction. A tombstone there
     // is the record's absence, stated positively, and must win over the pack.
-    if (std::filesystem::exists(tombstonePath(key, gen))) return std::nullopt;
-    if (auto content = readFileIfPresent(tailRecordPath(key, gen))) return content;
+    if (std::filesystem::exists(tombstonePath(cacheKey, gen))) return std::nullopt;
+    if (auto content = readFileIfPresent(tailRecordPath(cacheKey, gen))) return content;
 
     // Falling through to a pack scan is not the hot path and cannot become one:
     // `getEntry` is only reached by the read-through refresh, and a read-through
@@ -247,38 +247,38 @@ std::optional<std::string> FilesystemIndexAdapter::getEntry(std::string_view key
     // here reads as "another realm deleted it" and would drop a live entry.
     std::optional<std::string> found;
     forEachPackedRecord(packPath(gen), [&](std::string_view k, std::string_view record) {
-        if (!found && k == key) found = std::string(record);
+        if (!found && k == cacheKey) found = std::string(record);
     });
     return found;
 }
 
-void FilesystemIndexAdapter::putEntry(std::string_view key, std::string_view recordJson) {
+void FilesystemIndexAdapter::putEntry(std::string_view cacheKey, std::string_view recordJson) {
     const uint64_t gen = generation();
     mkdirs_ia(tailDir(gen).string());
     // Re-adding a key the pack has and the tail tombstoned: the tombstone has to
     // go, or the record it now shadows would read as absent.
     if (gen != 0) {
         std::error_code ec;
-        std::filesystem::remove(tombstonePath(key, gen), ec);
+        std::filesystem::remove(tombstonePath(cacheKey, gen), ec);
     }
-    if (!writeFileAtomically(tailRecordPath(key, gen), recordJson)) {
+    if (!writeFileAtomically(tailRecordPath(cacheKey, gen), recordJson)) {
         MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason("record-write"),
-                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)));
+                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)));
     }
 }
 
-void FilesystemIndexAdapter::removeEntry(std::string_view key) {
+void FilesystemIndexAdapter::removeEntry(std::string_view cacheKey) {
     const uint64_t gen = generation();
     std::error_code ec;
-    std::filesystem::remove(tailRecordPath(key, gen), ec);
+    std::filesystem::remove(tailRecordPath(cacheKey, gen), ec);
     // Generation 0 has no pack, so absence of a file already means absence of
     // the record and a tombstone would be litter. From generation 1 the pack
     // may hold the key, and only a tombstone can say it is gone.
     if (gen == 0) return;
     mkdirs_ia(tailDir(gen).string());
-    if (!writeFileAtomically(tombstonePath(key, gen), std::string_view{})) {
+    if (!writeFileAtomically(tombstonePath(cacheKey, gen), std::string_view{})) {
         MC_WARN(log_, MC_LOG_EVENT_INDEX_FLUSH_FAILED, log::reason("record-write"),
-                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)));
+                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)));
     }
 }
 
@@ -304,8 +304,8 @@ void FilesystemIndexAdapter::iterate(
         }
     }
 
-    forEachPackedRecord(packPath(gen), [&](std::string_view key, std::string_view record) {
-        if (superseded.count(entryFileStem(key))) return;
+    forEachPackedRecord(packPath(gen), [&](std::string_view cacheKey, std::string_view record) {
+        if (superseded.count(entryFileStem(cacheKey))) return;
         // The pack frames each record with the key it was handed, so unlike a
         // tail file - whose name is a hash - this can report the real key.
         //
@@ -313,7 +313,7 @@ void FilesystemIndexAdapter::iterate(
         // the order these two loops run in: a key the tail covers is never
         // yielded from the pack at all, so the core's last-writer-wins overlay
         // has nothing to arbitrate.
-        fn(key, record);
+        fn(cacheKey, record);
     });
 
     for (const auto& p : tailRecords) {
@@ -356,9 +356,9 @@ void FilesystemIndexAdapter::replaceAll(
 
     std::string pack;
     size_t bytes = 0;
-    for (const auto& [key, record] : records) bytes += key.size() + record.size() + 24;
+    for (const auto& [cacheKey, record] : records) bytes += cacheKey.size() + record.size() + 24;
     pack.reserve(bytes);
-    for (const auto& [key, record] : records) pack += framePackedRecord(key, record);
+    for (const auto& [cacheKey, record] : records) pack += framePackedRecord(cacheKey, record);
 
     // Nothing is committed until the pointer moves, so a failure here leaves
     // generation `from` serving reads intact and complete.

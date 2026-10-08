@@ -114,9 +114,9 @@ struct RangeIndexRecord {
 class IRangeIndexStore {
 public:
     virtual ~IRangeIndexStore() = default;
-    virtual void save(const std::string& key, const RangeIndexRecord& rec) = 0;
-    virtual std::optional<RangeIndexRecord> load(const std::string& key) = 0;
-    virtual void erase(const std::string& key) = 0;
+    virtual void save(const std::string& cacheKey, const RangeIndexRecord& rec) = 0;
+    virtual std::optional<RangeIndexRecord> load(const std::string& cacheKey) = 0;
+    virtual void erase(const std::string& cacheKey) = 0;
 };
 
 /**
@@ -134,11 +134,11 @@ public:
 class IMetadataStore {
 public:
     virtual ~IMetadataStore() = default;
-    virtual void save(const std::string& key, const std::string& name,
+    virtual void save(const std::string& cacheKey, const std::string& name,
                       const std::string& json) = 0;
-    virtual std::optional<std::string> load(const std::string& key,
+    virtual std::optional<std::string> load(const std::string& cacheKey,
                                             const std::string& name) = 0;
-    virtual void erase(const std::string& key, const std::string& name) = 0;
+    virtual void erase(const std::string& cacheKey, const std::string& name) = 0;
 };
 
 class MappedFile {
@@ -186,7 +186,7 @@ public:
     explicit RangeStore(std::filesystem::path baseDir);
 
     /**
-     * Opt `key` into a physical storage shape. `Segmented` must be set BEFORE
+     * Opt `cacheKey` into a physical storage shape. `Segmented` must be set BEFORE
      * the first `writeRange` for the key (so bytes land in segment files);
      * calling it on a key that already has sparse data on disk does not migrate
      * existing bytes. `segmentSize` is the fixed segment-file size in bytes
@@ -194,23 +194,23 @@ public:
      * the key's index sidecar so it survives reload. No-op (stays Sparse) when
      * `mode == Sparse`.
      */
-    void setStorageMode(const std::string& key, VideoStorageMode mode,
+    void setStorageMode(const std::string& cacheKey, VideoStorageMode mode,
                         int64_t segmentSize);
 
     /**
-     * Current physical storage shape for `key`: `Segmented` when a segment size
+     * Current physical storage shape for `cacheKey`: `Segmented` when a segment size
      * is recorded (set via setStorageMode / restored on reload), else `Sparse`.
      * Used by the byte-range `get()` path to decide whether a single contiguous
      * file path (`getFilePath`) is meaningful - it only is for `Sparse`; a
      * `Segmented` key's bytes are spread across `<data>.seg.N`, so callers must
      * read ranges via `readRangeInto` (which spans segments) instead.
      */
-    VideoStorageMode getStorageMode(const std::string& key) const;
+    VideoStorageMode getStorageMode(const std::string& cacheKey) const;
 
-    void writeRange(const std::string& key, int64_t fromBytes, const uint8_t* data, size_t length);
+    void writeRange(const std::string& cacheKey, int64_t fromBytes, const uint8_t* data, size_t length);
 
     /**
-     * Install an existing on-disk file as the storage payload for `key` -
+     * Install an existing on-disk file as the storage payload for `cacheKey` -
      * either via `rename(2)` (zero-copy when same filesystem; falls back to
      * copy + unlink across filesystem boundaries when the rename fails with
      * EXDEV) or a plain `copy_file`. After a successful install, the entry's
@@ -221,32 +221,32 @@ public:
      * (source missing / unreadable / cannot create destination directory).
      * On failure the source file is left untouched even with `move = true`.
      *
-     * If `key` already has data on disk, the previous payload is overwritten
+     * If `cacheKey` already has data on disk, the previous payload is overwritten
      * (the new file replaces it). Caller is responsible for ensuring the
      * source is NOT inside the cache's storage tree - passing a path under
      * `getBaseDir()` returns -1 to avoid corrupting the index.
      */
-    int64_t installFile(const std::string& key,
+    int64_t installFile(const std::string& cacheKey,
                         const std::filesystem::path& srcPath,
                         bool move);
 
-    std::optional<std::vector<uint8_t>> readRange(const std::string& key, int64_t fromBytes, int64_t toBytes);
+    std::optional<std::vector<uint8_t>> readRange(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes);
 
     // Zero-copy read: copies from mmap directly into caller-provided buffer.
     // Returns bytes copied, or -1 if range not available.
-    int readRangeInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
+    int readRangeInto(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                       uint8_t* dest, size_t destSize);
 
     struct PartialRead {
         std::vector<uint8_t> data;
         std::vector<ByteRange> coveredRanges;
     };
-    PartialRead readAvailable(const std::string& key, int64_t fromBytes, int64_t toBytes);
+    PartialRead readAvailable(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes);
 
-    RangeMap getRangeMap(const std::string& key);
-    std::vector<ByteRange> getMissing(const std::string& key, int64_t fromBytes, int64_t toBytes);
-    bool isComplete(const std::string& key, int64_t totalSize);
-    int64_t getCachedBytes(const std::string& key);
+    RangeMap getRangeMap(const std::string& cacheKey);
+    std::vector<ByteRange> getMissing(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes);
+    bool isComplete(const std::string& cacheKey, int64_t totalSize);
+    int64_t getCachedBytes(const std::string& cacheKey);
 
     /**
      * Best-effort "does this key have any physical bytes?" used by the strategy
@@ -258,23 +258,23 @@ public:
      * (non-path/opaque backends) returns true, so a caller never deletes data it
      * failed to verify.
      */
-    bool hasPhysicalData(const std::string& key);
+    bool hasPhysicalData(const std::string& cacheKey);
 
     /**
-     * The one file that holds all `totalSize` bytes of `key`, or nullopt when
+     * The one file that holds all `totalSize` bytes of `cacheKey`, or nullopt when
      * there is none: coverage incomplete, segmented storage, or a storage
      * adapter that keeps no files (`caps().mmap` false - SQLite, an encrypting
      * store). Without a file the bytes are read through the adapter with
      * `readRange`/`readRangeInto`; nothing is copied out to disk, so an
      * adapter's bytes never sit anywhere it did not put them.
      */
-    std::optional<std::filesystem::path> wholeFile(const std::string& key, int64_t totalSize);
+    std::optional<std::filesystem::path> wholeFile(const std::string& cacheKey, int64_t totalSize);
 
-    void deleteAll(const std::string& key);
+    void deleteAll(const std::string& cacheKey);
     void deleteAllData();  // wipes every key's data from disk + memory
 
     /**
-     * Drop every byte and all coverage for `key` while keeping its physical
+     * Drop every byte and all coverage for `cacheKey` while keeping its physical
      * identity - filename and segment mode - so an in-flight transfer keeps
      * writing to the same object.
      *
@@ -287,12 +287,12 @@ public:
      * DownloadManager calls it on the first body byte of a whole-asset transfer.
      * Ranged transfers must never call it - accumulating coverage is the point.
      */
-    void resetKey(const std::string& key);
+    void resetKey(const std::string& cacheKey);
 
-    void deleteRange(const std::string& key, int64_t fromBytes, int64_t toBytes);
+    void deleteRange(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes);
 
-    void persistIndex(const std::string& key);
-    void loadIndex(const std::string& key);
+    void persistIndex(const std::string& cacheKey);
+    void loadIndex(const std::string& cacheKey);
 
     /**
      * Inject where per-key coverage is persisted (design §6.5 / p8). When set,
@@ -313,7 +313,7 @@ public:
      * native `.index/` namespace), which is fine since RN-web and RN-native
      * never share a cache directory.
      */
-    std::filesystem::path metadataPath(const std::string& key,
+    std::filesystem::path metadataPath(const std::string& cacheKey,
                                        const std::string& name) const;
 
     /**
@@ -322,11 +322,11 @@ public:
      * blob into the index record), else reads/writes the `metadataPath` file.
      * The JSON payload is opaque here - callers own the schema.
      */
-    void writeMetadata(const std::string& key, const std::string& name,
+    void writeMetadata(const std::string& cacheKey, const std::string& name,
                        const std::string& json);
-    std::optional<std::string> readMetadata(const std::string& key,
+    std::optional<std::string> readMetadata(const std::string& cacheKey,
                                             const std::string& name);
-    void eraseMetadata(const std::string& key, const std::string& name);
+    void eraseMetadata(const std::string& cacheKey, const std::string& name);
 
     /**
      * Inject where per-key metadata sidecars are persisted (design §6.5 / p8).
@@ -362,20 +362,20 @@ public:
 
     std::filesystem::path getBaseDir() const { return baseDir_; }
 
-    void setFilename(const std::string& key, const std::string& filename);
-    std::string getFilename(const std::string& key) const;
-    /** Where `key`'s sparse file lives (or will), not existence-checked. Empty
+    void setFilename(const std::string& cacheKey, const std::string& filename);
+    std::string getFilename(const std::string& cacheKey) const;
+    /** Where `cacheKey`'s sparse file lives (or will), not existence-checked. Empty
      *  for a storage adapter that keeps no files. */
-    std::filesystem::path getFilePath(const std::string& key) const;
+    std::filesystem::path getFilePath(const std::string& cacheKey) const;
 
     /**
-     * The on-disk directory that *exclusively* holds `key`'s data, or nullopt
+     * The on-disk directory that *exclusively* holds `cacheKey`'s data, or nullopt
      * when the active layout co-locates multiple keys in one directory (Flat /
      * Mirror) and thus has no per-key directory to reclaim. Enables `sync()` to
      * precisely identify orphan directories - every top-level dir that maps to no
      * live key - instead of the old empty-dir heuristic (design §9.7 #6).
      */
-    std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& key) const;
+    std::optional<std::filesystem::path> exclusiveKeyDir(const std::string& cacheKey) const;
 
 private:
     /** Hand `adapter` this store's layout/filename policy (no-op for backends
@@ -395,12 +395,12 @@ private:
     // stored in `Segmented` mode; absent / 0 means `Sparse` (single file).
     std::unordered_map<std::string, int64_t> segmentSizes_;
 
-    std::string hashKey(const std::string& key) const;
+    std::string hashKey(const std::string& cacheKey) const;
     /** Body of `loadIndex`. Caller must hold `mutex_`. */
-    void loadIndexLocked(const std::string& key);
+    void loadIndexLocked(const std::string& cacheKey);
     /// `persistIndex` without the lock, for callers that already hold it.
-    void persistIndexLocked(const std::string& key);
-    /** Lazy cold-fromBytes hydration: when `key` has no in-memory coverage yet,
+    void persistIndexLocked(const std::string& cacheKey);
+    /** Lazy cold-fromBytes hydration: when `cacheKey` has no in-memory coverage yet,
      *  load the persisted record once (marking the attempt with an empty map
      *  so misses don't re-hit the store). Restores streamed/warmed coverage
      *  after a process restart on every read/write accessor - without it,
@@ -408,10 +408,10 @@ private:
      *  happened to pass through StrategyEngine's own hydration, and a
      *  post-restart `writeRange` could clobber previously persisted coverage.
      *  Caller must hold `mutex_`. */
-    void hydrateLocked(const std::string& key);
+    void hydrateLocked(const std::string& cacheKey);
     /** Physical object key for the storage adapter: `<key>` (sparse) or
      *  `<key>#seg<N>` (segmented). Only used when `storageAdapter_` is set. */
-    static std::string physSegKey(const std::string& key, int64_t segIndex);
+    static std::string physSegKey(const std::string& cacheKey, int64_t segIndex);
     /** Physical key (`<key>` sparse / `<key>#seg<N>` segmented) → on-disk path,
      *  applying the Mirror/Flat/Hashed layout + filename policy. This is the
      *  `PathResolver` handed to the default FilesystemStorageAdapter. Never
@@ -421,26 +421,26 @@ private:
      *  `caps().mmap` and exposes an existing `filePath()` (sparse FS). Returns
      *  nullopt otherwise (segmented / non-mmap backend), so the caller falls back
      *  to `readViaAdapter`. Caller must hold `mutex_`. */
-    std::optional<MappedFile> mapWholeLocked(const std::string& key);
-    /** Segment-file size for `key`, or 0 when the key is stored sparse.
+    std::optional<MappedFile> mapWholeLocked(const std::string& cacheKey);
+    /** Segment-file size for `cacheKey`, or 0 when the key is stored sparse.
      *  Caller must hold `mutex_`. */
-    int64_t segmentSizeFor(const std::string& key) const;
+    int64_t segmentSizeFor(const std::string& cacheKey) const;
     /** Physical path of segment `segIndex` for a segmented key (`<data>.seg.N`).
      *  Caller must hold `mutex_`. */
-    std::filesystem::path segmentPath(const std::string& key,
+    std::filesystem::path segmentPath(const std::string& cacheKey,
                                       int64_t segIndex) const;
-    /** Read `[fromBytes,toBytes)` for `key` via `storageAdapter_` (segmented across
+    /** Read `[fromBytes,toBytes)` for `cacheKey` via `storageAdapter_` (segmented across
      *  `<key>#seg<N>` or sparse `<key>`). Returns bytes read or -1. Caller must
      *  hold `mutex_`, have verified coverage, and have `storageAdapter_` set. */
-    int64_t readViaAdapter(const std::string& key, int64_t segSize,
+    int64_t readViaAdapter(const std::string& cacheKey, int64_t segSize,
                            int64_t fromBytes, int64_t toBytes, uint8_t* dest);
     /** Returns the explicit filename set via setFilename(), or empty string
      *  if none - never the synthetic `data.bin` default. Used by dataPath
      *  to distinguish "user picked a name" from "no name yet". */
-    std::string lookupFilename(const std::string& key) const;
-    std::filesystem::path keyDir(const std::string& key) const;
-    std::filesystem::path dataPath(const std::string& key) const;
-    std::filesystem::path indexPath(const std::string& key) const;
+    std::string lookupFilename(const std::string& cacheKey) const;
+    std::filesystem::path keyDir(const std::string& cacheKey) const;
+    std::filesystem::path dataPath(const std::string& cacheKey) const;
+    std::filesystem::path indexPath(const std::string& cacheKey) const;
 };
 
 }  // namespace mediacache

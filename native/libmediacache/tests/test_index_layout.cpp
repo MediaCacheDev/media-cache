@@ -57,20 +57,20 @@ namespace {
  */
 class SpyIndexAdapter : public IIndexAdapter {
 public:
-    std::optional<std::string> getEntry(std::string_view key) override {
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(m_);
-        auto it = entries_.find(std::string(key));
+        auto it = entries_.find(std::string(cacheKey));
         if (it == entries_.end()) return std::nullopt;
         return it->second;
     }
-    void putEntry(std::string_view key, std::string_view recordJson) override {
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override {
         std::lock_guard<std::mutex> lk(m_);
-        entries_[std::string(key)] = std::string(recordJson);
+        entries_[std::string(cacheKey)] = std::string(recordJson);
         calls_.push_back("putEntry");
     }
-    void removeEntry(std::string_view key) override {
+    void removeEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(m_);
-        entries_.erase(std::string(key));
+        entries_.erase(std::string(cacheKey));
         calls_.push_back("removeEntry");
     }
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
@@ -98,18 +98,18 @@ public:
     }
 
     // Tier 2, so the granular-chunks path can be exercised for real.
-    void putChunk(std::string_view parentKey, std::string_view chunkId,
+    void putChunk(std::string_view parentCacheKey, std::string_view chunkId,
                   std::string_view chunkJson) override {
         std::lock_guard<std::mutex> lk(m_);
-        chunks_[std::string(parentKey)][std::string(chunkId)] = std::string(chunkJson);
+        chunks_[std::string(parentCacheKey)][std::string(chunkId)] = std::string(chunkJson);
     }
-    void removeChunk(std::string_view parentKey, std::string_view chunkId) override {
+    void removeChunk(std::string_view parentCacheKey, std::string_view chunkId) override {
         std::lock_guard<std::mutex> lk(m_);
-        chunks_[std::string(parentKey)].erase(std::string(chunkId));
+        chunks_[std::string(parentCacheKey)].erase(std::string(chunkId));
     }
-    void removeChunks(std::string_view parentKey) override {
+    void removeChunks(std::string_view parentCacheKey) override {
         std::lock_guard<std::mutex> lk(m_);
-        chunks_.erase(std::string(parentKey));
+        chunks_.erase(std::string(parentCacheKey));
     }
     void iterateChunks(const std::function<void(std::string_view, std::string_view,
                                                 std::string_view)>& fn) override {
@@ -145,9 +145,9 @@ public:
         std::lock_guard<std::mutex> lk(m_);
         return entries_.size();
     }
-    bool hasRecord(const std::string& key) const {
+    bool hasRecord(const std::string& cacheKey) const {
         std::lock_guard<std::mutex> lk(m_);
-        return entries_.count(key) != 0;
+        return entries_.count(cacheKey) != 0;
     }
 
     std::atomic<int> iterateCalls{0};
@@ -173,10 +173,10 @@ public:
     std::atomic<int> lastCount{0};
 };
 
-CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
+CacheEntry makeEntry(const std::string& cacheKey, int64_t cachedBytes = 1000) {
     CacheEntry e;
-    e.key = key;
-    e.url = "https://example.com/" + key;
+    e.cacheKey = cacheKey;
+    e.url = "https://example.com/" + cacheKey;
     e.totalSize = 5000;
     e.cachedBytes = cachedBytes;
     e.createdAt = 1'000'000;
@@ -190,8 +190,8 @@ CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
  * `write(2)` - a few hundred bytes lands in one and a truncating write would
  * look atomic by luck.
  */
-CacheEntry makeFatEntry(const std::string& key, int64_t cachedBytes = 1000) {
-    CacheEntry e = makeEntry("key-with-a-deliberately-long-name-" + key, cachedBytes);
+CacheEntry makeFatEntry(const std::string& cacheKey, int64_t cachedBytes = 1000) {
+    CacheEntry e = makeEntry("key-with-a-deliberately-long-name-" + cacheKey, cachedBytes);
     for (int i = 0; i < 24; ++i) e.tags.push_back("padding-tag-number-" + std::to_string(i));
     e.etag = "\"" + std::string(120, 'e') + "\"";
     e.lastModified = std::string(120, 'm');
@@ -204,8 +204,8 @@ CacheEntry makeFatEntry(const std::string& key, int64_t cachedBytes = 1000) {
  * atomic by accident. This clears that by two orders of magnitude, so a
  * non-atomic write genuinely publishes a prefix.
  */
-CacheEntry makeHugeEntry(const std::string& key, int64_t cachedBytes = 1000) {
-    CacheEntry e = makeEntry(key, cachedBytes);
+CacheEntry makeHugeEntry(const std::string& cacheKey, int64_t cachedBytes = 1000) {
+    CacheEntry e = makeEntry(cacheKey, cachedBytes);
     for (int i = 0; i < 3000; ++i)
         e.tags.push_back("padding-tag-number-" + std::to_string(i) + "-" + std::string(40, 'p'));
     return e;
@@ -216,10 +216,10 @@ CacheEntry makeHugeEntry(const std::string& key, int64_t cachedBytes = 1000) {
  * every field back, so a hand-written record has to carry the whole shape -
  * hence building it from a real entry rather than trimming a literal.
  */
-std::string recordJson(const std::string& key, int64_t cachedBytes) {
-    const CacheEntry e = makeEntry(key, cachedBytes);
+std::string recordJson(const std::string& cacheKey, int64_t cachedBytes) {
+    const CacheEntry e = makeEntry(cacheKey, cachedBytes);
     nlohmann::json j = {
-        {"key", e.key},           {"url", e.url},
+        {"cacheKey", e.cacheKey},      {"url", e.url},
         {"totalSize", e.totalSize}, {"cachedBytes", e.cachedBytes},
         {"createdAt", e.createdAt},
         {"lastAccessedAt", e.lastAccessedAt}, {"expiresAt", 0},
@@ -495,7 +495,7 @@ TEST(IndexLayout, HalfParseableLegacyArrayLeavesNoPhantomEntries) {
     // the first in memory describing bytes nothing backs - counted against the
     // budget forever, with no record to contradict it.
     adapter->setMeta(R"({"lastActiveAt":1,"entries":[)" + recordJson("ghost", 1) +
-                     R"(,{"key":"broken","totalSize":"not-a-number"}]})");
+                     R"(,{"cacheKey":"broken","totalSize":"not-a-number"}]})");
     adapter->putEntry("real", recordJson("real", 5));
 
     CacheIndex idx(adapter);

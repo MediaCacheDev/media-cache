@@ -81,8 +81,8 @@ public:
      * Unset means "assume nothing is in flight", which is right for a standalone
      * engine and for most of the test suite.
      */
-    void setInFlightKeysProvider(std::function<std::vector<std::string>()> provider) {
-        inFlightKeys_ = std::move(provider);
+    void setInFlightCacheKeysProvider(std::function<std::vector<std::string>()> provider) {
+        inFlightCacheKeys_ = std::move(provider);
     }
 
     /**
@@ -117,7 +117,7 @@ private:
     CacheIndex& index_;
     RangeStore& store_;
     EventEmitter& events_;
-    std::function<std::vector<std::string>()> inFlightKeys_;
+    std::function<std::vector<std::string>()> inFlightCacheKeys_;
     std::thread syncThread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> startupDone_{false};

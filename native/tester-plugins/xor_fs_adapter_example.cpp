@@ -41,21 +41,21 @@ public:
     }
     void attachLog(const mediacache::log::Logger& log) override { files_.attachLog(log); }
 
-    void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override {
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* data, size_t n) override {
         if (!data || n == 0) return;
         std::vector<uint8_t> sealed(data, data + n);
         apply(sealed.data(), n, off);
-        files_.writeAt(key, off, sealed.data(), n);
+        files_.writeAt(cacheKey, off, sealed.data(), n);
     }
 
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
-        int64_t n = files_.readAt(key, off, len, dst);
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override {
+        int64_t n = files_.readAt(cacheKey, off, len, dst);
         if (n > 0) apply(dst, static_cast<size_t>(n), off);
         return n;
     }
 
-    int64_t size(std::string_view key) override { return files_.size(key); }
-    void remove(std::string_view key) override { files_.remove(key); }
+    int64_t size(std::string_view cacheKey) override { return files_.size(cacheKey); }
+    void remove(std::string_view cacheKey) override { files_.remove(cacheKey); }
     int64_t totalBytes() override { return files_.totalBytes(); }
 
     // Neither fast path: mapping the file, or adopting a downloaded one by

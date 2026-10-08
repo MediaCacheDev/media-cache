@@ -144,7 +144,7 @@ typedef struct {
     const char* uri;
     int from_cache;
     int64_t size_bytes;
-    const char* key;
+    const char* cache_key;
     const char* _Nullable error;  /* NULL when no error; set on CacheOnly miss etc. */
 } mc_get_result_t;
 
@@ -167,7 +167,7 @@ typedef struct {
     int header_count;             /* number of header key-value pairs */
     /* Signed URL resolver callback: given a key, writes fresh signed URL to url_out.
        Returns expires_at epoch ms (0 = unknown), -1 on error. NULL = no signed URLs. */
-    int64_t (* _Nullable resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* _Nullable ctx);
+    int64_t (* _Nullable resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* _Nullable ctx);
     void* _Nullable resolve_signed_url_ctx; /* opaque context for the callback */
     int pinned;                   /* boolean: if 1, pin the entry after get */
     int include_query_string;     /* -1 = use config default, 0 = false, 1 = true */
@@ -197,10 +197,10 @@ typedef struct {
 void mc_get_options_init(mc_get_options_t* options);
 
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
-int mc_has(mc_cache_t cache, const char* key);
+int mc_has(mc_cache_t cache, const char* cache_key);
 
 /* Invalidation */
-void mc_invalidate(mc_cache_t cache, const char* key);
+void mc_invalidate(mc_cache_t cache, const char* cache_key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 
@@ -218,23 +218,23 @@ typedef enum {
 #define MC_DOWNLOAD_MODE_DEFAULT     -1  /* Use cache-level download_mode */
 
 /* Streaming. `cache_strategy` is a strategy type; NULL = the cache level. */
-mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* key, const char* url,
+mc_session_t _Nullable mc_create_session(mc_cache_t cache, const char* cache_key, const char* url,
                                          int download_mode, const char* _Nullable cache_strategy);
 /* Streaming with the full per-request option bundle (mc_get_options_t) - makes
    the streamed video a first-class cache entry honouring
    ttl/tags/headers/priority/retry/pinned/signed-URL/version on its range
    fetches. The video shape for the stream travels in `options`. `options` may
    be NULL (equivalent to mc_create_session). */
-mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+mc_session_t _Nullable mc_create_session_opts(mc_cache_t cache, const char* cache_key, const char* url,
                                               int download_mode, const char* _Nullable cache_strategy,
                                               const mc_get_options_t* _Nullable options);
 
 /* 1 if `type` is a built-in strategy or has a registered C++ factory, else 0. */
 int mc_is_known_strategy_type(const char* _Nullable type);
 void mc_destroy_session(mc_session_t _Nullable session);
-/* Blocking read of what the cache holds for `key`; never a network-only
+/* Blocking read of what the cache holds for `cache_key`; never a network-only
    session's bytes. A player reads its own session with mc_session_read_blocking. */
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+int mc_read_blocking(mc_cache_t cache, const char* cache_key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
 /* A player's blocking read of what `session` streams: a network-only session's
    bytes come from its memory buffer, any other's from the cache. Returns bytes
@@ -250,16 +250,16 @@ void mc_session_player_idle(mc_session_t session);
 int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
 /* Buffered ranges - returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1]) */
-int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+int mc_get_buffered_ranges(mc_cache_t cache, const char* cache_key,
                            int64_t* out_ranges, int max_ranges);
 
 /* Total size */
-int64_t mc_get_total_size(mc_cache_t cache, const char* key);
+int64_t mc_get_total_size(mc_cache_t cache, const char* cache_key);
 
 /* Downloads */
-void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+void mc_enqueue_download(mc_cache_t cache, const char* cache_key, const char* url,
                          int64_t from_bytes, int64_t to_bytes, int priority);
-void mc_cancel_download(mc_cache_t cache, const char* key);
+void mc_cancel_download(mc_cache_t cache, const char* cache_key);
 
 /* Stats */
 typedef struct {
@@ -302,7 +302,7 @@ void mc_reset_metrics(mc_cache_t cache);
 
 /* Audit */
 typedef struct {
-    const char* key;
+    const char* cache_key;
     const char* url;
     int64_t total_size;
     int64_t cached_bytes;
@@ -320,7 +320,7 @@ typedef struct {
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
 int mc_entry_count(mc_cache_t cache);
-int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);
+int mc_get_entry(mc_cache_t cache, const char* cache_key, mc_entry_t* entry);
 
 /* Sync */
 typedef struct {
@@ -340,7 +340,7 @@ void mc_set_online(void* observer, int online);
 /* Compute an ideal capacity from video totalSize (bytes) and duration (ms). */
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
 /* Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]). */
-void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+void mc_resize_tee(mc_cache_t cache, const char* cache_key, size_t capacity);
 
 /* Sweep & activity */
 void mc_mark_active(mc_cache_t cache);
@@ -349,14 +349,14 @@ int mc_run_idle_sweep(mc_cache_t cache);
 int mc_run_background_sweep(mc_cache_t cache);
 
 /* Pin / unpin - pinned entries survive eviction policies and sweeps (only TTL removes them) */
-void mc_pin(mc_cache_t cache, const char* key);
-void mc_unpin(mc_cache_t cache, const char* key);
+void mc_pin(mc_cache_t cache, const char* cache_key);
+void mc_unpin(mc_cache_t cache, const char* cache_key);
 
 /* Change what unit an existing video evicts by. `mode` is mc_video_shape_t.
    Returns 0 when the entry cannot honour it - a whole-stored video has no
    chunks to reclaim. */
-int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode);
-int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* cache_key, int mode);
+int mc_list_chunks(mc_cache_t cache, const char* cache_key, mc_entry_t* entries, int max_entries);
 
 /* Events - full struct payload (mirrors mc_event_t in mediacache.h). For
    CacheProgress (event_type 17): bytes_received = cachedBytes,
@@ -364,7 +364,7 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
    [from_bytes, from_bytes+range_length) is the range that just changed. */
 typedef struct {
     int event_type;
-    const char* key;
+    const char* cache_key;
     int64_t size_bytes;
     double percent;
     const char* _Nullable reason;
@@ -378,7 +378,7 @@ typedef struct {
 typedef void (*mc_event_callback_t)(const mc_event_t* ev, void* _Nullable user_data);
 int mc_on_event(mc_cache_t cache, int event_type,
                 mc_event_callback_t callback, void* _Nullable user_data);
-int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+int mc_on_event_for_cache_key(mc_cache_t cache, int event_type, const char* cache_key,
                         mc_event_callback_t callback, void* _Nullable user_data);
 /* Owned-delivery variant for async consumers (e.g. Dart FFI
    NativeCallable.listener): the callback receives a heap-allocated, deep-copied

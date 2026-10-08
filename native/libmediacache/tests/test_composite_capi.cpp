@@ -133,9 +133,9 @@ TEST_F(CompositeCapiTest, TtlForwardedToMember) {
 TEST_F(CompositeCapiTest, GetRangeCacheOnlyServesWindow) {
     const char* url = "https://x/video.mp4";
     auto data = makeData(500, 0);
-    char key[256];
+    char cacheKey[256];
     int rc = mc_put(cache_, url, data.data(),
-                    static_cast<int64_t>(data.size()), nullptr, key, sizeof(key));
+                    static_cast<int64_t>(data.size()), nullptr, cacheKey, sizeof(cacheKey));
     ASSERT_EQ(rc, 0);  // mc_put returns 0 on success; key written to key_out
 
     mc_get_options_t o;

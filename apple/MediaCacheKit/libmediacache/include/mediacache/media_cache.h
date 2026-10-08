@@ -419,7 +419,7 @@ public:
      * answers false - the partial bytes are discarded rather than kept as an
      * entry that looks cached (docs/partial-bytes-cancellation-and-coverage.md).
      */
-    bool has(const std::string& urlOrKey);
+    bool has(const std::string& urlOrCacheKey);
     /**
      * Warm the cache with N URLs, low priority, fire-and-forget. See
      * {@link StrategyEngine::prefetch}: each item runs the full `get()` path
@@ -433,7 +433,7 @@ public:
                   const GetOptions& shared = {});
 
     // Invalidation
-    void invalidate(const std::string& key,
+    void invalidate(const std::string& cacheKey,
                     InvalidationMode mode = InvalidationMode::Hard);
     /**
      * Invalidate a known set of keys in one call, returning how many of them
@@ -457,25 +457,25 @@ public:
      * answers - so this is how a UI explains itself: `suppressUntil` turns a
      * dead icon into "unavailable, retrying in 2 min".
      */
-    std::optional<FailureRecord> getFailure(const std::string& urlOrKey) const;
+    std::optional<FailureRecord> getFailure(const std::string& urlOrCacheKey) const;
 
     /**
      * Forget this key's failures, so the next request goes to the network
      * whatever the window said - the "try again" button. Returns false when
      * there was nothing to forget.
      */
-    bool clearFailure(const std::string& urlOrKey);
+    bool clearFailure(const std::string& urlOrCacheKey);
 
     /** Forget every failure record. Returns how many were dropped. */
     int clearFailures();
 
     // Streaming
     std::shared_ptr<StreamingSession> createStreamingSession(
-        const std::string& key, const std::string& url,
+        const std::string& cacheKey, const std::string& url,
         StreamingConfig config = {});
 
     /**
-     * Feed-style prefetch: register `key` as a first-class cache entry (same
+     * Feed-style prefetch: register `cacheKey` as a first-class cache entry (same
      * entry policy/storage shape as `createStreamingSession`) and warm just its
      * head - `bytes` (preferred) or `seconds` of the fromBytes - then forget it. No
      * live session is returned; the warm continues in the DownloadManager and a
@@ -503,23 +503,23 @@ public:
      * A progressive URL under a network-only strategy is not warmed at all:
      * nothing fetched may be kept, so there is nothing for playback to find.
      */
-    void prefetchStream(const std::string& key, const std::string& url,
+    void prefetchStream(const std::string& cacheKey, const std::string& url,
                         int64_t bytes = 0, int64_t seconds = 0,
                         StreamingConfig config = {},
                         int variantPreference = 0, int64_t maxBitrate = -1);
 
     /**
-     * Block until the cache holds `[fromBytes, toBytes)` of `key`, then read
+     * Block until the cache holds `[fromBytes, toBytes)` of `cacheKey`, then read
      * it. Only the cache: a network-only session's bytes are its own, read
      * with `readSessionBlocking`.
      */
     std::optional<std::vector<uint8_t>> readBlocking(
-        const std::string& key, int64_t fromBytes, int64_t toBytes,
+        const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
     // Zero-copy: blocks until range available, then copies via mmap into dest.
     int readBlockingInto(
-        const std::string& key, int64_t fromBytes, int64_t toBytes,
+        const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
         uint8_t* dest, size_t destSize,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
 
@@ -543,7 +543,7 @@ public:
     // Returns nullopt if the key is unknown, incomplete, or the file cannot be mapped -
     // and when there is no file to map: segmented storage, or a storage adapter
     // that keeps no files (read those with readBlocking).
-    std::optional<MappedFile> mapFile(const std::string& key);
+    std::optional<MappedFile> mapFile(const std::string& cacheKey);
 
     // Query & Audit
     struct CacheStats {
@@ -556,17 +556,17 @@ public:
     };
     CacheStats stats() const;
 
-    std::optional<CacheEntry> getMetadata(const std::string& key) const;
+    std::optional<CacheEntry> getMetadata(const std::string& cacheKey) const;
     /**
      * The cached asset's full size in bytes, -1 when unknown. A network-only
      * session's size is its own (`StreamingSession::totalSize`): the cached
      * copy may be another version of the asset.
      */
-    int64_t getTotalSize(const std::string& key) const;
+    int64_t getTotalSize(const std::string& cacheKey) const;
     std::vector<CacheEntry> listAll() const;
-    std::vector<CacheEntry> listChunks(const std::string& key) const;
+    std::vector<CacheEntry> listChunks(const std::string& cacheKey) const;
     std::vector<CacheEntry> listByTag(const std::string& tag) const;
-    std::vector<ByteRange> getBufferedRanges(const std::string& key) const;
+    std::vector<ByteRange> getBufferedRanges(const std::string& cacheKey) const;
 
     CacheMetrics getMetrics() const;
     /** The cache-level strategy's type, as the strategy engine resolved it. */
@@ -607,8 +607,8 @@ public:
 
     // Sweep & Activity
     void markActive();
-    void pin(const std::string& key);
-    void unpin(const std::string& key);
+    void pin(const std::string& cacheKey);
+    void unpin(const std::string& cacheKey);
     /**
      * Change what eviction reclaims for an existing video entry.
      *
@@ -617,7 +617,7 @@ public:
      * first write, so accepting that would leave an entry that advertises
      * chunk-level reclaim while every chunk eviction frees nothing.
      */
-    bool setVideoEvictionMode(const std::string& key, VideoShape mode);
+    bool setVideoEvictionMode(const std::string& cacheKey, VideoShape mode);
     int runProactiveSweep();
     int runIdleSweep();
     int runBackgroundSweep();
@@ -643,7 +643,7 @@ public:
     // Downloads
 
     /**
-     * Stop the download for `key`, unconditionally.
+     * Stop the download for `cacheKey`, unconditionally.
      *
      * This is the imperative form: it aborts the transfer and discards its
      * partial bytes even when other `get()` callers are still waiting on them,
@@ -653,10 +653,10 @@ public:
      * waning interest is the two-argument overload below, which is what an
      * SDK's `handle.cancel()` uses.
      */
-    void cancelDownload(const std::string& key);
+    void cancelDownload(const std::string& cacheKey);
 
     /**
-     * Withdraw one caller's interest in `key`, identified by the `requestId`
+     * Withdraw one caller's interest in `cacheKey`, identified by the `requestId`
      * that caller passed in its {@link GetOptions}, and stop the download only
      * if nobody else is waiting on it.
      *
@@ -675,10 +675,10 @@ public:
      * behaviour. An in-flight `prefetch()` counts as an interested caller, so it
      * holds a download up against handle cancels for as long as it runs.
      */
-    void cancelDownload(const std::string& key, uint64_t requestId);
+    void cancelDownload(const std::string& cacheKey, uint64_t requestId);
 
     void cancelAllDownloads();
-    void setPriority(const std::string& key, DownloadPriority priority);
+    void setPriority(const std::string& cacheKey, DownloadPriority priority);
 
     // Subsystem access (for platform bindings)
     RangeStore& rangeStore();
@@ -707,7 +707,7 @@ public:
 
     /** Outcome of {@link warmVideoSection}. `error` is empty on success. */
     struct WarmSectionResult {
-        std::string parentKey;   // single composite entry the members live under
+        std::string parentCacheKey;   // single composite entry the members live under
         std::string format;      // "hls" | "dash" | "" (unresolved)
         int membersWarmed = 0;   // segments/keys/init successfully materialised
         int membersFailed = 0;   // members that failed to fetch (best-effort)
@@ -785,12 +785,12 @@ public:
      * `mc_set_progress_cadence` / `mc_clear_progress_cadence`.
      */
     enum class ProgressKind { Download = 0, Cache = 1 };
-    void setProgressCadence(ProgressKind kind, const std::string& key,
+    void setProgressCadence(ProgressKind kind, const std::string& cacheKey,
                             int intervalMs, int64_t minBytes);
-    void clearProgressCadence(ProgressKind kind, const std::string& key);
+    void clearProgressCadence(ProgressKind kind, const std::string& cacheKey);
 
 private:
-    // Builds the streaming session for `key`/`url`: signed-URL resolve, entry
+    // Builds the streaming session for `cacheKey`/`url`: signed-URL resolve, entry
     // registration (TTL/tags/pinned/priority/granularity/storage-mode) and
     // construction - everything `createStreamingSession` does *except* kicking
     // the head-warm. Shared by `createStreamingSession` and `prefetchStream`,
@@ -798,7 +798,7 @@ private:
     // Resolves the effective prefetch bytes/seconds (session override over the
     // cache-level `VideoPrefetchDefaults`) into the out-params.
     std::shared_ptr<StreamingSession> makeStreamingSession(
-        const std::string& key, const std::string& url, StreamingConfig config,
+        const std::string& cacheKey, const std::string& url, StreamingConfig config,
         int64_t& outPrefetchBytes, int64_t& outPrefetchSeconds);
 
     // Upsert + stamp the parent CacheEntry for a VideoMemberStore when its
@@ -807,7 +807,7 @@ private:
     // priority/retry/credentials/headers/strategy) through the same
     // `applyRequestDefaultsToEntry` path get()/stream() use, so the video obeys
     // the 3-tier (per-call > entry > cache config) inheritance model.
-    void applyVideoParentEntry(const std::string& parentKey,
+    void applyVideoParentEntry(const std::string& parentCacheKey,
                                const std::string& url,
                                const VideoMemberStoreConfig& config);
 
@@ -816,24 +816,24 @@ private:
     // §8.1) incrementally - a write upserts one ChunkMeta, an evict drops it.
     // No-op until the parent entry is registered (first member write registers it
     // via applyVideoParentEntry, which seeds the table from current members).
-    void onCompositeCoverageChanged(const std::string& parentKey,
+    void onCompositeCoverageChanged(const std::string& parentCacheKey,
                                     const CoverageChange& change);
 
-    // Emit the first-class CacheProgress event for `key` after a streamed write
+    // Emit the first-class CacheProgress event for `cacheKey` after a streamed write
     // grew coverage by `[fromBytes, fromBytes+rangeLength)`. Gated on a live
     // `CacheProgress` listener and coalesced per key by `cacheProgressIntervalMs`
     // / `cacheProgressMinBytes` (config), so it stays cheap under high chunk
     // rates. The terminal state (cachedBytes >= totalSize) always flushes. Cheap
     // no-op when nobody is subscribed. The full merged buffered range set is
-    // attached to the payload only when a subscriber for `key` asked for ranges
+    // attached to the payload only when a subscriber for `cacheKey` asked for ranges
     // (see EventEmitter::keyWantsRanges) - otherwise scalars + delta only.
-    void maybeEmitCacheProgress(const std::string& key,
+    void maybeEmitCacheProgress(const std::string& cacheKey,
                                 int64_t fromBytes, int64_t rangeLength);
 
     // Shared put helpers (used by both `put()` and `putFromPath()`).
-    std::string resolvePutKey(const std::string& urlOrEmpty,
+    std::string resolvePutCacheKey(const std::string& urlOrEmpty,
                               const GetOptions& opts);
-    void finaliseStoredEntry(const std::string& key,
+    void finaliseStoredEntry(const std::string& cacheKey,
                              const std::string& urlOrEmpty,
                              int64_t storedBytes,
                              const GetOptions& opts,
@@ -878,7 +878,7 @@ private:
     // The spawned warm holds a member store referencing cache-owned subsystems,
     // so the destructor waits (via warmCv_) for all in-flight warms to drain
     // before those subsystems are torn down.
-    bool tryPrefetchAdaptiveSection(const std::string& key,
+    bool tryPrefetchAdaptiveSection(const std::string& cacheKey,
                                     const std::string& url,
                                     const StreamingConfig& config,
                                     VariantSelector variant);
@@ -888,7 +888,7 @@ private:
     bool shuttingDownWarms_ = false;
 
     /** Index lookup for `has()`: an entry exists and is not a coverage stub. */
-    bool hasRealEntry(const std::string& key) const;
+    bool hasRealEntry(const std::string& cacheKey) const;
 
     // ── Synchronous-operation teardown barrier ─────────────────────────────
     // Binding layers (RN / Flutter / Capacitor on Android + iOS, and the C

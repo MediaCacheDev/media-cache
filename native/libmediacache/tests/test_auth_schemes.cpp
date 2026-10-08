@@ -469,7 +469,7 @@ TEST_F(AuthTest, A401OnAReusedSignatureNeitherReMintsNorInvalidatesTheCachedCopy
 }
 
 TEST_F(AuthTest, ASignedUrlAndAnAuthHeaderCanBeUsedTogether) {
-    const std::string key = "tenants/acme/logo.png";
+    const std::string cacheKey = "tenants/acme/logo.png";
     const std::string signedUrl = "https://origin.test/signed/logo.png?sig=abc";
 
     mockHttp->setResponder(signedUrl, [](const HttpRequest& req) {
@@ -478,7 +478,7 @@ TEST_F(AuthTest, ASignedUrlAndAnAuthHeaderCanBeUsedTogether) {
     });
 
     GetOptions opts = withHeader("X-Tenant", "acme");
-    opts.cacheKey = key;
+    opts.cacheKey = cacheKey;
     opts.resolveSignedUrl = [signedUrl](const std::string&) {
         return SignedUrlResult{signedUrl, 0};
     };

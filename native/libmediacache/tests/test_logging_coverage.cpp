@@ -255,8 +255,8 @@ TEST(LoggingCoverage, AnUnwritableStorageAdapterSaysSoRatherThanLosingBytes) {
     const auto blocker = dir / "not-a-dir";
     { std::ofstream(blocker) << "x"; }
     FilesystemStorageAdapter adapter(
-        [&](std::string_view key) -> std::optional<fs::path> {
-            return blocker / std::string(key);
+        [&](std::string_view cacheKey) -> std::optional<fs::path> {
+            return blocker / std::string(cacheKey);
         },
         dir);
     adapter.attachLog(log::Logger(std::shared_ptr<log::LogTarget>(&target, [](log::LogTarget*) {})));
@@ -335,7 +335,7 @@ TEST(LoggingCoverage, AThrowingListenerIsNamedRatherThanSwallowed) {
 
     CacheEvent ev{};
     ev.type = EventType::CacheHit;
-    ev.key = "k";
+    ev.cacheKey = "k";
     emitter.emit(ev);
 
     // The second listener still ran - containment is the point - but the first
@@ -388,7 +388,7 @@ TEST(LoggingCoverage, EvictionThatCannotFreeAnythingExplainsItself) {
     // public API enforces the limit on the way in, so a cache can never be left
     // holding an unevictable entry through `get()` alone.
     CacheEntry e;
-    e.key = "pinned";
+    e.cacheKey = "pinned";
     e.url = "https://example.com/pinned";
     e.totalSize = e.cachedBytes = 8192;
     e.complete = true;

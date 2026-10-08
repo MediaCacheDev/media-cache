@@ -16,49 +16,49 @@ protected:
         collector = std::make_unique<MetricsCollector>(emitter);
     }
 
-    void emitHit(const std::string& key, int64_t sizeBytes = 0, double latencyMs = 0) {
+    void emitHit(const std::string& cacheKey, int64_t sizeBytes = 0, double latencyMs = 0) {
         CacheEvent e{};
         e.type = EventType::CacheHit;
-        e.key = key;
+        e.cacheKey = cacheKey;
         e.sizeBytes = sizeBytes;
         e.latencyMs = latencyMs;
         emitter.emit(e);
     }
 
-    void emitMiss(const std::string& key) {
+    void emitMiss(const std::string& cacheKey) {
         CacheEvent e{};
         e.type = EventType::CacheMiss;
-        e.key = key;
+        e.cacheKey = cacheKey;
         emitter.emit(e);
     }
 
-    void emitDownloadStarted(const std::string& key) {
+    void emitDownloadStarted(const std::string& cacheKey) {
         CacheEvent e{};
         e.type = EventType::DownloadStarted;
-        e.key = key;
+        e.cacheKey = cacheKey;
         emitter.emit(e);
     }
 
-    void emitDownloadCompleted(const std::string& key, int64_t sizeBytes = 0, double latencyMs = 0) {
+    void emitDownloadCompleted(const std::string& cacheKey, int64_t sizeBytes = 0, double latencyMs = 0) {
         CacheEvent e{};
         e.type = EventType::DownloadCompleted;
-        e.key = key;
+        e.cacheKey = cacheKey;
         e.sizeBytes = sizeBytes;
         e.latencyMs = latencyMs;
         emitter.emit(e);
     }
 
-    void emitDownloadFailed(const std::string& key) {
+    void emitDownloadFailed(const std::string& cacheKey) {
         CacheEvent e{};
         e.type = EventType::DownloadFailed;
-        e.key = key;
+        e.cacheKey = cacheKey;
         emitter.emit(e);
     }
 
-    void emitError(const std::string& key) {
+    void emitError(const std::string& cacheKey) {
         CacheEvent e{};
         e.type = EventType::Error;
-        e.key = key;
+        e.cacheKey = cacheKey;
         emitter.emit(e);
     }
 };

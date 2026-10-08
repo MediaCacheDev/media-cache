@@ -57,8 +57,8 @@ public:
     std::string name() const override { return "mc-test-key-rewriter"; }
 
     std::string cacheKeyWillResolve(const mediacache::PluginContext&,
-                                    const std::string& key) override {
-        return prefix_ + key;
+                                    const std::string& cacheKey) override {
+        return prefix_ + cacheKey;
     }
 private:
     std::string prefix_;

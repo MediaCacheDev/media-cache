@@ -88,7 +88,7 @@ public:
      * standalone use of it (and most of the test suite) wants.
      */
     void setLog(log::Logger log) { log_ = std::move(log); }
-    StreamingSession(const std::string& key, const std::string& url,
+    StreamingSession(const std::string& cacheKey, const std::string& url,
                      RangeStore& store, DownloadManager& downloads,
                      EventEmitter& events, StreamingConfig config = {});
 
@@ -99,7 +99,7 @@ public:
     void useBuffer(std::shared_ptr<SessionBuffer> buffer) { buffer_ = std::move(buffer); }
     /** The buffer a network-only session streams through; null for any other. */
     std::shared_ptr<SessionBuffer> buffer() const { return buffer_; }
-    const std::string& key() const { return key_; }
+    const std::string& cacheKey() const { return key_; }
 
     int64_t totalSize() const;
     bool supportsRanges() const;

@@ -110,7 +110,7 @@ void invokeCallback(mc_event_callback_t callback, void* user_data,
                     const CacheEvent& ev) {
     mc_event_t out{};
     out.event_type = static_cast<int>(ev.type);
-    out.key = ev.key.c_str();
+    out.cache_key = ev.cacheKey.c_str();
     out.size_bytes = ev.sizeBytes;
     out.percent = ev.percent;
     out.reason = ev.reason.empty() ? nullptr : ev.reason.c_str();
@@ -144,7 +144,7 @@ void invokeCallbackOwned(mc_event_callback_t callback, void* user_data,
     auto* out = static_cast<mc_event_t*>(std::calloc(1, sizeof(mc_event_t)));
     if (!out) return;  // OOM: drop the event rather than crash the emitter.
     out->event_type = static_cast<int>(ev.type);
-    out->key = dupOrNull(ev.key, /*nullWhenEmpty=*/false);
+    out->cache_key = dupOrNull(ev.cacheKey, /*nullWhenEmpty=*/false);
     out->size_bytes = ev.sizeBytes;
     out->percent = ev.percent;
     out->reason = dupOrNull(ev.reason, /*nullWhenEmpty=*/true);
@@ -291,10 +291,10 @@ void fillEntryRequestDefaults(mc_entry_t& out, const CacheEntry& e, EntryStrBuf&
     }
 }
 
-void ensureIndexEntry(MediaCache* cache, const std::string& key, const std::string& url) {
-    if (!cache->index().has(key)) {
+void ensureIndexEntry(MediaCache* cache, const std::string& cacheKey, const std::string& url) {
+    if (!cache->index().has(cacheKey)) {
         CacheEntry entry;
-        entry.key = key;
+        entry.cacheKey = cacheKey;
         entry.url = url;
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
@@ -459,9 +459,9 @@ static MediaCacheConfig configFromC(const mc_config_t* c) {
     if (c->resolve_signed_url) {
         auto cb = c->resolve_signed_url;
         auto ctx = c->resolve_signed_url_ctx;
-        cfg.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+        cfg.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
             char buf[4096];
-            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
             if (expiresAt < 0) return {};
             return { std::string(buf), expiresAt };
         };
@@ -584,7 +584,7 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     thread_local std::string storedErrorCode;
 
     storedUri = r.uri;
-    storedKey = r.key;
+    storedKey = r.cacheKey;
     storedError = r.error;
     storedErrorCode = r.errorCode;
 
@@ -592,7 +592,7 @@ static mc_get_result_t getResultFromCpp(const GetResult& r) {
     out.uri = storedUri.c_str();
     out.from_cache = r.fromCache ? 1 : 0;
     out.size_bytes = r.sizeBytes;
-    out.key = storedKey.c_str();
+    out.cache_key = storedKey.c_str();
     out.error = storedError.empty() ? nullptr : storedError.c_str();
     out.error_code = storedErrorCode.empty() ? nullptr : storedErrorCode.c_str();
     out.body = r.body ? static_cast<mc_body_t>(new BodyWrapper{r.body}) : nullptr;
@@ -638,9 +638,9 @@ static GetOptions optsFromC(const mc_get_options_t* c) {
     if (c->resolve_signed_url) {
         auto cb = c->resolve_signed_url;
         auto ctx = c->resolve_signed_url_ctx;
-        opts.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+        opts.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
             char buf[4096];
-            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
             if (expiresAt < 0) return {};
             return { std::string(buf), expiresAt };
         };
@@ -718,10 +718,10 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
     MC_CAPI_EXIT("mc_get", failedGetResult());
 }
 
-int mc_has(mc_cache_t cache, const char* key) {
+int mc_has(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_has", "null-handle", 0);
-    return cast(cache)->has(key) ? 1 : 0;
+    return cast(cache)->has(cacheKey) ? 1 : 0;
     MC_CAPI_EXIT("mc_has", 0);
 }
 
@@ -729,12 +729,12 @@ int mc_has(mc_cache_t cache, const char* key) {
 
 // Shared key-out copier - used by mc_put and mc_put_from_path so they
 // surface failures and truncations identically to the caller.
-static int writePutKeyOut(const std::string& key, char* key_out, int key_out_size) {
-    if (key.empty()) return -1;
-    if (key_out && key_out_size > 0) {
-        size_t n = std::min<size_t>(key.size(), static_cast<size_t>(key_out_size - 1));
-        std::memcpy(key_out, key.data(), n);
-        key_out[n] = '\0';
+static int writePutCacheKeyOut(const std::string& cacheKey, char* cache_key_out, int cache_key_out_size) {
+    if (cacheKey.empty()) return -1;
+    if (cache_key_out && cache_key_out_size > 0) {
+        size_t n = std::min<size_t>(cacheKey.size(), static_cast<size_t>(cache_key_out_size - 1));
+        std::memcpy(cache_key_out, cacheKey.data(), n);
+        cache_key_out[n] = '\0';
     }
     return 0;
 }
@@ -785,40 +785,40 @@ void mc_prefetch(mc_cache_t cache,
 }
 
 int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
-           const mc_get_options_t* c, char* key_out, int key_out_size) {
+           const mc_get_options_t* c, char* cache_key_out, int cache_key_out_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_put", "null-handle", -1);
     if (!cache) return -1;
     auto opts = optsFromCWithRetry(cast(cache), c);
     std::string urlStr = (url ? std::string(url) : std::string{});
-    std::string key = cast(cache)->put(
+    std::string cacheKey = cast(cache)->put(
         urlStr,
         data,
         (size > 0) ? static_cast<size_t>(size) : 0,
         opts);
-    return writePutKeyOut(key, key_out, key_out_size);
+    return writePutCacheKeyOut(cacheKey, cache_key_out, cache_key_out_size);
     MC_CAPI_EXIT("mc_put", -1);
 }
 
 int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
                      int move, const mc_get_options_t* c,
-                     char* key_out, int key_out_size) {
+                     char* cache_key_out, int cache_key_out_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_put_from_path", "null-handle", -1);
     if (!cache || !src_path || !*src_path) return -1;
     auto opts = optsFromCWithRetry(cast(cache), c);
     std::string urlStr = (url ? std::string(url) : std::string{});
-    std::string key = cast(cache)->putFromPath(urlStr, src_path, opts, move != 0);
-    return writePutKeyOut(key, key_out, key_out_size);
+    std::string cacheKey = cast(cache)->putFromPath(urlStr, src_path, opts, move != 0);
+    return writePutCacheKeyOut(cacheKey, cache_key_out, cache_key_out_size);
     MC_CAPI_EXIT("mc_put_from_path", -1);
 }
 
 // --- Invalidation ---
 
-void mc_invalidate(mc_cache_t cache, const char* key) {
+void mc_invalidate(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_invalidate", "null-handle");
-    cast(cache)->invalidate(key);
+    cast(cache)->invalidate(cacheKey);
     MC_CAPI_EXIT_VOID("mc_invalidate");
 }
 
@@ -851,7 +851,7 @@ void mc_clear(mc_cache_t cache) {
 
 // --- Streaming ---
 
-mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+mc_session_t mc_create_session_opts(mc_cache_t cache, const char* cacheKey, const char* url,
                                     int download_mode, const char* cache_strategy,
                                     const mc_get_options_t* options) {
     MC_CAPI_ENTER();
@@ -892,28 +892,28 @@ mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const cha
 
     // NOTE: no ensureIndexEntry() here - createStreamingSession() now owns
     // entry creation + option application (TTL/tags/headers/signed-URL/etc).
-    auto session = cast(cache)->createStreamingSession(key, url, config);
+    auto session = cast(cache)->createStreamingSession(cacheKey, url, config);
     auto* wrapper = new SessionWrapper{std::move(session)};
     return static_cast<mc_session_t>(wrapper);
     MC_CAPI_EXIT("mc_create_session_opts", nullptr);
 }
 
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+mc_session_t mc_create_session(mc_cache_t cache, const char* cacheKey, const char* url,
                                int download_mode, const char* cache_strategy) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_create_session", "null-handle", nullptr);
-    return mc_create_session_opts(cache, key, url, download_mode, cache_strategy,
+    return mc_create_session_opts(cache, cacheKey, url, download_mode, cache_strategy,
                                   nullptr);
     MC_CAPI_EXIT("mc_create_session", nullptr);
 }
 
-void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
+void mc_prefetch_stream(mc_cache_t cache, const char* cacheKey, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
                         int variant_preference, int64_t max_bitrate) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_prefetch_stream", "null-handle");
-    if (!cache || !key || !url) return;
+    if (!cache || !cacheKey || !url) return;
 
     // Build the same StreamingConfig as mc_create_session_opts (entry policy,
     // storage shape, strategy) - prefetchStream just drives the warm detached.
@@ -929,7 +929,7 @@ void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
         config.chunkSizeBytes = options->chunk_size_bytes;
     }
 
-    cast(cache)->prefetchStream(key, url, prefetch_bytes, prefetch_seconds,
+    cast(cache)->prefetchStream(cacheKey, url, prefetch_bytes, prefetch_seconds,
                                 std::move(config), variant_preference,
                                 max_bitrate);
     MC_CAPI_EXIT_VOID("mc_prefetch_stream");
@@ -942,11 +942,11 @@ void mc_destroy_session(mc_session_t session) {
     MC_CAPI_EXIT_VOID("mc_destroy_session");
 }
 
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
+int mc_read_blocking(mc_cache_t cache, const char* cacheKey, int64_t fromBytes, int64_t toBytes,
                      uint8_t* buffer, size_t buffer_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_read_blocking", "null-handle", -1);
-    return cast(cache)->readBlockingInto(key, fromBytes, toBytes, buffer, buffer_size);
+    return cast(cache)->readBlockingInto(cacheKey, fromBytes, toBytes, buffer, buffer_size);
     MC_CAPI_EXIT("mc_read_blocking", -1);
 }
 
@@ -996,20 +996,20 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds) {
 
 // --- Total Size ---
 
-int64_t mc_get_total_size(mc_cache_t cache, const char* key) {
+int64_t mc_get_total_size(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_total_size", "null-handle", -1);
-    return cast(cache)->getTotalSize(key);
+    return cast(cache)->getTotalSize(cacheKey);
     MC_CAPI_EXIT("mc_get_total_size", -1);
 }
 
 // --- Buffered Ranges ---
 
-int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+int mc_get_buffered_ranges(mc_cache_t cache, const char* cacheKey,
                            int64_t* out_ranges, int max_ranges) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_buffered_ranges", "null-handle", -1);
-    auto ranges = cast(cache)->getBufferedRanges(key);
+    auto ranges = cast(cache)->getBufferedRanges(cacheKey);
     int count = static_cast<int>(std::min(static_cast<size_t>(max_ranges), ranges.size()));
     for (int i = 0; i < count; ++i) {
         out_ranges[i * 2]     = ranges[i].fromBytes;
@@ -1021,13 +1021,13 @@ int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
 
 // --- Downloads ---
 
-void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+void mc_enqueue_download(mc_cache_t cache, const char* cacheKey, const char* url,
                          int64_t from_bytes, int64_t to_bytes, int priority) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_enqueue_download", "null-handle");
-    ensureIndexEntry(cast(cache), key, url);
+    ensureIndexEntry(cast(cache), cacheKey, url);
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
     req.fromBytes = from_bytes;
     req.toBytes = to_bytes;
@@ -1036,17 +1036,17 @@ void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
     MC_CAPI_EXIT_VOID("mc_enqueue_download");
 }
 
-void mc_cancel_download(mc_cache_t cache, const char* key) {
+void mc_cancel_download(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_download", "null-handle");
-    cast(cache)->cancelDownload(key);
+    cast(cache)->cancelDownload(cacheKey);
     MC_CAPI_EXIT_VOID("mc_cancel_download");
 }
 
-void mc_cancel_download_request(mc_cache_t cache, const char* key, uint64_t request_id) {
+void mc_cancel_download_request(mc_cache_t cache, const char* cacheKey, uint64_t request_id) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_cancel_download_request", "null-handle");
-    cast(cache)->cancelDownload(key, request_id);
+    cast(cache)->cancelDownload(cacheKey, request_id);
     MC_CAPI_EXIT_VOID("mc_cancel_download_request");
 }
 
@@ -1102,11 +1102,11 @@ mc_metrics_t mc_get_metrics(mc_cache_t cache) {
     MC_CAPI_EXIT("mc_get_metrics", mc_metrics_t{});
 }
 
-char* mc_get_failure_json(mc_cache_t cache, const char* url_or_key) {
+char* mc_get_failure_json(mc_cache_t cache, const char* url_or_cache_key) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_failure_json", "null-handle", nullptr);
-    MC_CAPI_REQUIRE(url_or_key != nullptr, "mc_get_failure_json", "null-url", nullptr);
-    auto record = cast(cache)->getFailure(url_or_key);
+    MC_CAPI_REQUIRE(url_or_cache_key != nullptr, "mc_get_failure_json", "null-url", nullptr);
+    auto record = cast(cache)->getFailure(url_or_cache_key);
     // NULL rather than an empty object: "nothing is remembered" and "a record
     // with default fields" are different answers, and a caller deciding whether
     // to show a retry countdown needs to tell them apart.
@@ -1131,11 +1131,11 @@ void mc_free_string(char* s) {
     std::free(s);
 }
 
-int mc_clear_failure(mc_cache_t cache, const char* url_or_key) {
+int mc_clear_failure(mc_cache_t cache, const char* url_or_cache_key) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_clear_failure", "null-handle", 0);
-    MC_CAPI_REQUIRE(url_or_key != nullptr, "mc_clear_failure", "null-url", 0);
-    return cast(cache)->clearFailure(url_or_key) ? 1 : 0;
+    MC_CAPI_REQUIRE(url_or_cache_key != nullptr, "mc_clear_failure", "null-url", 0);
+    return cast(cache)->clearFailure(url_or_cache_key) ? 1 : 0;
     MC_CAPI_EXIT("mc_clear_failure", 0);
 }
 
@@ -1174,10 +1174,10 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
     defaultStrings.assign(count, EntryStrBuf{});
 
     for (int i = 0; i < count; ++i) {
-        keyStrings[i] = all[i].key;
+        keyStrings[i] = all[i].cacheKey;
         urlStrings[i] = all[i].url;
 
-        entries[i].key = keyStrings[i].c_str();
+        entries[i].cache_key = keyStrings[i].c_str();
         entries[i].url = urlStrings[i].c_str();
         entries[i].total_size = all[i].totalSize;
         entries[i].cached_bytes = all[i].cachedBytes;
@@ -1189,7 +1189,7 @@ int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries) {
         entries[i].chunk_index = all[i].chunkIndex;
         // For parent entries, compute chunk/cached chunk counts
         if (!all[i].evictionGranularity.empty()) {
-            auto chunks = cast(cache)->listChunks(all[i].key);
+            auto chunks = cast(cache)->listChunks(all[i].cacheKey);
             entries[i].cached_chunk_count = static_cast<int>(chunks.size());
             if (all[i].totalSize > 0 && all[i].chunkType == "progressive" &&
                 all[i].segmentSize > 0) {
@@ -1221,23 +1221,23 @@ int mc_entry_count(mc_cache_t cache) {
     MC_CAPI_EXIT("mc_entry_count", -1);
 }
 
-int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
+int mc_get_entry(mc_cache_t cache, const char* cacheKey, mc_entry_t* entry) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_get_entry", "null-handle", 0);
-    thread_local std::string keyStr;
+    thread_local std::string cacheKeyStr;
     thread_local std::string urlStr;
     thread_local std::string evGranStr;
     thread_local std::string filenameStr;
     thread_local EntryStrBuf defaultStr;
 
-    auto opt = cast(cache)->getMetadata(key);
+    auto opt = cast(cache)->getMetadata(cacheKey);
     if (!opt.has_value()) return 0;
 
     const auto& e = *opt;
-    keyStr = e.key;
+    cacheKeyStr = e.cacheKey;
     urlStr = e.url;
 
-    entry->key = keyStr.c_str();
+    entry->cache_key = cacheKeyStr.c_str();
     entry->url = urlStr.c_str();
     entry->total_size = e.totalSize;
     entry->cached_bytes = e.cachedBytes;
@@ -1249,7 +1249,7 @@ int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry) {
     entry->chunk_index = e.chunkIndex;
 
     if (!e.evictionGranularity.empty()) {
-        auto chunks = cast(cache)->listChunks(e.key);
+        auto chunks = cast(cache)->listChunks(e.cacheKey);
         entry->cached_chunk_count = static_cast<int>(chunks.size());
         if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
             entry->chunk_count =
@@ -1353,38 +1353,38 @@ void mc_cancel_all_downloads(mc_cache_t cache) {
     MC_CAPI_EXIT_VOID("mc_cancel_all_downloads");
 }
 
-void mc_pin(mc_cache_t cache, const char* key) {
+void mc_pin(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_pin", "null-handle");
-    cast(cache)->pin(key);
+    cast(cache)->pin(cacheKey);
     MC_CAPI_EXIT_VOID("mc_pin");
 }
 
-void mc_unpin(mc_cache_t cache, const char* key) {
+void mc_unpin(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_unpin", "null-handle");
-    cast(cache)->unpin(key);
+    cast(cache)->unpin(cacheKey);
     MC_CAPI_EXIT_VOID("mc_unpin");
 }
 
-int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode) {
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* cacheKey, int mode) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_set_video_eviction_mode", "null-handle", 0);
-    if (!key) return 0;
+    if (!cacheKey) return 0;
     const auto shape = videoShapeFromAbi(mode);
     if (!shape.has_value()) return 0;
-    return cast(cache)->setVideoEvictionMode(key, *shape) ? 1 : 0;
+    return cast(cache)->setVideoEvictionMode(cacheKey, *shape) ? 1 : 0;
     MC_CAPI_EXIT("mc_set_video_eviction_mode", 0);
 }
 
-int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries) {
+int mc_list_chunks(mc_cache_t cache, const char* cacheKey, mc_entry_t* entries, int max_entries) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_list_chunks", "null-handle", -1);
     thread_local std::vector<std::string> chunkKeyStrings;
     thread_local std::vector<std::string> chunkUrlStrings;
     thread_local std::vector<std::string> chunkFilenameStrings;
 
-    auto all = cast(cache)->listChunks(key ? key : "");
+    auto all = cast(cache)->listChunks(cacheKey ? cacheKey : "");
     int count = static_cast<int>(std::min(static_cast<size_t>(max_entries), all.size()));
 
     chunkKeyStrings.resize(count);
@@ -1392,11 +1392,11 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
     chunkFilenameStrings.resize(count);
 
     for (int i = 0; i < count; ++i) {
-        chunkKeyStrings[i] = all[i].key;
+        chunkKeyStrings[i] = all[i].cacheKey;
         chunkUrlStrings[i] = all[i].url;
         chunkFilenameStrings[i] = all[i].filename;
 
-        entries[i].key = chunkKeyStrings[i].c_str();
+        entries[i].cache_key = chunkKeyStrings[i].c_str();
         entries[i].url = chunkUrlStrings[i].c_str();
         entries[i].total_size = all[i].totalSize;
         entries[i].cached_bytes = all[i].cachedBytes;
@@ -1430,25 +1430,25 @@ int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int m
 
 // --- Composite / members ---
 
-void mc_composite_write_member(mc_cache_t cache, const char* parent_key,
+void mc_composite_write_member(mc_cache_t cache, const char* parent_cache_key,
                                const char* member_id, const uint8_t* data,
                                int64_t size, int64_t ttl_sec) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_write_member", "null-handle");
-    if (!cache || !parent_key || !member_id) return;
+    if (!cache || !parent_cache_key || !member_id) return;
     cast(cache)->compositeStore().writeMember(
-        parent_key, member_id, data, data ? static_cast<size_t>(size) : 0,
+        parent_cache_key, member_id, data, data ? static_cast<size_t>(size) : 0,
         ttl_sec);
     MC_CAPI_EXIT_VOID("mc_composite_write_member");
 }
 
-int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
+int mc_composite_read_member(mc_cache_t cache, const char* parent_cache_key,
                              const char* member_id, uint8_t* buffer,
                              size_t buffer_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_read_member", "null-handle", -1);
-    if (!cache || !parent_key || !member_id || !buffer) return -1;
-    auto bytes = cast(cache)->compositeStore().readMember(parent_key, member_id);
+    if (!cache || !parent_cache_key || !member_id || !buffer) return -1;
+    auto bytes = cast(cache)->compositeStore().readMember(parent_cache_key, member_id);
     if (!bytes) return -1;
     size_t n = std::min(bytes->size(), buffer_size);
     if (n > 0) std::memcpy(buffer, bytes->data(), n);
@@ -1456,23 +1456,23 @@ int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
     MC_CAPI_EXIT("mc_composite_read_member", -1);
 }
 
-int mc_composite_has_member(mc_cache_t cache, const char* parent_key,
+int mc_composite_has_member(mc_cache_t cache, const char* parent_cache_key,
                             const char* member_id) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_has_member", "null-handle", 0);
-    if (!cache || !parent_key || !member_id) return 0;
-    return cast(cache)->compositeStore().hasMember(parent_key, member_id) ? 1 : 0;
+    if (!cache || !parent_cache_key || !member_id) return 0;
+    return cast(cache)->compositeStore().hasMember(parent_cache_key, member_id) ? 1 : 0;
     MC_CAPI_EXIT("mc_composite_has_member", 0);
 }
 
-int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
+int mc_composite_list_members(mc_cache_t cache, const char* parent_cache_key,
                               mc_member_t* out, int max) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_list_members", "null-handle", -1);
-    if (!cache || !parent_key || !out || max <= 0) return 0;
+    if (!cache || !parent_cache_key || !out || max <= 0) return 0;
     thread_local std::vector<std::string> idStrings;
 
-    auto members = cast(cache)->compositeStore().listMembers(parent_key);
+    auto members = cast(cache)->compositeStore().listMembers(parent_cache_key);
     int count = static_cast<int>(
         std::min(static_cast<size_t>(max), members.size()));
 
@@ -1488,12 +1488,12 @@ int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
     MC_CAPI_EXIT("mc_composite_list_members", -1);
 }
 
-void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
+void mc_composite_evict_member(mc_cache_t cache, const char* parent_cache_key,
                                const char* member_id) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_evict_member", "null-handle");
-    if (!cache || !parent_key || !member_id) return;
-    cast(cache)->compositeStore().evictMember(parent_key, member_id);
+    if (!cache || !parent_cache_key || !member_id) return;
+    cast(cache)->compositeStore().evictMember(parent_cache_key, member_id);
     MC_CAPI_EXIT_VOID("mc_composite_evict_member");
 }
 
@@ -1513,26 +1513,26 @@ int mc_composite_byte_range_member_id(const char* url, int64_t fromBytes,
 
 // --- Composite Layer-1 offset-addressed chunks ---
 
-void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
+void mc_composite_write_chunk(mc_cache_t cache, const char* cacheKey, int64_t offset,
                               const uint8_t* data, int64_t size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_write_chunk", "null-handle");
-    if (!cache || !key || !data || offset < 0 || size <= 0) return;
+    if (!cache || !cacheKey || !data || offset < 0 || size <= 0) return;
     auto& store = cast(cache)->rangeStore();
-    store.writeRange(key, offset, data, static_cast<size_t>(size));
-    store.persistIndex(key);
+    store.writeRange(cacheKey, offset, data, static_cast<size_t>(size));
+    store.persistIndex(cacheKey);
     MC_CAPI_EXIT_VOID("mc_composite_write_chunk");
 }
 
-int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
+int mc_composite_read_chunk(mc_cache_t cache, const char* cacheKey, int64_t offset,
                             int64_t length, uint8_t* buffer, size_t buffer_size) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_read_chunk", "null-handle", -1);
-    if (!cache || !key || !buffer || offset < 0 || length <= 0) return -1;
+    if (!cache || !cacheKey || !buffer || offset < 0 || length <= 0) return -1;
     // Non-blocking, present-or-null read (matches the web composite readChunk
     // and mc_composite_read_member) - NOT readBlockingInto, which would block
     // waiting for an in-flight streaming download to cover the window.
-    auto bytes = cast(cache)->rangeStore().readRange(key, offset, offset + length);
+    auto bytes = cast(cache)->rangeStore().readRange(cacheKey, offset, offset + length);
     if (!bytes) return -1;
     size_t n = std::min(bytes->size(), buffer_size);
     if (n > 0) std::memcpy(buffer, bytes->data(), n);
@@ -1540,12 +1540,12 @@ int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
     MC_CAPI_EXIT("mc_composite_read_chunk", -1);
 }
 
-int mc_composite_get_ranges(mc_cache_t cache, const char* key,
+int mc_composite_get_ranges(mc_cache_t cache, const char* cacheKey,
                             int64_t* out_ranges, int max_ranges) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_composite_get_ranges", "null-handle", -1);
-    if (!cache || !key || !out_ranges || max_ranges <= 0) return 0;
-    auto ranges = cast(cache)->getBufferedRanges(key);
+    if (!cache || !cacheKey || !out_ranges || max_ranges <= 0) return 0;
+    auto ranges = cast(cache)->getBufferedRanges(cacheKey);
     int count = static_cast<int>(
         std::min(static_cast<size_t>(max_ranges), ranges.size()));
     for (int i = 0; i < count; ++i) {
@@ -1556,14 +1556,14 @@ int mc_composite_get_ranges(mc_cache_t cache, const char* key,
     MC_CAPI_EXIT("mc_composite_get_ranges", -1);
 }
 
-void mc_composite_evict_chunk(mc_cache_t cache, const char* key, int64_t offset,
+void mc_composite_evict_chunk(mc_cache_t cache, const char* cacheKey, int64_t offset,
                               int64_t length) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_composite_evict_chunk", "null-handle");
-    if (!cache || !key || offset < 0 || length <= 0) return;
+    if (!cache || !cacheKey || offset < 0 || length <= 0) return;
     auto& store = cast(cache)->rangeStore();
-    store.deleteRange(key, offset, offset + length);
-    store.persistIndex(key);
+    store.deleteRange(cacheKey, offset, offset + length);
+    store.persistIndex(cacheKey);
     MC_CAPI_EXIT_VOID("mc_composite_evict_chunk");
 }
 
@@ -1643,9 +1643,9 @@ mc_video_member_t mc_video_member_create(mc_cache_t cache,
     if (config->resolve_signed_url) {
         auto cb = config->resolve_signed_url;
         auto ctx = config->resolve_signed_url_ctx;
-        cfg.resolveSignedUrl = [cb, ctx](const std::string& key) -> SignedUrlResult {
+        cfg.resolveSignedUrl = [cb, ctx](const std::string& cacheKey) -> SignedUrlResult {
             char buf[4096];
-            int64_t expiresAt = cb(key.c_str(), buf, sizeof(buf), ctx);
+            int64_t expiresAt = cb(cacheKey.c_str(), buf, sizeof(buf), ctx);
             if (expiresAt < 0) return {};
             return { std::string(buf), expiresAt };
         };
@@ -1706,12 +1706,12 @@ void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifes
     MC_CAPI_EXIT_VOID("mc_video_member_note");
 }
 
-int mc_video_member_parent_key(mc_video_member_t vms, char* buffer,
+int mc_video_member_parent_cache_key(mc_video_member_t vms, char* buffer,
                                size_t buffer_size) {
     MC_CAPI_ENTER();
     auto* v = castVms(vms);
     if (!v) return 0;
-    return vmsWriteStr(v->parentKey(), buffer, buffer_size);
+    return vmsWriteStr(v->parentCacheKey(), buffer, buffer_size);
     MC_CAPI_EXIT("mc_video_member_parent_key", -1);
 }
 
@@ -1830,13 +1830,13 @@ int mc_on_event(mc_cache_t cache, int event_type, mc_event_callback_t callback,
     MC_CAPI_EXIT("mc_on_event", -1);
 }
 
-int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+int mc_on_event_for_cache_key(mc_cache_t cache, int event_type, const char* cacheKey,
                         mc_event_callback_t callback, void* user_data) {
     MC_CAPI_ENTER();
     auto* mc = cast(cache);
-    if (!mc || !callback || !key) return -1;
+    if (!mc || !callback || !cacheKey) return -1;
     EventType et = static_cast<EventType>(event_type);
-    auto unsub = mc->eventEmitter().onForKey(et, key,
+    auto unsub = mc->eventEmitter().onForCacheKey(et, cacheKey,
         [callback, user_data](const CacheEvent& ev) {
             invokeCallback(callback, user_data, ev);
         });
@@ -1861,7 +1861,7 @@ void mc_event_free(mc_event_t* ev) {
     MC_CAPI_ENTER();
     if (!ev) return;
     // key/reason were malloc'd by invokeCallbackOwned; cast away const to free.
-    std::free(const_cast<char*>(ev->key));
+    std::free(const_cast<char*>(ev->cache_key));
     std::free(const_cast<char*>(ev->reason));
     std::free(ev);
     MC_CAPI_EXIT_VOID("mc_event_free");
@@ -1884,24 +1884,24 @@ void mc_remove_event(mc_cache_t cache, int listener_id) {
     MC_CAPI_EXIT_VOID("mc_remove_event");
 }
 
-void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* key,
+void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* cacheKey,
                              int interval_ms, int64_t min_bytes) {
     MC_CAPI_ENTER();
     auto* mc = cast(cache);
-    if (!mc || !key) return;
+    if (!mc || !cacheKey) return;
     const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
                                : MediaCache::ProgressKind::Download;
-    mc->setProgressCadence(k, std::string(key), interval_ms, min_bytes);
+    mc->setProgressCadence(k, std::string(cacheKey), interval_ms, min_bytes);
     MC_CAPI_EXIT_VOID("mc_set_progress_cadence");
 }
 
-void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key) {
+void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* cacheKey) {
     MC_CAPI_ENTER();
     auto* mc = cast(cache);
-    if (!mc || !key) return;
+    if (!mc || !cacheKey) return;
     const auto k = (kind == 1) ? MediaCache::ProgressKind::Cache
                                : MediaCache::ProgressKind::Download;
-    mc->clearProgressCadence(k, std::string(key));
+    mc->clearProgressCadence(k, std::string(cacheKey));
     MC_CAPI_EXIT_VOID("mc_clear_progress_cadence");
 }
 
@@ -1935,10 +1935,10 @@ size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms) {
     MC_CAPI_EXIT("mc_compute_tee_capacity", 0);
 }
 
-void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity) {
+void mc_resize_tee(mc_cache_t cache, const char* cacheKey, size_t capacity) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE_VOID(cache != nullptr, "mc_resize_tee", "null-handle");
-    cast(cache)->teeBuffer().resize(key, capacity);
+    cast(cache)->teeBuffer().resize(cacheKey, capacity);
     MC_CAPI_EXIT_VOID("mc_resize_tee");
 }
 

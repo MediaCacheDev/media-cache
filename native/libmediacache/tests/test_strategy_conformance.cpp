@@ -100,7 +100,7 @@ protected:
         store->writeRange(url, 0, data.data(), data.size());
 
         CacheEntry entry;
-        entry.key = url;
+        entry.cacheKey = url;
         entry.url = url;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = entry.totalSize;
@@ -173,7 +173,7 @@ TEST_F(StrategyConformanceTest, MatchesTheSharedConformanceCases) {
         const bool fetchExpected = expect.at("fetched").get<bool>();
         if (fetchExpected) {
             pollUntil([&] { return mockHttp->getRequestCount(url) > 0; }, 2000);
-            pollUntil([&] { return !downloads->isKeyInFlight(url); }, 2000);
+            pollUntil([&] { return !downloads->isCacheKeyInFlight(url); }, 2000);
         }
         EXPECT_EQ(mockHttp->getRequestCount(url) > 0, fetchExpected) << "fetched";
 

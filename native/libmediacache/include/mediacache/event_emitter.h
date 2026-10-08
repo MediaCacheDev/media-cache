@@ -68,7 +68,7 @@ inline const char* eventTypeName(EventType type) {
 
 struct CacheEvent {
     EventType type;
-    std::string key;
+    std::string cacheKey;
     int64_t sizeBytes = 0;
     double latencyMs = 0;
     std::string reason;
@@ -142,7 +142,7 @@ public:
      * fan-out is O(1) by key, with no key comparison. Used by the C++
      * `Handle::on()` per-request facade.
      */
-    std::function<void()> onForKey(EventType type, const std::string& key, EventListener listener,
+    std::function<void()> onForCacheKey(EventType type, const std::string& cacheKey, EventListener listener,
                                    bool wantsRanges = false);
 
     /**
@@ -155,7 +155,7 @@ public:
 
     /**
      * Producer-side fast gate. Returns `true` if at least one listener is
-     * registered for `type` - either cache-level or, when `key` is
+     * registered for `type` - either cache-level or, when `cacheKey` is
      * supplied, for `(type, key)` specifically. Lets producers skip
      * building event payloads for types nobody is observing.
      *
@@ -164,15 +164,15 @@ public:
      *     }
      */
     bool hasListenersFor(EventType type) const;
-    bool hasListenersFor(EventType type, const std::string& key) const;
+    bool hasListenersFor(EventType type, const std::string& cacheKey) const;
 
     /**
-     * True if at least one per-key `CacheProgress` subscriber for `key`
+     * True if at least one per-key `CacheProgress` subscriber for `cacheKey`
      * registered with `wantsRanges=true`. Producers use this to decide whether
      * to build the (variable-cost) merged range list for the payload - the
      * in-core equivalent of the bindings' `includeRanges` opt-in.
      */
-    bool keyWantsRanges(const std::string& key) const;
+    bool cacheKeyWantsRanges(const std::string& cacheKey) const;
 
     void removeAllListeners(EventType type);
     void removeAllListeners();
@@ -180,7 +180,7 @@ public:
     /** Total listener count for `type` across both tiers. */
     int listenerCount(EventType type) const;
     /** Listener count for `(type, key)` from the per-key tier only. */
-    int listenerCount(EventType type, const std::string& key) const;
+    int listenerCount(EventType type, const std::string& cacheKey) const;
 
 private:
 
@@ -201,7 +201,7 @@ private:
     std::unordered_map<
         EventType,
         std::unordered_map<std::string, std::vector<Slot>>,
-        EventTypeHash> perKey_;
+        EventTypeHash> perCacheKey_;
     // Per-key count of CacheProgress subscribers that asked for ranges. Keyed by
     // cache key; a positive count means `keyWantsRanges(key)` is true.
     std::unordered_map<std::string, int> rangeWanters_;

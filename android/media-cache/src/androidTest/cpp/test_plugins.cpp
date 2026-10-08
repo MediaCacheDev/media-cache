@@ -56,9 +56,9 @@ public:
     }
 
     std::string cacheKeyWillResolve(const mediacache::PluginContext&,
-                                    const std::string& key) override {
+                                    const std::string& cacheKey) override {
         counters().cacheKeyWillResolve.fetch_add(1, std::memory_order_relaxed);
-        return key;
+        return cacheKey;
     }
 
     void cacheWillRead(const mediacache::PluginContext&,
@@ -122,8 +122,8 @@ public:
     std::string name() const override { return "test-key-prefix"; }
 
     std::string cacheKeyWillResolve(const mediacache::PluginContext&,
-                                    const std::string& key) override {
-        return prefix_ + key;
+                                    const std::string& cacheKey) override {
+        return prefix_ + cacheKey;
     }
 
 private:
@@ -139,9 +139,9 @@ public:
     std::string name() const override { return "test-evict-veto"; }
 
     bool cacheWillEvict(const mediacache::PluginContext&,
-                        const std::string& key) override {
+                        const std::string& cacheKey) override {
         if (protectedPrefix_.empty()) return true;
-        return key.compare(0, protectedPrefix_.size(), protectedPrefix_) != 0;
+        return cacheKey.compare(0, protectedPrefix_.size(), protectedPrefix_) != 0;
     }
 
 private:

@@ -273,9 +273,9 @@ TEST_F(NegativeCacheTest, ClearFailureReopensTheAssetImmediately) {
     engine->get(kUrlA, {});
     ASSERT_EQ(engine->get(kUrlA, {}).errorCode, "REQUEST_SUPPRESSED");
 
-    const std::string key = engine->resolveCacheKey(kUrlA, {});
-    EXPECT_TRUE(engine->clearFailure(key));
-    EXPECT_FALSE(engine->clearFailure(key)) << "nothing left to clear";
+    const std::string cacheKey = engine->resolveCacheKey(kUrlA, {});
+    EXPECT_TRUE(engine->clearFailure(cacheKey));
+    EXPECT_FALSE(engine->clearFailure(cacheKey)) << "nothing left to clear";
 
     engine->get(kUrlA, {});
     EXPECT_EQ(mockHttp->getRequestCount(kUrlA), 2);
@@ -356,8 +356,8 @@ TEST_F(NegativeCacheTest, AFailureOnlyRowIsNeverServedAsAHit) {
     engine->setNegativeCachePolicy(policy);
 
     engine->get(kUrlA, {});
-    const std::string key = engine->resolveCacheKey(kUrlA, {});
-    ASSERT_TRUE(index->get(key).has_value()) << "the record needs a row to live on";
+    const std::string cacheKey = engine->resolveCacheKey(kUrlA, {});
+    ASSERT_TRUE(index->get(cacheKey).has_value()) << "the record needs a row to live on";
 
     GetResult again = engine->get(kUrlA, {});
     EXPECT_FALSE(again.fromCache);
@@ -393,8 +393,8 @@ TEST_F(NegativeCacheTest, KeepsServingBytesUnderStaleIfErrorWhileSparingTheOrigi
     ASSERT_TRUE(engine->get(kUrlA, ttl1).error.empty());
 
     // Expire it, then have the revalidation fail.
-    const std::string key = engine->resolveCacheKey(kUrlA, {});
-    auto entry = index->get(key);
+    const std::string cacheKey = engine->resolveCacheKey(kUrlA, {});
+    auto entry = index->get(cacheKey);
     ASSERT_TRUE(entry.has_value());
     entry->expiresAt = 1;
     index->put(*entry);
@@ -410,7 +410,7 @@ TEST_F(NegativeCacheTest, KeepsServingBytesUnderStaleIfErrorWhileSparingTheOrigi
     GetResult again = engine->get(kUrlA, {});
     EXPECT_TRUE(again.fromCache);
     EXPECT_EQ(mockHttp->getRequestCount(kUrlA), 2);
-    EXPECT_GT(index->get(key)->cachedBytes, 0) << "the bytes survived";
+    EXPECT_GT(index->get(cacheKey)->cachedBytes, 0) << "the bytes survived";
 }
 
 TEST_F(NegativeCacheTest, ByteEvictionLeavesFailureRowsAlone) {
@@ -461,8 +461,8 @@ TEST_F(NegativeCacheTest, BoundsFailureOnlyRowsByMaxEntries) {
     }
 
     int held = 0;
-    for (const auto& [key, entry] : index->entries()) {
-        (void)key;
+    for (const auto& [cacheKey, entry] : index->entries()) {
+        (void)cacheKey;
         if (entry.failure.has_value()) ++held;
     }
     EXPECT_EQ(held, 3);

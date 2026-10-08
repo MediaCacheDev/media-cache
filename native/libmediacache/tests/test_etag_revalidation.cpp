@@ -52,14 +52,14 @@ protected:
             std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    void populateCache(const std::string& key, const std::vector<uint8_t>& data,
+    void populateCache(const std::string& cacheKey, const std::vector<uint8_t>& data,
                        int64_t expiresAt = 0, const std::string& etag = {},
                        const std::string& lastModified = {}) {
-        store->writeRange(key, 0, data.data(), data.size());
+        store->writeRange(cacheKey, 0, data.data(), data.size());
 
         CacheEntry entry;
-        entry.key = key;
-        entry.url = key;
+        entry.cacheKey = cacheKey;
+        entry.url = cacheKey;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
         entry.createdAt = nowMs();
@@ -138,7 +138,7 @@ TEST_F(ETagRevalidationTest, ExpiredEntry_SendsIfNoneMatch_Gets304) {
     // Should return from cache (304 revalidation)
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 3);
-    EXPECT_EQ(result.key, url);
+    EXPECT_EQ(result.cacheKey, url);
 
     // Only one network request should have been made
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);

@@ -23,7 +23,7 @@ public:
     void setLog(log::Logger log) { log_ = std::move(log); }
     InvalidationEngine(CacheIndex& index, RangeStore& store, EventEmitter& events);
 
-    void invalidateByKey(const std::string& key, InvalidationMode mode = InvalidationMode::Hard);
+    void invalidateByCacheKey(const std::string& cacheKey, InvalidationMode mode = InvalidationMode::Hard);
     /**
      * Invalidate a known set of keys in one call. Returns how many of them had
      * an entry, so a caller handing over a list built from stale state learns
@@ -48,8 +48,8 @@ private:
     EventEmitter& events_;
 
     /** Invalidate one key. Returns whether it had an entry to begin with. */
-    bool doInvalidate(const std::string& key, InvalidationMode mode);
-    void notifyInvalidated(const std::string& key, InvalidationMode mode);
+    bool doInvalidate(const std::string& cacheKey, InvalidationMode mode);
+    void notifyInvalidated(const std::string& cacheKey, InvalidationMode mode);
     std::string globToRegex(const std::string& glob) const;
 };
 

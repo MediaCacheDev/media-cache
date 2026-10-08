@@ -150,7 +150,7 @@ public:
     /** Whether writes persist (false for cache-only / network-only). */
     bool shouldWriteCache() const { return flags_.writeCache; }
 
-    const std::string& parentKey() const { return parentKey_; }
+    const std::string& parentCacheKey() const { return parentCacheKey_; }
 
     /**
      * Note a request so the parent key can be established. The first manifest
@@ -204,7 +204,7 @@ public:
      * parent key - the native mirror of the web composite `onParent` hook. Set
      * by {@link MediaCache::createVideoMemberStore} to upsert + apply the
      * parent CacheEntry's request defaults (TTL/tags/pin/priority/retry/…).
-     * Args: `(parentKey, masterUrl)`.
+     * Args: `(parentCacheKey, masterUrl)`.
      */
     void setOnParentEstablished(
         std::function<void(const std::string&, const std::string&)> cb) {
@@ -215,12 +215,12 @@ private:
 
     log::Logger log_;
     // Sidecar-backed signed-URL store: a lazily-hydrated in-memory map written
-    // through to `${parentKey}:signed-urls` (via RangeStore::metadataPath), with
+    // through to `${parentCacheKey}:signed-urls` (via RangeStore::metadataPath), with
     // the same JSON shape as the web sidecar. Transient (memory-only) until a
     // parent key is known.
     class SidecarSignedUrlStore : public SignedUrlStore {
     public:
-        SidecarSignedUrlStore(RangeStore& store, const std::string& parentKey);
+        SidecarSignedUrlStore(RangeStore& store, const std::string& parentCacheKey);
         std::optional<SignedUrlResult> load(const std::string& id) override;
         void save(const std::string& id, const SignedUrlResult& record) override;
         void erase(const std::string& id) override;
@@ -229,7 +229,7 @@ private:
     private:
         log::Logger log_;
         RangeStore& store_;
-        const std::string& parentKey_;
+        const std::string& parentCacheKey_;
         std::unordered_map<std::string, SignedUrlResult> map_;
         bool hydrated_ = false;
         void hydrate();
@@ -250,7 +250,7 @@ private:
     VideoMemberStoreConfig config_;
 
     std::string masterManifestUrl_;
-    std::string parentKey_;
+    std::string parentCacheKey_;
     bool storageModeSet_ = false;
     bool parentRegistered_ = false;
     std::function<void(const std::string&, const std::string&)>

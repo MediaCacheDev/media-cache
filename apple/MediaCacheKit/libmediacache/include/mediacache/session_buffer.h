@@ -39,7 +39,7 @@ public:
         TransportTimeouts timeouts;
     };
 
-    SessionBuffer(std::string key, Source source, int64_t capacityBytes,
+    SessionBuffer(std::string cacheKey, Source source, int64_t capacityBytes,
                   DownloadManager& downloads, EventEmitter& events);
 
     void setLog(log::Logger log) { log_ = std::move(log); }
@@ -126,10 +126,10 @@ private:
  */
 class SessionBuffers {
 public:
-    std::shared_ptr<SessionBuffer> find(const std::string& key) const;
-    /** The live buffer for `key`, or a new one from `make`. */
+    std::shared_ptr<SessionBuffer> find(const std::string& cacheKey) const;
+    /** The live buffer for `cacheKey`, or a new one from `make`. */
     std::shared_ptr<SessionBuffer> acquire(
-        const std::string& key, const std::function<std::shared_ptr<SessionBuffer>()>& make);
+        const std::string& cacheKey, const std::function<std::shared_ptr<SessionBuffer>()>& make);
 
 private:
     mutable std::mutex mutex_;

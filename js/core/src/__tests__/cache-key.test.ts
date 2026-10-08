@@ -53,8 +53,8 @@ describe("normalizeUrl", () => {
 interface ConformanceCase {
   name: string;
   url: string;
-  key: string;
-  keyWithoutQuery?: string;
+  cacheKey: string;
+  cacheKeyWithoutQuery?: string;
 }
 
 const conformance: { cases: ConformanceCase[] } = JSON.parse(
@@ -62,9 +62,9 @@ const conformance: { cases: ConformanceCase[] } = JSON.parse(
 );
 
 describe("normalizeUrl conformance (conformance/cache-keys.json)", () => {
-  it.each(conformance.cases)("$name", ({ url, key, keyWithoutQuery }) => {
-    expect(normalizeUrl(url, true)).toBe(key);
-    expect(normalizeUrl(url, false)).toBe(keyWithoutQuery ?? key);
+  it.each(conformance.cases)("$name", ({ url, cacheKey, cacheKeyWithoutQuery }) => {
+    expect(normalizeUrl(url, true)).toBe(cacheKey);
+    expect(normalizeUrl(url, false)).toBe(cacheKeyWithoutQuery ?? cacheKey);
   });
 
   const browserParsed = conformance.cases.flatMap((c) => {
@@ -76,13 +76,13 @@ describe("normalizeUrl conformance (conformance/cache-keys.json)", () => {
     }
   });
 
-  it.each(browserParsed)("$name: the browser's parse gives the same key", ({ href, key, keyWithoutQuery }) => {
-    expect(normalizeUrl(href, true)).toBe(key);
-    expect(normalizeUrl(href, false)).toBe(keyWithoutQuery ?? key);
+  it.each(browserParsed)("$name: the browser's parse gives the same key", ({ href, cacheKey, cacheKeyWithoutQuery }) => {
+    expect(normalizeUrl(href, true)).toBe(cacheKey);
+    expect(normalizeUrl(href, false)).toBe(cacheKeyWithoutQuery ?? cacheKey);
   });
 
   it("the key is idempotent", () => {
-    for (const { key } of conformance.cases) expect(normalizeUrl(key, true)).toBe(key);
+    for (const { cacheKey } of conformance.cases) expect(normalizeUrl(cacheKey, true)).toBe(cacheKey);
   });
 });
 

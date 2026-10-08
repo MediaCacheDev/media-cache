@@ -146,8 +146,8 @@ static std::string sanitizeSegment(const std::string& seg) {
 // Tokenise a cacheKey into mirror-layout path segments. Strips `http(s)://`
 // and leading slashes, splits on `/`, sanitises each segment. Returned
 // segments never include the filename - that is appended by the caller.
-static std::vector<std::string> mirrorSegments(const std::string& key) {
-    std::string stripped = key;
+static std::vector<std::string> mirrorSegments(const std::string& cacheKey) {
+    std::string stripped = cacheKey;
     auto eraseAfter = [&](const std::string& prefix) {
         if (stripped.size() >= prefix.size() &&
             stripped.compare(0, prefix.size(), prefix) == 0) {
@@ -182,9 +182,9 @@ static std::vector<std::string> mirrorSegments(const std::string& key) {
 //     `<base>/cdn.com/team/img.png` - matching the JS Node
 //     `FilesystemStorageAdapter`. Falls back to `data.bin` only when the
 //     key has no path segments at all (e.g. URL-less custom key).
-static std::filesystem::path mirrorRelPath(const std::string& key,
+static std::filesystem::path mirrorRelPath(const std::string& cacheKey,
                                            const std::string& filename) {
-    auto segments = mirrorSegments(key);
+    auto segments = mirrorSegments(cacheKey);
 
     if (segments.empty()) {
         return std::filesystem::path(sanitizeSegment(
@@ -231,15 +231,15 @@ void RangeStore::attachPathResolverTo(IStorageAdapter& adapter) {
 RangeStore::RangeStore(std::filesystem::path baseDir)
     : RangeStore(std::move(baseDir), StorageLayout::Mirror) {}
 
-std::string RangeStore::hashKey(const std::string& key) const {
-    uint64_t h = fnv1a64(key);
+std::string RangeStore::hashKey(const std::string& cacheKey) const {
+    uint64_t h = fnv1a64(cacheKey);
     std::ostringstream oss;
     oss << std::hex << std::setfill('0') << std::setw(16) << h;
     return oss.str();
 }
 
-std::string RangeStore::physSegKey(const std::string& key, int64_t segIndex) {
-    return key + "#seg" + std::to_string(segIndex);
+std::string RangeStore::physSegKey(const std::string& cacheKey, int64_t segIndex) {
+    return cacheKey + "#seg" + std::to_string(segIndex);
 }
 
 std::optional<std::filesystem::path> RangeStore::resolvePhysicalPath(
@@ -259,24 +259,24 @@ std::optional<std::filesystem::path> RangeStore::resolvePhysicalPath(
             }
         }
         if (allDigits) {
-            std::string key = pk.substr(0, pos);
+            std::string cacheKey = pk.substr(0, pos);
             int64_t seg = std::stoll(pk.substr(pos + 4));
-            return segmentPath(key, seg);
+            return segmentPath(cacheKey, seg);
         }
     }
     return dataPath(pk);
 }
 
-std::optional<MappedFile> RangeStore::mapWholeLocked(const std::string& key) {
+std::optional<MappedFile> RangeStore::mapWholeLocked(const std::string& cacheKey) {
     if (!storageAdapter_->caps().mmap) return std::nullopt;
-    auto fp = storageAdapter_->filePath(key);
+    auto fp = storageAdapter_->filePath(cacheKey);
     if (!fp) return std::nullopt;
     MappedFile mf(*fp);
     if (!mf.valid()) return std::nullopt;
     return mf;
 }
 
-int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
+int64_t RangeStore::readViaAdapter(const std::string& cacheKey, int64_t segSize,
                                    int64_t fromBytes, int64_t toBytes, uint8_t* dest) {
     if (segSize > 0) {
         int64_t off = fromBytes;
@@ -286,7 +286,7 @@ int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
             int64_t segIdx = off / segSize;
             int64_t segBase = segIdx * segSize;
             int64_t take = std::min(segBase + segSize - off, want - done);
-            int64_t n = storageAdapter_->readAt(physSegKey(key, segIdx),
+            int64_t n = storageAdapter_->readAt(physSegKey(cacheKey, segIdx),
                                                 off - segBase, take, dest + done);
             if (n != take) return -1;
             off += take;
@@ -294,10 +294,10 @@ int64_t RangeStore::readViaAdapter(const std::string& key, int64_t segSize,
         }
         return done;
     }
-    return storageAdapter_->readAt(key, fromBytes, toBytes - fromBytes, dest);
+    return storageAdapter_->readAt(cacheKey, fromBytes, toBytes - fromBytes, dest);
 }
 
-std::filesystem::path RangeStore::keyDir(const std::string& key) const {
+std::filesystem::path RangeStore::keyDir(const std::string& cacheKey) const {
     switch (layout_) {
         case StorageLayout::Flat:
             // Flat layout shares one directory across every entry. The
@@ -305,22 +305,22 @@ std::filesystem::path RangeStore::keyDir(const std::string& key) const {
             // per-key sibling name (see indexPath).
             return baseDir_;
         case StorageLayout::Hashed:
-            return baseDir_ / hashKey(key);
+            return baseDir_ / hashKey(cacheKey);
         case StorageLayout::Mirror:
         default:
             // Mirror layout's keyDir is the *parent* of the data file.
-            return (baseDir_ / mirrorRelPath(key, lookupFilename(key))).parent_path();
+            return (baseDir_ / mirrorRelPath(cacheKey, lookupFilename(cacheKey))).parent_path();
     }
 }
 
-std::string RangeStore::lookupFilename(const std::string& key) const {
-    auto it = filenames_.find(key);
+std::string RangeStore::lookupFilename(const std::string& cacheKey) const {
+    auto it = filenames_.find(cacheKey);
     if (it != filenames_.end() && !it->second.empty()) return it->second;
     return std::string{};
 }
 
-std::filesystem::path RangeStore::dataPath(const std::string& key) const {
-    std::string filename = lookupFilename(key);
+std::filesystem::path RangeStore::dataPath(const std::string& cacheKey) const {
+    std::string filename = lookupFilename(cacheKey);
 
     switch (layout_) {
         case StorageLayout::Flat:
@@ -328,9 +328,9 @@ std::filesystem::path RangeStore::dataPath(const std::string& key) const {
             // been set we mint a deterministic per-key default (`<hash>.bin`)
             // rather than letting every entry collide on `data.bin`.
             return baseDir_ / sanitizeSegment(
-                filename.empty() ? hashKey(key) + ".bin" : filename);
+                filename.empty() ? hashKey(cacheKey) + ".bin" : filename);
         case StorageLayout::Hashed:
-            return baseDir_ / hashKey(key) /
+            return baseDir_ / hashKey(cacheKey) /
                    sanitizeSegment(filename.empty() ? "data.bin" : filename);
         case StorageLayout::Mirror:
         default:
@@ -338,16 +338,16 @@ std::filesystem::path RangeStore::dataPath(const std::string& key) const {
             // (handled inside mirrorRelPath). For URL-less keys with no
             // path segments and no explicit filename, mirrorRelPath falls
             // back to `data.bin`.
-            return baseDir_ / mirrorRelPath(key, filename);
+            return baseDir_ / mirrorRelPath(cacheKey, filename);
     }
 }
 
-std::filesystem::path RangeStore::indexPath(const std::string& key) const {
+std::filesystem::path RangeStore::indexPath(const std::string& cacheKey) const {
     switch (layout_) {
         case StorageLayout::Hashed:
             // Hashed layout: keep `index.json` next to the data file inside
             // the per-entry hashed dir (back-compat with pre-`layout` shape).
-            return baseDir_ / hashKey(key) / "index.json";
+            return baseDir_ / hashKey(cacheKey) / "index.json";
         case StorageLayout::Flat:
         case StorageLayout::Mirror:
         default:
@@ -358,55 +358,55 @@ std::filesystem::path RangeStore::indexPath(const std::string& key) const {
             // Instead, namespace every entry's index by its key hash under
             // a dedicated `.index/` folder, so index lookup is
             // deterministic from the key alone.
-            return baseDir_ / ".index" / (hashKey(key) + ".json");
+            return baseDir_ / ".index" / (hashKey(cacheKey) + ".json");
     }
 }
 
 // --- Segmented-storage helpers ---
 
-int64_t RangeStore::segmentSizeFor(const std::string& key) const {
-    auto it = segmentSizes_.find(key);
+int64_t RangeStore::segmentSizeFor(const std::string& cacheKey) const {
+    auto it = segmentSizes_.find(cacheKey);
     if (it != segmentSizes_.end() && it->second > 0) return it->second;
     return 0;
 }
 
-std::filesystem::path RangeStore::segmentPath(const std::string& key,
+std::filesystem::path RangeStore::segmentPath(const std::string& cacheKey,
                                               int64_t segIndex) const {
     // Segment files are siblings of the (unused-in-segmented-mode) sparse data
     // path, namespaced by the data basename: `<data>.seg.<N>`. This keeps them
     // co-located with the entry under every layout and unambiguous to clean up.
-    std::filesystem::path p = dataPath(key);
+    std::filesystem::path p = dataPath(cacheKey);
     p += (".seg." + std::to_string(segIndex));
     return p;
 }
 
-void RangeStore::setStorageMode(const std::string& key, VideoStorageMode mode,
+void RangeStore::setStorageMode(const std::string& cacheKey, VideoStorageMode mode,
                                 int64_t segmentSize) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (mode != VideoStorageMode::Segmented) {
-        segmentSizes_.erase(key);
+        segmentSizes_.erase(cacheKey);
         return;
     }
     // A non-positive size falls back to the same default `chunkSizeBytes`
     // carries; otherwise honour the caller's size, which comes from that
     // config, so the file count is bounded there rather than here.
-    segmentSizes_[key] = segmentSize > 0 ? segmentSize : (4 * 1024 * 1024);
+    segmentSizes_[cacheKey] = segmentSize > 0 ? segmentSize : (4 * 1024 * 1024);
 }
 
-VideoStorageMode RangeStore::getStorageMode(const std::string& key) const {
+VideoStorageMode RangeStore::getStorageMode(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return segmentSizeFor(key) > 0 ? VideoStorageMode::Segmented
+    return segmentSizeFor(cacheKey) > 0 ? VideoStorageMode::Segmented
                                    : VideoStorageMode::Sparse;
 }
 
-void RangeStore::writeRange(const std::string& key, int64_t fromBytes,
+void RangeStore::writeRange(const std::string& cacheKey, int64_t fromBytes,
                             const uint8_t* data, size_t length) {
     if (!data || length == 0) return;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
+    hydrateLocked(cacheKey);
 
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
 
     // Route bytes through the storage adapter using physical keys; the RangeMap
     // coverage stays here. The FS default resolves those keys back to on-disk
@@ -420,19 +420,19 @@ void RangeStore::writeRange(const std::string& key, int64_t fromBytes,
             int64_t segBase = segIdx * segSize;
             int64_t take = std::min(segBase + segSize - off,
                                     static_cast<int64_t>(remaining));
-            storageAdapter_->writeAt(physSegKey(key, segIdx), off - segBase,
+            storageAdapter_->writeAt(physSegKey(cacheKey, segIdx), off - segBase,
                                      p, static_cast<size_t>(take));
             off += take;
             p += take;
             remaining -= static_cast<size_t>(take);
         }
     } else {
-        storageAdapter_->writeAt(key, fromBytes, data, length);
+        storageAdapter_->writeAt(cacheKey, fromBytes, data, length);
     }
-    indices_[key].add(fromBytes, fromBytes + static_cast<int64_t>(length));
+    indices_[cacheKey].add(fromBytes, fromBytes + static_cast<int64_t>(length));
 }
 
-int64_t RangeStore::installFile(const std::string& key,
+int64_t RangeStore::installFile(const std::string& cacheKey,
                                 const std::filesystem::path& srcPath,
                                 bool move) {
     std::error_code ec;
@@ -459,15 +459,15 @@ int64_t RangeStore::installFile(const std::string& key,
 
     // Use the adapter's installFile fast path when it advertises it (the FS
     // default does - rename(2)); otherwise stream the source through writeAt.
-    indices_.erase(key);
+    indices_.erase(cacheKey);
     int64_t installed = -1;
     if (storageAdapter_->caps().installFile) {
-        installed = storageAdapter_->installFile(key, srcPath, move);
+        installed = storageAdapter_->installFile(cacheKey, srcPath, move);
     }
     if (installed < 0) {
         std::ifstream in(srcPath, std::ios::binary);
         if (!in) return -1;
-        int64_t segSize = segmentSizeFor(key);
+        int64_t segSize = segmentSizeFor(cacheKey);
         std::vector<uint8_t> buf(1 << 20);
         int64_t off = 0;
         while (in) {
@@ -483,14 +483,14 @@ int64_t RangeStore::installFile(const std::string& key,
                     int64_t segIdx = o / segSize;
                     int64_t segBase = segIdx * segSize;
                     int64_t take = std::min(segBase + segSize - o, rem);
-                    storageAdapter_->writeAt(physSegKey(key, segIdx), o - segBase,
+                    storageAdapter_->writeAt(physSegKey(cacheKey, segIdx), o - segBase,
                                              p, static_cast<size_t>(take));
                     o += take;
                     p += take;
                     rem -= take;
                 }
             } else {
-                storageAdapter_->writeAt(key, off, buf.data(),
+                storageAdapter_->writeAt(cacheKey, off, buf.data(),
                                          static_cast<size_t>(got));
             }
             off += static_cast<int64_t>(got);
@@ -499,28 +499,28 @@ int64_t RangeStore::installFile(const std::string& key,
         installed = static_cast<int64_t>(fileSize);
         if (move) std::filesystem::remove(srcPath, ec);
     }
-    indices_[key].add(0, installed);
+    indices_[cacheKey].add(0, installed);
     return installed;
 }
 
 std::optional<std::vector<uint8_t>> RangeStore::readRange(
-    const std::string& key, int64_t fromBytes, int64_t toBytes) {
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes) {
     if (fromBytes >= toBytes) return std::vector<uint8_t>{};
 
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
+    hydrateLocked(cacheKey);
 
-    auto it = indices_.find(key);
+    auto it = indices_.find(cacheKey);
     if (it == indices_.end() || !it->second.contains(fromBytes, toBytes))
         return std::nullopt;
 
     int64_t len = toBytes - fromBytes;
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
 
     // Zero-copy fast path: mmap the whole object (sparse FS, or any backend that
     // advertises caps().mmap + a filePath). Segmented / non-mmap backends fall
     // through to the readAt-based copy path.
-    if (auto mf = mapWholeLocked(key)) {
+    if (auto mf = mapWholeLocked(cacheKey)) {
         if (static_cast<size_t>(fromBytes + len) > mf->size()) {
             // Coverage claims bytes past the toBytes of the file, so no read of them
             // can ever succeed. Returning nullopt alone makes this an ordinary
@@ -529,21 +529,21 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
             // the refetch now has somewhere to land. Same idea as
             // StrategyEngine::canServeCachedOrSelfHeal, one level down.
             const int64_t fileSize = static_cast<int64_t>(mf->size());
-            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                     log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                     log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
                     log::i64(MC_LOG_FIELD_TOTAL_BYTES, fileSize),
                     log::reason("coverage-exceeds-file"));
-            indices_[key].remove(fileSize, std::numeric_limits<int64_t>::max());
-            persistIndexLocked(key);
+            indices_[cacheKey].remove(fileSize, std::numeric_limits<int64_t>::max());
+            persistIndexLocked(cacheKey);
             return std::nullopt;
         }
         return std::vector<uint8_t>(mf->data() + fromBytes, mf->data() + fromBytes + len);
     }
 
     std::vector<uint8_t> out(static_cast<size_t>(len));
-    if (readViaAdapter(key, segSize, fromBytes, toBytes, out.data()) != len) {
-        MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+    if (readViaAdapter(cacheKey, segSize, fromBytes, toBytes, out.data()) != len) {
+        MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                 log::i64(MC_LOG_FIELD_FROM_BYTES, fromBytes),
                 log::i64(MC_LOG_FIELD_RANGE_LENGTH, len), log::reason("short-read"));
         return std::nullopt;
@@ -551,30 +551,30 @@ std::optional<std::vector<uint8_t>> RangeStore::readRange(
     return out;
 }
 
-int RangeStore::readRangeInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
+int RangeStore::readRangeInto(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                               uint8_t* dest, size_t destSize) {
     if (fromBytes >= toBytes || !dest) return -1;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
+    hydrateLocked(cacheKey);
 
-    auto it = indices_.find(key);
+    auto it = indices_.find(cacheKey);
     if (it == indices_.end() || !it->second.contains(fromBytes, toBytes))
         return -1;
 
     int64_t len = toBytes - fromBytes;
     size_t copyLen = std::min(static_cast<size_t>(len), destSize);
 
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
 
     // Zero-copy fast path: memcpy straight out of the mmap'd whole object.
-    if (auto mf = mapWholeLocked(key)) {
+    if (auto mf = mapWholeLocked(cacheKey)) {
         if (static_cast<size_t>(fromBytes + len) > mf->size()) return -1;
         std::memcpy(dest, mf->data() + fromBytes, copyLen);
         return static_cast<int>(copyLen);
     }
 
-    if (readViaAdapter(key, segSize, fromBytes,
+    if (readViaAdapter(cacheKey, segSize, fromBytes,
                        fromBytes + static_cast<int64_t>(copyLen), dest)
         != static_cast<int64_t>(copyLen))
         return -1;
@@ -582,22 +582,22 @@ int RangeStore::readRangeInto(const std::string& key, int64_t fromBytes, int64_t
 }
 
 RangeStore::PartialRead RangeStore::readAvailable(
-    const std::string& key, int64_t fromBytes, int64_t toBytes) {
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes) {
     PartialRead result;
     if (fromBytes >= toBytes) return result;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
+    hydrateLocked(cacheKey);
 
-    auto it = indices_.find(key);
+    auto it = indices_.find(cacheKey);
     if (it == indices_.end()) return result;
 
     auto allRanges = it->second.getAll();
 
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
 
     // Zero-copy fast path: copy each covered range straight from the mmap.
-    if (auto mf = mapWholeLocked(key)) {
+    if (auto mf = mapWholeLocked(cacheKey)) {
         for (const auto& r : allRanges) {
             if (r.toBytes <= fromBytes || r.fromBytes >= toBytes) continue;
             int64_t overlapStart = std::max(r.fromBytes, fromBytes);
@@ -618,14 +618,14 @@ RangeStore::PartialRead RangeStore::readAvailable(
         int64_t overlapEnd = std::min(r.toBytes, toBytes);
         size_t prev = result.data.size();
         result.data.resize(prev + static_cast<size_t>(overlapEnd - overlapStart));
-        if (readViaAdapter(key, segSize, overlapStart, overlapEnd,
+        if (readViaAdapter(cacheKey, segSize, overlapStart, overlapEnd,
                            result.data.data() + prev)
             != overlapEnd - overlapStart) {
             result.data.resize(prev);  // drop the partial read
             // The gap is invisible in the result: the caller gets fewer covered
             // ranges than the coverage map promised, and a player reading them
             // hears silence where these bytes should be.
-            MC_WARN(log_, MC_LOG_EVENT_VIDEO_GAP_SERVED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+            MC_WARN(log_, MC_LOG_EVENT_VIDEO_GAP_SERVED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                     log::i64(MC_LOG_FIELD_FROM_BYTES, overlapStart),
                     log::i64(MC_LOG_FIELD_RANGE_LENGTH, overlapEnd - overlapStart),
                     log::reason("range-read-failed"));
@@ -637,33 +637,33 @@ RangeStore::PartialRead RangeStore::readAvailable(
     return result;
 }
 
-RangeMap RangeStore::getRangeMap(const std::string& key) {
+RangeMap RangeStore::getRangeMap(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
-    return indices_[key];
+    hydrateLocked(cacheKey);
+    return indices_[cacheKey];
 }
 
 std::vector<ByteRange> RangeStore::getMissing(
-    const std::string& key, int64_t fromBytes, int64_t toBytes) {
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes) {
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
-    return indices_[key].getMissing(fromBytes, toBytes);
+    hydrateLocked(cacheKey);
+    return indices_[cacheKey].getMissing(fromBytes, toBytes);
 }
 
-bool RangeStore::isComplete(const std::string& key, int64_t totalSize) {
+bool RangeStore::isComplete(const std::string& cacheKey, int64_t totalSize) {
     if (totalSize <= 0) return false;
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
-    return indices_[key].contains(0, totalSize);
+    hydrateLocked(cacheKey);
+    return indices_[cacheKey].contains(0, totalSize);
 }
 
-int64_t RangeStore::getCachedBytes(const std::string& key) {
+int64_t RangeStore::getCachedBytes(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
-    return indices_[key].getTotalBytes();
+    hydrateLocked(cacheKey);
+    return indices_[cacheKey].getTotalBytes();
 }
 
-bool RangeStore::hasPhysicalData(const std::string& key) {
+bool RangeStore::hasPhysicalData(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
     // Pure *physical* probe (ignores coverage on purpose - the caller uses this
     // to detect a phantom where coverage claims bytes but the blob is gone).
@@ -672,8 +672,8 @@ bool RangeStore::hasPhysicalData(const std::string& key) {
     // opaque backends return true (assume present) so a caller never deletes data
     // it cannot verify.
     if (!storageAdapter_->caps().mmap) return true;
-    if (segmentSizeFor(key) > 0) return true;  // segmented → many objects, skip
-    auto p = resolvePhysicalPath(key);
+    if (segmentSizeFor(cacheKey) > 0) return true;  // segmented → many objects, skip
+    auto p = resolvePhysicalPath(cacheKey);
     if (!p) return true;                        // unresolvable → don't claim gone
     std::error_code ec;
     bool exists = std::filesystem::exists(*p, ec);
@@ -685,19 +685,19 @@ bool RangeStore::hasPhysicalData(const std::string& key) {
 }
 
 std::optional<std::filesystem::path> RangeStore::wholeFile(
-    const std::string& key, int64_t totalSize) {
+    const std::string& cacheKey, int64_t totalSize) {
     std::lock_guard<std::mutex> lock(mutex_);
 
     if (totalSize <= 0) return std::nullopt;
-    hydrateLocked(key);
-    auto it = indices_.find(key);
+    hydrateLocked(cacheKey);
+    auto it = indices_.find(cacheKey);
     if (it == indices_.end() || !it->second.contains(0, totalSize))
         return std::nullopt;
-    if (segmentSizeFor(key) > 0 || !storageAdapter_->caps().mmap) return std::nullopt;
-    return storageAdapter_->filePath(key);
+    if (segmentSizeFor(cacheKey) > 0 || !storageAdapter_->caps().mmap) return std::nullopt;
+    return storageAdapter_->filePath(cacheKey);
 }
 
-void RangeStore::deleteAll(const std::string& key) {
+void RangeStore::deleteAll(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
 
     std::error_code ec;
@@ -708,19 +708,19 @@ void RangeStore::deleteAll(const std::string& key) {
     // resolves these to on-disk files and unlinks them; a custom backend deletes
     // its own objects. Path/temp cleanup below is FS-only and a harmless no-op
     // for non-FS backends (those paths never exist).
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
     if (segSize > 0) {
-        auto rit = indices_.find(key);
+        auto rit = indices_.find(cacheKey);
         if (rit != indices_.end()) {
             int64_t lastEnd = 0;
             for (const auto& r : rit->second.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
-                storageAdapter_->remove(physSegKey(key, s));
+                storageAdapter_->remove(physSegKey(cacheKey, s));
             }
         }
     } else {
-        storageAdapter_->remove(key);
+        storageAdapter_->remove(cacheKey);
     }
 
     // For `Hashed` layout each entry owns its own dir - clean it up so empty
@@ -730,49 +730,49 @@ void RangeStore::deleteAll(const std::string& key) {
     //   - Mirror:  `team1/img1.png` and `team1/img2.png` share `team1/`.
     //   - Flat:    every entry shares `baseDir_`.
     if (layout_ == StorageLayout::Hashed) {
-        std::filesystem::remove_all(keyDir(key), ec);
+        std::filesystem::remove_all(keyDir(cacheKey), ec);
     }
 
-    segmentSizes_.erase(key);
-    indices_.erase(key);
-    filenames_.erase(key);
+    segmentSizes_.erase(cacheKey);
+    indices_.erase(cacheKey);
+    filenames_.erase(cacheKey);
     if (indexStore_) {
-        indexStore_->erase(key);
+        indexStore_->erase(cacheKey);
     } else {
-        std::filesystem::remove(indexPath(key), ec);
+        std::filesystem::remove(indexPath(cacheKey), ec);
     }
 }
 
-void RangeStore::resetKey(const std::string& key) {
+void RangeStore::resetKey(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
+    hydrateLocked(cacheKey);
 
     // Remove the physical object(s). Segment indices come from the coverage we
     // are about to clear, so this has to happen first. The sparse remove runs
     // unconditionally: a file left behind by a crashed process has no coverage
     // to find it by, and it is exactly the stale tail this call exists to
     // prevent.
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
     if (segSize > 0) {
-        auto it = indices_.find(key);
+        auto it = indices_.find(cacheKey);
         if (it != indices_.end()) {
             int64_t lastEnd = 0;
             for (const auto& r : it->second.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
-                storageAdapter_->remove(physSegKey(key, s));
+                storageAdapter_->remove(physSegKey(cacheKey, s));
             }
         }
     } else {
-        storageAdapter_->remove(key);
+        storageAdapter_->remove(cacheKey);
     }
 
     int64_t droppedBytes = 0;
-    for (const auto& r : indices_[key].getAll()) droppedBytes += r.toBytes - r.fromBytes;
-    const bool hadCoverage = !indices_[key].empty();
+    for (const auto& r : indices_[cacheKey].getAll()) droppedBytes += r.toBytes - r.fromBytes;
+    const bool hadCoverage = !indices_[cacheKey].empty();
     // Assign rather than erase: an empty-but-present map is what stops
     // `hydrateLocked` from reloading the coverage we just dropped.
-    indices_[key] = RangeMap{};
+    indices_[cacheKey] = RangeMap{};
 
     if (hadCoverage) {
         // The one destructive step in a refetch, and the only record of it.
@@ -782,12 +782,12 @@ void RangeStore::resetKey(const std::string& key) {
         // not survive it. Emitted before the persist below, which can throw:
         // the bytes are already gone by this line, so the record is owed
         // whether or not the coverage write lands.
-        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_REPLACED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_DEBUG(log_, MC_LOG_EVENT_CACHE_REPLACED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                  log::i64(MC_LOG_FIELD_BYTES, droppedBytes));
 
         // Only touch the persisted record when there was something recorded to
         // contradict. A cold key's reset is two adapter calls and nothing else.
-        persistIndexLocked(key);
+        persistIndexLocked(cacheKey);
     }
 }
 
@@ -799,17 +799,17 @@ void RangeStore::deleteAllData() {
     // FS default this unlinks the data/segment files; the directory sweep below
     // then clears any FS temps/empty dirs (and is a harmless no-op of leftover
     // scratch for a non-FS backend, whose bytes already went via remove()).
-    for (const auto& [key, rm] : indices_) {
-        int64_t segSize = segmentSizeFor(key);
+    for (const auto& [cacheKey, rm] : indices_) {
+        int64_t segSize = segmentSizeFor(cacheKey);
         if (segSize > 0) {
             int64_t lastEnd = 0;
             for (const auto& r : rm.getAll()) lastEnd = std::max(lastEnd, r.toBytes);
             int64_t maxSeg = lastEnd > 0 ? (lastEnd - 1) / segSize : -1;
             for (int64_t s = 0; s <= maxSeg; ++s) {
-                storageAdapter_->remove(physSegKey(key, s));
+                storageAdapter_->remove(physSegKey(cacheKey, s));
             }
         } else {
-            storageAdapter_->remove(key);
+            storageAdapter_->remove(cacheKey);
         }
     }
 
@@ -823,14 +823,14 @@ void RangeStore::deleteAllData() {
     }
 }
 
-void RangeStore::deleteRange(const std::string& key, int64_t fromBytes, int64_t toBytes) {
+void RangeStore::deleteRange(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes) {
     if (fromBytes >= toBytes) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    hydrateLocked(key);
-    auto& rm = indices_[key];
+    hydrateLocked(cacheKey);
+    auto& rm = indices_[cacheKey];
     rm.remove(fromBytes, toBytes);
 
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
     if (segSize <= 0) return;  // Sparse: index-only (legacy behaviour).
 
     // Segmented: reclaim any segment object that no longer holds *any* present
@@ -848,12 +848,12 @@ void RangeStore::deleteRange(const std::string& key, int64_t fromBytes, int64_t 
         int64_t gapBytes = 0;
         for (const auto& g : gaps) gapBytes += g.toBytes - g.fromBytes;
         if (gapBytes == segEnd - segStart) {
-            storageAdapter_->remove(physSegKey(key, s));
+            storageAdapter_->remove(physSegKey(cacheKey, s));
         }
     }
 }
 
-void RangeStore::setFilename(const std::string& key, const std::string& filename) {
+void RangeStore::setFilename(const std::string& cacheKey, const std::string& filename) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (filename.empty()) return;
     // The filename feeds the FS layout, so for the filesystem default the data
@@ -862,9 +862,9 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     // that never exists, so the move short-circuits at the existence check below
     // and only the in-memory filename record is updated. Either way this stays a
     // best-effort metadata pump (a failed move degrades to a re-fetchable miss).
-    auto oldPath = dataPath(key);
-    filenames_[key] = filename;
-    auto newPath = dataPath(key);
+    auto oldPath = dataPath(cacheKey);
+    filenames_[cacheKey] = filename;
+    auto newPath = dataPath(cacheKey);
     if (oldPath == newPath) return;
 
     std::error_code ec;
@@ -892,21 +892,21 @@ void RangeStore::setFilename(const std::string& key, const std::string& filename
     if (ec) {
         // The store now believes the payload lives at newPath. It does not, so
         // every later read for this key misses on a file that is right there.
-        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                  log::str(MC_LOG_FIELD_PATH, newPath.filename().string()),
                  log::reason("rename-failed"), log::str(MC_LOG_FIELD_ERROR, ec.message()),
                  log::code(MC_ERROR_STORAGE_ERROR));
     }
 }
 
-std::string RangeStore::getFilename(const std::string& key) const {
+std::string RangeStore::getFilename(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = filenames_.find(key);
+    auto it = filenames_.find(cacheKey);
     if (it != filenames_.end()) return it->second;
     return "data.bin";
 }
 
-std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
+std::filesystem::path RangeStore::getFilePath(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
     // Path-based backend (FS default, caps.mmap): the object's would-be on-disk
     // path. Deliberately NOT existence-checked - callers (e.g. strategy engine)
@@ -914,57 +914,57 @@ std::filesystem::path RangeStore::getFilePath(const std::string& key) const {
     // deterministic `<layout>/<filename>` path. A backend that keeps no files
     // (§11.4) has no path to give: empty.
     if (storageAdapter_->caps().mmap) {
-        if (auto p = resolvePhysicalPath(key)) return *p;
+        if (auto p = resolvePhysicalPath(cacheKey)) return *p;
     }
     return {};
 }
 
 std::optional<std::filesystem::path> RangeStore::exclusiveKeyDir(
-    const std::string& key) const {
+    const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
     // Only the Hashed layout gives each key its own directory (baseDir/<hash>),
     // so it's the only one where a whole directory can be attributed to (and
     // reclaimed for) a single key. Flat/Mirror share dirs across keys → nullopt.
     if (layout_ != StorageLayout::Hashed) return std::nullopt;
-    return baseDir_ / hashKey(key);
+    return baseDir_ / hashKey(cacheKey);
 }
 
-std::filesystem::path RangeStore::metadataPath(const std::string& key,
+std::filesystem::path RangeStore::metadataPath(const std::string& cacheKey,
                                                const std::string& name) const {
     switch (layout_) {
         case StorageLayout::Hashed:
             // Mirrors indexPath: keep the sidecar inside the per-entry hashed
             // dir alongside `index.json` and the data file.
-            return baseDir_ / hashKey(key) / (name + ".json");
+            return baseDir_ / hashKey(cacheKey) / (name + ".json");
         case StorageLayout::Flat:
         case StorageLayout::Mirror:
         default:
             // Same rationale as indexPath: namespace by key hash under `.index/`
             // so the lookup is deterministic from the key alone (the data
             // file's location depends on the filename, which the index owns).
-            return baseDir_ / ".index" / (hashKey(key) + "." + name + ".json");
+            return baseDir_ / ".index" / (hashKey(cacheKey) + "." + name + ".json");
     }
 }
 
-void RangeStore::writeMetadata(const std::string& key, const std::string& name,
+void RangeStore::writeMetadata(const std::string& cacheKey, const std::string& name,
                                const std::string& json) {
     if (metadataStore_) {
-        metadataStore_->save(key, name, json);
+        metadataStore_->save(cacheKey, name, json);
         return;
     }
-    auto path = metadataPath(key, name);
+    auto path = metadataPath(cacheKey, name);
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     std::ofstream out(path);
     out << json;
 }
 
-std::optional<std::string> RangeStore::readMetadata(const std::string& key,
+std::optional<std::string> RangeStore::readMetadata(const std::string& cacheKey,
                                                     const std::string& name) {
     if (metadataStore_) {
-        return metadataStore_->load(key, name);
+        return metadataStore_->load(cacheKey, name);
     }
-    auto path = metadataPath(key, name);
+    auto path = metadataPath(cacheKey, name);
     std::ifstream in(path);
     if (!in) return std::nullopt;
     std::string content((std::istreambuf_iterator<char>(in)),
@@ -972,49 +972,49 @@ std::optional<std::string> RangeStore::readMetadata(const std::string& key,
     return content;
 }
 
-void RangeStore::eraseMetadata(const std::string& key, const std::string& name) {
+void RangeStore::eraseMetadata(const std::string& cacheKey, const std::string& name) {
     if (metadataStore_) {
-        metadataStore_->erase(key, name);
+        metadataStore_->erase(cacheKey, name);
         return;
     }
     std::error_code ec;
-    std::filesystem::remove(metadataPath(key, name), ec);
+    std::filesystem::remove(metadataPath(cacheKey, name), ec);
 }
 
-void RangeStore::persistIndex(const std::string& key) {
+void RangeStore::persistIndex(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    persistIndexLocked(key);
+    persistIndexLocked(cacheKey);
 }
 
-void RangeStore::persistIndexLocked(const std::string& key) {
+void RangeStore::persistIndexLocked(const std::string& cacheKey) {
     // Injected coverage store (design §6.5 / p8): route the record into the
     // index instead of a per-key `.index/<hash>.json` file.
     if (indexStore_) {
         RangeIndexRecord rec;
-        rec.rangesJson = indices_[key].toJSON();
-        auto fit = filenames_.find(key);
+        rec.rangesJson = indices_[cacheKey].toJSON();
+        auto fit = filenames_.find(cacheKey);
         if (fit != filenames_.end()) rec.filename = fit->second;
-        rec.segmentSize = segmentSizeFor(key);
-        indexStore_->save(key, rec);
+        rec.segmentSize = segmentSizeFor(cacheKey);
+        indexStore_->save(cacheKey, rec);
         return;
     }
 
-    auto idx = indexPath(key);
+    auto idx = indexPath(cacheKey);
     // The index file lives next to the data file for Mirror/Hashed but in a
     // dedicated `.index/` subdir for Flat, so always make the index's *own*
     // parent rather than `keyDir`.
     mkdirs(idx.parent_path().string());
 
     nlohmann::json j;
-    j["key"] = key;
-    j["ranges"] = nlohmann::json::parse(indices_[key].toJSON());
-    auto fit = filenames_.find(key);
+    j["cacheKey"] = cacheKey;
+    j["ranges"] = nlohmann::json::parse(indices_[cacheKey].toJSON());
+    auto fit = filenames_.find(cacheKey);
     if (fit != filenames_.end() && !fit->second.empty()) {
         j["filename"] = fit->second;
     }
     // Persist the segment size so the segmented physical shape (and thus the
     // per-segment read/write/reclaim paths) survives a reload.
-    int64_t segSize = segmentSizeFor(key);
+    int64_t segSize = segmentSizeFor(cacheKey);
     if (segSize > 0) {
         j["segmentSize"] = segSize;
     }
@@ -1023,33 +1023,33 @@ void RangeStore::persistIndexLocked(const std::string& key) {
     file << j.dump(2);
 }
 
-void RangeStore::loadIndex(const std::string& key) {
+void RangeStore::loadIndex(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    loadIndexLocked(key);
+    loadIndexLocked(cacheKey);
 }
 
-void RangeStore::hydrateLocked(const std::string& key) {
-    if (indices_.find(key) != indices_.end()) return;
-    loadIndexLocked(key);
+void RangeStore::hydrateLocked(const std::string& cacheKey) {
+    if (indices_.find(cacheKey) != indices_.end()) return;
+    loadIndexLocked(cacheKey);
     // Mark the attempt (possibly with an empty map) so a truly-cold key only
     // ever touches the persisted record once per process.
-    indices_.emplace(key, RangeMap{});
+    indices_.emplace(cacheKey, RangeMap{});
 }
 
-void RangeStore::loadIndexLocked(const std::string& key) {
+void RangeStore::loadIndexLocked(const std::string& cacheKey) {
     // Injected coverage store (design §6.5 / p8): hydrate from the index record.
     if (indexStore_) {
-        auto rec = indexStore_->load(key);
+        auto rec = indexStore_->load(cacheKey);
         if (!rec) return;
         if (!rec->rangesJson.empty()) {
-            indices_[key] = RangeMap::fromJSON(rec->rangesJson);
+            indices_[cacheKey] = RangeMap::fromJSON(rec->rangesJson);
         }
-        if (!rec->filename.empty()) filenames_[key] = rec->filename;
-        if (rec->segmentSize > 0) segmentSizes_[key] = rec->segmentSize;
+        if (!rec->filename.empty()) filenames_[cacheKey] = rec->filename;
+        if (rec->segmentSize > 0) segmentSizes_[cacheKey] = rec->segmentSize;
         return;
     }
 
-    auto path = indexPath(key);
+    auto path = indexPath(cacheKey);
     if (!std::filesystem::exists(path)) return;
 
     std::ifstream file(path);
@@ -1060,20 +1060,20 @@ void RangeStore::loadIndexLocked(const std::string& key) {
     if (j.is_discarded()) {
         // Coverage lost, bytes still on disk: the key reads as completely
         // uncached and gets downloaded again over the top of itself.
-        MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                 log::reason("coverage-manifest"));
         return;
     }
 
     if (j.contains("ranges")) {
-        indices_[key] = RangeMap::fromJSON(j["ranges"].dump());
+        indices_[cacheKey] = RangeMap::fromJSON(j["ranges"].dump());
     }
     if (j.contains("filename")) {
-        filenames_[key] = j["filename"].get<std::string>();
+        filenames_[cacheKey] = j["filename"].get<std::string>();
     }
     if (j.contains("segmentSize") && j["segmentSize"].is_number_integer()) {
         int64_t seg = j["segmentSize"].get<int64_t>();
-        if (seg > 0) segmentSizes_[key] = seg;
+        if (seg > 0) segmentSizes_[cacheKey] = seg;
     }
 }
 

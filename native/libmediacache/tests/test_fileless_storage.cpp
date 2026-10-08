@@ -26,28 +26,28 @@ namespace {
 
 class MemoryStorageAdapter final : public IStorageAdapter {
 public:
-    void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override {
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* data, size_t n) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto& blob = blobs_[std::string(key)];
+        auto& blob = blobs_[std::string(cacheKey)];
         if (blob.size() < static_cast<size_t>(off) + n) blob.resize(static_cast<size_t>(off) + n);
         std::copy(data, data + n, blob.begin() + off);
     }
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto it = blobs_.find(std::string(key));
+        auto it = blobs_.find(std::string(cacheKey));
         if (it == blobs_.end() || off >= static_cast<int64_t>(it->second.size())) return -1;
         const int64_t n = std::min<int64_t>(len, static_cast<int64_t>(it->second.size()) - off);
         std::copy(it->second.begin() + off, it->second.begin() + off + n, dst);
         return n;
     }
-    int64_t size(std::string_view key) override {
+    int64_t size(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto it = blobs_.find(std::string(key));
+        auto it = blobs_.find(std::string(cacheKey));
         return it == blobs_.end() ? -1 : static_cast<int64_t>(it->second.size());
     }
-    void remove(std::string_view key) override {
+    void remove(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lock(mutex_);
-        blobs_.erase(std::string(key));
+        blobs_.erase(std::string(cacheKey));
     }
     int64_t totalBytes() override {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -154,10 +154,10 @@ TEST_F(FilelessStorageTest, WholeFileGetHasNoPathAndReadsThroughTheAdapter) {
     EXPECT_EQ(hit.sizeBytes, 8);
     EXPECT_EQ(http->getRequestCount(url), 1);
 
-    auto read = cache->readBlocking(hit.key, 0, 8, std::chrono::milliseconds(100));
+    auto read = cache->readBlocking(hit.cacheKey, 0, 8, std::chrono::milliseconds(100));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, body);
-    EXPECT_FALSE(cache->mapFile(hit.key).has_value());
+    EXPECT_FALSE(cache->mapFile(hit.cacheKey).has_value());
     expectBodyNowhereOnDisk();
 }
 
@@ -188,7 +188,7 @@ TEST_F(FilelessStorageTest, ByteRangeGetHasNoPath) {
     EXPECT_TRUE(r.uri.empty());
     EXPECT_EQ(r.sizeBytes, 4);
 
-    auto read = cache->readBlocking(r.key, 2, 6, std::chrono::milliseconds(100));
+    auto read = cache->readBlocking(r.cacheKey, 2, 6, std::chrono::milliseconds(100));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, std::vector<uint8_t>(body.begin() + 2, body.begin() + 6));
     expectBodyNowhereOnDisk();

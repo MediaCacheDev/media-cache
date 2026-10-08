@@ -43,14 +43,14 @@ protected:
         return n;
     }
 
-    static CacheEntry makeEntry(const std::string& key,
+    static CacheEntry makeEntry(const std::string& cacheKey,
                                 int64_t cachedBytes = 1000,
                                 int64_t lastAccessed = 0,
                                 int64_t expiresAt = 0,
                                 std::vector<std::string> tags = {}) {
         CacheEntry e;
-        e.key = key;
-        e.url = "https://example.com/" + key;
+        e.cacheKey = cacheKey;
+        e.url = "https://example.com/" + cacheKey;
         e.totalSize = 5000;
         e.cachedBytes = cachedBytes;
         e.createdAt = 1000000;
@@ -69,7 +69,7 @@ TEST_F(CacheIndexTest, PutAndGetRoundtrip) {
 
     auto got = idx.get("a");
     ASSERT_TRUE(got.has_value());
-    EXPECT_EQ(got->key, "a");
+    EXPECT_EQ(got->cacheKey, "a");
     EXPECT_EQ(got->url, "https://example.com/a");
     EXPECT_EQ(got->totalSize, 5000);
     EXPECT_EQ(got->cachedBytes, 1000);
@@ -143,7 +143,7 @@ TEST_F(CacheIndexTest, GetAllReturnsAllEntries) {
     EXPECT_EQ(all.size(), 3u);
 
     std::vector<std::string> keys;
-    for (const auto& e : all) keys.push_back(e.key);
+    for (const auto& e : all) keys.push_back(e.cacheKey);
     std::sort(keys.begin(), keys.end());
     EXPECT_EQ(keys, (std::vector<std::string>{"a", "b", "c"}));
 }
@@ -159,7 +159,7 @@ TEST_F(CacheIndexTest, GetByTagFiltersCorrectly) {
 
     auto audio = idx.getByTag("audio");
     EXPECT_EQ(audio.size(), 1u);
-    EXPECT_EQ(audio[0].key, "b");
+    EXPECT_EQ(audio[0].cacheKey, "b");
 
     auto none = idx.getByTag("nonexistent");
     EXPECT_TRUE(none.empty());
@@ -222,7 +222,7 @@ TEST_F(CacheIndexTest, GetTotalCachedSizeDeDupsProgressiveParentAndChunks) {
     // … and three chunk child rows that together sum to the same 3000 bytes.
     for (int i = 0; i < 3; i++) {
         auto chunk = makeEntry("video#chunk:" + std::to_string(i), 1000);
-        chunk.parentKey = "video";
+        chunk.parentCacheKey = "video";
         idx.put(chunk);
     }
 
@@ -328,11 +328,11 @@ TEST_F(CacheIndexTest, ThreadSafeConcurrentAccess) {
     for (int t = 0; t < numThreads; ++t) {
         threads.emplace_back([&idx, t]() {
             for (int i = 0; i < opsPerThread; ++i) {
-                std::string key = "t" + std::to_string(t) + "_" + std::to_string(i);
-                idx.put(makeEntry(key, 100, i));
-                idx.has(key);
-                idx.get(key);
-                idx.touch(key);
+                std::string cacheKey = "t" + std::to_string(t) + "_" + std::to_string(i);
+                idx.put(makeEntry(cacheKey, 100, i));
+                idx.has(cacheKey);
+                idx.get(cacheKey);
+                idx.touch(cacheKey);
                 idx.getAll();
                 idx.getTotalCachedSize();
                 idx.getEntryCount();

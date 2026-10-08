@@ -79,11 +79,11 @@ TEST_F(PrefetchCapiTest, PerItemCacheKeyMarshalledAndIdempotent) {
     mc_get_options_t putOpts = freshOpts();
     putOpts.cache_key = "custom-key";
 
-    char keyOut[256] = {0};
+    char cacheKeyOut[256] = {0};
     ASSERT_EQ(mc_put(cache_, url, data.data(),
                      static_cast<int64_t>(data.size()), &putOpts,
-                     keyOut, sizeof(keyOut)), 0);
-    EXPECT_STREQ(keyOut, "custom-key");
+                     cacheKeyOut, sizeof(cacheKeyOut)), 0);
+    EXPECT_STREQ(cacheKeyOut, "custom-key");
     ASSERT_EQ(mc_has(cache_, "custom-key"), 1);
 
     // Prefetch the same URL with the same per-item cacheKey. The ABI must

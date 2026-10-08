@@ -80,7 +80,7 @@ public:
     StrategyHandler& operator=(const StrategyHandler&) = delete;
 
     const std::string& url() const { return url_; }
-    const std::string& key() const { return key_; }
+    const std::string& cacheKey() const { return key_; }
     const GetOptions& options() const { return opts_; }
     /** The entry as it was before the strategy ran. Metadata only. */
     const std::optional<CacheEntry>& entry() const { return entry_; }
@@ -120,7 +120,7 @@ public:
 
 private:
     friend class StrategyEngine;
-    StrategyHandler(StrategyEngine& engine, std::string key, std::string url,
+    StrategyHandler(StrategyEngine& engine, std::string cacheKey, std::string url,
                     const GetOptions& opts, std::optional<CacheEntry> entry,
                     Freshness freshness);
 

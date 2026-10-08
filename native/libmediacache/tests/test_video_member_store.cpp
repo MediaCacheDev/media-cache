@@ -67,9 +67,9 @@ protected:
 
 TEST_F(VideoMemberStoreTest, NoteEstablishesParentKeyAndMasterId) {
     auto vms = make();
-    EXPECT_TRUE(vms.parentKey().empty());
+    EXPECT_TRUE(vms.parentCacheKey().empty());
     vms.note(kMaster, /*isManifest=*/true);
-    EXPECT_FALSE(vms.parentKey().empty());
+    EXPECT_FALSE(vms.parentCacheKey().empty());
     EXPECT_EQ(vms.memberId(kMaster), "manifest");
     EXPECT_EQ(vms.memberId(kSeg), kSeg);
 }
@@ -80,7 +80,7 @@ TEST_F(VideoMemberStoreTest, ExplicitCacheKeyOverridesUrlDerivedParent) {
     auto vms = make(cfg);
     // The parent key is the explicit cacheKey, not normalizeUrl(kMaster).
     vms.note(kMaster, /*isManifest=*/true);
-    EXPECT_EQ(vms.parentKey(), "my-video-id");
+    EXPECT_EQ(vms.parentCacheKey(), "my-video-id");
     // URLs are still used for member ids (master → "manifest", others → URL).
     EXPECT_EQ(vms.memberId(kMaster), "manifest");
     EXPECT_EQ(vms.memberId(kSeg), kSeg);
@@ -98,11 +98,11 @@ TEST_F(VideoMemberStoreTest, ExplicitCacheKeyGroupsDistinctManifestUrls) {
     a.note(kMaster, true);
     auto seg = makeData(48, 7);
     a.write(kSeg, seg.data(), seg.size(), MemberKind::Segment);
-    EXPECT_EQ(a.parentKey(), "shared-key");
+    EXPECT_EQ(a.parentCacheKey(), "shared-key");
 
     auto b = make(cfg);
     b.note(kMasterB, true);
-    EXPECT_EQ(b.parentKey(), "shared-key");
+    EXPECT_EQ(b.parentCacheKey(), "shared-key");
     auto out = b.read(kSeg);  // segment written under URL A is visible under B
     ASSERT_TRUE(out.has_value());
     EXPECT_EQ(*out, seg);
@@ -181,9 +181,9 @@ TEST_F(VideoMemberStoreTest, SignedUrlResolvedAndReusedAcrossFetches) {
     int calls = 0;
     VideoMemberStoreConfig cfg;
     cfg.strategy = CacheStrategy::NetworkOnly;  // disable cache reads
-    cfg.resolveSignedUrl = [&](const std::string& key) {
+    cfg.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++calls;
-        return SignedUrlResult{key + "?sig=1", nowMs() + 600'000};
+        return SignedUrlResult{cacheKey + "?sig=1", nowMs() + 600'000};
     };
     auto vms = make(cfg);
     vms.note(kMaster, true);
@@ -201,9 +201,9 @@ TEST_F(VideoMemberStoreTest, SignedUrlResolvedAndReusedAcrossFetches) {
 TEST_F(VideoMemberStoreTest, SignedUrl403ReResolvesOnce) {
     int calls = 0;
     VideoMemberStoreConfig cfg;
-    cfg.resolveSignedUrl = [&](const std::string& key) {
+    cfg.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++calls;
-        return SignedUrlResult{key + "?sig=" + std::to_string(calls),
+        return SignedUrlResult{cacheKey + "?sig=" + std::to_string(calls),
                                nowMs() + 600'000};
     };
     auto vms = make(cfg);
@@ -221,9 +221,9 @@ TEST_F(VideoMemberStoreTest, SignedUrl403ReResolvesOnce) {
 TEST_F(VideoMemberStoreTest, SignedUrlsPersistAcrossReload) {
     int callsA = 0;
     VideoMemberStoreConfig cfgA;
-    cfgA.resolveSignedUrl = [&](const std::string& key) {
+    cfgA.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++callsA;
-        return SignedUrlResult{key + "?sig=A", nowMs() + 600'000};
+        return SignedUrlResult{cacheKey + "?sig=A", nowMs() + 600'000};
     };
     {
         auto vmsA = make(cfgA);
@@ -236,9 +236,9 @@ TEST_F(VideoMemberStoreTest, SignedUrlsPersistAcrossReload) {
     // signature without calling its (different) resolver.
     int callsB = 0;
     VideoMemberStoreConfig cfgB;
-    cfgB.resolveSignedUrl = [&](const std::string& key) {
+    cfgB.resolveSignedUrl = [&](const std::string& cacheKey) {
         ++callsB;
-        return SignedUrlResult{key + "?sig=B", nowMs() + 600'000};
+        return SignedUrlResult{cacheKey + "?sig=B", nowMs() + 600'000};
     };
     auto vmsB = make(cfgB);
     vmsB.note(kMaster, true);
@@ -248,14 +248,14 @@ TEST_F(VideoMemberStoreTest, SignedUrlsPersistAcrossReload) {
 
 TEST_F(VideoMemberStoreTest, SignedUrlSidecarSchema) {
     VideoMemberStoreConfig cfg;
-    cfg.resolveSignedUrl = [&](const std::string& key) {
-        return SignedUrlResult{key + "?sig=X", nowMs() + 600'000};
+    cfg.resolveSignedUrl = [&](const std::string& cacheKey) {
+        return SignedUrlResult{cacheKey + "?sig=X", nowMs() + 600'000};
     };
     auto vms = make(cfg);
     vms.note(kMaster, true);
     vms.signUrl(kSeg);
 
-    auto path = store_->metadataPath(vms.parentKey(), "signed-urls");
+    auto path = store_->metadataPath(vms.parentCacheKey(), "signed-urls");
     std::ifstream f(path);
     ASSERT_TRUE(f.good());
     std::string content((std::istreambuf_iterator<char>(f)),

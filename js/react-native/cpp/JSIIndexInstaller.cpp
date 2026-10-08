@@ -97,7 +97,7 @@ jsi::Object requestDefaultsObject(jsi::Runtime& rt, const mediacache::CacheEntry
 // does (`js/core/src/facade-types.ts`).
 jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   jsi::Object obj(rt);
-  obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, e.key));
+  obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, e.cacheKey));
   obj.setProperty(rt, "url", jsi::String::createFromUtf8(rt, e.url));
   obj.setProperty(rt, "totalSize", jsi::Value(static_cast<double>(e.totalSize)));
   obj.setProperty(rt, "cachedBytes", jsi::Value(static_cast<double>(e.cachedBytes)));
@@ -165,11 +165,11 @@ mediacache::MediaCache* lookupCache(const jsi::Value* args, size_t count) {
   return InstanceRegistry::lookup(instanceId);
 }
 
-// `MediaCache::listAll()` includes chunk children (non-empty `parentKey`
+// `MediaCache::listAll()` includes chunk children (non-empty `parentCacheKey`
 // / `chunkIndex >= 0`); surface only top-level entries to match what the
 // bridge `list()` returns.
 bool isTopLevelEntry(const mediacache::CacheEntry& e) {
-  return e.parentKey.empty() && e.chunkIndex < 0;
+  return e.parentCacheKey.empty() && e.chunkIndex < 0;
 }
 
 }  // namespace
@@ -191,8 +191,8 @@ void installIndexBinding(jsi::Runtime& runtime) {
             auto* cache = lookupCache(args, count);
             if (cache == nullptr) return jsi::Value::null();
             if (count < 2 || !args[1].isString()) return jsi::Value::null();
-            std::string key = args[1].getString(rt).utf8(rt);
-            std::optional<mediacache::CacheEntry> entry = cache->getMetadata(key);
+            std::string cacheKey = args[1].getString(rt).utf8(rt);
+            std::optional<mediacache::CacheEntry> entry = cache->getMetadata(cacheKey);
             if (!entry.has_value()) return jsi::Value::null();
             return entryToObject(rt, *entry);
           }));
@@ -213,7 +213,7 @@ void installIndexBinding(jsi::Runtime& runtime) {
             }
             jsi::Array out(rt, top.size());
             for (size_t i = 0; i < top.size(); i++) {
-              out.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, top[i]->key));
+              out.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, top[i]->cacheKey));
             }
             return out;
           }));
@@ -251,7 +251,7 @@ void installIndexBinding(jsi::Runtime& runtime) {
             jsi::Array out(rt, top.size());
             for (size_t i = 0; i < top.size(); i++) {
               jsi::Array pair(rt, 2);
-              pair.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, top[i]->key));
+              pair.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, top[i]->cacheKey));
               pair.setValueAtIndex(rt, 1, entryToObject(rt, *top[i]));
               out.setValueAtIndex(rt, i, std::move(pair));
             }

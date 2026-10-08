@@ -19,11 +19,11 @@ int main(int argc, char* argv[]) {
     mediacache::MediaCache cache(config);
 
     auto unsub = cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
-        std::cout << "[EVENT] Cache hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
+        std::cout << "[EVENT] Cache hit: " << e.cacheKey << " (" << e.sizeBytes << " bytes)" << std::endl;
     });
 
     cache.on(mediacache::EventType::CacheMiss, [](const mediacache::CacheEvent& e) {
-        std::cout << "[EVENT] Cache miss: " << e.key << std::endl;
+        std::cout << "[EVENT] Cache miss: " << e.cacheKey << std::endl;
     });
 
     std::vector<std::string> urls = {
@@ -65,7 +65,7 @@ int main(int argc, char* argv[]) {
     auto entries = cache.listAll();
     std::cout << "\n--- Cached Entries ---" << std::endl;
     for (const auto& entry : entries) {
-        std::cout << "  " << entry.key << std::endl;
+        std::cout << "  " << entry.cacheKey << std::endl;
         std::cout << "    Cached: " << entry.cachedBytes << "/" << entry.totalSize << " bytes" << std::endl;
         std::cout << "    Complete: " << (entry.complete ? "yes" : "no") << std::endl;
     }

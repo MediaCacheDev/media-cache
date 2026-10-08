@@ -112,10 +112,10 @@ protected:
         fs::remove_all(tmpDir);
     }
 
-    DownloadResult drive(const std::string& url, const std::string& key,
+    DownloadResult drive(const std::string& url, const std::string& cacheKey,
                          std::optional<RetryPolicy> retry = std::nullopt) {
         DownloadRequest req;
-        req.key = key;
+        req.cacheKey = cacheKey;
         req.url = url;
         req.retryOverride = std::move(retry);
         std::promise<DownloadResult> done;
@@ -148,12 +148,12 @@ protected:
 
 // A 403 with an error body must not overwrite the previously cached bytes.
 TEST_F(DownloadStatusGateTest, Non2xxDoesNotClobberCachedRange) {
-    const std::string key = "video.mp4";
+    const std::string cacheKey = "video.mp4";
     const std::string url = "https://cdn.test/video.mp4";
 
     // Seed a "previously cached" payload.
     std::vector<uint8_t> original(100, 0xCC);
-    store->writeRange(key, 0, original.data(), original.size());
+    store->writeRange(cacheKey, 0, original.data(), original.size());
 
     // The origin now returns a 403 + XML error body (signature expired).
     HttpResponse resp;
@@ -164,21 +164,21 @@ TEST_F(DownloadStatusGateTest, Non2xxDoesNotClobberCachedRange) {
                      reinterpret_cast<const uint8_t*>(xml) + std::strlen(xml));
     mockHttp->setResponse(url, resp);
 
-    DownloadResult dr = drive(url, key);
+    DownloadResult dr = drive(url, cacheKey);
 
     // The download reports failure with the 403 status...
     EXPECT_FALSE(dr.success);
     EXPECT_EQ(dr.httpStatus, 403);
 
     // ...and the cached bytes are untouched (no error body bled into offset 0).
-    auto read = store->readRange(key, 0, static_cast<int64_t>(original.size()));
+    auto read = store->readRange(cacheKey, 0, static_cast<int64_t>(original.size()));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, original);
 }
 
 // Positive control: a 200 still writes its body (the gate doesn't block success).
 TEST_F(DownloadStatusGateTest, SuccessfulDownloadStillWrites) {
-    const std::string key = "ok.bin";
+    const std::string cacheKey = "ok.bin";
     const std::string url = "https://cdn.test/ok.bin";
 
     HttpResponse resp;
@@ -188,12 +188,12 @@ TEST_F(DownloadStatusGateTest, SuccessfulDownloadStillWrites) {
     resp.body = body;
     mockHttp->setResponse(url, resp);
 
-    DownloadResult dr = drive(url, key);
+    DownloadResult dr = drive(url, cacheKey);
 
     EXPECT_TRUE(dr.success);
     EXPECT_EQ(dr.httpStatus, 200);
 
-    auto read = store->readRange(key, 0, static_cast<int64_t>(body.size()));
+    auto read = store->readRange(cacheKey, 0, static_cast<int64_t>(body.size()));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, body);
 }
@@ -202,11 +202,11 @@ TEST_F(DownloadStatusGateTest, SuccessfulDownloadStillWrites) {
 // bytes through - correctly, they are real - but the download did not finish,
 // and a caller told otherwise acts on a file that is not all there.
 TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
-    const std::string key = "partial.bin";
+    const std::string cacheKey = "partial.bin";
     const std::string url = "https://cdn.test/partial.bin";
     seedTruncatedBody(url, 100, 40);
 
-    DownloadResult dr = drive(url, key, noRetries());
+    DownloadResult dr = drive(url, cacheKey, noRetries());
 
     EXPECT_FALSE(dr.success);
     EXPECT_TRUE(dr.bodyFailed);
@@ -228,30 +228,30 @@ TEST_F(DownloadStatusGateTest, BodyFailureUnder2xxReportsFailure) {
 // so the strategy engine discards them and the row with them, one layer up. See
 // test_partial_discard.cpp, which drives the same failure through `get()`.
 TEST_F(DownloadStatusGateTest, BodyFailureLeavesTheLandedBytesForTheCallerToJudge) {
-    const std::string key = "resumable.bin";
+    const std::string cacheKey = "resumable.bin";
     const std::string url = "https://cdn.test/resumable.bin";
     seedTruncatedBody(url, 100, 40);
 
-    DownloadResult dr = drive(url, key, noRetries());
+    DownloadResult dr = drive(url, cacheKey, noRetries());
     ASSERT_FALSE(dr.success);
 
-    auto landed = store->readRange(key, 0, 40);
+    auto landed = store->readRange(cacheKey, 0, 40);
     ASSERT_TRUE(landed.has_value());
     EXPECT_EQ(landed->size(), 40u);
     // Nothing pretends the tail is there.
-    EXPECT_FALSE(store->readRange(key, 0, 100).has_value());
+    EXPECT_FALSE(store->readRange(cacheKey, 0, 100).has_value());
 }
 
 // The other side of that discriminator. A ranged transfer's partial bytes are
 // the feature - a cancelled or dropped stream is what a later session resumes
 // from - so its coverage is persisted even though the attempt failed.
 TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
-    const std::string key = "ranged.bin";
+    const std::string cacheKey = "ranged.bin";
     const std::string url = "https://cdn.test/ranged.bin";
     seedTruncatedBody(url, 100, 40);
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
     req.fromBytes = 0;
     req.toBytes = 100;
@@ -262,11 +262,11 @@ TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
     ASSERT_EQ(fut.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     ASSERT_FALSE(fut.get().success);
 
-    EXPECT_EQ(store->getCachedBytes(key), 40);
+    EXPECT_EQ(store->getCachedBytes(cacheKey), 40);
     // Persisted, not just in memory: a restart has to find the warmed head.
     RangeStore reopened(tmpDir / "data");
-    reopened.loadIndex(key);
-    EXPECT_EQ(reopened.getCachedBytes(key), 40);
+    reopened.loadIndex(cacheKey);
+    EXPECT_EQ(reopened.getCachedBytes(cacheKey), 40);
 }
 
 // A whole-asset transfer replaces the key's contents rather than adding to
@@ -274,12 +274,12 @@ TEST_F(DownloadStatusGateTest, RangedBodyFailurePersistsItsCoverage) {
 // a replacement shorter than the cached copy leaves the old tail behind -
 // readable, and covered by a range map that only ever grows.
 TEST_F(DownloadStatusGateTest, WholeAssetDownloadResetsTheObjectBeforeWriting) {
-    const std::string key = "replaced.bin";
+    const std::string cacheKey = "replaced.bin";
     const std::string url = "https://cdn.test/replaced.bin";
 
     std::vector<uint8_t> v1(100, 0xCC);
-    store->writeRange(key, 0, v1.data(), v1.size());
-    ASSERT_EQ(store->getCachedBytes(key), 100);
+    store->writeRange(cacheKey, 0, v1.data(), v1.size());
+    ASSERT_EQ(store->getCachedBytes(cacheKey), 100);
 
     HttpResponse v2;
     v2.statusCode = 200;
@@ -287,12 +287,12 @@ TEST_F(DownloadStatusGateTest, WholeAssetDownloadResetsTheObjectBeforeWriting) {
     v2.headers["content-length"] = "50";
     mockHttp->setResponse(url, v2);
 
-    DownloadResult dr = drive(url, key);
+    DownloadResult dr = drive(url, cacheKey);
     ASSERT_TRUE(dr.success);
 
-    EXPECT_EQ(store->getCachedBytes(key), 50);
-    EXPECT_FALSE(store->readRange(key, 0, 100).has_value());
-    auto bytes = store->readRange(key, 0, 50);
+    EXPECT_EQ(store->getCachedBytes(cacheKey), 50);
+    EXPECT_FALSE(store->readRange(cacheKey, 0, 100).has_value());
+    auto bytes = store->readRange(cacheKey, 0, 50);
     ASSERT_TRUE(bytes.has_value());
     EXPECT_EQ(*bytes, std::vector<uint8_t>(50, 0xDD));
 }
@@ -300,7 +300,7 @@ TEST_F(DownloadStatusGateTest, WholeAssetDownloadResetsTheObjectBeforeWriting) {
 // A dropped socket is a transport fault wearing a 2xx. Routing it by status
 // would ask "is 200 retryable?", answer no, and give up after one attempt.
 TEST_F(DownloadStatusGateTest, BodyFailureRetriesInTheTransportLane) {
-    const std::string key = "retried.bin";
+    const std::string cacheKey = "retried.bin";
     const std::string url = "https://cdn.test/retried.bin";
     seedTruncatedBody(url, 100, 40);
 
@@ -311,7 +311,7 @@ TEST_F(DownloadStatusGateTest, BodyFailureRetriesInTheTransportLane) {
     policy.transport.backoffDelayMs = 10;
     policy.transport.backoffJitter = 0.0;
 
-    DownloadResult dr = drive(url, key, policy);
+    DownloadResult dr = drive(url, cacheKey, policy);
 
     EXPECT_FALSE(dr.success);
     EXPECT_TRUE(dr.bodyFailed);
@@ -338,7 +338,7 @@ TEST_F(DownloadStatusGateTest, AThrowingChunkCallbackFailsTheAttemptInsteadOfUnw
     downloads->setLog(log::Logger(std::shared_ptr<log::LogTarget>(
         &target, [](log::LogTarget*) {})));
 
-    const std::string key = "throwing.bin";
+    const std::string cacheKey = "throwing.bin";
     const std::string url = "https://cdn.test/throwing.bin";
 
     HttpResponse resp;
@@ -348,7 +348,7 @@ TEST_F(DownloadStatusGateTest, AThrowingChunkCallbackFailsTheAttemptInsteadOfUnw
     mockHttp->setResponse(url, resp);
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
     req.retryOverride = noRetries();
     std::promise<DownloadResult> done;
@@ -377,13 +377,13 @@ TEST_F(DownloadStatusGateTest, AThrowingChunkCallbackFailsTheAttemptInsteadOfUnw
     EXPECT_EQ(threw.level, MC_LOG_ERROR);
     EXPECT_EQ(threw.field("reason"), "chunk-callback");
     EXPECT_EQ(threw.field("error"), "listener exploded");
-    EXPECT_EQ(threw.field("cacheKey"), key);
+    EXPECT_EQ(threw.field("cacheKey"), cacheKey);
 }
 
 // The headers callback has its own way out to app code - the total-size
 // notification - and its own wrapper.
 TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
-    const std::string key = "throwing-headers.bin";
+    const std::string cacheKey = "throwing-headers.bin";
     const std::string url = "https://cdn.test/throwing-headers.bin";
 
     HttpResponse resp;
@@ -395,7 +395,7 @@ TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
     downloads->setTotalSizeCallback(
         [](const std::string&, int64_t) { throw std::runtime_error("size handler exploded"); });
 
-    DownloadResult dr = drive(url, key, noRetries());
+    DownloadResult dr = drive(url, cacheKey, noRetries());
 
     EXPECT_FALSE(dr.success);
     EXPECT_NE(dr.errorMessage.find("headers-callback"), std::string::npos);
@@ -404,7 +404,7 @@ TEST_F(DownloadStatusGateTest, AThrowingHeadersCallbackIsContainedToo) {
 // A 2xx that completes cleanly must stay a success - the new condition keys on
 // the error string, and an empty one means nothing went wrong.
 TEST_F(DownloadStatusGateTest, CleanBodyIsStillASuccess) {
-    const std::string key = "whole.bin";
+    const std::string cacheKey = "whole.bin";
     const std::string url = "https://cdn.test/whole.bin";
 
     HttpResponse resp;
@@ -413,7 +413,7 @@ TEST_F(DownloadStatusGateTest, CleanBodyIsStillASuccess) {
     resp.headers["content-length"] = "100";
     mockHttp->setResponse(url, resp);
 
-    DownloadResult dr = drive(url, key, noRetries());
+    DownloadResult dr = drive(url, cacheKey, noRetries());
 
     EXPECT_TRUE(dr.success);
     EXPECT_FALSE(dr.bodyFailed);

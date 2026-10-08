@@ -38,7 +38,7 @@ public:
 };
 
 struct DownloadRequest {
-    std::string key;
+    std::string cacheKey;
     std::string url;
     int64_t fromBytes = -1;
     int64_t toBytes = -1;
@@ -67,7 +67,7 @@ enum class RetryEventKind {
 };
 
 struct RetryEvent {
-    std::string key;
+    std::string cacheKey;
     std::string url;
     RetryEventKind kind = RetryEventKind::Scheduled;
     int attempt = 0;          // 0-indexed; the upcoming attempt number
@@ -79,14 +79,14 @@ struct RetryEvent {
 };
 
 struct DownloadProgress {
-    std::string key;
+    std::string cacheKey;
     int64_t bytesReceived = 0;
     int64_t totalBytes = 0;
     double percent = 0;
 };
 
 struct DownloadResult {
-    std::string key;
+    std::string cacheKey;
     bool success = false;
     int httpStatus = 0;
     int64_t bytesDownloaded = 0;
@@ -151,10 +151,10 @@ public:
                  ProgressCallback onProgress = nullptr,
                  CompletionCallback onComplete = nullptr);
 
-    void cancel(const std::string& key);
+    void cancel(const std::string& cacheKey);
     void cancelAll();
 
-    void setPriority(const std::string& key, DownloadPriority priority);
+    void setPriority(const std::string& cacheKey, DownloadPriority priority);
 
     PlatformHttp& http() { return *http_; }
 
@@ -177,20 +177,20 @@ public:
     };
     QueueState getQueueState() const;
 
-    /** True if any download for `key` (any range) is currently in flight.
+    /** True if any download for `cacheKey` (any range) is currently in flight.
      *  Lets eviction protect a resource that is being actively written so a
      *  size sweep never deletes data mid-download. */
-    bool isKeyInFlight(const std::string& key) const;
+    bool isCacheKeyInFlight(const std::string& cacheKey) const;
 
-    /** Every distinct base key with a download in flight. `isKeyInFlight` answers
+    /** Every distinct base key with a download in flight. `isCacheKeyInFlight` answers
      *  "is this one busy?"; sync's orphan sweep needs the other direction - the
      *  keys whose on-disk directory must be spared even though no index entry
      *  claims it yet, because the row is written after the bytes. Queued-but-not-
      *  started downloads are deliberately absent: they have written nothing, so
      *  they own no directory to protect. */
-    std::vector<std::string> inFlightKeys() const;
+    std::vector<std::string> inFlightCacheKeys() const;
 
-    void downloadMissing(const std::string& key, const std::string& url,
+    void downloadMissing(const std::string& cacheKey, const std::string& url,
                          int64_t fromBytes, int64_t toBytes,
                          DownloadPriority priority = DownloadPriority::Normal,
                          ProgressCallback onProgress = nullptr,
@@ -205,10 +205,10 @@ public:
     using DataAvailableCallback = std::function<void()>;
     void setDataAvailableCallback(DataAvailableCallback cb);
 
-    using TotalSizeCallback = std::function<void(const std::string& key, int64_t totalSize)>;
+    using TotalSizeCallback = std::function<void(const std::string& cacheKey, int64_t totalSize)>;
     void setTotalSizeCallback(TotalSizeCallback cb);
 
-    using DataWrittenCallback = std::function<void(const std::string& key, int64_t offset, size_t length)>;
+    using DataWrittenCallback = std::function<void(const std::string& cacheKey, int64_t offset, size_t length)>;
     void setDataWrittenCallback(DataWrittenCallback cb);
 
     void setRetryCallback(std::function<void()> cb);
@@ -244,8 +244,8 @@ public:
      * subscribers and pushes the resolved value here; `clearProgressCadence`
      * removes it so the producer relaxes back to the default.
      */
-    void setProgressCadence(const std::string& key, int intervalMs, int64_t minBytes);
-    void clearProgressCadence(const std::string& key);
+    void setProgressCadence(const std::string& cacheKey, int intervalMs, int64_t minBytes);
+    void clearProgressCadence(const std::string& cacheKey);
 
     /**
      * The resource's full size from a response: the `Content-Range` total on a
@@ -307,9 +307,9 @@ private:
     };
     std::unordered_map<std::string, InFlightEntry> inFlight_;
 
-    static std::string makeInFlightKey(const std::string& key,
+    static std::string makeInFlightCacheKey(const std::string& cacheKey,
                                        int64_t fromBytes, int64_t toBytes) {
-        return key + "|" + std::to_string(fromBytes) + "|" + std::to_string(toBytes);
+        return cacheKey + "|" + std::to_string(fromBytes) + "|" + std::to_string(toBytes);
     }
     std::vector<std::thread> workers_;
     std::atomic<bool> running_{false};
@@ -338,9 +338,9 @@ private:
     bool isEntryCancelled(const QueueEntry& entry) const;
     bool isEntryCancelledLocked(const QueueEntry& entry) const;
     /** The key's current cancel counter. Caller holds `mutex_`. */
-    uint64_t cancelEpochLocked(const std::string& key) const;
+    uint64_t cancelEpochLocked(const std::string& cacheKey) const;
     /** Forget a key's cancel counter once no work for it is left. Caller holds `mutex_`. */
-    void pruneCancelEpochLocked(const std::string& key);
+    void pruneCancelEpochLocked(const std::string& cacheKey);
     void emitRetryEvent(const RetryEvent& ev);
 };
 

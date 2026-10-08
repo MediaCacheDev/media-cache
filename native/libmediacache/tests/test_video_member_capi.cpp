@@ -69,11 +69,11 @@ static int64_t nowMs() {
                std::chrono::system_clock::now().time_since_epoch())
         .count();
 }
-static int64_t countingResolver(const char* key, char* out, int out_size,
+static int64_t countingResolver(const char* cacheKey, char* out, int out_size,
                                 void* ctx) {
     auto* st = static_cast<ResolverState*>(ctx);
     st->calls++;
-    std::string signed_ = std::string("signed://") + key +
+    std::string signed_ = std::string("signed://") + cacheKey +
                           "?n=" + std::to_string(st->calls);
     std::snprintf(out, static_cast<size_t>(out_size), "%s", signed_.c_str());
     return nowMs() + 600000;  // 10 min ahead → reused until force-refresh
@@ -84,13 +84,13 @@ TEST_F(VideoMemberCapiTest, CreateDestroyAndParentKey) {
     mc_video_member_t vms = mc_video_member_create(cache_, &cfg);
     ASSERT_NE(vms, nullptr);
 
-    char key[256] = {0};
-    EXPECT_EQ(mc_video_member_parent_key(vms, key, sizeof(key)), 0);  // empty pre-note
+    char cacheKey[256] = {0};
+    EXPECT_EQ(mc_video_member_parent_cache_key(vms, cacheKey, sizeof(cacheKey)), 0);  // empty pre-note
 
     mc_video_member_note(vms, "https://cdn/v.m3u8", /*is_manifest=*/1);
-    int len = mc_video_member_parent_key(vms, key, sizeof(key));
+    int len = mc_video_member_parent_cache_key(vms, cacheKey, sizeof(cacheKey));
     EXPECT_GT(len, 0);
-    EXPECT_GT(std::strlen(key), 0u);
+    EXPECT_GT(std::strlen(cacheKey), 0u);
 
     mc_video_member_destroy(vms);
 }
@@ -103,10 +103,10 @@ TEST_F(VideoMemberCapiTest, ExplicitCacheKeyDrivesParentKey) {
 
     // Parent key is the explicit cache_key regardless of the noted manifest URL.
     mc_video_member_note(vms, "https://cdn/v.m3u8?token=abc", /*is_manifest=*/1);
-    char key[256] = {0};
-    int len = mc_video_member_parent_key(vms, key, sizeof(key));
+    char cacheKey[256] = {0};
+    int len = mc_video_member_parent_cache_key(vms, cacheKey, sizeof(cacheKey));
     EXPECT_GT(len, 0);
-    EXPECT_STREQ(key, "custom-parent");
+    EXPECT_STREQ(cacheKey, "custom-parent");
 
     mc_video_member_destroy(vms);
 }
@@ -382,7 +382,7 @@ TEST_F(VideoMemberCapiTest, NullArgsAreSafe) {
     // Verbs on a NULL handle must not crash.
     mc_video_member_note(nullptr, "x", 1);
     char buf[16];
-    EXPECT_EQ(mc_video_member_parent_key(nullptr, buf, sizeof(buf)), 0);
+    EXPECT_EQ(mc_video_member_parent_cache_key(nullptr, buf, sizeof(buf)), 0);
     EXPECT_EQ(mc_video_member_read(nullptr, "x", -1, -1, nullptr, 0), -1);
     mc_video_member_destroy(nullptr);
 }

@@ -225,7 +225,7 @@ static NSArray<NSString *>* tagsArray(const mediacache::CacheEntry& e) {
 
 static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key": [NSString stringWithUTF8String:e.key.c_str()],
+        @"key": [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url": [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize": @(e.totalSize),
         @"cachedBytes": @(e.cachedBytes),
@@ -247,7 +247,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
 
 static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key": [NSString stringWithUTF8String:e.key.c_str()],
+        @"key": [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url": [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize": @(e.totalSize),
         @"cachedBytes": @(e.cachedBytes),
@@ -259,7 +259,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }];
     dict[@"chunkIndex"] = @(e.chunkIndex);
     if (!e.evictionGranularity.empty()) {
-        auto chunks = cache->listChunks(e.key);
+        auto chunks = cache->listChunks(e.cacheKey);
         dict[@"cachedChunkCount"] = @((int)chunks.size());
         if (e.totalSize > 0 && e.chunkType == "progressive") {
             // The entry records the unit its bytes were actually laid out in;
@@ -609,10 +609,10 @@ static std::shared_ptr<const std::vector<uint8_t>> MCStoredBodyWithoutFile(
     const mediacache::GetOptions& opts) {
     bool ranged = opts.fromBytes >= 0 || opts.fromSeconds >= 0;
     if (!r.uri.empty() || ranged) return nullptr;
-    int64_t size = cache->getTotalSize(r.key);
+    int64_t size = cache->getTotalSize(r.cacheKey);
     if (size < 0 || size > cache->maxInMemoryBodyBytes(opts)) return nullptr;
     if (size == 0) return std::make_shared<const std::vector<uint8_t>>();
-    auto bytes = cache->readBlocking(r.key, 0, size, std::chrono::milliseconds(0));
+    auto bytes = cache->readBlocking(r.cacheKey, 0, size, std::chrono::milliseconds(0));
     if (!bytes || static_cast<int64_t>(bytes->size()) != size) return nullptr;
     return std::make_shared<const std::vector<uint8_t>>(std::move(*bytes));
 }
@@ -960,7 +960,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
                     @"src": [NSString stringWithUTF8String:r.uri.c_str()],
                     @"fromCache": @(r.fromCache),
                     @"sizeBytes": @(r.sizeBytes),
-                    @"key": [NSString stringWithUTF8String:r.key.c_str()],
+                    @"key": [NSString stringWithUTF8String:r.cacheKey.c_str()],
                 });
             }
         } @catch (NSException *exception) {
@@ -986,7 +986,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
     NSString *token = [NSUUID UUID].UUIDString;
     {
         std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
-        g_heldBodies[std::string(token.UTF8String)] = MCHeldBody{instanceId, r.key, owner, blobId, blobStore};
+        g_heldBodies[std::string(token.UTF8String)] = MCHeldBody{instanceId, r.cacheKey, owner, blobId, blobStore};
     }
     NSString *src = blobId
         ? [NSString stringWithFormat:@"blob:%@?offset=0&size=%lu", blobId, (unsigned long)bytes.length]
@@ -995,7 +995,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
         @"src": src,
         @"fromCache": @(r.fromCache),
         @"sizeBytes": @(r.sizeBytes),
-        @"key": [NSString stringWithUTF8String:r.key.c_str()],
+        @"key": [NSString stringWithUTF8String:r.cacheKey.c_str()],
         @"heldBody": token,
     };
 }
@@ -1267,7 +1267,7 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
             for (const auto& e : chunks) {
                 NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-                dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
+                dict[@"key"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
                 dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
                 dict[@"totalSize"] = @(e.totalSize);
                 dict[@"cachedBytes"] = @(e.cachedBytes);
@@ -1947,7 +1947,7 @@ RCT_EXPORT_METHOD(videoMemberParentKey:(double)instanceId
         @try {
             auto* store = videoStoreForId((int)storeId);
             if (!store) { resolve(@""); return; }
-            resolve([NSString stringWithUTF8String:store->parentKey().c_str()]);
+            resolve([NSString stringWithUTF8String:store->parentCacheKey().c_str()]);
         } @catch (NSException *exception) {
             reject(@"VMS_ERROR", exception.reason, nil);
         }
@@ -2551,7 +2551,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                 [weakSelf, capturedInstanceId, cache](const mediacache::CacheEvent& event) {
                     MediaCacheModule *strongSelf = weakSelf;
                     if (!strongSelf || !strongSelf->_hasListeners) return;
-                    NSString *key = [NSString stringWithUTF8String:event.key.c_str()];
+                    NSString *key = [NSString stringWithUTF8String:event.cacheKey.c_str()];
                     NSMutableDictionary *body = [@{
                         @"instanceId": @(capturedInstanceId),
                         @"type": @(static_cast<int>(event.type)),
@@ -2574,7 +2574,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                     // `on()` subscription doesn't opt into payload ranges, so
                     // we fetch them here rather than relying on `event.ranges`.)
                     if (event.type == mediacache::EventType::CacheProgress) {
-                        auto ranges = cache->getBufferedRanges(event.key);
+                        auto ranges = cache->getBufferedRanges(event.cacheKey);
                         NSMutableArray *arr =
                             [NSMutableArray arrayWithCapacity:ranges.size()];
                         for (const auto& r : ranges) {
@@ -2607,7 +2607,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
 
             auto unsub = (key == nil)
                 ? cache->on(static_cast<mediacache::EventType>(typeInt), listener)
-                : cache->eventEmitter().onForKey(
+                : cache->eventEmitter().onForCacheKey(
                       static_cast<mediacache::EventType>(typeInt),
                       std::string(key.UTF8String), listener);
 

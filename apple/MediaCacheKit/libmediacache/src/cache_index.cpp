@@ -19,7 +19,7 @@ namespace mediacache {
 
 bool isCompositeEntry(const CacheEntry& entry) {
     return !entry.chunkType.empty() || !entry.chunks.empty() ||
-           !entry.parentKey.empty();
+           !entry.parentCacheKey.empty();
 }
 
 bool isProvisionalEntry(const CacheEntry& entry) {
@@ -170,7 +170,7 @@ static uint64_t chunkFingerprint(const ChunkMeta& c) {
 // adapter is tier-2 (granularChunks), where chunks live in their own rows.
 nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
     nlohmann::json j = {
-        {"key",            e.key},
+        {"cacheKey",       e.cacheKey},
         {"url",            e.url},
         {"totalSize",      e.totalSize},
         {"cachedBytes",    e.cachedBytes},
@@ -182,7 +182,7 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
         {"score",          e.score},
         {"accessCount",    e.accessCount},
         {"pinned",         e.pinned},
-        {"parentKey",           e.parentKey},
+        {"parentCacheKey",      e.parentCacheKey},
         {"chunkIndex",          e.chunkIndex},
         {"chunkStart",          e.chunkStart},
         {"chunkEnd",            e.chunkEnd},
@@ -237,7 +237,7 @@ nlohmann::json entryToJson(const CacheEntry& e, bool includeChunks = true) {
 
 CacheEntry jsonToEntry(const nlohmann::json& j) {
     CacheEntry e;
-    e.key            = j.at("key").get<std::string>();
+    e.cacheKey       = j.at("cacheKey").get<std::string>();
     e.url            = j.at("url").get<std::string>();
     e.totalSize      = j.at("totalSize").get<int64_t>();
     e.cachedBytes    = j.at("cachedBytes").get<int64_t>();
@@ -250,7 +250,7 @@ CacheEntry jsonToEntry(const nlohmann::json& j) {
     if (j.contains("score")) e.score = j["score"].get<double>();
     if (j.contains("accessCount")) e.accessCount = j["accessCount"].get<int64_t>();
     if (j.contains("pinned")) e.pinned = j["pinned"].get<bool>();
-    if (j.contains("parentKey")) e.parentKey = j["parentKey"].get<std::string>();
+    if (j.contains("parentCacheKey")) e.parentCacheKey = j["parentCacheKey"].get<std::string>();
     if (j.contains("chunkIndex")) e.chunkIndex = j["chunkIndex"].get<int64_t>();
     if (j.contains("chunkStart")) e.chunkStart = j["chunkStart"].get<int64_t>();
     if (j.contains("chunkEnd")) e.chunkEnd = j["chunkEnd"].get<int64_t>();
@@ -346,31 +346,31 @@ CacheIndex::~CacheIndex() {
     dispose();
 }
 
-void CacheIndex::markDirty(const std::string& key) {
+void CacheIndex::markDirty(const std::string& cacheKey) {
     chunkParentsStale_ = true;
-    removedKeys_.erase(key);
-    dirtyKeys_.insert(key);
+    removedCacheKeys_.erase(cacheKey);
+    dirtyCacheKeys_.insert(cacheKey);
 }
 
-void CacheIndex::markRemoved(const std::string& key) {
+void CacheIndex::markRemoved(const std::string& cacheKey) {
     chunkParentsStale_ = true;
-    dirtyKeys_.erase(key);
-    removedKeys_.insert(key);
+    dirtyCacheKeys_.erase(cacheKey);
+    removedCacheKeys_.insert(cacheKey);
 }
 
-bool CacheIndex::update(const std::string& key,
+bool CacheIndex::update(const std::string& cacheKey,
                         const std::function<void(CacheEntry&)>& fn) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it == entries_.end()) return false;
     fn(it->second);
-    markDirty(key);
+    markDirty(cacheKey);
     return true;
 }
 
 void CacheIndex::put(const CacheEntry& entry) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(entry.key);
+    auto it = entries_.find(entry.cacheKey);
     if (it != entries_.end()) {
         bool wasPinned = it->second.pinned;
         // Coverage/segmentSize are owned by the RangeStore-side coverage store
@@ -393,9 +393,9 @@ void CacheIndex::put(const CacheEntry& entry) {
             it->second.sidecars = std::move(prevSidecars);
         }
     } else {
-        entries_[entry.key] = entry;
+        entries_[entry.cacheKey] = entry;
     }
-    markDirty(entry.key);
+    markDirty(entry.cacheKey);
 }
 
 void CacheIndex::setCoherenceConfig(const IndexCoherenceConfig& cfg) {
@@ -406,22 +406,22 @@ void CacheIndex::setCoherenceConfig(const IndexCoherenceConfig& cfg) {
     if (adapter_) adapter_->setFollowsExternalWrites(cfg.shared || cfg.readThrough);
 }
 
-void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
+void CacheIndex::refreshFromBackendLocked(const std::string& cacheKey) const {
     if (!coherence_.readThrough) return;
     const int64_t now = nowMs();
     if (coherence_.staleMs > 0) {
-        auto lit = lastReadAt_.find(key);
+        auto lit = lastReadAt_.find(cacheKey);
         if (lit != lastReadAt_.end() && now - lit->second < coherence_.staleMs) return;
     }
     // A locally-dirty (un-flushed) key wins - our write is newer than the store.
-    if (dirtyKeys_.count(key) > 0 || removedKeys_.count(key) > 0) return;
+    if (dirtyCacheKeys_.count(cacheKey) > 0 || removedCacheKeys_.count(cacheKey) > 0) return;
 
-    auto record = adapter_->getEntry(key);
-    lastReadAt_[key] = now;
+    auto record = adapter_->getEntry(cacheKey);
+    lastReadAt_[cacheKey] = now;
     if (!record) {
         // Cross-realm delete: drop the local copy without re-persisting the
         // removal - the other realm already deleted the record.
-        entries_.erase(key);
+        entries_.erase(cacheKey);
         chunkParentsStale_ = true;
         return;
     }
@@ -429,7 +429,7 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
     if (j.is_discarded()) {
         // The other realm wrote something this build cannot read. We keep our
         // local copy and go on believing it, so the two realms quietly diverge.
-        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                 log::reason("unparseable-record"));
         return;
     }
@@ -438,65 +438,65 @@ void CacheIndex::refreshFromBackendLocked(const std::string& key) const {
         // Per-chunk coherence is deferred (persistence doc §4): keep the LOCAL
         // packed chunk table. On tier-2 the parent record is persisted
         // chunks-stripped, so the backend copy never carries one anyway.
-        auto lit = entries_.find(key);
+        auto lit = entries_.find(cacheKey);
         if (lit != entries_.end() && !lit->second.chunks.empty() && fresh.chunks.empty()) {
             fresh.chunks = lit->second.chunks;
         }
-        entries_[key] = std::move(fresh);
+        entries_[cacheKey] = std::move(fresh);
         chunkParentsStale_ = true;
     } catch (const std::exception& e) {
-        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                 log::str(MC_LOG_FIELD_ERROR, e.what()), log::reason("record-rejected"));
     } catch (...) {
-        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, key),
+        MC_WARN(log_, MC_LOG_EVENT_INDEX_REFRESH_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                 log::reason("record-rejected"));
     }
 }
 
-std::optional<CacheEntry> CacheIndex::get(const std::string& key) const {
+std::optional<CacheEntry> CacheIndex::get(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    refreshFromBackendLocked(key);
-    auto it = entries_.find(key);
+    refreshFromBackendLocked(cacheKey);
+    auto it = entries_.find(cacheKey);
     if (it == entries_.end()) return std::nullopt;
     return it->second;
 }
 
-void CacheIndex::remove(const std::string& key) {
+void CacheIndex::remove(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (entries_.erase(key) > 0) markRemoved(key);
+    if (entries_.erase(cacheKey) > 0) markRemoved(cacheKey);
 }
 
 int CacheIndex::removeMany(const std::vector<std::string>& keys) {
     std::lock_guard<std::mutex> lock(mutex_);
     int removed = 0;
-    for (const auto& key : keys) {
-        if (entries_.erase(key) > 0) {
-            markRemoved(key);
+    for (const auto& cacheKey : keys) {
+        if (entries_.erase(cacheKey) > 0) {
+            markRemoved(cacheKey);
             removed++;
         }
     }
     return removed;
 }
 
-bool CacheIndex::has(const std::string& key) const {
+bool CacheIndex::has(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    refreshFromBackendLocked(key);
-    return entries_.count(key) > 0;
+    refreshFromBackendLocked(cacheKey);
+    return entries_.count(cacheKey) > 0;
 }
 
-void CacheIndex::touch(const std::string& key) {
+void CacheIndex::touch(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it != entries_.end()) {
         it->second.lastAccessedAt = nowMs();
         it->second.accessCount++;
-        markDirty(key);
+        markDirty(cacheKey);
     }
 }
 
-void CacheIndex::touchWithDecay(const std::string& key, double lambda) {
+void CacheIndex::touchWithDecay(const std::string& cacheKey, double lambda) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it != entries_.end()) {
         auto& e = it->second;
         int64_t now = nowMs();
@@ -505,33 +505,33 @@ void CacheIndex::touchWithDecay(const std::string& key, double lambda) {
         e.score = e.score * decayFactor + 1.0;
         e.accessCount++;
         e.lastAccessedAt = now;
-        markDirty(key);
+        markDirty(cacheKey);
     }
 }
 
-void CacheIndex::pin(const std::string& key) {
+void CacheIndex::pin(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it != entries_.end()) {
         it->second.pinned = true;
-        markDirty(key);
+        markDirty(cacheKey);
     }
 }
 
-void CacheIndex::unpin(const std::string& key) {
+void CacheIndex::unpin(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it != entries_.end()) {
         it->second.pinned = false;
-        markDirty(key);
+        markDirty(cacheKey);
     }
 }
 
-std::vector<CacheEntry> CacheIndex::getChunks(const std::string& parentKey) const {
+std::vector<CacheEntry> CacheIndex::getChunks(const std::string& parentCacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<CacheEntry> result;
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey == parentKey) {
+        if (v.parentCacheKey == parentCacheKey) {
             result.push_back(v);
         }
     }
@@ -542,11 +542,11 @@ std::vector<CacheEntry> CacheIndex::getChunks(const std::string& parentKey) cons
     return result;
 }
 
-void CacheIndex::removeChunks(const std::string& parentKey) {
+void CacheIndex::removeChunks(const std::string& parentCacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> toRemove;
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey == parentKey) {
+        if (v.parentCacheKey == parentCacheKey) {
             toRemove.push_back(k);
         }
     }
@@ -560,7 +560,7 @@ std::vector<CacheEntry> CacheIndex::getAllTopLevel() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<CacheEntry> result;
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey.empty()) {
+        if (v.parentCacheKey.empty()) {
             result.push_back(v);
         }
     }
@@ -571,14 +571,14 @@ int CacheIndex::getEntryCountTopLevel() const {
     std::lock_guard<std::mutex> lock(mutex_);
     int count = 0;
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey.empty()) count++;
+        if (v.parentCacheKey.empty()) count++;
     }
     return count;
 }
 
-CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
+CacheEntry CacheIndex::aggregateParent(const std::string& parentCacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(parentKey);
+    auto it = entries_.find(parentCacheKey);
     if (it == entries_.end()) return {};
 
     CacheEntry parent = it->second;
@@ -609,7 +609,7 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
     }
 
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey == parentKey) {
+        if (v.parentCacheKey == parentCacheKey) {
             totalCached += v.cachedBytes;
             cachedChunks++;
             if (v.lastAccessedAt > maxAccess) maxAccess = v.lastAccessedAt;
@@ -626,11 +626,11 @@ CacheEntry CacheIndex::aggregateParent(const std::string& parentKey) const {
     return parent;
 }
 
-bool CacheIndex::isChunkEntry(const std::string& key) const {
+bool CacheIndex::isChunkEntry(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(key);
+    auto it = entries_.find(cacheKey);
     if (it == entries_.end()) return false;
-    return !it->second.parentKey.empty();
+    return !it->second.parentCacheKey.empty();
 }
 
 std::vector<CacheEntry> CacheIndex::getAll() const {
@@ -680,7 +680,7 @@ std::vector<std::string> CacheIndex::getLRUKeys(int count) const {
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(sorted.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(sorted[i]->key);
+        result.push_back(sorted[i]->cacheKey);
     }
     return result;
 }
@@ -700,7 +700,7 @@ std::vector<std::string> CacheIndex::getLFUKeys(int count) const {
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(sorted.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(sorted[i]->key);
+        result.push_back(sorted[i]->cacheKey);
     }
     return result;
 }
@@ -711,7 +711,7 @@ std::vector<std::string> CacheIndex::getDecayKeys(int count, double lambda,
     int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
-    struct Scored { std::string key; double score; };
+    struct Scored { std::string cacheKey; double score; };
     std::vector<Scored> scored;
     scored.reserve(entries_.size());
 
@@ -737,7 +737,7 @@ std::vector<std::string> CacheIndex::getDecayKeys(int count, double lambda,
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(scored.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(scored[i].key);
+        result.push_back(scored[i].cacheKey);
     }
     return result;
 }
@@ -774,11 +774,11 @@ int64_t CacheIndex::getTotalCachedSize() const {
     // they fall through and are counted directly - as are plain leaf entries.
     std::unordered_set<std::string> parentsWithChildRows;
     for (const auto& [k, v] : entries_) {
-        if (!v.parentKey.empty()) parentsWithChildRows.insert(v.parentKey);
+        if (!v.parentCacheKey.empty()) parentsWithChildRows.insert(v.parentCacheKey);
     }
     int64_t total = 0;
     for (const auto& [k, v] : entries_) {
-        if (v.parentKey.empty() && parentsWithChildRows.count(k)) continue;
+        if (v.parentCacheKey.empty() && parentsWithChildRows.count(k)) continue;
         total += v.cachedBytes;
     }
     return total;
@@ -806,7 +806,7 @@ bool CacheIndex::hasChunkGranularityParents() const {
         chunkParentsCached_ = false;
         for (const auto& [k, v] : entries_) {
             (void)k;
-            if (v.parentKey.empty() && v.evictionGranularity == "chunk") {
+            if (v.parentCacheKey.empty() && v.evictionGranularity == "chunk") {
                 chunkParentsCached_ = true;
                 break;
             }
@@ -875,20 +875,20 @@ int64_t CacheIndex::suspendPushdownLocked() {
     return delay;
 }
 
-void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
+void CacheIndex::reconcileChunksLocked(const std::string& parentCacheKey) {
     if (!granularChunks_) return;
-    auto it = entries_.find(parentKey);
+    auto it = entries_.find(parentCacheKey);
     if (it == entries_.end() || it->second.chunks.empty()) {
         // Parent removed, or no longer a composite - drop any chunk rows we own.
-        auto sit = chunkShadow_.find(parentKey);
+        auto sit = chunkShadow_.find(parentCacheKey);
         if (sit != chunkShadow_.end()) {
-            adapter_->removeChunks(parentKey);
+            adapter_->removeChunks(parentCacheKey);
             chunkShadow_.erase(sit);
         }
         return;
     }
     const auto& chunks = it->second.chunks;
-    auto& shadow = chunkShadow_[parentKey];
+    auto& shadow = chunkShadow_[parentCacheKey];
     std::unordered_map<std::string, uint64_t> next;
     next.reserve(chunks.size());
     // Upsert added/changed chunk rows only (O(changed), not O(all)).
@@ -896,13 +896,13 @@ void CacheIndex::reconcileChunksLocked(const std::string& parentKey) {
         uint64_t fp = chunkFingerprint(cm);
         auto sit = shadow.find(id);
         if (sit == shadow.end() || sit->second != fp)
-            adapter_->putChunk(parentKey, id, chunkMetaToJson(cm).dump());
+            adapter_->putChunk(parentCacheKey, id, chunkMetaToJson(cm).dump());
         next[id] = fp;
     }
     // Delete chunk rows whose member disappeared since the last flush.
     for (const auto& [id, fp] : shadow) {
         (void)fp;
-        if (chunks.find(id) == chunks.end()) adapter_->removeChunk(parentKey, id);
+        if (chunks.find(id) == chunks.end()) adapter_->removeChunk(parentCacheKey, id);
     }
     shadow = std::move(next);
 }
@@ -955,8 +955,8 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
         }
         adapter_->replaceAll(all);
         sweepChunkOrphansLocked();
-        dirtyKeys_.clear();
-        removedKeys_.clear();
+        dirtyCacheKeys_.clear();
+        removedCacheKeys_.clear();
         if (fullSnapshot || metaDirty_) writeMetaLocked();
         return;
     }
@@ -979,7 +979,7 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
             if (j.is_discarded()) return;
             try {
                 CacheEntry e = jsonToEntry(j);
-                if (valid.count(e.key) == 0) orphans.push_back(e.key);
+                if (valid.count(e.cacheKey) == 0) orphans.push_back(e.cacheKey);
             } catch (...) {
                 // Left in place - a future put with the same key overwrites it.
                 // Until then it is a row nothing can read and nothing reclaims.
@@ -993,21 +993,21 @@ void CacheIndex::writeToDisk(bool fullSnapshot) {
         sweepChunkOrphansLocked();
     } else {
         // Coalesced delta: write only what changed since the last flush.
-        for (const auto& k : dirtyKeys_) {
+        for (const auto& k : dirtyCacheKeys_) {
             auto it = entries_.find(k);
             if (it != entries_.end()) {
                 adapter_->putEntry(k, entryToJson(it->second, packChunks).dump());
                 if (granularChunks_) reconcileChunksLocked(k);
             }
         }
-        for (const auto& k : removedKeys_) {
+        for (const auto& k : removedCacheKeys_) {
             adapter_->removeEntry(k);
             if (granularChunks_) reconcileChunksLocked(k);
         }
     }
 
-    dirtyKeys_.clear();
-    removedKeys_.clear();
+    dirtyCacheKeys_.clear();
+    removedCacheKeys_.clear();
 
     if (fullSnapshot || metaDirty_) writeMetaLocked();
 }
@@ -1126,8 +1126,8 @@ void CacheIndex::load() {
     int skipped = 0;
 
     entries_.clear();
-    dirtyKeys_.clear();
-    removedKeys_.clear();
+    dirtyCacheKeys_.clear();
+    removedCacheKeys_.clear();
     chunkShadow_.clear();
     lastReadAt_.clear();
     chunkParentsStale_ = true;
@@ -1162,8 +1162,8 @@ void CacheIndex::load() {
                 }
             }
             for (auto& e : staged) {
-                std::string key = e.key;
-                entries_[std::move(key)] = std::move(e);
+                std::string cacheKey = e.cacheKey;
+                entries_[std::move(cacheKey)] = std::move(e);
             }
         } catch (const std::exception& e) {
             // Starting fresh here loses `lastActiveAt`, which is what the idle
@@ -1192,7 +1192,7 @@ void CacheIndex::load() {
         }
         try {
             CacheEntry e = jsonToEntry(j);
-            entries_[e.key] = std::move(e);
+            entries_[e.cacheKey] = std::move(e);
         } catch (...) {
             ++skipped;
         }

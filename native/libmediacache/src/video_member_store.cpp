@@ -14,19 +14,19 @@ constexpr const char* kSignedUrlsSidecar = "signed-urls";
 // ── SidecarSignedUrlStore ───────────────────────────────────────────────────
 
 VideoMemberStore::SidecarSignedUrlStore::SidecarSignedUrlStore(
-    RangeStore& store, const std::string& parentKey)
-    : store_(store), parentKey_(parentKey) {}
+    RangeStore& store, const std::string& parentCacheKey)
+    : store_(store), parentCacheKey_(parentCacheKey) {}
 
 void VideoMemberStore::SidecarSignedUrlStore::hydrate() {
     if (hydrated_) return;
-    if (parentKey_.empty()) return;  // transient until a parent key exists
-    auto content = store_.readMetadata(parentKey_, kSignedUrlsSidecar);
+    if (parentCacheKey_.empty()) return;  // transient until a parent key exists
+    auto content = store_.readMetadata(parentCacheKey_, kSignedUrlsSidecar);
     if (content) {
         auto j = nlohmann::json::parse(*content, nullptr, false);
         if (j.is_discarded()) {
             // Every member URL has to be re-signed from scratch, which is a
             // burst of resolver calls with no obvious cause.
-            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, parentKey_),
+            MC_WARN(log_, MC_LOG_EVENT_STORAGE_CORRUPT, log::str(MC_LOG_FIELD_CACHE_KEY, parentCacheKey_),
                     log::reason("signed-url-sidecar"));
         }
         if (!j.is_discarded() && j.is_object()) {
@@ -44,7 +44,7 @@ void VideoMemberStore::SidecarSignedUrlStore::hydrate() {
 }
 
 void VideoMemberStore::SidecarSignedUrlStore::persist() {
-    if (parentKey_.empty()) return;  // can't persist without a parent key yet
+    if (parentCacheKey_.empty()) return;  // can't persist without a parent key yet
     nlohmann::json j = nlohmann::json::object();
     for (const auto& [id, rec] : map_) {
         nlohmann::json r;
@@ -53,7 +53,7 @@ void VideoMemberStore::SidecarSignedUrlStore::persist() {
         if (rec.expiresAt > 0) r["expiresAt"] = rec.expiresAt;
         j[id] = r;
     }
-    store_.writeMetadata(parentKey_, kSignedUrlsSidecar, j.dump(2));
+    store_.writeMetadata(parentCacheKey_, kSignedUrlsSidecar, j.dump(2));
 }
 
 std::optional<SignedUrlResult>
@@ -85,17 +85,17 @@ VideoMemberStore::VideoMemberStore(CompositeStore& composite, RangeStore& store,
       store_(store),
       http_(std::move(http)),
       config_(std::move(config)),
-      urlStore_(store_, parentKey_),
+      urlStore_(store_, parentCacheKey_),
       urlSession_(config_.resolveSignedUrl, urlStore_),
       flags_(streamingFlags(config_.streaming.value_or(builtInStreamingBehaviour(config_.strategy)))) {}
 
 void VideoMemberStore::note(const std::string& url, bool isManifest) {
     if (isManifest && masterManifestUrl_.empty()) masterManifestUrl_ = url;
-    if (parentKey_.empty()) {
+    if (parentCacheKey_.empty()) {
         // Explicit cacheKey wins as the composite parent identity; otherwise
         // derive it from the first URL (legacy behaviour). URLs are still used
         // for fetches and member ids either way.
-        parentKey_ = config_.cacheKey.empty()
+        parentCacheKey_ = config_.cacheKey.empty()
                          ? normalizeUrl(url, config_.includeQueryString)
                          : config_.cacheKey;
         // Load any range coverage persisted for this parent in a previous session
@@ -104,16 +104,16 @@ void VideoMemberStore::note(const std::string& url, bool isManifest) {
         // key (the parent key is not a CacheIndex entry, so nothing loads it
         // otherwise) - without this, members written before a restart read back as
         // missing. Safe no-op when no index file exists yet.
-        store_.loadIndex(parentKey_);
+        store_.loadIndex(parentCacheKey_);
         ensureParentStorageMode();
     }
 }
 
 void VideoMemberStore::ensureParentStorageMode() {
-    if (storageModeSet_ || parentKey_.empty()) return;
+    if (storageModeSet_ || parentCacheKey_.empty()) return;
     storageModeSet_ = true;
     if (config_.storageMode == VideoStorageMode::Segmented) {
-        store_.setStorageMode(parentKey_, VideoStorageMode::Segmented,
+        store_.setStorageMode(parentCacheKey_, VideoStorageMode::Segmented,
                               config_.segmentSize);
     }
 }
@@ -144,17 +144,17 @@ std::optional<std::vector<uint8_t>> VideoMemberStore::read(
 
 std::optional<std::vector<uint8_t>> VideoMemberStore::readRaw(
     const std::string& url, const std::optional<MemberByteRange>& range) {
-    if (parentKey_.empty()) return std::nullopt;
+    if (parentCacheKey_.empty()) return std::nullopt;
     std::string id = memberId(url, range);
-    if (!composite_.hasMember(parentKey_, id)) return std::nullopt;
-    return composite_.readMember(parentKey_, id);
+    if (!composite_.hasMember(parentCacheKey_, id)) return std::nullopt;
+    return composite_.readMember(parentCacheKey_, id);
 }
 
 void VideoMemberStore::write(const std::string& url, const uint8_t* data,
                              size_t len, MemberKind kind,
                              const std::optional<MemberByteRange>& range) {
-    if (!flags_.writeCache || parentKey_.empty()) return;
-    composite_.writeMember(parentKey_, memberId(url, range), data, len,
+    if (!flags_.writeCache || parentCacheKey_.empty()) return;
+    composite_.writeMember(parentCacheKey_, memberId(url, range), data, len,
                            ttlFor(kind));
     // First materialised member registers + stamps the parent CacheEntry with
     // the configured request defaults - the native mirror of web `onParent`.
@@ -162,7 +162,7 @@ void VideoMemberStore::write(const std::string& url, const uint8_t* data,
         parentRegistered_ = true;
         if (onParentEstablished_) {
             onParentEstablished_(
-                parentKey_,
+                parentCacheKey_,
                 masterManifestUrl_.empty() ? url : masterManifestUrl_);
         }
     }
@@ -197,7 +197,7 @@ std::vector<uint8_t> VideoMemberStore::fetchThrough(
                 // disappears - which is the point, but it also means nobody
                 // notices the origin has been down for an hour.
                 MC_WARN(log_, MC_LOG_EVENT_CACHE_STALE_SERVED,
-                        log::str(MC_LOG_FIELD_CACHE_KEY, parentKey_),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, parentCacheKey_),
                         log::str(MC_LOG_FIELD_URL, url), log::i64(MC_LOG_FIELD_AGE_MS, 0),
                         log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(fallback->size())),
                         log::reason("network-first-fallback"));

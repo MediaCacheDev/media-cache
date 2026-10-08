@@ -50,13 +50,13 @@ protected:
 
 TEST_F(DownloadDedupTest, DuplicateEnqueue_SingleNetworkRequest) {
     std::string url = "https://example.com/dedup.mp4";
-    std::string key = "dedup-key";
+    std::string cacheKey = "dedup-key";
     setMockResponse(url, {1, 2, 3, 4, 5});
 
     std::atomic<int> completionCount{0};
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
 
     auto onComplete = [&](const DownloadResult& r) {
@@ -79,7 +79,7 @@ TEST_F(DownloadDedupTest, DuplicateEnqueue_SingleNetworkRequest) {
 
 TEST_F(DownloadDedupTest, DuplicateEnqueue_ProgressFansOut) {
     std::string url = "https://example.com/progress.mp4";
-    std::string key = "progress-key";
+    std::string cacheKey = "progress-key";
     setMockResponse(url, {10, 20, 30, 40, 50});
 
     std::atomic<int> progressCountA{0};
@@ -87,7 +87,7 @@ TEST_F(DownloadDedupTest, DuplicateEnqueue_ProgressFansOut) {
     std::atomic<int> completionCount{0};
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
 
     manager->enqueue(req,
@@ -116,11 +116,11 @@ TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
     std::atomic<int> completionCount{0};
 
     DownloadRequest req1;
-    req1.key = "key-a";
+    req1.cacheKey = "key-a";
     req1.url = url1;
 
     DownloadRequest req2;
-    req2.key = "key-b";
+    req2.cacheKey = "key-b";
     req2.url = url2;
 
     manager->enqueue(req1, nullptr,
@@ -143,13 +143,13 @@ TEST_F(DownloadDedupTest, DifferentKeys_NoDedupe) {
 // `handle.cancel()` into an indefinite teardown hang (`download_manager.cpp:817`).
 TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
     std::string url = "https://example.com/partial_cancel.mp4";
-    std::string key = "cancel-key";
+    std::string cacheKey = "cancel-key";
     setMockResponse(url, {1, 2, 3, 4, 5, 6, 7, 8});
 
     std::atomic<int> completionCount{0};
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
 
     manager->enqueue(req, nullptr,
@@ -159,8 +159,8 @@ TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
 
     // The second cancel is a no-op, not a second decrement - there is no count
     // to decrement.
-    manager->cancel(key);
-    manager->cancel(key);
+    manager->cancel(cacheKey);
+    manager->cancel(cacheKey);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
@@ -172,7 +172,7 @@ TEST_F(DownloadDedupTest, CancelReachesEverySubscriberExactlyOnce) {
 // subscribers, and both are told why.
 TEST_F(DownloadDedupTest, OneSubscribersCancelStopsTheDownloadForAll) {
     std::string url = "https://example.com/full_cancel.mp4";
-    std::string key = "full-cancel-key";
+    std::string cacheKey = "full-cancel-key";
     setMockResponse(url, std::vector<uint8_t>(32 * 1024 * 1024, 0xAB));
 
     std::mutex resultsMutex;
@@ -183,14 +183,14 @@ TEST_F(DownloadDedupTest, OneSubscribersCancelStopsTheDownloadForAll) {
     };
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
 
     manager->enqueue(req, nullptr, record);
     manager->enqueue(req, nullptr, record);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    manager->cancel(key);
+    manager->cancel(cacheKey);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
@@ -207,13 +207,13 @@ TEST_F(DownloadDedupTest, OneSubscribersCancelStopsTheDownloadForAll) {
 
 TEST_F(DownloadDedupTest, SequentialSameKey_SecondIsNewRequest) {
     std::string url = "https://example.com/sequential.mp4";
-    std::string key = "seq-key";
+    std::string cacheKey = "seq-key";
     setMockResponse(url, {1, 2, 3});
 
     std::atomic<int> completionCount{0};
 
     DownloadRequest req;
-    req.key = key;
+    req.cacheKey = cacheKey;
     req.url = url;
 
     // First request

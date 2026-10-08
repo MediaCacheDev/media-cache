@@ -63,11 +63,11 @@ protected:
             std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    void populateCache(const std::string& key, const std::vector<uint8_t>& data) {
-        store->writeRange(key, 0, data.data(), data.size());
+    void populateCache(const std::string& cacheKey, const std::vector<uint8_t>& data) {
+        store->writeRange(cacheKey, 0, data.data(), data.size());
         CacheEntry entry;
-        entry.key = key;
-        entry.url = key;
+        entry.cacheKey = cacheKey;
+        entry.url = cacheKey;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
         entry.createdAt = nowMs();
@@ -242,7 +242,7 @@ TEST_F(StrategyLifecycleTest, SWR_StaleInWindow_ReturnsCachedWithBgRevalidation)
     // Pre-populate with expired entry but SWR window still open
     store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
     CacheEntry entry;
-    entry.key = url;
+    entry.cacheKey = url;
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;
@@ -276,7 +276,7 @@ TEST_F(StrategyLifecycleTest, SWR_TooStale_BlockingFetch) {
     // Pre-populate with entry that is past both max-age and SWR window
     store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
     CacheEntry entry;
-    entry.key = url;
+    entry.cacheKey = url;
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;
@@ -304,7 +304,7 @@ TEST_F(StrategyLifecycleTest, SWR_NoSwrHeader_TreatsAsUnlimitedWindow) {
     // Pre-populate with expired entry but swrExpiresAt=0 (no server SWR header)
     store->writeRange(url, 0, std::vector<uint8_t>{1, 2, 3}.data(), 3);
     CacheEntry entry;
-    entry.key = url;
+    entry.cacheKey = url;
     entry.url = url;
     entry.totalSize = 3;
     entry.cachedBytes = 3;

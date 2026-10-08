@@ -15,11 +15,11 @@ TEST(CacheKey, MatchesTheSharedConformanceCases) {
     ASSERT_FALSE(cases.empty());
     for (const auto& c : cases) {
         auto url = c.at("url").get<std::string>();
-        auto key = c.at("key").get<std::string>();
-        auto keyWithoutQuery = c.value("keyWithoutQuery", key);
-        EXPECT_EQ(normalizeUrl(url, true), key) << c.at("name").get<std::string>();
-        EXPECT_EQ(normalizeUrl(url, false), keyWithoutQuery) << c.at("name").get<std::string>();
-        EXPECT_EQ(normalizeUrl(key, true), key) << "not idempotent: " << c.at("name").get<std::string>();
+        auto cacheKey = c.at("cacheKey").get<std::string>();
+        auto cacheKeyWithoutQuery = c.value("cacheKeyWithoutQuery", cacheKey);
+        EXPECT_EQ(normalizeUrl(url, true), cacheKey) << c.at("name").get<std::string>();
+        EXPECT_EQ(normalizeUrl(url, false), cacheKeyWithoutQuery) << c.at("name").get<std::string>();
+        EXPECT_EQ(normalizeUrl(cacheKey, true), cacheKey) << "not idempotent: " << c.at("name").get<std::string>();
     }
 }
 

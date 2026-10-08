@@ -54,8 +54,8 @@ void CachePluginRegistry::runRequestWillStart(const PluginContext& ctx) {
 }
 
 std::string CachePluginRegistry::runCacheKeyWillResolve(const PluginContext& ctx,
-                                                       const std::string& key) {
-    std::string resolved = key;
+                                                       const std::string& cacheKey) {
+    std::string resolved = cacheKey;
     for (auto& p : plugins_) {
         if (p) resolved = p->cacheKeyWillResolve(ctx, resolved);
     }
@@ -77,10 +77,10 @@ void CachePluginRegistry::runCacheWillWrite(const PluginContext& ctx,
 }
 
 bool CachePluginRegistry::runCacheWillEvict(const PluginContext& ctx,
-                                            const std::string& key) {
+                                            const std::string& cacheKey) {
     for (auto& p : plugins_) {
         if (!p) continue;
-        if (!p->cacheWillEvict(ctx, key)) return false;
+        if (!p->cacheWillEvict(ctx, cacheKey)) return false;
     }
     return true;
 }

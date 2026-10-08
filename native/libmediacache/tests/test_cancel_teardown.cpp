@@ -198,7 +198,7 @@ protected:
 
     void enqueueRange(int64_t start, int64_t end) {
         DownloadRequest req;
-        req.key = kKey;
+        req.cacheKey = kKey;
         req.url = kUrl;
         req.fromBytes = start;
         req.toBytes = end;

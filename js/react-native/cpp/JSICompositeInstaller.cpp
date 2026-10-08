@@ -83,7 +83,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
                   "__mc_readRange(instanceId, key, start, end): bad arguments");
             }
             auto* cache = lookupOrThrow(rt, args[0], "__mc_readRange");
-            std::string key = args[1].getString(rt).utf8(rt);
+            std::string cacheKey = args[1].getString(rt).utf8(rt);
             auto start = static_cast<int64_t>(args[2].asNumber());
             auto end = static_cast<int64_t>(args[3].asNumber());
             try {
@@ -94,7 +94,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
               // slice resolves to null quickly. The base64 bridge fallback
               // keeps the default timeout since it runs off the JS thread.
               return bytesOrNull(
-                  rt, cache->readBlocking(key, start, end,
+                  rt, cache->readBlocking(cacheKey, start, end,
                                           std::chrono::milliseconds(250)));
             } catch (const std::exception& e) {
               throw jsi::JSError(rt,
@@ -119,11 +119,11 @@ void installCompositeBindings(jsi::Runtime& runtime) {
                   "bad arguments");
             }
             auto* cache = lookupOrThrow(rt, args[0], "__mc_compositeReadMember");
-            std::string parentKey = args[1].getString(rt).utf8(rt);
+            std::string parentCacheKey = args[1].getString(rt).utf8(rt);
             std::string memberId = args[2].getString(rt).utf8(rt);
             try {
               return bytesOrNull(
-                  rt, cache->compositeStore().readMember(parentKey, memberId));
+                  rt, cache->compositeStore().readMember(parentCacheKey, memberId));
             } catch (const std::exception& e) {
               throw jsi::JSError(
                   rt, std::string("__mc_compositeReadMember: ") + e.what());
@@ -149,7 +149,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
             }
             auto* cache =
                 lookupOrThrow(rt, args[0], "__mc_compositeWriteMember");
-            std::string parentKey = args[1].getString(rt).utf8(rt);
+            std::string parentCacheKey = args[1].getString(rt).utf8(rt);
             std::string memberId = args[2].getString(rt).utf8(rt);
             jsi::Object dataObj = args[3].getObject(rt);
             if (!dataObj.isArrayBuffer(rt)) {
@@ -161,7 +161,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
             jsi::ArrayBuffer ab = dataObj.getArrayBuffer(rt);
             auto ttlSec = static_cast<int64_t>(args[4].asNumber());
             try {
-              cache->compositeStore().writeMember(parentKey, memberId,
+              cache->compositeStore().writeMember(parentCacheKey, memberId,
                                                   ab.data(rt), ab.size(rt),
                                                   ttlSec);
             } catch (const std::exception& e) {

@@ -82,7 +82,7 @@ struct ChunkMeta {
 };
 
 struct CacheEntry {
-    std::string key;
+    std::string cacheKey;
     std::string url;
     int64_t totalSize = -1;       // -1 if unknown
     int64_t cachedBytes = 0;
@@ -101,7 +101,7 @@ struct CacheEntry {
     int64_t swrExpiresAt = 0;       // 0 = no SWR window; epoch ms when stale-while-revalidate window ends
 
     // Chunk-level video support
-    std::string parentKey;              // non-empty for chunk entries; references the parent video key
+    std::string parentCacheKey;         // non-empty for chunk entries; references the parent video key
     int64_t chunkIndex = -1;            // -1 = not a chunk; >= 0 = chunk index within parent
     int64_t chunkStart = 0;             // byte offset start in parent file (progressive only)
     int64_t chunkEnd = 0;               // byte offset end, exclusive (progressive only)
@@ -243,17 +243,17 @@ public:
     IIndexAdapter& adapter() const { return *adapter_; }
 
     void put(const CacheEntry& entry);
-    std::optional<CacheEntry> get(const std::string& key) const;
-    void remove(const std::string& key);
+    std::optional<CacheEntry> get(const std::string& cacheKey) const;
+    void remove(const std::string& cacheKey);
     /**
      * Drop several keys under a single lock acquisition. Returns how many of
      * them were actually present, so a batch invalidation can report what it
      * removed rather than what it was asked to remove.
      */
     int removeMany(const std::vector<std::string>& keys);
-    bool has(const std::string& key) const;
-    void touch(const std::string& key);  // update lastAccessedAt to now
-    void touchWithDecay(const std::string& key, double lambda);  // update score + accessCount
+    bool has(const std::string& cacheKey) const;
+    void touch(const std::string& cacheKey);  // update lastAccessedAt to now
+    void touchWithDecay(const std::string& cacheKey, double lambda);  // update score + accessCount
 
     /**
      * Apply an in-place mutation to one entry under the index lock and mark it
@@ -261,19 +261,19 @@ public:
      * Preferred over `entriesMut()` so the change is captured by the per-entry
      * dirty set (design §9.6) and persisted on the next flush.
      */
-    bool update(const std::string& key,
+    bool update(const std::string& cacheKey,
                 const std::function<void(CacheEntry&)>& fn);
 
-    void pin(const std::string& key);
-    void unpin(const std::string& key);
+    void pin(const std::string& cacheKey);
+    void unpin(const std::string& cacheKey);
 
     // Chunk-level helpers
-    std::vector<CacheEntry> getChunks(const std::string& parentKey) const;
-    void removeChunks(const std::string& parentKey);
+    std::vector<CacheEntry> getChunks(const std::string& parentCacheKey) const;
+    void removeChunks(const std::string& parentCacheKey);
     std::vector<CacheEntry> getAllTopLevel() const;  // excludes chunk entries
     int getEntryCountTopLevel() const;               // excludes chunk entries
-    CacheEntry aggregateParent(const std::string& parentKey) const;  // recompute parent stats from chunks
-    bool isChunkEntry(const std::string& key) const;
+    CacheEntry aggregateParent(const std::string& parentCacheKey) const;  // recompute parent stats from chunks
+    bool isChunkEntry(const std::string& cacheKey) const;
 
     std::vector<CacheEntry> getAll() const;
     std::vector<CacheEntry> getByTag(const std::string& tag) const;
@@ -363,7 +363,7 @@ private:
      * A locally-dirty/removed key wins. Caller holds mutex_. No-op unless
      * `coherence_.readThrough`.
      */
-    void refreshFromBackendLocked(const std::string& key) const;
+    void refreshFromBackendLocked(const std::string& cacheKey) const;
 
     // ── Granular per-entry persistence (design §9.4/§6.5) ───────────────
     // The index is stored as one file per entry under `<indexDir>/entries/`,
@@ -372,11 +372,11 @@ private:
     // coalesced flush write only what changed - O(changed), not O(n) - which
     // is what makes folding per-key coverage/members into the record affordable
     // (stage 2b/2c). `persist()` still writes a full snapshot for robustness.
-    std::unordered_set<std::string> dirtyKeys_;
-    std::unordered_set<std::string> removedKeys_;
+    std::unordered_set<std::string> dirtyCacheKeys_;
+    std::unordered_set<std::string> removedCacheKeys_;
     bool metaDirty_ = true;
-    void markDirty(const std::string& key);    // caller holds mutex_
-    void markRemoved(const std::string& key);  // caller holds mutex_
+    void markDirty(const std::string& cacheKey);    // caller holds mutex_
+    void markRemoved(const std::string& cacheKey);  // caller holds mutex_
 
     /**
      * May this realm tell the adapter "this is every entry there is"?
@@ -447,10 +447,10 @@ private:
     bool granularChunks_ = false;
     std::unordered_map<std::string,
                        std::unordered_map<std::string, uint64_t>> chunkShadow_;
-    // Diff entries_[parentKey].chunks vs chunkShadow_[parentKey] and emit the
+    // Diff entries_[parentCacheKey].chunks vs chunkShadow_[parentCacheKey] and emit the
     // minimal put/removeChunk set, updating the shadow. Caller holds mutex_.
     // No-op unless granularChunks_.
-    void reconcileChunksLocked(const std::string& parentKey);
+    void reconcileChunksLocked(const std::string& parentCacheKey);
 
     // ── Coalesced persistence (design §9.6) ────────────────────────────
     void writeToDisk(bool fullSnapshot);  // the actual file write; takes mutex_

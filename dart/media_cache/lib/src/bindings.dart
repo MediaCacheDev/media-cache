@@ -1398,7 +1398,7 @@ class MediaCacheBindings {
       videoMemberNote = _lib.lookupFunction<McVideoMemberNoteNative,
           McVideoMemberNoteDart>('mc_video_member_note');
       videoMemberParentKey = _lib.lookupFunction<McVideoMemberParentKeyNative,
-          McVideoMemberParentKeyDart>('mc_video_member_parent_key');
+          McVideoMemberParentKeyDart>('mc_video_member_parent_cache_key');
       videoMemberId = _lib.lookupFunction<McVideoMemberIdNative,
           McVideoMemberIdDart>('mc_video_member_id');
       videoMemberRead = _lib.lookupFunction<McVideoMemberReadNative,

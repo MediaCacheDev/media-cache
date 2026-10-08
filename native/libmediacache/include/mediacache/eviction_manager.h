@@ -84,7 +84,7 @@ public:
     // Called inline after `MediaCache::get()` / `put()`. Full expiry-based
     // eviction runs in the background sweep (`runBackgroundSweep`).
     int enforceSizeLimit();
-    bool checkAndEvict(const std::string& key);
+    bool checkAndEvict(const std::string& cacheKey);
 
     void startBackgroundCleanup();
     void stopBackgroundCleanup();
@@ -94,7 +94,7 @@ public:
     double usagePercent() const;
 
     IEvictionPolicy* policy() const { return config_.policy.get(); }
-    void touch(const std::string& key);
+    void touch(const std::string& cacheKey);
 
     void markActive();
     int64_t lastActiveAt() const;
@@ -153,8 +153,8 @@ public:
         (e.g. a resource with an in-flight download - deleting its bytes
         mid-write would corrupt the stream). Consulted by evictByPolicy for
         both parent entries and chunk rows. */
-    void setKeyProtectedPredicate(std::function<bool(const std::string&)> pred) {
-        keyProtected_ = std::move(pred);
+    void setCacheKeyProtectedPredicate(std::function<bool(const std::string&)> pred) {
+        cacheKeyProtected_ = std::move(pred);
     }
 
 private:
@@ -168,9 +168,9 @@ private:
 
     // Emit a reason-tagged CacheEvicted for an entry-level key removal (no-op
     // when no emitter is wired or nobody is listening for the type).
-    void emitEvicted(const std::string& key, const std::string& reason,
+    void emitEvicted(const std::string& cacheKey, const std::string& reason,
                      int64_t freedBytes);
-    std::function<bool(const std::string&)> keyProtected_;
+    std::function<bool(const std::string&)> cacheKeyProtected_;
     std::thread cleanupThread_;
     std::atomic<bool> running_{false};
     std::mutex cvMutex_;

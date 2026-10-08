@@ -81,12 +81,12 @@ protected:
             std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    void populateCache(const std::string& key, const std::vector<uint8_t>& data,
+    void populateCache(const std::string& cacheKey, const std::vector<uint8_t>& data,
                        int64_t expiresAt = 0) {
-        store->writeRange(key, 0, data.data(), data.size());
+        store->writeRange(cacheKey, 0, data.data(), data.size());
         CacheEntry entry;
-        entry.key = key;
-        entry.url = key;
+        entry.cacheKey = cacheKey;
+        entry.url = cacheKey;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
         entry.createdAt = nowMs();
@@ -124,7 +124,7 @@ TEST_F(StrategyEventsTest, CacheFirst_Miss_EmitsRequestMissDownloadStored) {
 
     auto requested = eventsOfType(EventType::MediaRequested);
     EXPECT_EQ(requested.size(), 1u);
-    EXPECT_EQ(requested[0].key, url);
+    EXPECT_EQ(requested[0].cacheKey, url);
 
     auto stored = eventsOfType(EventType::CacheStored);
     EXPECT_EQ(stored.size(), 1u);
@@ -147,7 +147,7 @@ TEST_F(StrategyEventsTest, CacheFirst_Hit_EmitsRequestAndHit) {
 
     auto hits = eventsOfType(EventType::CacheHit);
     EXPECT_EQ(hits.size(), 1u);
-    EXPECT_EQ(hits[0].key, url);
+    EXPECT_EQ(hits[0].cacheKey, url);
     EXPECT_EQ(hits[0].sizeBytes, 3);
 }
 
@@ -307,7 +307,7 @@ TEST_F(StrategyEventsTest, EventKeyMatchesRequest) {
 
     std::lock_guard<std::mutex> lock(eventsMutex);
     for (const auto& e : capturedEvents) {
-        EXPECT_EQ(e.key, "custom-key-123") << "Event type " << static_cast<int>(e.type) << " has wrong key";
+        EXPECT_EQ(e.cacheKey, "custom-key-123") << "Event type " << static_cast<int>(e.type) << " has wrong key";
     }
 }
 

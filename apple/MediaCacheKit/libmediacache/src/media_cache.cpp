@@ -50,8 +50,8 @@ class IndexCoverageStore : public IRangeIndexStore {
 public:
     explicit IndexCoverageStore(CacheIndex& index) : index_(index) {}
 
-    void save(const std::string& key, const RangeIndexRecord& rec) override {
-        bool updated = index_.update(key, [&](CacheEntry& e) {
+    void save(const std::string& cacheKey, const RangeIndexRecord& rec) override {
+        bool updated = index_.update(cacheKey, [&](CacheEntry& e) {
             e.coverage = rec.rangesJson;
             e.segmentSize = rec.segmentSize;
             if (!rec.filename.empty()) e.filename = rec.filename;
@@ -61,7 +61,7 @@ public:
                               std::chrono::system_clock::now().time_since_epoch())
                               .count();
             CacheEntry e;
-            e.key = key;
+            e.cacheKey = cacheKey;
             e.createdAt = now;
             e.lastAccessedAt = now;
             e.coverage = rec.rangesJson;
@@ -74,8 +74,8 @@ public:
         index_.schedulePersist();
     }
 
-    std::optional<RangeIndexRecord> load(const std::string& key) override {
-        auto e = index_.get(key);
+    std::optional<RangeIndexRecord> load(const std::string& cacheKey) override {
+        auto e = index_.get(cacheKey);
         if (!e.has_value()) return std::nullopt;
         RangeIndexRecord rec;
         rec.rangesJson = e->coverage;
@@ -84,10 +84,10 @@ public:
         return rec;
     }
 
-    void erase(const std::string& key) override {
+    void erase(const std::string& cacheKey) override {
         // Clear coverage only; the entry's lifecycle (removal) is owned by the
         // eviction/invalidation paths via CacheIndex::remove.
-        index_.update(key, [](CacheEntry& e) {
+        index_.update(cacheKey, [](CacheEntry& e) {
             e.coverage.clear();
             e.segmentSize = 0;
         });
@@ -105,9 +105,9 @@ class IndexMetadataStore : public IMetadataStore {
 public:
     explicit IndexMetadataStore(CacheIndex& index) : index_(index) {}
 
-    void save(const std::string& key, const std::string& name,
+    void save(const std::string& cacheKey, const std::string& name,
               const std::string& json) override {
-        bool updated = index_.update(key, [&](CacheEntry& e) {
+        bool updated = index_.update(cacheKey, [&](CacheEntry& e) {
             e.sidecars[name] = json;
         });
         if (!updated) {
@@ -115,7 +115,7 @@ public:
                               std::chrono::system_clock::now().time_since_epoch())
                               .count();
             CacheEntry e;
-            e.key = key;
+            e.cacheKey = cacheKey;
             e.createdAt = now;
             e.lastAccessedAt = now;
             e.sidecars[name] = json;
@@ -124,17 +124,17 @@ public:
         index_.schedulePersist();
     }
 
-    std::optional<std::string> load(const std::string& key,
+    std::optional<std::string> load(const std::string& cacheKey,
                                     const std::string& name) override {
-        auto e = index_.get(key);
+        auto e = index_.get(cacheKey);
         if (!e.has_value()) return std::nullopt;
         auto it = e->sidecars.find(name);
         if (it == e->sidecars.end()) return std::nullopt;
         return it->second;
     }
 
-    void erase(const std::string& key, const std::string& name) override {
-        index_.update(key, [&](CacheEntry& e) { e.sidecars.erase(name); });
+    void erase(const std::string& cacheKey, const std::string& name) override {
+        index_.update(cacheKey, [&](CacheEntry& e) { e.sidecars.erase(name); });
     }
 
 private:
@@ -366,8 +366,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // member write/evict so HLS/DASH/byte-range composites count toward the
     // eviction budget (§8.1). Touches only index_/store_, both live here.
     composite_->setOnCoverageChanged(
-        [this](const std::string& parentKey, const CoverageChange& change) {
-            onCompositeCoverageChanged(parentKey, change);
+        [this](const std::string& parentCacheKey, const CoverageChange& change) {
+            onCompositeCoverageChanged(parentCacheKey, change);
         });
     teeBuffer_ = std::make_unique<TeeBuffer>(TEE_DEFAULT_CAPACITY);
     teeBuffer_->setLog(log_);
@@ -471,8 +471,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // than a constructor argument: the sync engine knows the index and the store,
     // not the queue. `downloads_` brackets `sync_` on both ends - constructed
     // above, and stopped below only after the sync worker has been joined.
-    sync_->setInFlightKeysProvider(
-        [this]() { return downloads_ ? downloads_->inFlightKeys() : std::vector<std::string>{}; });
+    sync_->setInFlightCacheKeysProvider(
+        [this]() { return downloads_ ? downloads_->inFlightCacheKeys() : std::vector<std::string>{}; });
     // Reconcile once on startup (on by default) and/or on a timer, on a worker
     // this call does not wait for: Phase 1 is one disk probe per index row, and
     // this constructor is usually the host's main thread. The destructor joins it.
@@ -489,15 +489,15 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         reader_->notifyDataAvailable();
     });
 
-    downloads_->setTotalSizeCallback([this](const std::string& key, int64_t totalSize) {
-        auto entry = index_->get(key);
+    downloads_->setTotalSizeCallback([this](const std::string& cacheKey, int64_t totalSize) {
+        auto entry = index_->get(cacheKey);
         if (entry.has_value() && entry->totalSize <= 0 && totalSize > 0) {
             entry->totalSize = totalSize;
             index_->put(*entry);
         }
     });
 
-    downloads_->setDataWrittenCallback([this](const std::string& key, int64_t offset, size_t length) {
+    downloads_->setDataWrittenCallback([this](const std::string& cacheKey, int64_t offset, size_t length) {
         // Streamed writes never reach the inline enforceSizeLimit() that get()/
         // put() run after storing, so a long download could balloon past the
         // budget until the next get/put or background sweep. Enforce here too,
@@ -514,9 +514,9 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
         // First-class push for progressive streams: the write callback fires per
         // HTTP chunk; maybeEmitCacheProgress gates on a live listener and
         // coalesces, so this is a cheap no-op when nobody is watching.
-        maybeEmitCacheProgress(key, offset, static_cast<int64_t>(length));
+        maybeEmitCacheProgress(cacheKey, offset, static_cast<int64_t>(length));
 
-        auto entry = index_->get(key);
+        auto entry = index_->get(cacheKey);
         if (!entry.has_value()) return;
         // Chunk rows exist to make individual chunks eviction candidates, so
         // they are only worth their bookkeeping when chunk eviction was asked
@@ -538,10 +538,10 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
 
         // Hoisted: the parent's coverage is the same for every chunk this write
         // touches, and getRangeMap() copies.
-        const auto ranges = store_->getRangeMap(key).getAll();
+        const auto ranges = store_->getRangeMap(cacheKey).getAll();
 
         for (int64_t ci = startChunk; ci <= endChunk; ci++) {
-            const std::string chunkKey = key + "#chunk:" + std::to_string(ci);
+            const std::string chunkKey = cacheKey + "#chunk:" + std::to_string(ci);
             const int64_t chunkStart = ci * chunkSize;
             const int64_t chunkEnd = (entry->totalSize > 0)
                 ? std::min((ci + 1) * chunkSize, entry->totalSize)
@@ -569,9 +569,9 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
             if (updated) continue;
 
             CacheEntry ce;
-            ce.key = chunkKey;
+            ce.cacheKey = chunkKey;
             ce.url = entry->url;
-            ce.parentKey = key;
+            ce.parentCacheKey = cacheKey;
             ce.chunkIndex = ci;
             ce.chunkStart = chunkStart;
             ce.chunkEnd = chunkEnd;
@@ -592,8 +592,8 @@ MediaCache::MediaCache(const MediaCacheConfig& config) : config_(config) {
     // stream. Covers both the inline stream-write enforcement above and the
     // background sweep. downloads_ outlives eviction_ (declared earlier, so
     // destroyed later), so this callback is safe for eviction_'s lifetime.
-    eviction_->setKeyProtectedPredicate(
-        [this](const std::string& k) { return downloads_->isKeyInFlight(k); });
+    eviction_->setCacheKeyProtectedPredicate(
+        [this](const std::string& k) { return downloads_->isCacheKeyInFlight(k); });
 
     downloads_->start();
     eviction_->startBackgroundCleanup();
@@ -666,7 +666,7 @@ GetResult MediaCache::get(const std::string& url, const GetOptions& opts) {
     OpGuard _op(*this);
     auto result = strategy_->get(url, opts);
     if (opts.pinned && result.error.empty()) {
-        pin(result.key);
+        pin(result.cacheKey);
     }
     // Size-based eviction only. Expired entries stay in the index so the
     // spec-compliant SWR 3-state model can still serve them stale +
@@ -696,7 +696,7 @@ void MediaCache::getAsync(const std::string& url, const GetOptions& opts,
 // `resolvedFilename` carries the storage filename actually written under the
 // key (basename for path-installs, opts.filename when explicitly overridden,
 // or empty when the engine falls back to the default `data.bin` slot).
-void MediaCache::finaliseStoredEntry(const std::string& key,
+void MediaCache::finaliseStoredEntry(const std::string& cacheKey,
                                      const std::string& urlOrEmpty,
                                      int64_t storedBytes,
                                      const GetOptions& opts,
@@ -705,7 +705,7 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
         std::chrono::system_clock::now().time_since_epoch()).count();
 
     CacheEntry entry;
-    auto existing = index_->get(key);
+    auto existing = index_->get(cacheKey);
     if (existing.has_value()) {
         // Preserve key fields users care about across a same-key put().
         entry = *existing;
@@ -714,7 +714,7 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
         entry.score = 1.0;
         entry.accessCount = 1;
     }
-    entry.key = key;
+    entry.cacheKey = cacheKey;
     entry.url = urlOrEmpty;
     entry.totalSize = storedBytes;
     entry.cachedBytes = storedBytes;
@@ -743,7 +743,7 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
     if (events_) {
         CacheEvent ev{};
         ev.type = EventType::CacheStored;
-        ev.key = key;
+        ev.cacheKey = cacheKey;
         ev.sizeBytes = storedBytes;
         events_->emit(ev);
     }
@@ -753,27 +753,27 @@ void MediaCache::finaliseStoredEntry(const std::string& key,
 
 // Resolve URL + cacheKey + per-put filename hint into a final cache key.
 // Returns empty on URL-less-without-cacheKey error path.
-std::string MediaCache::resolvePutKey(const std::string& urlOrEmpty,
+std::string MediaCache::resolvePutCacheKey(const std::string& urlOrEmpty,
                                       const GetOptions& opts) {
     if (urlOrEmpty.empty() && opts.cacheKey.empty()) {
         return std::string{};
     }
-    std::string key = opts.cacheKey;
-    if (key.empty()) {
+    std::string cacheKey = opts.cacheKey;
+    if (cacheKey.empty()) {
         bool includeQs = (opts.includeQueryString >= 0)
             ? (opts.includeQueryString != 0)
             : config_.includeQueryString;
-        key = normalizeUrl(urlOrEmpty, includeQs);
+        cacheKey = normalizeUrl(urlOrEmpty, includeQs);
     }
-    return key;
+    return cacheKey;
 }
 
 std::string MediaCache::put(const std::string& urlOrEmpty,
                             const uint8_t* data, size_t size,
                             const GetOptions& opts) {
     OpGuard _op(*this);
-    auto key = resolvePutKey(urlOrEmpty, opts);
-    if (key.empty()) return std::string{};
+    auto cacheKey = resolvePutCacheKey(urlOrEmpty, opts);
+    if (cacheKey.empty()) return std::string{};
 
     // Resolve the on-disk filename via the same precedence the JS surface
     // uses (`resolveFilename` in `cache-key.ts`):
@@ -784,15 +784,15 @@ std::string MediaCache::put(const std::string& urlOrEmpty,
     // Filename has to land on the RangeStore BEFORE the write so the file
     // gets created at the right path (writeRange resolves dataPath via
     // filenames_).
-    if (!filename.empty()) store_->setFilename(key, filename);
+    if (!filename.empty()) store_->setFilename(cacheKey, filename);
 
     // Write the bytes as a single range starting at offset 0. Mark the file
     // as a complete blob - no more ranges expected.
-    store_->writeRange(key, 0, data, size);
+    store_->writeRange(cacheKey, 0, data, size);
 
-    finaliseStoredEntry(key, urlOrEmpty, static_cast<int64_t>(size), opts,
+    finaliseStoredEntry(cacheKey, urlOrEmpty, static_cast<int64_t>(size), opts,
                         filename);
-    return key;
+    return cacheKey;
 }
 
 std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
@@ -800,8 +800,8 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
                                     const GetOptions& opts,
                                     bool move) {
     OpGuard _op(*this);
-    auto key = resolvePutKey(urlOrEmpty, opts);
-    if (key.empty()) return std::string{};
+    auto cacheKey = resolvePutCacheKey(urlOrEmpty, opts);
+    if (cacheKey.empty()) return std::string{};
     if (srcPath.empty()) return std::string{};
 
     // Filename precedence for putFromPath:
@@ -828,29 +828,29 @@ std::string MediaCache::putFromPath(const std::string& urlOrEmpty,
             filename = std::filesystem::path(srcPath).filename().string();
         }
     }
-    if (!filename.empty()) store_->setFilename(key, filename);
+    if (!filename.empty()) store_->setFilename(cacheKey, filename);
 
-    int64_t storedBytes = store_->installFile(key, srcPath, move);
+    int64_t storedBytes = store_->installFile(cacheKey, srcPath, move);
     if (storedBytes < 0) return std::string{};
 
-    finaliseStoredEntry(key, urlOrEmpty, storedBytes, opts, filename);
-    return key;
+    finaliseStoredEntry(cacheKey, urlOrEmpty, storedBytes, opts, filename);
+    return cacheKey;
 }
 
-bool MediaCache::has(const std::string& urlOrKey) {
+bool MediaCache::has(const std::string& urlOrCacheKey) {
     OpGuard _op(*this);
     // A resolved key is checked first: it is the cheaper answer, and for a
     // default-derived key the two are the same string anyway. Only when that
     // misses is the input treated as a URL - which is what callers who never
     // set a custom cacheKey naturally reach for, and what the web engine has
     // always accepted.
-    if (hasRealEntry(urlOrKey)) return true;
-    const std::string derived = resolveCacheKey(urlOrKey);
-    return derived != urlOrKey && hasRealEntry(derived);
+    if (hasRealEntry(urlOrCacheKey)) return true;
+    const std::string derived = resolveCacheKey(urlOrCacheKey);
+    return derived != urlOrCacheKey && hasRealEntry(derived);
 }
 
-bool MediaCache::hasRealEntry(const std::string& key) const {
-    auto entry = index_->get(key);
+bool MediaCache::hasRealEntry(const std::string& cacheKey) const {
+    auto entry = index_->get(cacheKey);
     if (!entry.has_value()) return false;
     // Incompleteness deliberately does not disqualify: `has()` means "is there
     // an entry", and a video with one range cached answers true on both cores.
@@ -872,8 +872,8 @@ void MediaCache::prefetch(const std::vector<std::string>& urls,
 
 // --- Invalidation ---
 
-void MediaCache::invalidate(const std::string& key, InvalidationMode mode) {
-    invalidation_->invalidateByKey(key, mode);
+void MediaCache::invalidate(const std::string& cacheKey, InvalidationMode mode) {
+    invalidation_->invalidateByCacheKey(cacheKey, mode);
 }
 
 int MediaCache::invalidateMany(const std::vector<std::string>& keys,
@@ -902,12 +902,12 @@ void MediaCache::clear() {
 // it, so a caller can pass the URL it asked for without knowing how keys are
 // derived.
 
-std::optional<FailureRecord> MediaCache::getFailure(const std::string& urlOrKey) const {
-    return strategy_->getFailure(strategy_->resolveCacheKey(urlOrKey, {}));
+std::optional<FailureRecord> MediaCache::getFailure(const std::string& urlOrCacheKey) const {
+    return strategy_->getFailure(strategy_->resolveCacheKey(urlOrCacheKey, {}));
 }
 
-bool MediaCache::clearFailure(const std::string& urlOrKey) {
-    return strategy_->clearFailure(strategy_->resolveCacheKey(urlOrKey, {}));
+bool MediaCache::clearFailure(const std::string& urlOrCacheKey) {
+    return strategy_->clearFailure(strategy_->resolveCacheKey(urlOrCacheKey, {}));
 }
 
 int MediaCache::clearFailures() {
@@ -936,7 +936,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // resolveKey (cacheKey over url). Otherwise fall back to the positional key.
     // This closes the streaming/session asymmetry where only the positional key
     // was honoured and options.cache_key was silently ignored.
-    const std::string key = opts.cacheKey.empty() ? keyArg : opts.cacheKey;
+    const std::string cacheKey = opts.cacheKey.empty() ? keyArg : opts.cacheKey;
 
     // Signed-URL resolve, mirroring the `cache.get()` leader path: per-request
     // resolver wins over the cache-level default. If a previously-stored signed
@@ -953,14 +953,14 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     const auto& resolver = opts.resolveSignedUrl ? opts.resolveSignedUrl
                                                  : config_.resolveSignedUrl;
     if (resolver) {
-        auto existing = index_->get(key);
+        auto existing = index_->get(cacheKey);
         if (existing.has_value() && !existing->url.empty()
             && existing->signedUrlExpiresAt > 0
             && !isSignedUrlExpired(existing->signedUrlExpiresAt)) {
             resolvedUrl = existing->url;
             signedUrlExpiresAt = existing->signedUrlExpiresAt;
         } else {
-            auto resolved = normalizeSignedUrlResult(resolver(key));
+            auto resolved = normalizeSignedUrlResult(resolver(cacheKey));
             if (!resolved.url.empty()) {
                 resolvedUrl = resolved.url;
                 signedUrlExpiresAt = resolved.expiresAt;
@@ -969,9 +969,9 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     }
 
     // Ensure an index entry exists so getTotalSize / setTotalSizeCallback work.
-    if (!networkOnly && !index_->has(key)) {
+    if (!networkOnly && !index_->has(cacheKey)) {
         CacheEntry entry;
-        entry.key = key;
+        entry.cacheKey = cacheKey;
         entry.url = resolvedUrl;
         entry.createdAt = now;
         entry.lastAccessedAt = now;
@@ -984,7 +984,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     // per-session priority, etc. - not just key/url. (Strategy is carried
     // separately on StreamingConfig and consumed by the session itself.)
     if (!networkOnly) {
-        auto entry = index_->get(key);
+        auto entry = index_->get(cacheKey);
         if (entry.has_value()) {
             // TTL: a set opts.ttl wins; 0 = expire immediately; else fall back
             // to the cache default only when no expiry is set yet.
@@ -1015,21 +1015,21 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             if (shape.evictionDowngraded) {
                 MC_WARN(log_, MC_LOG_EVENT_CONFIG_OPTION_DOWNGRADED,
                         log::str(MC_LOG_FIELD_FIELD, "videoEvictionMode"),
-                        log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                         log::reason("chunk-eviction-needs-chunk-storage"));
             }
             entry->chunkType = "progressive";
             entry->evictionGranularity =
                 shape.eviction == VideoShape::Chunk ? "chunk" : "whole";
             if (shape.storage == VideoShape::Chunk) {
-                store_->setStorageMode(key, VideoStorageMode::Segmented,
+                store_->setStorageMode(cacheKey, VideoStorageMode::Segmented,
                                        shape.chunkSizeBytes);
                 // Mirror it onto the entry we are about to write: setStorageMode
                 // persists through the coverage record, and the put() below
                 // would otherwise overwrite that with this stale copy.
                 entry->segmentSize = shape.chunkSizeBytes;
             } else {
-                store_->setStorageMode(key, VideoStorageMode::Sparse, 0);
+                store_->setStorageMode(cacheKey, VideoStorageMode::Sparse, 0);
                 entry->segmentSize = 0;
             }
 
@@ -1050,17 +1050,17 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
     }
 
     auto session = std::make_shared<StreamingSession>(
-        key, resolvedUrl, *store_, *downloads_, *events_, config);
+        cacheKey, resolvedUrl, *store_, *downloads_, *events_, config);
     if (networkOnly) {
-        session->useBuffer(sessionBuffers_->acquire(key, [&] {
+        session->useBuffer(sessionBuffers_->acquire(cacheKey, [&] {
             SessionBuffer::Source source{resolvedUrl, opts.headers, opts.retry, opts.timeouts};
             auto buffer = std::make_shared<SessionBuffer>(
-                key, std::move(source), maxInMemoryBodyBytes(opts), *downloads_, *events_);
+                cacheKey, std::move(source), maxInMemoryBodyBytes(opts), *downloads_, *events_);
             buffer->setLog(log_);
             return buffer;
         }));
     } else {
-        if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
+        if (auto existing = index_->get(cacheKey); existing.has_value() && existing->totalSize > 0) {
             // Hand the session the size a previous session already discovered.
             // Without it a warm session starts at "unknown" and cannot tell that
             // the key is fully cached until it has probed the network - so an
@@ -1070,7 +1070,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
         }
         // A session outlives no cache (it holds the store and downloads by
         // reference), so `this` is safe here.
-        session->setIndexedSize([this, key] { return getTotalSize(key); });
+        session->setIndexedSize([this, cacheKey] { return getTotalSize(cacheKey); });
     }
     // Sessions are the one subsystem worth correlating on its own: several can
     // run at once on the same cache, and their records interleave.
@@ -1079,7 +1079,7 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
         const std::string sessionId =
             "session-" + std::to_string(sessionCounter.fetch_add(1) + 1);
         session->setLog(log_.child({log::str(MC_LOG_FIELD_SESSION_ID, sessionId),
-                                    log::str(MC_LOG_FIELD_CACHE_KEY, key)}));
+                                    log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey)}));
     }
 
     // Resolve the effective head-prefetch, mirroring web `cache.stream()`: a
@@ -1098,9 +1098,9 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
 }
 
 std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
-    const std::string& key, const std::string& url, StreamingConfig config) {
+    const std::string& cacheKey, const std::string& url, StreamingConfig config) {
     int64_t effBytes = 0, effSeconds = 0;
-    auto session = makeStreamingSession(key, url, std::move(config),
+    auto session = makeStreamingSession(cacheKey, url, std::move(config),
                                         effBytes, effSeconds);
     // Interactive session: auto-warm the head and hand the live handle back for
     // playback. The caller owns the session lifetime.
@@ -1108,7 +1108,7 @@ std::shared_ptr<StreamingSession> MediaCache::createStreamingSession(
     return session;
 }
 
-void MediaCache::prefetchStream(const std::string& key, const std::string& url,
+void MediaCache::prefetchStream(const std::string& cacheKey, const std::string& url,
                                 int64_t bytes, int64_t seconds,
                                 StreamingConfig config, int variantPreference,
                                 int64_t maxBitrate) {
@@ -1124,14 +1124,14 @@ void MediaCache::prefetchStream(const std::string& key, const std::string& url,
     VariantSelector variant;
     variant.preference = static_cast<VariantPreference>(variantPreference);
     variant.maxBitrate = maxBitrate;
-    if (tryPrefetchAdaptiveSection(key, url, config, variant)) return;
+    if (tryPrefetchAdaptiveSection(cacheKey, url, config, variant)) return;
 
     const StreamingFlags flags = streamingFlags(
         config.streaming.value_or(strategy_->streamingBehaviourFor(config.cacheStrategy)));
     if (flags.network && !flags.writeCache) return;
 
     int64_t effBytes = 0, effSeconds = 0;
-    auto session = makeStreamingSession(key, url, std::move(config),
+    auto session = makeStreamingSession(cacheKey, url, std::move(config),
                                         effBytes, effSeconds);
 
     // Detached: nobody holds the handle, so retain it here until the warm chain
@@ -1151,16 +1151,16 @@ void MediaCache::prefetchStream(const std::string& key, const std::string& url,
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readBlocking(
-    const std::string& key, int64_t fromBytes, int64_t toBytes,
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
     std::chrono::milliseconds timeout) {
-    return reader_->readBlocking(key, fromBytes, toBytes, timeout);
+    return reader_->readBlocking(cacheKey, fromBytes, toBytes, timeout);
 }
 
 int MediaCache::readBlockingInto(
-    const std::string& key, int64_t fromBytes, int64_t toBytes,
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
     uint8_t* dest, size_t destSize,
     std::chrono::milliseconds timeout) {
-    return reader_->readBlockingInto(key, fromBytes, toBytes, dest, destSize, timeout);
+    return reader_->readBlockingInto(cacheKey, fromBytes, toBytes, dest, destSize, timeout);
 }
 
 std::optional<std::vector<uint8_t>> MediaCache::readSessionBlocking(
@@ -1169,7 +1169,7 @@ std::optional<std::vector<uint8_t>> MediaCache::readSessionBlocking(
     if (auto buffer = session.buffer()) {
         return reader_->readBuffered(*buffer, fromBytes, toBytes, timeout);
     }
-    return reader_->readBlocking(session.key(), fromBytes, toBytes, timeout);
+    return reader_->readBlocking(session.cacheKey(), fromBytes, toBytes, timeout);
 }
 
 int MediaCache::readSessionBlockingInto(
@@ -1179,14 +1179,14 @@ int MediaCache::readSessionBlockingInto(
     if (auto buffer = session.buffer()) {
         return reader_->readBufferedInto(*buffer, fromBytes, toBytes, dest, destSize, timeout);
     }
-    return reader_->readBlockingInto(session.key(), fromBytes, toBytes, dest, destSize, timeout);
+    return reader_->readBlockingInto(session.cacheKey(), fromBytes, toBytes, dest, destSize, timeout);
 }
 
-std::optional<MappedFile> MediaCache::mapFile(const std::string& key) {
-    auto entry = index_->get(key);
+std::optional<MappedFile> MediaCache::mapFile(const std::string& cacheKey) {
+    auto entry = index_->get(cacheKey);
     if (!entry.has_value() || entry->totalSize <= 0) return std::nullopt;
 
-    auto path = store_->wholeFile(key, entry->totalSize);
+    auto path = store_->wholeFile(cacheKey, entry->totalSize);
     if (!path.has_value()) return std::nullopt;
 
     MappedFile mf(*path);
@@ -1208,13 +1208,13 @@ MediaCache::CacheStats MediaCache::stats() const {
     return s;
 }
 
-int64_t MediaCache::getTotalSize(const std::string& key) const {
-    auto entry = getMetadata(key);
+int64_t MediaCache::getTotalSize(const std::string& cacheKey) const {
+    auto entry = getMetadata(cacheKey);
     return entry.has_value() ? entry->totalSize : -1;
 }
 
-std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const {
-    auto entry = index_->get(key);
+std::optional<CacheEntry> MediaCache::getMetadata(const std::string& cacheKey) const {
+    auto entry = index_->get(cacheKey);
     if (!entry.has_value()) return entry;
 
     // Aggregate only where the bytes genuinely live somewhere other than this
@@ -1222,14 +1222,14 @@ std::optional<CacheEntry> MediaCache::getMetadata(const std::string& key) const 
     // chunk table. Aggregating a whole-evicted progressive video would sum an
     // empty set of children and report zero for a video that is in fact cached.
     if (entry->evictionGranularity == "chunk" || !entry->chunks.empty()) {
-        return index_->aggregateParent(key);
+        return index_->aggregateParent(cacheKey);
     }
 
     // A whole-evicted video is filled in by streamed range writes, which update
     // coverage rather than the row's counters, so the row's own `cachedBytes`
     // only tracks whole-file downloads. Read the truth off the range map.
     if (!entry->evictionGranularity.empty()) {
-        entry->cachedBytes = store_->getCachedBytes(key);
+        entry->cachedBytes = store_->getCachedBytes(cacheKey);
         entry->complete =
             (entry->totalSize > 0 && entry->cachedBytes >= entry->totalSize);
     }
@@ -1240,16 +1240,16 @@ std::vector<CacheEntry> MediaCache::listAll() const {
     return index_->getAllTopLevel();
 }
 
-std::vector<CacheEntry> MediaCache::listChunks(const std::string& key) const {
-    return index_->getChunks(key);
+std::vector<CacheEntry> MediaCache::listChunks(const std::string& cacheKey) const {
+    return index_->getChunks(cacheKey);
 }
 
 std::vector<CacheEntry> MediaCache::listByTag(const std::string& tag) const {
     return index_->getByTag(tag);
 }
 
-std::vector<ByteRange> MediaCache::getBufferedRanges(const std::string& key) const {
-    return store_->getRangeMap(key).getAll();
+std::vector<ByteRange> MediaCache::getBufferedRanges(const std::string& cacheKey) const {
+    return store_->getRangeMap(cacheKey).getAll();
 }
 
 std::string MediaCache::strategy() const {
@@ -1262,8 +1262,8 @@ CacheMetrics MediaCache::getMetrics() const {
     // (recovery, sweep, the `maxEntries` bound, `invalidate`), and a counter
     // maintained at each of them would drift. The index is the truth.
     int64_t active = 0;
-    for (const auto& [key, entry] : index_->entries()) {
-        (void)key;
+    for (const auto& [cacheKey, entry] : index_->entries()) {
+        (void)cacheKey;
         if (entry.failure.has_value()) ++active;
     }
     m.activeFailures = active;
@@ -1309,19 +1309,19 @@ void MediaCache::setDeviceFreeBytesProvider(std::function<int64_t()> provider) {
     eviction_->setDeviceFreeBytesProvider(std::move(provider));
 }
 
-void MediaCache::pin(const std::string& key) {
-    index_->pin(key);
+void MediaCache::pin(const std::string& cacheKey) {
+    index_->pin(cacheKey);
     index_->persist();
 }
 
-void MediaCache::unpin(const std::string& key) {
-    index_->unpin(key);
+void MediaCache::unpin(const std::string& cacheKey) {
+    index_->unpin(cacheKey);
     index_->persist();
 }
 
-bool MediaCache::setVideoEvictionMode(const std::string& key, VideoShape mode) {
+bool MediaCache::setVideoEvictionMode(const std::string& cacheKey, VideoShape mode) {
     bool applied = false;
-    index_->update(key, [&](CacheEntry& e) {
+    index_->update(cacheKey, [&](CacheEntry& e) {
         if (mode == VideoShape::Chunk && !isChunkStored(e)) return;
         e.evictionGranularity = mode == VideoShape::Chunk ? "chunk" : "whole";
         applied = true;
@@ -1332,33 +1332,33 @@ bool MediaCache::setVideoEvictionMode(const std::string& key, VideoShape mode) {
 
 // --- Downloads ---
 
-void MediaCache::cancelDownload(const std::string& key) {
+void MediaCache::cancelDownload(const std::string& cacheKey) {
     // Unconditional: drop every registration for the key so a caller still
     // parked in `fetchAndStore` cannot later be mistaken for a reason to keep a
     // *new* download alive, then abort.
-    strategy_->withdrawAllCallers(key);
-    downloads_->cancel(key);
+    strategy_->withdrawAllCallers(cacheKey);
+    downloads_->cancel(cacheKey);
 }
 
-void MediaCache::cancelDownload(const std::string& key, uint64_t requestId) {
-    if (!strategy_->withdrawCaller(key, requestId)) {
+void MediaCache::cancelDownload(const std::string& cacheKey, uint64_t requestId) {
+    if (!strategy_->withdrawCaller(cacheKey, requestId)) {
         // Someone else is still waiting for these bytes. The withdrawal itself
         // is the whole effect: this caller stops being a reason to keep the
         // transfer alive, and the last one out will abort it.
         MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCEL_WITHHELD,
-                 log::str(MC_LOG_FIELD_CACHE_KEY, key),
+                 log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey),
                  log::reason("other-callers-waiting"));
         return;
     }
-    downloads_->cancel(key);
+    downloads_->cancel(cacheKey);
 }
 
 void MediaCache::cancelAllDownloads() {
     downloads_->cancelAll();
 }
 
-void MediaCache::setPriority(const std::string& key, DownloadPriority priority) {
-    downloads_->setPriority(key, priority);
+void MediaCache::setPriority(const std::string& cacheKey, DownloadPriority priority) {
+    downloads_->setPriority(cacheKey, priority);
 }
 
 // --- Subsystem access ---
@@ -1384,30 +1384,30 @@ std::unique_ptr<VideoMemberStore> MediaCache::createVideoMemberStore(
     // the native mirror of the web composite `onParent` hook. Capture a copy of
     // the config so the lambda owns the values independent of the store.
     store->setOnParentEstablished(
-        [this, cfg = config](const std::string& parentKey,
+        [this, cfg = config](const std::string& parentCacheKey,
                              const std::string& url) {
-            applyVideoParentEntry(parentKey, url, cfg);
+            applyVideoParentEntry(parentCacheKey, url, cfg);
         });
     return store;
 }
 
-void MediaCache::applyVideoParentEntry(const std::string& parentKey,
+void MediaCache::applyVideoParentEntry(const std::string& parentCacheKey,
                                        const std::string& url,
                                        const VideoMemberStoreConfig& config) {
-    if (parentKey.empty()) return;
+    if (parentCacheKey.empty()) return;
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::system_clock::now().time_since_epoch())
                    .count();
 
-    if (!index_->has(parentKey)) {
+    if (!index_->has(parentCacheKey)) {
         CacheEntry entry;
-        entry.key = parentKey;
+        entry.cacheKey = parentCacheKey;
         entry.url = url;
         entry.createdAt = now;
         entry.lastAccessedAt = now;
         index_->put(entry);
     }
-    auto entry = index_->get(parentKey);
+    auto entry = index_->get(parentCacheKey);
     if (!entry.has_value()) return;
 
     // Reuse the exact get()/stream() persisted-defaults path so the parent
@@ -1466,8 +1466,8 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     // member(s) were written before this entry existed (onCompositeCoverageChanged
     // fired with no parent row to update), so capture them now. Subsequent writes
     // flow through onCompositeCoverageChanged incrementally.
-    entry->cachedBytes = store_->getCachedBytes(parentKey);
-    for (const auto& m : composite_->listMembers(parentKey)) {
+    entry->cachedBytes = store_->getCachedBytes(parentCacheKey);
+    for (const auto& m : composite_->listMembers(parentCacheKey)) {
         if (!m.present) continue;
         auto& cm = entry->chunks[m.id];
         cm.offset = m.offset;
@@ -1479,12 +1479,12 @@ void MediaCache::applyVideoParentEntry(const std::string& parentKey,
     index_->put(*entry);
 }
 
-void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
+void MediaCache::onCompositeCoverageChanged(const std::string& parentCacheKey,
                                             const CoverageChange& change) {
-    if (parentKey.empty()) return;
-    auto entry = index_->get(parentKey);
+    if (parentCacheKey.empty()) return;
+    auto entry = index_->get(parentCacheKey);
     if (!entry.has_value()) return;  // parent not registered yet - seeded later
-    int64_t bytes = store_->getCachedBytes(parentKey);
+    int64_t bytes = store_->getCachedBytes(parentCacheKey);
 
     // Maintain the packed chunk table incrementally (design §6): a write upserts
     // one record; an evict drops it. cachedBytes stays == Σ present chunk lengths
@@ -1517,20 +1517,20 @@ void MediaCache::onCompositeCoverageChanged(const std::string& parentKey,
 
     // Composite coverage grew → surface it as CacheProgress for the parent.
     if (!change.evicted) {
-        maybeEmitCacheProgress(parentKey, change.offset, change.len);
+        maybeEmitCacheProgress(parentCacheKey, change.offset, change.len);
     }
 }
 
-void MediaCache::maybeEmitCacheProgress(const std::string& key,
+void MediaCache::maybeEmitCacheProgress(const std::string& cacheKey,
                                         int64_t fromBytes, int64_t rangeLength) {
     if (!events_) return;
     // Opt-in gate: no CacheProgress listener → do zero work (no index read, no
     // range-map walk, no coalescer bookkeeping).
-    if (!events_->hasListenersFor(EventType::CacheProgress, key)) return;
+    if (!events_->hasListenersFor(EventType::CacheProgress, cacheKey)) return;
 
-    int64_t cachedBytes = store_->getCachedBytes(key);
+    int64_t cachedBytes = store_->getCachedBytes(cacheKey);
     int64_t totalBytes = 0;
-    if (auto entry = index_->get(key); entry.has_value()) {
+    if (auto entry = index_->get(cacheKey); entry.has_value()) {
         totalBytes = entry->totalSize;
     }
     bool terminal = (totalBytes > 0 && cachedBytes >= totalBytes);
@@ -1542,15 +1542,15 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
     // finer rate retunes the stream; the configured default applies otherwise.
     int intervalMs;
     int64_t minBytes;
-    cacheProgressCadence_.resolve(key, config_.cacheProgressIntervalMs,
+    cacheProgressCadence_.resolve(cacheKey, config_.cacheProgressIntervalMs,
                                   config_.cacheProgressMinBytes, intervalMs, minBytes);
-    if (!cacheProgressGate_.shouldEmit(key, cachedBytes, intervalMs, minBytes, terminal)) {
+    if (!cacheProgressGate_.shouldEmit(cacheKey, cachedBytes, intervalMs, minBytes, terminal)) {
         return;
     }
 
     CacheEvent ev{};
     ev.type = EventType::CacheProgress;
-    ev.key = key;
+    ev.cacheKey = cacheKey;
     ev.bytesReceived = cachedBytes;
     ev.totalBytes = totalBytes;
     ev.percent = (totalBytes > 0)
@@ -1561,26 +1561,26 @@ void MediaCache::maybeEmitCacheProgress(const std::string& key,
     // Attach the full merged range set only when a subscriber asked for it - the
     // scalars + delta above are always cheap; the range list is the only
     // variable-cost part (grows with seek fragmentation), so we build it lazily.
-    if (events_->keyWantsRanges(key)) {
-        ev.ranges = store_->getRangeMap(key).getAll();
+    if (events_->cacheKeyWantsRanges(cacheKey)) {
+        ev.ranges = store_->getRangeMap(cacheKey).getAll();
     }
     events_->emit(ev);
 }
 
-void MediaCache::setProgressCadence(ProgressKind kind, const std::string& key,
+void MediaCache::setProgressCadence(ProgressKind kind, const std::string& cacheKey,
                                     int intervalMs, int64_t minBytes) {
     if (kind == ProgressKind::Download) {
-        if (downloads_) downloads_->setProgressCadence(key, intervalMs, minBytes);
+        if (downloads_) downloads_->setProgressCadence(cacheKey, intervalMs, minBytes);
     } else {
-        cacheProgressCadence_.set(key, intervalMs, minBytes);
+        cacheProgressCadence_.set(cacheKey, intervalMs, minBytes);
     }
 }
 
-void MediaCache::clearProgressCadence(ProgressKind kind, const std::string& key) {
+void MediaCache::clearProgressCadence(ProgressKind kind, const std::string& cacheKey) {
     if (kind == ProgressKind::Download) {
-        if (downloads_) downloads_->clearProgressCadence(key);
+        if (downloads_) downloads_->clearProgressCadence(cacheKey);
     } else {
-        cacheProgressCadence_.clear(key);
+        cacheProgressCadence_.clear(cacheKey);
     }
 }
 
@@ -1637,11 +1637,11 @@ size_t selectVariantByBandwidth(const std::vector<int64_t>& bandwidths,
 
 }  // namespace
 
-bool MediaCache::tryPrefetchAdaptiveSection(const std::string& key,
+bool MediaCache::tryPrefetchAdaptiveSection(const std::string& cacheKey,
                                             const std::string& url,
                                             const StreamingConfig& config,
                                             VariantSelector variant) {
-    (void)key;  // adaptive identity comes from options.cacheKey (below) or the URL
+    (void)cacheKey;  // adaptive identity comes from options.cacheKey (below) or the URL
     const WarmKind kind = detectKindFromUrl(url);
     if (kind == WarmKind::Unknown) return false;  // progressive → caller warms
 
@@ -1741,7 +1741,7 @@ MediaCache::WarmSectionResult MediaCache::warmVideoSection(
     // The master manifest establishes the single parent key and is itself a
     // member (`"manifest"`), so an offline replay has the playlist on hand.
     store.note(manifestUrl, /*isManifest=*/true);
-    result.parentKey = store.parentKey();
+    result.parentCacheKey = store.parentCacheKey();
 
     std::vector<uint8_t> manifestBytes;
     try {

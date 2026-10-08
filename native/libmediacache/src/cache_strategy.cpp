@@ -68,7 +68,7 @@ GetResult CacheOnlyStrategy::handle(StrategyHandler& h) {
     if (auto hit = h.cacheMatch(match)) return *hit;
     // Parity with the range path ("cache-only: range … not cached") and the JS
     // core's CacheOnlyMissError: SDK handles surface the cause, not a bare null.
-    return h.miss("cache-only: \"" + h.key() + "\" is not cached");
+    return h.miss("cache-only: \"" + h.cacheKey() + "\" is not cached");
 }
 
 GetResult NetworkOnlyStrategy::handle(StrategyHandler& h) {

@@ -127,10 +127,10 @@ protected:
         return std::make_unique<MediaCache>(cfg);
     }
 
-    // Largest contiguous prefix [0, n) currently cached for `key`.
-    static int64_t headBytes(MediaCache& cache, const std::string& key) {
+    // Largest contiguous prefix [0, n) currently cached for `cacheKey`.
+    static int64_t headBytes(MediaCache& cache, const std::string& cacheKey) {
         int64_t covered = 0;
-        for (const auto& r : cache.getBufferedRanges(key)) {
+        for (const auto& r : cache.getBufferedRanges(cacheKey)) {
             if (r.fromBytes <= covered && r.toBytes > covered) covered = r.toBytes;
         }
         return covered;

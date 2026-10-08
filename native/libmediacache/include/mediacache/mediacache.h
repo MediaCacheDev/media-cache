@@ -185,7 +185,7 @@ typedef struct {
     const char* naming;
 
     // Config-level signed URL resolver (optional). Same signature as per-request one.
-    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx;
 
     // Cache plugins (opaque handles from mc_create_cache_plugin_from_factory*).
@@ -409,7 +409,7 @@ typedef struct {
     const char* uri;      // valid until next mc_get or mc_destroy
     int from_cache;
     int64_t size_bytes;
-    const char* key;
+    const char* cache_key;
     const char* error;    // NULL when no error; set on CacheOnly miss etc.
     // Stable code for a failure; NULL on success and for failures that only
     // have a message. Currently the one value is "REQUEST_SUPPRESSED" - the
@@ -445,7 +445,7 @@ typedef struct {
     // Signed URL resolver callback: given a key, returns a fresh signed URL.
     // url_out must point to a buffer of at least url_out_size bytes.
     // Returns the expires_at epoch ms (0 = unknown). Returns -1 on error.
-    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx; // opaque context for the callback
     int pinned;                   // boolean: if 1, pin the entry after get
     int include_query_string;     // -1 = use config default, 0 = false, 1 = true
@@ -557,7 +557,7 @@ mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t
 const uint8_t* mc_body_data(mc_body_t body);
 int64_t mc_body_size(mc_body_t body);
 void mc_body_release(mc_body_t body);
-int mc_has(mc_cache_t cache, const char* key);
+int mc_has(mc_cache_t cache, const char* cache_key);
 
 /*
  * mc_prefetch - warm N whole files, low priority, fire-and-forget. The C-ABI
@@ -591,7 +591,7 @@ void mc_prefetch(mc_cache_t cache,
  * other binding.
  *
  * `url` may be NULL or empty for "URL-less" puts. In that case `opts->cache_key`
- * is REQUIRED - the call writes 0 bytes to `key_out` and returns -1 otherwise.
+ * is REQUIRED - the call writes 0 bytes to `cache_key_out` and returns -1 otherwise.
  *
  * `data` / `size` are the bytes to store. May be NULL / 0 to create a metadata-
  * only entry (rare; useful for marking known-empty resources).
@@ -602,12 +602,12 @@ void mc_prefetch(mc_cache_t cache,
  * entry as request defaults and replayed on every later refetch via the
  * 3-tier resolver. Pass NULL for engine defaults.
  *
- * Writes the resolved cache key into `key_out` (NUL-terminated, truncated to
+ * Writes the resolved cache key into `cache_key_out` (NUL-terminated, truncated to
  * `key_out_size - 1` bytes). Returns 0 on success, -1 on failure (URL-less
  * put without cache_key, or out-of-memory).
  */
 int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
-           const mc_get_options_t* opts, char* key_out, int key_out_size);
+           const mc_get_options_t* opts, char* cache_key_out, int cache_key_out_size);
 
 /*
  * mc_put_from_path - variant of mc_put that adopts an existing on-disk file
@@ -630,10 +630,10 @@ int mc_put(mc_cache_t cache, const char* url, const uint8_t* data, int64_t size,
  */
 int mc_put_from_path(mc_cache_t cache, const char* url, const char* src_path,
                      int move, const mc_get_options_t* opts,
-                     char* key_out, int key_out_size);
+                     char* cache_key_out, int cache_key_out_size);
 
 // Invalidation
-void mc_invalidate(mc_cache_t cache, const char* key);
+void mc_invalidate(mc_cache_t cache, const char* cache_key);
 /*
  * Invalidate `count` known keys in one call. Returns how many of them had an
  * entry, or -1 on error. The bytes go one file at a time - a filesystem
@@ -653,7 +653,7 @@ void mc_clear(mc_cache_t cache);
 
 // Streaming. `cache_strategy` is a strategy type; NULL/empty = the cache level.
 // A session streams with the strategy's declared streaming behaviour.
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+mc_session_t mc_create_session(mc_cache_t cache, const char* cache_key, const char* url,
                                int download_mode, const char* cache_strategy);
 
 // Streaming with the full per-request option bundle - makes a streamed video a
@@ -662,13 +662,13 @@ mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* ur
 // overrides (`options->video_storage_mode` / `video_eviction_mode` /
 // `chunk_size_bytes`). `options` may be NULL (equivalent to mc_create_session).
 // `options->strategy` wins over `cache_strategy` when set.
-mc_session_t mc_create_session_opts(mc_cache_t cache, const char* key, const char* url,
+mc_session_t mc_create_session_opts(mc_cache_t cache, const char* cache_key, const char* url,
                                     int download_mode, const char* cache_strategy,
                                     const mc_get_options_t* options);
 void mc_destroy_session(mc_session_t session);
-// Blocking read of what the cache holds for `key`. Never a network-only
+// Blocking read of what the cache holds for `cache_key`. Never a network-only
 // session's bytes: a player reads its own session with mc_session_read_blocking.
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t fromBytes, int64_t toBytes,
+int mc_read_blocking(mc_cache_t cache, const char* cache_key, int64_t fromBytes, int64_t toBytes,
                      uint8_t* buffer, size_t buffer_size);
 // A player's blocking read of what `session` streams: a network-only session's
 // bytes come from its memory buffer, any other session's from the cache (as
@@ -688,7 +688,7 @@ void mc_session_player_idle(mc_session_t session);
 int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 
 // Feed-style prefetch (native analogue of web `cache.stream()` without
-// `attach()`): registers `key` as a first-class cache entry and warms just its
+// `attach()`): registers `cache_key` as a first-class cache entry and warms just its
 // head - `prefetch_bytes` (preferred) or `prefetch_seconds` of the fromBytes - then
 // forgets it. No session handle is returned; the warm continues in the
 // background and a later `mc_create_session*`/player for the same key resumes
@@ -706,25 +706,25 @@ int64_t mc_session_prefetch_seconds(mc_session_t session, int64_t seconds);
 // head window (`prefetch_seconds`, or the whole video when 0) via the member
 // store, so the pre-warmed rendition matches the player's ABR cap. Ignored for
 // progressive URLs. Pass `MC_VARIANT_HIGHEST` / `-1` for the default (uncapped).
-void mc_prefetch_stream(mc_cache_t cache, const char* key, const char* url,
+void mc_prefetch_stream(mc_cache_t cache, const char* cache_key, const char* url,
                         int64_t prefetch_bytes, int64_t prefetch_seconds,
                         const mc_get_options_t* options,
                         int variant_preference, int64_t max_bitrate);
 
 // Returns the total file size for a given key, or -1 if unknown/not found.
-int64_t mc_get_total_size(mc_cache_t cache, const char* key);
+int64_t mc_get_total_size(mc_cache_t cache, const char* cache_key);
 
 // Buffered ranges - returns count written; each range is [out_ranges[i*2], out_ranges[i*2+1])
-int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+int mc_get_buffered_ranges(mc_cache_t cache, const char* cache_key,
                            int64_t* out_ranges, int max_ranges);
 
 // Downloads
-void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+void mc_enqueue_download(mc_cache_t cache, const char* cache_key, const char* url,
                          int64_t from_bytes, int64_t to_bytes, int priority);
-// Stop the download for `key` outright: the transfer is aborted and its partial
+// Stop the download for `cache_key` outright: the transfer is aborted and its partial
 // bytes discarded even if other mc_get callers were sharing it, and they receive
 // a cancelled result. The imperative form - a statement about the download.
-void mc_cancel_download(mc_cache_t cache, const char* key);
+void mc_cancel_download(mc_cache_t cache, const char* cache_key);
 
 // Withdraw one caller's interest, identified by the `request_id` it passed in
 // its mc_get_options_t, and stop the download only if nobody else wants it. This
@@ -733,7 +733,7 @@ void mc_cancel_download(mc_cache_t cache, const char* key);
 // of 0, an unrecognised id with nothing else registered, or a key with no
 // registered callers all behave as mc_cancel_download. `DownloadCancelled` is
 // emitted only when the transfer actually stops.
-void mc_cancel_download_request(mc_cache_t cache, const char* key, uint64_t request_id);
+void mc_cancel_download_request(mc_cache_t cache, const char* cache_key, uint64_t request_id);
 
 // Stats
 typedef struct {
@@ -781,7 +781,7 @@ void mc_reset_metrics(mc_cache_t cache);
 
 /* Negative cache (docs/negative-caching-design.md).
 
-   `mc_get_failure_json` returns the FailureRecord for `url_or_key` as JSON, or
+   `mc_get_failure_json` returns the FailureRecord for `url_or_cache_key` as JSON, or
    NULL when nothing is remembered about it. Suppression is invisible by
    construction - no request leaves and no server answers - so this is how a UI
    explains itself: `suppressUntil` turns a dead icon into "unavailable,
@@ -792,8 +792,8 @@ void mc_reset_metrics(mc_cache_t cache);
    network whatever the window said (the "try again" button); returns 1 if there
    was something to forget. `mc_clear_failures` forgets them all and returns how
    many were dropped. Both accept a URL or a cache key. */
-char* mc_get_failure_json(mc_cache_t cache, const char* url_or_key);
-int mc_clear_failure(mc_cache_t cache, const char* url_or_key);
+char* mc_get_failure_json(mc_cache_t cache, const char* url_or_cache_key);
+int mc_clear_failure(mc_cache_t cache, const char* url_or_cache_key);
 int mc_clear_failures(mc_cache_t cache);
 
 /* Release a string this library allocated and handed over. NULL-safe. */
@@ -801,7 +801,7 @@ void mc_free_string(char* s);
 
 // Audit
 typedef struct {
-    const char* key;
+    const char* cache_key;
     const char* url;
     int64_t total_size;
     int64_t cached_bytes;
@@ -835,7 +835,7 @@ typedef struct {
 
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
 int mc_entry_count(mc_cache_t cache);
-int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);
+int mc_get_entry(mc_cache_t cache, const char* cache_key, mc_entry_t* entry);
 
 // Sync
 typedef struct {
@@ -879,7 +879,7 @@ void mc_set_online(void* observer, int online);
 // Compute an ideal capacity from video totalSize (bytes) and duration (ms).
 size_t mc_compute_tee_capacity(int64_t total_size, double duration_ms);
 // Resize the tee buffer for a specific key (auto-clamped to [512KB, 32MB]).
-void mc_resize_tee(mc_cache_t cache, const char* key, size_t capacity);
+void mc_resize_tee(mc_cache_t cache, const char* cache_key, size_t capacity);
 
 /**
  * Flush coalesced index changes to the backing store now - the explicit
@@ -912,21 +912,21 @@ int64_t mc_check_storage_pressure(mc_cache_t cache, int64_t device_free_bytes,
 void mc_cancel_all_downloads(mc_cache_t cache);
 
 // Pin / Unpin - pinned entries survive eviction policies and sweeps (only TTL removes them)
-void mc_pin(mc_cache_t cache, const char* key);
-void mc_unpin(mc_cache_t cache, const char* key);
+void mc_pin(mc_cache_t cache, const char* cache_key);
+void mc_unpin(mc_cache_t cache, const char* cache_key);
 
 // Video shape
 // Change what eviction reclaims for an existing video entry. Returns 0 when
 // the entry is missing, or when MC_VIDEO_SHAPE_CHUNK is asked for on an entry
 // whose bytes are stored whole - the storage shape is fixed at first write, so
 // chunk eviction there would advertise reclaim it cannot deliver.
-int mc_set_video_eviction_mode(mc_cache_t cache, const char* key, int mode);
-int mc_list_chunks(mc_cache_t cache, const char* key, mc_entry_t* entries, int max_entries);
+int mc_set_video_eviction_mode(mc_cache_t cache, const char* cache_key, int mode);
+int mc_list_chunks(mc_cache_t cache, const char* cache_key, mc_entry_t* entries, int max_entries);
 
 // ───────────────────────── Composite / members ───────────────────────
 //
 // Layer-2 "one cache entry, many parts" primitive - the native mirror of the
-// web `cache.composite(parentKey).members()` surface (see composite_store.h and
+// web `cache.composite(parentCacheKey).members()` surface (see composite_store.h and
 // the JS `composite.ts`). Members are id-addressed sub-resources of a single
 // parent key; presence is derived from the parent's byte coverage, so evicting
 // a member's bytes simply flips it to `present:false`. Bytes cross the boundary
@@ -945,29 +945,29 @@ typedef struct {
 // allocate→persist→write is serialised per parent so concurrent writes can't
 // collide on the append cursor. `ttl_sec`: per-member TTL in seconds; -1 =
 // unset (matches MC_TTL_UNSET).
-void mc_composite_write_member(mc_cache_t cache, const char* parent_key,
+void mc_composite_write_member(mc_cache_t cache, const char* parent_cache_key,
                                const char* member_id, const uint8_t* data,
                                int64_t size, int64_t ttl_sec);
 
 // Copy a member's bytes into `buffer` (up to `buffer_size`). Returns bytes
 // copied, or -1 if the member is unknown or its bytes aren't fully present.
-int mc_composite_read_member(mc_cache_t cache, const char* parent_key,
+int mc_composite_read_member(mc_cache_t cache, const char* parent_cache_key,
                              const char* member_id, uint8_t* buffer,
                              size_t buffer_size);
 
 // 1 if the member is known AND fully present (RangeMap covers its slot), else 0.
-int mc_composite_has_member(mc_cache_t cache, const char* parent_key,
+int mc_composite_has_member(mc_cache_t cache, const char* parent_cache_key,
                             const char* member_id);
 
 // List all known members (with derived presence). Returns the count written
 // (<= max). `out[i].id` points into a thread-local buffer valid until the next
 // call on this thread.
-int mc_composite_list_members(mc_cache_t cache, const char* parent_key,
+int mc_composite_list_members(mc_cache_t cache, const char* parent_cache_key,
                               mc_member_t* out, int max);
 
 // Drop a member's bytes (keeps the slot; member becomes present:false). In
 // Segmented storage this reclaims real disk for the now-empty segments.
-void mc_composite_evict_member(mc_cache_t cache, const char* parent_key,
+void mc_composite_evict_member(mc_cache_t cache, const char* parent_cache_key,
                                const char* member_id);
 
 // Build the shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`)
@@ -978,16 +978,16 @@ int mc_composite_byte_range_member_id(const char* url, int64_t fromBytes,
                                       size_t buffer_size);
 
 // ─── Layer-1 offset-addressed chunks (the native mirror of the web
-//     `composite(parentKey)` Layer-1 `writeChunk`/`readChunk`/`ranges`/
+//     `composite(parentCacheKey)` Layer-1 `writeChunk`/`readChunk`/`ranges`/
 //     `evictChunk`). These operate directly on the parent key's RangeStore
 //     coverage - offsets are caller-chosen (unlike Layer-2 members, whose
 //     offsets are auto-allocated). Composite entries live in the RangeStore
 //     (not the CacheIndex), matching `mc_composite_write_member`. Bytes cross
 //     the boundary like mc_put/mc_get.
 
-// Write `size` bytes at `offset` under `key` (half-open slot `[offset, offset+
+// Write `size` bytes at `offset` under `cache_key` (half-open slot `[offset, offset+
 // size)`), then persist the range manifest. No-op on bad args.
-void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
+void mc_composite_write_chunk(mc_cache_t cache, const char* cache_key, int64_t offset,
                               const uint8_t* data, int64_t size);
 
 // Copy up to `buffer_size` bytes of the `[offset, offset+length)` slot into
@@ -995,18 +995,18 @@ void mc_composite_write_chunk(mc_cache_t cache, const char* key, int64_t offset,
 // on bad args. Non-blocking present-or-(-1) read (matches the web composite
 // `readChunk`); does NOT wait for an in-flight streaming download like
 // `mc_read_blocking` does.
-int mc_composite_read_chunk(mc_cache_t cache, const char* key, int64_t offset,
+int mc_composite_read_chunk(mc_cache_t cache, const char* cache_key, int64_t offset,
                             int64_t length, uint8_t* buffer, size_t buffer_size);
 
-// Write the cached byte ranges for `key` into `out_ranges` as [fromBytes,toBytes)
+// Write the cached byte ranges for `cache_key` into `out_ranges` as [fromBytes,toBytes)
 // pairs (out_ranges must hold 2*max_ranges int64_t). Returns the pair count
 // written. (Equivalent to `mc_get_buffered_ranges`.)
-int mc_composite_get_ranges(mc_cache_t cache, const char* key,
+int mc_composite_get_ranges(mc_cache_t cache, const char* cache_key,
                             int64_t* out_ranges, int max_ranges);
 
 // Drop the bytes in the `[offset, offset+length)` slot (reclaims real disk in
 // Segmented storage), then persist the range manifest. No-op on bad args.
-void mc_composite_evict_chunk(mc_cache_t cache, const char* key, int64_t offset,
+void mc_composite_evict_chunk(mc_cache_t cache, const char* cache_key, int64_t offset,
                               int64_t length);
 
 // ─────────────────── Layer-2 VideoMemberStore (per video) ──────────────────
@@ -1056,7 +1056,7 @@ typedef struct {
     // cache config). Same callback ABI as mc_get_options_t.resolve_signed_url:
     // write the signed URL into url_out and return its expiry (epoch seconds),
     // or a negative value to signal "no signed URL".
-    int64_t (*resolve_signed_url)(const char* key, char* url_out, int url_out_size, void* ctx);
+    int64_t (*resolve_signed_url)(const char* cache_key, char* url_out, int url_out_size, void* ctx);
     void* resolve_signed_url_ctx;
 
     // ── Parent-entry request defaults (mirror mc_get_options_t) ─────────
@@ -1101,7 +1101,7 @@ void mc_video_member_note(mc_video_member_t vms, const char* url, int is_manifes
 
 // Resolved parent key (empty until the first note/fetch). Returns the full length
 // excluding the NUL, like snprintf - detect truncation when the return > buffer_size.
-int mc_video_member_parent_key(mc_video_member_t vms, char* buffer, size_t buffer_size);
+int mc_video_member_parent_cache_key(mc_video_member_t vms, char* buffer, size_t buffer_size);
 
 // Member id for `url` (+ optional byte range). Pass from_bytes < 0 for "no
 // range"; to_bytes < 0 with from_bytes >= 0 means an open-ended range
@@ -1182,10 +1182,10 @@ int mc_warm_video_section(mc_cache_t cache, mc_video_member_t vms,
 // one lossless path. `reason` is NULL when empty. For `CacheProgress`
 // (event_type 17): `bytes_received` = cachedBytes, `total_bytes` = totalSize,
 // `percent` = 0..100, and `[from_bytes, from_bytes+range_length)` is the
-// range that just changed. `key` is valid only for the callback's duration.
+// range that just changed. `cache_key` is valid only for the callback's duration.
 typedef struct {
     int event_type;
-    const char* key;
+    const char* cache_key;
     int64_t size_bytes;
     double percent;
     const char* reason;      // NULL when empty
@@ -1213,16 +1213,16 @@ typedef void (*mc_event_callback_t)(const mc_event_t* ev, void* user_data);
 int mc_on_event(mc_cache_t cache, int event_type,
                 mc_event_callback_t callback, void* user_data);
 
-// As above, but scoped to a single cache `key` (native per-key fan-out; no
+// As above, but scoped to a single `cache_key` (native per-key fan-out; no
 // client-side filtering needed). Used by video views subscribing to
 // `CacheProgress` for the resource they render.
-int mc_on_event_for_key(mc_cache_t cache, int event_type, const char* key,
+int mc_on_event_for_cache_key(mc_cache_t cache, int event_type, const char* cache_key,
                         mc_event_callback_t callback, void* user_data);
 
 // Owned-delivery variant for *asynchronous* consumers where the callback runs
 // later, on a different thread than the emit (e.g. a Dart FFI
 // `NativeCallable.listener`, which marshals the call onto the isolate event
-// loop). With `mc_on_event`, `ev` (and its `key`/`reason` strings) is valid
+// loop). With `mc_on_event`, `ev` (and its `cache_key`/`reason` strings) is valid
 // only for the callback's synchronous duration - an async consumer would read
 // freed memory. Here the core instead hands the callback a **heap-allocated,
 // deep-copied** `mc_event_t` (strings owned too) that the callback MUST release
@@ -1232,7 +1232,7 @@ int mc_on_event_owned(mc_cache_t cache, int event_type,
                       mc_event_callback_t callback, void* user_data);
 
 // Frees an owned `mc_event_t` delivered to an `mc_on_event_owned` callback
-// (releases the deep-copied `key`/`reason` strings and the struct). NULL-safe.
+// (releases the deep-copied `cache_key`/`reason` strings and the struct). NULL-safe.
 void mc_event_free(mc_event_t* ev);
 
 void mc_remove_event(mc_cache_t cache, int listener_id);
@@ -1253,9 +1253,9 @@ void mc_remove_event(mc_cache_t cache, int listener_id);
 // Only the two producer-gated progress events have a cadence to retune; calls
 // for any other event are meaningless. Thread-safe; NULL/invalid cache is a
 // no-op.
-void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* key,
+void mc_set_progress_cadence(mc_cache_t cache, int kind, const char* cache_key,
                              int interval_ms, int64_t min_bytes);
-void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* key);
+void mc_clear_progress_cadence(mc_cache_t cache, int kind, const char* cache_key);
 
 // ───────────────────────── Cache Plugins ─────────────────────────────
 //

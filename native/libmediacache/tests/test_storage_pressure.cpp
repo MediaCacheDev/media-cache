@@ -46,11 +46,11 @@ protected:
 
     void TearDown() override { fs::remove_all(testDir_); }
 
-    void addEntry(const std::string& key, int64_t bytes, int64_t lastAccessed,
+    void addEntry(const std::string& cacheKey, int64_t bytes, int64_t lastAccessed,
                   bool pinned = false, int64_t expiresAt = 0) {
         CacheEntry e;
-        e.key = key;
-        e.url = "https://example.com/" + key;
+        e.cacheKey = cacheKey;
+        e.url = "https://example.com/" + cacheKey;
         e.totalSize = bytes;
         e.cachedBytes = bytes;
         e.createdAt = 1000;
@@ -60,7 +60,7 @@ protected:
         e.pinned = pinned;
         index_->put(e);
         std::vector<uint8_t> data(static_cast<size_t>(bytes), 0xAB);
-        store_->writeRange(key, 0, data.data(), data.size());
+        store_->writeRange(cacheKey, 0, data.data(), data.size());
     }
 
     EvictionManager makeManager(StoragePressureConfig sp,

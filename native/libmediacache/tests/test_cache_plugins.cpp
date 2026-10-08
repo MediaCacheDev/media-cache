@@ -21,34 +21,34 @@ public:
     std::string name() const override { return "recording"; }
 
     void requestWillStart(const PluginContext& ctx) override {
-        requestStarts_.push_back({ctx.url, ctx.key});
+        requestStarts_.push_back({ctx.url, ctx.cacheKey});
     }
 
     std::string cacheKeyWillResolve(const PluginContext&,
-                                    const std::string& key) override {
-        keyResolves_.push_back(key);
-        return keyPrefix_ + key;
+                                    const std::string& cacheKey) override {
+        keyResolves_.push_back(cacheKey);
+        return keyPrefix_ + cacheKey;
     }
 
     void cacheWillRead(const PluginContext& ctx, const std::string& path) override {
-        reads_.push_back({ctx.key, path});
+        reads_.push_back({ctx.cacheKey, path});
     }
 
     void cacheWillWrite(const PluginContext& ctx, const std::string& path) override {
-        writes_.push_back({ctx.key, path});
+        writes_.push_back({ctx.cacheKey, path});
     }
 
-    bool cacheWillEvict(const PluginContext&, const std::string& key) override {
-        evictChecks_.push_back(key);
+    bool cacheWillEvict(const PluginContext&, const std::string& cacheKey) override {
+        evictChecks_.push_back(cacheKey);
         return allowEviction_;
     }
 
     std::optional<GetResult> handlerDidError(const PluginContext& ctx,
                                              const std::string& err) override {
-        errors_.push_back({ctx.key, err});
+        errors_.push_back({ctx.cacheKey, err});
         if (!recovery_) return std::nullopt;
         GetResult r;
-        r.key = ctx.key;
+        r.cacheKey = ctx.cacheKey;
         r.fromCache = false;
         r.sizeBytes = 0;
         r.uri = *recovery_;
@@ -127,7 +127,7 @@ TEST_F(CachePluginIntegrationTest, CacheKeyWillResolveChainsIntoDownstreamOps) {
 
     GetResult r = cache->get(url);
     // Resolved key should reflect plugin transform
-    EXPECT_EQ(r.key, "ns:" + url);
+    EXPECT_EQ(r.cacheKey, "ns:" + url);
     ASSERT_EQ(plugin->keyResolves_.size(), 1u);
     EXPECT_EQ(plugin->keyResolves_[0], url);
 }
@@ -244,7 +244,7 @@ TEST_F(CachePluginIntegrationTest, HandlerDidErrorRecoversFromThrowingHook) {
         std::optional<GetResult> handlerDidError(const PluginContext& ctx,
                                                  const std::string&) override {
             GetResult r;
-            r.key = ctx.key;
+            r.cacheKey = ctx.cacheKey;
             r.uri = "file:///recovery.mp4";
             r.fromCache = false;
             return r;
@@ -348,7 +348,7 @@ TEST_F(CachePluginIntegrationTest, HooksFireInRegistrationOrder) {
     std::string url = "https://example.com/ord.mp4";
     setMockResponse(url, {1});
     GetResult r = ordered.get(url);
-    EXPECT_EQ(r.key, "b:a:" + url);
+    EXPECT_EQ(r.cacheKey, "b:a:" + url);
 
     fs::remove_all(config.basePath);
 }

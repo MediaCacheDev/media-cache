@@ -63,15 +63,15 @@ struct IStorageAdapter {
      */
     virtual void attachPathResolver(PathResolver) {}
 
-    /// Random-access write of `n` bytes at byte offset `off` within object `key`.
-    virtual void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) = 0;
+    /// Random-access write of `n` bytes at byte offset `off` within object `cacheKey`.
+    virtual void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* data, size_t n) = 0;
     /// Random-access read of up to `len` bytes at `off` into `dst`. Returns the
     /// number of bytes read, or -1 on a miss (object/offset absent).
-    virtual int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) = 0;
-    /// Byte size of object `key`, or -1 if absent.
-    virtual int64_t size(std::string_view key) = 0;
-    /// Remove object `key` (no-op if absent).
-    virtual void remove(std::string_view key) = 0;
+    virtual int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) = 0;
+    /// Byte size of object `cacheKey`, or -1 if absent.
+    virtual int64_t size(std::string_view cacheKey) = 0;
+    /// Remove object `cacheKey` (no-op if absent).
+    virtual void remove(std::string_view cacheKey) = 0;
     /// Total bytes across every object - drives the disk/budget accounting.
     virtual int64_t totalBytes() = 0;
 
@@ -87,17 +87,17 @@ struct IStorageAdapter {
 
     // ── OPTIONAL fast paths (only honoured when the matching cap is set) ──
 
-    /// Filesystem path of object `key` for zero-copy mmap / direct file serving
+    /// Filesystem path of object `cacheKey` for zero-copy mmap / direct file serving
     /// (only meaningful when `caps().mmap`). nullopt → the caller reads via
     /// `readAt`. Absent objects return nullopt.
-    virtual std::optional<std::filesystem::path> filePath(std::string_view /*key*/) {
+    virtual std::optional<std::filesystem::path> filePath(std::string_view /*cacheKey*/) {
         return std::nullopt;
     }
 
-    /// Adopt an existing on-disk file as object `key` via rename(2)/copy (only
+    /// Adopt an existing on-disk file as object `cacheKey` via rename(2)/copy (only
     /// when `caps().installFile`). Returns the installed byte size, or -1 to
     /// signal the caller should fall back to read-source + `writeAt`.
-    virtual int64_t installFile(std::string_view /*key*/,
+    virtual int64_t installFile(std::string_view /*cacheKey*/,
                                 const std::filesystem::path& /*srcPath*/,
                                 bool /*move*/) {
         return -1;
@@ -131,14 +131,14 @@ public:
     /// Type name this adapter is registered under, for the factory registry.
     static constexpr const char* kTypeName = "filesystem";
 
-    void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override;
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override;
-    int64_t size(std::string_view key) override;
-    void remove(std::string_view key) override;
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* data, size_t n) override;
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override;
+    int64_t size(std::string_view cacheKey) override;
+    void remove(std::string_view cacheKey) override;
     int64_t totalBytes() override;
     Caps caps() const override { return Caps{/*mmap=*/true, /*installFile=*/true}; }
-    std::optional<std::filesystem::path> filePath(std::string_view key) override;
-    int64_t installFile(std::string_view key, const std::filesystem::path& srcPath,
+    std::optional<std::filesystem::path> filePath(std::string_view cacheKey) override;
+    int64_t installFile(std::string_view cacheKey, const std::filesystem::path& srcPath,
                         bool move) override;
     void attachLog(const log::Logger& log) override { log_ = log; }
     void attachPathResolver(PathResolver resolver) override { resolve_ = std::move(resolver); }

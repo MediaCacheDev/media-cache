@@ -64,23 +64,23 @@ std::atomic<int>& createdCounter(const std::string& typeName) {
 
 class DemoCountingIndexAdapter final : public mediacache::IIndexAdapter {
 public:
-    std::optional<std::string> getEntry(std::string_view key) override {
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
         g_getCount.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard<std::mutex> lock(mu_);
-        auto it = entries_.find(std::string(key));
+        auto it = entries_.find(std::string(cacheKey));
         if (it == entries_.end()) return std::nullopt;
         return it->second;
     }
 
-    void putEntry(std::string_view key, std::string_view recordJson) override {
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override {
         g_putCount.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard<std::mutex> lock(mu_);
-        entries_[std::string(key)] = std::string(recordJson);
+        entries_[std::string(cacheKey)] = std::string(recordJson);
     }
 
-    void removeEntry(std::string_view key) override {
+    void removeEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lock(mu_);
-        entries_.erase(std::string(key));
+        entries_.erase(std::string(cacheKey));
     }
 
     void iterate(const std::function<void(std::string_view,

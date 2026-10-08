@@ -115,7 +115,7 @@ TEST_F(WarmVideoSectionTest, WarmsHlsMasterMediaSecondsWindow) {
 
     EXPECT_EQ(r.format, "hls");
     EXPECT_TRUE(r.error.empty());
-    EXPECT_FALSE(r.parentKey.empty());
+    EXPECT_FALSE(r.parentCacheKey.empty());
 
     // Highest variant chosen; low.m3u8 never fetched.
     EXPECT_EQ(http_->getRequestCount(url("high.m3u8")), 1);
@@ -329,10 +329,10 @@ TEST_F(WarmVideoSectionTest, ParentEntryGetsRequestDefaults) {
     auto store = cache_->createVideoMemberStore(std::move(cfg));
 
     auto r = cache_->warmVideoSection(*store, url("v.m3u8"));
-    ASSERT_FALSE(r.parentKey.empty());
+    ASSERT_FALSE(r.parentCacheKey.empty());
 
     // The parent entry must carry the configured request defaults.
-    auto meta = cache_->getMetadata(r.parentKey);
+    auto meta = cache_->getMetadata(r.parentCacheKey);
     ASSERT_TRUE(meta.has_value());
     EXPECT_TRUE(meta->pinned);
     EXPECT_EQ(meta->tags,
@@ -365,9 +365,9 @@ TEST_F(WarmVideoSectionTest, ParentEntryHonoursZeroCacheTtl) {
     // the cache default is what decides.
     auto store = zeroCache.createVideoMemberStore(VideoMemberStoreConfig{});
     auto r = zeroCache.warmVideoSection(*store, url("zero.m3u8"));
-    ASSERT_FALSE(r.parentKey.empty());
+    ASSERT_FALSE(r.parentCacheKey.empty());
 
-    auto meta = zeroCache.getMetadata(r.parentKey);
+    auto meta = zeroCache.getMetadata(r.parentCacheKey);
     ASSERT_TRUE(meta.has_value());
     // 0 is the sentinel for "never expires", so that is the one value it cannot
     // be - and the expiry has to be in the past, not the future.
@@ -386,9 +386,9 @@ TEST_F(WarmVideoSectionTest, ParentEntryDefaultsToHighestStrategyPersist) {
     cfg.strategy = CacheStrategy::NetworkFirst;
     auto store = cache_->createVideoMemberStore(std::move(cfg));
     auto r = cache_->warmVideoSection(*store, url("v2.m3u8"));
-    ASSERT_FALSE(r.parentKey.empty());
+    ASSERT_FALSE(r.parentCacheKey.empty());
 
-    auto meta = cache_->getMetadata(r.parentKey);
+    auto meta = cache_->getMetadata(r.parentCacheKey);
     ASSERT_TRUE(meta.has_value());
     // Strategy is always persisted on the parent (it gates member reads/writes).
     EXPECT_EQ(meta->strategy, CacheStrategy::NetworkFirst);
@@ -398,8 +398,8 @@ TEST_F(WarmVideoSectionTest, ParentEntryNotCreatedOnSoftMiss) {
     // Unreachable manifest → no member materialised → no parent index entry.
     auto store = makeStore();
     auto r = cache_->warmVideoSection(*store, url("missing2.m3u8"));
-    if (!r.parentKey.empty()) {
-        EXPECT_FALSE(cache_->getMetadata(r.parentKey).has_value());
+    if (!r.parentCacheKey.empty()) {
+        EXPECT_FALSE(cache_->getMetadata(r.parentCacheKey).has_value());
     }
 }
 

@@ -6,14 +6,14 @@ namespace mediacache {
 BlockingReader::BlockingReader(RangeStore& store, TeeBuffer& teeBuffer)
     : store_(store), teeBuffer_(teeBuffer) {}
 
-bool BlockingReader::waitForRange(const std::string& key, int64_t fromBytes, int64_t toBytes,
+bool BlockingReader::waitForRange(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                                   std::chrono::milliseconds timeout) {
-    if (store_.getRangeMap(key).contains(fromBytes, toBytes))
+    if (store_.getRangeMap(cacheKey).contains(fromBytes, toBytes))
         return true;
 
     std::unique_lock<std::mutex> lock(mutex_);
     return cv_.wait_for(lock, timeout, [&]() {
-        return store_.getRangeMap(key).contains(fromBytes, toBytes);
+        return store_.getRangeMap(cacheKey).contains(fromBytes, toBytes);
     });
 }
 
@@ -40,55 +40,55 @@ int BlockingReader::readBufferedInto(
 }
 
 std::optional<std::vector<uint8_t>> BlockingReader::readBlocking(
-    const std::string& key, int64_t fromBytes, int64_t toBytes,
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
     std::chrono::milliseconds timeout) {
 
-    teeBuffer_.setReadCursor(key, fromBytes);
+    teeBuffer_.setReadCursor(cacheKey, fromBytes);
 
     // Try TeeBuffer first (in-memory, no disk I/O)
     std::vector<uint8_t> teeData;
-    if (teeBuffer_.readInto(key, fromBytes, toBytes, teeData)) {
+    if (teeBuffer_.readInto(cacheKey, fromBytes, toBytes, teeData)) {
         return teeData;
     }
 
     // Fall back to disk
-    auto result = store_.readRange(key, fromBytes, toBytes);
+    auto result = store_.readRange(cacheKey, fromBytes, toBytes);
     if (result.has_value()) return result;
 
-    if (!waitForRange(key, fromBytes, toBytes, timeout))
+    if (!waitForRange(cacheKey, fromBytes, toBytes, timeout))
         return std::nullopt;
 
     // After waking, try TeeBuffer again (data may have arrived while waiting)
-    if (teeBuffer_.readInto(key, fromBytes, toBytes, teeData)) {
+    if (teeBuffer_.readInto(cacheKey, fromBytes, toBytes, teeData)) {
         return teeData;
     }
 
-    return store_.readRange(key, fromBytes, toBytes);
+    return store_.readRange(cacheKey, fromBytes, toBytes);
 }
 
 int BlockingReader::readBlockingInto(
-    const std::string& key, int64_t fromBytes, int64_t toBytes,
+    const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
     uint8_t* dest, size_t destSize,
     std::chrono::milliseconds timeout) {
 
-    teeBuffer_.setReadCursor(key, fromBytes);
+    teeBuffer_.setReadCursor(cacheKey, fromBytes);
 
     // Try TeeBuffer first (in-memory, no disk I/O)
-    int teeResult = teeBuffer_.read(key, fromBytes, toBytes, dest, destSize);
+    int teeResult = teeBuffer_.read(cacheKey, fromBytes, toBytes, dest, destSize);
     if (teeResult >= 0) return teeResult;
 
     // Fall back to disk
-    int result = store_.readRangeInto(key, fromBytes, toBytes, dest, destSize);
+    int result = store_.readRangeInto(cacheKey, fromBytes, toBytes, dest, destSize);
     if (result >= 0) return result;
 
-    if (!waitForRange(key, fromBytes, toBytes, timeout))
+    if (!waitForRange(cacheKey, fromBytes, toBytes, timeout))
         return -1;
 
     // After waking, try TeeBuffer again
-    teeResult = teeBuffer_.read(key, fromBytes, toBytes, dest, destSize);
+    teeResult = teeBuffer_.read(cacheKey, fromBytes, toBytes, dest, destSize);
     if (teeResult >= 0) return teeResult;
 
-    return store_.readRangeInto(key, fromBytes, toBytes, dest, destSize);
+    return store_.readRangeInto(cacheKey, fromBytes, toBytes, dest, destSize);
 }
 
 void BlockingReader::notifyDataAvailable() {

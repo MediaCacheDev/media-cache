@@ -230,16 +230,16 @@ void installWriteBytesBinding(jsi::Runtime& runtime) {
               "MediaCache.put: cacheKey is required when url is null");
         }
 
-        std::string key;
+        std::string cacheKey;
         try {
-          key = cache->put(url, bytes, size, opts);
+          cacheKey = cache->put(url, bytes, size, opts);
         } catch (const std::exception& e) {
           throw jsi::JSError(rt, std::string("__mc_writeBytes: ") + e.what());
         }
-        if (key.empty()) {
+        if (cacheKey.empty()) {
           throw jsi::JSError(rt, "__mc_writeBytes: put returned empty key");
         }
-        return jsi::String::createFromUtf8(rt, key);
+        return jsi::String::createFromUtf8(rt, cacheKey);
       });
 
   runtime.global().setProperty(runtime, "__mc_writeBytes", std::move(hostFn));

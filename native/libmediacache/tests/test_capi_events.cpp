@@ -1,5 +1,5 @@
 // Phase 2 (event-emission plan §4): the widened, struct-based C ABI event
-// surface - `mc_on_event` / `mc_on_event_for_key` deliver the full `mc_event_t`
+// surface - `mc_on_event` / `mc_on_event_for_cache_key` deliver the full `mc_event_t`
 // payload, `mc_remove_event` detaches, and per-cache listeners are dropped on
 // `mc_destroy` (no use-after-free).
 
@@ -39,7 +39,7 @@ void onEvent(const mc_event_t* ev, void* user) {
     auto* c = static_cast<Capture*>(user);
     c->count++;
     c->lastType = ev->event_type;
-    c->lastKey = ev->key ? ev->key : "";
+    c->lastKey = ev->cache_key ? ev->cache_key : "";
     c->lastSize = ev->size_bytes;
     c->lastBytesReceived = ev->bytes_received;
     c->lastTotalBytes = ev->total_bytes;
@@ -53,7 +53,7 @@ void onEventOwned(const mc_event_t* ev, void* user) {
     auto* c = static_cast<Capture*>(user);
     c->count++;
     c->lastType = ev->event_type;
-    c->lastKey = ev->key ? ev->key : "";
+    c->lastKey = ev->cache_key ? ev->cache_key : "";
     c->lastSize = ev->size_bytes;
     c->lastBytesReceived = ev->bytes_received;
     c->lastTotalBytes = ev->total_bytes;
@@ -97,9 +97,9 @@ TEST_F(CapiEventsTest, OnEventDeliversFullStructOnPut) {
     ASSERT_GT(id, 0);
 
     auto data = makeData(256, 3);
-    char keyOut[256];
+    char cacheKeyOut[256];
     ASSERT_EQ(mc_put(cache_, "https://ex.com/a.bin", data.data(),
-                     static_cast<int64_t>(data.size()), nullptr, keyOut, sizeof(keyOut)),
+                     static_cast<int64_t>(data.size()), nullptr, cacheKeyOut, sizeof(cacheKeyOut)),
               0);
 
     EXPECT_GE(cap.count.load(), 1);
@@ -118,9 +118,9 @@ TEST_F(CapiEventsTest, RemoveEventStopsDelivery) {
     mc_remove_event(cache_, id);
 
     auto data = makeData(64, 1);
-    char keyOut[256];
+    char cacheKeyOut[256];
     mc_put(cache_, "https://ex.com/b.bin", data.data(), data.size(), nullptr,
-           keyOut, sizeof(keyOut));
+           cacheKeyOut, sizeof(cacheKeyOut));
 
     EXPECT_EQ(cap.count.load(), 0);
 }
@@ -129,7 +129,7 @@ TEST_F(CapiEventsTest, RemoveEventStopsDelivery) {
 // carries cachedBytes/totalBytes as composite coverage grows.
 TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
     Capture cap;
-    int id = mc_on_event_for_key(cache_, kCacheProgress, "vid", onEvent, &cap);
+    int id = mc_on_event_for_cache_key(cache_, kCacheProgress, "vid", onEvent, &cap);
     ASSERT_GT(id, 0);
 
     // Writing composite members grows parent coverage → CacheProgress("vid").
@@ -154,8 +154,8 @@ TEST_F(CapiEventsTest, OnEventForKeyScopesToKeyAndCarriesProgress) {
 // right kind + key and the core honours it (design §10).
 TEST_F(CapiEventsTest, ProgressCadenceCabiRetunesCacheProgressPerKey) {
     Capture fine, coarse;
-    int idF = mc_on_event_for_key(cache_, kCacheProgress, "fineK", onEvent, &fine);
-    int idC = mc_on_event_for_key(cache_, kCacheProgress, "coarseK", onEvent, &coarse);
+    int idF = mc_on_event_for_cache_key(cache_, kCacheProgress, "fineK", onEvent, &fine);
+    int idC = mc_on_event_for_cache_key(cache_, kCacheProgress, "coarseK", onEvent, &coarse);
     ASSERT_GT(idF, 0);
     ASSERT_GT(idC, 0);
 
@@ -191,9 +191,9 @@ TEST_F(CapiEventsTest, OnEventOwnedDeliversHeapCopyForAsyncConsumers) {
     ASSERT_GT(id, 0);
 
     auto data = makeData(128, 7);
-    char keyOut[256];
+    char cacheKeyOut[256];
     ASSERT_EQ(mc_put(cache_, "https://ex.com/owned.bin", data.data(),
-                     static_cast<int64_t>(data.size()), nullptr, keyOut, sizeof(keyOut)),
+                     static_cast<int64_t>(data.size()), nullptr, cacheKeyOut, sizeof(cacheKeyOut)),
               0);
 
     EXPECT_GE(cap.count.load(), 1);

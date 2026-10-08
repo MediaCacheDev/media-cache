@@ -33,13 +33,13 @@ protected:
         fs::remove_all(testDir_);
     }
 
-    void addEntry(const std::string& key, int64_t cachedBytes,
+    void addEntry(const std::string& cacheKey, int64_t cachedBytes,
                   int64_t lastAccessed, int64_t expiresAt = 0,
                   int64_t accessCount = 0, double score = 0.0,
                   int64_t createdAt = 1000) {
         CacheEntry e;
-        e.key = key;
-        e.url = "https://example.com/" + key;
+        e.cacheKey = cacheKey;
+        e.url = "https://example.com/" + cacheKey;
         e.totalSize = cachedBytes;
         e.cachedBytes = cachedBytes;
         e.createdAt = createdAt;
@@ -51,10 +51,10 @@ protected:
         index_->put(e);
 
         std::vector<uint8_t> data(static_cast<size_t>(cachedBytes), 0xAB);
-        store_->writeRange(key, 0, data.data(), data.size());
+        store_->writeRange(cacheKey, 0, data.data(), data.size());
     }
 
-    void addParentEntry(const std::string& key,
+    void addParentEntry(const std::string& cacheKey,
                         int64_t totalSize,
                         int64_t cachedBytes = 0,
                         int64_t lastAccessedAt = 1000,
@@ -63,8 +63,8 @@ protected:
                         bool pinned = false,
                         int64_t createdAt = 1000) {
         CacheEntry parent;
-        parent.key = key;
-        parent.url = "https://example.com/" + key;
+        parent.cacheKey = cacheKey;
+        parent.url = "https://example.com/" + cacheKey;
         parent.totalSize = totalSize;
         parent.cachedBytes = cachedBytes;
         parent.createdAt = createdAt;
@@ -75,7 +75,7 @@ protected:
         index_->put(parent);
     }
 
-    void addChunkEntry(const std::string& parentKey,
+    void addChunkEntry(const std::string& parentCacheKey,
                        int chunkIndex,
                        int64_t cachedBytes,
                        int64_t lastAccessedAt = 1000,
@@ -86,9 +86,9 @@ protected:
                        double score = 0.0,
                        int64_t createdAt = 1000) {
         CacheEntry chunk;
-        chunk.key = parentKey + "#chunk:" + std::to_string(chunkIndex);
-        chunk.url = "https://example.com/" + parentKey;
-        chunk.parentKey = parentKey;
+        chunk.cacheKey = parentCacheKey + "#chunk:" + std::to_string(chunkIndex);
+        chunk.url = "https://example.com/" + parentCacheKey;
+        chunk.parentCacheKey = parentCacheKey;
         chunk.chunkIndex = chunkIndex;
         chunk.chunkStart = chunkStart;
         chunk.chunkEnd = chunkEnd;
@@ -99,7 +99,7 @@ protected:
         chunk.accessCount = accessCount;
         chunk.complete = complete;
         chunk.score = score;
-        chunk.filename = parentKey;
+        chunk.filename = parentCacheKey;
         index_->put(chunk);
     }
 
@@ -433,7 +433,7 @@ public:
 
         std::vector<std::string> result;
         int n = std::min(count, static_cast<int>(sorted.size()));
-        for (int i = 0; i < n; ++i) result.push_back(sorted[i]->key);
+        for (int i = 0; i < n; ++i) result.push_back(sorted[i]->cacheKey);
         return result;
     }
 };
@@ -540,7 +540,7 @@ TEST_F(EvictionManagerTest, ProtectedKeyIsNotEvictedBySizeLimit) {
     cfg.maxSizeBytes = 8000;  // total 12000 → must drop one 6000 entry
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
-    mgr.setKeyProtectedPredicate(
+    mgr.setCacheKeyProtectedPredicate(
         [](const std::string& k) { return k == "active"; });
 
     mgr.enforceSizeLimit();
@@ -560,7 +560,7 @@ TEST_F(EvictionManagerTest, ProtectedKeyEvictedOnceNoLongerInFlight) {
     cfg.maxSizeBytes = 8000;
     cfg.policy = createEvictionPolicy(EvictionPolicyType::LRU);
     EvictionManager mgr(*index_, *store_, cfg);
-    mgr.setKeyProtectedPredicate(
+    mgr.setCacheKeyProtectedPredicate(
         [](const std::string&) { return false; });  // nothing in flight
 
     mgr.enforceSizeLimit();
@@ -869,7 +869,7 @@ TEST_F(EvictionManagerTest, AllPinnedPreventsFurtherEviction) {
 
 TEST_F(EvictionManagerTest, ChunkFieldsPersistAndLoad) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 10 * 1024 * 1024;
     parent.cachedBytes = 0;
@@ -880,9 +880,9 @@ TEST_F(EvictionManagerTest, ChunkFieldsPersistAndLoad) {
     index_->put(parent);
 
     CacheEntry chunk;
-    chunk.key = "video.mp4#chunk:0";
+    chunk.cacheKey = "video.mp4#chunk:0";
     chunk.url = "https://example.com/video.mp4";
-    chunk.parentKey = "video.mp4";
+    chunk.parentCacheKey = "video.mp4";
     chunk.chunkIndex = 0;
     chunk.chunkStart = 0;
     chunk.chunkEnd = 2 * 1024 * 1024;
@@ -905,7 +905,7 @@ TEST_F(EvictionManagerTest, ChunkFieldsPersistAndLoad) {
 
     auto c = reloaded.get("video.mp4#chunk:0");
     ASSERT_TRUE(c.has_value());
-    EXPECT_EQ(c->parentKey, "video.mp4");
+    EXPECT_EQ(c->parentCacheKey, "video.mp4");
     EXPECT_EQ(c->chunkIndex, 0);
     EXPECT_EQ(c->chunkStart, 0);
     EXPECT_EQ(c->chunkEnd, 2 * 1024 * 1024);
@@ -914,7 +914,7 @@ TEST_F(EvictionManagerTest, ChunkFieldsPersistAndLoad) {
 
 TEST_F(EvictionManagerTest, GetAllTopLevelExcludesChunks) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 10 * 1024 * 1024;
     parent.createdAt = 1000;
@@ -925,9 +925,9 @@ TEST_F(EvictionManagerTest, GetAllTopLevelExcludesChunks) {
 
     for (int i = 0; i < 5; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = 2 * 1024 * 1024;
         chunk.createdAt = 1000;
@@ -936,7 +936,7 @@ TEST_F(EvictionManagerTest, GetAllTopLevelExcludesChunks) {
     }
 
     CacheEntry image;
-    image.key = "image.jpg";
+    image.cacheKey = "image.jpg";
     image.url = "https://example.com/image.jpg";
     image.cachedBytes = 50000;
     image.createdAt = 1000;
@@ -952,7 +952,7 @@ TEST_F(EvictionManagerTest, GetAllTopLevelExcludesChunks) {
 
 TEST_F(EvictionManagerTest, GetChunksReturnsSortedByIndex) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.evictionGranularity = "chunk";
     parent.chunkType = "progressive";
@@ -963,9 +963,9 @@ TEST_F(EvictionManagerTest, GetChunksReturnsSortedByIndex) {
     // Add in reverse order
     for (int i = 4; i >= 0; i--) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = 2 * 1024 * 1024;
         chunk.createdAt = 1000;
@@ -983,7 +983,7 @@ TEST_F(EvictionManagerTest, GetChunksReturnsSortedByIndex) {
 TEST_F(EvictionManagerTest, ChunkLevelEvictionRemovesLowValueChunks) {
     // Set up: 5 chunks, each 200KB. Max cache 500KB. Chunk eviction.
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 1000 * 1024;
     parent.cachedBytes = 0;
@@ -996,9 +996,9 @@ TEST_F(EvictionManagerTest, ChunkLevelEvictionRemovesLowValueChunks) {
     int64_t chunkSize = 200 * 1024;
     for (int i = 0; i < 5; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.chunkStart = i * chunkSize;
         chunk.chunkEnd = (i + 1) * chunkSize;
@@ -1033,7 +1033,7 @@ TEST_F(EvictionManagerTest, ChunkLevelEvictionRemovesLowValueChunks) {
 
 TEST_F(EvictionManagerTest, VideoLevelEvictionRemovesAllChunks) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 600 * 1024;
     parent.cachedBytes = 600 * 1024;
@@ -1046,9 +1046,9 @@ TEST_F(EvictionManagerTest, VideoLevelEvictionRemovesAllChunks) {
     int64_t chunkSize = 200 * 1024;
     for (int i = 0; i < 3; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = chunkSize;
         chunk.createdAt = 1000;
@@ -1077,7 +1077,7 @@ TEST_F(EvictionManagerTest, VideoLevelEvictionRemovesAllChunks) {
 
 TEST_F(EvictionManagerTest, PinnedParentProtectsChunksFromEviction) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 600 * 1024;
     parent.cachedBytes = 0;
@@ -1091,9 +1091,9 @@ TEST_F(EvictionManagerTest, PinnedParentProtectsChunksFromEviction) {
     int64_t chunkSize = 200 * 1024;
     for (int i = 0; i < 3; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = chunkSize;
         chunk.createdAt = 1000;
@@ -1117,7 +1117,7 @@ TEST_F(EvictionManagerTest, PinnedParentProtectsChunksFromEviction) {
 
 TEST_F(EvictionManagerTest, AggregateParentComputesFromChunks) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.totalSize = 10 * 1024 * 1024;
     parent.cachedBytes = 0;
@@ -1129,9 +1129,9 @@ TEST_F(EvictionManagerTest, AggregateParentComputesFromChunks) {
 
     for (int i = 0; i < 3; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
         chunk.url = "https://example.com/video.mp4";
-        chunk.parentKey = "video.mp4";
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = 2 * 1024 * 1024;
         chunk.totalSize = 2 * 1024 * 1024;
@@ -1152,7 +1152,7 @@ TEST_F(EvictionManagerTest, AggregateParentComputesFromChunks) {
 
 TEST_F(EvictionManagerTest, TouchChunkUpdatesParentLastAccessed) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.createdAt = 1000;
     parent.lastAccessedAt = 1000;
@@ -1160,9 +1160,9 @@ TEST_F(EvictionManagerTest, TouchChunkUpdatesParentLastAccessed) {
     index_->put(parent);
 
     CacheEntry chunk;
-    chunk.key = "video.mp4#chunk:0";
+    chunk.cacheKey = "video.mp4#chunk:0";
     chunk.url = "https://example.com/video.mp4";
-    chunk.parentKey = "video.mp4";
+    chunk.parentCacheKey = "video.mp4";
     chunk.chunkIndex = 0;
     chunk.cachedBytes = 1024;
     chunk.createdAt = 1000;
@@ -1234,7 +1234,7 @@ TEST_F(EvictionManagerTest, RangeStoreFallbackToDataBin) {
 
 TEST_F(EvictionManagerTest, RemoveChunksDeletesAllChunks) {
     CacheEntry parent;
-    parent.key = "video.mp4";
+    parent.cacheKey = "video.mp4";
     parent.url = "https://example.com/video.mp4";
     parent.evictionGranularity = "chunk";
     parent.createdAt = 1000;
@@ -1243,8 +1243,8 @@ TEST_F(EvictionManagerTest, RemoveChunksDeletesAllChunks) {
 
     for (int i = 0; i < 5; i++) {
         CacheEntry chunk;
-        chunk.key = "video.mp4#chunk:" + std::to_string(i);
-        chunk.parentKey = "video.mp4";
+        chunk.cacheKey = "video.mp4#chunk:" + std::to_string(i);
+        chunk.parentCacheKey = "video.mp4";
         chunk.chunkIndex = i;
         chunk.cachedBytes = 1024;
         chunk.createdAt = 1000;

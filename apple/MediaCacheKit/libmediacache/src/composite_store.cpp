@@ -18,18 +18,18 @@ std::string CompositeStore::byteRangeMemberId(const std::string& url,
     return url + "#" + std::to_string(fromBytes) + "-" + std::to_string(toBytes);
 }
 
-std::shared_ptr<std::mutex> CompositeStore::lockFor(const std::string& parentKey) {
+std::shared_ptr<std::mutex> CompositeStore::lockFor(const std::string& parentCacheKey) {
     std::lock_guard<std::mutex> guard(registryMutex_);
-    auto it = parentLocks_.find(parentKey);
+    auto it = parentLocks_.find(parentCacheKey);
     if (it != parentLocks_.end()) return it->second;
     auto m = std::make_shared<std::mutex>();
-    parentLocks_[parentKey] = m;
+    parentLocks_[parentCacheKey] = m;
     return m;
 }
 
-MemberMap CompositeStore::loadMemberMap(const std::string& parentKey) {
+MemberMap CompositeStore::loadMemberMap(const std::string& parentCacheKey) {
     MemberMap map;
-    auto content = store_.readMetadata(parentKey, kMembersSidecar);
+    auto content = store_.readMetadata(parentCacheKey, kMembersSidecar);
     if (!content) return map;
 
     auto j = nlohmann::json::parse(*content, nullptr, false);
@@ -53,7 +53,7 @@ MemberMap CompositeStore::loadMemberMap(const std::string& parentKey) {
     return map;
 }
 
-void CompositeStore::saveMemberMap(const std::string& parentKey,
+void CompositeStore::saveMemberMap(const std::string& parentCacheKey,
                                    const MemberMap& map) {
     nlohmann::json j;
     j["nextOffset"] = map.nextOffset;
@@ -68,17 +68,17 @@ void CompositeStore::saveMemberMap(const std::string& parentKey,
     }
     j["members"] = members;
 
-    store_.writeMetadata(parentKey, kMembersSidecar, j.dump(2));
+    store_.writeMetadata(parentCacheKey, kMembersSidecar, j.dump(2));
 }
 
-void CompositeStore::writeMember(const std::string& parentKey,
+void CompositeStore::writeMember(const std::string& parentCacheKey,
                                  const std::string& memberId,
                                  const uint8_t* data, size_t len,
                                  int64_t ttlSec) {
-    auto lock = lockFor(parentKey);
+    auto lock = lockFor(parentCacheKey);
     std::lock_guard<std::mutex> guard(*lock);
 
-    MemberMap map = loadMemberMap(parentKey);
+    MemberMap map = loadMemberMap(parentCacheKey);
     auto it = map.members.find(memberId);
     int64_t signedLen = static_cast<int64_t>(len);
 
@@ -94,43 +94,43 @@ void CompositeStore::writeMember(const std::string& parentKey,
     if (ttlSec >= 0) it->second.ttl = ttlSec;
 
     MemberRecord rec = it->second;
-    saveMemberMap(parentKey, map);
+    saveMemberMap(parentCacheKey, map);
 
     // Byte write + index persist inside the same critical section: the member
     // cursor and the RangeStore manifest are both read-modify-write, so
     // concurrent/seeked writes to the same parent must serialise on both.
-    store_.writeRange(parentKey, rec.offset, data, len);
-    store_.persistIndex(parentKey);
+    store_.writeRange(parentCacheKey, rec.offset, data, len);
+    store_.persistIndex(parentCacheKey);
 
     // Keep the parent CacheEntry's cachedBytes + packed chunk table in step with
     // Layer-1 coverage so the composite is visible to the eviction budget (§8.1).
     // A no-op until the parent entry is registered (first member seeds the table
     // via onParentEstablished → applyVideoParentEntry).
     if (onCoverageChanged_)
-        onCoverageChanged_(parentKey, {memberId, rec.offset, rec.len, false});
+        onCoverageChanged_(parentCacheKey, {memberId, rec.offset, rec.len, false});
 }
 
 std::optional<std::vector<uint8_t>> CompositeStore::readMember(
-    const std::string& parentKey, const std::string& memberId) {
-    MemberMap map = loadMemberMap(parentKey);
+    const std::string& parentCacheKey, const std::string& memberId) {
+    MemberMap map = loadMemberMap(parentCacheKey);
     auto it = map.members.find(memberId);
     if (it == map.members.end()) return std::nullopt;
     const MemberRecord& rec = it->second;
-    return store_.readRange(parentKey, rec.offset, rec.offset + rec.len);
+    return store_.readRange(parentCacheKey, rec.offset, rec.offset + rec.len);
 }
 
-bool CompositeStore::hasMember(const std::string& parentKey,
+bool CompositeStore::hasMember(const std::string& parentCacheKey,
                                const std::string& memberId) {
-    MemberMap map = loadMemberMap(parentKey);
+    MemberMap map = loadMemberMap(parentCacheKey);
     auto it = map.members.find(memberId);
     if (it == map.members.end()) return false;
     const MemberRecord& rec = it->second;
-    return store_.getRangeMap(parentKey).contains(rec.offset, rec.offset + rec.len);
+    return store_.getRangeMap(parentCacheKey).contains(rec.offset, rec.offset + rec.len);
 }
 
-std::vector<MemberInfo> CompositeStore::listMembers(const std::string& parentKey) {
-    MemberMap map = loadMemberMap(parentKey);
-    RangeMap coverage = store_.getRangeMap(parentKey);
+std::vector<MemberInfo> CompositeStore::listMembers(const std::string& parentCacheKey) {
+    MemberMap map = loadMemberMap(parentCacheKey);
+    RangeMap coverage = store_.getRangeMap(parentCacheKey);
     std::vector<MemberInfo> out;
     out.reserve(map.members.size());
     for (const auto& [id, rec] : map.members) {
@@ -144,22 +144,22 @@ std::vector<MemberInfo> CompositeStore::listMembers(const std::string& parentKey
     return out;
 }
 
-void CompositeStore::evictMember(const std::string& parentKey,
+void CompositeStore::evictMember(const std::string& parentCacheKey,
                                  const std::string& memberId) {
-    auto lock = lockFor(parentKey);
+    auto lock = lockFor(parentCacheKey);
     std::lock_guard<std::mutex> guard(*lock);
 
-    MemberMap map = loadMemberMap(parentKey);
+    MemberMap map = loadMemberMap(parentCacheKey);
     auto it = map.members.find(memberId);
     if (it == map.members.end()) return;
     const MemberRecord& rec = it->second;
     // Drop the bytes only; keep the slot so the member becomes present:false
     // (matching web). deleteRange reclaims real disk in Segmented mode.
     CoverageChange change{memberId, rec.offset, rec.len, true};
-    store_.deleteRange(parentKey, rec.offset, rec.offset + rec.len);
-    store_.persistIndex(parentKey);
+    store_.deleteRange(parentCacheKey, rec.offset, rec.offset + rec.len);
+    store_.persistIndex(parentCacheKey);
 
-    if (onCoverageChanged_) onCoverageChanged_(parentKey, change);
+    if (onCoverageChanged_) onCoverageChanged_(parentCacheKey, change);
 }
 
 }  // namespace mediacache

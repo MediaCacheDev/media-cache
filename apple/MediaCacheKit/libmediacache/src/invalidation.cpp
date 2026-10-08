@@ -7,8 +7,8 @@ namespace mediacache {
 InvalidationEngine::InvalidationEngine(CacheIndex& index, RangeStore& store, EventEmitter& events)
     : index_(index), store_(store), events_(events) {}
 
-void InvalidationEngine::invalidateByKey(const std::string& key, InvalidationMode mode) {
-    doInvalidate(key, mode);
+void InvalidationEngine::invalidateByCacheKey(const std::string& cacheKey, InvalidationMode mode) {
+    doInvalidate(cacheKey, mode);
 }
 
 int InvalidationEngine::invalidateByPattern(const std::string& globOrRegex, InvalidationMode mode) {
@@ -18,8 +18,8 @@ int InvalidationEngine::invalidateByPattern(const std::string& globOrRegex, Inva
     auto entries = index_.getAll();
     int count = 0;
     for (const auto& entry : entries) {
-        if (std::regex_match(entry.key, pattern)) {
-            doInvalidate(entry.key, mode);
+        if (std::regex_match(entry.cacheKey, pattern)) {
+            doInvalidate(entry.cacheKey, mode);
             count++;
         }
     }
@@ -33,18 +33,18 @@ int InvalidationEngine::invalidateMany(const std::vector<std::string>& keys, Inv
     // so there is nothing to batch: it goes through the single-key path.
     if (mode == InvalidationMode::Soft) {
         int count = 0;
-        for (const auto& key : keys) {
-            if (doInvalidate(key, mode)) count++;
+        for (const auto& cacheKey : keys) {
+            if (doInvalidate(cacheKey, mode)) count++;
         }
         return count;
     }
 
-    for (const auto& key : keys) {
-        store_.deleteAll(key);
+    for (const auto& cacheKey : keys) {
+        store_.deleteAll(cacheKey);
     }
     const int removed = index_.removeMany(keys);
-    for (const auto& key : keys) {
-        notifyInvalidated(key, mode);
+    for (const auto& cacheKey : keys) {
+        notifyInvalidated(cacheKey, mode);
     }
     return removed;
 }
@@ -53,7 +53,7 @@ int InvalidationEngine::invalidateByTag(const std::string& tag, InvalidationMode
     auto entries = index_.getByTag(tag);
     int count = 0;
     for (const auto& entry : entries) {
-        doInvalidate(entry.key, mode);
+        doInvalidate(entry.cacheKey, mode);
         count++;
     }
     return count;
@@ -62,7 +62,7 @@ int InvalidationEngine::invalidateByTag(const std::string& tag, InvalidationMode
 void InvalidationEngine::clearAll() {
     auto entries = index_.getAll();
     for (const auto& entry : entries) {
-        doInvalidate(entry.key, InvalidationMode::Hard);
+        doInvalidate(entry.cacheKey, InvalidationMode::Hard);
     }
 
     // Wipe ALL data from disk - catches data not tracked by the index
@@ -79,13 +79,13 @@ void InvalidationEngine::clearAll() {
     events_.emit(event);
 }
 
-bool InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode mode) {
+bool InvalidationEngine::doInvalidate(const std::string& cacheKey, InvalidationMode mode) {
     bool affected;
     if (mode == InvalidationMode::Hard) {
-        store_.deleteAll(key);
-        affected = index_.removeMany({key}) > 0;
+        store_.deleteAll(cacheKey);
+        affected = index_.removeMany({cacheKey}) > 0;
     } else {
-        auto entry = index_.get(key);
+        auto entry = index_.get(cacheKey);
         affected = entry.has_value();
         if (entry.has_value()) {
             CacheEntry updated = *entry;
@@ -99,25 +99,25 @@ bool InvalidationEngine::doInvalidate(const std::string& key, InvalidationMode m
             if (hadFailure && isFailureOnlyEntry(*entry)) {
                 // The row existed only to carry the record, so it goes too
                 // rather than lingering as a zero-byte entry.
-                index_.remove(key);
+                index_.remove(cacheKey);
             } else {
                 index_.put(updated);
             }
         }
     }
 
-    notifyInvalidated(key, mode);
+    notifyInvalidated(cacheKey, mode);
     return affected;
 }
 
-void InvalidationEngine::notifyInvalidated(const std::string& key, InvalidationMode mode) {
+void InvalidationEngine::notifyInvalidated(const std::string& cacheKey, InvalidationMode mode) {
     MC_DEBUG(log_, MC_LOG_EVENT_CACHE_INVALIDATED,
              log::str(MC_LOG_FIELD_MODE, mode == InvalidationMode::Hard ? "hard" : "soft"),
-             log::str(MC_LOG_FIELD_CACHE_KEY, key));
+             log::str(MC_LOG_FIELD_CACHE_KEY, cacheKey));
 
     CacheEvent event{};
     event.type = EventType::CacheInvalidated;
-    event.key = key;
+    event.cacheKey = cacheKey;
     events_.emit(event);
 }
 

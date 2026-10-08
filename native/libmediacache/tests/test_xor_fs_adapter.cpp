@@ -107,11 +107,11 @@ TEST_F(XorFsAdapterTest, StoredBytesAreSealedAndReadsComeBackPlain) {
     EXPECT_EQ(hit.sizeBytes, static_cast<int64_t>(body.size()));
     EXPECT_EQ(http->getRequestCount(url), 1);
 
-    auto read = cache->readBlocking(hit.key, 0, static_cast<int64_t>(body.size()),
+    auto read = cache->readBlocking(hit.cacheKey, 0, static_cast<int64_t>(body.size()),
                                     std::chrono::milliseconds(100));
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(*read, body);
-    EXPECT_FALSE(cache->mapFile(hit.key).has_value());
+    EXPECT_FALSE(cache->mapFile(hit.cacheKey).has_value());
     expectBodySealedOnDisk();
 }
 
@@ -123,24 +123,24 @@ TEST_F(XorFsAdapterTest, ReadsAtAnyOffsetDecryptWhatWritesAtAnyOffsetSealed) {
     ASSERT_TRUE(ranged.error.empty()) << ranged.error;
     (void)cache->get(url);
 
-    auto key = cache->get(url).key;
-    auto slice = cache->readBlocking(key, 1501, 2777, std::chrono::milliseconds(100));
+    auto cacheKey = cache->get(url).cacheKey;
+    auto slice = cache->readBlocking(cacheKey, 1501, 2777, std::chrono::milliseconds(100));
     ASSERT_TRUE(slice.has_value());
     EXPECT_EQ(*slice, std::vector<uint8_t>(body.begin() + 1501, body.begin() + 2777));
     expectBodySealedOnDisk();
 }
 
 TEST_F(XorFsAdapterTest, TheSameKeyReadsTheBodyAfterReopenAndAnotherKeyDoesNot) {
-    auto key = cache->get(url).key;
+    auto cacheKey = cache->get(url).cacheKey;
     const auto size = static_cast<int64_t>(body.size());
 
     open("");
-    auto sameKey = cache->readBlocking(key, 0, size, std::chrono::milliseconds(100));
+    auto sameKey = cache->readBlocking(cacheKey, 0, size, std::chrono::milliseconds(100));
     ASSERT_TRUE(sameKey.has_value());
     EXPECT_EQ(*sameKey, body);
 
     open("a different key");
-    auto otherKey = cache->readBlocking(key, 0, size, std::chrono::milliseconds(100));
+    auto otherKey = cache->readBlocking(cacheKey, 0, size, std::chrono::milliseconds(100));
     ASSERT_TRUE(otherKey.has_value());
     EXPECT_NE(*otherKey, body);
 }

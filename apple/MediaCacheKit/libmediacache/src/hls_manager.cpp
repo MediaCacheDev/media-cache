@@ -40,7 +40,7 @@ static std::unordered_map<std::string, std::string> parseAttributes(const std::s
         // Find key
         size_t eqPos = line.find('=', i);
         if (eqPos == std::string::npos) break;
-        std::string key = trim(line.substr(i, eqPos - i));
+        std::string cacheKey = trim(line.substr(i, eqPos - i));
         i = eqPos + 1;
 
         std::string value;
@@ -67,7 +67,7 @@ static std::unordered_map<std::string, std::string> parseAttributes(const std::s
                 i = comma + 1;
             }
         }
-        attrs[key] = value;
+        attrs[cacheKey] = value;
     }
     return attrs;
 }

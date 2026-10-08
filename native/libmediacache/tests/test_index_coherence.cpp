@@ -29,21 +29,21 @@ namespace {
 /** In-memory tier-1 adapter shared between two CacheIndex = two "realms". */
 class SharedMemoryIndexAdapter : public IIndexAdapter {
 public:
-    std::optional<std::string> getEntry(std::string_view key) override {
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(m_);
         ++getEntryCalls;
-        auto it = entries_.find(std::string(key));
+        auto it = entries_.find(std::string(cacheKey));
         if (it == entries_.end()) return std::nullopt;
         return it->second;
     }
-    void putEntry(std::string_view key, std::string_view recordJson) override {
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override {
         std::lock_guard<std::mutex> lk(m_);
         ++putEntryCalls;
-        entries_[std::string(key)] = std::string(recordJson);
+        entries_[std::string(cacheKey)] = std::string(recordJson);
     }
-    void removeEntry(std::string_view key) override {
+    void removeEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(m_);
-        entries_.erase(std::string(key));
+        entries_.erase(std::string(cacheKey));
     }
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
         std::lock_guard<std::mutex> lk(m_);
@@ -58,9 +58,9 @@ public:
         meta_ = std::string(json);
     }
 
-    bool hasEntry(const std::string& key) {
+    bool hasEntry(const std::string& cacheKey) {
         std::lock_guard<std::mutex> lk(m_);
-        return entries_.count(key) > 0;
+        return entries_.count(cacheKey) > 0;
     }
     size_t entryCount() {
         std::lock_guard<std::mutex> lk(m_);
@@ -76,10 +76,10 @@ private:
     std::string meta_;
 };
 
-CacheEntry makeEntry(const std::string& key, int64_t cachedBytes = 1000) {
+CacheEntry makeEntry(const std::string& cacheKey, int64_t cachedBytes = 1000) {
     CacheEntry e;
-    e.key = key;
-    e.url = "https://example.com/" + key;
+    e.cacheKey = cacheKey;
+    e.url = "https://example.com/" + cacheKey;
     e.totalSize = 5000;
     e.cachedBytes = cachedBytes;
     e.createdAt = 1000000;
@@ -357,9 +357,9 @@ TEST(IndexCoherenceConfigJson, ParsesSyncRemoveOrphanedFiles) {
 
 namespace {
 
-std::string entryRecordJson(const std::string& key) {
-    return nlohmann::json{{"key", key},
-                          {"url", "https://example.com/" + key},
+std::string entryRecordJson(const std::string& cacheKey) {
+    return nlohmann::json{{"cacheKey", cacheKey},
+                          {"url", "https://example.com/" + cacheKey},
                           {"size", 1},
                           {"complete", true}}
         .dump();

@@ -42,8 +42,8 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
     // Keys a download is filling. An automatic pass must not judge them: their
     // bytes are arriving, not missing.
     std::unordered_set<std::string> liveKeys;
-    if (automatic && inFlightKeys_) {
-        for (auto& key : inFlightKeys_()) liveKeys.insert(std::move(key));
+    if (automatic && inFlightCacheKeys_) {
+        for (auto& cacheKey : inFlightCacheKeys_()) liveKeys.insert(std::move(cacheKey));
     }
 
     // Set only for a pass driven by our own worker; a foreground `sync()` from
@@ -62,7 +62,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // coverage, never a standalone file) - never orphan-check them directly
         // (design §9.7). Composite parents carry no child rows, so this only
         // skips legacy progressive child entries.
-        if (!entry.parentKey.empty()) continue;
+        if (!entry.parentCacheKey.empty()) continue;
 
         // A negative-cache row is a record with no bytes behind it by design, so
         // it looks exactly like the orphan this pass exists to reclaim - and
@@ -72,16 +72,16 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // there is nothing here for the pass to do (design §12).
         if (isFailureOnlyEntry(entry)) continue;
 
-        if (liveKeys.count(entry.key) != 0) continue;
+        if (liveKeys.count(entry.cacheKey) != 0) continue;
 
         // Hydrate the per-key coverage manifest from disk before judging.
         // Without this, a post-restart sync sees an empty in-memory manifest
         // (getCachedBytes == 0) and wrongly orphans valid entries - including
         // every HLS/DASH/range composite whose bytes are RangeStore coverage
         // under entry.key (design §9.7 gap #2).
-        store_.loadIndex(entry.key);
+        store_.loadIndex(entry.cacheKey);
 
-        int64_t diskBytes = store_.getCachedBytes(entry.key);
+        int64_t diskBytes = store_.getCachedBytes(entry.cacheKey);
 
         // Coverage is not the only way bytes exist. A plain put()/blob entry is a
         // single file whose range map is pure accounting, and that map does not
@@ -95,7 +95,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // A *coverage* entry with no coverage gets no such reprieve: without the
         // range map there is no way to know which bytes of the file are valid, so
         // the row is genuinely dead and Phase 2 can reclaim the file.
-        if (diskBytes == 0 && !isCoverageEntry(entry) && store_.hasPhysicalData(entry.key)) {
+        if (diskBytes == 0 && !isCoverageEntry(entry) && store_.hasPhysicalData(entry.cacheKey)) {
             continue;
         }
 
@@ -106,14 +106,14 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
             // refetches it anyway.
             if (automatic && !removeOrphans) continue;
 
-            result.orphanedEntries.push_back(entry.key);
-            index_.remove(entry.key);
+            result.orphanedEntries.push_back(entry.cacheKey);
+            index_.remove(entry.cacheKey);
         } else if (diskBytes != entry.cachedBytes) {
             // In place, not `put(snapshot)`: `entries` was copied at the top of
             // the pass, and a whole-record write would post that stale copy back
             // over whatever the app has done since - a re-read's lastAccessedAt
             // among it, which is what LRU eviction ranks on.
-            bool repaired = index_.update(entry.key, [&](CacheEntry& live) {
+            bool repaired = index_.update(entry.cacheKey, [&](CacheEntry& live) {
                 live.cachedBytes = diskBytes;
                 if (live.totalSize > 0) {
                     live.complete = (diskBytes >= live.totalSize);
@@ -137,9 +137,9 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // span of one `remove_all` rather than the whole sweep. It does not close
         // it, which is one of the reasons `removeOrphanedFiles` is opt-in.
         std::unordered_set<std::string> inFlightDirs;
-        if (inFlightKeys_) {
-            for (const auto& key : inFlightKeys_()) {
-                if (auto d = store_.exclusiveKeyDir(key)) {
+        if (inFlightCacheKeys_) {
+            for (const auto& cacheKey : inFlightCacheKeys_()) {
+                if (auto d = store_.exclusiveKeyDir(cacheKey)) {
                     inFlightDirs.insert(d->lexically_normal().string());
                 }
             }
@@ -158,7 +158,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         std::unordered_set<std::string> ownedDirs;
         bool precise = false;
         for (const auto& e : activeEntries) {
-            if (auto d = store_.exclusiveKeyDir(e.key)) {
+            if (auto d = store_.exclusiveKeyDir(e.cacheKey)) {
                 ownedDirs.insert(d->lexically_normal().string());
                 precise = true;
             }
@@ -196,10 +196,10 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
             // Re-ask, as late as possible: a download may have started since the
             // snapshot above and already created this directory.
-            if (inFlightKeys_) {
+            if (inFlightCacheKeys_) {
                 bool nowInFlight = false;
-                for (const auto& key : inFlightKeys_()) {
-                    if (auto d = store_.exclusiveKeyDir(key)) {
+                for (const auto& cacheKey : inFlightCacheKeys_()) {
+                    if (auto d = store_.exclusiveKeyDir(cacheKey)) {
                         if (d->lexically_normal().string() == normalised) {
                             nowInFlight = true;
                             break;
@@ -230,13 +230,13 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
     for (const auto& orphanKey : result.orphanedEntries) {
         CacheEvent orphanEvent{};
         orphanEvent.type = EventType::CacheSyncOrphaned;
-        orphanEvent.key = orphanKey;
+        orphanEvent.cacheKey = orphanKey;
         events_.emit(orphanEvent);
     }
     for (const auto& orphanFile : result.orphanedFiles) {
         CacheEvent orphanEvent{};
         orphanEvent.type = EventType::CacheSyncOrphaned;
-        orphanEvent.key = orphanFile;
+        orphanEvent.cacheKey = orphanFile;
         events_.emit(orphanEvent);
     }
 

@@ -81,7 +81,7 @@ TEST_F(CacheProgressEventsTest, PushGrowsMonotonicallyToFullSize) {
 
     std::mutex m;
     std::vector<CacheEvent> events;
-    auto off = cache->eventEmitter().onForKey(
+    auto off = cache->eventEmitter().onForCacheKey(
         EventType::CacheProgress, "https://ex.com/v.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
@@ -93,7 +93,7 @@ TEST_F(CacheProgressEventsTest, PushGrowsMonotonicallyToFullSize) {
         EXPECT_GE(events[i].bytesReceived, events[i - 1].bytesReceived);
     }
     EXPECT_EQ(events.back().bytesReceived, static_cast<int64_t>(body));
-    for (const auto& e : events) EXPECT_EQ(e.key, "https://ex.com/v.mp4");
+    for (const auto& e : events) EXPECT_EQ(e.cacheKey, "https://ex.com/v.mp4");
 }
 
 // ── includeRanges gate: ranges only built when a subscriber asks for them ──
@@ -105,7 +105,7 @@ TEST_F(CacheProgressEventsTest, RangesOmittedWhenNotRequested) {
     std::mutex m;
     std::vector<CacheEvent> events;
     // wantsRanges defaults to false → payload carries scalars + delta only.
-    auto off = cache->eventEmitter().onForKey(
+    auto off = cache->eventEmitter().onForCacheKey(
         EventType::CacheProgress, "https://ex.com/nr.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); });
 
@@ -124,7 +124,7 @@ TEST_F(CacheProgressEventsTest, RangesIncludedWhenRequested) {
     std::mutex m;
     std::vector<CacheEvent> events;
     // wantsRanges=true → producer attaches the merged buffered range set.
-    auto off = cache->eventEmitter().onForKey(
+    auto off = cache->eventEmitter().onForCacheKey(
         EventType::CacheProgress, "https://ex.com/wr.mp4",
         [&](const CacheEvent& e) { std::lock_guard<std::mutex> lk(m); events.push_back(e); },
         /*wantsRanges=*/true);

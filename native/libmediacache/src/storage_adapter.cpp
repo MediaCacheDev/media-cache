@@ -73,23 +73,23 @@ std::string FilesystemStorageAdapter::relativePath(const std::filesystem::path& 
     return rel.string();
 }
 
-void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
+void FilesystemStorageAdapter::writeAt(std::string_view cacheKey, int64_t off,
                                        const uint8_t* data, size_t n) {
     if (!data || n == 0) return;
-    const std::string keyStr(key);
+    const std::string cacheKeyStr(cacheKey);
     // Every failure below is silent to the caller - the interface returns void,
     // and the RangeStore marks the range covered regardless. The index then
     // claims bytes that are not on disk, and the symptom appears much later as
     // a read that returns nothing. These records are the only warning.
-    auto path = resolve_ ? resolve_(key) : std::nullopt;
+    auto path = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!path) {
-        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, keyStr),
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKeyStr),
                  log::i64(MC_LOG_FIELD_BYTES, n), log::reason("unresolvable-key"),
                  log::code(MC_ERROR_STORAGE_ERROR));
         return;
     }
     if (!mkParentDirs(*path)) {
-        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, keyStr),
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKeyStr),
                  log::str(MC_LOG_FIELD_PATH, relativePath(*path)),
                  log::i64(MC_LOG_FIELD_BYTES, n), log::reason("mkdir-failed"),
                  log::str(MC_LOG_FIELD_ERROR, std::strerror(errno)),
@@ -99,7 +99,7 @@ void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
 #ifndef _WIN32
     int fd = ::open(path->c_str(), O_WRONLY | O_CREAT, 0644);
     if (fd < 0) {
-        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, keyStr),
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKeyStr),
                  log::str(MC_LOG_FIELD_PATH, relativePath(*path)),
                  log::i64(MC_LOG_FIELD_BYTES, n), log::reason("open-failed"),
                  log::str(MC_LOG_FIELD_ERROR, std::strerror(errno)),
@@ -111,7 +111,7 @@ void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
     // A short write is the one that produces a file of the right length with
     // the wrong contents, so it is worth distinguishing from a failed one.
     if (written < 0 || static_cast<size_t>(written) != n) {
-        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, keyStr),
+        MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, cacheKeyStr),
                  log::str(MC_LOG_FIELD_PATH, relativePath(*path)),
                  log::i64(MC_LOG_FIELD_BYTES, n),
                  log::i64(MC_LOG_FIELD_FROM_BYTES, off),
@@ -122,10 +122,10 @@ void FilesystemStorageAdapter::writeAt(std::string_view key, int64_t off,
 #endif
 }
 
-int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
+int64_t FilesystemStorageAdapter::readAt(std::string_view cacheKey, int64_t off,
                                          int64_t len, uint8_t* dst) {
     if (!dst || len <= 0) return -1;
-    auto path = resolve_ ? resolve_(key) : std::nullopt;
+    auto path = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!path) return -1;
 #ifndef _WIN32
     int fd = ::open(path->c_str(), O_RDONLY);
@@ -135,7 +135,7 @@ int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
         // which the caller cannot distinguish and would report as a miss.
         const int level = errno == ENOENT ? MC_LOG_DEBUG : MC_LOG_WARN;
         MC_LOG(log_, level, MC_LOG_EVENT_STORAGE_READ_FAILED,
-               log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+               log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                log::str(MC_LOG_FIELD_PATH, relativePath(*path)), log::reason("open-failed"),
                log::str(MC_LOG_FIELD_ERROR, std::strerror(errno)));
         return -1;
@@ -144,7 +144,7 @@ int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
     ::close(fd);
     if (n < 0) {
         MC_WARN(log_, MC_LOG_EVENT_STORAGE_READ_FAILED,
-                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                 log::str(MC_LOG_FIELD_PATH, relativePath(*path)), log::reason("read-failed"),
                 log::i64(MC_LOG_FIELD_FROM_BYTES, off), log::i64(MC_LOG_FIELD_RANGE_LENGTH, len),
                 log::str(MC_LOG_FIELD_ERROR, std::strerror(errno)));
@@ -156,8 +156,8 @@ int64_t FilesystemStorageAdapter::readAt(std::string_view key, int64_t off,
 #endif
 }
 
-int64_t FilesystemStorageAdapter::size(std::string_view key) {
-    auto path = resolve_ ? resolve_(key) : std::nullopt;
+int64_t FilesystemStorageAdapter::size(std::string_view cacheKey) {
+    auto path = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!path) return -1;
     std::error_code ec;
     auto sz = std::filesystem::file_size(*path, ec);
@@ -165,8 +165,8 @@ int64_t FilesystemStorageAdapter::size(std::string_view key) {
     return static_cast<int64_t>(sz);
 }
 
-void FilesystemStorageAdapter::remove(std::string_view key) {
-    auto path = resolve_ ? resolve_(key) : std::nullopt;
+void FilesystemStorageAdapter::remove(std::string_view cacheKey) {
+    auto path = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!path) return;
     std::error_code ec;
     std::filesystem::remove(*path, ec);
@@ -174,7 +174,7 @@ void FilesystemStorageAdapter::remove(std::string_view key) {
         // The index has already forgotten these bytes, so nothing will try
         // again: the space stays used and the cache runs above its budget.
         MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
-                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                 log::str(MC_LOG_FIELD_PATH, relativePath(*path)), log::reason("remove-failed"),
                 log::str(MC_LOG_FIELD_ERROR, ec.message()));
     }
@@ -199,32 +199,32 @@ int64_t FilesystemStorageAdapter::totalBytes() {
 }
 
 std::optional<std::filesystem::path> FilesystemStorageAdapter::filePath(
-    std::string_view key) {
-    auto path = resolve_ ? resolve_(key) : std::nullopt;
+    std::string_view cacheKey) {
+    auto path = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!path) return std::nullopt;
     std::error_code ec;
     if (!std::filesystem::exists(*path, ec) || ec) return std::nullopt;
     return path;
 }
 
-int64_t FilesystemStorageAdapter::installFile(std::string_view key,
+int64_t FilesystemStorageAdapter::installFile(std::string_view cacheKey,
                                               const std::filesystem::path& srcPath,
                                               bool move) {
-    auto dest = resolve_ ? resolve_(key) : std::nullopt;
+    auto dest = resolve_ ? resolve_(cacheKey) : std::nullopt;
     if (!dest) return -1;
 
     std::error_code ec;
     auto fileSize = std::filesystem::file_size(srcPath, ec);
     if (ec) {
         MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED,
-                 log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)), log::reason("source-unreadable"),
+                 log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)), log::reason("source-unreadable"),
                  log::str(MC_LOG_FIELD_ERROR, ec.message()), log::code(MC_ERROR_STORAGE_ERROR));
         return -1;
     }
 
     if (!mkParentDirs(*dest)) {
         MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED,
-                 log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                 log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                  log::str(MC_LOG_FIELD_PATH, relativePath(*dest)), log::reason("mkdir-failed"),
                  log::code(MC_ERROR_STORAGE_ERROR));
         return -1;
@@ -243,7 +243,7 @@ int64_t FilesystemStorageAdapter::installFile(std::string_view key,
                 srcPath, *dest, std::filesystem::copy_options::overwrite_existing, ec);
             if (ec) {
                 MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED,
-                         log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                         log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                          log::str(MC_LOG_FIELD_PATH, relativePath(*dest)),
                          log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(fileSize)),
                          log::reason("copy-failed"), log::str(MC_LOG_FIELD_ERROR, ec.message()),
@@ -255,7 +255,7 @@ int64_t FilesystemStorageAdapter::installFile(std::string_view key,
                 // The bytes are installed, so the caller succeeded; what is left
                 // is a temp file nobody will ever delete.
                 MC_WARN(log_, MC_LOG_EVENT_STORAGE_DELETE_FAILED,
-                        log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                        log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                         log::reason("source-not-removed"),
                         log::str(MC_LOG_FIELD_ERROR, ec.message()));
                 ec.clear();
@@ -266,7 +266,7 @@ int64_t FilesystemStorageAdapter::installFile(std::string_view key,
             srcPath, *dest, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) {
             MC_ERROR(log_, MC_LOG_EVENT_STORAGE_WRITE_FAILED,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, std::string(key)),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, std::string(cacheKey)),
                      log::str(MC_LOG_FIELD_PATH, relativePath(*dest)),
                      log::i64(MC_LOG_FIELD_BYTES, static_cast<int64_t>(fileSize)),
                      log::reason("copy-failed"), log::str(MC_LOG_FIELD_ERROR, ec.message()),

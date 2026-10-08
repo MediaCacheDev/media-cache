@@ -43,7 +43,7 @@ std::vector<std::string> LRUEvictionPolicy::getEvictionCandidates(
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(sorted.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(sorted[i]->key);
+        result.push_back(sorted[i]->cacheKey);
     }
     return result;
 }
@@ -77,7 +77,7 @@ std::vector<std::string> LFUEvictionPolicy::getEvictionCandidates(
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(sorted.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(sorted[i]->key);
+        result.push_back(sorted[i]->cacheKey);
     }
     return result;
 }
@@ -105,7 +105,7 @@ std::vector<std::string> DecayEvictionPolicy::getEvictionCandidates(
     const std::unordered_map<std::string, CacheEntry>& entries, int count) {
 
     int64_t now = nowMs();
-    struct Scored { std::string key; double score; };
+    struct Scored { std::string cacheKey; double score; };
     std::vector<Scored> scored;
     scored.reserve(entries.size());
 
@@ -131,7 +131,7 @@ std::vector<std::string> DecayEvictionPolicy::getEvictionCandidates(
     std::vector<std::string> result;
     int n = std::min(count, static_cast<int>(scored.size()));
     for (int i = 0; i < n; ++i) {
-        result.push_back(scored[i].key);
+        result.push_back(scored[i].cacheKey);
     }
     return result;
 }

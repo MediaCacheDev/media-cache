@@ -38,15 +38,15 @@ constexpr int64_t KB = 1024;
  */
 class QueryIndexAdapter : public IIndexAdapter {
 public:
-    std::optional<std::string> getEntry(std::string_view key) override {
-        auto it = records_.find(std::string(key));
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
+        auto it = records_.find(std::string(cacheKey));
         if (it == records_.end()) return std::nullopt;
         return it->second;
     }
-    void putEntry(std::string_view key, std::string_view recordJson) override {
-        records_[std::string(key)] = std::string(recordJson);
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override {
+        records_[std::string(cacheKey)] = std::string(recordJson);
     }
-    void removeEntry(std::string_view key) override { records_.erase(std::string(key)); }
+    void removeEntry(std::string_view cacheKey) override { records_.erase(std::string(cacheKey)); }
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
         for (const auto& [k, v] : records_) fn(k, v);
     }
@@ -68,9 +68,9 @@ public:
         ++queryCalls;
         lastDescriptor = descriptor;
 
-        struct Row { std::string key; double rank; };
+        struct Row { std::string cacheKey; double rank; };
         std::vector<Row> rows;
-        for (const auto& [key, record] : records_) {
+        for (const auto& [cacheKey, record] : records_) {
             auto j = nlohmann::json::parse(record, nullptr, false);
             if (j.is_discarded()) continue;
             if (!ignorePinnedFilter && filters.excludePinned &&
@@ -90,14 +90,14 @@ public:
             } else {
                 return {};  // unrecognised orderBy → core falls back
             }
-            rows.push_back({key, rank});
+            rows.push_back({cacheKey, rank});
         }
         std::sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
             return descriptor.ascending ? a.rank < b.rank : a.rank > b.rank;
         });
 
         std::vector<std::string> keys = injectKeys;
-        for (const auto& r : rows) keys.push_back(r.key);
+        for (const auto& r : rows) keys.push_back(r.cacheKey);
         if (static_cast<int>(keys.size()) > count) keys.resize(count);
         return keys;
     }
@@ -134,11 +134,11 @@ protected:
 
     void TearDown() override { fs::remove_all(testDir_); }
 
-    void addEntry(const std::string& key, int64_t bytes, int64_t lastAccessed,
+    void addEntry(const std::string& cacheKey, int64_t bytes, int64_t lastAccessed,
                   int64_t accessCount = 1, bool pinned = false) {
         CacheEntry e;
-        e.key = key;
-        e.url = "https://example.com/" + key;
+        e.cacheKey = cacheKey;
+        e.url = "https://example.com/" + cacheKey;
         e.totalSize = bytes;
         e.cachedBytes = bytes;
         e.createdAt = 1000;
@@ -148,7 +148,7 @@ protected:
         e.pinned = pinned;
         index_->put(e);
         std::vector<uint8_t> data(static_cast<size_t>(bytes), 0xAB);
-        store_->writeRange(key, 0, data.data(), data.size());
+        store_->writeRange(cacheKey, 0, data.data(), data.size());
     }
 
     EvictionManager makeManager(std::shared_ptr<IEvictionPolicy> policy,
@@ -246,7 +246,7 @@ TEST_F(QueryPushdownTest, ProtectedKeysArePostFiltered) {
     addEntry("b", 10 * KB, 200);
     addEntry("c", 10 * KB, 300);
     auto em = makeManager(createEvictionPolicy(EvictionPolicyType::LRU), 10 * KB);
-    em.setKeyProtectedPredicate(
+    em.setCacheKeyProtectedPredicate(
         [](const std::string& k) { return k == "inflight"; });
 
     em.enforceSizeLimit();
@@ -264,7 +264,7 @@ TEST_F(QueryPushdownTest, ChunkGranularityParentDisablesPushdown) {
     // A chunk-granularity composite parent - candidates must be synthesized
     // from its packed table, which the backend can't rank.
     CacheEntry video;
-    video.key = "video";
+    video.cacheKey = "video";
     video.url = "https://example.com/video";
     video.cachedBytes = 10 * KB;
     video.evictionGranularity = "chunk";
@@ -296,7 +296,7 @@ TEST_F(QueryPushdownTest, NullDescriptorPolicyNeverQueries) {
                       [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
             std::vector<std::string> keys;
             for (int i = 0; i < count && i < static_cast<int>(sorted.size()); ++i)
-                keys.push_back(sorted[i]->key);
+                keys.push_back(sorted[i]->cacheKey);
             return keys;
         }
         // No queryDescriptor override → nullopt → in-memory only.
@@ -445,13 +445,13 @@ TEST(DecayRankEquivalence, MatchesInMemoryDecayOrdering) {
     int zeroCount = 0;
     for (int i = 0; i < 200; ++i) {
         CacheEntry e;
-        e.key = "e" + std::to_string(i);
+        e.cacheKey = "e" + std::to_string(i);
         e.cachedBytes = 1000;
         e.score = (i % 17 == 0) ? 0.0 : rand01() * 50.0;
         if (e.score <= 0.0) ++zeroCount;
         e.lastAccessedAt = now - static_cast<int64_t>(rand01() * 90.0 * 86'400'000.0);
         e.createdAt = e.lastAccessedAt;
-        entries[e.key] = e;
+        entries[e.cacheKey] = e;
     }
 
     auto inMemory = policy.getEvictionCandidates(entries, 200);
@@ -509,11 +509,11 @@ protected:
 
     void TearDown() override { fs::remove_all(testDir_); }
 
-    void addEntry(const std::string& key, int64_t bytes, int64_t lastAccessed,
+    void addEntry(const std::string& cacheKey, int64_t bytes, int64_t lastAccessed,
                   int64_t accessCount, double score, bool pinned = false) {
         CacheEntry e;
-        e.key = key;
-        e.url = "https://example.com/" + key;
+        e.cacheKey = cacheKey;
+        e.url = "https://example.com/" + cacheKey;
         e.totalSize = bytes;
         e.cachedBytes = bytes;
         e.createdAt = 1000;
@@ -524,7 +524,7 @@ protected:
         e.pinned = pinned;
         index_->put(e);
         std::vector<uint8_t> data(static_cast<size_t>(bytes), 0xAB);
-        store_->writeRange(key, 0, data.data(), data.size());
+        store_->writeRange(cacheKey, 0, data.data(), data.size());
     }
 };
 
@@ -580,8 +580,8 @@ TEST_F(SqlitePushdownTest, DescriptorOrderingsMatchPoliciesOnRandomData) {
         // Ties (equal sort keys - e.g. the score-0 group under decay) may
         // legitimately order differently between SQLite and std::sort. Compare
         // rank-by-rank on the policy's own comparable, not key-by-key.
-        auto rankOf = [&](const std::string& key) -> double {
-            const auto& e = index_->entries().at(key);
+        auto rankOf = [&](const std::string& cacheKey) -> double {
+            const auto& e = index_->entries().at(cacheKey);
             if (descriptor->orderBy == "lastAccessedAt")
                 return static_cast<double>(e.lastAccessedAt);
             if (descriptor->orderBy == "accessCount")

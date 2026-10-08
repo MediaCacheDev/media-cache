@@ -62,16 +62,16 @@ protected:
             std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    void addIndexEntry(const std::string& key, int64_t totalSize, int64_t cachedBytes,
+    void addIndexEntry(const std::string& cacheKey, int64_t totalSize, int64_t cachedBytes,
                        bool writeData = true) {
         if (writeData && cachedBytes > 0) {
             std::vector<uint8_t> data(cachedBytes, 0xAA);
-            store->writeRange(key, 0, data.data(), data.size());
+            store->writeRange(cacheKey, 0, data.data(), data.size());
         }
 
         CacheEntry entry;
-        entry.key = key;
-        entry.url = key;
+        entry.cacheKey = cacheKey;
+        entry.url = cacheKey;
         entry.totalSize = totalSize;
         entry.cachedBytes = cachedBytes;
         entry.createdAt = nowMs();
@@ -111,7 +111,7 @@ TEST_F(CacheSyncEventsTest, OrphanedEntry_EmitsOrphanedAndCompleted) {
 
     auto orphaned = eventsOfType(EventType::CacheSyncOrphaned);
     EXPECT_GE(orphaned.size(), 1u);
-    EXPECT_EQ(orphaned[0].key, "https://example.com/orphan.mp4");
+    EXPECT_EQ(orphaned[0].cacheKey, "https://example.com/orphan.mp4");
 
     auto completed = eventsOfType(EventType::CacheSyncCompleted);
     EXPECT_EQ(completed.size(), 1u);
@@ -152,7 +152,7 @@ TEST_F(CacheSyncEventsTest, MixedCleanAndOrphaned) {
 
     bool foundOrphanKey = false;
     for (const auto& e : orphaned) {
-        if (e.key == "https://example.com/orphan.mp4") foundOrphanKey = true;
+        if (e.cacheKey == "https://example.com/orphan.mp4") foundOrphanKey = true;
     }
     EXPECT_TRUE(foundOrphanKey);
 
@@ -210,7 +210,7 @@ TEST(CacheSyncPreciseGcTest, HashedLayoutReclaimsUnownedHashDirsOnly) {
     std::vector<uint8_t> bytes(64, 0xAB);
     store.writeRange(liveKey, 0, bytes.data(), bytes.size());
     CacheEntry e;
-    e.key = liveKey;
+    e.cacheKey = liveKey;
     e.url = liveKey;
     e.totalSize = 64;
     e.cachedBytes = 64;
@@ -274,8 +274,8 @@ TEST(CacheSyncAutomaticPass, RepairsWithoutDroppingRows) {
 
     // One row with no bytes at all, one whose accounting overstates the disk.
     CacheEntry dead;
-    dead.key = "https://example.com/dead.mp4";
-    dead.url = dead.key;
+    dead.cacheKey = "https://example.com/dead.mp4";
+    dead.url = dead.cacheKey;
     dead.totalSize = 100;
     dead.cachedBytes = 100;
     index.put(dead);
@@ -284,7 +284,7 @@ TEST(CacheSyncAutomaticPass, RepairsWithoutDroppingRows) {
     std::vector<uint8_t> bytes(40, 0x7F);
     store.writeRange(driftedKey, 0, bytes.data(), bytes.size());
     CacheEntry drifted;
-    drifted.key = driftedKey;
+    drifted.cacheKey = driftedKey;
     drifted.url = driftedKey;
     drifted.totalSize = 40;
     drifted.cachedBytes = 999;  // a lie eviction would budget against
@@ -295,13 +295,13 @@ TEST(CacheSyncAutomaticPass, RepairsWithoutDroppingRows) {
     EXPECT_EQ(automatic.repairedEntries, 1);
     EXPECT_EQ(index.get(driftedKey)->cachedBytes, 40) << "the drift must be corrected";
     EXPECT_EQ(automatic.orphanedEntries.size(), 0u);
-    EXPECT_TRUE(index.get(dead.key).has_value())
+    EXPECT_TRUE(index.get(dead.cacheKey).has_value())
         << "an automatic pass must not drop a row on its own";
 
     // The foreground call has no such restraint.
     SyncResult manual = sync.sync(/*removeOrphans=*/false);
     EXPECT_EQ(manual.orphanedEntries.size(), 1u);
-    EXPECT_FALSE(index.get(dead.key).has_value());
+    EXPECT_FALSE(index.get(dead.cacheKey).has_value());
 
     fs::remove_all(tmpDir);
 }
@@ -328,7 +328,7 @@ TEST(CacheSyncInFlightGuard, SparesDirectoriesOfInFlightDownloads) {
     std::vector<uint8_t> settled(64, 0xAB);
     store.writeRange(settledKey, 0, settled.data(), settled.size());
     CacheEntry e;
-    e.key = settledKey;
+    e.cacheKey = settledKey;
     e.url = settledKey;
     e.totalSize = 64;
     e.cachedBytes = 64;
@@ -355,7 +355,7 @@ TEST(CacheSyncInFlightGuard, SparesDirectoriesOfInFlightDownloads) {
     // With the guard it survives, even though the index still knows nothing.
     store.writeRange(downloadingKey, 0, bytes.data(), bytes.size());
     ASSERT_TRUE(fs::exists(*dirOpt));
-    sync.setInFlightKeysProvider([&]() { return std::vector<std::string>{downloadingKey}; });
+    sync.setInFlightCacheKeysProvider([&]() { return std::vector<std::string>{downloadingKey}; });
 
     SyncResult guarded = sync.sync(true);
     EXPECT_TRUE(fs::exists(*dirOpt)) << "a download's bytes must survive the sweep";
@@ -377,15 +377,15 @@ TEST(CacheSyncPresence, KeepsPlainEntryWhoseCoverageIsLostButFileRemains) {
     CacheIndex index((tmpDir / "index.json").string());
     EventEmitter emitter;
 
-    const std::string key = "https://example.com/blob.bin";
+    const std::string cacheKey = "https://example.com/blob.bin";
     std::vector<uint8_t> bytes(16, 0xEE);
 
     {
         RangeStore store(tmpDir / "data");
-        store.writeRange(key, 0, bytes.data(), bytes.size());
+        store.writeRange(cacheKey, 0, bytes.data(), bytes.size());
         CacheEntry e;
-        e.key = key;
-        e.url = key;
+        e.cacheKey = cacheKey;
+        e.url = cacheKey;
         e.totalSize = 16;
         e.cachedBytes = 16;
         e.complete = true;
@@ -396,13 +396,13 @@ TEST(CacheSyncPresence, KeepsPlainEntryWhoseCoverageIsLostButFileRemains) {
     // is there, the in-memory coverage is not.
     RangeStore reopened(tmpDir / "data");
     CacheSyncEngine sync(index, reopened, emitter);
-    ASSERT_EQ(reopened.getCachedBytes(key), 0) << "precondition: coverage is cold";
+    ASSERT_EQ(reopened.getCachedBytes(cacheKey), 0) << "precondition: coverage is cold";
 
     SyncResult result = sync.sync(false);
 
     EXPECT_EQ(result.orphanedEntries.size(), 0u)
         << "the bytes are on disk; the row describes something real";
-    EXPECT_TRUE(index.get(key).has_value());
+    EXPECT_TRUE(index.get(cacheKey).has_value());
 
     fs::remove_all(tmpDir);
 }

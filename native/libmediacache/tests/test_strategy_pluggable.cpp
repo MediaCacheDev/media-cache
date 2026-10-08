@@ -110,7 +110,7 @@ public:
         CacheMatchOptions match;
         match.acceptStale = true;
         if (auto hit = h.cacheMatch(match)) return *hit;
-        return h.miss("offline and \"" + h.key() + "\" is not cached");
+        return h.miss("offline and \"" + h.cacheKey() + "\" is not cached");
     }
 
 private:
@@ -124,7 +124,7 @@ public:
     GetResult handle(StrategyHandler& h) override {
         GetResult forged;
         forged.uri = "file:///etc/passwd";
-        forged.key = h.key();
+        forged.cacheKey = h.cacheKey();
         forged.fromCache = true;
         forged.sizeBytes = 4;
         return forged;
@@ -328,7 +328,7 @@ protected:
         auto data = bytes(kCachedBody);
         store->writeRange(url, 0, data.data(), data.size());
         CacheEntry entry;
-        entry.key = url;
+        entry.cacheKey = url;
         entry.url = url;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = entry.totalSize;
@@ -348,11 +348,11 @@ protected:
         if (delayMs > 0) mockHttp->setRequestDelay(url, delayMs);
     }
 
-    size_t missesFor(const std::string& key) {
+    size_t missesFor(const std::string& cacheKey) {
         std::lock_guard<std::mutex> lock(eventsMutex);
         size_t n = 0;
         for (const auto& e : events) {
-            if (e.key == key) ++n;
+            if (e.cacheKey == cacheKey) ++n;
         }
         return n;
     }
@@ -523,11 +523,11 @@ TEST(StrategyIndex, TypeRoundTripsAndLegacyIntsReadAsUnset) {
     {
         CacheIndex index(path);
         CacheEntry custom;
-        custom.key = custom.url = "https://example.com/a";
+        custom.cacheKey = custom.url = "https://example.com/a";
         custom.strategy = "wifi-only";
         index.put(custom);
         CacheEntry unset;
-        unset.key = unset.url = "https://example.com/b";
+        unset.cacheKey = unset.url = "https://example.com/b";
         index.put(unset);
         index.persist();
     }

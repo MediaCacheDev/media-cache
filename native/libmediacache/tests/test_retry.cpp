@@ -309,7 +309,7 @@ TEST_F(DownloadRetryTest, BothLanesDisabled_FailsImmediately) {
     bool wasSuccess = false;
 
     DownloadRequest req;
-    req.key = "fail-key";
+    req.cacheKey = "fail-key";
     req.url = "https://example.com/fail.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult& r) {
@@ -341,7 +341,7 @@ TEST_F(DownloadRetryTest, DefaultHttpLane_NoRetriesOn500) {
     std::atomic<bool> completed{false};
 
     DownloadRequest req;
-    req.key = "default-key";
+    req.cacheKey = "default-key";
     req.url = "https://example.com/default.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
@@ -374,7 +374,7 @@ TEST_F(DownloadRetryTest, RetryEnabled_RetriesOnServerError) {
     std::atomic<bool> completed{false};
 
     DownloadRequest req;
-    req.key = "retry-key";
+    req.cacheKey = "retry-key";
     req.url = "https://example.com/retry.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
@@ -409,7 +409,7 @@ TEST_F(DownloadRetryTest, RetryEnabled_NoRetryOn404) {
     int httpStatus = 0;
 
     DownloadRequest req;
-    req.key = "notfound-key";
+    req.cacheKey = "notfound-key";
     req.url = "https://example.com/notfound.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult& r) {
@@ -445,7 +445,7 @@ TEST_F(DownloadRetryTest, RetryEnabled_SucceedsOnFirstTry) {
     bool wasSuccess = false;
 
     DownloadRequest req;
-    req.key = "ok-key";
+    req.cacheKey = "ok-key";
     req.url = "https://example.com/ok.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult& r) {
@@ -480,7 +480,7 @@ TEST_F(DownloadRetryTest, ExponentialBackoff_DelayIncreases) {
     std::atomic<bool> completed{false};
 
     DownloadRequest req;
-    req.key = "backoff-key";
+    req.cacheKey = "backoff-key";
     req.url = "https://example.com/backoff.mp4";
 
     auto start = std::chrono::steady_clock::now();
@@ -524,7 +524,7 @@ TEST_F(DownloadRetryTest, PerRequestRetryOverride_WinsOverCacheDefault) {
     itemPolicy.http.backoffJitter = 0.0;
 
     DownloadRequest req;
-    req.key = "override-key";
+    req.cacheKey = "override-key";
     req.url = "https://example.com/override.mp4";
     req.retryOverride = itemPolicy;
 
@@ -566,7 +566,7 @@ TEST_F(DownloadRetryTest, CancelDuringBackoff_StopsFurtherAttempts) {
     mockHttp->setResponse("https://example.com/followup.mp4", okResp);
 
     DownloadRequest first;
-    first.key = "cancel-key";
+    first.cacheKey = "cancel-key";
     first.url = "https://example.com/cancel-backoff.mp4";
     manager->enqueue(first, nullptr, nullptr);
 
@@ -578,7 +578,7 @@ TEST_F(DownloadRetryTest, CancelDuringBackoff_StopsFurtherAttempts) {
     // asleep in the 10s backoff, this second request stalls.
     std::atomic<bool> followupDone{false};
     DownloadRequest followup;
-    followup.key = "followup-key";
+    followup.cacheKey = "followup-key";
     followup.url = "https://example.com/followup.mp4";
     auto start = std::chrono::steady_clock::now();
     manager->enqueue(followup, nullptr, [&](const DownloadResult&) {
@@ -625,7 +625,7 @@ TEST_F(DownloadRetryTest, RetryEvents_EmitScheduledAndExhausted) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "events-key";
+    req.cacheKey = "events-key";
     req.url = "https://example.com/events.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
@@ -681,7 +681,7 @@ TEST_F(DownloadRetryTest, TransportLane_ReconnectWaitsAndResumes) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "reconnect-key";
+    req.cacheKey = "reconnect-key";
     req.url = "https://example.com/reconnect.mp4";
 
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
@@ -740,7 +740,7 @@ TEST_F(DownloadRetryTest, TransportLane_ReconnectTimeout) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "timeout-key";
+    req.cacheKey = "timeout-key";
     req.url = "https://example.com/timeout.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -780,7 +780,7 @@ TEST_F(DownloadRetryTest, TransportLane_DisabledFailsFast) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "lane-off-key";
+    req.cacheKey = "lane-off-key";
     req.url = "https://example.com/lane-off.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -829,7 +829,7 @@ TEST_F(DownloadRetryTest, TransportLane_WaitForReconnectFalseSkipsOnlineWait) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "no-online-wait-key";
+    req.cacheKey = "no-online-wait-key";
     req.url = "https://example.com/no-online-wait.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -891,7 +891,7 @@ TEST_F(DownloadRetryTest, TransportLane_MaxRetriesZeroFailsFast) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "no-retry-key";
+    req.cacheKey = "no-retry-key";
     req.url = "https://example.com/no-retry.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -944,7 +944,7 @@ TEST_F(DownloadRetryTest, TransportLane_NoObserverFallsBackToBoundedBackoff) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "no-obs-key";
+    req.cacheKey = "no-obs-key";
     req.url = "https://example.com/no-obs.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -988,7 +988,7 @@ TEST_F(DownloadRetryTest, TransportLane_UnboundedReconnectParksIndefinitely) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "parked-key";
+    req.cacheKey = "parked-key";
     req.url = "https://example.com/parked.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);
@@ -1034,7 +1034,7 @@ TEST_F(DownloadRetryTest, LaneIndependence_SeparateBudgets) {
 
     std::atomic<bool> completed{false};
     DownloadRequest req;
-    req.key = "lanes-key";
+    req.cacheKey = "lanes-key";
     req.url = "https://example.com/lanes.mp4";
     manager->enqueue(req, nullptr, [&](const DownloadResult&) {
         completed.store(true);

@@ -92,7 +92,7 @@ public:
                 // parsing. A real app that expects large indexes would mark them
                 // STORED and index them; VIRTUAL keeps the example simple.
                 "CREATE TABLE IF NOT EXISTS entries("
-                "  key TEXT PRIMARY KEY, record TEXT NOT NULL,"
+                "  cache_key TEXT PRIMARY KEY, record TEXT NOT NULL,"
                 "  lastAccessedAt INTEGER GENERATED ALWAYS AS"
                 "    (json_extract(record,'$.lastAccessedAt')) VIRTUAL,"
                 "  accessCount INTEGER GENERATED ALWAYS AS"
@@ -103,8 +103,8 @@ public:
                 "    (coalesce(json_extract(record,'$.pinned'),0)) VIRTUAL,"
                 "  expiresAt INTEGER GENERATED ALWAYS AS"
                 "    (coalesce(json_extract(record,'$.expiresAt'),0)) VIRTUAL,"
-                "  parentKey TEXT GENERATED ALWAYS AS"
-                "    (json_extract(record,'$.parentKey')) VIRTUAL"
+                "  parent_cache_key TEXT GENERATED ALWAYS AS"
+                "    (json_extract(record,'$.parentCacheKey')) VIRTUAL"
                 ") WITHOUT ROWID;"
                 "CREATE TABLE IF NOT EXISTS chunks("
                 "  parent TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL,"
@@ -117,38 +117,38 @@ public:
         if (db_) sqlite3_close(db_);
     }
 
-    std::optional<std::string> getEntry(std::string_view key) override {
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return std::nullopt;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "SELECT record FROM entries WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+        sqlite3_prepare_v2(db_, "SELECT record FROM entries WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         std::optional<std::string> out;
         if (sqlite3_step(st) == SQLITE_ROW) out = columnText(st, 0);
         sqlite3_finalize(st);
         return out;
     }
 
-    void putEntry(std::string_view key, std::string_view recordJson) override {
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return;
         sqlite3_stmt* st = nullptr;
         sqlite3_prepare_v2(db_,
-            "INSERT INTO entries(key,record) VALUES(?1,?2) "
-            "ON CONFLICT(key) DO UPDATE SET record=excluded.record;",
+            "INSERT INTO entries(cache_key,record) VALUES(?1,?2) "
+            "ON CONFLICT(cache_key) DO UPDATE SET record=excluded.record;",
             -1, &st, nullptr);
-        bindText(st, 1, key);
+        bindText(st, 1, cacheKey);
         bindText(st, 2, recordJson);
         sqlite3_step(st);
         sqlite3_finalize(st);
     }
 
-    void removeEntry(std::string_view key) override {
+    void removeEntry(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "DELETE FROM entries WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+        sqlite3_prepare_v2(db_, "DELETE FROM entries WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         sqlite3_step(st);
         sqlite3_finalize(st);
     }
@@ -157,7 +157,7 @@ public:
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "SELECT key,record FROM entries;", -1, &st, nullptr);
+        sqlite3_prepare_v2(db_, "SELECT cache_key,record FROM entries;", -1, &st, nullptr);
         while (sqlite3_step(st) == SQLITE_ROW) {
             const char* k = reinterpret_cast<const char*>(sqlite3_column_text(st, 0));
             int kn = sqlite3_column_bytes(st, 0);
@@ -287,8 +287,8 @@ public:
 
         // v1 ranks top-level rows only (§2.5); chunk candidates never push down.
         std::string sql =
-            "SELECT key FROM entries "
-            "WHERE (parentKey IS NULL OR parentKey = '')";
+            "SELECT cache_key FROM entries "
+            "WHERE (parent_cache_key IS NULL OR parent_cache_key = '')";
         if (filters.excludePinned) sql += " AND pinned = 0";
         if (filters.notExpired)
             sql += " AND (expiresAt <= 0 OR expiresAt > :now)";
@@ -336,7 +336,7 @@ public:
         db_ = openDb(dbPath);
         if (db_) {
             sqlite3_exec(db_,
-                "CREATE TABLE IF NOT EXISTS blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;",
+                "CREATE TABLE IF NOT EXISTS blobs(cache_key TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;",
                 nullptr, nullptr, nullptr);
         }
     }
@@ -344,26 +344,26 @@ public:
         if (db_) sqlite3_close(db_);
     }
 
-    void writeAt(std::string_view key, int64_t off, const uint8_t* data, size_t n) override {
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* data, size_t n) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_ || !data || n == 0 || off < 0) return;
         // Read-modify-write the whole object BLOB (bounded by segment size in
         // the recommended Segmented mode). Zero-extend to cover gaps.
-        std::vector<uint8_t> buf = loadBlob(key);
+        std::vector<uint8_t> buf = loadBlob(cacheKey);
         int64_t need = off + static_cast<int64_t>(n);
         if (static_cast<int64_t>(buf.size()) < need) buf.resize(static_cast<size_t>(need), 0);
         std::memcpy(buf.data() + off, data, n);
-        storeBlob(key, buf);
+        storeBlob(cacheKey, buf);
     }
 
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_ || !dst || off < 0 || len <= 0) return -1;
         // substr() slices inside SQLite (1-based start). Absent row → -1.
         sqlite3_stmt* st = nullptr;
         sqlite3_prepare_v2(db_,
-            "SELECT substr(data, ?2, ?3) FROM blobs WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+            "SELECT substr(data, ?2, ?3) FROM blobs WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         sqlite3_bind_int64(st, 2, off + 1);
         sqlite3_bind_int64(st, 3, len);
         int64_t copied = -1;
@@ -377,24 +377,24 @@ public:
         return copied;
     }
 
-    int64_t size(std::string_view key) override {
+    int64_t size(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return -1;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "SELECT LENGTH(data) FROM blobs WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+        sqlite3_prepare_v2(db_, "SELECT LENGTH(data) FROM blobs WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         int64_t out = -1;
         if (sqlite3_step(st) == SQLITE_ROW) out = sqlite3_column_int64(st, 0);
         sqlite3_finalize(st);
         return out;
     }
 
-    void remove(std::string_view key) override {
+    void remove(std::string_view cacheKey) override {
         std::lock_guard<std::mutex> lk(mu_);
         if (!db_) return;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "DELETE FROM blobs WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+        sqlite3_prepare_v2(db_, "DELETE FROM blobs WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         sqlite3_step(st);
         sqlite3_finalize(st);
     }
@@ -416,11 +416,11 @@ public:
     Caps caps() const override { return Caps{/*mmap*/ false, /*installFile*/ false}; }
 
 private:
-    std::vector<uint8_t> loadBlob(std::string_view key) {
+    std::vector<uint8_t> loadBlob(std::string_view cacheKey) {
         std::vector<uint8_t> out;
         sqlite3_stmt* st = nullptr;
-        sqlite3_prepare_v2(db_, "SELECT data FROM blobs WHERE key=?1;", -1, &st, nullptr);
-        bindText(st, 1, key);
+        sqlite3_prepare_v2(db_, "SELECT data FROM blobs WHERE cache_key=?1;", -1, &st, nullptr);
+        bindText(st, 1, cacheKey);
         if (sqlite3_step(st) == SQLITE_ROW) {
             const void* blob = sqlite3_column_blob(st, 0);
             int bn = sqlite3_column_bytes(st, 0);
@@ -432,13 +432,13 @@ private:
         sqlite3_finalize(st);
         return out;
     }
-    void storeBlob(std::string_view key, const std::vector<uint8_t>& buf) {
+    void storeBlob(std::string_view cacheKey, const std::vector<uint8_t>& buf) {
         sqlite3_stmt* st = nullptr;
         sqlite3_prepare_v2(db_,
-            "INSERT INTO blobs(key,data) VALUES(?1,?2) "
-            "ON CONFLICT(key) DO UPDATE SET data=excluded.data;",
+            "INSERT INTO blobs(cache_key,data) VALUES(?1,?2) "
+            "ON CONFLICT(cache_key) DO UPDATE SET data=excluded.data;",
             -1, &st, nullptr);
-        bindText(st, 1, key);
+        bindText(st, 1, cacheKey);
         sqlite3_bind_blob(st, 2, buf.empty() ? "" : reinterpret_cast<const char*>(buf.data()),
                           static_cast<int>(buf.size()), SQLITE_TRANSIENT);
         sqlite3_step(st);

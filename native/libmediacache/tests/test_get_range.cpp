@@ -203,8 +203,8 @@ TEST_F(GetRangeTest, CacheOnlyMissReturnsError) {
 TEST_F(GetRangeTest, CacheOnlyHitServesPresentWindow) {
     const std::string url = "https://cdn.example.com/video.mp4";
     auto full = seqData(500, 7);
-    std::string key = engine->resolveCacheKey(url, {});
-    store->writeRange(key, 0, full.data(), full.size());
+    std::string cacheKey = engine->resolveCacheKey(url, {});
+    store->writeRange(cacheKey, 0, full.data(), full.size());
 
     GetOptions o = rangeOpts(50, 150);
     o.strategy = CacheStrategy::CacheOnly;
@@ -223,11 +223,11 @@ TEST_F(GetRangeTest, RangePersistsAcrossReload) {
     ASSERT_TRUE(first.error.empty());
 
     // Rebuild the store over the same dir → range index must reload from disk.
-    std::string key = engine->resolveCacheKey(url, {});
+    std::string cacheKey = engine->resolveCacheKey(url, {});
     auto store2 = std::make_unique<RangeStore>(tmpDir / "data");
-    store2->loadIndex(key);
-    EXPECT_TRUE(store2->getRangeMap(key).contains(200, 400));
-    auto back = store2->readRange(key, 200, 400);
+    store2->loadIndex(cacheKey);
+    EXPECT_TRUE(store2->getRangeMap(cacheKey).contains(200, 400));
+    auto back = store2->readRange(cacheKey, 200, 400);
     ASSERT_TRUE(back.has_value());
     EXPECT_EQ(*back, std::vector<uint8_t>(full.begin() + 200, full.begin() + 400));
 }
@@ -257,9 +257,9 @@ TEST_F(GetRangeTest, SignedUrl403ReResolvesOnceForRange) {
 
     // Pre-seed a stale (but unexpired) signed URL on the entry so the next get
     // reuses it, gets a 403, and earns one free re-resolve.
-    std::string key = engine->resolveCacheKey(url, {});
+    std::string cacheKey = engine->resolveCacheKey(url, {});
     CacheEntry seed;
-    seed.key = key;
+    seed.cacheKey = cacheKey;
     seed.url = url + "?sig=stale";
     seed.signedUrlExpiresAt = nowMs() + 600'000;
     seed.createdAt = nowMs();
@@ -290,8 +290,8 @@ TEST_F(GetRangeTest, SegmentedRangeStoresAndReadsButOmitsUri) {
 
     // Parent key in segmented mode (e.g. the video's storage shape): bytes fan
     // across .seg.N files, so there's no contiguous file to return as a uri.
-    std::string key = engine->resolveCacheKey(url, {});
-    store->setStorageMode(key, VideoStorageMode::Segmented, /*segmentSize=*/256);
+    std::string cacheKey = engine->resolveCacheKey(url, {});
+    store->setStorageMode(cacheKey, VideoStorageMode::Segmented, /*segmentSize=*/256);
 
     auto r = engine->get(url, rangeOpts(100, 400));
     ASSERT_TRUE(r.error.empty()) << r.error;
@@ -301,7 +301,7 @@ TEST_F(GetRangeTest, SegmentedRangeStoresAndReadsButOmitsUri) {
     // Bytes are correctly stored + readable across segment files via the
     // offset read (the canonical cross-mode path).
     std::vector<uint8_t> buf(300);
-    int n = store->readRangeInto(key, 100, 400, buf.data(), buf.size());
+    int n = store->readRangeInto(cacheKey, 100, 400, buf.data(), buf.size());
     ASSERT_EQ(n, 300);
     EXPECT_EQ(buf, std::vector<uint8_t>(full.begin() + 100, full.begin() + 400));
 
@@ -347,9 +347,9 @@ TEST_F(GetRangeTest, NetworkOnlySecondsWindowComesFromTheOriginIntoMemory) {
     EXPECT_EQ(r.sizeBytes, total / 2);
     EXPECT_EQ(*r.body, std::vector<uint8_t>(mp4.begin(), mp4.begin() + total / 2));
 
-    const std::string key = engine->resolveCacheKey(url, {});
-    EXPECT_FALSE(index->get(key).has_value()) << "network-only must not create an entry";
-    EXPECT_EQ(store->getCachedBytes(key), 0) << "network-only must not write the probes";
+    const std::string cacheKey = engine->resolveCacheKey(url, {});
+    EXPECT_FALSE(index->get(cacheKey).has_value()) << "network-only must not create an entry";
+    EXPECT_EQ(store->getCachedBytes(cacheKey), 0) << "network-only must not write the probes";
 }
 
 TEST_F(GetRangeTest, NetworkOnlySecondsWindowFetchesATrailingMoovIntoMemory) {
@@ -366,9 +366,9 @@ TEST_F(GetRangeTest, NetworkOnlySecondsWindowFetchesATrailingMoovIntoMemory) {
     EXPECT_EQ(r.sizeBytes, total - total / 2);
     EXPECT_EQ(*r.body, std::vector<uint8_t>(mp4.begin() + total / 2, mp4.end()));
 
-    const std::string key = engine->resolveCacheKey(url, {});
-    EXPECT_FALSE(index->get(key).has_value());
-    EXPECT_EQ(store->getCachedBytes(key), 0);
+    const std::string cacheKey = engine->resolveCacheKey(url, {});
+    EXPECT_FALSE(index->get(cacheKey).has_value());
+    EXPECT_EQ(store->getCachedBytes(cacheKey), 0);
 }
 
 TEST_F(GetRangeTest, SecondsWindowSoftMissesForNonMp4) {
@@ -398,8 +398,8 @@ TEST_F(GetRangeTest, EntryRegisteredNotCompleteForPartialRange) {
     mockHttp->setRangeResponse(url, seqData(1000));
     engine->get(url, rangeOpts(0, 100));
 
-    std::string key = engine->resolveCacheKey(url, {});
-    auto e = index->get(key);
+    std::string cacheKey = engine->resolveCacheKey(url, {});
+    auto e = index->get(cacheKey);
     ASSERT_TRUE(e.has_value());
     EXPECT_FALSE(e->complete);            // never whole-file complete on a range
     EXPECT_GE(e->totalSize, 1000);        // learned from Content-Range

@@ -315,7 +315,7 @@ TEST_F(VideoChunkEvictionTest, DownloadCreatesChunkEntriesViaCallback) {
         std::string chunkKey = std::string(VIDEO_URL) + "#chunk:" + std::to_string(i);
         auto chunk = cache->getMetadata(chunkKey);
         ASSERT_TRUE(chunk.has_value()) << "Missing chunk " << i;
-        EXPECT_EQ(chunk->parentKey, VIDEO_URL);
+        EXPECT_EQ(chunk->parentCacheKey, VIDEO_URL);
         EXPECT_EQ(chunk->chunkIndex, i);
         EXPECT_EQ(chunk->chunkStart, i * CHUNK_SIZE);
         EXPECT_EQ(chunk->chunkEnd, (i + 1) * CHUNK_SIZE);
@@ -400,7 +400,7 @@ TEST_F(VideoChunkEvictionTest, ChunkEvictionDeletesRangeAndUpdatesParent) {
     auto chunk0 = index.get(chunk0Key);
     ASSERT_TRUE(chunk0.has_value());
 
-    store.deleteRange(chunk0->parentKey, chunk0->chunkStart, chunk0->chunkEnd);
+    store.deleteRange(chunk0->parentCacheKey, chunk0->chunkStart, chunk0->chunkEnd);
     index.remove(chunk0Key);
 
     // Chunk removed from index
@@ -444,8 +444,8 @@ TEST_F(VideoChunkEvictionTest, EvictAllChunksLeavesOrphanedParent) {
 
     // Simulate EvictionManager evicting both chunks
     for (const auto& chunk : chunks) {
-        store.deleteRange(chunk.parentKey, chunk.chunkStart, chunk.chunkEnd);
-        index.remove(chunk.key);
+        store.deleteRange(chunk.parentCacheKey, chunk.chunkStart, chunk.chunkEnd);
+        index.remove(chunk.cacheKey);
     }
 
     // All chunks gone
@@ -487,7 +487,7 @@ TEST_F(VideoChunkEvictionTest, EvictParentCascadesToChunks) {
     // Simulate EvictionManager evicting the parent (cascading to chunks)
     auto chunks = index.getChunks(url);
     for (const auto& chunk : chunks) {
-        store.deleteAll(chunk.key);
+        store.deleteAll(chunk.cacheKey);
     }
     index.removeChunks(url);
     store.deleteAll(url);

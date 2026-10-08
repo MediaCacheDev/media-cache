@@ -30,9 +30,9 @@ private:
     std::weak_ptr<SessionBuffer> buffer_;
 };
 
-SessionBuffer::SessionBuffer(std::string key, Source source, int64_t capacityBytes,
+SessionBuffer::SessionBuffer(std::string cacheKey, Source source, int64_t capacityBytes,
                              DownloadManager& downloads, EventEmitter& events)
-    : key_(std::move(key)),
+    : key_(std::move(cacheKey)),
       source_(std::move(source)),
       capacityBytes_(std::max(capacityBytes, 4 * kBlockBytes)),
       downloads_(downloads),
@@ -120,7 +120,7 @@ void SessionBuffer::fetch(int64_t fromBytes, int64_t toBytes, DownloadPriority p
     if (missing.empty()) {
         if (then) {
             DownloadResult held;
-            held.key = key_;
+            held.cacheKey = key_;
             held.success = true;
             held.totalSize = total;
             then(held);
@@ -135,7 +135,7 @@ void SessionBuffer::fetch(int64_t fromBytes, int64_t toBytes, DownloadPriority p
     };
     auto outcome = std::make_shared<Outcome>();
     outcome->remaining = missing.size();
-    outcome->result.key = key_;
+    outcome->result.cacheKey = key_;
     outcome->result.success = true;
     for (const auto& gap : missing) {
         enqueue({gap.fromBytes, gap.toBytes}, priority, /*windowPiece*/ false,
@@ -265,13 +265,13 @@ void SessionBuffer::enqueue(const Piece& piece, DownloadPriority priority, bool 
                             std::function<void(const DownloadResult&)> then) {
     CacheEvent started;
     started.type = EventType::DownloadStarted;
-    started.key = key_;
+    started.cacheKey = key_;
     started.fromBytes = piece.fromBytes;
     started.rangeLength = piece.toBytes - piece.fromBytes;
     events_.emit(started);
 
     DownloadRequest req;
-    req.key = key_;
+    req.cacheKey = key_;
     req.url = source_.url;
     req.fromBytes = piece.fromBytes;
     req.toBytes = piece.toBytes;
@@ -283,12 +283,12 @@ void SessionBuffer::enqueue(const Piece& piece, DownloadPriority priority, bool 
 
     std::weak_ptr<SessionBuffer> weak = weak_from_this();
     EventEmitter* events = &events_;
-    std::string key = key_;
+    std::string cacheKey = key_;
     downloads_.enqueue(
         req, nullptr,
-        [weak, events, key, piece, windowPiece, then](const DownloadResult& res) {
+        [weak, events, cacheKey, piece, windowPiece, then](const DownloadResult& res) {
             CacheEvent done;
-            done.key = key;
+            done.cacheKey = cacheKey;
             done.type = res.success ? EventType::DownloadCompleted : EventType::DownloadFailed;
             done.sizeBytes = res.bytesDownloaded;
             done.latencyMs = res.latencyMs;
@@ -306,9 +306,9 @@ void SessionBuffer::enqueue(const Piece& piece, DownloadPriority priority, bool 
 
 // ── Registry ───────────────────────────────────────────────────────────────
 
-std::shared_ptr<SessionBuffer> SessionBuffers::find(const std::string& key) const {
+std::shared_ptr<SessionBuffer> SessionBuffers::find(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = buffers_.find(key);
+    auto it = buffers_.find(cacheKey);
     if (it == buffers_.end()) return nullptr;
     auto buffer = it->second.lock();
     if (!buffer) buffers_.erase(it);
@@ -316,11 +316,11 @@ std::shared_ptr<SessionBuffer> SessionBuffers::find(const std::string& key) cons
 }
 
 std::shared_ptr<SessionBuffer> SessionBuffers::acquire(
-    const std::string& key, const std::function<std::shared_ptr<SessionBuffer>()>& make) {
+    const std::string& cacheKey, const std::function<std::shared_ptr<SessionBuffer>()>& make) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (auto live = buffers_[key].lock()) return live;
+    if (auto live = buffers_[cacheKey].lock()) return live;
     auto buffer = make();
-    buffers_[key] = buffer;
+    buffers_[cacheKey] = buffer;
     return buffer;
 }
 

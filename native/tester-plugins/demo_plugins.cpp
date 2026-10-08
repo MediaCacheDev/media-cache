@@ -105,9 +105,9 @@ public:
     }
 
     std::string cacheKeyWillResolve(const mediacache::PluginContext& /*ctx*/,
-                                    const std::string& key) override {
+                                    const std::string& cacheKey) override {
         counters().cacheKeyWillResolve.fetch_add(1, std::memory_order_relaxed);
-        return key;
+        return cacheKey;
     }
 
     void cacheWillRead(const mediacache::PluginContext& /*ctx*/,
@@ -121,7 +121,7 @@ public:
     }
 
     bool cacheWillEvict(const mediacache::PluginContext& /*ctx*/,
-                        const std::string& /*key*/) override {
+                        const std::string& /*cacheKey*/) override {
         counters().cacheWillEvict.fetch_add(1, std::memory_order_relaxed);
         return true;  // counter is observational; never vetoes
     }
@@ -147,8 +147,8 @@ public:
     std::string name() const override { return "key-prefix"; }
 
     std::string cacheKeyWillResolve(const mediacache::PluginContext& /*ctx*/,
-                                    const std::string& key) override {
-        return prefix_ + key;
+                                    const std::string& cacheKey) override {
+        return prefix_ + cacheKey;
     }
 
 private:
@@ -169,10 +169,10 @@ public:
     std::string name() const override { return "evict-veto"; }
 
     bool cacheWillEvict(const mediacache::PluginContext& /*ctx*/,
-                        const std::string& key) override {
+                        const std::string& cacheKey) override {
         if (protectedPrefix_.empty()) return true;
-        if (key.size() < protectedPrefix_.size()) return true;
-        return key.compare(0, protectedPrefix_.size(), protectedPrefix_) != 0;
+        if (cacheKey.size() < protectedPrefix_.size()) return true;
+        return cacheKey.compare(0, protectedPrefix_.size(), protectedPrefix_) != 0;
     }
 
 private:

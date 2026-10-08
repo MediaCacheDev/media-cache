@@ -22,7 +22,7 @@ namespace mediacache {
  */
 struct PluginContext {
     std::string url;
-    std::string key;
+    std::string cacheKey;
     const GetOptions* opts = nullptr;
     /** Size of the stored body `cacheWillWrite` / `cacheWillRead` are handed;
         -1 in the other hooks. */
@@ -87,10 +87,10 @@ public:
     virtual void requestWillStart(const PluginContext& /*ctx*/) {}
 
     /** Transforms the cache key. Plugins see the previous plugin's output
-        (chained in registration order). Return `key` unchanged for no-op. */
+        (chained in registration order). Return `cacheKey` unchanged for no-op. */
     virtual std::string cacheKeyWillResolve(const PluginContext& /*ctx*/,
-                                            const std::string& key) {
-        return key;
+                                            const std::string& cacheKey) {
+        return cacheKey;
     }
 
     /** Fired once per whole-file cache hit, before the result is returned to
@@ -112,7 +112,7 @@ public:
         `false` to veto this eviction; the engine will move to the next
         candidate. Default: allow. */
     virtual bool cacheWillEvict(const PluginContext& /*ctx*/,
-                                const std::string& /*key*/) {
+                                const std::string& /*cacheKey*/) {
         return true;
     }
 
@@ -184,7 +184,7 @@ public:
     /** Chain `cacheKeyWillResolve` across plugins; each plugin sees the
         output of the previous one. Returns the final resolved key. */
     std::string runCacheKeyWillResolve(const PluginContext& ctx,
-                                       const std::string& key);
+                                       const std::string& cacheKey);
 
     /** Run `cacheWillRead` in order; the first throw propagates. */
     void runCacheWillRead(const PluginContext& ctx, const std::string& filePath);
@@ -194,7 +194,7 @@ public:
 
     /** Short-circuits on first `false`. Returns `true` iff all plugins
         allow the eviction. */
-    bool runCacheWillEvict(const PluginContext& ctx, const std::string& key);
+    bool runCacheWillEvict(const PluginContext& ctx, const std::string& cacheKey);
 
     /** Short-circuits on the first non-nullopt. Returns nullopt when every
         plugin declines to recover. */

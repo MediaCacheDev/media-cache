@@ -69,14 +69,14 @@ struct IIndexAdapter {
     virtual void attachLog(const log::Logger&) {}
 
     /// Read one entry's serialized record, or nullopt if absent.
-    virtual std::optional<std::string> getEntry(std::string_view key) = 0;
+    virtual std::optional<std::string> getEntry(std::string_view cacheKey) = 0;
     /// Insert-or-replace one entry's serialized record.
-    virtual void putEntry(std::string_view key, std::string_view recordJson) = 0;
+    virtual void putEntry(std::string_view cacheKey, std::string_view recordJson) = 0;
     /// Remove one entry (no-op if absent).
-    virtual void removeEntry(std::string_view key) = 0;
+    virtual void removeEntry(std::string_view cacheKey) = 0;
     /// Visit every stored entry (key + serialized record) - used on load and to
     /// prune orphans on a full snapshot.
-    virtual void iterate(const std::function<void(std::string_view key,
+    virtual void iterate(const std::function<void(std::string_view cacheKey,
                                                   std::string_view recordJson)>& fn) = 0;
 
     /// Read the small index-wide meta doc (lastActiveAt, format, legacy
@@ -140,18 +140,18 @@ struct IIndexAdapter {
     // only calls them when `caps().granularChunks`).
     //
     /// Insert-or-replace one chunk's serialized record under its parent.
-    virtual void putChunk(std::string_view parentKey, std::string_view chunkId,
-                          std::string_view chunkJson) { (void)parentKey; (void)chunkId; (void)chunkJson; }
+    virtual void putChunk(std::string_view parentCacheKey, std::string_view chunkId,
+                          std::string_view chunkJson) { (void)parentCacheKey; (void)chunkId; (void)chunkJson; }
     /// Remove one chunk (no-op if absent).
-    virtual void removeChunk(std::string_view parentKey, std::string_view chunkId) {
-        (void)parentKey; (void)chunkId;
+    virtual void removeChunk(std::string_view parentCacheKey, std::string_view chunkId) {
+        (void)parentCacheKey; (void)chunkId;
     }
     /// Remove every chunk belonging to a parent (called when the parent is removed).
-    virtual void removeChunks(std::string_view parentKey) { (void)parentKey; }
+    virtual void removeChunks(std::string_view parentCacheKey) { (void)parentCacheKey; }
     /// Visit every stored chunk across all parents - used on load to reattach
     /// chunk tables and on a full snapshot to prune orphaned chunk rows.
     virtual void iterateChunks(
-        const std::function<void(std::string_view parentKey, std::string_view chunkId,
+        const std::function<void(std::string_view parentCacheKey, std::string_view chunkId,
                                  std::string_view chunkJson)>& fn) { (void)fn; }
 
     // ── Tier 3 (iff caps().query) - backend-computed eviction candidates ──
@@ -226,9 +226,9 @@ class FilesystemIndexAdapter : public IIndexAdapter {
 public:
     explicit FilesystemIndexAdapter(std::string indexFilePath);
 
-    std::optional<std::string> getEntry(std::string_view key) override;
-    void putEntry(std::string_view key, std::string_view recordJson) override;
-    void removeEntry(std::string_view key) override;
+    std::optional<std::string> getEntry(std::string_view cacheKey) override;
+    void putEntry(std::string_view cacheKey, std::string_view recordJson) override;
+    void removeEntry(std::string_view cacheKey) override;
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override;
     std::optional<std::string> getMeta() override;
     void putMeta(std::string_view json) override;
@@ -272,8 +272,8 @@ private:
     std::filesystem::path tailDir(uint64_t gen) const;
     std::filesystem::path packPath(uint64_t gen) const;
     std::filesystem::path generationPointerPath() const;
-    std::filesystem::path tailRecordPath(std::string_view key, uint64_t gen) const;
-    std::filesystem::path tombstonePath(std::string_view key, uint64_t gen) const;
+    std::filesystem::path tailRecordPath(std::string_view cacheKey, uint64_t gen) const;
+    std::filesystem::path tombstonePath(std::string_view cacheKey, uint64_t gen) const;
 };
 
 // ─── Custom index-adapter factory registry ──────────────────────────────────

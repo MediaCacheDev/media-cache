@@ -94,7 +94,7 @@ public:
         std::vector<std::string> out;
         const int n = std::min(count, static_cast<int>(sorted.size()));
         out.reserve(n);
-        for (int i = 0; i < n; ++i) out.push_back(sorted[i]->key);
+        for (int i = 0; i < n; ++i) out.push_back(sorted[i]->cacheKey);
 
         if (!out.empty()) {
             counters("fifo").candidates.fetch_add(1, std::memory_order_relaxed);
@@ -134,8 +134,8 @@ public:
         // lastAccessedAt ascending within each tier.
         const std::string& prefix = protectedPrefix_;
         auto isProtected = [&prefix](const mediacache::CacheEntry* e) {
-            if (prefix.empty() || e->key.size() < prefix.size()) return false;
-            return e->key.compare(0, prefix.size(), prefix) == 0;
+            if (prefix.empty() || e->cacheKey.size() < prefix.size()) return false;
+            return e->cacheKey.compare(0, prefix.size(), prefix) == 0;
         };
         std::sort(sorted.begin(), sorted.end(),
                   [&](const mediacache::CacheEntry* a,
@@ -149,7 +149,7 @@ public:
         std::vector<std::string> out;
         const int n = std::min(count, static_cast<int>(sorted.size()));
         out.reserve(n);
-        for (int i = 0; i < n; ++i) out.push_back(sorted[i]->key);
+        for (int i = 0; i < n; ++i) out.push_back(sorted[i]->cacheKey);
 
         if (!out.empty()) {
             counters("priority-prefix").candidates.fetch_add(

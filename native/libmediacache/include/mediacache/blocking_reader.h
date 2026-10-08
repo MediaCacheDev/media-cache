@@ -24,14 +24,14 @@ public:
     BlockingReader(RangeStore& store, TeeBuffer& teeBuffer);
 
     std::optional<std::vector<uint8_t>> readBlocking(
-        const std::string& key, int64_t fromBytes, int64_t toBytes,
+        const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000)
     );
 
     // Zero-copy: blocks until range is available, then copies via mmap into dest.
     // Returns bytes copied, or -1 on timeout / range unavailable.
     int readBlockingInto(
-        const std::string& key, int64_t fromBytes, int64_t toBytes,
+        const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
         uint8_t* dest, size_t destSize,
         std::chrono::milliseconds timeout = std::chrono::milliseconds(10000)
     );
@@ -61,7 +61,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
 
-    bool waitForRange(const std::string& key, int64_t fromBytes, int64_t toBytes,
+    bool waitForRange(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                       std::chrono::milliseconds timeout);
     bool waitForBuffered(SessionBuffer& buffer, int64_t fromBytes, int64_t toBytes,
                          std::chrono::milliseconds timeout);

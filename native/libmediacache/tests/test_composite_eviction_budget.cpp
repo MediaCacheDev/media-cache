@@ -63,10 +63,10 @@ TEST_F(CompositeEvictionBudgetTest, MemberWritesUpdateParentCachedBytes) {
     vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
                MemberKind::Segment);
 
-    const std::string parentKey = vms->parentKey();
-    ASSERT_FALSE(parentKey.empty());
+    const std::string parentCacheKey = vms->parentCacheKey();
+    ASSERT_FALSE(parentCacheKey.empty());
 
-    auto entry = cache_->getMetadata(parentKey);
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->cachedBytes, 300);  // seeded on parent registration
 
@@ -74,7 +74,7 @@ TEST_F(CompositeEvictionBudgetTest, MemberWritesUpdateParentCachedBytes) {
     vms->write("https://cdn.example.com/seg1.ts", seg2.data(), seg2.size(),
                MemberKind::Segment);
 
-    entry = cache_->getMetadata(parentKey);
+    entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->cachedBytes, 750);  // grows with coverage (no longer leaks)
 }
@@ -96,14 +96,14 @@ TEST_F(CompositeEvictionBudgetTest, MemberEvictDecrementsParentCachedBytes) {
     vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
                MemberKind::Segment);
 
-    const std::string parentKey = vms->parentKey();
-    ASSERT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 500);
+    const std::string parentCacheKey = vms->parentCacheKey();
+    ASSERT_EQ(cache_->getMetadata(parentCacheKey)->cachedBytes, 500);
 
     // Evict one member's bytes directly through the composite store.
     cache_->compositeStore().evictMember(
-        parentKey, vms->memberId("https://cdn.example.com/a.ts"));
+        parentCacheKey, vms->memberId("https://cdn.example.com/a.ts"));
 
-    auto entry = cache_->getMetadata(parentKey);
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->cachedBytes, 200);  // decremented to remaining coverage
 }
@@ -127,16 +127,16 @@ TEST_F(CompositeEvictionBudgetTest, ScheduledSweepReclaimsCompositeOverBudget) {
                    seg.data(), seg.size(), MemberKind::Segment);
     }
 
-    const std::string parentKey = vms->parentKey();
-    ASSERT_TRUE(cache_->getMetadata(parentKey).has_value());
-    EXPECT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 1200);
+    const std::string parentCacheKey = vms->parentCacheKey();
+    ASSERT_TRUE(cache_->getMetadata(parentCacheKey).has_value());
+    EXPECT_EQ(cache_->getMetadata(parentCacheKey)->cachedBytes, 1200);
 
     // Before the fix this is a no-op (budget sees 0 bytes); now it fires.
     int evicted = cache_->runProactiveSweep();
     EXPECT_GT(evicted, 0);
 
     // Composite parent (video-level granularity) is reclaimed wholesale.
-    EXPECT_FALSE(cache_->getMetadata(parentKey).has_value());
+    EXPECT_FALSE(cache_->getMetadata(parentCacheKey).has_value());
 }
 
 // ── Phase 2: packed chunk table (design §6) ────────────────────────────────
@@ -158,8 +158,8 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableRecordsMembers) {
     vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
                MemberKind::Segment);
 
-    const std::string parentKey = vms->parentKey();
-    auto entry = cache_->getMetadata(parentKey);
+    const std::string parentCacheKey = vms->parentCacheKey();
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
 
     // One packed record per member instead of one index row per segment.
@@ -200,12 +200,12 @@ TEST_F(CompositeEvictionBudgetTest, EvictDropsPackedChunkRecord) {
     vms->write("https://cdn.example.com/b.ts", b.data(), b.size(),
                MemberKind::Segment);
 
-    const std::string parentKey = vms->parentKey();
+    const std::string parentCacheKey = vms->parentCacheKey();
     const std::string idA = vms->memberId("https://cdn.example.com/a.ts");
 
-    cache_->compositeStore().evictMember(parentKey, idA);
+    cache_->compositeStore().evictMember(parentCacheKey, idA);
 
-    auto entry = cache_->getMetadata(parentKey);
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->chunks.size(), 1u);    // dropped record for the evicted member
     EXPECT_FALSE(entry->chunks.count(idA));
@@ -213,7 +213,7 @@ TEST_F(CompositeEvictionBudgetTest, EvictDropsPackedChunkRecord) {
 }
 
 TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
-    const std::string parentKey = [&] {
+    const std::string parentCacheKey = [&] {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
         config.maxSizeBytes = 1'000'000;
@@ -230,7 +230,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
                    MemberKind::Segment);
         // onCompositeCoverageChanged persists the index on each member write, so
         // the packed table is already on disk here - no explicit flush needed.
-        return vms->parentKey();
+        return vms->parentCacheKey();
     }();
 
     // Re-open from disk: the packed table must round-trip through index JSON.
@@ -241,7 +241,7 @@ TEST_F(CompositeEvictionBudgetTest, PackedChunkTableSurvivesReload) {
     config.http = http_;
     cache_ = std::make_unique<MediaCache>(config);
 
-    auto entry = cache_->getMetadata(parentKey);
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->chunks.size(), 2u);
     EXPECT_EQ(entry->cachedBytes, 750);
@@ -274,8 +274,8 @@ TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks)
                    seg.data(), seg.size(), MemberKind::Segment);
     }
 
-    const std::string parentKey = vms->parentKey();
-    auto entry = cache_->getMetadata(parentKey);
+    const std::string parentCacheKey = vms->parentCacheKey();
+    auto entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "chunk");
     EXPECT_EQ(entry->cachedBytes, 1200);
@@ -286,7 +286,7 @@ TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks)
 
     // Parent SURVIVES (chunk-level): only enough individual chunks are dropped to
     // fall under the target - unlike the video-granularity wholesale reclaim.
-    entry = cache_->getMetadata(parentKey);
+    entry = cache_->getMetadata(parentCacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_LE(entry->cachedBytes, 500);
     EXPECT_FALSE(entry->chunks.empty());
@@ -300,7 +300,7 @@ TEST_F(CompositeEvictionBudgetTest, ChunkGranularitySweepEvictsIndividualChunks)
 // ── Phase 4: composite/range-aware reconciliation (design §9.7) ─────────────
 
 TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
-    const std::string parentKey = [&] {
+    const std::string parentCacheKey = [&] {
         MediaCacheConfig config;
         config.basePath = tmpDir_.string();
         config.maxSizeBytes = 1'000'000;
@@ -312,7 +312,7 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
         auto seg = makeData(300, 1);
         vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
                    MemberKind::Segment);
-        return vms->parentKey();
+        return vms->parentCacheKey();
     }();
 
     // Re-open: RangeStore's in-memory coverage starts empty. A sync() that
@@ -329,9 +329,9 @@ TEST_F(CompositeEvictionBudgetTest, SyncAfterRestartKeepsCompositeEntry) {
 
     EXPECT_TRUE(std::find(result.orphanedEntries.begin(),
                           result.orphanedEntries.end(),
-                          parentKey) == result.orphanedEntries.end());
-    ASSERT_TRUE(cache_->getMetadata(parentKey).has_value());
-    EXPECT_EQ(cache_->getMetadata(parentKey)->cachedBytes, 300);
+                          parentCacheKey) == result.orphanedEntries.end());
+    ASSERT_TRUE(cache_->getMetadata(parentCacheKey).has_value());
+    EXPECT_EQ(cache_->getMetadata(parentCacheKey)->cachedBytes, 300);
 }
 
 TEST_F(CompositeEvictionBudgetTest, AdaptiveDefaultsToWholeEviction) {
@@ -350,7 +350,7 @@ TEST_F(CompositeEvictionBudgetTest, AdaptiveDefaultsToWholeEviction) {
     vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
                MemberKind::Segment);
 
-    auto entry = cache_->getMetadata(vms->parentKey());
+    auto entry = cache_->getMetadata(vms->parentCacheKey());
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "whole");
 }
@@ -371,7 +371,7 @@ TEST_F(CompositeEvictionBudgetTest, AdaptiveHonoursCacheLevelChunkEviction) {
     vms->write("https://cdn.example.com/seg0.ts", seg.data(), seg.size(),
                MemberKind::Segment);
 
-    auto entry = cache_->getMetadata(vms->parentKey());
+    auto entry = cache_->getMetadata(vms->parentCacheKey());
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->evictionGranularity, "chunk");
 }
@@ -383,7 +383,7 @@ TEST_F(CompositeEvictionBudgetTest, AdaptiveHonoursCacheLevelChunkEviction) {
 TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRestart) {
     const std::string segUrl = "https://cdn.example.com/seg0.ts";
     auto seg = makeData(300, 7);
-    std::string parentKey;
+    std::string parentCacheKey;
 
     {
         MediaCacheConfig config;
@@ -395,11 +395,11 @@ TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRest
         auto vms = cache_->createVideoMemberStore(VideoMemberStoreConfig{});
         vms->note(kMaster, /*isManifest=*/true);
         vms->write(segUrl, seg.data(), seg.size(), MemberKind::Segment);
-        parentKey = vms->parentKey();
-        ASSERT_FALSE(parentKey.empty());
+        parentCacheKey = vms->parentCacheKey();
+        ASSERT_FALSE(parentCacheKey.empty());
 
         // Coverage AND the member map are folded into the entry record.
-        auto entry = cache_->getMetadata(parentKey);
+        auto entry = cache_->getMetadata(parentCacheKey);
         ASSERT_TRUE(entry.has_value());
         EXPECT_FALSE(entry->coverage.empty());
         EXPECT_EQ(entry->sidecars.count("members"), 1u);
@@ -440,7 +440,7 @@ TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRest
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
-        auto entry = cache_->getMetadata(parentKey);
+        auto entry = cache_->getMetadata(parentCacheKey);
         ASSERT_TRUE(entry.has_value());
         EXPECT_FALSE(entry->coverage.empty());  // survived via the index record
 
@@ -459,7 +459,7 @@ TEST_F(CompositeEvictionBudgetTest, CompositeStateFoldedIntoIndexAndSurvivesRest
 TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesRestart) {
     const std::string segUrl = "https://cdn.example.com/seg0.ts";
     auto seg = makeData(300, 9);
-    std::string parentKey;
+    std::string parentCacheKey;
 
     {
         MediaCacheConfig config;
@@ -473,10 +473,10 @@ TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesResta
         auto vms = cache_->createVideoMemberStore(vmsCfg);
         vms->note(kMaster, /*isManifest=*/true);
         vms->write(segUrl, seg.data(), seg.size(), MemberKind::Segment);
-        parentKey = vms->parentKey();
-        ASSERT_FALSE(parentKey.empty());
+        parentCacheKey = vms->parentCacheKey();
+        ASSERT_FALSE(parentCacheKey.empty());
 
-        auto entry = cache_->getMetadata(parentKey);
+        auto entry = cache_->getMetadata(parentCacheKey);
         ASSERT_TRUE(entry.has_value());
         EXPECT_EQ(entry->version, "v2");  // stamped on the parent entry
 
@@ -490,7 +490,7 @@ TEST_F(CompositeEvictionBudgetTest, VersionStampPersistsOnParentAndSurvivesResta
         config.http = http_;
         cache_ = std::make_unique<MediaCache>(config);
 
-        auto entry = cache_->getMetadata(parentKey);
+        auto entry = cache_->getMetadata(parentCacheKey);
         ASSERT_TRUE(entry.has_value());
         EXPECT_EQ(entry->version, "v2");  // survived via the index record
     }

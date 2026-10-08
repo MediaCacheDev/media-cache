@@ -33,7 +33,7 @@ struct SignedUrlResult {
     int64_t expiresAt = 0;  // epoch ms, 0 = unknown
 };
 
-using SignedUrlResolver = std::function<SignedUrlResult(const std::string& key)>;
+using SignedUrlResolver = std::function<SignedUrlResult(const std::string& cacheKey)>;
 
 constexpr int64_t kTtlUnset = -1;
 
@@ -197,7 +197,7 @@ struct GetResult {
     std::string uri;
     bool fromCache = false;
     int64_t sizeBytes = 0;
-    std::string key;
+    std::string cacheKey;
     /**
      * The bytes of a result that was never stored - a network-only get, whole
      * or ranged - held in memory instead of a file. Null otherwise. Shared, so
@@ -251,7 +251,7 @@ public:
      * the URL is normalised honouring `opts.includeQueryString` (with the
      * cache-level default as fallback). Used by SDK Handle facades that
      * need to know the cache key *before* dispatching a fetch - e.g. to
-     * register `onForKey` listeners without a race.
+     * register `onForCacheKey` listeners without a race.
      */
     std::string resolveCacheKey(const std::string& url, const GetOptions& opts) const {
         return resolveKey(url, opts);
@@ -309,15 +309,15 @@ public:
      * meaning "leave the download alone" - only when there is a live caller
      * other than the one withdrawing.
      */
-    bool withdrawCaller(const std::string& key, uint64_t requestId);
+    bool withdrawCaller(const std::string& cacheKey, uint64_t requestId);
 
     /**
-     * Drop every registered caller for `key`, for the force-cancel path
+     * Drop every registered caller for `cacheKey`, for the force-cancel path
      * (`cancelDownload(key)` with no id, teardown, `clear()`). Leaves the
      * registry in the state a fresh key would be in, so a subsequent `get()`
      * registers cleanly.
      */
-    void withdrawAllCallers(const std::string& key);
+    void withdrawAllCallers(const std::string& cacheKey);
 
     /**
      * The cache-level strategy plus the `strategies` list - descriptors
@@ -367,13 +367,13 @@ public:
      * answers - so this is how a UI explains itself: `suppressUntil` turns a
      * dead icon into "unavailable, retrying in 2 min".
      */
-    std::optional<FailureRecord> getFailure(const std::string& key) const;
+    std::optional<FailureRecord> getFailure(const std::string& cacheKey) const;
 
     /**
      * Forget this key's failures, so the next request goes to the network
      * whatever the window said. Returns false when there was nothing to forget.
      */
-    bool clearFailure(const std::string& key);
+    bool clearFailure(const std::string& cacheKey);
 
     /** Forget every failure record. Returns how many were dropped. */
     int clearFailures();
@@ -396,9 +396,9 @@ private:
 
     /// Emits the CacheHit/CacheMiss event and its log record together, so the
     /// two channels can never drift apart.
-    void reportHit(const std::string& key, int64_t bytes,
+    void reportHit(const std::string& cacheKey, int64_t bytes,
                    std::chrono::steady_clock::time_point startedAt);
-    void reportMiss(const std::string& key);
+    void reportMiss(const std::string& cacheKey);
     CacheIndex& index_;
     RangeStore& store_;
     DownloadManager& downloads_;
@@ -433,23 +433,23 @@ private:
      * bumps the hit counter as a side effect, so calling it *is* the
      * suppression - callers turn the result into their own failed `GetResult`.
      */
-    std::optional<FailureRecord> consultNegativeCache(const std::string& key,
+    std::optional<FailureRecord> consultNegativeCache(const std::string& cacheKey,
                                                       const GetOptions& opts);
 
     /** The failed `GetResult` a suppressed request resolves to. */
-    static GetResult suppressedResult(const std::string& key, const FailureRecord& record);
+    static GetResult suppressedResult(const std::string& cacheKey, const FailureRecord& record);
 
     /**
      * Fold a *terminal* failure into the record for this key - one call per
      * request that gave up, never per retry attempt. `responseHeaders` lets the
      * origin's own `Retry-After` / `Cache-Control` set the window.
      */
-    void rememberFailure(const std::string& key, const std::string& url, const GetOptions& opts,
+    void rememberFailure(const std::string& cacheKey, const std::string& url, const GetOptions& opts,
                          int httpStatus, const std::string& errorMessage,
                          const std::unordered_map<std::string, std::string>& responseHeaders);
 
     /** Forget this key's failures - the asset answered, so the history is void. */
-    void clearFailureFor(const std::string& key);
+    void clearFailureFor(const std::string& cacheKey);
 
     /**
      * Enforce `maxEntries` and the retention sweep. Called after a record is
@@ -472,11 +472,11 @@ private:
                                          const GetOptions& opts) const;
 
     /**
-     * Set the storage filename for `key` before the first chunk lands so
+     * Set the storage filename for `cacheKey` before the first chunk lands so
      * `RangeStore::dataPath` resolves to the correct file. Idempotent -
-     * skips if the store already has a non-default filename for `key`.
+     * skips if the store already has a non-default filename for `cacheKey`.
      */
-    void ensureDownloadFilename(const std::string& key,
+    void ensureDownloadFilename(const std::string& cacheKey,
                                  const std::string& url,
                                  const GetOptions& opts);
 
@@ -484,46 +484,46 @@ private:
      * The strategy for this request: the explicit type (null when unknown),
      * else the entry's stored type (unregistered falls back), else the cache's.
      */
-    std::shared_ptr<ICacheStrategy> selectStrategy(const std::string& key, const GetOptions& opts,
+    std::shared_ptr<ICacheStrategy> selectStrategy(const std::string& cacheKey, const GetOptions& opts,
                                                    StrategyRegistry& registry);
     /** Run `strategy.handle()` and enforce what the engine owns: miss accounting, result provenance. */
-    GetResult runStrategy(ICacheStrategy& strategy, const std::string& key,
+    GetResult runStrategy(ICacheStrategy& strategy, const std::string& cacheKey,
                           const std::string& url, const GetOptions& opts);
     Freshness freshnessOf(const std::optional<CacheEntry>& entry) const;
 
     // ── Strategy building blocks (reached through StrategyHandler) ─────────
     /** A servable hit: touch, persist call-time defaults, resolve the file, `cacheWillRead`, report. */
-    GetResult serveHit(const std::string& key, const std::string& url, const GetOptions& opts,
+    GetResult serveHit(const std::string& cacheKey, const std::string& url, const GetOptions& opts,
                        CacheEntry entry, std::chrono::steady_clock::time_point startedAt);
     /** Network-only's fetch: bypasses the cache as a source of bytes and as a destination. */
-    GetResult fetchWithoutStore(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult fetchWithoutStore(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
     /**
      * One request whose body lands in `GetResult::body`, never on disk - the
      * whole resource, or `[range->first, range->second)` (end exclusive). The
      * body is capped at `maxInMemoryBodyBytes(opts)`. `totalSize`, when given, gets
      * the resource's full size if the response says (-1 otherwise).
      */
-    GetResult fetchIntoMemory(const std::string& key, const std::string& url, const GetOptions& opts,
+    GetResult fetchIntoMemory(const std::string& cacheKey, const std::string& url, const GetOptions& opts,
                               std::optional<std::pair<int64_t, int64_t>> range,
                               int64_t* totalSize = nullptr);
     /** Fire-and-forget conditional refetch; a 304 refreshes the entry, a 200 replaces it. */
-    void revalidateInBackground(const std::string& key, const std::string& url, const GetOptions& opts);
+    void revalidateInBackground(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
     /** `fetchAndStore` on a tracked worker thread, for a caller that may stop waiting. */
-    std::shared_future<GetResult> fetchAndStoreDetached(const std::string& key, const std::string& url,
+    std::shared_future<GetResult> fetchAndStoreDetached(const std::string& cacheKey, const std::string& url,
                                                         const GetOptions& opts);
 
-    GetResult fetchAndStore(const std::string& key, const std::string& url, const GetOptions& opts);
-    GetResult fetchAndStoreLeader(const std::string& key, const std::string& url, const GetOptions& opts);
+    GetResult fetchAndStore(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
+    GetResult fetchAndStoreLeader(const std::string& cacheKey, const std::string& url, const GetOptions& opts);
     /**
      * Byte-range slice get - the composite offset path (design §4j). Serves the
      * window from cached bytes, gap-fills missing sub-ranges via a ranged fetch
      * (signed-URL aware, reusing {@link SignedUrlSession}), persists them under
-     * `key`, and returns only the requested bytes. Bypasses the whole-file
+     * `cacheKey`, and returns only the requested bytes. Bypasses the whole-file
      * strategy/leader completeness logic. `opts.fromBytes/toBytes` must be
      * a valid byte window (`toBytes > fromBytes >= 0`). `streaming` is the
      * resolved strategy's declared behaviour; ranges never call `handle()`.
      */
-    GetResult getRange(const std::string& key, const std::string& url,
+    GetResult getRange(const std::string& cacheKey, const std::string& url,
                        const GetOptions& opts, StreamingBehaviour streaming);
     /**
      * Seconds-window slice get for a progressive MP4 - resolves
@@ -531,7 +531,7 @@ private:
      * delegates to {@link getRange}. Soft-misses (empty {@link GetResult}, no
      * error) when the window can't be resolved. See {@link GetOptions}.
      */
-    GetResult getRangeBySeconds(const std::string& key, const std::string& url,
+    GetResult getRangeBySeconds(const std::string& cacheKey, const std::string& url,
                                 const GetOptions& opts, StreamingBehaviour streaming);
     /**
      * Probe + locate/parse the `moov` and convert a `[fromSeconds,toSeconds)` window to
@@ -539,7 +539,7 @@ private:
      * time-addressable (non-MP4 / no reachable moov / cache-only miss / no URL).
      */
     std::optional<std::pair<int64_t, int64_t>> resolveSecondsToByteRange(
-        const std::string& key, const std::string& url, const GetOptions& opts,
+        const std::string& cacheKey, const std::string& url, const GetOptions& opts,
         StreamingBehaviour streaming);
     bool isExpired(const CacheEntry& entry) const;
     std::string resolveKey(const std::string& url, const GetOptions& opts) const;
@@ -558,13 +558,13 @@ private:
      * `staleIfError` window. Returns nullopt when nothing is servable (the
      * caller returns the network error result instead).
      */
-    std::optional<GetResult> tryServeStaleOnError(const std::string& key,
+    std::optional<GetResult> tryServeStaleOnError(const std::string& cacheKey,
                                                   const std::string& url,
                                                   const GetOptions& opts);
 
     /**
      * Servability probe with lazy self-heal (design §9.7 #4). Returns true when
-     * `key` holds the whole asset and can be handed to a caller.
+     * `cacheKey` holds the whole asset and can be handed to a caller.
      *
      * Three things make it false. A **provisional** row - coverage with no entry
      * behind it - and a **known-incomplete** plain entry, whose coverage falls
@@ -583,7 +583,7 @@ private:
      * (truthful stats + a clean refetch). A genuinely-empty in-progress entry (0
      * claimed bytes) is left untouched.
      */
-    bool canServeCachedOrSelfHeal(const std::string& key, const CacheEntry& entry);
+    bool canServeCachedOrSelfHeal(const std::string& cacheKey, const CacheEntry& entry);
 
     // §P1.5g: per-key in-flight coalescing for fetchAndStore.
     // K concurrent callers for the same key trigger at most one HTTP fetch +
@@ -604,13 +604,13 @@ private:
     // arrives on unrelated threads and has no business contending with the
     // leader gate.
     std::mutex callerMutex_;
-    std::unordered_map<std::string, std::vector<uint64_t>> callersByKey_;
+    std::unordered_map<std::string, std::vector<uint64_t>> callersByCacheKey_;
 
     /// Registers interest for the life of one `fetchAndStore` call.
-    void registerCaller(const std::string& key, uint64_t requestId);
+    void registerCaller(const std::string& cacheKey, uint64_t requestId);
     /// Releases one registration. Unlike `withdrawCaller`, reports nothing:
     /// this is the normal completion path, where there is nothing to decide.
-    void releaseCaller(const std::string& key, uint64_t requestId);
+    void releaseCaller(const std::string& cacheKey, uint64_t requestId);
 
     // Drain gate for detached `getAsync`/`prefetch` worker threads. `getAsync`
     // increments `inflightAsync_` before spawning and the thread decrements it

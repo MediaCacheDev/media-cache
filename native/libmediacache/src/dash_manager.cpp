@@ -24,15 +24,15 @@ struct XmlTag {
     bool selfClosing = false;
     bool isClosing = false;
 
-    std::string attr(const std::string& key, const std::string& def = "") const {
+    std::string attr(const std::string& cacheKey, const std::string& def = "") const {
         for (const auto& a : attributes) {
-            if (a.name == key) return a.value;
+            if (a.name == cacheKey) return a.value;
         }
         return def;
     }
 
-    int attrInt(const std::string& key, int def = 0) const {
-        auto v = attr(key);
+    int attrInt(const std::string& cacheKey, int def = 0) const {
+        auto v = attr(cacheKey);
         return v.empty() ? def : std::atoi(v.c_str());
     }
 };
@@ -100,7 +100,7 @@ static std::vector<XmlTag> scanTags(const std::string& xml) {
                 size_t eqPos = attrStr.find('=', ai);
                 if (eqPos == std::string::npos) break;
 
-                std::string key = trimWs(attrStr.substr(ai, eqPos - ai));
+                std::string cacheKey = trimWs(attrStr.substr(ai, eqPos - ai));
                 ai = eqPos + 1;
                 while (ai < attrStr.size() && std::isspace(static_cast<unsigned char>(attrStr[ai]))) ai++;
 
@@ -127,8 +127,8 @@ static std::vector<XmlTag> scanTags(const std::string& xml) {
                     }
                 }
 
-                if (!key.empty()) {
-                    tag.attributes.push_back({key, val});
+                if (!cacheKey.empty()) {
+                    tag.attributes.push_back({cacheKey, val});
                 }
             }
         }

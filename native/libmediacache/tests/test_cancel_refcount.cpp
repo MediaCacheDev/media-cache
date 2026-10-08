@@ -182,7 +182,7 @@ protected:
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
     }
 
-    std::string key() const { return cache->resolveCacheKey(kUrl); }
+    std::string cacheKey() const { return cache->resolveCacheKey(kUrl); }
 };
 
 // The case this whole change exists for.
@@ -193,7 +193,7 @@ TEST_F(CancelRefcountTest, OneCallerCancellingLeavesTheOthersTheirBytes) {
     auto c = getWithId(3, entered);
     awaitParked(entered, 3);
 
-    cache->cancelDownload(key(), 1);
+    cache->cancelDownload(cacheKey(), 1);
 
     // Not aborted: two callers never asked for that.
     EXPECT_EQ(http->httpCancels.load(), 0);
@@ -232,11 +232,11 @@ TEST_F(CancelRefcountTest, TheLastCallerToCancelStopsTheDownload) {
     auto c = getWithId(3, entered);
     awaitParked(entered, 3);
 
-    cache->cancelDownload(key(), 1);
-    cache->cancelDownload(key(), 2);
+    cache->cancelDownload(cacheKey(), 1);
+    cache->cancelDownload(cacheKey(), 2);
     EXPECT_EQ(http->httpCancels.load(), 0);
 
-    cache->cancelDownload(key(), 3);
+    cache->cancelDownload(cacheKey(), 3);
 
     GetResult ra = a.get();
     GetResult rb = b.get();
@@ -263,9 +263,9 @@ TEST_F(CancelRefcountTest, ARepeatedCancelIsNotASecondWithdrawal) {
     auto b = getWithId(2, entered);
     awaitParked(entered, 2);
 
-    cache->cancelDownload(key(), 1);
-    cache->cancelDownload(key(), 1);
-    cache->cancelDownload(key(), 1);
+    cache->cancelDownload(cacheKey(), 1);
+    cache->cancelDownload(cacheKey(), 1);
+    cache->cancelDownload(cacheKey(), 1);
 
     EXPECT_EQ(http->httpCancels.load(), 0);
     http->release();
@@ -282,7 +282,7 @@ TEST_F(CancelRefcountTest, AnUnrecognisedIdCancelsNothingWhileOthersWait) {
     auto b = getWithId(2, entered);
     awaitParked(entered, 2);
 
-    cache->cancelDownload(key(), 99999);
+    cache->cancelDownload(cacheKey(), 99999);
 
     EXPECT_EQ(http->httpCancels.load(), 0);
     http->release();
@@ -321,7 +321,7 @@ TEST_F(CancelRefcountTest, TheUnconditionalCancelStillStopsEverything) {
     auto c = getWithId(3, entered);
     awaitParked(entered, 3);
 
-    cache->cancelDownload(key());
+    cache->cancelDownload(cacheKey());
 
     EXPECT_EQ(http->httpCancels.load(), 1);
     EXPECT_FALSE(a.get().error.empty());
@@ -348,7 +348,7 @@ TEST_F(CancelRefcountTest, APrefetchHoldsTheDownloadUpAgainstAHandleCancel) {
     auto a = getWithId(1, entered);
     awaitParked(entered, 1);
 
-    cache->cancelDownload(key(), 1);
+    cache->cancelDownload(cacheKey(), 1);
 
     // One anonymous caller left, so the transfer stands.
     EXPECT_EQ(http->httpCancels.load(), 0);
@@ -369,7 +369,7 @@ TEST_F(CancelRefcountTest, ACancelAfterTheFetchFinishedIsHarmless) {
     auto a = getWithId(1, entered);
     ASSERT_TRUE(a.get().error.empty());
 
-    cache->cancelDownload(key(), 1);
+    cache->cancelDownload(cacheKey(), 1);
     EXPECT_TRUE(cache->has(kUrl));
     EXPECT_EQ(countOf(EventType::DownloadCancelled), 0);
 }

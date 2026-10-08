@@ -145,16 +145,16 @@ struct CountingMemoryIndexAdapter : IIndexAdapter {
     std::unordered_map<std::string, std::string> store;
     std::string meta;
 
-    std::optional<std::string> getEntry(std::string_view key) override {
-        auto it = store.find(std::string(key));
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
+        auto it = store.find(std::string(cacheKey));
         if (it == store.end()) return std::nullopt;
         return it->second;
     }
-    void putEntry(std::string_view key, std::string_view rec) override {
-        store[std::string(key)] = std::string(rec);
+    void putEntry(std::string_view cacheKey, std::string_view rec) override {
+        store[std::string(cacheKey)] = std::string(rec);
         ++puts;
     }
-    void removeEntry(std::string_view key) override { store.erase(std::string(key)); }
+    void removeEntry(std::string_view cacheKey) override { store.erase(std::string(cacheKey)); }
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
         for (auto& [k, v] : store) fn(k, v);
     }
@@ -184,8 +184,8 @@ TEST(CustomIndexAdapterTest, RegisteredFactoryIsUsedByMediaCache) {
     auto cache = std::make_unique<MediaCache>(config);
 
     std::vector<uint8_t> data = {1, 2, 3, 4, 5};
-    std::string key = cache->put("https://cdn.example.com/a.bin", data.data(), data.size());
-    EXPECT_TRUE(cache->has(key));
+    std::string cacheKey = cache->put("https://cdn.example.com/a.bin", data.data(), data.size());
+    EXPECT_TRUE(cache->has(cacheKey));
 
     cache.reset();  // flush
     EXPECT_GT(CountingMemoryIndexAdapter::puts.load(), 0);
@@ -210,14 +210,14 @@ struct GranularMemIndexAdapter : IIndexAdapter {
     static std::string ck(std::string_view p, std::string_view id) {
         return std::string(p) + '\x01' + std::string(id);
     }
-    std::optional<std::string> getEntry(std::string_view key) override {
-        auto it = entries.find(std::string(key));
+    std::optional<std::string> getEntry(std::string_view cacheKey) override {
+        auto it = entries.find(std::string(cacheKey));
         return it == entries.end() ? std::nullopt : std::optional<std::string>(it->second);
     }
-    void putEntry(std::string_view key, std::string_view rec) override {
-        entries[std::string(key)] = std::string(rec);
+    void putEntry(std::string_view cacheKey, std::string_view rec) override {
+        entries[std::string(cacheKey)] = std::string(rec);
     }
-    void removeEntry(std::string_view key) override { entries.erase(std::string(key)); }
+    void removeEntry(std::string_view cacheKey) override { entries.erase(std::string(cacheKey)); }
     void iterate(const std::function<void(std::string_view, std::string_view)>& fn) override {
         for (auto& [k, v] : entries) fn(k, v);
     }
@@ -250,10 +250,10 @@ struct GranularMemIndexAdapter : IIndexAdapter {
     Caps caps() const override { return Caps{/*granularChunks*/ true, /*query*/ false, /*atomic*/ false}; }
 };
 
-CacheEntry makeComposite(const std::string& key, int nChunks, int64_t segLen) {
+CacheEntry makeComposite(const std::string& cacheKey, int nChunks, int64_t segLen) {
     CacheEntry p;
-    p.key = key;
-    p.url = "https://cdn.example.com/" + key + ".m3u8";
+    p.cacheKey = cacheKey;
+    p.url = "https://cdn.example.com/" + cacheKey + ".m3u8";
     p.chunkType = "hls";
     p.evictionGranularity = "video";
     int64_t off = 0;
@@ -347,8 +347,8 @@ TEST_F(SqliteAdapterDirectTest, IndexRoundTrip) {
     auto idx = createIndexAdapterFromFactory("sqlite", cfg);
     ASSERT_NE(idx, nullptr);
 
-    idx->putEntry("k1", R"({"key":"k1","v":1})");
-    idx->putEntry("k2", R"({"key":"k2","v":2})");
+    idx->putEntry("k1", R"({"cacheKey":"k1","v":1})");
+    idx->putEntry("k2", R"({"cacheKey":"k2","v":2})");
     auto r1 = idx->getEntry("k1");
     ASSERT_TRUE(r1.has_value());
     EXPECT_NE(r1->find("\"v\":1"), std::string::npos);
@@ -463,14 +463,14 @@ TEST(SqliteMediaCacheTest, GetCachesThroughSqliteAndPersists) {
         return config;
     };
 
-    std::string key;
+    std::string cacheKey;
     {
         auto cache = std::make_unique<MediaCache>(makeConfig());
         auto r = cache->get(url);  // downloads through the mock + caches via SQLite
         ASSERT_TRUE(r.error.empty()) << r.error;
-        key = r.key;
-        ASSERT_TRUE(cache->has(key));
-        auto bytes = cache->readBlocking(key, 0, 8, std::chrono::milliseconds(2000));
+        cacheKey = r.cacheKey;
+        ASSERT_TRUE(cache->has(cacheKey));
+        auto bytes = cache->readBlocking(cacheKey, 0, 8, std::chrono::milliseconds(2000));
         ASSERT_TRUE(bytes.has_value());
         ASSERT_EQ(bytes->size(), 8u);
         EXPECT_EQ((*bytes)[0], 11);
@@ -485,8 +485,8 @@ TEST(SqliteMediaCacheTest, GetCachesThroughSqliteAndPersists) {
     // Index durability: the entry record is loaded back from index.sqlite.
     {
         auto cache = std::make_unique<MediaCache>(makeConfig());
-        EXPECT_TRUE(cache->has(key));
-        auto meta = cache->getMetadata(key);
+        EXPECT_TRUE(cache->has(cacheKey));
+        auto meta = cache->getMetadata(cacheKey);
         ASSERT_TRUE(meta.has_value());
         EXPECT_EQ(meta->totalSize, 8);
     }
@@ -498,9 +498,9 @@ TEST(SqliteMediaCacheTest, GetCachesThroughSqliteAndPersists) {
         cfg["basePath"] = tmp.string();
         auto st = createStorageAdapterFromFactory("sqlite", cfg);
         ASSERT_NE(st, nullptr);
-        EXPECT_EQ(st->size(key), 8);
+        EXPECT_EQ(st->size(cacheKey), 8);
         uint8_t buf[8] = {0};
-        EXPECT_EQ(st->readAt(key, 0, 8, buf), 8);
+        EXPECT_EQ(st->readAt(cacheKey, 0, 8, buf), 8);
         EXPECT_EQ(buf[0], 11);
         EXPECT_EQ(buf[7], 88);
     }

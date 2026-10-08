@@ -73,7 +73,7 @@ static std::optional<mediacache::VideoShape> videoShapeFromWire(const std::strin
 
 // Forward declaration: defined later in this file.
 static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
-                                                    const std::string& key);
+                                                    const std::string& cacheKey);
 
 // ─── Logging bridge ──────────────────────────────────────────────────────────
 //
@@ -398,8 +398,8 @@ Java_dev_mediacache_NativeBridge_createCacheFromJson(
 
     if (configResolver) {
         jobject globalResolver = env->NewGlobalRef(configResolver);
-        config.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
-            return callJavaResolver(jvm, globalResolver, key);
+        config.resolveSignedUrl = [jvm, globalResolver](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+            return callJavaResolver(jvm, globalResolver, cacheKey);
         };
     }
 
@@ -484,22 +484,22 @@ Java_dev_mediacache_NativeBridge_runBackgroundSweep(JNIEnv*, jobject, jlong ptr)
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_pin(
-        JNIEnv* env, jobject, jlong ptr, jstring key) {
-    auto k = jstringToString(env, key);
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
+    auto k = jstringToString(env, cacheKey);
     toCache(ptr)->pin(k);
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_unpin(
-        JNIEnv* env, jobject, jlong ptr, jstring key) {
-    auto k = jstringToString(env, key);
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
+    auto k = jstringToString(env, cacheKey);
     toCache(ptr)->unpin(k);
 }
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_setVideoEvictionMode(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jstring mode) {
-    auto k = jstringToString(env, key);
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jstring mode) {
+    auto k = jstringToString(env, cacheKey);
     auto shape = videoShapeFromWire(jstringToString(env, mode));
     if (!shape.has_value()) return JNI_FALSE;
     return toCache(ptr)->setVideoEvictionMode(k, *shape) ? JNI_TRUE : JNI_FALSE;
@@ -507,14 +507,14 @@ Java_dev_mediacache_NativeBridge_setVideoEvictionMode(
 
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_listChunksJSON(
-        JNIEnv* env, jobject, jlong ptr, jstring key) {
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    auto k = jstringToString(env, key);
+    auto k = jstringToString(env, cacheKey);
     auto chunks = cache->listChunks(k);
     json arr = json::array();
     for (const auto& e : chunks) {
         json obj;
-        obj["key"] = e.key;
+        obj["key"] = e.cacheKey;
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
@@ -538,10 +538,10 @@ Java_dev_mediacache_NativeBridge_listChunksJSON(
 
 JNIEXPORT jint JNICALL
 Java_dev_mediacache_NativeBridge_readBlocking(JNIEnv* env, jobject, jlong ptr,
-                                              jstring key, jlong offset,
+                                              jstring cacheKey, jlong offset,
                                               jbyteArray buffer, jint bufferOffset, jint length) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
 
     // Get direct pointer to the JNI array - zero intermediate allocation
     jbyte* arrayPtr = env->GetByteArrayElements(buffer, nullptr);
@@ -559,9 +559,9 @@ Java_dev_mediacache_NativeBridge_readBlocking(JNIEnv* env, jobject, jlong ptr,
 }
 
 JNIEXPORT jlong JNICALL
-Java_dev_mediacache_NativeBridge_mapFile(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_mapFile(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     auto mf = cache->mapFile(k);
     if (!mf.has_value() || !mf->valid()) return 0;
     auto* heap = new mediacache::MappedFile(std::move(*mf));
@@ -585,23 +585,23 @@ Java_dev_mediacache_NativeBridge_unmapFile(JNIEnv*, jobject, jlong handle) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_dev_mediacache_NativeBridge_getTotalSize(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_getTotalSize(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    return cache->getTotalSize(jstringToString(env, key));
+    return cache->getTotalSize(jstringToString(env, cacheKey));
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_requestRange(JNIEnv* env, jobject, jlong ptr,
-                                              jstring key, jlong start, jlong end) {
+                                              jstring cacheKey, jlong start, jlong end) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     auto entry = cache->getMetadata(k);
     std::string url = entry.has_value() ? entry->url : k;
 
     // Ensure index entry exists for this key
     if (!entry.has_value()) {
         mediacache::CacheEntry newEntry;
-        newEntry.key = k;
+        newEntry.cacheKey = k;
         newEntry.url = url;
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
@@ -614,7 +614,7 @@ Java_dev_mediacache_NativeBridge_requestRange(JNIEnv* env, jobject, jlong ptr,
         cache->downloadManager().downloadMissing(k, url, start, end);
     } else {
         mediacache::DownloadRequest req;
-        req.key = k;
+        req.cacheKey = k;
         req.url = url;
         req.fromBytes = (start > 0) ? start : -1;
         req.toBytes = -1;
@@ -635,15 +635,15 @@ static SessionHandle* toSession(jlong ptr) {
 
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createSession(JNIEnv* env, jobject, jlong ptr,
-                                               jstring key, jstring url,
+                                               jstring cacheKey, jstring url,
                                                jint downloadMode, jstring cacheStrategy) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     std::string u = jstringToString(env, url);
 
     if (!cache->index().has(k)) {
         mediacache::CacheEntry entry;
-        entry.key = k;
+        entry.cacheKey = k;
         entry.url = u;
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
@@ -706,7 +706,7 @@ Java_dev_mediacache_NativeBridge_sessionPlayerIdle(JNIEnv*, jobject, jlong sessi
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_sessionAbort(JNIEnv*, jobject, jlong sessionPtr) {
     // Teardown: cancel the session's in-flight download so its bytes stop being
-    // eviction-protected (isKeyInFlight → false). playerIdle() intentionally
+    // eviction-protected (isCacheKeyInFlight → false). playerIdle() intentionally
     // does NOT cancel in FULL mode (a paused player keeps buffering), so a
     // retired FULL background session needs this explicit abort before destroy.
     toSession(sessionPtr)->session->abort();
@@ -716,17 +716,17 @@ Java_dev_mediacache_NativeBridge_sessionAbort(JNIEnv*, jobject, jlong sessionPtr
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_hasRange(JNIEnv* env, jobject, jlong ptr,
-                                          jstring key, jlong start, jlong end) {
+                                          jstring cacheKey, jlong start, jlong end) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     auto rangeMap = cache->rangeStore().getRangeMap(k);
     return static_cast<jboolean>(rangeMap.contains(start, end));
 }
 
 JNIEXPORT jlongArray JNICALL
-Java_dev_mediacache_NativeBridge_getBufferedRanges(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_getBufferedRanges(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     auto ranges = cache->getBufferedRanges(k);
 
     std::vector<jlong> flat;
@@ -744,24 +744,24 @@ Java_dev_mediacache_NativeBridge_getBufferedRanges(JNIEnv* env, jobject, jlong p
 }
 
 JNIEXPORT jlong JNICALL
-Java_dev_mediacache_NativeBridge_getCachedBytes(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_getCachedBytes(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     return cache->rangeStore().getCachedBytes(k);
 }
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_isComplete(JNIEnv* env, jobject, jlong ptr,
-                                            jstring key, jlong totalSize) {
+                                            jstring cacheKey, jlong totalSize) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     return static_cast<jboolean>(cache->rangeStore().isComplete(k, totalSize));
 }
 
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_deleteKey(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_deleteKey(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     cache->invalidate(k);
 }
 
@@ -803,7 +803,7 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
     json arr = json::array();
     for (const auto& e : entries) {
         json obj;
-        obj["key"] = e.key;
+        obj["key"] = e.cacheKey;
         obj["url"] = e.url;
         obj["totalSize"] = e.totalSize;
         obj["cachedBytes"] = e.cachedBytes;
@@ -814,7 +814,7 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
         obj["pinned"] = e.pinned;
         obj["chunkIndex"] = e.chunkIndex;
         if (!e.evictionGranularity.empty()) {
-            auto chunks = cache->listChunks(e.key);
+            auto chunks = cache->listChunks(e.cacheKey);
             obj["cachedChunkCount"] = static_cast<int>(chunks.size());
             if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
                 obj["chunkCount"] = static_cast<int>((e.totalSize + e.segmentSize - 1) / e.segmentSize);
@@ -838,15 +838,15 @@ Java_dev_mediacache_NativeBridge_getIndexJSON(JNIEnv* env, jobject, jlong ptr) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     auto opt = cache->getMetadata(k);
     if (!opt.has_value()) return nullptr;
 
     const auto& e = *opt;
     json obj;
-    obj["key"] = e.key;
+    obj["key"] = e.cacheKey;
     obj["url"] = e.url;
     obj["totalSize"] = e.totalSize;
     obj["cachedBytes"] = e.cachedBytes;
@@ -857,7 +857,7 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
     obj["pinned"] = e.pinned;
     obj["chunkIndex"] = e.chunkIndex;
     if (!e.evictionGranularity.empty()) {
-        auto chunks = cache->listChunks(e.key);
+        auto chunks = cache->listChunks(e.cacheKey);
         obj["cachedChunkCount"] = static_cast<int>(chunks.size());
         if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
             obj["chunkCount"] = static_cast<int>((e.totalSize + e.segmentSize - 1) / e.segmentSize);
@@ -880,16 +880,16 @@ Java_dev_mediacache_NativeBridge_getEntryJSON(JNIEnv* env, jobject, jlong ptr, j
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr,
-                                                  jstring key, jstring url,
+                                                  jstring cacheKey, jstring url,
                                                   jlong fromBytes, jlong toBytes, jint priority) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     std::string u = jstringToString(env, url);
 
     // Ensure the index has an entry so clear()/stats()/listAll() can track this download
     if (!cache->index().has(k)) {
         mediacache::CacheEntry entry;
-        entry.key = k;
+        entry.cacheKey = k;
         entry.url = u;
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
@@ -899,7 +899,7 @@ Java_dev_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr
     }
 
     mediacache::DownloadRequest req;
-    req.key = k;
+    req.cacheKey = k;
     req.url = u;
     req.fromBytes = fromBytes;
     req.toBytes = toBytes;
@@ -908,17 +908,17 @@ Java_dev_mediacache_NativeBridge_enqueueDownload(JNIEnv* env, jobject, jlong ptr
 }
 
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_cancelDownload(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_cancelDownload(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     cache->cancelDownload(k);
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_cancelDownloadRequest(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jlong requestId) {
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jlong requestId) {
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     cache->cancelDownload(k, static_cast<uint64_t>(requestId));
 }
 
@@ -929,21 +929,21 @@ Java_dev_mediacache_NativeBridge_cancelAllDownloads(JNIEnv*, jobject, jlong ptr)
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_setPriority(
-    JNIEnv* env, jobject, jlong ptr, jstring key, jint priority) {
+    JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jint priority) {
     // Reprioritize an in-flight download. Mirrors
     // `MCNativeCache.setPriority(_:priority:)` on iOS and the JS
     // `Handle.setPriority(...)`. The C++ engine clamps `priority` into
     // its valid `DownloadPriority` range, so any out-of-range value is
     // safe - we just hand the int through verbatim.
     auto* cache = toCache(ptr);
-    const char* keyStr = env->GetStringUTFChars(key, nullptr);
-    cache->setPriority(keyStr, static_cast<mediacache::DownloadPriority>(priority));
-    env->ReleaseStringUTFChars(key, keyStr);
+    const char* cacheKeyStr = env->GetStringUTFChars(cacheKey, nullptr);
+    cache->setPriority(cacheKeyStr, static_cast<mediacache::DownloadPriority>(priority));
+    env->ReleaseStringUTFChars(cacheKey, cacheKeyStr);
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_setProgressCadence(
-    JNIEnv* env, jobject, jlong ptr, jint kind, jstring key, jint intervalMs, jlong minBytes) {
+    JNIEnv* env, jobject, jlong ptr, jint kind, jstring cacheKey, jint intervalMs, jlong minBytes) {
     // Subscription-driven producer cadence (design §10). The JS/Kotlin layer
     // already resolved the min across live subscribers; we just hand it to the
     // core, which feeds it to the CacheProgress / DownloadProgress coalescer.
@@ -951,19 +951,19 @@ Java_dev_mediacache_NativeBridge_setProgressCadence(
     if (!cache) return;
     auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                          : mediacache::MediaCache::ProgressKind::Download;
-    std::string k2 = jstringToString(env, key);
+    std::string k2 = jstringToString(env, cacheKey);
     cache->setProgressCadence(k, k2, static_cast<int>(intervalMs),
                               static_cast<int64_t>(minBytes));
 }
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_clearProgressCadence(
-    JNIEnv* env, jobject, jlong ptr, jint kind, jstring key) {
+    JNIEnv* env, jobject, jlong ptr, jint kind, jstring cacheKey) {
     auto* cache = toCache(ptr);
     if (!cache) return;
     auto k = (kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                          : mediacache::MediaCache::ProgressKind::Download;
-    std::string k2 = jstringToString(env, key);
+    std::string k2 = jstringToString(env, cacheKey);
     cache->clearProgressCadence(k, k2);
 }
 
@@ -1027,9 +1027,9 @@ Java_dev_mediacache_NativeBridge_resetMetrics(JNIEnv*, jobject, jlong ptr) {
 // ── Negative cache (docs/negative-caching-design.md) ─────────────────────
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_getFailureJSON(JNIEnv* env, jobject, jlong ptr,
-                                                jstring urlOrKey) {
+                                                jstring urlOrCacheKey) {
     auto* cache = toCache(ptr);
-    auto record = cache->getFailure(jstringToString(env, urlOrKey));
+    auto record = cache->getFailure(jstringToString(env, urlOrCacheKey));
     if (!record) return nullptr;
     json obj;
     obj["status"] = record->status;
@@ -1046,8 +1046,8 @@ Java_dev_mediacache_NativeBridge_getFailureJSON(JNIEnv* env, jobject, jlong ptr,
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_clearFailure(JNIEnv* env, jobject, jlong ptr,
-                                              jstring urlOrKey) {
-    return toCache(ptr)->clearFailure(jstringToString(env, urlOrKey))
+                                              jstring urlOrCacheKey) {
+    return toCache(ptr)->clearFailure(jstringToString(env, urlOrCacheKey))
                ? JNI_TRUE
                : JNI_FALSE;
 }
@@ -1065,7 +1065,7 @@ static jstring resultToJson(JNIEnv* env, const mediacache::GetResult& result) {
     obj["src"] = result.uri;
     obj["fromCache"] = result.fromCache;
     obj["sizeBytes"] = result.sizeBytes;
-    obj["key"] = result.key;
+    obj["key"] = result.cacheKey;
     if (!result.error.empty()) {
         obj["error"] = result.error;
     }
@@ -1099,7 +1099,7 @@ Java_dev_mediacache_NativeBridge_takeBody(JNIEnv* env, jobject, jlong handle) {
 // Helper: call a Kotlin SignedUrlResolver from C++ via JNI.
 // The resolver object must be a global ref that outlives the call.
 static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolver,
-                                                     const std::string& key) {
+                                                     const std::string& cacheKey) {
     JNIEnv* env = nullptr;
     bool attached = false;
     int status = jvm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -1118,7 +1118,7 @@ static mediacache::SignedUrlResult callJavaResolver(JavaVM* jvm, jobject resolve
         return {};
     }
 
-    jstring jKey = env->NewStringUTF(key.c_str());
+    jstring jKey = env->NewStringUTF(cacheKey.c_str());
     jobject jResult = env->CallObjectMethod(resolver, resolveMethod, jKey);
     env->DeleteLocalRef(jKey);
 
@@ -1193,8 +1193,8 @@ Java_dev_mediacache_NativeBridge_get(
     if (resolver) {
         globalResolver = env->NewGlobalRef(resolver);
         JavaVM* jvm = g_jvm;
-        opts.resolveSignedUrl = [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
-            return callJavaResolver(jvm, globalResolver, key);
+        opts.resolveSignedUrl = [jvm, globalResolver](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+            return callJavaResolver(jvm, globalResolver, cacheKey);
         };
     }
 
@@ -1240,9 +1240,9 @@ Java_dev_mediacache_NativeBridge_get(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_dev_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_has(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    return static_cast<jboolean>(cache->has(jstringToString(env, key)));
+    return static_cast<jboolean>(cache->has(jstringToString(env, cacheKey)));
 }
 
 // Shared marshaller for put/putFromPath. Strategy is ALWAYS treated as
@@ -1325,7 +1325,7 @@ Java_dev_mediacache_NativeBridge_put(
         dataPtr = env->GetByteArrayElements(data, nullptr);
     }
 
-    std::string key = cache->put(
+    std::string resolvedCacheKey = cache->put(
         urlStr,
         reinterpret_cast<const uint8_t*>(dataPtr),
         static_cast<size_t>(dataLen),
@@ -1335,8 +1335,8 @@ Java_dev_mediacache_NativeBridge_put(
         env->ReleaseByteArrayElements(data, dataPtr, JNI_ABORT);
     }
 
-    if (key.empty()) return nullptr;
-    return env->NewStringUTF(key.c_str());
+    if (resolvedCacheKey.empty()) return nullptr;
+    return env->NewStringUTF(resolvedCacheKey.c_str());
 }
 
 JNIEXPORT jstring JNICALL
@@ -1356,9 +1356,9 @@ Java_dev_mediacache_NativeBridge_putFromPath(
     std::string urlStr = url ? jstringToString(env, url) : std::string{};
     std::string srcStr = jstringToString(env, srcPath);
 
-    std::string key = cache->putFromPath(urlStr, srcStr, opts, move == JNI_TRUE);
-    if (key.empty()) return nullptr;
-    return env->NewStringUTF(key.c_str());
+    std::string resolvedCacheKey = cache->putFromPath(urlStr, srcStr, opts, move == JNI_TRUE);
+    if (resolvedCacheKey.empty()) return nullptr;
+    return env->NewStringUTF(resolvedCacheKey.c_str());
 }
 
 // Streaming with the full per-request option bundle - makes the streamed video
@@ -1369,9 +1369,9 @@ Java_dev_mediacache_NativeBridge_putFromPath(
 // (after buildPutOptionsJni / callJavaResolver) so both helpers are in scope.
 JNIEXPORT jlong JNICALL
 Java_dev_mediacache_NativeBridge_createSessionOpts(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jstring url,
         jint downloadMode, jstring strategy, jstring strategyConfigJson, jlong ttl,
-        jstring cacheKey, jint ignoreServerHeaders,
+        jstring optionsCacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
@@ -1382,7 +1382,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     std::string u = jstringToString(env, url);
 
     mediacache::StreamingConfig config;
@@ -1391,7 +1391,7 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
         : mediacache::DownloadMode::Progressive;
 
     config.requestOptions = buildPutOptionsJni(
-        env, cache, ttl, cacheKey, ignoreServerHeaders,
+        env, cache, ttl, optionsCacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
         retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
@@ -1432,9 +1432,9 @@ Java_dev_mediacache_NativeBridge_createSessionOpts(
 // prefetchSeconds carry the head size; the entry is always registered.
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_prefetchStream(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jstring url,
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jstring url,
         jstring strategy, jstring strategyConfigJson, jlong ttl,
-        jstring cacheKey, jint ignoreServerHeaders,
+        jstring optionsCacheKey, jint ignoreServerHeaders,
         jobjectArray tags, jobjectArray headerKeys, jobjectArray headerValues,
         jobject resolver, jint pinned, jint includeQueryString,
         jstring retryConfigJson, jint priority,
@@ -1445,14 +1445,14 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
-    std::string k = jstringToString(env, key);
+    std::string k = jstringToString(env, cacheKey);
     std::string u = jstringToString(env, url);
 
     mediacache::StreamingConfig config;
     config.downloadMode = mediacache::DownloadMode::Progressive;  // feed warm
 
     config.requestOptions = buildPutOptionsJni(
-        env, cache, ttl, cacheKey, ignoreServerHeaders,
+        env, cache, ttl, optionsCacheKey, ignoreServerHeaders,
         tags, headerKeys, headerValues, pinned, includeQueryString,
         retryConfigJson, strategy, strategyConfigJson, priority, credentials,
         /*naming*/ nullptr, /*filename*/ nullptr, version);
@@ -1484,9 +1484,9 @@ Java_dev_mediacache_NativeBridge_prefetchStream(
 }
 
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring key) {
+Java_dev_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    cache->invalidate(jstringToString(env, key));
+    cache->invalidate(jstringToString(env, cacheKey));
 }
 
 JNIEXPORT jint JNICALL
@@ -1567,12 +1567,12 @@ Java_dev_mediacache_NativeBridge_onEvent(JNIEnv* env, jobject, jlong ptr,
             }
             if (!env) return;
 
-            jstring key = env->NewStringUTF(event.key.c_str());
+            jstring cacheKey = env->NewStringUTF(event.cacheKey.c_str());
             env->CallVoidMethod(globalCallback, method,
-                static_cast<jint>(event.type), key,
+                static_cast<jint>(event.type), cacheKey,
                 static_cast<jlong>(event.sizeBytes), event.percent);
             reportListenerThrew(env, cache, static_cast<int>(event.type));
-            env->DeleteLocalRef(key);
+            env->DeleteLocalRef(cacheKey);
 
             if (attached) g_jvm->DetachCurrentThread();
         });
@@ -1629,7 +1629,7 @@ static KeyedCallbackMethod resolveKeyedCallback(JNIEnv* env, jobject callback) {
 static void invokeKeyedCallback(JNIEnv* env, jobject callback,
                                 const KeyedCallbackMethod& m,
                                 const mediacache::CacheEvent& event) {
-    jstring key = env->NewStringUTF(event.key.c_str());
+    jstring cacheKey = env->NewStringUTF(event.cacheKey.c_str());
     if (m.wide) {
         // Null rather than "" where the core left `reason` unset, so the
         // common case - a progress tick - still allocates just the one string.
@@ -1637,7 +1637,7 @@ static void invokeKeyedCallback(JNIEnv* env, jobject callback,
                              ? nullptr
                              : env->NewStringUTF(event.reason.c_str());
         env->CallVoidMethod(callback, m.method, static_cast<jint>(event.type),
-                            key, static_cast<jlong>(event.sizeBytes),
+                            cacheKey, static_cast<jlong>(event.sizeBytes),
                             event.percent,
                             static_cast<jlong>(event.bytesReceived),
                             static_cast<jlong>(event.totalBytes), reason,
@@ -1647,12 +1647,12 @@ static void invokeKeyedCallback(JNIEnv* env, jobject callback,
         if (reason) env->DeleteLocalRef(reason);
     } else {
         env->CallVoidMethod(callback, m.method, static_cast<jint>(event.type),
-                            key, static_cast<jlong>(event.sizeBytes),
+                            cacheKey, static_cast<jlong>(event.sizeBytes),
                             event.percent,
                             static_cast<jlong>(event.bytesReceived),
                             static_cast<jlong>(event.totalBytes));
     }
-    env->DeleteLocalRef(key);
+    env->DeleteLocalRef(cacheKey);
 }
 
 // Cache-level subscription that delivers the *full* event shape via the
@@ -1729,14 +1729,14 @@ Java_dev_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint liste
 // ─── Per-key event subscription ───────────────────────────────────────────
 //
 // Mirrors the iOS shim's `onForKey:` method. Backed by the C++
-// `EventEmitter::onForKey` indexed map so emit fan-out is O(1) by key.
+// `EventEmitter::onForCacheKey` indexed map so emit fan-out is O(1) by key.
 // The returned listener id reuses the same `g_unsubscribers` table as
 // `onEvent`, so `removeEvent` works for both subscription kinds.
 
 JNIEXPORT jint JNICALL
 Java_dev_mediacache_NativeBridge_onEventForKey(
         JNIEnv* env, jobject, jlong ptr,
-        jstring key, jint eventType, jobject callback) {
+        jstring cacheKey, jint eventType, jobject callback) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1749,13 +1749,13 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
         listenerId = g_nextListenerId++;
     }
 
-    const char* keyChars = env->GetStringUTFChars(key, nullptr);
-    std::string keyStr(keyChars ? keyChars : "");
-    env->ReleaseStringUTFChars(key, keyChars);
+    const char* keyChars = env->GetStringUTFChars(cacheKey, nullptr);
+    std::string cacheKeyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(cacheKey, keyChars);
 
-    auto unsub = cache->eventEmitter().onForKey(
+    auto unsub = cache->eventEmitter().onForCacheKey(
         static_cast<mediacache::EventType>(eventType),
-        keyStr,
+        cacheKeyStr,
         [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
@@ -1799,13 +1799,13 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
 //
 // Like `onEventForKey`, but the callback (`KeyedRangeEventCallback`) also
 // receives the merged cached byte `ranges` (flattened long[] of start,end
-// pairs). `wantsRanges` is threaded to the C++ `EventEmitter::onForKey` so the
+// pairs). `wantsRanges` is threaded to the C++ `EventEmitter::onForCacheKey` so the
 // core only materialises ranges for opted-in keys; when false the array is
 // always empty. Mirrors the iOS `onForKey:wantsRanges:` path.
 JNIEXPORT jint JNICALL
 Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
         JNIEnv* env, jobject, jlong ptr,
-        jstring key, jint eventType, jboolean wantsRanges, jobject callback) {
+        jstring cacheKey, jint eventType, jboolean wantsRanges, jobject callback) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
 
     auto* cache = toCache(ptr);
@@ -1822,13 +1822,13 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
         listenerId = g_nextListenerId++;
     }
 
-    const char* keyChars = env->GetStringUTFChars(key, nullptr);
-    std::string keyStr(keyChars ? keyChars : "");
-    env->ReleaseStringUTFChars(key, keyChars);
+    const char* keyChars = env->GetStringUTFChars(cacheKey, nullptr);
+    std::string cacheKeyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(cacheKey, keyChars);
 
-    auto unsub = cache->eventEmitter().onForKey(
+    auto unsub = cache->eventEmitter().onForCacheKey(
         static_cast<mediacache::EventType>(eventType),
-        keyStr,
+        cacheKeyStr,
         [globalCallback, method, cache](const mediacache::CacheEvent& event) {
             JNIEnv* env = nullptr;
             bool attached = false;
@@ -1839,7 +1839,7 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
             }
             if (!env) return;
 
-            jstring key = env->NewStringUTF(event.key.c_str());
+            jstring cacheKey = env->NewStringUTF(event.cacheKey.c_str());
 
             std::vector<jlong> flat;
             flat.reserve(event.ranges.size() * 2);
@@ -1854,12 +1854,12 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
             }
 
             env->CallVoidMethod(globalCallback, method,
-                static_cast<jint>(event.type), key,
+                static_cast<jint>(event.type), cacheKey,
                 static_cast<jlong>(event.sizeBytes), event.percent,
                 static_cast<jlong>(event.bytesReceived),
                 static_cast<jlong>(event.totalBytes), ranges);
             reportListenerThrew(env, cache, static_cast<int>(event.type));
-            env->DeleteLocalRef(key);
+            env->DeleteLocalRef(cacheKey);
             if (ranges) env->DeleteLocalRef(ranges);
 
             if (attached) g_jvm->DetachCurrentThread();
@@ -1891,13 +1891,13 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_hasListenersForKey(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jint eventType) {
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jint eventType) {
     auto* cache = toCache(ptr);
-    const char* keyChars = env->GetStringUTFChars(key, nullptr);
-    std::string keyStr(keyChars ? keyChars : "");
-    env->ReleaseStringUTFChars(key, keyChars);
+    const char* keyChars = env->GetStringUTFChars(cacheKey, nullptr);
+    std::string cacheKeyStr(keyChars ? keyChars : "");
+    env->ReleaseStringUTFChars(cacheKey, keyChars);
     return cache->eventEmitter().hasListenersFor(
-        static_cast<mediacache::EventType>(eventType), keyStr) ? JNI_TRUE : JNI_FALSE;
+        static_cast<mediacache::EventType>(eventType), cacheKeyStr) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
@@ -1955,9 +1955,9 @@ JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_resizeTee(JNIEnv* env, jobject, jlong cachePtr,
                                             jstring jKey, jlong capacity) {
     auto* cache = reinterpret_cast<mediacache::MediaCache*>(cachePtr);
-    const char* key = env->GetStringUTFChars(jKey, nullptr);
-    cache->teeBuffer().resize(key, static_cast<size_t>(capacity));
-    env->ReleaseStringUTFChars(jKey, key);
+    const char* cacheKey = env->GetStringUTFChars(jKey, nullptr);
+    cache->teeBuffer().resize(cacheKey, static_cast<size_t>(capacity));
+    env->ReleaseStringUTFChars(jKey, cacheKey);
 }
 
 // --- Custom eviction policy ---
@@ -1992,11 +1992,11 @@ Java_dev_mediacache_NativeBridge_createEvictionPolicyFromFactory__Ljava_lang_Str
     if (jConfigJson) {
         try {
             auto j = json::parse(jstringToString(env, jConfigJson));
-            for (auto& [key, val] : j.items()) {
-                if (val.is_boolean()) cfg[key] = val.get<bool>();
-                else if (val.is_number_integer()) cfg[key] = val.get<int64_t>();
-                else if (val.is_number_float()) cfg[key] = val.get<double>();
-                else if (val.is_string()) cfg[key] = val.get<std::string>();
+            for (auto& [cacheKey, val] : j.items()) {
+                if (val.is_boolean()) cfg[cacheKey] = val.get<bool>();
+                else if (val.is_number_integer()) cfg[cacheKey] = val.get<int64_t>();
+                else if (val.is_number_float()) cfg[cacheKey] = val.get<double>();
+                else if (val.is_string()) cfg[cacheKey] = val.get<std::string>();
             }
         } catch (...) {}
     }
@@ -2048,11 +2048,11 @@ Java_dev_mediacache_NativeBridge_createCachePluginFromFactory__Ljava_lang_String
     if (jConfigJson) {
         try {
             auto j = json::parse(jstringToString(env, jConfigJson));
-            for (auto& [key, val] : j.items()) {
-                if (val.is_boolean()) cfg[key] = val.get<bool>();
-                else if (val.is_number_integer()) cfg[key] = val.get<int64_t>();
-                else if (val.is_number_float()) cfg[key] = val.get<double>();
-                else if (val.is_string()) cfg[key] = val.get<std::string>();
+            for (auto& [cacheKey, val] : j.items()) {
+                if (val.is_boolean()) cfg[cacheKey] = val.get<bool>();
+                else if (val.is_number_integer()) cfg[cacheKey] = val.get<int64_t>();
+                else if (val.is_number_float()) cfg[cacheKey] = val.get<double>();
+                else if (val.is_string()) cfg[cacheKey] = val.get<std::string>();
             }
         } catch (...) {}
     }
@@ -2111,40 +2111,40 @@ static std::optional<mediacache::MemberByteRange> rangeFromJni(jlong fromBytes, 
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_compositeWriteMember(
-        JNIEnv* env, jobject, jlong ptr, jstring parentKey, jstring memberId,
+        JNIEnv* env, jobject, jlong ptr, jstring parentCacheKey, jstring memberId,
         jbyteArray data, jlong ttlSec) {
     auto* cache = toCache(ptr);
     jsize len = data ? env->GetArrayLength(data) : 0;
     jbyte* p = data ? env->GetByteArrayElements(data, nullptr) : nullptr;
     cache->compositeStore().writeMember(
-        jstringToString(env, parentKey), jstringToString(env, memberId),
+        jstringToString(env, parentCacheKey), jstringToString(env, memberId),
         reinterpret_cast<const uint8_t*>(p), static_cast<size_t>(len), ttlSec);
     if (p) env->ReleaseByteArrayElements(data, p, JNI_ABORT);
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_dev_mediacache_NativeBridge_compositeReadMember(
-        JNIEnv* env, jobject, jlong ptr, jstring parentKey, jstring memberId) {
+        JNIEnv* env, jobject, jlong ptr, jstring parentCacheKey, jstring memberId) {
     auto* cache = toCache(ptr);
     auto bytes = cache->compositeStore().readMember(
-        jstringToString(env, parentKey), jstringToString(env, memberId));
+        jstringToString(env, parentCacheKey), jstringToString(env, memberId));
     if (!bytes) return nullptr;
     return bytesToJava(env, *bytes);
 }
 
 JNIEXPORT jboolean JNICALL
 Java_dev_mediacache_NativeBridge_compositeHasMember(
-        JNIEnv* env, jobject, jlong ptr, jstring parentKey, jstring memberId) {
+        JNIEnv* env, jobject, jlong ptr, jstring parentCacheKey, jstring memberId) {
     auto* cache = toCache(ptr);
     return static_cast<jboolean>(cache->compositeStore().hasMember(
-        jstringToString(env, parentKey), jstringToString(env, memberId)));
+        jstringToString(env, parentCacheKey), jstringToString(env, memberId)));
 }
 
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_compositeListMembers(
-        JNIEnv* env, jobject, jlong ptr, jstring parentKey) {
+        JNIEnv* env, jobject, jlong ptr, jstring parentCacheKey) {
     auto* cache = toCache(ptr);
-    auto members = cache->compositeStore().listMembers(jstringToString(env, parentKey));
+    auto members = cache->compositeStore().listMembers(jstringToString(env, parentCacheKey));
     nlohmann::json arr = nlohmann::json::array();
     for (const auto& m : members) {
         arr.push_back({{"id", m.id}, {"offset", m.offset},
@@ -2156,10 +2156,10 @@ Java_dev_mediacache_NativeBridge_compositeListMembers(
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_compositeEvictMember(
-        JNIEnv* env, jobject, jlong ptr, jstring parentKey, jstring memberId) {
+        JNIEnv* env, jobject, jlong ptr, jstring parentCacheKey, jstring memberId) {
     auto* cache = toCache(ptr);
     cache->compositeStore().evictMember(
-        jstringToString(env, parentKey), jstringToString(env, memberId));
+        jstringToString(env, parentCacheKey), jstringToString(env, memberId));
 }
 
 JNIEXPORT jstring JNICALL
@@ -2176,14 +2176,14 @@ Java_dev_mediacache_NativeBridge_compositeByteRangeMemberId(
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_compositeWriteChunk(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jlong offset,
         jbyteArray data) {
     auto* cache = toCache(ptr);
     if (!data || offset < 0) return;
     jsize len = env->GetArrayLength(data);
     if (len <= 0) return;
     jbyte* p = env->GetByteArrayElements(data, nullptr);
-    auto k = jstringToString(env, key);
+    auto k = jstringToString(env, cacheKey);
     cache->rangeStore().writeRange(k, offset,
         reinterpret_cast<const uint8_t*>(p), static_cast<size_t>(len));
     cache->rangeStore().persistIndex(k);
@@ -2192,22 +2192,22 @@ Java_dev_mediacache_NativeBridge_compositeWriteChunk(
 
 JNIEXPORT jbyteArray JNICALL
 Java_dev_mediacache_NativeBridge_compositeReadChunk(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jlong offset,
         jlong length) {
     auto* cache = toCache(ptr);
     if (offset < 0 || length <= 0) return nullptr;
     // Non-blocking present-or-null read (matches mc_composite_read_chunk).
     auto bytes = cache->rangeStore().readRange(
-        jstringToString(env, key), offset, offset + length);
+        jstringToString(env, cacheKey), offset, offset + length);
     if (!bytes) return nullptr;
     return bytesToJava(env, *bytes);
 }
 
 JNIEXPORT jlongArray JNICALL
 Java_dev_mediacache_NativeBridge_compositeGetRanges(
-        JNIEnv* env, jobject, jlong ptr, jstring key) {
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
-    auto ranges = cache->getBufferedRanges(jstringToString(env, key));
+    auto ranges = cache->getBufferedRanges(jstringToString(env, cacheKey));
     jlongArray out = env->NewLongArray(static_cast<jsize>(ranges.size() * 2));
     if (!ranges.empty()) {
         std::vector<jlong> flat;
@@ -2220,11 +2220,11 @@ Java_dev_mediacache_NativeBridge_compositeGetRanges(
 
 JNIEXPORT void JNICALL
 Java_dev_mediacache_NativeBridge_compositeEvictChunk(
-        JNIEnv* env, jobject, jlong ptr, jstring key, jlong offset,
+        JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jlong offset,
         jlong length) {
     auto* cache = toCache(ptr);
     if (offset < 0 || length <= 0) return;
-    auto k = jstringToString(env, key);
+    auto k = jstringToString(env, cacheKey);
     cache->rangeStore().deleteRange(k, offset, offset + length);
     cache->rangeStore().persistIndex(k);
 }
@@ -2307,8 +2307,8 @@ Java_dev_mediacache_NativeBridge_createVideoMemberStore(
         globalResolver = env->NewGlobalRef(resolver);
         JavaVM* jvm = g_jvm;
         cfg.resolveSignedUrl =
-            [jvm, globalResolver](const std::string& key) -> mediacache::SignedUrlResult {
-                return callJavaResolver(jvm, globalResolver, key);
+            [jvm, globalResolver](const std::string& cacheKey) -> mediacache::SignedUrlResult {
+                return callJavaResolver(jvm, globalResolver, cacheKey);
             };
     }
     // else: leave empty - createVideoMemberStore inherits the cache-level resolver.
@@ -2373,7 +2373,7 @@ Java_dev_mediacache_NativeBridge_videoMemberNote(
 JNIEXPORT jstring JNICALL
 Java_dev_mediacache_NativeBridge_videoMemberParentKey(
         JNIEnv* env, jobject, jlong storePtr) {
-    return env->NewStringUTF(toVideoMember(storePtr)->store->parentKey().c_str());
+    return env->NewStringUTF(toVideoMember(storePtr)->store->parentCacheKey().c_str());
 }
 
 JNIEXPORT jstring JNICALL

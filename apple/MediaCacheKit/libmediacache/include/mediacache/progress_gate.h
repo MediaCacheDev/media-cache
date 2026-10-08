@@ -24,16 +24,16 @@ namespace mediacache {
 class ProgressGate {
 public:
     /**
-     * Returns true if an emit should happen now for `key` at `cachedBytes`.
+     * Returns true if an emit should happen now for `cacheKey` at `cachedBytes`.
      * `terminal` forces an emit and clears the key's coalescer state.
      */
-    bool shouldEmit(const std::string& key, int64_t cachedBytes,
+    bool shouldEmit(const std::string& cacheKey, int64_t cachedBytes,
                     int intervalMs, int64_t minBytes, bool terminal) {
         const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                   std::chrono::steady_clock::now().time_since_epoch())
                                   .count();
         std::lock_guard<std::mutex> lk(mutex_);
-        auto& st = states_[key];
+        auto& st = states_[cacheKey];
         if (!terminal) {
             const bool intervalOk =
                 (intervalMs <= 0) || (nowMs - st.lastEmitMs >= intervalMs);
@@ -43,14 +43,14 @@ public:
         }
         st.lastEmitMs = nowMs;
         st.lastEmitBytes = cachedBytes;
-        if (terminal) states_.erase(key);
+        if (terminal) states_.erase(cacheKey);
         return true;
     }
 
-    /** Drop coalescer state for `key` (e.g. when a download attempt ends). */
-    void reset(const std::string& key) {
+    /** Drop coalescer state for `cacheKey` (e.g. when a download attempt ends). */
+    void reset(const std::string& cacheKey) {
         std::lock_guard<std::mutex> lk(mutex_);
-        states_.erase(key);
+        states_.erase(cacheKey);
     }
 
 private:
@@ -76,34 +76,34 @@ private:
  */
 class ProgressCadence {
 public:
-    void set(const std::string& key, int intervalMs, int64_t minBytes) {
+    void set(const std::string& cacheKey, int intervalMs, int64_t minBytes) {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (key == "*") {
+        if (cacheKey == "*") {
             global_ = Override{intervalMs, minBytes};
         } else {
-            overrides_[key] = Override{intervalMs, minBytes};
+            overrides_[cacheKey] = Override{intervalMs, minBytes};
         }
     }
 
-    void clear(const std::string& key) {
+    void clear(const std::string& cacheKey) {
         std::lock_guard<std::mutex> lk(mutex_);
-        if (key == "*") {
+        if (cacheKey == "*") {
             global_.reset();
         } else {
-            overrides_.erase(key);
+            overrides_.erase(cacheKey);
         }
     }
 
     /**
-     * Resolve the effective interval + minBytes for `key`: a per-key override
+     * Resolve the effective interval + minBytes for `cacheKey`: a per-key override
      * wins, else the global (`"*"`) override, else the supplied defaults. A
      * negative field in the chosen override inherits the corresponding default.
      */
-    void resolve(const std::string& key, int defIntervalMs, int64_t defMinBytes,
+    void resolve(const std::string& cacheKey, int defIntervalMs, int64_t defMinBytes,
                  int& outIntervalMs, int64_t& outMinBytes) const {
         std::lock_guard<std::mutex> lk(mutex_);
         const Override* ov = nullptr;
-        auto it = overrides_.find(key);
+        auto it = overrides_.find(cacheKey);
         if (it != overrides_.end()) {
             ov = &it->second;
         } else if (global_.has_value()) {

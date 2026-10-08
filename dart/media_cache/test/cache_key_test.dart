@@ -18,12 +18,12 @@ void main() {
 
     for (final c in cases.cast<Map<String, dynamic>>()) {
       final url = c['url'] as String;
-      final key = c['key'] as String;
-      final keyWithoutQuery = (c['keyWithoutQuery'] as String?) ?? key;
+      final cacheKey = c['cacheKey'] as String;
+      final cacheKeyWithoutQuery = (c['cacheKeyWithoutQuery'] as String?) ?? cacheKey;
       test(c['name'] as String, () {
-        expect(normalizeUrl(url, includeQueryString: true), key);
-        expect(normalizeUrl(url), keyWithoutQuery);
-        expect(normalizeUrl(key, includeQueryString: true), key, reason: 'idempotent');
+        expect(normalizeUrl(url, includeQueryString: true), cacheKey);
+        expect(normalizeUrl(url), cacheKeyWithoutQuery);
+        expect(normalizeUrl(cacheKey, includeQueryString: true), cacheKey, reason: 'idempotent');
       });
     }
   });

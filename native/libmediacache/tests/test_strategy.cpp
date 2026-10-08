@@ -55,13 +55,13 @@ protected:
             std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    void populateCache(const std::string& key, const std::vector<uint8_t>& data,
+    void populateCache(const std::string& cacheKey, const std::vector<uint8_t>& data,
                        int64_t expiresAt = 0, std::vector<std::string> tags = {}) {
-        store->writeRange(key, 0, data.data(), data.size());
+        store->writeRange(cacheKey, 0, data.data(), data.size());
 
         CacheEntry entry;
-        entry.key = key;
-        entry.url = key;
+        entry.cacheKey = cacheKey;
+        entry.url = cacheKey;
         entry.totalSize = static_cast<int64_t>(data.size());
         entry.cachedBytes = static_cast<int64_t>(data.size());
         entry.createdAt = nowMs();
@@ -90,7 +90,7 @@ TEST_F(StrategyTest, CacheFirst_Miss) {
 
     EXPECT_FALSE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 5);
-    EXPECT_EQ(result.key, url);
+    EXPECT_EQ(result.cacheKey, url);
     EXPECT_TRUE(index->has(url));
     EXPECT_EQ(mockHttp->getRequestCount(url), 1);
 }
@@ -104,7 +104,7 @@ TEST_F(StrategyTest, CacheFirst_Hit) {
 
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 3);
-    EXPECT_EQ(result.key, url);
+    EXPECT_EQ(result.cacheKey, url);
     EXPECT_EQ(mockHttp->getRequestCount(url), 0);
 }
 
@@ -133,7 +133,7 @@ TEST_F(StrategyTest, NetworkFirst_FallbackToCache) {
 
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 3);
-    EXPECT_EQ(result.key, url);
+    EXPECT_EQ(result.cacheKey, url);
 }
 
 TEST_F(StrategyTest, CacheOnly_Hit) {
@@ -337,7 +337,7 @@ TEST_F(StrategyTest, StaleWhileRevalidate) {
 
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 3);
-    EXPECT_EQ(result.key, url);
+    EXPECT_EQ(result.cacheKey, url);
 
     // Background revalidation is async; give it time to complete
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -353,7 +353,7 @@ TEST_F(StrategyTest, CustomCacheKey) {
     opts.cacheKey = customKey;
     GetResult result = engine->get(url, opts);
 
-    EXPECT_EQ(result.key, customKey);
+    EXPECT_EQ(result.cacheKey, customKey);
     EXPECT_TRUE(index->has(customKey));
     EXPECT_FALSE(index->has(url));
 }

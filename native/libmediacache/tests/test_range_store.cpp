@@ -495,18 +495,18 @@ class MockRangeIndexStore : public IRangeIndexStore {
 public:
     std::unordered_map<std::string, RangeIndexRecord> records;
     int saves = 0, loads = 0, erases = 0;
-    void save(const std::string& key, const RangeIndexRecord& rec) override {
-        records[key] = rec;
+    void save(const std::string& cacheKey, const RangeIndexRecord& rec) override {
+        records[cacheKey] = rec;
         ++saves;
     }
-    std::optional<RangeIndexRecord> load(const std::string& key) override {
+    std::optional<RangeIndexRecord> load(const std::string& cacheKey) override {
         ++loads;
-        auto it = records.find(key);
+        auto it = records.find(cacheKey);
         if (it == records.end()) return std::nullopt;
         return it->second;
     }
-    void erase(const std::string& key) override {
-        records.erase(key);
+    void erase(const std::string& cacheKey) override {
+        records.erase(cacheKey);
         ++erases;
     }
 };

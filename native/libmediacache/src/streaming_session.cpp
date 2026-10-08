@@ -18,10 +18,10 @@ struct CompletionGuard {
 };
 }  // namespace
 
-StreamingSession::StreamingSession(const std::string& key, const std::string& url,
+StreamingSession::StreamingSession(const std::string& cacheKey, const std::string& url,
                                    RangeStore& store, DownloadManager& downloads,
                                    EventEmitter& events, StreamingConfig config)
-    : key_(key), url_(url), store_(store), downloads_(downloads),
+    : key_(cacheKey), url_(url), store_(store), downloads_(downloads),
       events_(events), config_(config) {}
 
 void StreamingSession::seedTotalSize(int64_t totalSize) {
@@ -36,7 +36,7 @@ void StreamingSession::announceRequest() {
 
     CacheEvent requested;
     requested.type = EventType::MediaRequested;
-    requested.key = key_;
+    requested.cacheKey = key_;
     events_.emit(requested);
 
     // A network-only session reads nothing from the cache, so it is a miss
@@ -49,7 +49,7 @@ void StreamingSession::announceRequest() {
     const bool complete = !buffer_ && total > 0 && store_.isComplete(key_, total);
 
     CacheEvent outcome;
-    outcome.key = key_;
+    outcome.cacheKey = key_;
     if (complete) {
         outcome.type = EventType::CacheHit;
         outcome.sizeBytes = total;
@@ -71,7 +71,7 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
     if (store_.getMissing(key_, fromBytes, toBytes).empty()) {
         if (then) {
             DownloadResult cached;
-            cached.key = key_;
+            cached.cacheKey = key_;
             cached.success = true;
             then(cached);
         }
@@ -80,19 +80,19 @@ void StreamingSession::downloadTracked(int64_t fromBytes, int64_t toBytes, Downl
 
     CacheEvent started;
     started.type = EventType::DownloadStarted;
-    started.key = key_;
+    started.cacheKey = key_;
     started.fromBytes = fromBytes;
     started.rangeLength = toBytes > fromBytes ? toBytes - fromBytes : 0;
     events_.emit(started);
 
     const auto startedAt = std::chrono::steady_clock::now();
     EventEmitter* events = &events_;
-    std::string key = key_;
+    std::string cacheKey = key_;
     downloads_.downloadMissing(
         key_, url_, fromBytes, toBytes, priority, nullptr,
-        [events, key, startedAt, then](const DownloadResult& res) {
+        [events, cacheKey, startedAt, then](const DownloadResult& res) {
             CacheEvent done;
-            done.key = key;
+            done.cacheKey = cacheKey;
             done.type = res.success ? EventType::DownloadCompleted : EventType::DownloadFailed;
             done.sizeBytes = res.bytesDownloaded;
             // Per-request, averaged over the gaps this fill fanned out to.
@@ -203,7 +203,7 @@ void StreamingSession::requestRange(int64_t fromBytes, int64_t toBytes) {
         downloadTracked(fromBytes, toBytes, DownloadPriority::Normal, nullptr);
     } else {
         DownloadRequest req;
-        req.key = key_;
+        req.cacheKey = key_;
         req.url = url_;
         req.fromBytes = (fromBytes > 0) ? fromBytes : -1;
         req.toBytes = -1;

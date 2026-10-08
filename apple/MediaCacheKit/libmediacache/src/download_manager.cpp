@@ -79,14 +79,14 @@ void DownloadManager::workerLoop() {
             entry = std::move(const_cast<QueueEntry&>(queue_.top()));
             queue_.pop();
 
-            auto ovIt = priorityOverrides_.find(entry.request.key);
+            auto ovIt = priorityOverrides_.find(entry.request.cacheKey);
             if (ovIt != priorityOverrides_.end()) {
                 entry.request.priority = ovIt->second;
                 priorityOverrides_.erase(ovIt);
             }
 
             activeCount_++;
-            activeUrls_[entry.request.key] = entry.request.url;
+            activeUrls_[entry.request.cacheKey] = entry.request.url;
         }
 
         executeDownload(entry);
@@ -94,37 +94,37 @@ void DownloadManager::workerLoop() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             activeCount_--;
-            activeUrls_.erase(entry.request.key);
-            pruneCancelEpochLocked(entry.request.key);
+            activeUrls_.erase(entry.request.cacheKey);
+            pruneCancelEpochLocked(entry.request.cacheKey);
         }
     }
 }
 
-uint64_t DownloadManager::cancelEpochLocked(const std::string& key) const {
-    auto it = cancelEpoch_.find(key);
+uint64_t DownloadManager::cancelEpochLocked(const std::string& cacheKey) const {
+    auto it = cancelEpoch_.find(cacheKey);
     return it != cancelEpoch_.end() ? it->second : 0;
 }
 
-void DownloadManager::pruneCancelEpochLocked(const std::string& key) {
+void DownloadManager::pruneCancelEpochLocked(const std::string& cacheKey) {
     // A key's counter only has to outlive the transfers it cancelled. Once
     // nothing for the key is queued or on the wire, drop it: the next request
     // starts from zero with nothing behind it. Otherwise one entry per
     // cancelled key would accumulate for the life of the cache - small, but
     // with no upper bound in a feed that cancels as it scrolls. The lookup is a
     // single hash hit for the overwhelmingly common never-cancelled key.
-    auto it = cancelEpoch_.find(key);
+    auto it = cancelEpoch_.find(cacheKey);
     if (it == cancelEpoch_.end()) return;
-    for (const auto& [inFlightKey, inFlightEntry] : inFlight_) {
-        if (inFlightEntry.baseKey == key) return;
+    for (const auto& [inFlightCacheKey, inFlightEntry] : inFlight_) {
+        if (inFlightEntry.baseKey == cacheKey) return;
     }
     for (const auto& queued : pqContainer(queue_)) {
-        if (queued.request.key == key) return;
+        if (queued.request.cacheKey == cacheKey) return;
     }
     cancelEpoch_.erase(it);
 }
 
 bool DownloadManager::isEntryCancelledLocked(const QueueEntry& entry) const {
-    return cancelEpochLocked(entry.request.key) > entry.cancelEpoch;
+    return cancelEpochLocked(entry.request.cacheKey) > entry.cancelEpoch;
 }
 
 bool DownloadManager::isEntryCancelled(const QueueEntry& entry) const {
@@ -149,7 +149,7 @@ void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
     // have, or eventually failed.
     switch (ev.kind) {
         case RetryEventKind::Scheduled:
-            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_RETRY, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_RETRY, log::str(MC_LOG_FIELD_CACHE_KEY, ev.cacheKey),
                     log::str(MC_LOG_FIELD_URL, ev.url), log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt),
                     log::i64(MC_LOG_FIELD_MAX_ATTEMPTS, ev.maxAttempts),
                     log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs),
@@ -157,17 +157,17 @@ void DownloadManager::emitRetryEvent(const RetryEvent& ev) {
                     log::str(MC_LOG_FIELD_ERROR, ev.errorMessage), log::reason(ev.lane.c_str()));
             break;
         case RetryEventKind::ReconnectWaiting:
-            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.cacheKey),
                     log::str(MC_LOG_FIELD_URL, ev.url), log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt),
                     log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs), log::reason("waiting"),
                     log::str(MC_LOG_FIELD_ERROR, ev.errorMessage));
             break;
         case RetryEventKind::ReconnectResumed:
-            MC_INFO(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+            MC_INFO(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.cacheKey),
                     log::i64(MC_LOG_FIELD_ATTEMPT, ev.attempt), log::reason("resumed"));
             break;
         case RetryEventKind::ReconnectTimeout:
-            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.key),
+            MC_WARN(log_, MC_LOG_EVENT_DOWNLOAD_OFFLINE, log::str(MC_LOG_FIELD_CACHE_KEY, ev.cacheKey),
                     log::i64(MC_LOG_FIELD_DELAY_MS, ev.delayMs), log::reason("timeout"),
                     log::str(MC_LOG_FIELD_ERROR, ev.errorMessage));
             break;
@@ -208,10 +208,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             emitter = eventEmitter_;
         }
         if (emitter && emitter->hasListenersFor(EventType::DownloadCancelled,
-                                                entry.request.key)) {
+                                                entry.request.cacheKey)) {
             CacheEvent ev{};
             ev.type = EventType::DownloadCancelled;
-            ev.key = entry.request.key;
+            ev.cacheKey = entry.request.cacheKey;
             emitter->emit(ev);
         }
     };
@@ -219,10 +219,10 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     auto fireCancelled = [&]() {
         emitCancelledEvent();
         MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
-                 log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key), log::reason("cancelled"));
+                 log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.cacheKey), log::reason("cancelled"));
         if (entry.onComplete) {
             DownloadResult result;
-            result.key = entry.request.key;
+            result.cacheKey = entry.request.cacheKey;
             result.errorMessage = "Cancelled";
             result.bytesDownloaded = bytesLanded;
             entry.onComplete(result);
@@ -236,7 +236,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     }
 
     const auto startedAt = std::chrono::steady_clock::now();
-    MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_START, log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+    MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_START, log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.cacheKey),
              log::str(MC_LOG_FIELD_URL, entry.request.url),
              log::i64(MC_LOG_FIELD_FROM_BYTES, entry.request.fromBytes),
              log::i64(MC_LOG_FIELD_RANGE_LENGTH,
@@ -253,7 +253,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                                    .count();
         if (dr.success) {
             MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_COMPLETE,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.key),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.cacheKey),
                      log::i64(MC_LOG_FIELD_BYTES, dr.bytesDownloaded),
                      log::i64(MC_LOG_FIELD_DURATION_MS, static_cast<int64_t>(elapsedMs)),
                      log::i64(MC_LOG_FIELD_ATTEMPT, attempts));
@@ -263,9 +263,9 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             // player that moved on. Reporting it at error level would train
             // people to ignore the level.
             MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_CANCELLED,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.key), log::reason("cancelled"));
+                     log::str(MC_LOG_FIELD_CACHE_KEY, dr.cacheKey), log::reason("cancelled"));
         } else {
-            MC_ERROR(log_, MC_LOG_EVENT_DOWNLOAD_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, dr.key),
+            MC_ERROR(log_, MC_LOG_EVENT_DOWNLOAD_FAILED, log::str(MC_LOG_FIELD_CACHE_KEY, dr.cacheKey),
                      log::str(MC_LOG_FIELD_URL, entry.request.url),
                      log::i64(MC_LOG_FIELD_HTTP_STATUS, dr.httpStatus),
                      log::str(MC_LOG_FIELD_ERROR, dr.errorMessage),
@@ -292,7 +292,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
     int transportAttempt = 0;
 
     DownloadResult lastResult;
-    lastResult.key = entry.request.key;
+    lastResult.cacheKey = entry.request.cacheKey;
 
     while (true) {
         // Per-iteration cancel gate. `fireCancelled` takes `mutex_` itself (and
@@ -323,7 +323,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         if (dr.success) {
             if (entry.onProgress) {
                 DownloadProgress progress;
-                progress.key = entry.request.key;
+                progress.cacheKey = entry.request.cacheKey;
                 progress.bytesReceived = dr.bytesDownloaded;
                 progress.totalBytes = (dr.totalSize > 0) ? dr.totalSize : dr.bytesDownloaded;
                 progress.percent = 100.0;
@@ -349,7 +349,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         // to the toBytes of the file.
         if (isEntryCancelled(entry)) {
             DownloadResult cancelledResult;
-            cancelledResult.key = entry.request.key;
+            cancelledResult.cacheKey = entry.request.cacheKey;
             cancelledResult.errorMessage = "Cancelled";
             cancelledResult.bytesDownloaded = bytesLanded;
             finish(cancelledResult, httpAttempt + transportAttempt + 1);
@@ -366,7 +366,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 return;
             }
             if (!isRetryableStatus(dr.httpStatus, policy.http)) {
-                emitRetryEvent({entry.request.key, entry.request.url,
+                emitRetryEvent({entry.request.cacheKey, entry.request.url,
                                 RetryEventKind::Exhausted, httpAttempt,
                                 maxRetriesForStatus(dr.httpStatus, policy.http),
                                 0, dr.httpStatus, dr.errorMessage, "http"});
@@ -376,7 +376,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
             int maxForStatus = maxRetriesForStatus(dr.httpStatus, policy.http);
             if (httpAttempt >= maxForStatus) {
-                emitRetryEvent({entry.request.key, entry.request.url,
+                emitRetryEvent({entry.request.cacheKey, entry.request.url,
                                 RetryEventKind::Exhausted, httpAttempt,
                                 maxForStatus, 0, dr.httpStatus,
                                 dr.errorMessage, "http"});
@@ -386,7 +386,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 
             int64_t delayMs = computeBackoffDelay(httpAttempt, policy.http, dr.httpStatus);
 
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::Scheduled, httpAttempt + 1,
                             maxForStatus, delayMs, dr.httpStatus,
                             dr.errorMessage, "http"});
@@ -433,7 +433,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
             return;
         }
         if (policy.transport.maxRetries == 0) {
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::Exhausted, transportAttempt,
                             0, 0, 0, dr.errorMessage, "transport"});
             finish(dr, httpAttempt + transportAttempt + 1);
@@ -441,7 +441,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         }
         if (policy.transport.maxRetries > 0 &&
             transportAttempt >= policy.transport.maxRetries) {
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::Exhausted, transportAttempt,
                             policy.transport.maxRetries, 0, 0,
                             dr.errorMessage, "transport"});
@@ -455,7 +455,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         // through to the backoff sleep below.
         if (policy.transport.waitForReconnect && connectivity_ &&
             !connectivity_->isOnline()) {
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::ReconnectWaiting, transportAttempt + 1,
                             policy.transport.maxRetries, policy.transport.reconnectWaitMs,
                             0, dr.errorMessage, "transport"});
@@ -476,7 +476,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 return;
             }
             if (waitResult == ConnectivityObserver::WaitResult::Timeout) {
-                emitRetryEvent({entry.request.key, entry.request.url,
+                emitRetryEvent({entry.request.cacheKey, entry.request.url,
                                 RetryEventKind::ReconnectTimeout, transportAttempt,
                                 policy.transport.maxRetries, policy.transport.reconnectWaitMs,
                                 0, dr.errorMessage, "transport"});
@@ -484,7 +484,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
                 return;
             }
 
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::ReconnectResumed, transportAttempt + 1,
                             policy.transport.maxRetries, 0, 0,
                             dr.errorMessage, "transport"});
@@ -495,7 +495,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
         // online-wait phase. Uses the transport lane's own curve + counter.
         int64_t delayMs = computeBackoffDelay(transportAttempt, policy.transport);
         if (delayMs > 0) {
-            emitRetryEvent({entry.request.key, entry.request.url,
+            emitRetryEvent({entry.request.cacheKey, entry.request.url,
                             RetryEventKind::Scheduled, transportAttempt + 1,
                             policy.transport.maxRetries, delayMs, 0,
                             dr.errorMessage, "transport"});
@@ -520,7 +520,7 @@ void DownloadManager::executeDownload(QueueEntry entry) {
 DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     if (!http_) {
         DownloadResult result;
-        result.key = entry.request.key;
+        result.cacheKey = entry.request.cacheKey;
         result.errorMessage = "No HTTP implementation configured";
         return result;
     }
@@ -558,7 +558,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             std::lock_guard<std::mutex> lk(mutex_);
             cb = totalSizeCb_;
         }
-        if (cb) cb(entry.request.key, total);
+        if (cb) cb(entry.request.cacheKey, total);
     };
     std::atomic<bool> didReset{false};
     std::atomic<int64_t> totalReceived{0};
@@ -574,7 +574,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // 0 means "unknown" (server omitted Content-Length / chunked transfer encoding).
     std::atomic<int64_t> contentLength{0};
     DownloadResult finalResult;
-    finalResult.key = entry.request.key;
+    finalResult.cacheKey = entry.request.cacheKey;
 
     // Nothing may escape the three callbacks below. The platform HTTP layer
     // invokes them from inside a C frame (libcurl's write callback) or a
@@ -594,7 +594,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 callbackError = std::string("Callback threw during ") + stage + ": " + what;
             }
             MC_ERROR(log_, MC_LOG_EVENT_DOWNLOAD_CALLBACK_THREW,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.cacheKey),
                      log::i64(MC_LOG_FIELD_BYTES, totalReceived.load()),
                      log::reason(stage), log::str(MC_LOG_FIELD_ERROR, what));
         } catch (...) {
@@ -642,17 +642,17 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 // up-front so a 403/500/304 - which never reaches this line -
                 // leaves the cached copy intact for stale-if-error to serve.
                 if (wholeAsset && !didReset.exchange(true)) {
-                    store_.resetKey(entry.request.key);
+                    store_.resetKey(entry.request.cacheKey);
                 }
-                store_.writeRange(entry.request.key, chunkOffset, data, length);
-                teeBuffer_.write(entry.request.key, chunkOffset, data, length);
+                store_.writeRange(entry.request.cacheKey, chunkOffset, data, length);
+                teeBuffer_.write(entry.request.cacheKey, chunkOffset, data, length);
 
                 DataWrittenCallback dwCb;
                 {
                     std::lock_guard<std::mutex> lk2(mutex_);
                     dwCb = dataWrittenCb_;
                 }
-                if (dwCb) dwCb(entry.request.key, chunkOffset, length);
+                if (dwCb) dwCb(entry.request.cacheKey, chunkOffset, length);
             }
 
             totalReceived.fetch_add(static_cast<int64_t>(length));
@@ -666,7 +666,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
 
             if (entry.onProgress) {
                 DownloadProgress progress;
-                progress.key = entry.request.key;
+                progress.cacheKey = entry.request.cacheKey;
                 progress.bytesReceived = totalReceived.load();
                 progress.totalBytes = -1;
                 progress.percent = -1.0;
@@ -677,7 +677,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
             // link. The level check inside the macro is the whole reason this
             // is affordable: below trace, nothing here is evaluated.
             MC_TRACE(log_, MC_LOG_EVENT_DOWNLOAD_PROGRESS,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.key),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, entry.request.cacheKey),
                      log::i64(MC_LOG_FIELD_BYTES, totalReceived.load()),
                      log::i64(MC_LOG_FIELD_TOTAL_BYTES, contentLength.load()));
 
@@ -690,7 +690,7 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 std::lock_guard<std::mutex> lk(mutex_);
                 emitter = eventEmitter_;
             }
-            if (emitter && emitter->hasListenersFor(EventType::DownloadProgress, entry.request.key)) {
+            if (emitter && emitter->hasListenersFor(EventType::DownloadProgress, entry.request.cacheKey)) {
                 const int64_t received = totalReceived.load();
                 const int64_t total = contentLength.load();
                 const bool terminal = (total > 0 && received >= total);
@@ -702,15 +702,15 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
                 // finer rate retunes this in-flight download; default otherwise.
                 int intervalMs;
                 int64_t minBytes;
-                downloadProgressCadence_.resolve(entry.request.key,
+                downloadProgressCadence_.resolve(entry.request.cacheKey,
                                                  downloadProgressIntervalMs_,
                                                  downloadProgressMinBytes_,
                                                  intervalMs, minBytes);
-                if (downloadProgressGate_.shouldEmit(entry.request.key, received,
+                if (downloadProgressGate_.shouldEmit(entry.request.cacheKey, received,
                                                      intervalMs, minBytes, terminal)) {
                     CacheEvent ev{};
                     ev.type = EventType::DownloadProgress;
-                    ev.key = entry.request.key;
+                    ev.cacheKey = entry.request.cacheKey;
                     ev.bytesReceived = received;
                     ev.totalBytes = total;  // 0 = unknown (chunked / no Content-Length)
                     ev.percent = total > 0 ? static_cast<double>(received) / static_cast<double>(total) : 0;
@@ -825,13 +825,13 @@ DownloadResult DownloadManager::executeSingleAttempt(QueueEntry& entry) {
     // provisional row that used to make a cancelled key look cached forever
     // (docs/partial-bytes-cancellation-and-coverage.md §4).
     if (!sink && totalReceived.load() > 0 && (!wholeAsset || finalResult.success)) {
-        store_.persistIndex(entry.request.key);
+        store_.persistIndex(entry.request.cacheKey);
     }
 
     // Drop the download-progress coalescer state for this key so a subsequent
     // download (retry / re-fetch) starts fresh with a leading emit. Cheap no-op
     // when the terminal emit already erased it.
-    downloadProgressGate_.reset(entry.request.key);
+    downloadProgressGate_.reset(entry.request.cacheKey);
 
     return finalResult;
 }
@@ -842,7 +842,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
     {
         std::lock_guard<std::mutex> lock(mutex_);
 
-        std::string ifKey = makeInFlightKey(request.key, request.fromBytes, request.toBytes);
+        std::string ifKey = makeInFlightCacheKey(request.cacheKey, request.fromBytes, request.toBytes);
         // A sinked download's bytes reach only its sink, so it can neither
         // serve a stored download of the same range nor be served by one.
         if (request.sink) {
@@ -859,7 +859,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
             // an investigation into "why is only one of my ten requests
             // downloading" has nothing to go on.
             MC_DEBUG(log_, MC_LOG_EVENT_DOWNLOAD_DEDUPED,
-                     log::str(MC_LOG_FIELD_CACHE_KEY, request.key),
+                     log::str(MC_LOG_FIELD_CACHE_KEY, request.cacheKey),
                      log::i64(MC_LOG_FIELD_SUBSCRIBERS, it->second.subscribers));
             return;
         }
@@ -867,7 +867,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
         // Register as new in-flight entry
         InFlightEntry ife;
         ife.subscribers = 1;
-        ife.baseKey = request.key;
+        ife.baseKey = request.cacheKey;
         if (onProgress) ife.progressCallbacks.push_back(onProgress);
         if (onComplete) ife.completionCallbacks.push_back(onComplete);
         inFlight_[ifKey] = std::move(ife);
@@ -904,7 +904,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
 
         QueueEntry entry;
         entry.request = request;
-        entry.cancelEpoch = cancelEpochLocked(request.key);
+        entry.cancelEpoch = cancelEpochLocked(request.cacheKey);
         entry.onProgress = std::move(fanOutProgress);
         entry.onComplete = std::move(fanOutComplete);
         queue_.push(std::move(entry));
@@ -912,7 +912,7 @@ void DownloadManager::enqueue(const DownloadRequest& request,
     cv_.notify_one();
 }
 
-void DownloadManager::cancel(const std::string& key) {
+void DownloadManager::cancel(const std::string& cacheKey) {
     std::string url;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -928,8 +928,8 @@ void DownloadManager::cancel(const std::string& key) {
         // ~MediaCache drain barrier then turned into an indefinite teardown
         // hang (observed as a 30s e2e timeout on handle.cancel()).
 
-        cancelEpoch_[key]++;
-        auto it = activeUrls_.find(key);
+        cancelEpoch_[cacheKey]++;
+        auto it = activeUrls_.find(cacheKey);
         if (it != activeUrls_.end()) {
             url = it->second;
         }
@@ -953,12 +953,12 @@ void DownloadManager::cancelAll() {
         while (!queue_.empty()) {
             auto entry = std::move(const_cast<QueueEntry&>(queue_.top()));
             queue_.pop();
-            cancelEpoch_[entry.request.key]++;
+            cancelEpoch_[entry.request.cacheKey]++;
             drained.push_back(std::move(entry));
         }
 
-        for (const auto& [key, url] : activeUrls_) {
-            cancelEpoch_[key]++;
+        for (const auto& [cacheKey, url] : activeUrls_) {
+            cancelEpoch_[cacheKey]++;
         }
         urlsToCancel = activeUrls_;
     }
@@ -967,7 +967,7 @@ void DownloadManager::cancelAll() {
     if (connectivity_) connectivity_->wakeWaiters();
 
     if (http_) {
-        for (const auto& [key, url] : urlsToCancel) {
+        for (const auto& [cacheKey, url] : urlsToCancel) {
             http_->cancel(url);
         }
     }
@@ -979,24 +979,24 @@ void DownloadManager::cancelAll() {
     }
     for (auto& entry : drained) {
         if (emitter && emitter->hasListenersFor(EventType::DownloadCancelled,
-                                                entry.request.key)) {
+                                                entry.request.cacheKey)) {
             CacheEvent ev{};
             ev.type = EventType::DownloadCancelled;
-            ev.key = entry.request.key;
+            ev.cacheKey = entry.request.cacheKey;
             emitter->emit(ev);
         }
         if (entry.onComplete) {
             DownloadResult result;
-            result.key = entry.request.key;
+            result.cacheKey = entry.request.cacheKey;
             result.errorMessage = "Cancelled";
             entry.onComplete(result);
         }
     }
 }
 
-void DownloadManager::setPriority(const std::string& key, DownloadPriority priority) {
+void DownloadManager::setPriority(const std::string& cacheKey, DownloadPriority priority) {
     std::lock_guard<std::mutex> lock(mutex_);
-    priorityOverrides_[key] = priority;
+    priorityOverrides_[cacheKey] = priority;
 }
 
 DownloadManager::QueueState DownloadManager::getQueueState() const {
@@ -1019,7 +1019,7 @@ DownloadManager::QueueState DownloadManager::getQueueState() const {
     return state;
 }
 
-void DownloadManager::downloadMissing(const std::string& key, const std::string& url,
+void DownloadManager::downloadMissing(const std::string& cacheKey, const std::string& url,
                                        int64_t fromBytes, int64_t toBytes,
                                        DownloadPriority priority,
                                        ProgressCallback onProgress,
@@ -1027,12 +1027,12 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
                                        const std::unordered_map<std::string, std::string>& headers,
                                        std::optional<RetryPolicy> retryOverride,
                                        TransportTimeouts timeouts) {
-    auto missing = store_.getMissing(key, fromBytes, toBytes);
+    auto missing = store_.getMissing(cacheKey, fromBytes, toBytes);
 
     if (missing.empty()) {
         if (onComplete) {
             DownloadResult result;
-            result.key = key;
+            result.cacheKey = cacheKey;
             result.success = true;
             onComplete(result);
         }
@@ -1056,7 +1056,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
 
     for (const auto& range : missing) {
         DownloadRequest req;
-        req.key = key;
+        req.cacheKey = cacheKey;
         req.url = url;
         req.fromBytes = range.fromBytes;
         req.toBytes = range.toBytes;
@@ -1087,7 +1087,7 @@ void DownloadManager::downloadMissing(const std::string& key, const std::string&
             if (remaining->fetch_sub(1) == 1) {
                 if (onComplete) {
                     DownloadResult result;
-                    result.key = key;
+                    result.cacheKey = cacheKey;
                     result.success = !anyFailed->load();
                     result.bytesDownloaded = totalBytes->load();
                     result.totalSize = resourceSize->load();
@@ -1125,15 +1125,15 @@ void DownloadManager::setDataWrittenCallback(DataWrittenCallback cb) {
     dataWrittenCb_ = std::move(cb);
 }
 
-bool DownloadManager::isKeyInFlight(const std::string& key) const {
+bool DownloadManager::isCacheKeyInFlight(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& [ifKey, entry] : inFlight_) {
-        if (entry.baseKey == key) return true;
+        if (entry.baseKey == cacheKey) return true;
     }
     return false;
 }
 
-std::vector<std::string> DownloadManager::inFlightKeys() const {
+std::vector<std::string> DownloadManager::inFlightCacheKeys() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> keys;
     keys.reserve(inFlight_.size());
@@ -1167,13 +1167,13 @@ void DownloadManager::setDownloadProgressCoalescing(int intervalMs, int64_t minB
     downloadProgressMinBytes_ = minBytes;
 }
 
-void DownloadManager::setProgressCadence(const std::string& key, int intervalMs, int64_t minBytes) {
+void DownloadManager::setProgressCadence(const std::string& cacheKey, int intervalMs, int64_t minBytes) {
     // ProgressCadence has its own mutex; no need to take mutex_.
-    downloadProgressCadence_.set(key, intervalMs, minBytes);
+    downloadProgressCadence_.set(cacheKey, intervalMs, minBytes);
 }
 
-void DownloadManager::clearProgressCadence(const std::string& key) {
-    downloadProgressCadence_.clear(key);
+void DownloadManager::clearProgressCadence(const std::string& cacheKey) {
+    downloadProgressCadence_.clear(cacheKey);
 }
 
 int64_t DownloadManager::parseTotalSizeFromHeaders(

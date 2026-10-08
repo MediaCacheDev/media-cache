@@ -9,10 +9,10 @@ TeeBuffer::TeeBuffer(size_t defaultCapacity)
     : defaultCapacity_(std::max(TEE_MIN_CAPACITY,
                                 std::min(TEE_MAX_CAPACITY, defaultCapacity))) {}
 
-void TeeBuffer::resize(const std::string& key, size_t newCapacity) {
+void TeeBuffer::resize(const std::string& cacheKey, size_t newCapacity) {
     size_t clamped = std::max(TEE_MIN_CAPACITY, std::min(TEE_MAX_CAPACITY, newCapacity));
     std::lock_guard<std::mutex> lock(mutex_);
-    auto& kb = buffers_[key];
+    auto& kb = buffers_[cacheKey];
 
     if (kb.capacity == clamped) return;
     kb.capacity = clamped;
@@ -32,16 +32,16 @@ void TeeBuffer::resize(const std::string& key, size_t newCapacity) {
     kb.data.resize(clamped);
 }
 
-size_t TeeBuffer::capacityForKey(const std::string& key) const {
+size_t TeeBuffer::capacityForCacheKey(const std::string& cacheKey) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = buffers_.find(key);
+    auto it = buffers_.find(cacheKey);
     if (it == buffers_.end()) return defaultCapacity_;
     return effectiveCapacity(it->second);
 }
 
-void TeeBuffer::setReadCursor(const std::string& key, int64_t offset) {
+void TeeBuffer::setReadCursor(const std::string& cacheKey, int64_t offset) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto& kb = buffers_[key];
+    auto& kb = buffers_[cacheKey];
     kb.hotStart = offset;
 
     size_t cap = effectiveCapacity(kb);
@@ -68,11 +68,11 @@ void TeeBuffer::setReadCursor(const std::string& key, int64_t offset) {
     }
 }
 
-bool TeeBuffer::write(const std::string& key, int64_t offset, const uint8_t* data, size_t len) {
+bool TeeBuffer::write(const std::string& cacheKey, int64_t offset, const uint8_t* data, size_t len) {
     if (!data || len == 0) return false;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = buffers_.find(key);
+    auto it = buffers_.find(cacheKey);
     if (it == buffers_.end()) return false;
 
     auto& kb = it->second;
@@ -136,12 +136,12 @@ bool TeeBuffer::write(const std::string& key, int64_t offset, const uint8_t* dat
     return true;
 }
 
-int TeeBuffer::read(const std::string& key, int64_t fromBytes, int64_t toBytes,
+int TeeBuffer::read(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                     uint8_t* dest, size_t destSize) {
     if (!dest || fromBytes >= toBytes) return -1;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = buffers_.find(key);
+    auto it = buffers_.find(cacheKey);
     if (it == buffers_.end()) return -1;
 
     auto& kb = it->second;
@@ -158,12 +158,12 @@ int TeeBuffer::read(const std::string& key, int64_t fromBytes, int64_t toBytes,
     return static_cast<int>(readLen);
 }
 
-bool TeeBuffer::readInto(const std::string& key, int64_t fromBytes, int64_t toBytes,
+bool TeeBuffer::readInto(const std::string& cacheKey, int64_t fromBytes, int64_t toBytes,
                          std::vector<uint8_t>& out) {
     if (fromBytes >= toBytes) return false;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = buffers_.find(key);
+    auto it = buffers_.find(cacheKey);
     if (it == buffers_.end()) return false;
 
     auto& kb = it->second;
@@ -179,9 +179,9 @@ bool TeeBuffer::readInto(const std::string& key, int64_t fromBytes, int64_t toBy
     return true;
 }
 
-void TeeBuffer::clear(const std::string& key) {
+void TeeBuffer::clear(const std::string& cacheKey) {
     std::lock_guard<std::mutex> lock(mutex_);
-    buffers_.erase(key);
+    buffers_.erase(cacheKey);
 }
 
 }  // namespace mediacache

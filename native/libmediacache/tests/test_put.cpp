@@ -65,11 +65,11 @@ protected:
 TEST_F(PutTest, PutWithUrl_DerivesKeyAndStoresBytes) {
     std::vector<uint8_t> data = {10, 20, 30, 40};
     std::string url = "https://cdn.example.com/seg.bin";
-    std::string key = cache->put(url, data.data(), data.size());
+    std::string cacheKey = cache->put(url, data.data(), data.size());
 
-    EXPECT_EQ(key, url);
-    EXPECT_TRUE(cache->has(key));
-    auto entry = cache->getMetadata(key);
+    EXPECT_EQ(cacheKey, url);
+    EXPECT_TRUE(cache->has(cacheKey));
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->totalSize, 4);
     EXPECT_EQ(entry->cachedBytes, 4);
@@ -80,25 +80,25 @@ TEST_F(PutTest, PutWithExplicitCacheKey_OverridesUrlDerivedKey) {
     std::vector<uint8_t> data = {1, 2, 3};
     GetOptions opts;
     opts.cacheKey = "custom:seg1";
-    std::string key = cache->put("https://cdn.example.com/x.bin", data.data(), data.size(), opts);
-    EXPECT_EQ(key, "custom:seg1");
+    std::string cacheKey = cache->put("https://cdn.example.com/x.bin", data.data(), data.size(), opts);
+    EXPECT_EQ(cacheKey, "custom:seg1");
     EXPECT_TRUE(cache->has("custom:seg1"));
 }
 
 TEST_F(PutTest, PutWithoutUrl_NoCacheKey_ReturnsEmpty) {
     std::vector<uint8_t> data = {7};
-    std::string key = cache->put("", data.data(), data.size());
-    EXPECT_TRUE(key.empty());
+    std::string cacheKey = cache->put("", data.data(), data.size());
+    EXPECT_TRUE(cacheKey.empty());
 }
 
 TEST_F(PutTest, PutWithoutUrl_WithCacheKey_StoresUnderKey) {
     std::vector<uint8_t> data = {100, 101, 102};
     GetOptions opts;
     opts.cacheKey = "doodle:1";
-    std::string key = cache->put("", data.data(), data.size(), opts);
-    EXPECT_EQ(key, "doodle:1");
-    EXPECT_TRUE(cache->has(key));
-    auto entry = cache->getMetadata(key);
+    std::string cacheKey = cache->put("", data.data(), data.size(), opts);
+    EXPECT_EQ(cacheKey, "doodle:1");
+    EXPECT_TRUE(cache->has(cacheKey));
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->url, "");
     EXPECT_EQ(entry->totalSize, 3);
@@ -108,8 +108,8 @@ TEST_F(PutTest, PutWithTTL_PopulatesExpiresAt) {
     std::vector<uint8_t> data = {1};
     GetOptions opts;
     opts.ttl = 60;
-    std::string key = cache->put("https://cdn.example.com/x.bin", data.data(), data.size(), opts);
-    auto entry = cache->getMetadata(key);
+    std::string cacheKey = cache->put("https://cdn.example.com/x.bin", data.data(), data.size(), opts);
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -132,8 +132,8 @@ TEST_F(PutTest, PutPersistsRequestDefaults_StrategyHeadersCredentialsRetry) {
     opts.includeQueryString = 0;
     opts.naming = "uuid";
 
-    std::string key = cache->put("https://api.example.com/x.bin", data.data(), data.size(), opts);
-    auto entry = cache->getMetadata(key);
+    std::string cacheKey = cache->put("https://api.example.com/x.bin", data.data(), data.size(), opts);
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
 
     EXPECT_EQ(entry->strategy, CacheStrategy::StaleWhileRevalidate);
@@ -178,10 +178,10 @@ TEST_F(PutTest, GetCacheKeyOnly_ServesUrlLessEntryBeforeExpiry) {
     GetOptions putOpts;
     putOpts.cacheKey = "urlless:k1";
     putOpts.ttl = 60;
-    std::string key = cache->put("", data.data(), data.size(), putOpts);
+    std::string cacheKey = cache->put("", data.data(), data.size(), putOpts);
 
     GetOptions getOpts;
-    getOpts.cacheKey = key;
+    getOpts.cacheKey = cacheKey;
     GetResult result = cache->get("", getOpts);
     EXPECT_TRUE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 2);
@@ -193,13 +193,13 @@ TEST_F(PutTest, UrlLessExpired_CacheOnly_ReturnsMissNoFetch) {
     putOpts.cacheKey = "urlless:expires";
     putOpts.ttl = 0;  // expire immediately
     putOpts.strategy = CacheStrategy::CacheOnly;
-    std::string key = cache->put("", data.data(), data.size(), putOpts);
+    std::string cacheKey = cache->put("", data.data(), data.size(), putOpts);
 
     // Burn a millisecond so isExpired returns true (now >= expiresAt).
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
     GetOptions getOpts;
-    getOpts.cacheKey = key;
+    getOpts.cacheKey = cacheKey;
     GetResult result = cache->get("", getOpts);
     EXPECT_FALSE(result.fromCache);
     EXPECT_EQ(result.sizeBytes, 0);
@@ -328,11 +328,11 @@ TEST_F(PutFromPathTest, CopyMode_LeavesSourceInPlace) {
     auto src = makeSourceFile("payload-bytes-here");
     std::string url = "https://cdn.example.com/from-path-copy.bin";
 
-    std::string key = cache->putFromPath(url, src.string(), {}, /*move=*/false);
-    EXPECT_EQ(key, url);
+    std::string cacheKey = cache->putFromPath(url, src.string(), {}, /*move=*/false);
+    EXPECT_EQ(cacheKey, url);
     EXPECT_TRUE(fs::exists(src)) << "copy must not unlink the source";
 
-    auto entry = cache->getMetadata(key);
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->totalSize, 18);
     EXPECT_EQ(entry->cachedBytes, 18);
@@ -347,11 +347,11 @@ TEST_F(PutFromPathTest, MoveMode_RemovesSource) {
     auto src = makeSourceFile("move-me-into-cache");
     std::string url = "https://cdn.example.com/from-path-move.bin";
 
-    std::string key = cache->putFromPath(url, src.string(), {}, /*move=*/true);
-    EXPECT_EQ(key, url);
+    std::string cacheKey = cache->putFromPath(url, src.string(), {}, /*move=*/true);
+    EXPECT_EQ(cacheKey, url);
     EXPECT_FALSE(fs::exists(src)) << "move must unlink the source after install";
 
-    auto entry = cache->getMetadata(key);
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->totalSize, 18);
 }
@@ -362,10 +362,10 @@ TEST_F(PutFromPathTest, FilenameOverride_BeatsBasename) {
 
     GetOptions opts;
     opts.filename = "video.mp4";
-    std::string key = cache->putFromPath(url, src.string(), opts, false);
-    EXPECT_EQ(key, url);
+    std::string cacheKey = cache->putFromPath(url, src.string(), opts, false);
+    EXPECT_EQ(cacheKey, url);
 
-    auto entry = cache->getMetadata(key);
+    auto entry = cache->getMetadata(cacheKey);
     ASSERT_TRUE(entry.has_value());
     EXPECT_EQ(entry->filename, "video.mp4");
 
@@ -373,10 +373,10 @@ TEST_F(PutFromPathTest, FilenameOverride_BeatsBasename) {
 }
 
 TEST_F(PutFromPathTest, MissingSource_ReturnsEmptyKey) {
-    std::string key = cache->putFromPath("https://cdn.example.com/missing.bin",
+    std::string cacheKey = cache->putFromPath("https://cdn.example.com/missing.bin",
                                          "/tmp/this-does-not-exist-abc123.bin",
                                          {}, false);
-    EXPECT_EQ(key, "");
+    EXPECT_EQ(cacheKey, "");
     EXPECT_FALSE(cache->has("https://cdn.example.com/missing.bin"));
 }
 
@@ -392,9 +392,9 @@ TEST_F(PutFromPathTest, UrlLessWithCacheKey_StoresAndIsServable) {
     GetOptions opts;
     opts.cacheKey = "local:asset/1";
 
-    std::string key = cache->putFromPath("", src.string(), opts, /*move=*/true);
-    EXPECT_EQ(key, "local:asset/1");
-    EXPECT_TRUE(cache->has(key));
+    std::string cacheKey = cache->putFromPath("", src.string(), opts, /*move=*/true);
+    EXPECT_EQ(cacheKey, "local:asset/1");
+    EXPECT_TRUE(cache->has(cacheKey));
 
     GetOptions getOpts;
     getOpts.strategy = CacheStrategy::CacheOnly;
@@ -415,9 +415,9 @@ TEST_F(PutFromPathTest, SourceInsideCacheTree_Rejected) {
         std::ofstream out(badSrc, std::ios::binary);
         out << "no";
     }
-    std::string key = cache->putFromPath("https://cdn.example.com/x.bin",
+    std::string cacheKey = cache->putFromPath("https://cdn.example.com/x.bin",
                                          badSrc.string(), {}, false);
-    EXPECT_EQ(key, "");
+    EXPECT_EQ(cacheKey, "");
 }
 
 TEST_F(PutFromPathTest, ReplacePreviousPayload) {

@@ -364,7 +364,7 @@ TEST(TeeBuffer, ResizeIncreasesCapacity) {
 
     size_t larger = 4 * 1024 * 1024;  // 4 MB
     buf.resize("k", larger);
-    EXPECT_EQ(buf.capacityForKey("k"), larger);
+    EXPECT_EQ(buf.capacityForCacheKey("k"), larger);
 
     // Old data should still be readable
     uint8_t dest[200];
@@ -382,15 +382,15 @@ TEST(TeeBuffer, ResizeShrinksTruncatesOldData) {
     // Shrink to 512 - oldest 288 bytes should be evicted
     buf.resize("k", TEE_MIN_CAPACITY); // 512 KB is min, so 512 is below
     // Will clamp to TEE_MIN_CAPACITY
-    EXPECT_GE(buf.capacityForKey("k"), TEE_MIN_CAPACITY);
+    EXPECT_GE(buf.capacityForCacheKey("k"), TEE_MIN_CAPACITY);
 }
 
 TEST(TeeBuffer, ResizeClampedToMinMax) {
     TeeBuffer buf;
     buf.resize("k", 100);  // below min
-    EXPECT_EQ(buf.capacityForKey("k"), TEE_MIN_CAPACITY);
+    EXPECT_EQ(buf.capacityForCacheKey("k"), TEE_MIN_CAPACITY);
     buf.resize("k", 100ULL * 1024 * 1024);  // above max
-    EXPECT_EQ(buf.capacityForKey("k"), TEE_MAX_CAPACITY);
+    EXPECT_EQ(buf.capacityForCacheKey("k"), TEE_MAX_CAPACITY);
 }
 
 // --- computeTeeCapacity ---
@@ -478,7 +478,7 @@ TEST(TeeBuffer, CApi_ResizeTeeOnCache) {
     auto cap = mc_compute_tee_capacity(2LL * 1024 * 1024 * 1024, 10 * 60 * 1000.0);
     mc_resize_tee(ptr, "video.mp4", cap);
 
-    EXPECT_EQ(cache->teeBuffer().capacityForKey("video.mp4"), cap);
+    EXPECT_EQ(cache->teeBuffer().capacityForCacheKey("video.mp4"), cap);
 
     mc_destroy(ptr);
 }
@@ -494,6 +494,6 @@ TEST(TeeBuffer, MediaCacheTeeBufferAccessor) {
     EXPECT_EQ(tee.defaultCapacity(), TEE_DEFAULT_CAPACITY);
 
     tee.resize("key1", 4 * 1024 * 1024);
-    EXPECT_EQ(tee.capacityForKey("key1"), 4 * 1024 * 1024u);
-    EXPECT_EQ(tee.capacityForKey("key2"), TEE_DEFAULT_CAPACITY);
+    EXPECT_EQ(tee.capacityForCacheKey("key1"), 4 * 1024 * 1024u);
+    EXPECT_EQ(tee.capacityForCacheKey("key2"), TEE_DEFAULT_CAPACITY);
 }

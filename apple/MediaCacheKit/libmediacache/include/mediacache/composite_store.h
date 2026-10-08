@@ -29,7 +29,7 @@ namespace mediacache {
  *   coverage** (no second source of truth) so evicting a member's bytes simply
  *   makes it `present:false`. The member map is the *only* new persisted
  *   structure (sidecar `name = "members"`, schema identical to the web
- *   `${parentKey}:members` entry).
+ *   `${parentCacheKey}:members` entry).
  *
  * The member-map mutation (read -> allocate -> persist -> write bytes) is
  * serialised per parent by a per-parent mutex so concurrent/seeked fetches
@@ -92,25 +92,25 @@ public:
      * per-member TTL. Allocate + persist + byte write run under the per-parent
      * lock.
      */
-    void writeMember(const std::string& parentKey, const std::string& memberId,
+    void writeMember(const std::string& parentCacheKey, const std::string& memberId,
                      const uint8_t* data, size_t len, int64_t ttlSec = -1);
 
     /** Read a member's bytes, or nullopt if unknown or not fully present. */
-    std::optional<std::vector<uint8_t>> readMember(const std::string& parentKey,
+    std::optional<std::vector<uint8_t>> readMember(const std::string& parentCacheKey,
                                                    const std::string& memberId);
 
     /** True iff the member is known AND the RangeMap fully covers its slot. */
-    bool hasMember(const std::string& parentKey, const std::string& memberId);
+    bool hasMember(const std::string& parentCacheKey, const std::string& memberId);
 
     /** All known members with presence derived from current Layer-1 coverage. */
-    std::vector<MemberInfo> listMembers(const std::string& parentKey);
+    std::vector<MemberInfo> listMembers(const std::string& parentCacheKey);
 
     /**
      * Drop a member's bytes (`deleteRange` of its slot). The slot record is
      * retained so the member simply becomes `present:false` (matching web); in
      * Segmented mode this reclaims real disk for the now-empty segments.
      */
-    void evictMember(const std::string& parentKey, const std::string& memberId);
+    void evictMember(const std::string& parentCacheKey, const std::string& memberId);
 
     /** Member-id convention shared with web: `"<url>#<fromBytes>-<toBytes>"`. */
     static std::string byteRangeMemberId(const std::string& url, int64_t fromBytes,
@@ -140,10 +140,10 @@ private:
     std::mutex registryMutex_;
     std::unordered_map<std::string, std::shared_ptr<std::mutex>> parentLocks_;
 
-    std::shared_ptr<std::mutex> lockFor(const std::string& parentKey);
+    std::shared_ptr<std::mutex> lockFor(const std::string& parentCacheKey);
 
-    MemberMap loadMemberMap(const std::string& parentKey);
-    void saveMemberMap(const std::string& parentKey, const MemberMap& map);
+    MemberMap loadMemberMap(const std::string& parentCacheKey);
+    void saveMemberMap(const std::string& parentCacheKey, const MemberMap& map);
 };
 
 }  // namespace mediacache

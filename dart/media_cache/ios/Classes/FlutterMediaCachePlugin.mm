@@ -253,7 +253,7 @@ static inline NSData* nsDataArg(NSDictionary *args, NSString *key) {
 
 static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key":            [NSString stringWithUTF8String:e.key.c_str()],
+        @"key":            [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url":            [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize":      @(e.totalSize),
         @"cachedBytes":    @(e.cachedBytes),
@@ -265,7 +265,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
     }];
     dict[@"chunkIndex"] = @(e.chunkIndex);
     if (!e.evictionGranularity.empty()) {
-        auto chunks = cache->listChunks(e.key);
+        auto chunks = cache->listChunks(e.cacheKey);
         dict[@"cachedChunkCount"] = @((int)chunks.size());
         if (e.totalSize > 0 && e.chunkType == "progressive" && e.segmentSize > 0) {
             dict[@"chunkCount"] = @((int)((e.totalSize + e.segmentSize - 1) / e.segmentSize));
@@ -450,7 +450,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
             for (const auto& e : chunks) {
                 NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-                dict[@"key"] = [NSString stringWithUTF8String:e.key.c_str()];
+                dict[@"key"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
                 dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
                 dict[@"totalSize"] = @(e.totalSize);
                 dict[@"cachedBytes"] = @(e.cachedBytes);
@@ -517,7 +517,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         else if ([m isEqualToString:@"enqueueDownload"]) {
             auto* cache = toCache(llArg(args, @"cachePtr"));
             mediacache::DownloadRequest req;
-            req.key = [strArg(args, @"key") UTF8String];
+            req.cacheKey = [strArg(args, @"key") UTF8String];
             req.url = [strArg(args, @"url") UTF8String];
             req.fromBytes = llArg(args, @"fromBytes");
             req.toBytes = llArg(args, @"toBytes");
@@ -1024,7 +1024,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
         }
         else if ([m isEqualToString:@"videoMemberParentKey"]) {
             result([NSString stringWithUTF8String:
-                (*toVms(llArg(args, @"storePtr")))->parentKey().c_str()]);
+                (*toVms(llArg(args, @"storePtr")))->parentCacheKey().c_str()]);
         }
         else if ([m isEqualToString:@"videoMemberId"]) {
             auto id = (*toVms(llArg(args, @"storePtr")))->memberId(
@@ -1472,7 +1472,7 @@ static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const 
                 @"src":       [NSString stringWithUTF8String:r.uri.c_str()],
                 @"fromCache": @(r.fromCache),
                 @"sizeBytes": @(r.sizeBytes),
-                @"key":       [NSString stringWithUTF8String:r.key.c_str()],
+                @"key":       [NSString stringWithUTF8String:r.cacheKey.c_str()],
                 @"error":     r.error.empty() ? (id)[NSNull null] : [NSString stringWithUTF8String:r.error.c_str()],
             };
             // `{json, body}`: a network-only body crosses as a Uint8List
@@ -1868,7 +1868,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
         [weakSelf, capturedCachePtr, cache](const mediacache::CacheEvent& event) {
             FlutterMediaCachePlugin *strongSelf = weakSelf;
             if (!strongSelf) return;
-            NSString *k = [NSString stringWithUTF8String:event.key.c_str()];
+            NSString *k = [NSString stringWithUTF8String:event.cacheKey.c_str()];
             NSMutableDictionary *evt = [@{
                 @"cachePtr":      @(capturedCachePtr),
                 @"type":          @(static_cast<int>(event.type)),
@@ -1887,7 +1887,7 @@ static mediacache::GetOptions optsFromPutDict(NSDictionary *args,
             // so `cacheProgressStream` avoids a per-event round-trip (mirrors the
             // web/native `cacheProgress` shape).
             if (event.type == mediacache::EventType::CacheProgress) {
-                auto ranges = cache->getBufferedRanges(event.key);
+                auto ranges = cache->getBufferedRanges(event.cacheKey);
                 NSMutableArray *arr = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
                 for (const auto& r : ranges) {
                     [arr addObject:@(r.fromBytes)];
