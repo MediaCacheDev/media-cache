@@ -179,9 +179,9 @@ async function resolvePhysicalKey(
   }
 
   if (!backend.adapter.listCacheKeys) return null;
-  let allKeys: string[];
+  let allCacheKeys: string[];
   try {
-    allKeys = await backend.adapter.listCacheKeys();
+    allCacheKeys = await backend.adapter.listCacheKeys();
   } catch (err) {
     log.warn("storage.read_failed", {
       reason: "sw-list-keys",
@@ -192,7 +192,7 @@ async function resolvePhysicalKey(
     return null;
   }
   const suffix = NS_SEPARATOR + cacheKey + RANGEMAP_SUFFIX;
-  for (const k of allKeys) {
+  for (const k of allCacheKeys) {
     if (!k.endsWith(suffix)) continue;
     const ns = k.slice(0, k.length - (cacheKey + RANGEMAP_SUFFIX).length);
     const hit = await tryKey(ns + cacheKey);

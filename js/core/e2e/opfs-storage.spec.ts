@@ -189,8 +189,8 @@ test.describe("OPFSStorageAdapter - real browser", () => {
         roundTripped[cacheKey] = new TextDecoder().decode(data);
       }
 
-      const allKeys = await adapter.listCacheKeys();
-      return { roundTripped, keyCount: allKeys.length, expectedCount: cacheKeys.length };
+      const allCacheKeys = await adapter.listCacheKeys();
+      return { roundTripped, keyCount: allCacheKeys.length, expectedCount: cacheKeys.length };
     });
 
     expect(results.keyCount).toBe(results.expectedCount);

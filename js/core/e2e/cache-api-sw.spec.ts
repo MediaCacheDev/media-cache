@@ -134,8 +134,8 @@ test.describe("CacheApiStorageAdapter - real browser", () => {
         const data = await adapter.read(cacheKey);
         roundTripped[cacheKey] = new TextDecoder().decode(data);
       }
-      const allKeys = await adapter.listCacheKeys();
-      return { roundTripped, keyCount: allKeys.length, expected: cacheKeys.length };
+      const allCacheKeys = await adapter.listCacheKeys();
+      return { roundTripped, keyCount: allCacheKeys.length, expected: cacheKeys.length };
     });
     expect(results.keyCount).toBe(results.expected);
     for (const [cacheKey, val] of Object.entries(results.roundTripped)) {

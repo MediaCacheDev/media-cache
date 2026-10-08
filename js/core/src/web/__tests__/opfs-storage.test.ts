@@ -300,10 +300,10 @@ describe("OPFSStorageAdapter", () => {
       expect(new TextDecoder().decode(result!)).toBe(cacheKey);
     }
 
-    const allKeys = await storage.listCacheKeys();
-    expect(allKeys).toHaveLength(specialCacheKeys.length);
+    const allCacheKeys = await storage.listCacheKeys();
+    expect(allCacheKeys).toHaveLength(specialCacheKeys.length);
     for (const [, listed] of specialCacheKeys) {
-      expect(allKeys).toContain(listed);
+      expect(allCacheKeys).toContain(listed);
     }
   });
 

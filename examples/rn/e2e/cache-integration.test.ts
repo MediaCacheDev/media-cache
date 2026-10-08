@@ -894,7 +894,7 @@ describe("MediaCache Integration", () => {
       true,
       `JS totalRequests (${r.data?.jsTotalRequests}) must match native (${r.data?.nativeTotalRequests})`,
     );
-    assert.strictEqual(r.data?.allJsKeysInNative, true, "every JS-tracked key must be in native index");
+    assert.strictEqual(r.data?.allJsCacheKeysInNative, true, "every JS-tracked key must be in native index");
     assert.strictEqual(r.data?.allNativeCacheKeysInJs, true, "every native-index key must be in JS snapshot");
   });
 

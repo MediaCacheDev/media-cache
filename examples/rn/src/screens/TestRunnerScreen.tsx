@@ -2336,7 +2336,7 @@ export function TestRunnerScreen() {
           const nativeTotalRequests = nativeMetrics.totalRequests;
           const entriesMatch = jsEntryCount === nativeEntryCount;
           const metricsMatch = jsTotalRequests === nativeTotalRequests;
-          const allJsKeysInNative = urls.every((u) =>
+          const allJsCacheKeysInNative = urls.every((u) =>
             nativeList.some((e) => e.cacheKey === u),
           );
           const allNativeCacheKeysInJs = urls.every((u) => !!lastSnap.entries[u]);
@@ -2358,7 +2358,7 @@ export function TestRunnerScreen() {
               orderingViolations.length === 0 &&
               entriesMatch &&
               metricsMatch &&
-              allJsKeysInNative &&
+              allJsCacheKeysInNative &&
               allNativeCacheKeysInJs &&
               jsEntryCount === N,
             data: {
@@ -2382,7 +2382,7 @@ export function TestRunnerScreen() {
               nativeTotalRequests,
               entriesMatch,
               metricsMatch,
-              allJsKeysInNative,
+              allJsCacheKeysInNative,
               allNativeCacheKeysInJs,
             },
           };

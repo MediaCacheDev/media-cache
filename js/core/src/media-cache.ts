@@ -1718,13 +1718,13 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function clear(): Promise<void> {
     await ensureInitialized();
-    const allKeys = await config.storage.listCacheKeys();
-    for (const cacheKey of allKeys) {
+    const allCacheKeys = await config.storage.listCacheKeys();
+    for (const cacheKey of allCacheKeys) {
       await config.storage.delete(cacheKey);
     }
     metadata.clear();
     await metadata.persist();
-    log.info("cache.cleared", { count: allKeys.length });
+    log.info("cache.cleared", { count: allCacheKeys.length });
     emitter.emit({
       type: "cacheCleared",
       timestamp: Date.now(),
@@ -2209,8 +2209,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
     }
 
-    const allKeys = await config.storage.listCacheKeys();
-    for (const cacheKey of allKeys) {
+    const allCacheKeys = await config.storage.listCacheKeys();
+    for (const cacheKey of allCacheKeys) {
       if (isInternalKey(cacheKey)) continue;
 
       if (!metadata.has(cacheKey)) {
