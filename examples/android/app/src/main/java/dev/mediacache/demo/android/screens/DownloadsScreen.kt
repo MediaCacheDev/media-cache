@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 private data class DownloadItem(
-    val key: String,
+    val cacheKey: String,
     val url: String,
     val label: String,
     val priority: DownloadPriority = DownloadPriority.NORMAL
@@ -74,7 +74,7 @@ fun DownloadsScreen(cache: MediaCache) {
     val scope = rememberCoroutineScope()
     val downloadItems = remember {
         DemoConfig.IMAGE_URLS.mapIndexed { i, url ->
-            DownloadItem(key = url, url = url, label = "Image ${i + 1}")
+            DownloadItem(cacheKey = url, url = url, label = "Image ${i + 1}")
         }
     }
     val cachedBytesMap = remember { mutableStateMapOf<String, Long>() }
@@ -86,7 +86,7 @@ fun DownloadsScreen(cache: MediaCache) {
 
     fun refresh() {
         downloadItems.forEach { item ->
-            try { cachedBytesMap[item.key] = cache.cachedBytes(item.key) } catch (_: Exception) {}
+            try { cachedBytesMap[item.cacheKey] = cache.cachedBytes(item.cacheKey) } catch (_: Exception) {}
         }
         try { cachedBytesMap[DemoConfig.VIDEO_URL] = cache.cachedBytes(DemoConfig.VIDEO_URL) } catch (_: Exception) {}
         try { stats = cache.stats() } catch (_: Exception) {}
@@ -100,7 +100,7 @@ fun DownloadsScreen(cache: MediaCache) {
     DisposableEffect(Unit) {
         refresh()
         val structuralCb = object : EventCallback {
-            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+            override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
                 if (refreshScheduled.compareAndSet(false, true)) {
                     scope.launch {
                         delay(120)
@@ -113,9 +113,9 @@ fun DownloadsScreen(cache: MediaCache) {
         val ids = DOWNLOAD_STRUCTURAL_EVENTS.map { cache.on(it, structuralCb) }
         // Hot path: rich cache-level subscription carries bytesReceived/totalBytes.
         val progressUnsub = cache.on(MediaCache.EventType.DOWNLOAD_PROGRESS, SubscribeOptions()) { event ->
-            if (event.key.isEmpty()) return@on
-            cachedBytesMap[event.key] = if (event.bytesReceived > 0) event.bytesReceived else event.sizeBytes
-            if (event.totalBytes > 0) totalBytesMap[event.key] = event.totalBytes
+            if (event.cacheKey.isEmpty()) return@on
+            cachedBytesMap[event.cacheKey] = if (event.bytesReceived > 0) event.bytesReceived else event.sizeBytes
+            if (event.totalBytes > 0) totalBytesMap[event.cacheKey] = event.totalBytes
         }
         onDispose {
             ids.forEach { cache.removeEventListener(it) }
@@ -142,7 +142,7 @@ fun DownloadsScreen(cache: MediaCache) {
                 Button(onClick = {
                     downloadItems.forEach { item ->
                         cache.enqueueDownload(
-                            key = item.key,
+                            cacheKey = item.cacheKey,
                             url = item.url,
                             priority = DownloadPriority.NORMAL
                         )
@@ -171,7 +171,7 @@ fun DownloadsScreen(cache: MediaCache) {
         item {
             Button(onClick = {
                 cache.enqueueDownload(
-                    key = DemoConfig.VIDEO_URL,
+                    cacheKey = DemoConfig.VIDEO_URL,
                     url = DemoConfig.VIDEO_URL,
                     priority = DownloadPriority.LOW
                 )
@@ -183,13 +183,13 @@ fun DownloadsScreen(cache: MediaCache) {
             }
         }
 
-        items(downloadItems, key = { it.key }) { item ->
-            val cached = cachedBytesMap[item.key] ?: 0L
+        items(downloadItems, key = { it.cacheKey }) { item ->
+            val cached = cachedBytesMap[item.cacheKey] ?: 0L
             DownloadItemCard(
                 label = item.label,
                 url = item.url,
                 cachedBytes = cached,
-                totalBytes = totalBytesMap[item.key] ?: 0L
+                totalBytes = totalBytesMap[item.cacheKey] ?: 0L
             )
         }
 

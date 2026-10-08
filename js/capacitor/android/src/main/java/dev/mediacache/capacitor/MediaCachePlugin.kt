@@ -625,7 +625,7 @@ class MediaCachePlugin : Plugin() {
                 }
                 ret.put("fromCache", result?.fromCache ?: false)
                 ret.put("sizeBytes", result?.sizeBytes ?: 0)
-                ret.put("key", result?.key ?: "")
+                ret.put("key", result?.cacheKey ?: "")
                 call.resolve(ret)
             } catch (e: Exception) {
                 call.reject(e.message ?: "get failed")
@@ -637,8 +637,8 @@ class MediaCachePlugin : Plugin() {
     fun has(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        call.resolve(JSObject().put("value", cache.has(key)))
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        call.resolve(JSObject().put("value", cache.has(cacheKey)))
     }
 
     // ── Composite members (control-plane + opt-in Layer-2 bytes) ──────────
@@ -646,13 +646,13 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeWriteMember(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val parentCacheKey = call.getString("parentKey") ?: return call.reject("parentKey required")
         val memberId = call.getString("memberId") ?: return call.reject("memberId required")
         val data = decodeB64(call.getString("data"))
         val ttlSec = call.getLong("ttlSec")?.toLong() ?: -1L
         scope.launch(Dispatchers.IO) {
             try {
-                cache.composite(parentKey).write(memberId, data, ttlSec)
+                cache.composite(parentCacheKey).write(memberId, data, ttlSec)
                 call.resolve()
             } catch (e: Exception) { call.reject(e.message ?: "compositeWriteMember failed") }
         }
@@ -661,11 +661,11 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeReadMember(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val parentCacheKey = call.getString("parentKey") ?: return call.reject("parentKey required")
         val memberId = call.getString("memberId") ?: return call.reject("memberId required")
         scope.launch(Dispatchers.IO) {
             try {
-                val bytes = cache.composite(parentKey).read(memberId)
+                val bytes = cache.composite(parentCacheKey).read(memberId)
                 call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
             } catch (e: Exception) { call.reject(e.message ?: "compositeReadMember failed") }
         }
@@ -674,17 +674,17 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeHasMember(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val parentCacheKey = call.getString("parentKey") ?: return call.reject("parentKey required")
         val memberId = call.getString("memberId") ?: return call.reject("memberId required")
-        call.resolve(JSObject().put("value", cache.composite(parentKey).has(memberId)))
+        call.resolve(JSObject().put("value", cache.composite(parentCacheKey).has(memberId)))
     }
 
     @PluginMethod
     fun compositeListMembers(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val parentCacheKey = call.getString("parentKey") ?: return call.reject("parentKey required")
         val arr = JSArray()
-        cache.composite(parentKey).list().forEach { m ->
+        cache.composite(parentCacheKey).list().forEach { m ->
             arr.put(JSObject().apply {
                 put("id", m.id); put("offset", m.offset)
                 put("length", m.length); put("present", m.present)
@@ -696,9 +696,9 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeEvictMember(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val parentKey = call.getString("parentKey") ?: return call.reject("parentKey required")
+        val parentCacheKey = call.getString("parentKey") ?: return call.reject("parentKey required")
         val memberId = call.getString("memberId") ?: return call.reject("memberId required")
-        cache.composite(parentKey).evict(memberId)
+        cache.composite(parentCacheKey).evict(memberId)
         call.resolve()
     }
 
@@ -707,12 +707,12 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeWriteChunk(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val offset = call.getLong("offset")?.toLong() ?: -1L
         val data = decodeB64(call.getString("data"))
         scope.launch(Dispatchers.IO) {
             try {
-                cache.composite(key).writeChunk(offset, data)
+                cache.composite(cacheKey).writeChunk(offset, data)
                 call.resolve()
             } catch (e: Exception) { call.reject(e.message ?: "compositeWriteChunk failed") }
         }
@@ -721,12 +721,12 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeReadChunk(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val offset = call.getLong("offset")?.toLong() ?: -1L
         val length = call.getLong("length")?.toLong() ?: -1L
         scope.launch(Dispatchers.IO) {
             try {
-                val bytes = cache.composite(key).readChunk(offset, length)
+                val bytes = cache.composite(cacheKey).readChunk(offset, length)
                 call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
             } catch (e: Exception) { call.reject(e.message ?: "compositeReadChunk failed") }
         }
@@ -740,7 +740,7 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun readRange(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val fromBytes = call.getLong("fromBytes") ?: -1L
         val toBytes = call.getLong("toBytes") ?: -1L
         if (fromBytes < 0 || toBytes <= fromBytes) {
@@ -748,7 +748,7 @@ class MediaCachePlugin : Plugin() {
         }
         scope.launch(Dispatchers.IO) {
             try {
-                val bytes = cache.readRange(key, fromBytes, toBytes)
+                val bytes = cache.readRange(cacheKey, fromBytes, toBytes)
                 call.resolve(JSObject().put("data", bytes?.let { encodeB64(it) }))
             } catch (e: Exception) { call.reject(e.message ?: "readRange failed") }
         }
@@ -757,9 +757,9 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeGetRanges(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val arr = JSArray()
-        for (r in cache.composite(key).ranges()) {
+        for (r in cache.composite(cacheKey).ranges()) {
             arr.put(JSObject().put("fromBytes", r.fromBytes).put("toBytes", r.toBytes))
         }
         call.resolve(JSObject().put("ranges", arr))
@@ -768,12 +768,12 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun compositeEvictChunk(call: PluginCall) {
         val cache = caches[call.getString("cacheId")] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val offset = call.getLong("offset")?.toLong() ?: -1L
         val length = call.getLong("length")?.toLong() ?: -1L
         scope.launch(Dispatchers.IO) {
             try {
-                cache.composite(key).evictChunk(offset, length)
+                cache.composite(cacheKey).evictChunk(offset, length)
                 call.resolve()
             } catch (e: Exception) { call.reject(e.message ?: "compositeEvictChunk failed") }
         }
@@ -885,7 +885,7 @@ class MediaCachePlugin : Plugin() {
     @PluginMethod
     fun videoMemberParentKey(call: PluginCall) {
         val store = vmsOf(call) ?: return call.reject("store not found")
-        call.resolve(JSObject().put("parentKey", store.parentKey))
+        call.resolve(JSObject().put("parentKey", store.parentCacheKey))
     }
 
     @PluginMethod
@@ -1010,7 +1010,7 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
-                val key = cache.putBlocking(
+                val resolvedCacheKey = cache.putBlocking(
                     url,
                     bytes,
                     PutOptions(
@@ -1030,10 +1030,10 @@ class MediaCachePlugin : Plugin() {
                         version = if (opts.has("version")) opts.getString("version") else null,
                     ),
                 )
-                if (key.isEmpty()) {
+                if (resolvedCacheKey.isEmpty()) {
                     call.reject("put: native returned empty key")
                 } else {
-                    call.resolve(JSObject().put("key", key))
+                    call.resolve(JSObject().put("key", resolvedCacheKey))
                 }
             } catch (e: Exception) {
                 call.reject(e.message ?: "put failed")
@@ -1069,7 +1069,7 @@ class MediaCachePlugin : Plugin() {
                     obj.keys().forEach { k -> headersMap[k] = obj.getString(k) }
                 }
                 val includeQs: Boolean? = if (opts.has("includeQueryString")) opts.optBoolean("includeQueryString", true) else null
-                val key = cache.putFileBlocking(
+                val resolvedCacheKey = cache.putFileBlocking(
                     url,
                     srcPath,
                     move,
@@ -1090,10 +1090,10 @@ class MediaCachePlugin : Plugin() {
                         version = if (opts.has("version")) opts.getString("version") else null,
                     ),
                 )
-                if (key.isEmpty()) {
+                if (resolvedCacheKey.isEmpty()) {
                     call.reject("putFromPath: native returned empty key")
                 } else {
-                    call.resolve(JSObject().put("key", key))
+                    call.resolve(JSObject().put("key", resolvedCacheKey))
                 }
             } catch (e: Exception) {
                 call.reject(e.message ?: "putFromPath failed")
@@ -1105,8 +1105,8 @@ class MediaCachePlugin : Plugin() {
     fun getEntry(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        val entry = cache.getEntry(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        val entry = cache.getEntry(cacheKey)
         if (entry == null) {
             call.resolve()
         } else {
@@ -1120,11 +1120,11 @@ class MediaCachePlugin : Plugin() {
     fun getFailure(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val urlOrKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
+        val urlOrCacheKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
         val ret = JSObject()
         // `record` is always present, `null` when nothing is known: a bare null
         // cannot be a Capacitor result, so the shape has to be a wrapper.
-        val r = cache.getFailure(urlOrKey)
+        val r = cache.getFailure(urlOrCacheKey)
         if (r == null) {
             ret.put("record", org.json.JSONObject.NULL)
         } else {
@@ -1146,9 +1146,9 @@ class MediaCachePlugin : Plugin() {
     fun clearFailure(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val urlOrKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
+        val urlOrCacheKey = call.getString("urlOrKey") ?: return call.reject("urlOrKey required")
         val ret = JSObject()
-        ret.put("cleared", cache.clearFailure(urlOrKey))
+        ret.put("cleared", cache.clearFailure(urlOrCacheKey))
         call.resolve(ret)
     }
 
@@ -1167,8 +1167,8 @@ class MediaCachePlugin : Plugin() {
     fun invalidate(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        cache.invalidate(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        cache.invalidate(cacheKey)
         call.resolve()
     }
 
@@ -1206,8 +1206,8 @@ class MediaCachePlugin : Plugin() {
     fun pin(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        cache.pin(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        cache.pin(cacheKey)
         call.resolve()
     }
 
@@ -1215,8 +1215,8 @@ class MediaCachePlugin : Plugin() {
     fun unpin(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        cache.unpin(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        cache.unpin(cacheKey)
         call.resolve()
     }
 
@@ -1290,8 +1290,8 @@ class MediaCachePlugin : Plugin() {
     fun listChunks(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        val chunks = cache.listChunks(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        val chunks = cache.listChunks(cacheKey)
         val arr = JSArray()
         for (e in chunks) {
             arr.put(serializeCacheEntry(e))
@@ -1303,18 +1303,18 @@ class MediaCachePlugin : Plugin() {
     fun setVideoEvictionMode(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val mode = VideoShape.fromWire(call.getString("mode"))
             ?: return call.reject("mode ('whole' | 'chunk') required")
-        call.resolve(JSObject().put("value", cache.setVideoEvictionMode(key, mode)))
+        call.resolve(JSObject().put("value", cache.setVideoEvictionMode(cacheKey, mode)))
     }
 
     @PluginMethod
     fun getTotalSize(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        val size = NativeBridge.getTotalSize(cache.getNativePtr(), key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        val size = NativeBridge.getTotalSize(cache.getNativePtr(), cacheKey)
         call.resolve(JSObject().put("size", size))
     }
 
@@ -1338,11 +1338,11 @@ class MediaCachePlugin : Plugin() {
     fun enqueueDownload(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
         val priority = mapPriority(call.getString("priority", "normal") ?: "normal")
         cache.enqueueDownload(
-            key, url,
+            cacheKey, url,
             fromBytes = call.getLong("fromBytes")?.toLong() ?: -1,
             toBytes = call.getLong("toBytes")?.toLong() ?: -1,
             priority = priority,
@@ -1359,12 +1359,12 @@ class MediaCachePlugin : Plugin() {
     fun cancelDownload(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val requestId = call.getDouble("requestId")?.toLong() ?: 0L
         if (requestId != 0L) {
-            cache.cancelDownloadRequest(key, requestId)
+            cache.cancelDownloadRequest(cacheKey, requestId)
         } else {
-            cache.cancelDownload(key)
+            cache.cancelDownload(cacheKey)
         }
         call.resolve()
     }
@@ -1400,10 +1400,10 @@ class MediaCachePlugin : Plugin() {
     fun setPriority(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val priority = call.getInt("priority") ?: 1
         val prio = DownloadPriority.entries.getOrElse(priority) { DownloadPriority.NORMAL }
-        cache.setPriority(key, prio)
+        cache.setPriority(cacheKey, prio)
         call.resolve()
     }
 
@@ -1412,18 +1412,18 @@ class MediaCachePlugin : Plugin() {
      * (`NativeProgressCadence`) computed the finest `everyMs` across live
      * subscribers of `(kind, key)` and pushes the resolved value here; the
      * Kotlin SDK forwards it via JNI to the C++ coalescer. `kind`: 0 =
-     * downloadProgress, 1 = cacheProgress; `key` = cache key or `"*"`;
+     * downloadProgress, 1 = cacheProgress; `cacheKey` = cache key or `"*"`;
      * `intervalMs` / `minBytes` = resolved values (`-1` inherits the default).
      */
     @PluginMethod
     fun setProgressCadence(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val kind = call.getInt("kind") ?: 0
         val intervalMs = call.getInt("intervalMs") ?: -1
         val minBytes = (call.getInt("minBytes") ?: -1).toLong()
-        cache.setProgressCadence(kind, key, intervalMs, minBytes)
+        cache.setProgressCadence(kind, cacheKey, intervalMs, minBytes)
         call.resolve()
     }
 
@@ -1432,9 +1432,9 @@ class MediaCachePlugin : Plugin() {
     fun clearProgressCadence(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val kind = call.getInt("kind") ?: 0
-        cache.clearProgressCadence(kind, key)
+        cache.clearProgressCadence(kind, cacheKey)
         call.resolve()
     }
 
@@ -1549,19 +1549,19 @@ class MediaCachePlugin : Plugin() {
             val nativeId = NativeBridge.onEventKeyed(ptr, eventTypeInt, object : KeyedEventCallback {
                 override fun onEvent(
                     type: Int,
-                    key: String,
+                    cacheKey: String,
                     sizeBytes: Long,
                     percent: Double,
                     bytesReceived: Long,
                     totalBytes: Long,
                 ) = onEvent(
-                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes,
                     null, 0, 0, 0L,
                 )
 
                 override fun onEvent(
                     type: Int,
-                    key: String,
+                    cacheKey: String,
                     sizeBytes: Long,
                     percent: Double,
                     bytesReceived: Long,
@@ -1574,7 +1574,7 @@ class MediaCachePlugin : Plugin() {
                     val data = JSObject()
                     data.put("cacheId", cacheId)
                     data.put("type", reverseEventType(type))
-                    data.put("key", key)
+                    data.put("key", cacheKey)
                     data.put("sizeBytes", sizeBytes)
                     data.put("percent", percent)
                     data.put("bytesReceived", bytesReceived)
@@ -1640,7 +1640,7 @@ class MediaCachePlugin : Plugin() {
     fun createStreamingSession(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
         val url = call.getString("url") ?: return call.reject("url required")
 
         // Single streaming option bundle (StreamingSessionOptions): the `get()`
@@ -1655,7 +1655,7 @@ class MediaCachePlugin : Plugin() {
 
         val ptr = if (opts == null) {
             NativeBridge.createSession(
-                cache.getNativePtr(), key, url, downloadModeInt, cache.strategy.type
+                cache.getNativePtr(), cacheKey, url, downloadModeInt, cache.strategy.type
             )
         } else {
             // Full streaming option bundle → first-class cache entry. Signed-URL
@@ -1676,7 +1676,7 @@ class MediaCachePlugin : Plugin() {
             val strategy = mapRequestStrategy(opts) ?: cache.strategy
             val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
             NativeBridge.createSessionOpts(
-                cache.getNativePtr(), key, url, downloadModeInt,
+                cache.getNativePtr(), cacheKey, url, downloadModeInt,
                 strategy.type, strategyConfigJson(strategy),
                 opts.optLong("ttl", -1),
                 if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
@@ -1715,8 +1715,8 @@ class MediaCachePlugin : Plugin() {
         val url = call.getString("url") ?: return call.reject("url required")
         // Url-first: the key comes from options.cacheKey, falling back to the
         // URL (as the core get() does).
-        val optsForKey = call.getObject("options") ?: JSObject()
-        val key = optsForKey.optString("cacheKey", "").ifEmpty { null }
+        val optsForCacheKey = call.getObject("options") ?: JSObject()
+        val cacheKey = optsForCacheKey.optString("cacheKey", "").ifEmpty { null }
             ?: url
 
         // Single streaming option bundle (StreamingSessionOptions). Head warm is
@@ -1742,7 +1742,7 @@ class MediaCachePlugin : Plugin() {
         val timeouts = TransportTimeouts.fromJson(opts.optJSONObject("timeouts"))
 
         NativeBridge.prefetchStream(
-            cache.getNativePtr(), key, url,
+            cache.getNativePtr(), cacheKey, url,
             strategy.type, strategyConfigJson(strategy),
             opts.optLong("ttl", -1),
             if (opts.has("cacheKey")) opts.getString("cacheKey") else null,
@@ -1802,8 +1802,8 @@ class MediaCachePlugin : Plugin() {
     fun getBufferedRanges(call: PluginCall) {
         val cacheId = call.getString("cacheId") ?: return call.reject("cacheId required")
         val cache = caches[cacheId] ?: return call.reject("Cache not found")
-        val key = call.getString("key") ?: return call.reject("key required")
-        val ranges = cache.bufferedRanges(key)
+        val cacheKey = call.getString("key") ?: return call.reject("key required")
+        val ranges = cache.bufferedRanges(cacheKey)
         val arr = JSArray()
         for (r in ranges) {
             val obj = JSObject()
@@ -2308,13 +2308,13 @@ class MediaCachePlugin : Plugin() {
     }
 
     // Marshals a [dev.mediacache.CacheEntry] (the cache index/listing
-    // metadata record - `key`, `url`, `totalSize`, `cachedBytes`, …)
+    // metadata record - `cacheKey`, `url`, `totalSize`, `cachedBytes`, …)
     // into the JS-side wire format. NOT the resolved [dev.mediacache.CachedMedia]
     // returned by `cache.get()`, which only carries `{ src, fromCache,
     // sizeBytes, key }`.
     private fun serializeCacheEntry(e: dev.mediacache.CacheEntry): JSObject {
         val obj = JSObject()
-        obj.put("key", e.key)
+        obj.put("key", e.cacheKey)
         obj.put("url", e.url)
         obj.put("totalSize", e.totalSize)
         obj.put("cachedBytes", e.cachedBytes)

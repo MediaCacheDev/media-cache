@@ -81,10 +81,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             heldBodies.remove(token)?.media?.release()
         }
 
-        /** Every body [instanceId] handed out for [key], or for any key when it is null. */
-        private fun releaseHeld(instanceId: Int, key: String?) {
+        /** Every body [instanceId] handed out for [cacheKey], or for any key when it is null. */
+        private fun releaseHeld(instanceId: Int, cacheKey: String?) {
             heldBodies.entries.removeIf { (_, held) ->
-                val matches = held.instanceId == instanceId && (key == null || held.media.key == key)
+                val matches = held.instanceId == instanceId && (cacheKey == null || held.media.cacheKey == cacheKey)
                 if (matches) held.media.release()
                 matches
             }
@@ -153,11 +153,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     private var nextSessionId = 1
 
     /**
-     * Names a shared native subscription. A null [key] means "every key"; the
+     * Names a shared native subscription. A null [cacheKey] means "every key"; the
      * separator is a unit separator so it cannot collide with a cache key.
      */
-    private fun subKeyFor(eventType: Int, key: String?): String =
-        if (key == null) eventType.toString() else "$eventType\u001f$key"
+    private fun subKeyFor(eventType: Int, cacheKey: String?): String =
+        if (cacheKey == null) eventType.toString() else "$eventType\u001f$cacheKey"
 
     // ── Per-video member stores (stateful handles) + signed-URL round-trip ──
     private val videoStores = java.util.concurrent.ConcurrentHashMap<Int, dev.mediacache.VideoMemberStore>()
@@ -756,10 +756,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // --- Core API ---
 
     @ReactMethod
-    override fun has(instanceId: Double, key: String, promise: Promise) {
+    override fun has(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                promise.resolve(getInstance(instanceId.toInt()).has(key))
+                promise.resolve(getInstance(instanceId.toInt()).has(cacheKey))
             } catch (e: Exception) {
                 promise.reject("HAS_ERROR", e.message, e)
             }
@@ -846,7 +846,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     map.putString("src", result.src)
                     map.putBoolean("fromCache", result.fromCache)
                     map.putDouble("sizeBytes", result.sizeBytes.toDouble())
-                    map.putString("key", result.key)
+                    map.putString("key", result.cacheKey)
                     // A content:// src means no file holds the body (network-only,
                     // or an adapter that keeps no files); it opens only while the
                     // result is reachable, so hold it for JS.
@@ -885,13 +885,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    override fun releaseHeldBodies(instanceId: Double, key: String): Boolean {
-        releaseHeld(instanceId.toInt(), key)
+    override fun releaseHeldBodies(instanceId: Double, cacheKey: String): Boolean {
+        releaseHeld(instanceId.toInt(), cacheKey)
         return true
     }
 
     @ReactMethod
-    override fun readBytes(instanceId: Double, key: String, promise: Promise) {
+    override fun readBytes(instanceId: Double, cacheKey: String, promise: Promise) {
         // Bridge fallback for `CachedMedia.data()/.text()/.json()` when the
         // JSI host fn isn't installed. Returns base64; JS decodes to
         // ArrayBuffer.
@@ -907,19 +907,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.reject("READ_BYTES_ERROR", "Invalid instance")
                     return@execute
                 }
-                cache.mapFile(key).use { mapped ->
+                cache.mapFile(cacheKey).use { mapped ->
                     if (mapped == null) {
                         // No file: an adapter that keeps none stores the body
                         // anyway, so read it through the cache.
-                        val size = NativeBridge.getTotalSize(cache.getNativePtr(), key)
-                        val stored = if (size in 1..Int.MAX_VALUE) cache.readRange(key, 0, size) else null
+                        val size = NativeBridge.getTotalSize(cache.getNativePtr(), cacheKey)
+                        val stored = if (size in 1..Int.MAX_VALUE) cache.readRange(cacheKey, 0, size) else null
                         if (stored != null) {
                             promise.resolve(android.util.Base64.encodeToString(stored, android.util.Base64.NO_WRAP))
                             return@execute
                         }
                         promise.reject(
                             "READ_BYTES_NOT_FOUND",
-                            "No complete cached entry for key '$key'",
+                            "No complete cached entry for key '$cacheKey'",
                         )
                         return@execute
                     }
@@ -949,7 +949,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // and only falls through to these when the host fns aren't installed.
 
     @ReactMethod
-    override fun readRange(instanceId: Double, key: String, start: Double, end: Double, promise: Promise) {
+    override fun readRange(instanceId: Double, cacheKey: String, start: Double, end: Double, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -959,7 +959,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 // Canonical cross-mode read (spans segments in Segmented mode).
                 // `null` → "" so JS maps it to null (no implicit network fetch).
-                val bytes = cache.readRange(key, start.toLong(), end.toLong())
+                val bytes = cache.readRange(cacheKey, start.toLong(), end.toLong())
                 if (bytes == null || bytes.isEmpty()) {
                     promise.resolve("")
                 } else {
@@ -972,7 +972,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeWriteMember(instanceId: Double, parentKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise) {
+    override fun compositeWriteMember(instanceId: Double, parentCacheKey: String, memberId: String, dataBase64: String, ttlSec: Double, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -981,7 +981,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     return@execute
                 }
                 val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
-                cache.composite(parentKey).write(memberId, bytes, ttlSec.toLong())
+                cache.composite(parentCacheKey).write(memberId, bytes, ttlSec.toLong())
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPOSITE_ERROR", e.message, e)
@@ -990,7 +990,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeReadMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+    override fun compositeReadMember(instanceId: Double, parentCacheKey: String, memberId: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -998,7 +998,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.reject("COMPOSITE_ERROR", "Invalid instance")
                     return@execute
                 }
-                val bytes = cache.composite(parentKey).read(memberId)
+                val bytes = cache.composite(parentCacheKey).read(memberId)
                 if (bytes == null || bytes.isEmpty()) {
                     promise.resolve("")
                 } else {
@@ -1011,7 +1011,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeHasMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+    override fun compositeHasMember(instanceId: Double, parentCacheKey: String, memberId: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1019,7 +1019,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.resolve(false)
                     return@execute
                 }
-                promise.resolve(cache.composite(parentKey).has(memberId))
+                promise.resolve(cache.composite(parentCacheKey).has(memberId))
             } catch (e: Exception) {
                 promise.reject("COMPOSITE_ERROR", e.message, e)
             }
@@ -1027,7 +1027,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeListMembers(instanceId: Double, parentKey: String, promise: Promise) {
+    override fun compositeListMembers(instanceId: Double, parentCacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1036,7 +1036,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     return@execute
                 }
                 val out = Arguments.createArray()
-                for (m in cache.composite(parentKey).list()) {
+                for (m in cache.composite(parentCacheKey).list()) {
                     val map = Arguments.createMap()
                     map.putString("id", m.id)
                     map.putDouble("offset", m.offset.toDouble())
@@ -1052,7 +1052,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeEvictMember(instanceId: Double, parentKey: String, memberId: String, promise: Promise) {
+    override fun compositeEvictMember(instanceId: Double, parentCacheKey: String, memberId: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1060,7 +1060,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.reject("COMPOSITE_ERROR", "Invalid instance")
                     return@execute
                 }
-                cache.composite(parentKey).evict(memberId)
+                cache.composite(parentCacheKey).evict(memberId)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPOSITE_ERROR", e.message, e)
@@ -1071,7 +1071,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // ── Composite Layer-1 offset chunks (base64 bridge) ─────────────────
 
     @ReactMethod
-    override fun compositeWriteChunk(instanceId: Double, key: String, offset: Double, dataBase64: String, promise: Promise) {
+    override fun compositeWriteChunk(instanceId: Double, cacheKey: String, offset: Double, dataBase64: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1080,7 +1080,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     return@execute
                 }
                 val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT)
-                cache.composite(key).writeChunk(offset.toLong(), bytes)
+                cache.composite(cacheKey).writeChunk(offset.toLong(), bytes)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPOSITE_ERROR", e.message, e)
@@ -1089,7 +1089,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeReadChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+    override fun compositeReadChunk(instanceId: Double, cacheKey: String, offset: Double, length: Double, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1097,7 +1097,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.resolve("")
                     return@execute
                 }
-                val bytes = cache.composite(key).readChunk(offset.toLong(), length.toLong())
+                val bytes = cache.composite(cacheKey).readChunk(offset.toLong(), length.toLong())
                 if (bytes == null || bytes.isEmpty()) {
                     promise.resolve("")
                 } else {
@@ -1110,7 +1110,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeGetRanges(instanceId: Double, key: String, promise: Promise) {
+    override fun compositeGetRanges(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1119,7 +1119,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     return@execute
                 }
                 val out = Arguments.createArray()
-                for (r in cache.composite(key).ranges()) {
+                for (r in cache.composite(cacheKey).ranges()) {
                     out.pushDouble(r.fromBytes.toDouble())
                     out.pushDouble(r.toBytes.toDouble())
                 }
@@ -1131,7 +1131,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun compositeEvictChunk(instanceId: Double, key: String, offset: Double, length: Double, promise: Promise) {
+    override fun compositeEvictChunk(instanceId: Double, cacheKey: String, offset: Double, length: Double, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()]
@@ -1139,7 +1139,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     promise.reject("COMPOSITE_ERROR", "Invalid instance")
                     return@execute
                 }
-                cache.composite(key).evictChunk(offset.toLong(), length.toLong())
+                cache.composite(cacheKey).evictChunk(offset.toLong(), length.toLong())
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPOSITE_ERROR", e.message, e)
@@ -1182,7 +1182,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 val resolver: dev.mediacache.SignedUrlResolver? =
                     if (config.hasKey("hasResolver") && config.getBoolean("hasResolver")) {
-                        dev.mediacache.SignedUrlResolver { key -> resolveSignedUrlViaJs(instId, storeId, key) }
+                        dev.mediacache.SignedUrlResolver { cacheKey -> resolveSignedUrlViaJs(instId, storeId, cacheKey) }
                     } else null
 
                 val vmsConfig = dev.mediacache.VideoMemberStoreConfig(
@@ -1234,7 +1234,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      * `resolveSignedUrlReplyError`. Degrades to the original key (unsigned) on a
      * missing listener / timeout / error so the fetch can still proceed.
      */
-    private fun resolveSignedUrlViaJs(instanceId: Int, storeId: Int, key: String): dev.mediacache.SignedUrlResult {
+    private fun resolveSignedUrlViaJs(instanceId: Int, storeId: Int, cacheKey: String): dev.mediacache.SignedUrlResult {
         val requestId = nextSignedUrlRequestId.getAndIncrement()
         val queue = java.util.concurrent.ArrayBlockingQueue<SignedUrlReply>(1)
         pendingSignedUrls[requestId] = queue
@@ -1243,7 +1243,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 putInt("instanceId", instanceId)
                 putInt("storeId", storeId)
                 putInt("requestId", requestId)
-                putString("key", key)
+                putString("key", cacheKey)
             }
             try {
                 reactApplicationContext
@@ -1255,18 +1255,18 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // reason lives here, not in the response.
                 logFor(instanceId).warn(LogEvents.SIGNED_URL_RESOLVE_FAILED) {
                     mapOf(
-                        LogFields.CACHE_KEY to key,
+                        LogFields.CACHE_KEY to cacheKey,
                         LogFields.REASON to "js-emit-failed",
                         LogFields.ERROR to e.toString(),
                     )
                 }
-                return dev.mediacache.SignedUrlResult(key)
+                return dev.mediacache.SignedUrlResult(cacheKey)
             }
             val reply = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS)
             return if (reply == null || reply.failed || reply.url == null) {
                 logFor(instanceId).warn(LogEvents.SIGNED_URL_RESOLVE_FAILED) {
                     mapOf(
-                        LogFields.CACHE_KEY to key,
+                        LogFields.CACHE_KEY to cacheKey,
                         LogFields.REASON to when {
                             reply == null -> "js-resolver-timeout"
                             reply.failed -> "js-resolver-threw"
@@ -1274,7 +1274,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         },
                     )
                 }
-                dev.mediacache.SignedUrlResult(key)
+                dev.mediacache.SignedUrlResult(cacheKey)
             } else {
                 dev.mediacache.SignedUrlResult(reply.url, reply.expiresAt)
             }
@@ -1332,7 +1332,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         executor.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
-                promise.resolve(store.parentKey)
+                promise.resolve(store.parentCacheKey)
             } catch (e: Exception) {
                 promise.reject("VMS_ERROR", e.message, e)
             }
@@ -1454,10 +1454,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidate(instanceId: Double, key: String, promise: Promise) {
+    override fun invalidate(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                getInstance(instanceId.toInt()).invalidate(key)
+                getInstance(instanceId.toInt()).invalidate(cacheKey)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("INVALIDATE_ERROR", e.message, e)
@@ -1466,11 +1466,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun pin(instanceId: Double, key: String, promise: Promise) {
+    override fun pin(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
-                cache.pin(key)
+                cache.pin(cacheKey)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("ERROR", e.message, e)
@@ -1510,11 +1510,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun unpin(instanceId: Double, key: String, promise: Promise) {
+    override fun unpin(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()] ?: return@execute promise.reject("NOT_FOUND", "Cache not found")
-                cache.unpin(key)
+                cache.unpin(cacheKey)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("ERROR", e.message, e)
@@ -1523,13 +1523,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun setVideoEvictionMode(instanceId: Double, key: String, mode: String, promise: Promise) {
+    override fun setVideoEvictionMode(instanceId: Double, cacheKey: String, mode: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
                 val shape = VideoShape.fromWire(mode)
                     ?: throw IllegalArgumentException("unknown video eviction mode \"$mode\"")
-                promise.resolve(cache.setVideoEvictionMode(key, shape))
+                promise.resolve(cache.setVideoEvictionMode(cacheKey, shape))
             } catch (e: Exception) {
                 promise.reject("ERR_SET_VIDEO_EVICTION_MODE", e.message, e)
             }
@@ -1537,15 +1537,15 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun listChunks(instanceId: Double, key: String, promise: Promise) {
+    override fun listChunks(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = instances[instanceId.toInt()] ?: throw Exception("Instance not found")
-                val entries = cache.listChunks(key)
+                val entries = cache.listChunks(cacheKey)
                 val arr = Arguments.createArray()
                 for (e in entries) {
                     val obj = Arguments.createMap()
-                    obj.putString("key", e.key)
+                    obj.putString("key", e.cacheKey)
                     obj.putString("url", e.url)
                     obj.putDouble("totalSize", e.totalSize.toDouble())
                     obj.putDouble("cachedBytes", e.cachedBytes.toDouble())
@@ -1680,13 +1680,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     // Marshals a [dev.mediacache.CacheEntry] (the index/listing metadata
-    // record - `key`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
+    // record - `cacheKey`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
     // into the JS-side wire format. NOT to be confused with
     // [dev.mediacache.CachedMedia] which is the *resolved* result of
     // `cache.get()` and only carries `{ src, fromCache, sizeBytes, key }`.
     private fun entryToMap(entry: dev.mediacache.CacheEntry): WritableMap {
         val obj = Arguments.createMap()
-        obj.putString("key", entry.key)
+        obj.putString("key", entry.cacheKey)
         obj.putString("url", entry.url)
         obj.putDouble("totalSize", entry.totalSize.toDouble())
         obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
@@ -1930,8 +1930,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val cache = getInstance(instanceId.toInt())
                 val opts = putOptionsFromMap(options)
                 val bytes = android.util.Base64.decode(dataBase64, android.util.Base64.NO_WRAP)
-                val key = cache.putBlocking(if (url.isNullOrEmpty()) null else url, bytes, opts)
-                promise.resolve(key)
+                val cacheKey = cache.putBlocking(if (url.isNullOrEmpty()) null else url, bytes, opts)
+                promise.resolve(cacheKey)
             } catch (e: IllegalArgumentException) {
                 promise.reject("PUT_INVALID", e.message, e)
             } catch (e: Exception) {
@@ -1951,11 +1951,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 }
                 val cache = getInstance(instanceId.toInt())
                 val opts = putOptionsFromMap(options)
-                val key = cache.putFileBlocking(
+                val cacheKey = cache.putFileBlocking(
                     if (url.isNullOrEmpty()) null else url,
                     srcPath, move, opts,
                 )
-                promise.resolve(key)
+                promise.resolve(cacheKey)
             } catch (e: IllegalArgumentException) {
                 promise.reject("PUT_INVALID", e.message, e)
             } catch (e: Exception) {
@@ -1965,10 +1965,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun getEntry(instanceId: Double, key: String, promise: Promise) {
+    override fun getEntry(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                val entry = getInstance(instanceId.toInt()).getEntry(key)
+                val entry = getInstance(instanceId.toInt()).getEntry(cacheKey)
                 promise.resolve(entry?.let { entryToMap(it) })
             } catch (e: Exception) {
                 promise.reject("GET_ENTRY_ERROR", e.message, e)
@@ -1979,16 +1979,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // The fallback behind `cache.getEntrySync` where `__mc_index` is not
     // installed. Runs on the JS thread and holds it: one index lookup, no I/O.
     @ReactMethod(isBlockingSynchronousMethod = true)
-    override fun getEntrySync(instanceId: Double, key: String): String {
-        val entry = getInstance(instanceId.toInt()).getEntry(key) ?: return "null"
+    override fun getEntrySync(instanceId: Double, cacheKey: String): String {
+        val entry = getInstance(instanceId.toInt()).getEntry(cacheKey) ?: return "null"
         return readableMapToJson(entryToMap(entry)).toString()
     }
 
     @ReactMethod
-    override fun getFailure(instanceId: Double, urlOrKey: String, promise: Promise) {
+    override fun getFailure(instanceId: Double, urlOrCacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                val record = getInstance(instanceId.toInt()).getFailure(urlOrKey)
+                val record = getInstance(instanceId.toInt()).getFailure(urlOrCacheKey)
                 if (record == null) {
                     promise.resolve(null)
                 } else {
@@ -2010,10 +2010,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun clearFailure(instanceId: Double, urlOrKey: String, promise: Promise) {
+    override fun clearFailure(instanceId: Double, urlOrCacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                promise.resolve(getInstance(instanceId.toInt()).clearFailure(urlOrKey))
+                promise.resolve(getInstance(instanceId.toInt()).clearFailure(urlOrCacheKey))
             } catch (e: Exception) {
                 promise.reject("CLEAR_FAILURE_ERROR", e.message, e)
             }
@@ -2052,10 +2052,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun cancelDownload(instanceId: Double, key: String, promise: Promise) {
+    override fun cancelDownload(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
-                getInstance(instanceId.toInt()).cancelDownload(key)
+                getInstance(instanceId.toInt()).cancelDownload(cacheKey)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
@@ -2071,14 +2071,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     @ReactMethod
     override fun cancelDownloadRequest(
         instanceId: Double,
-        key: String,
+        cacheKey: String,
         requestId: Double,
         promise: Promise,
     ) {
         executor.execute {
             try {
                 getInstance(instanceId.toInt())
-                    .cancelDownloadRequest(key, requestId.toLong())
+                    .cancelDownloadRequest(cacheKey, requestId.toLong())
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("CANCEL_DOWNLOAD_ERROR", e.message, e)
@@ -2095,13 +2095,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      * the get path.
      */
     @ReactMethod
-    override fun setPriority(instanceId: Double, key: String, priority: Double, promise: Promise) {
+    override fun setPriority(instanceId: Double, cacheKey: String, priority: Double, promise: Promise) {
         executor.execute {
             try {
                 val prio = DownloadPriority.entries.getOrElse(priority.toInt()) {
                     DownloadPriority.NORMAL
                 }
-                getInstance(instanceId.toInt()).setPriority(key, prio)
+                getInstance(instanceId.toInt()).setPriority(cacheKey, prio)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("SET_PRIORITY_ERROR", e.message, e)
@@ -2146,7 +2146,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun createVideoSource(instanceId: Double, key: String, url: String, promise: Promise) {
+    override fun createVideoSource(instanceId: Double, cacheKey: String, url: String, promise: Promise) {
         executor.execute {
             try {
                 val result = getInstance(instanceId.toInt()).getBlocking(url)
@@ -2171,13 +2171,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // --- Streaming sessions ---
 
     @ReactMethod
-    override fun createStreamingSession(instanceId: Double, key: String, url: String, downloadMode: Double, cacheStrategy: String, promise: Promise) {
+    override fun createStreamingSession(instanceId: Double, cacheKey: String, url: String, downloadMode: Double, cacheStrategy: String, promise: Promise) {
         executor.execute {
             try {
                 val cache = getInstance(instanceId.toInt())
                 // Empty = the cache-level strategy.
                 val sessionPtr = NativeBridge.createSession(
-                    cache.getNativePtr(), key, url, downloadMode.toInt(), cacheStrategy.ifEmpty { cache.strategy.type },
+                    cache.getNativePtr(), cacheKey, url, downloadMode.toInt(), cacheStrategy.ifEmpty { cache.strategy.type },
                 )
                 val id = synchronized(this) {
                     val id = nextSessionId++
@@ -2193,7 +2193,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun createStreamingSessionWithOptions(
-        instanceId: Double, key: String, url: String, downloadMode: Double,
+        instanceId: Double, cacheKey: String, url: String, downloadMode: Double,
         options: ReadableMap, promise: Promise
     ) {
         executor.execute {
@@ -2203,7 +2203,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 val strategy = requestStrategy(options) ?: cache.strategy
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
-                val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
+                val optionsCacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
                     if (options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders")) 1 else 0
 
@@ -2255,8 +2255,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // Signed-URL resolution runs in JS (resolved URL passed as `url`),
                 // matching the get() path - so no resolver is sent across the bridge.
                 val sessionPtr = NativeBridge.createSessionOpts(
-                    ptr, key, url, downloadMode.toInt(),
-                    strategy.type, strategyConfigJson(strategy), ttl, cacheKey, ignoreServerHeaders,
+                    ptr, cacheKey, url, downloadMode.toInt(),
+                    strategy.type, strategyConfigJson(strategy), ttl, optionsCacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,
@@ -2279,7 +2279,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     @ReactMethod
     override fun prefetchStream(
-        instanceId: Double, key: String, url: String,
+        instanceId: Double, cacheKey: String, url: String,
         bytes: Double, seconds: Double, options: ReadableMap, promise: Promise
     ) {
         executor.execute {
@@ -2289,7 +2289,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
                 val strategy = requestStrategy(options) ?: cache.strategy
                 val ttl = if (options.hasKey("ttl")) options.getDouble("ttl").toLong() else -1L
-                val cacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
+                val optionsCacheKey = if (options.hasKey("cacheKey")) options.getString("cacheKey") else null
                 val ignoreServerHeaders =
                     if (options.hasKey("ignoreServerHeaders") && options.getBoolean("ignoreServerHeaders")) 1 else 0
 
@@ -2342,8 +2342,8 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     if (options.hasKey("bitrate")) options.getString("bitrate") else null)
 
                 NativeBridge.prefetchStream(
-                    ptr, key, url,
-                    strategy.type, strategyConfigJson(strategy), ttl, cacheKey, ignoreServerHeaders,
+                    ptr, cacheKey, url,
+                    strategy.type, strategyConfigJson(strategy), ttl, optionsCacheKey, ignoreServerHeaders,
                     tags, headerKeys.toTypedArray(), headerValues.toTypedArray(),
                     /* resolver */ null, pinned, includeQueryString,
                     retryConfigJson, priority, credentials, version, videoEvictionMode,
@@ -2374,16 +2374,16 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun getBufferedRanges(instanceId: Double, key: String, promise: Promise) {
+    override fun getBufferedRanges(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val id = instanceId.toInt()
                 val ptr = getInstance(id).getNativePtr()
-                val raw = NativeBridge.getBufferedRanges(ptr, key)
+                val raw = NativeBridge.getBufferedRanges(ptr, cacheKey)
                 // Trace, not debug: the buffer bar polls this while a video
                 // plays, so at any higher level it would drown the log.
                 logFor(id).trace(LogEvents.VIDEO_READ_PROGRESS) {
-                    mapOf(LogFields.CACHE_KEY to key, "rangeCount" to raw.size / 2)
+                    mapOf(LogFields.CACHE_KEY to cacheKey, "rangeCount" to raw.size / 2)
                 }
                 val arr = Arguments.createArray()
                 for (i in raw.indices step 2) {
@@ -2400,14 +2400,14 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun getTotalSize(instanceId: Double, key: String, promise: Promise) {
+    override fun getTotalSize(instanceId: Double, cacheKey: String, promise: Promise) {
         executor.execute {
             try {
                 val id = instanceId.toInt()
                 val ptr = getInstance(id).getNativePtr()
-                val size = NativeBridge.getTotalSize(ptr, key)
+                val size = NativeBridge.getTotalSize(ptr, cacheKey)
                 logFor(id).trace(LogEvents.VIDEO_READ_PROGRESS) {
-                    mapOf(LogFields.CACHE_KEY to key, LogFields.TOTAL_BYTES to size)
+                    mapOf(LogFields.CACHE_KEY to cacheKey, LogFields.TOTAL_BYTES to size)
                 }
                 promise.resolve(size.toDouble())
             } catch (e: Exception) {
@@ -2432,13 +2432,13 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // JS layer resolves the min across live subscribers and pushes only diffs.
     // A missing instance is a safe no-op (the cache is gone / being torn down).
     @ReactMethod
-    override fun setProgressCadence(instanceId: Double, kind: Double, key: String, intervalMs: Double, minBytes: Double) {
-        instances[instanceId.toInt()]?.setProgressCadence(kind.toInt(), key, intervalMs.toInt(), minBytes.toLong())
+    override fun setProgressCadence(instanceId: Double, kind: Double, cacheKey: String, intervalMs: Double, minBytes: Double) {
+        instances[instanceId.toInt()]?.setProgressCadence(kind.toInt(), cacheKey, intervalMs.toInt(), minBytes.toLong())
     }
 
     @ReactMethod
-    override fun clearProgressCadence(instanceId: Double, kind: Double, key: String) {
-        instances[instanceId.toInt()]?.clearProgressCadence(kind.toInt(), key)
+    override fun clearProgressCadence(instanceId: Double, kind: Double, cacheKey: String) {
+        instances[instanceId.toInt()]?.clearProgressCadence(kind.toInt(), cacheKey)
     }
 
     // --- Events ---
@@ -2451,7 +2451,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     /**
      * Per-key sibling of [on]. Registers against the C++ core's per-key
      * listener index (`EventEmitter::onForKey`, reached here through
-     * `NativeBridge.onEventForKey`) instead of the cache-wide one - which is
+     * `NativeBridge.onEventForCacheKey`) instead of the cache-wide one - which is
      * what the standalone Kotlin and Swift SDKs have always done.
      *
      * The gain is in the core, not on the wire. `hasListenersFor(type, key)`
@@ -2465,17 +2465,17 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     override fun onForKey(
         instanceId: Double,
         eventType: Double,
-        key: String,
+        cacheKey: String,
         promise: Promise,
     ) {
-        subscribe(instanceId, eventType, key, promise)
+        subscribe(instanceId, eventType, cacheKey, promise)
     }
 
-    /** Shared body of [on] / [onForKey]. A null [key] subscribes cache-wide. */
+    /** Shared body of [on] / [onForKey]. A null [cacheKey] subscribes cache-wide. */
     private fun subscribe(
         instanceId: Double,
         eventType: Double,
-        key: String?,
+        cacheKey: String?,
         promise: Promise,
     ) {
         // CRITICAL: listener registration runs synchronously on the React
@@ -2501,7 +2501,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             // regardless of how many JS listeners are attached - the
             // JS-side `NativeEventEmitter` filter fans back out to each
             // subscriber exactly once.
-            val subKey = subKeyFor(typeInt, key)
+            val subKey = subKeyFor(typeInt, cacheKey)
             var needsNativeRegistration = false
             val listenerId: Int
             synchronized(this) {
@@ -2521,25 +2521,25 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 // `bytesReceived` / `totalBytes`), not the subscription scope -
                 // both routes below use it so there is one callback body. Mind
                 // the two similar JNI names: `onEventKeyed` subscribes
-                // cache-wide with this rich payload, while `onEventForKey`
+                // cache-wide with this rich payload, while `onEventForCacheKey`
                 // subscribes to a single key. Same JNI cost either way; the C++
                 // side populates the extra fields zero-cost.
                 val callback = object : KeyedEventCallback {
                     override fun onEvent(
                         type: Int,
-                        key: String,
+                        cacheKey: String,
                         sizeBytes: Long,
                         percent: Double,
                         bytesReceived: Long,
                         totalBytes: Long,
                     ) = onEvent(
-                        type, key, sizeBytes, percent, bytesReceived,
+                        type, cacheKey, sizeBytes, percent, bytesReceived,
                         totalBytes, null, 0, 0, 0L,
                     )
 
                     override fun onEvent(
                         type: Int,
-                        key: String,
+                        cacheKey: String,
                         sizeBytes: Long,
                         percent: Double,
                         bytesReceived: Long,
@@ -2552,7 +2552,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         val params = Arguments.createMap()
                         params.putInt("instanceId", instId)
                         params.putInt("type", type)
-                        params.putString("key", key)
+                        params.putString("key", cacheKey)
                         params.putDouble("sizeBytes", sizeBytes.toDouble())
                         params.putDouble("percent", percent)
                         params.putDouble("bytesReceived", bytesReceived.toDouble())
@@ -2571,7 +2571,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         // (no JS→native `getBufferedRanges` round-trip). Resolved
                         // natively here on the emit thread; cheap RangeStore read.
                         if (type == MediaCache.EventType.CACHE_PROGRESS) {
-                            val raw = NativeBridge.getBufferedRanges(ptr, key)
+                            val raw = NativeBridge.getBufferedRanges(ptr, cacheKey)
                             val arr = Arguments.createArray()
                             var i = 0
                             while (i + 1 < raw.size) {
@@ -2595,7 +2595,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                             logFor(instId).debug(LogEvents.BRIDGE_CALL_FAILED) {
                                 mapOf(
                                     LogFields.METHOD to "emit:MediaCacheEvent",
-                                    LogFields.CACHE_KEY to key,
+                                    LogFields.CACHE_KEY to cacheKey,
                                     LogFields.ERROR to e.toString(),
                                 )
                             }
@@ -2603,10 +2603,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     }
                 }
                 val nativeId =
-                    if (key == null) {
+                    if (cacheKey == null) {
                         NativeBridge.onEventKeyed(ptr, typeInt, callback)
                     } else {
-                        NativeBridge.onEventForKey(ptr, key, typeInt, callback)
+                        NativeBridge.onEventForCacheKey(ptr, cacheKey, typeInt, callback)
                     }
                 synchronized(this) {
                     // Another thread may have raced us (e.g. via a parallel

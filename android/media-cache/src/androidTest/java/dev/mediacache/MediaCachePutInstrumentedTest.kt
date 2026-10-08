@@ -58,11 +58,11 @@ class MediaCachePutInstrumentedTest {
         val url = server.url("/blob.bin").toString()
         val data = "hello-put".toByteArray()
 
-        val key = cache.putBlocking(url, data)
-        assertEquals(url, key)
-        assertTrue(cache.has(key))
+        val cacheKey = cache.putBlocking(url, data)
+        assertEquals(url, cacheKey)
+        assertTrue(cache.has(cacheKey))
 
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull(entry)
         assertEquals(data.size.toLong(), entry!!.totalSize)
         assertEquals(url, entry.url)
@@ -82,10 +82,10 @@ class MediaCachePutInstrumentedTest {
     @Test
     fun putWithoutUrl_storesAndIsNonRefetchable() {
         val data = "url-less".toByteArray()
-        val key = cache.putBlocking(null, data, PutOptions(cacheKey = "https://urlless.test/k1"))
-        assertEquals("https://urlless.test/k1", key)
+        val cacheKey = cache.putBlocking(null, data, PutOptions(cacheKey = "https://urlless.test/k1"))
+        assertEquals("https://urlless.test/k1", cacheKey)
 
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull(entry)
         assertEquals("", entry!!.url)
         assertFalse(entry.requestDefaults.refetchable)
@@ -94,7 +94,7 @@ class MediaCachePutInstrumentedTest {
     @Test
     fun putPersistsRequestDefaultsOnEntry() {
         val url = server.url("/withopts.bin").toString()
-        val key = cache.putBlocking(
+        val cacheKey = cache.putBlocking(
             url, "x".toByteArray(),
             PutOptions(
                 strategy = CacheStrategy.StaleWhileRevalidate,
@@ -106,7 +106,7 @@ class MediaCachePutInstrumentedTest {
                 naming = "uuid",
             )
         )
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull(entry)
         val rd = entry!!.requestDefaults
         assertEquals(CacheStrategy.StaleWhileRevalidate, rd.strategy)
@@ -133,10 +133,10 @@ class MediaCachePutInstrumentedTest {
 
     @Test
     fun putWithoutUrl_thenCacheOnlyGet_returnsHit() {
-        val key = "https://urlless.test/cache-only"
-        cache.putBlocking(null, "abc".toByteArray(), PutOptions(cacheKey = key))
+        val cacheKey = "https://urlless.test/cache-only"
+        cache.putBlocking(null, "abc".toByteArray(), PutOptions(cacheKey = cacheKey))
 
-        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CacheOnly))
+        val r = cache.getBlocking(cacheKey, GetOptions(strategy = CacheStrategy.CacheOnly))
         assertNotNull(r)
         assertTrue(r!!.fromCache)
     }
@@ -163,11 +163,11 @@ class MediaCachePutInstrumentedTest {
         val src = makeSourceFile("src.bin", "file-payload-bytes")
         val url = server.url("/file-copy.bin").toString()
 
-        val key = cache.putFileBlocking(url, src.absolutePath, move = false)
-        assertEquals(url, key)
+        val cacheKey = cache.putFileBlocking(url, src.absolutePath, move = false)
+        assertEquals(url, cacheKey)
         assertTrue("source must survive copy", src.exists())
 
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull(entry)
         assertEquals(18L, entry!!.totalSize)
         assertEquals(src.name, entry.filename)
@@ -180,11 +180,11 @@ class MediaCachePutInstrumentedTest {
         val src = makeSourceFile("src.bin", "move-me")
         val url = server.url("/file-move.bin").toString()
 
-        val key = cache.putFileBlocking(url, src.absolutePath, move = true)
-        assertEquals(url, key)
+        val cacheKey = cache.putFileBlocking(url, src.absolutePath, move = true)
+        assertEquals(url, cacheKey)
         assertFalse("source must be removed on move", src.exists())
 
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull(entry)
         assertEquals(7L, entry!!.totalSize)
     }
@@ -194,12 +194,12 @@ class MediaCachePutInstrumentedTest {
         val src = makeSourceFile("from.bin", "xy")
         val url = server.url("/named.bin").toString()
 
-        val key = cache.putFileBlocking(
+        val cacheKey = cache.putFileBlocking(
             url, src.absolutePath, move = false,
             options = PutOptions(filename = "renamed.dat"),
         )
-        assertEquals(url, key)
-        val entry = cache.getEntry(key)
+        assertEquals(url, cacheKey)
+        val entry = cache.getEntry(cacheKey)
         assertEquals("renamed.dat", entry!!.filename)
         src.delete()
     }
@@ -232,13 +232,13 @@ class MediaCachePutInstrumentedTest {
     @Test
     fun putFile_urlLessWithCacheKey_servesFromCache() {
         val src = makeSourceFile("src.bin", "local-asset-bytes")
-        val key = cache.putFileBlocking(
+        val cacheKey = cache.putFileBlocking(
             null, src.absolutePath, move = true,
             options = PutOptions(cacheKey = "local:asset/42"),
         )
-        assertEquals("local:asset/42", key)
+        assertEquals("local:asset/42", cacheKey)
 
-        val r = cache.getBlocking(key, GetOptions(strategy = CacheStrategy.CacheOnly))
+        val r = cache.getBlocking(cacheKey, GetOptions(strategy = CacheStrategy.CacheOnly))
         assertNotNull(r)
         assertTrue(r!!.fromCache)
         assertEquals(17L, r.sizeBytes)

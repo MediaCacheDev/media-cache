@@ -38,7 +38,7 @@ class CachedMediaBodyTest {
             src = src,
             fromCache = true,
             sizeBytes = bytes.size.toLong(),
-            key = "https://cdn.example.com/$name",
+            cacheKey = "https://cdn.example.com/$name",
         )
     }
 
@@ -93,7 +93,7 @@ class CachedMediaBodyTest {
             src = "",
             fromCache = false,
             sizeBytes = 0,
-            key = "https://cdn.example.com/live.json",
+            cacheKey = "https://cdn.example.com/live.json",
             body = "{\"held\":\"in memory\"}".toByteArray(Charsets.UTF_8),
         )
         assertEquals("{\"held\":\"in memory\"}", media.text())
@@ -103,7 +103,7 @@ class CachedMediaBodyTest {
 
     @Test
     fun `the body stays out of equality`() {
-        val bare = CachedMedia(src = "", fromCache = false, sizeBytes = 0, key = "k")
+        val bare = CachedMedia(src = "", fromCache = false, sizeBytes = 0, cacheKey = "k")
         val withBody = CachedMedia("", false, 0, "k", byteArrayOf(1, 2, 3))
         assertEquals(bare, withBody)
         assertEquals(bare.hashCode(), withBody.hashCode())
@@ -129,7 +129,7 @@ class CachedMediaBodyTest {
             src = "${tempFolder.root.absolutePath}/does-not-exist.bin",
             fromCache = false,
             sizeBytes = 0,
-            key = "missing",
+            cacheKey = "missing",
         )
         assertThrows(IOException::class.java) { media.data() }
     }

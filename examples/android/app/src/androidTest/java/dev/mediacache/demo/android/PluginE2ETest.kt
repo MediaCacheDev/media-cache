@@ -144,11 +144,11 @@ class PluginE2ETest {
             ?: error("expected get() to succeed")
 
         assertTrue(
-            "expected key to start with 'demo/' but got '${result.key}'",
-            result.key.startsWith("demo/")
+            "expected key to start with 'demo/' but got '${result.cacheKey}'",
+            result.cacheKey.startsWith("demo/")
         )
         assertTrue(DemoPluginCounters.get("cacheKeyWillResolve") >= 1)
-        assertTrue(cache.has(result.key))
+        assertTrue(cache.has(result.cacheKey))
     }
 
     // ─── Eviction veto (cacheWillEvict) ────────────────────────────────

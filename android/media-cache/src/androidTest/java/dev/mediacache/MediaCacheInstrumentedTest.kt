@@ -83,7 +83,7 @@ class MediaCacheInstrumentedTest {
         )
         try {
             store.note("https://cdn.example.com/hls/master.m3u8?token=abc", isManifest = true)
-            assertEquals("my-video-id", store.parentKey)
+            assertEquals("my-video-id", store.parentCacheKey)
             assertEquals("manifest",
                 store.memberId("https://cdn.example.com/hls/master.m3u8?token=abc"))
         } finally {
@@ -101,13 +101,13 @@ class MediaCacheInstrumentedTest {
         val a = cache.createVideoMemberStore(VideoMemberStoreConfig(cacheKey = "shared-key"))
         a.note("https://cdn.example.com/hls/master.m3u8", isManifest = true)
         a.write(seg, bytes, MemberKind.SEGMENT)
-        assertEquals("shared-key", a.parentKey)
+        assertEquals("shared-key", a.parentCacheKey)
         a.close()
 
         val b = cache.createVideoMemberStore(VideoMemberStoreConfig(cacheKey = "shared-key"))
         try {
             b.note("https://cdn.example.com/hls/master.m3u8?token=other", isManifest = true)
-            assertEquals("shared-key", b.parentKey)
+            assertEquals("shared-key", b.parentCacheKey)
             assertArrayEquals(bytes, b.read(seg))
         } finally {
             b.close()
@@ -319,7 +319,7 @@ class MediaCacheInstrumentedTest {
 
         val entry = cache.getEntry(url("/entry.txt"))
         assertNotNull(entry)
-        assertEquals(url("/entry.txt"), entry!!.key)
+        assertEquals(url("/entry.txt"), entry!!.cacheKey)
         assertTrue(entry.createdAt > 0)
         assertTrue(entry.lastAccessedAt > 0)
     }
@@ -752,7 +752,7 @@ class MediaCacheInstrumentedTest {
 
         val result = fetchAssertOk("/mmap.txt")
 
-        val mapped = cache.mapFile(result.key)
+        val mapped = cache.mapFile(result.cacheKey)
         assertNotNull("mapFile should return non-null for a cached entry", mapped)
         mapped!!.use {
             assertEquals(bodyStr.length, it.size)
@@ -944,7 +944,7 @@ class MediaCacheInstrumentedTest {
         )
         for (t in types) {
             listenerIds += cache.on(t, object : EventCallback {
-                override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
                     counts.getOrPut(t) { java.util.concurrent.atomic.AtomicInteger(0) }.incrementAndGet()
                 }
             })

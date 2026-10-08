@@ -30,7 +30,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     private var playerView: PlayerView = PlayerView(context)
     private var player: ExoPlayer? = null
     private var ownedCache: MediaCache? = null
-    private var currentKey: String? = null
+    private var currentCacheKey: String? = null
     private var currentUrl: String? = null
     private var downloadMode = VideoDownloadMode.PROGRESSIVE
     private var cacheStrategy: CacheStrategy = CacheStrategy.CacheFirst
@@ -115,7 +115,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
     }
 
     fun setSource(
-        key: String, url: String, strategy: String, cacheSt: String,
+        cacheKey: String, url: String, strategy: String, cacheSt: String,
         streamOptionsJson: String? = null, videoEvictionMode: String? = null,
         format: String? = null
     ) {
@@ -139,11 +139,11 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
             parsed != null -> parsed.copy(videoEvictionMode = explicitMode)
             else -> dev.mediacache.StreamingSessionOptions(videoEvictionMode = explicitMode)
         }
-        if (currentKey == key && currentUrl == url && downloadMode == newPrefetch &&
+        if (currentCacheKey == cacheKey && currentUrl == url && downloadMode == newPrefetch &&
             cacheStrategy == newCacheSt &&
             streamOptions == newStreamOptions && explicitFormat == format
         ) return
-        currentKey = key
+        currentCacheKey = cacheKey
         currentUrl = url
         downloadMode = newPrefetch
         cacheStrategy = newCacheSt
@@ -279,7 +279,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         // the URL) becomes the composite parent identity so
                         // distinct manifest URLs share one video entry; a key
                         // equal to the URL keeps the legacy normalizeUrl parent.
-                        cacheKey = currentKey?.takeIf { it != url },
+                        cacheKey = currentCacheKey?.takeIf { it != url },
                         // Adaptive members are always chunk-stored, so only the
                         // eviction unit carries over from the session options.
                         videoEvictionMode = streamOptions?.videoEvictionMode,
@@ -298,7 +298,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                 // CACHE_PROGRESS subscription (and JS) read from.
                 val dsFactory = MediaCacheDataSourceFactory(
                     mc.getNativePtr(), downloadMode, cacheStrategy, streamOptions,
-                    currentKey)
+                    currentCacheKey)
                 ExoPlayer.Builder(context)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
                     .applyBitrate(context, streamOptions?.bitrate)
@@ -372,9 +372,9 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
         cacheProgressUnsub = null
         if (!reportCacheProgress) return
         val mc = streamCache ?: return
-        val key = currentKey ?: return
+        val cacheKey = currentCacheKey ?: return
         cacheProgressUnsub = try {
-            mc.onCacheProgress(key) { p ->
+            mc.onCacheProgress(cacheKey) { p ->
                 // The core callback may fire off the UI thread; hop back before
                 // emitting to JS.
                 post {

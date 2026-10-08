@@ -76,7 +76,7 @@ class HandleE2ETest {
     // ─── End-to-end round-trip with explicit cacheKey (user's case) ──────
     //
     // Mirrors the iOS test of the same name. Proves that when a user
-    // provides BOTH a URL and an explicit `cacheKey`, the Handle's `key`,
+    // provides BOTH a URL and an explicit `cacheKey`, the Handle's `cacheKey`,
     // the listener routing, and the put-time storage key all agree on
     // the explicit key - never the URL-derived one.
 
@@ -88,10 +88,10 @@ class HandleE2ETest {
         val handleExplicit = cache.handle(url, GetOptions(cacheKey = "mykey"))
         val handleUrlDerived = cache.handle(url)
 
-        assertEquals("mykey", handleExplicit.key)
+        assertEquals("mykey", handleExplicit.cacheKey)
         assertNotEquals(
             "URL-derived key must differ from the explicit one",
-            "mykey", handleUrlDerived.key,
+            "mykey", handleUrlDerived.cacheKey,
         )
 
         val explicitEvents = CopyOnWriteArrayList<CacheEvent>()
@@ -109,7 +109,7 @@ class HandleE2ETest {
             Thread.sleep(50)
 
             assertEquals(1, explicitEvents.size)
-            assertEquals("mykey", explicitEvents[0].key)
+            assertEquals("mykey", explicitEvents[0].cacheKey)
             assertEquals(
                 "URL-derived Handle wrongly received the explicit-key event",
                 0, urlEvents.size,
@@ -139,7 +139,7 @@ class HandleE2ETest {
             cache.put(url, data = ByteArray(1024) { 0xAB.toByte() })
             assertTrue("CACHE_STORED never arrived", latch.await(5, TimeUnit.SECONDS))
             assertEquals(1, received.size)
-            assertEquals(handle.key, received[0].key)
+            assertEquals(handle.cacheKey, received[0].cacheKey)
         } finally {
             off()
         }
@@ -161,7 +161,7 @@ class HandleE2ETest {
             Thread.sleep(50)
 
             assertEquals(1, aEvents.size)
-            assertEquals(handleA.key, aEvents[0].key)
+            assertEquals(handleA.cacheKey, aEvents[0].cacheKey)
         } finally {
             off()
         }
@@ -210,7 +210,7 @@ class HandleE2ETest {
         }
 
         assertEquals(EventType.CACHE_STORED, event.type)
-        assertEquals(handle.key, event.key)
+        assertEquals(handle.cacheKey, event.cacheKey)
     }
 
     // ─── hasListenersFor gate ────────────────────────────────────────────
@@ -218,27 +218,27 @@ class HandleE2ETest {
     @Test
     fun hasListenersFor_reflectsBothTiers() = runBlocking {
         val cache = makeCache()
-        val key = cache.cacheKey("https://example.com/has.bin")
+        val cacheKey = cache.cacheKey("https://example.com/has.bin")
 
-        assertFalse(cache.hasListeners(key, EventType.DOWNLOAD_PROGRESS))
+        assertFalse(cache.hasListeners(cacheKey, EventType.DOWNLOAD_PROGRESS))
 
-        val perKeyId = cache.onForKey(key, EventType.DOWNLOAD_PROGRESS,
+        val perCacheKeyId = cache.onForCacheKey(cacheKey, EventType.DOWNLOAD_PROGRESS,
             object : dev.mediacache.KeyedEventCallback {
                 override fun onEvent(
-                    type: Int, key: String, sizeBytes: Long, percent: Double,
+                    type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                     bytesReceived: Long, totalBytes: Long
                 ) {}
             })
-        assertTrue(cache.hasListeners(key, EventType.DOWNLOAD_PROGRESS))
-        cache.removeEventListener(perKeyId)
-        assertFalse(cache.hasListeners(key, EventType.DOWNLOAD_PROGRESS))
+        assertTrue(cache.hasListeners(cacheKey, EventType.DOWNLOAD_PROGRESS))
+        cache.removeEventListener(perCacheKeyId)
+        assertFalse(cache.hasListeners(cacheKey, EventType.DOWNLOAD_PROGRESS))
 
         // Cache-level listener wins for any key.
         val cacheLevelId = cache.on(EventType.DOWNLOAD_PROGRESS,
             object : dev.mediacache.EventCallback {
-                override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {}
+                override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {}
             })
-        assertTrue(cache.hasListeners(key, EventType.DOWNLOAD_PROGRESS))
+        assertTrue(cache.hasListeners(cacheKey, EventType.DOWNLOAD_PROGRESS))
         assertTrue(cache.hasListeners("anything-else", EventType.DOWNLOAD_PROGRESS))
         cache.removeEventListener(cacheLevelId)
     }

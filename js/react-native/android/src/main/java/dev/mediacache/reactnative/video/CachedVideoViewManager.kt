@@ -30,7 +30,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
     @ReactProp(name = "source")
     fun setSource(view: CachedVideoView, source: ReadableMap?) {
         source ?: return
-        val key = source.getString("key") ?: return
+        val cacheKey = source.getString("key") ?: return
         val url = source.getString("url") ?: return
         val strategy = source.getString("downloadMode") ?: "progressive"
         val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"
@@ -43,7 +43,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
         // Explicit adaptive-format override - wins over URL-extension sniffing so
         // signed / extensionless manifest URLs still route through VideoMemberStore.
         val format = if (source.hasKey("format")) source.getString("format") else null
-        view.setSource(key, url, strategy, cacheStrategy, streamOptionsJson, videoEvictionMode, format)
+        view.setSource(cacheKey, url, strategy, cacheStrategy, streamOptionsJson, videoEvictionMode, format)
     }
 
     @ReactProp(name = "paused")

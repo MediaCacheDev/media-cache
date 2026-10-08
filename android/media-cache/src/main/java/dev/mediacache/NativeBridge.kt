@@ -1,11 +1,11 @@
 package dev.mediacache
 
 interface EventCallback {
-    fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double)
+    fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double)
 }
 
 /**
- * Extended event callback used by per-key listeners (`onEventForKey`).
+ * Extended event callback used by per-key listeners (`onEventForCacheKey`).
  * Carries `bytesReceived` and `totalBytes` so subscribers built on top -
  * notably the [Handle] facade - can render byte-level progress without
  * a second native round-trip.
@@ -17,7 +17,7 @@ interface EventCallback {
 interface KeyedEventCallback {
     fun onEvent(
         type: Int,
-        key: String,
+        cacheKey: String,
         sizeBytes: Long,
         percent: Double,
         bytesReceived: Long,
@@ -43,7 +43,7 @@ interface KeyedEventCallback {
      */
     fun onEvent(
         type: Int,
-        key: String,
+        cacheKey: String,
         sizeBytes: Long,
         percent: Double,
         bytesReceived: Long,
@@ -53,7 +53,7 @@ interface KeyedEventCallback {
         consecutiveFailures: Int,
         suppressUntil: Long
     ) {
-        onEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes)
+        onEvent(type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes)
     }
 }
 
@@ -62,14 +62,14 @@ interface KeyedEventCallback {
  * `ranges` in the payload (flattened `[start0, end0, start1, end1, …]`), so a
  * buffer bar can render straight from the event with no `getBufferedRanges`
  * round-trip. Populated only on `CACHE_PROGRESS` subscriptions that opted in
- * via `wantsRanges` (see [NativeBridge.onEventForKeyRanges]); empty otherwise.
+ * via `wantsRanges` (see [NativeBridge.onEventForCacheKeyRanges]); empty otherwise.
  * Mirrors the iOS `MCCacheEvent.ranges` field and the web `cacheProgress`
  * `ranges` payload.
  */
 interface KeyedRangeEventCallback {
     fun onEvent(
         type: Int,
-        key: String,
+        cacheKey: String,
         sizeBytes: Long,
         percent: Double,
         bytesReceived: Long,
@@ -143,10 +143,10 @@ object NativeBridge {
     external fun runBackgroundSweep(ptr: Long): Int
 
     // Pin / Unpin
-    external fun pin(ptr: Long, key: String)
-    external fun unpin(ptr: Long, key: String)
-    external fun setVideoEvictionMode(ptr: Long, key: String, mode: String): Boolean
-    external fun listChunksJSON(ptr: Long, key: String): String
+    external fun pin(ptr: Long, cacheKey: String)
+    external fun unpin(ptr: Long, cacheKey: String)
+    external fun setVideoEvictionMode(ptr: Long, cacheKey: String, mode: String): Boolean
+    external fun listChunksJSON(ptr: Long, cacheKey: String): String
 
     // Connectivity
     external fun createConnectivityObserver(): Long
@@ -154,17 +154,17 @@ object NativeBridge {
     external fun setOnline(observerPtr: Long, online: Boolean)
 
     // Data path
-    /** Blocking read of what the cache holds for [key]; never a network-only session's bytes. */
-    external fun readBlocking(ptr: Long, key: String, offset: Long,
+    /** Blocking read of what the cache holds for [cacheKey]; never a network-only session's bytes. */
+    external fun readBlocking(ptr: Long, cacheKey: String, offset: Long,
                               buffer: ByteArray, bufferOffset: Int, length: Int): Int
-    external fun getTotalSize(ptr: Long, key: String): Long
+    external fun getTotalSize(ptr: Long, cacheKey: String): Long
 
     // Zero-copy mmap
-    external fun mapFile(ptr: Long, key: String): Long
+    external fun mapFile(ptr: Long, cacheKey: String): Long
     external fun getMapBuffer(handle: Long): java.nio.ByteBuffer?
     external fun unmapFile(handle: Long)
-    external fun requestRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long)
-    external fun hasRange(ptr: Long, key: String, fromBytes: Long, toBytes: Long): Boolean
+    external fun requestRange(ptr: Long, cacheKey: String, fromBytes: Long, toBytes: Long)
+    external fun hasRange(ptr: Long, cacheKey: String, fromBytes: Long, toBytes: Long): Boolean
 
     // Cache strategies. A strategy crosses as its type name plus its options as
     // a JSON object of scalars; a null type leaves the choice to the entry's
@@ -174,7 +174,7 @@ object NativeBridge {
     external fun isKnownStrategyType(type: String): Boolean
 
     // Streaming sessions (strategy-aware)
-    external fun createSession(ptr: Long, key: String, url: String, downloadMode: Int, cacheStrategy: String? = null): Long
+    external fun createSession(ptr: Long, cacheKey: String, url: String, downloadMode: Int, cacheStrategy: String? = null): Long
 
     /**
      * Streaming session with the full per-request option bundle - makes the
@@ -184,9 +184,9 @@ object NativeBridge {
      * [chunkSizeBytes]; null/0 = inherit the cache-level setting).
      */
     external fun createSessionOpts(
-        ptr: Long, key: String, url: String, downloadMode: Int,
+        ptr: Long, cacheKey: String, url: String, downloadMode: Int,
         strategy: String?, strategyConfigJson: String?, ttl: Long,
-        cacheKey: String?, ignoreServerHeaders: Int,
+        optionsCacheKey: String?, ignoreServerHeaders: Int,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
         pinned: Int, includeQueryString: Int,
@@ -203,9 +203,9 @@ object NativeBridge {
     ): Long
     // Detached feed-warm - registers the entry + warms the head, no handle.
     external fun prefetchStream(
-        ptr: Long, key: String, url: String,
+        ptr: Long, cacheKey: String, url: String,
         strategy: String?, strategyConfigJson: String?, ttl: Long,
-        cacheKey: String?, ignoreServerHeaders: Int,
+        optionsCacheKey: String?, ignoreServerHeaders: Int,
         tags: Array<String>, headerKeys: Array<String>, headerValues: Array<String>,
         resolver: Any?,
         pinned: Int, includeQueryString: Int,
@@ -243,25 +243,25 @@ object NativeBridge {
     external fun sessionAbort(sessionPtr: Long)
 
     // Query
-    external fun getBufferedRanges(ptr: Long, key: String): LongArray
-    external fun getCachedBytes(ptr: Long, key: String): Long
-    external fun isComplete(ptr: Long, key: String, totalSize: Long): Boolean
-    external fun deleteKey(ptr: Long, key: String)
+    external fun getBufferedRanges(ptr: Long, cacheKey: String): LongArray
+    external fun getCachedBytes(ptr: Long, cacheKey: String): Long
+    external fun isComplete(ptr: Long, cacheKey: String, totalSize: Long): Boolean
+    external fun deleteCacheKey(ptr: Long, cacheKey: String)
     external fun deleteAll(ptr: Long)
     external fun getIndexJSON(ptr: Long): String
-    external fun getEntryJSON(ptr: Long, key: String): String?
+    external fun getEntryJSON(ptr: Long, cacheKey: String): String?
 
     // Downloads
-    external fun enqueueDownload(ptr: Long, key: String, url: String,
+    external fun enqueueDownload(ptr: Long, cacheKey: String, url: String,
                                   fromBytes: Long, toBytes: Long, priority: Int)
-    external fun cancelDownload(ptr: Long, key: String)
+    external fun cancelDownload(ptr: Long, cacheKey: String)
     /**
-     * Withdraw one caller's interest in `key` and stop the download only if
+     * Withdraw one caller's interest in `cacheKey` and stop the download only if
      * nobody else is waiting on it. `requestId` is the id that caller's `get`
      * carried; `0`, or an unknown id with nothing else registered, behaves as
      * [cancelDownload].
      */
-    external fun cancelDownloadRequest(ptr: Long, key: String, requestId: Long)
+    external fun cancelDownloadRequest(ptr: Long, cacheKey: String, requestId: Long)
     external fun cancelAllDownloads(ptr: Long)
 
     /**
@@ -270,16 +270,16 @@ object NativeBridge {
      * inside the priority queue so a higher-priority caller can jump
      * ahead. No-op if the key has no in-flight download.
      */
-    external fun setPriority(ptr: Long, key: String, priority: Int)
+    external fun setPriority(ptr: Long, cacheKey: String, priority: Int)
 
     /**
      * Subscription-driven producer cadence (design §10). `kind` 0=download,
-     * 1=cache; `key` is the cache key or `"*"` for a global floor; `intervalMs`
+     * 1=cache; `cacheKey` is the cache key or `"*"` for a global floor; `intervalMs`
      * / `minBytes` are the resolved values (`-1` inherits the configured
      * default). The JS/Kotlin layer computes the min across live subscribers.
      */
-    external fun setProgressCadence(ptr: Long, kind: Int, key: String, intervalMs: Int, minBytes: Long)
-    external fun clearProgressCadence(ptr: Long, kind: Int, key: String)
+    external fun setProgressCadence(ptr: Long, kind: Int, cacheKey: String, intervalMs: Int, minBytes: Long)
+    external fun clearProgressCadence(ptr: Long, kind: Int, cacheKey: String)
 
     // Stats / Metrics
     external fun getStatsJSON(ptr: Long): String
@@ -290,8 +290,8 @@ object NativeBridge {
 
     // Negative cache (docs/negative-caching-design.md)
     /** The failure record for a URL or key as JSON; `null` when none is held. */
-    external fun getFailureJSON(ptr: Long, urlOrKey: String): String?
-    external fun clearFailure(ptr: Long, urlOrKey: String): Boolean
+    external fun getFailureJSON(ptr: Long, urlOrCacheKey: String): String?
+    external fun clearFailure(ptr: Long, urlOrCacheKey: String): Boolean
     external fun clearFailures(ptr: Long): Int
 
     // Main API
@@ -333,7 +333,7 @@ object NativeBridge {
      * body leaks.
      */
     external fun takeBody(handle: Long): ByteArray?
-    external fun has(ptr: Long, key: String): Boolean
+    external fun has(ptr: Long, cacheKey: String): Boolean
 
     /**
      * Insert a fully-formed blob (no fetch). Mirrors `MediaCache::put` in
@@ -373,7 +373,7 @@ object NativeBridge {
         credentials: String?, naming: String?, filename: String?, version: String?
     ): String?
 
-    external fun invalidate(ptr: Long, key: String)
+    external fun invalidate(ptr: Long, cacheKey: String)
     external fun invalidateMany(ptr: Long, keys: Array<String>): Int
     external fun invalidateByTag(ptr: Long, tag: String): Int
     /** `removeOrphans` is three-state: negative inherits the cache's config. */
@@ -400,9 +400,9 @@ object NativeBridge {
      * hash lookup, no key comparison runs in the hot path. Returns a
      * listener id that maps to the same `removeEvent` table as `onEvent`.
      */
-    external fun onEventForKey(
+    external fun onEventForCacheKey(
         ptr: Long,
-        key: String,
+        cacheKey: String,
         eventType: Int,
         callback: KeyedEventCallback
     ): Int
@@ -414,11 +414,11 @@ object NativeBridge {
      * at the C++ `EventEmitter` so ranges are only materialised for opted-in
      * keys); when false `ranges` is always empty. Used by [MediaCache.onCacheProgress]
      * to drive a buffer bar without a `getBufferedRanges` round-trip. Returns a
-     * listener id that maps to the same `removeEvent` table as [onEventForKey].
+     * listener id that maps to the same `removeEvent` table as [onEventForCacheKey].
      */
-    external fun onEventForKeyRanges(
+    external fun onEventForCacheKeyRanges(
         ptr: Long,
-        key: String,
+        cacheKey: String,
         eventType: Int,
         wantsRanges: Boolean,
         callback: KeyedRangeEventCallback
@@ -429,7 +429,7 @@ object NativeBridge {
      * OR per-key listener is registered for `(eventType, key)`. Lets host
      * code skip building expensive event payloads when nobody is watching.
      */
-    external fun hasListenersForKey(ptr: Long, key: String, eventType: Int): Boolean
+    external fun hasListenersForCacheKey(ptr: Long, cacheKey: String, eventType: Int): Boolean
 
     /**
      * Resolve the cache key for `(url, options)` *without* dispatching a
@@ -447,7 +447,7 @@ object NativeBridge {
 
     // Tee buffer
     external fun computeTeeCapacity(totalSize: Long, durationMs: Double): Long
-    external fun resizeTee(ptr: Long, key: String, capacity: Long)
+    external fun resizeTee(ptr: Long, cacheKey: String, capacity: Long)
 
     // OkHttp platform HTTP
     external fun createOkHttpPlatformHttp(httpExecutor: Any): Long
@@ -473,22 +473,22 @@ object NativeBridge {
 
     // ── Composite members (one cache entry, many parts) ────────────────
     external fun compositeWriteMember(
-        ptr: Long, parentKey: String, memberId: String, data: ByteArray, ttlSec: Long
+        ptr: Long, parentCacheKey: String, memberId: String, data: ByteArray, ttlSec: Long
     )
-    external fun compositeReadMember(ptr: Long, parentKey: String, memberId: String): ByteArray?
-    external fun compositeHasMember(ptr: Long, parentKey: String, memberId: String): Boolean
+    external fun compositeReadMember(ptr: Long, parentCacheKey: String, memberId: String): ByteArray?
+    external fun compositeHasMember(ptr: Long, parentCacheKey: String, memberId: String): Boolean
     /** JSON array of `{id, offset, len, present}`. */
-    external fun compositeListMembers(ptr: Long, parentKey: String): String
-    external fun compositeEvictMember(ptr: Long, parentKey: String, memberId: String)
+    external fun compositeListMembers(ptr: Long, parentCacheKey: String): String
+    external fun compositeEvictMember(ptr: Long, parentCacheKey: String, memberId: String)
     external fun compositeByteRangeMemberId(url: String, fromBytes: Long, toBytes: Long): String
 
     // ── Composite Layer-1 offset chunks (opt-in byte read/write) ───────────
-    external fun compositeWriteChunk(ptr: Long, key: String, offset: Long, data: ByteArray)
+    external fun compositeWriteChunk(ptr: Long, cacheKey: String, offset: Long, data: ByteArray)
     /** Non-blocking present-or-null read of `[offset, offset+length)`. */
-    external fun compositeReadChunk(ptr: Long, key: String, offset: Long, length: Long): ByteArray?
+    external fun compositeReadChunk(ptr: Long, cacheKey: String, offset: Long, length: Long): ByteArray?
     /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
-    external fun compositeGetRanges(ptr: Long, key: String): LongArray
-    external fun compositeEvictChunk(ptr: Long, key: String, offset: Long, length: Long)
+    external fun compositeGetRanges(ptr: Long, cacheKey: String): LongArray
+    external fun compositeEvictChunk(ptr: Long, cacheKey: String, offset: Long, length: Long)
 
     // ── VideoMemberStore (per-video) ───────────────────────────────────
     // `resolver` is a [SignedUrlResolver] (or null to inherit the cache-level
@@ -507,7 +507,7 @@ object NativeBridge {
     ): Long
     external fun destroyVideoMemberStore(storePtr: Long)
     external fun videoMemberNote(storePtr: Long, url: String, isManifest: Boolean)
-    external fun videoMemberParentKey(storePtr: Long): String
+    external fun videoMemberParentCacheKey(storePtr: Long): String
     external fun videoMemberId(storePtr: Long, url: String, fromBytes: Long, toBytes: Long): String
     external fun videoMemberRead(storePtr: Long, url: String, fromBytes: Long, toBytes: Long): ByteArray?
     external fun videoMemberWrite(

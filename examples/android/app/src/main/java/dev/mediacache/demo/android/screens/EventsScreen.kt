@@ -62,7 +62,7 @@ private data class CacheEvent(
     val type: Int,
     val label: String,
     val color: Color,
-    val key: String = "",
+    val cacheKey: String = "",
     val sizeBytes: Long = 0,
     val percent: Double = 0.0,
 )
@@ -129,12 +129,12 @@ fun EventsScreen(cache: MediaCache) {
         if (!monitoring) return@DisposableEffect onDispose { }
         scope.launch { try { lastMetrics = cache.metrics() } catch (_: Exception) {} }
         val callback = object : EventCallback {
-            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+            override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
                 val (label, color) = eventInfo(type)
                 scope.launch {
                     events.add(0, CacheEvent(
                         type = type, label = label, color = color,
-                        key = key, sizeBytes = sizeBytes, percent = percent,
+                        cacheKey = cacheKey, sizeBytes = sizeBytes, percent = percent,
                     ))
                     if (events.size > 200) events.removeAt(events.lastIndex)
                 }
@@ -217,7 +217,7 @@ fun EventsScreen(cache: MediaCache) {
 
                 Button(onClick = {
                     DemoConfig.IMAGE_URLS.forEach { url ->
-                        cache.enqueueDownload(key = url, url = url)
+                        cache.enqueueDownload(cacheKey = url, url = url)
                     }
                 }) {
                     Icon(Icons.Default.CloudDownload, contentDescription = null)
@@ -308,7 +308,7 @@ private fun EventCard(event: CacheEvent, timeFormat: SimpleDateFormat) {
                     )
                 }
                 Text(
-                    if (event.key.isEmpty()) "-" else event.key.take(60),
+                    if (event.cacheKey.isEmpty()) "-" else event.cacheKey.take(60),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

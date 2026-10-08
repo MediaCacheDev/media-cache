@@ -412,7 +412,7 @@ class VideoPlaybackE2ETest {
 
         val s = PlayerSession(factory, url)
         val controller = ProgressiveBufferController(
-            player = s.player, factory = factory, cache = cache, key = url
+            player = s.player, factory = factory, cache = cache, cacheKey = url
         )
         onMainSync { controller.start() }
 
@@ -549,8 +549,8 @@ class VideoPlaybackE2ETest {
     private fun compositeMembers(manifestUrl: String): List<String> {
         // The parent entry's key may differ from the raw URL (cacheKey rules) -
         // find it via the index.
-        val parentKey = cache.listAll().firstOrNull { it.url == manifestUrl }?.key ?: manifestUrl
-        return cache.composite(parentKey).list().map { it.id }
+        val parentCacheKey = cache.listAll().firstOrNull { it.url == manifestUrl }?.cacheKey ?: manifestUrl
+        return cache.composite(parentCacheKey).list().map { it.id }
     }
 
     /** V3.1 - cold HLS VOD play; composite members = playlists + segments. */

@@ -138,10 +138,10 @@ class EvictionPolicyE2ETest {
         // All four MUST remain - the policy refuses to surrender any
         // candidate, so the eviction pass has nothing to remove even
         // though we're over budget.
-        for (key in listOf("a", "b", "c", "d")) {
+        for (cacheKey in listOf("a", "b", "c", "d")) {
             assertTrue(
-                "expected key '$key' to survive because evict-none returned no candidates",
-                cache.has(key)
+                "expected key '$cacheKey' to survive because evict-none returned no candidates",
+                cache.has(cacheKey)
             )
         }
         assertEquals(

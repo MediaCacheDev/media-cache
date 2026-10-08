@@ -64,11 +64,11 @@ class XorFsAdapterE2ETest {
                 storageAdapterConfig = mapOf("key" to "android-e2e-key"),
             )
         ).also { caches += it }
-        val key = "local:xor-fs/secret"
+        val cacheKey = "local:xor-fs/secret"
         val plaintext = "sealed at rest, plain when read".toByteArray()
 
-        cache.put(null, plaintext, PutOptions(cacheKey = key))
-        val media = cache.get(key, GetOptions(strategy = CacheStrategy.CacheOnly)).await()!!
+        cache.put(null, plaintext, PutOptions(cacheKey = cacheKey))
+        val media = cache.get(cacheKey, GetOptions(strategy = CacheStrategy.CacheOnly)).await()!!
 
         assertTrue(
             "storageAdapterType=\"xor-fs\" must instantiate the example adapter",

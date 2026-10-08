@@ -12,7 +12,7 @@ import java.io.OutputStream
  * can replace the body; [currentSize] is negative once the entry is gone.
  */
 internal class StoredBody(
-    val key: String,
+    val cacheKey: String,
     private val currentSize: () -> Long,
     private val readRange: (offset: Long, length: Int) -> ByteArray?,
 ) {
@@ -23,7 +23,7 @@ internal class StoredBody(
     fun readAll(): ByteArray {
         val total = storedSize()
         if (total > Int.MAX_VALUE) {
-            throw IOException("'$key' is $total bytes, too large for one array; open src as a stream")
+            throw IOException("'$cacheKey' is $total bytes, too large for one array; open src as a stream")
         }
         if (total == 0L) return ByteArray(0)
         return readRange(0, total.toInt()) ?: throw gone()
@@ -42,7 +42,7 @@ internal class StoredBody(
 
     private fun storedSize(): Long = currentSize().takeIf { it >= 0 } ?: throw gone()
 
-    private fun gone() = IOException("'$key' is no longer stored")
+    private fun gone() = IOException("'$cacheKey' is no longer stored")
 
     private companion object {
         const val CHUNK_BYTES = 256 * 1024

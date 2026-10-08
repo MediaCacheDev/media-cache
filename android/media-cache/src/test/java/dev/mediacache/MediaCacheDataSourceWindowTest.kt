@@ -149,7 +149,7 @@ class MediaCacheDataSourceWindowTest {
             src = "/cache/file.mp4",
             fromCache = true,
             sizeBytes = 5_000_000L,
-            key = "https://cdn.example.com/file.mp4"
+            cacheKey = "https://cdn.example.com/file.mp4"
         )
         assertEquals("/cache/file.mp4", result.src)
         assertTrue(result.fromCache)

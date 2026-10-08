@@ -275,7 +275,7 @@ class MediaCacheDataSourceInstrumentedTest {
         ds.open(DataSpec(Uri.parse(url())))
 
         assertTrue("bgSessionPtr should be non-zero after open", factory.bgSessionPtr != 0L)
-        assertEquals(url(), factory.bgKey)
+        assertEquals(url(), factory.bgCacheKey)
 
         ds.close()
         factory.destroyBackgroundSession()
@@ -317,7 +317,7 @@ class MediaCacheDataSourceInstrumentedTest {
         factory.destroyBackgroundSession()
 
         assertEquals("bgSessionPtr should be 0 after destroy", 0L, factory.bgSessionPtr)
-        assertEquals("bgKey should be empty after destroy", "", factory.bgKey)
+        assertEquals("bgKey should be empty after destroy", "", factory.bgCacheKey)
         assertEquals("bgTotalSize should be 0 after destroy", 0L, factory.bgTotalSize)
     }
 

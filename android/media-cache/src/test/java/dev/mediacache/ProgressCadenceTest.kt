@@ -22,8 +22,8 @@ class ProgressCadenceTest {
         val pushed = mutableListOf<Triple<Int, String, Int>>()
         val cleared = mutableListOf<Pair<Int, String>>()
         val cadence = ProgressCadence(
-            push = { kind, key, interval -> pushed.add(Triple(kind, key, interval)) },
-            clear = { kind, key -> cleared.add(Pair(kind, key)) },
+            push = { kind, cacheKey, interval -> pushed.add(Triple(kind, cacheKey, interval)) },
+            clear = { kind, cacheKey -> cleared.add(Pair(kind, cacheKey)) },
         )
     }
 
@@ -134,8 +134,8 @@ class ProgressCadenceTest {
     fun perKeyFallsBackToGlobalAndIsClearedWhenOwnSubLeaves() {
         val r = Recorder()
         r.cadence.register(KIND_DOWNLOAD, null, 200)
-        val offKey = r.cadence.register(KIND_DOWNLOAD, "a.mp4", 50) // a.mp4=50
-        offKey() // a.mp4's own sub gone → falls back to global; distinct override cleared
+        val offCacheKey = r.cadence.register(KIND_DOWNLOAD, "a.mp4", 50) // a.mp4=50
+        offCacheKey() // a.mp4's own sub gone → falls back to global; distinct override cleared
         assertTrue(r.pushed.contains(Triple(KIND_DOWNLOAD, "*", 200)))
         assertTrue(r.cleared.contains(Pair(KIND_DOWNLOAD, "a.mp4")))
     }

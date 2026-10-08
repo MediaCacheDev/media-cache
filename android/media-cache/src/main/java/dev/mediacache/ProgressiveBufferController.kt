@@ -21,7 +21,7 @@ class ProgressiveBufferController(
     private val player: ExoPlayer,
     private val factory: MediaCacheDataSourceFactory,
     private val cache: MediaCache,
-    private val key: String,
+    private val cacheKey: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val log = cache.log
@@ -54,13 +54,13 @@ class ProgressiveBufferController(
         if (playerPaused && !isPaused) {
             isPaused = true
             ds?.downloadsPaused = true
-            cache.cancelDownload(key)
+            cache.cancelDownload(cacheKey)
             // Fetching stopping is the kind of thing that looks like a bug from
             // the outside, so it says who decided and why.
             log.debug(LogEvents.VIDEO_PLAYBACK_STATE) {
                 mapOf(
                     LogFields.SESSION_ID to (ds?.activeSessionPtr ?: 0L).toString(),
-                    LogFields.CACHE_KEY to key,
+                    LogFields.CACHE_KEY to cacheKey,
                     LogFields.REASON to "paused",
                     LogFields.POSITION_MS to player.currentPosition,
                     LogFields.MESSAGE to "downloads cancelled while the player sits idle",
@@ -86,7 +86,7 @@ class ProgressiveBufferController(
             log.debug(LogEvents.VIDEO_PLAYBACK_STATE) {
                 mapOf(
                     LogFields.SESSION_ID to sessionPtr.toString(),
-                    LogFields.CACHE_KEY to key,
+                    LogFields.CACHE_KEY to cacheKey,
                     LogFields.REASON to "resumed",
                     LogFields.POSITION_MS to player.currentPosition,
                     LogFields.FROM_BYTES to offset,
@@ -104,7 +104,7 @@ class ProgressiveBufferController(
         // Tier 1: totalSize from Content-Range / index
         var fileTotalSize = ds.currentTotalSize
         if (fileTotalSize <= 0) {
-            fileTotalSize = NativeBridge.getTotalSize(cache.getNativePtr(), key)
+            fileTotalSize = NativeBridge.getTotalSize(cache.getNativePtr(), cacheKey)
         }
         if (fileTotalSize > 0) {
             ds.updateWindowFromDuration(durationMs, fileTotalSize)
@@ -125,7 +125,7 @@ class ProgressiveBufferController(
             // consistently too small or too eager.
             log.debug(LogEvents.VIDEO_TEE_RESIZED) {
                 mapOf(
-                    LogFields.CACHE_KEY to key,
+                    LogFields.CACHE_KEY to cacheKey,
                     LogFields.BYTES to (bytesPerMs * 1000).toLong(),
                     LogFields.REASON to "container-bitrate",
                     LogFields.MESSAGE to "$bitrateEstimate bps reported by the container",
@@ -138,11 +138,11 @@ class ProgressiveBufferController(
         if (teeResized) return
         val capacity = NativeBridge.computeTeeCapacity(totalSize, durationMs)
         if (capacity > 0) {
-            NativeBridge.resizeTee(cache.getNativePtr(), key, capacity)
+            NativeBridge.resizeTee(cache.getNativePtr(), cacheKey, capacity)
             teeResized = true
             log.debug(LogEvents.VIDEO_TEE_RESIZED) {
                 mapOf(
-                    LogFields.CACHE_KEY to key,
+                    LogFields.CACHE_KEY to cacheKey,
                     LogFields.BYTES to capacity,
                     LogFields.TOTAL_BYTES to totalSize,
                     LogFields.DURATION_MS to durationMs.toLong(),

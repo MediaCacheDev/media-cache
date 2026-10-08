@@ -285,26 +285,26 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 "pin" -> {
-                    val key = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
-                    NativeBridge.pin(call.long("cachePtr"), key)
+                    val cacheKey = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    NativeBridge.pin(call.long("cachePtr"), cacheKey)
                     result.success(null)
                 }
                 "unpin" -> {
-                    val key = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
-                    NativeBridge.unpin(call.long("cachePtr"), key)
+                    val cacheKey = call.argument<String>("key") ?: return result.error("ARG", "key required", null)
+                    NativeBridge.unpin(call.long("cachePtr"), cacheKey)
                     result.success(null)
                 }
                 "setVideoEvictionMode" -> {
-                    val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val cacheKey = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
                     val mode = VideoShape.fromWire(call.argument<String>("mode"))
                         ?: return result.error("ERR", "Missing mode", null)
                     result.success(
-                        NativeBridge.setVideoEvictionMode(call.long("cachePtr"), key, mode.wireValue)
+                        NativeBridge.setVideoEvictionMode(call.long("cachePtr"), cacheKey, mode.wireValue)
                     )
                 }
                 "listChunks" -> {
-                    val key = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
-                    val json = NativeBridge.listChunksJSON(call.long("cachePtr"), key)
+                    val cacheKey = call.argument<String>("key") ?: return result.error("ERR", "Missing key", null)
+                    val json = NativeBridge.listChunksJSON(call.long("cachePtr"), cacheKey)
                     result.success(json)
                 }
                 "markActive" -> {
@@ -362,7 +362,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     NativeBridge.resetMetrics(call.long("cachePtr"))
                     result.success(null)
                 }
-                // Negative cache (docs/negative-caching-design.md). `urlOrKey`
+                // Negative cache (docs/negative-caching-design.md). `urlOrCacheKey`
                 // takes either form - the core normalises before lookup.
                 "getFailure" -> {
                     result.success(
@@ -586,12 +586,12 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 "readBlocking" -> {
                     val cachePtr = call.long("cachePtr")
-                    val key = call.string("key")
+                    val cacheKey = call.string("key")
                     val offset = call.long("offset")
                     val length = call.argument<Int>("length") ?: 0
                     val buffer = ByteArray(length)
                     val bytesRead = NativeBridge.readBlocking(
-                        cachePtr, key, offset, buffer, 0, length
+                        cachePtr, cacheKey, offset, buffer, 0, length
                     )
                     if (bytesRead > 0) {
                         result.success(if (bytesRead == length) buffer else buffer.copyOfRange(0, bytesRead))
@@ -646,19 +646,19 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     val id = NativeBridge.onEventKeyed(cachePtr, eventType, object : KeyedEventCallback {
                         override fun onEvent(
                             type: Int,
-                            key: String,
+                            cacheKey: String,
                             sizeBytes: Long,
                             percent: Double,
                             bytesReceived: Long,
                             totalBytes: Long,
                         ) = onEvent(
-                            type, key, sizeBytes, percent, bytesReceived,
+                            type, cacheKey, sizeBytes, percent, bytesReceived,
                             totalBytes, null, 0, 0, 0L,
                         )
 
                         override fun onEvent(
                             type: Int,
-                            key: String,
+                            cacheKey: String,
                             sizeBytes: Long,
                             percent: Double,
                             bytesReceived: Long,
@@ -673,13 +673,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             // round-trip (mirrors the web/native `cacheProgress` shape).
                             val ranges: List<Long>? =
                                 if (type == dev.mediacache.MediaCache.EventType.CACHE_PROGRESS)
-                                    NativeBridge.getBufferedRanges(cachePtr, key).toList()
+                                    NativeBridge.getBufferedRanges(cachePtr, cacheKey).toList()
                                 else null
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 val payload = mutableMapOf<String, Any?>(
                                     "cachePtr" to cachePtr,
                                     "type" to type,
-                                    "key" to key,
+                                    "key" to cacheKey,
                                     "sizeBytes" to sizeBytes,
                                     "percent" to percent,
                                     "bytesReceived" to bytesReceived,
@@ -809,7 +809,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(null)
                 }
                 "videoMemberParentKey" -> {
-                    result.success(NativeBridge.videoMemberParentKey(call.long("storePtr")))
+                    result.success(NativeBridge.videoMemberParentCacheKey(call.long("storePtr")))
                 }
                 "videoMemberId" -> {
                     result.success(NativeBridge.videoMemberId(
@@ -1194,13 +1194,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         runOffThread(result, logFor(call), call.method, getLane) {
-            val key = NativeBridge.put(
+            val resolvedCacheKey = NativeBridge.put(
                 cachePtr, url, data, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
                 retryConfigJson, strategy, strategyConfigJson, priority,
                 credentials, naming, filename, version,
             )
-            key ?: throw IllegalStateException("mc_put failed")
+            resolvedCacheKey ?: throw IllegalStateException("mc_put failed")
         }
     }
 
@@ -1239,13 +1239,13 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         runOffThread(result, logFor(call), call.method, getLane) {
-            val key = NativeBridge.putFromPath(
+            val resolvedCacheKey = NativeBridge.putFromPath(
                 cachePtr, url, srcPath, move, ttl, cacheKey, ignoreServerHeaders,
                 tags, headerKeys, headerValues, pinned, includeQsInt,
                 retryConfigJson, strategy, strategyConfigJson, priority,
                 credentials, naming, filename, version,
             )
-            key ?: throw IllegalStateException(
+            resolvedCacheKey ?: throw IllegalStateException(
                 "mc_put_from_path failed (source missing/unreadable, " +
                     "inside cache tree, or write error)"
             )

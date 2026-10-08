@@ -180,10 +180,10 @@ class CachePluginInstrumentedTest {
         val media = c.getBlocking(url("/prefixed.bin"))
         assertNotNull(media)
         assertTrue(
-            "key was not rewritten: ${media!!.key}",
-            media.key.startsWith("kt/"),
+            "key was not rewritten: ${media!!.cacheKey}",
+            media.cacheKey.startsWith("kt/"),
         )
-        assertTrue("entry not findable by its rewritten key", c.has(media.key))
+        assertTrue("entry not findable by its rewritten key", c.has(media.cacheKey))
     }
 
     @Test

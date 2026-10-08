@@ -82,7 +82,7 @@ fun BasicCacheScreen(cache: MediaCache) {
     DisposableEffect(Unit) {
         refreshStats()
         val callback = object : EventCallback {
-            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+            override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
                 scope.launch { refreshStats() }
             }
         }
@@ -278,7 +278,7 @@ fun BasicCacheScreen(cache: MediaCache) {
                     val entries = cache.listAll()
                     val mapped = entries.map { entry ->
                         FetchResult(
-                            url = entry.url.ifEmpty { entry.key },
+                            url = entry.url.ifEmpty { entry.cacheKey },
                             fromCache = entry.complete,
                             sizeBytes = entry.cachedBytes,
                             timeMs = 0,

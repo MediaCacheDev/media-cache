@@ -21,17 +21,17 @@ import kotlin.math.min
  * [MediaCacheDataSource] (read / seek / progressive sessions).
  */
 internal fun createStreamingSessionNative(
-    nativeCachePtr: Long, key: String, url: String, downloadMode: Int,
+    nativeCachePtr: Long, cacheKey: String, url: String, downloadMode: Int,
     cacheStrategy: CacheStrategy, options: StreamingSessionOptions?
 ): Long {
     if (options == null) {
-        return NativeBridge.createSession(nativeCachePtr, key, url, downloadMode, cacheStrategy.type)
+        return NativeBridge.createSession(nativeCachePtr, cacheKey, url, downloadMode, cacheStrategy.type)
     }
     val opts = options ?: StreamingSessionOptions(request = GetOptions(strategy = cacheStrategy))
     val o = opts.request
     val strategy = o.strategy ?: cacheStrategy
     return NativeBridge.createSessionOpts(
-        nativeCachePtr, key, url, downloadMode,
+        nativeCachePtr, cacheKey, url, downloadMode,
         strategy.type, strategy.configJson, o.ttl ?: -1L,
         o.cacheKey, if (o.ignoreServerHeaders) 1 else 0,
         o.tags.toTypedArray(),
@@ -83,7 +83,7 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
     // Persistent background session for FULL mode - survives seek close/open cycles
     @Volatile internal var bgSessionPtr: Long = 0L
         private set
-    @Volatile internal var bgKey: String = ""
+    @Volatile internal var bgCacheKey: String = ""
         private set
     @Volatile internal var bgTotalSize: Long = 0L
         private set
@@ -96,20 +96,20 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
         return ds
     }
 
-    fun ensureBackgroundSession(key: String, url: String, totalSize: Long) {
-        if (bgSessionPtr != 0L && bgKey == key) return
+    fun ensureBackgroundSession(cacheKey: String, url: String, totalSize: Long) {
+        if (bgSessionPtr != 0L && bgCacheKey == cacheKey) return
         destroyBackgroundSession()
-        bgKey = key
+        bgCacheKey = cacheKey
         bgTotalSize = totalSize
         bgSessionPtr = createStreamingSessionNative(
-            nativeCachePtr, key, url, 1, cacheStrategy, streamOptions)
+            nativeCachePtr, cacheKey, url, 1, cacheStrategy, streamOptions)
         val toBytes = if (totalSize > 0) totalSize else -1L
         NativeBridge.sessionRequestRange(bgSessionPtr, 0, toBytes)
         log.debug(LogEvents.VIDEO_SESSION_OPENED) {
             mapOf(
                 LogFields.SESSION_ID to bgSessionPtr.toString(),
                 LogFields.DOWNLOAD_MODE to "full-background",
-                LogFields.CACHE_KEY to key,
+                LogFields.CACHE_KEY to cacheKey,
                 LogFields.TOTAL_BYTES to totalSize,
                 LogFields.FROM_BYTES to 0L,
                 LogFields.RANGE_LENGTH to toBytes,
@@ -128,14 +128,14 @@ class MediaCacheDataSourceFactory @JvmOverloads constructor(
             NativeBridge.sessionAbort(bgSessionPtr)
             NativeBridge.destroySession(bgSessionPtr)
             val closedSession = bgSessionPtr
-            val closedKey = bgKey
+            val closedCacheKey = bgCacheKey
             bgSessionPtr = 0L
-            bgKey = ""
+            bgCacheKey = ""
             bgTotalSize = 0L
             log.debug(LogEvents.VIDEO_SESSION_CLOSED) {
                 mapOf(
                     LogFields.SESSION_ID to closedSession.toString(),
-                    LogFields.CACHE_KEY to closedKey,
+                    LogFields.CACHE_KEY to closedCacheKey,
                     LogFields.REASON to "background-retired",
                 )
             }
@@ -153,13 +153,13 @@ class MediaCacheDataSource(
     private val streamOptions: StreamingSessionOptions? = null,
     /** Optional per-call eviction granularity ("chunk" | "video"). */
     /** Resolved cache key; when set, overrides the URL as the native cache key. */
-    private val explicitKey: String? = null
+    private val explicitCacheKey: String? = null
 ) : BaseDataSource(/* isNetwork= */ true) {
 
     /** Assigned by the factory; see [MediaCacheDataSourceFactory.log]. */
     internal var log: MediaCacheLog = MediaCacheLog.SILENT
 
-    private var currentKey = ""
+    private var currentCacheKey = ""
     private var currentUrl = ""
     private var currentOffset = 0L
     private var remainingBytes = C.LENGTH_UNSET.toLong()
@@ -194,7 +194,7 @@ class MediaCacheDataSource(
 
     val readOffset: Long get() = currentOffset
     val activeSessionPtr: Long get() = sessionPtr
-    val activeKey: String get() = currentKey
+    val activeCacheKey: String get() = currentCacheKey
     val currentTotalSize: Long get() = totalSize
 
     fun updateWindowFromDuration(durationMs: Long, fileTotalSize: Long) {
@@ -204,7 +204,7 @@ class MediaCacheDataSource(
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
         log.debug(LogEvents.VIDEO_TEE_RESIZED) {
             mapOf(
-                LogFields.CACHE_KEY to currentKey,
+                LogFields.CACHE_KEY to currentCacheKey,
                 LogFields.BYTES to effectiveWindowBytes,
                 LogFields.TOTAL_BYTES to fileTotalSize,
                 LogFields.DURATION_MS to durationMs,
@@ -219,7 +219,7 @@ class MediaCacheDataSource(
         effectiveWindowBytes = computed.coerceIn(MIN_WINDOW_BYTES, MAX_WINDOW_BYTES)
         log.debug(LogEvents.VIDEO_TEE_RESIZED) {
             mapOf(
-                LogFields.CACHE_KEY to currentKey,
+                LogFields.CACHE_KEY to currentCacheKey,
                 LogFields.BYTES to effectiveWindowBytes,
                 LogFields.REASON to "bitrate",
                 LogFields.MESSAGE to "${(bytesPerMs * 8).toLong()} bps estimated",
@@ -235,7 +235,7 @@ class MediaCacheDataSource(
         // cache-progress bug - writes previously landed under the URL while JS
         // read under the resolved key.
         currentUrl = dataSpec.uri.toString()
-        currentKey = explicitKey?.takeIf { it.isNotEmpty() } ?: currentUrl
+        currentCacheKey = explicitCacheKey?.takeIf { it.isNotEmpty() } ?: currentUrl
         currentOffset = dataSpec.position
         readCount = 0
 
@@ -247,7 +247,7 @@ class MediaCacheDataSource(
         // The player reads through this session, and so learns the size from
         // it: a network-only session's size is its own, not the cache's.
         sessionPtr = createStreamingSessionNative(
-            nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+            nativeCachePtr, currentCacheKey, currentUrl, strategyInt, cacheStrategy,
             streamOptions)
         totalSize = NativeBridge.sessionTotalSize(sessionPtr)
 
@@ -262,17 +262,17 @@ class MediaCacheDataSource(
         when (downloadMode) {
             VideoDownloadMode.FULL -> {
                 // Use factory-level persistent background session for the full download
-                factory?.ensureBackgroundSession(currentKey, currentUrl, totalSize)
+                factory?.ensureBackgroundSession(currentCacheKey, currentUrl, totalSize)
 
                 // If seeking ahead of what's cached, start a second download from seek position
                 if (currentOffset > 0 && totalSize > 0) {
                     val seekAlreadyCached = NativeBridge.hasRange(
-                        nativeCachePtr, currentKey, currentOffset,
+                        nativeCachePtr, currentCacheKey, currentOffset,
                         min(currentOffset + SEEK_LOOKAHEAD_BYTES, totalSize)
                     )
                     if (!seekAlreadyCached) {
                         seekSessionPtr = createStreamingSessionNative(
-                            nativeCachePtr, currentKey, currentUrl, strategyInt, cacheStrategy,
+                            nativeCachePtr, currentCacheKey, currentUrl, strategyInt, cacheStrategy,
                             streamOptions)
                         val seekEnd = totalSize
                         NativeBridge.sessionRequestRange(seekSessionPtr, currentOffset, seekEnd)
@@ -280,7 +280,7 @@ class MediaCacheDataSource(
                             mapOf(
                                 LogFields.SESSION_ID to seekSessionPtr.toString(),
                                 LogFields.DOWNLOAD_MODE to "full-seek-ahead",
-                                LogFields.CACHE_KEY to currentKey,
+                                LogFields.CACHE_KEY to currentCacheKey,
                                 LogFields.FROM_BYTES to currentOffset,
                                 LogFields.RANGE_LENGTH to (seekEnd - currentOffset),
                             )
@@ -293,7 +293,7 @@ class MediaCacheDataSource(
                     mapOf(
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.DOWNLOAD_MODE to "full",
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.TOTAL_BYTES to totalSize,
                         LogFields.FROM_BYTES to currentOffset,
                     )
@@ -309,7 +309,7 @@ class MediaCacheDataSource(
                     mapOf(
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.DOWNLOAD_MODE to "progressive",
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.TOTAL_BYTES to totalSize,
                         LogFields.FROM_BYTES to currentOffset,
                         LogFields.RANGE_LENGTH to (windowEnd - currentOffset),
@@ -358,7 +358,7 @@ class MediaCacheDataSource(
                 // from "we stopped asking for them".
                 log.debug(LogEvents.VIDEO_READ_STALLED) {
                     mapOf(
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.FROM_BYTES to currentOffset,
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.REASON to
@@ -394,7 +394,7 @@ class MediaCacheDataSource(
             if (remainingBytes > 0) {
                 log.debug(LogEvents.VIDEO_READ_STALLED) {
                     mapOf(
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.FROM_BYTES to currentOffset,
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.REASON to "eof-before-end",
@@ -404,7 +404,7 @@ class MediaCacheDataSource(
             } else {
                 log.trace(LogEvents.VIDEO_READ_PROGRESS) {
                     mapOf(
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.FROM_BYTES to currentOffset,
                         LogFields.BYTES to 0L,
                         LogFields.REASON to "eof",
@@ -424,7 +424,7 @@ class MediaCacheDataSource(
         if (readCount % 100 == 1) {
             log.trace(LogEvents.VIDEO_READ_PROGRESS) {
                 mapOf(
-                    LogFields.CACHE_KEY to currentKey,
+                    LogFields.CACHE_KEY to currentCacheKey,
                     LogFields.FROM_BYTES to currentOffset,
                     LogFields.BYTES to bytesRead.toLong(),
                     LogFields.COUNT to readCount,
@@ -446,7 +446,7 @@ class MediaCacheDataSource(
                 }
                 log.debug(LogEvents.VIDEO_PROBE_RESOLVED) {
                     mapOf(
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                         LogFields.TOTAL_BYTES to totalSize,
                         LogFields.FROM_BYTES to currentOffset,
                     )
@@ -454,7 +454,7 @@ class MediaCacheDataSource(
                 // Now that we know the total size, update the background session range
                 factory?.let { f ->
                     if (downloadMode == VideoDownloadMode.FULL && f.bgTotalSize <= 0) {
-                        f.ensureBackgroundSession(currentKey, currentUrl, totalSize)
+                        f.ensureBackgroundSession(currentCacheKey, currentUrl, totalSize)
                     }
                 }
             }
@@ -478,7 +478,7 @@ class MediaCacheDataSource(
                         LogFields.SESSION_ID to sessionPtr.toString(),
                         LogFields.FROM_BYTES to requestedUpTo,
                         LogFields.RANGE_LENGTH to (newEnd - requestedUpTo),
-                        LogFields.CACHE_KEY to currentKey,
+                        LogFields.CACHE_KEY to currentCacheKey,
                     )
                 }
                 NativeBridge.sessionRequestRange(sessionPtr, requestedUpTo, newEnd)
@@ -487,13 +487,13 @@ class MediaCacheDataSource(
         }
     }
 
-    override fun getUri(): Uri? = if (currentKey.isNotEmpty()) Uri.parse(currentKey) else null
+    override fun getUri(): Uri? = if (currentCacheKey.isNotEmpty()) Uri.parse(currentCacheKey) else null
 
     override fun close() {
         log.debug(LogEvents.VIDEO_SESSION_CLOSED) {
             mapOf(
                 LogFields.SESSION_ID to sessionPtr.toString(),
-                LogFields.CACHE_KEY to currentKey,
+                LogFields.CACHE_KEY to currentCacheKey,
                 LogFields.BYTES to currentOffset,
                 LogFields.COUNT to readCount,
             )
@@ -517,7 +517,7 @@ class MediaCacheDataSource(
             sessionPtr = 0L
         }
 
-        currentKey = ""
+        currentCacheKey = ""
         currentUrl = ""
         currentOffset = 0L
         remainingBytes = C.LENGTH_UNSET.toLong()

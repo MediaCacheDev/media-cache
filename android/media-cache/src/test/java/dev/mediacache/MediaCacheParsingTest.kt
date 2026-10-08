@@ -29,7 +29,7 @@ class MediaCacheParsingTest {
         assertEquals("/cache/file.jpg", result!!.src)
         assertTrue(result.fromCache)
         assertEquals(12345L, result.sizeBytes)
-        assertEquals("https://cdn.example.com/file.jpg", result.key)
+        assertEquals("https://cdn.example.com/file.jpg", result.cacheKey)
     }
 
     @Test
@@ -141,7 +141,7 @@ class MediaCacheParsingTest {
 
         val entry = parseCacheEntry(json)
 
-        assertEquals("https://cdn.example.com/video.mp4", entry.key)
+        assertEquals("https://cdn.example.com/video.mp4", entry.cacheKey)
         assertEquals(5000000L, entry.totalSize)
         assertEquals(2500000L, entry.cachedBytes)
         assertFalse(entry.complete)
@@ -197,8 +197,8 @@ class MediaCacheParsingTest {
         val entries = parseEntryList(arr.toString())
 
         assertEquals(2, entries.size)
-        assertEquals("a", entries[0].key)
-        assertEquals("b", entries[1].key)
+        assertEquals("a", entries[0].cacheKey)
+        assertEquals("b", entries[1].cacheKey)
     }
 
     @Test
@@ -410,7 +410,7 @@ class MediaCacheParsingTest {
             (0 until tagsArr.length()).map { tagsArr.getString(it) }
         } else emptyList()
         return CacheEntry(
-            key = obj.optString("key", ""),
+            cacheKey = obj.optString("key", ""),
             url = obj.optString("url", ""),
             totalSize = obj.optLong("totalSize", -1),
             cachedBytes = obj.optLong("cachedBytes", 0),

@@ -520,8 +520,8 @@ class SqliteVideoE2ETest {
         cold.close()
 
         // Composite members visible through the API…
-        val parentKey = cache.listAll().firstOrNull { it.url == master }?.key ?: master
-        val members = cache.composite(parentKey).list().map { it.id }
+        val parentCacheKey = cache.listAll().firstOrNull { it.url == master }?.cacheKey ?: master
+        val members = cache.composite(parentCacheKey).list().map { it.id }
         assertTrue("expected TS members, got $members", members.any { it.contains(".ts") })
 
         httpPost("/_counts/reset")

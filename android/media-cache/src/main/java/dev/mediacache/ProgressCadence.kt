@@ -20,30 +20,30 @@ package dev.mediacache
  * threads, so all mutation happens under a single lock.
  */
 internal class ProgressCadence(
-    private val push: (kind: Int, key: String, intervalMs: Int) -> Unit,
-    private val clear: (kind: Int, key: String) -> Unit,
+    private val push: (kind: Int, cacheKey: String, intervalMs: Int) -> Unit,
+    private val clear: (kind: Int, cacheKey: String) -> Unit,
 ) {
     private val lock = Any()
     // kind → global everyMs multiset
     private val global = HashMap<Int, MutableList<Long>>()
     // kind → key → everyMs multiset
-    private val perKey = HashMap<Int, HashMap<String, MutableList<Long>>>()
+    private val perCacheKey = HashMap<Int, HashMap<String, MutableList<Long>>>()
     // kind → (key|"*") → last value pushed to native (diff suppression)
     private val lastPushed = HashMap<Int, HashMap<String, Int>>()
 
     /**
-     * Register a subscriber's requested [everyMs] for [kind]. [key] `null`
+     * Register a subscriber's requested [everyMs] for [kind]. [cacheKey] `null`
      * registers a global (keyless) floor. No-op (inert disposer) for a
      * non-positive [everyMs]. The returned disposer removes exactly this
      * request and relaxes the producer if it was the finest.
      */
-    fun register(kind: Int, key: String?, everyMs: Long): () -> Unit {
+    fun register(kind: Int, cacheKey: String?, everyMs: Long): () -> Unit {
         if (everyMs <= 0L) return {}
         synchronized(lock) {
-            val arr = if (key == null) {
+            val arr = if (cacheKey == null) {
                 global.getOrPut(kind) { mutableListOf() }
             } else {
-                perKey.getOrPut(kind) { HashMap() }.getOrPut(key) { mutableListOf() }
+                perCacheKey.getOrPut(kind) { HashMap() }.getOrPut(cacheKey) { mutableListOf() }
             }
             arr.add(everyMs)
             recompute(kind)
@@ -53,10 +53,10 @@ internal class ProgressCadence(
             synchronized(lock) {
                 if (!disposed) {
                     disposed = true
-                    val arr = if (key == null) global[kind] else perKey[kind]?.get(key)
+                    val arr = if (cacheKey == null) global[kind] else perCacheKey[kind]?.get(cacheKey)
                     if (arr != null) {
                         arr.remove(everyMs)
-                        if (key != null && arr.isEmpty()) perKey[kind]?.remove(key)
+                        if (cacheKey != null && arr.isEmpty()) perCacheKey[kind]?.remove(cacheKey)
                     }
                     recompute(kind)
                 }
@@ -74,10 +74,10 @@ internal class ProgressCadence(
         val globalMin = global[kind]?.minOrNull() ?: Long.MAX_VALUE
         val desired = HashMap<String, Int>()
         if (globalMin != Long.MAX_VALUE) desired["*"] = globalMin.toInt()
-        perKey[kind]?.forEach { (key, arr) ->
-            val keyMin = arr.minOrNull() ?: Long.MAX_VALUE
-            val m = minOf(globalMin, keyMin)
-            if (m != Long.MAX_VALUE) desired[key] = m.toInt()
+        perCacheKey[kind]?.forEach { (cacheKey, arr) ->
+            val cacheKeyMin = arr.minOrNull() ?: Long.MAX_VALUE
+            val m = minOf(globalMin, cacheKeyMin)
+            if (m != Long.MAX_VALUE) desired[cacheKey] = m.toInt()
         }
         val last = lastPushed.getOrPut(kind) { HashMap() }
         for ((k, v) in desired) {

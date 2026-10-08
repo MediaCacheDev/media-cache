@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 data class CacheEvent(
     val type: Int,
-    val key: String,
+    val cacheKey: String,
     val sizeBytes: Long,
     val percent: Double,
     val bytesReceived: Long = 0L,
@@ -1075,7 +1075,7 @@ data class CachedMedia(
     val src: String,
     val fromCache: Boolean,
     val sizeBytes: Long,
-    val key: String,
+    val cacheKey: String,
 ) {
     /**
      * The in-memory body of a network-only result, which [src] serves as a
@@ -1097,9 +1097,9 @@ data class CachedMedia(
     internal val bodySize: Long get() = body?.size?.toLong() ?: storedBody?.size ?: 0L
 
     internal constructor(
-        src: String, fromCache: Boolean, sizeBytes: Long, key: String,
+        src: String, fromCache: Boolean, sizeBytes: Long, cacheKey: String,
         body: ByteArray?, storedBody: StoredBody? = null,
-    ) : this(src, fromCache, sizeBytes, key) {
+    ) : this(src, fromCache, sizeBytes, cacheKey) {
         this.body = body
         this.storedBody = storedBody
     }
@@ -1122,7 +1122,7 @@ data class CachedMedia(
 
     internal fun writeBodyTo(out: java.io.OutputStream) {
         body?.let { return out.write(it) }
-        val stored = storedBody ?: throw java.io.IOException("body for '$key' was released")
+        val stored = storedBody ?: throw java.io.IOException("body for '$cacheKey' was released")
         stored.copyTo(out)
     }
 
@@ -1132,7 +1132,7 @@ data class CachedMedia(
      * as-is and will fail at [File.readBytes] time with a meaningful error.
      */
     private fun srcAsFile(): File {
-        if (released) throw java.io.IOException("body for '$key' was released")
+        if (released) throw java.io.IOException("body for '$cacheKey' was released")
         val path = if (src.startsWith("file://")) src.removePrefix("file://") else src
         return File(path)
     }
@@ -1170,7 +1170,7 @@ data class SignedUrlResult(
 )
 
 fun interface SignedUrlResolver {
-    fun resolve(key: String): SignedUrlResult
+    fun resolve(cacheKey: String): SignedUrlResult
 }
 
 /**
@@ -1488,7 +1488,7 @@ data class RequestDefaults(
 )
 
 data class CacheEntry(
-    val key: String,
+    val cacheKey: String,
     val url: String,
     val totalSize: Long,
     val cachedBytes: Long,
@@ -1547,7 +1547,7 @@ data class SecondsRange(val fromSeconds: Double, val toSeconds: Double)
  * a buffer bar can be driven identically across platforms.
  */
 data class CacheProgress(
-    val key: String,
+    val cacheKey: String,
     val cachedBytes: Long,
     val totalSize: Long,
     /** 0–100. */
@@ -1728,7 +1728,7 @@ class MediaCache private constructor(nativePtr: Long) {
 
     fun get(url: String, options: GetOptions): Handle {
         checkNotDestroyed()
-        val resolvedKey = cacheKey(url, options)
+        val resolvedCacheKey = cacheKey(url, options)
         // Identity for this one fetch, so that [Handle.cancel] can say "*this*
         // caller is done" rather than "stop this key". Several handles on the
         // same key share one download in the C++ engine; without an id the first
@@ -1745,7 +1745,7 @@ class MediaCache private constructor(nativePtr: Long) {
         // handle scope down.
         val handleScope = CoroutineScope(Dispatchers.IO + SupervisorJob(backgroundJob))
         val deferred = handleScope.async { performBlockingGet(url, identifiedOptions) }
-        return makeHandle(url, resolvedKey, deferred, handleScope, requestId)
+        return makeHandle(url, resolvedCacheKey, deferred, handleScope, requestId)
     }
 
     /**
@@ -1816,9 +1816,9 @@ class MediaCache private constructor(nativePtr: Long) {
      * a single byte range cached. For "can I play this offline?" inspect the
      * entry's coverage instead.
      */
-    fun has(urlOrKey: String): Boolean {
+    fun has(urlOrCacheKey: String): Boolean {
         checkNotDestroyed()
-        return NativeBridge.has(nativePtr, urlOrKey)
+        return NativeBridge.has(nativePtr, urlOrCacheKey)
     }
 
     // Prefetch ───────────────────────────────────────────────────────────
@@ -1942,7 +1942,7 @@ class MediaCache private constructor(nativePtr: Long) {
         require(!(url.isNullOrEmpty() && options.cacheKey.isNullOrEmpty())) {
             "MediaCache.put: cacheKey is required when url is null"
         }
-        val key = NativeBridge.put(
+        val cacheKey = NativeBridge.put(
             nativePtr, url, data, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
@@ -1955,7 +1955,7 @@ class MediaCache private constructor(nativePtr: Long) {
             options.priority.value,
             options.credentials, options.naming, options.filename, options.version
         )
-        return key ?: throw IllegalStateException(
+        return cacheKey ?: throw IllegalStateException(
             "MediaCache.put: native put returned null (cache_key required for URL-less puts)"
         )
     }
@@ -1999,7 +1999,7 @@ class MediaCache private constructor(nativePtr: Long) {
         require(!(url.isNullOrEmpty() && options.cacheKey.isNullOrEmpty())) {
             "MediaCache.putFile: cacheKey is required when url is null"
         }
-        val key = NativeBridge.putFromPath(
+        val cacheKey = NativeBridge.putFromPath(
             nativePtr, url, srcPath, move, options.ttl ?: -1L,
             options.cacheKey, if (options.ignoreServerHeaders) 1 else 0,
             options.tags.toTypedArray(),
@@ -2012,7 +2012,7 @@ class MediaCache private constructor(nativePtr: Long) {
             options.priority.value,
             options.credentials, options.naming, options.filename, options.version
         )
-        return key ?: throw IllegalStateException(
+        return cacheKey ?: throw IllegalStateException(
             "MediaCache.putFile: native install returned null " +
                 "(source missing/unreadable, inside cache tree, or write error)"
         )
@@ -2023,17 +2023,17 @@ class MediaCache private constructor(nativePtr: Long) {
      * The mapping stays valid until [MappedCacheData.close] is called.
      * Returns `null` if the key is unknown, incomplete, or the file cannot be mapped.
      */
-    fun mapFile(key: String): MappedCacheData? {
+    fun mapFile(cacheKey: String): MappedCacheData? {
         checkNotDestroyed()
-        val handle = NativeBridge.mapFile(nativePtr, key)
+        val handle = NativeBridge.mapFile(nativePtr, cacheKey)
         if (handle == 0L) return null
         return MappedCacheData(handle)
     }
 
     // Invalidation
-    fun invalidate(key: String) {
+    fun invalidate(cacheKey: String) {
         checkNotDestroyed()
-        NativeBridge.invalidate(nativePtr, key)
+        NativeBridge.invalidate(nativePtr, cacheKey)
     }
 
     /**
@@ -2161,10 +2161,10 @@ class MediaCache private constructor(nativePtr: Long) {
      * The negative cache's record for a URL or key, or `null` if none is held.
      * See [NegativeCacheConfig].
      */
-    fun getFailure(urlOrKey: String): FailureRecord? {
+    fun getFailure(urlOrCacheKey: String): FailureRecord? {
         checkNotDestroyed()
         return FailureRecord.fromJsonString(
-            NativeBridge.getFailureJSON(nativePtr, urlOrKey)
+            NativeBridge.getFailureJSON(nativePtr, urlOrCacheKey)
         )
     }
 
@@ -2175,9 +2175,9 @@ class MediaCache private constructor(nativePtr: Long) {
      * erasing the history wants `GetOptions(negativeCache = ...consult = false)`
      * instead.
      */
-    fun clearFailure(urlOrKey: String): Boolean {
+    fun clearFailure(urlOrCacheKey: String): Boolean {
         checkNotDestroyed()
-        return NativeBridge.clearFailure(nativePtr, urlOrKey)
+        return NativeBridge.clearFailure(nativePtr, urlOrCacheKey)
     }
 
     /** Forget every failure record. Returns how many were dropped. */
@@ -2196,25 +2196,25 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
-    fun getEntry(key: String): CacheEntry? {
+    fun getEntry(cacheKey: String): CacheEntry? {
         checkNotDestroyed()
-        val jsonStr = NativeBridge.getEntryJSON(nativePtr, key) ?: return null
+        val jsonStr = NativeBridge.getEntryJSON(nativePtr, cacheKey) ?: return null
         return parseCacheEntry(JSONObject(jsonStr))
     }
 
-    fun bufferedRanges(key: String): List<ByteRange> {
+    fun bufferedRanges(cacheKey: String): List<ByteRange> {
         checkNotDestroyed()
-        val raw = NativeBridge.getBufferedRanges(nativePtr, key)
+        val raw = NativeBridge.getBufferedRanges(nativePtr, cacheKey)
         return (raw.indices step 2).map { ByteRange(raw[it], raw[it + 1]) }
     }
 
-    fun cachedBytes(key: String): Long {
+    fun cachedBytes(cacheKey: String): Long {
         checkNotDestroyed()
-        return NativeBridge.getCachedBytes(nativePtr, key)
+        return NativeBridge.getCachedBytes(nativePtr, cacheKey)
     }
 
     /**
-     * Push subscription for **cache** progress on a streamed/cached `key`,
+     * Push subscription for **cache** progress on a streamed/cached `cacheKey`,
      * enriched with the cached byte `ranges`. Built on the first-class,
      * emit-side-coalesced core `CACHE_PROGRESS` event (no client polling): the
      * core pushes cachedBytes (`bytesReceived`) + totalSize (`totalBytes`) as
@@ -2223,26 +2223,26 @@ class MediaCache private constructor(nativePtr: Long) {
      * subscriber gets the full `ranges` for a buffer bar. Returns an
      * unsubscribe lambda.
      */
-    fun onCacheProgress(key: String, listener: (CacheProgress) -> Unit): () -> Unit {
+    fun onCacheProgress(cacheKey: String, listener: (CacheProgress) -> Unit): () -> Unit {
         checkNotDestroyed()
         // wantsRanges = true → the core rides the merged range list on every
         // emit (payload-driven, no `getBufferedRanges` round-trip per event).
-        val id = onForKeyRanges(key, EventType.CACHE_PROGRESS, true, object : KeyedRangeEventCallback {
+        val id = onForCacheKeyRanges(cacheKey, EventType.CACHE_PROGRESS, true, object : KeyedRangeEventCallback {
             override fun onEvent(
-                type: Int, eventKey: String, sizeBytes: Long, percent: Double,
+                type: Int, eventCacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long, ranges: LongArray
             ) {
                 // CacheProgress payload: bytesReceived = cachedBytes,
                 // totalBytes = totalSize (0 = unknown).
                 val cached = bytesReceived
                 val total = if (totalBytes > 0) totalBytes
-                    else NativeBridge.getTotalSize(nativePtr, eventKey)
+                    else NativeBridge.getTotalSize(nativePtr, eventCacheKey)
                 val byteRanges = (ranges.indices step 2).map {
                     ByteRange(ranges[it], ranges[it + 1])
                 }
                 listener(
                     CacheProgress(
-                        key = eventKey,
+                        cacheKey = eventCacheKey,
                         cachedBytes = cached,
                         totalSize = total,
                         percent = if (total > 0) (cached.toDouble() / total) * 100.0 else 0.0,
@@ -2254,9 +2254,9 @@ class MediaCache private constructor(nativePtr: Long) {
         return { try { removeEventListener(id) } catch (_: Throwable) {} }
     }
 
-    fun isComplete(key: String, totalSize: Long): Boolean {
+    fun isComplete(cacheKey: String, totalSize: Long): Boolean {
         checkNotDestroyed()
-        return NativeBridge.isComplete(nativePtr, key, totalSize)
+        return NativeBridge.isComplete(nativePtr, cacheKey, totalSize)
     }
 
     /**
@@ -2299,13 +2299,13 @@ class MediaCache private constructor(nativePtr: Long) {
     ) {
         checkNotDestroyed()
         val req = options.request
-        val key = cacheKey(url, req)
+        val resolvedCacheKey = cacheKey(url, req)
         // Adaptive (HLS/DASH) URLs warm the rendition the player's ABR cap
         // selects - parse `bitrate` to the native (preference, maxBitrate) wire
         // pair. No-op for progressive URLs (the core ignores it).
         val bitrate = BitrateOption.parse(options.bitrate)
         NativeBridge.prefetchStream(
-            nativePtr, key, url,
+            nativePtr, resolvedCacheKey, url,
             (req.strategy ?: this.strategy).type, req.strategy?.configJson, req.ttl ?: -1L,
             req.cacheKey, if (req.ignoreServerHeaders) 1 else 0,
             req.tags.toTypedArray(),
@@ -2334,27 +2334,27 @@ class MediaCache private constructor(nativePtr: Long) {
 
     // Downloads
     fun enqueueDownload(
-        key: String,
+        cacheKey: String,
         url: String,
         fromBytes: Long = -1,
         toBytes: Long = -1,
         priority: DownloadPriority = DownloadPriority.NORMAL
     ) {
         checkNotDestroyed()
-        NativeBridge.enqueueDownload(nativePtr, key, url, fromBytes, toBytes, priority.value)
+        NativeBridge.enqueueDownload(nativePtr, cacheKey, url, fromBytes, toBytes, priority.value)
     }
 
     /**
-     * Stop the download for [key] outright. The transfer is aborted and its
+     * Stop the download for [cacheKey] outright. The transfer is aborted and its
      * partial bytes discarded even if other `get()` calls were sharing it, and
      * those callers get a cancelled result - this is an imperative statement
      * about the download. [Handle.cancel] is the one that expresses a single
      * caller's waning interest, and leaves the download alone while others want
      * it.
      */
-    fun cancelDownload(key: String) {
+    fun cancelDownload(cacheKey: String) {
         checkNotDestroyed()
-        NativeBridge.cancelDownload(nativePtr, key)
+        NativeBridge.cancelDownload(nativePtr, cacheKey)
     }
 
     /**
@@ -2366,27 +2366,27 @@ class MediaCache private constructor(nativePtr: Long) {
      * [GetOptions.requestId]) - direct Kotlin callers should use
      * [Handle.cancel], which already carries the right id.
      */
-    fun cancelDownloadRequest(key: String, requestId: Long) {
+    fun cancelDownloadRequest(cacheKey: String, requestId: Long) {
         checkNotDestroyed()
-        NativeBridge.cancelDownloadRequest(nativePtr, key, requestId)
+        NativeBridge.cancelDownloadRequest(nativePtr, cacheKey, requestId)
     }
 
     /**
      * Subscription-driven producer cadence (design §10). Retune how often the
      * `downloadProgress` (`kind` 0) or `cacheProgress` (`kind` 1) coalescer
-     * emits for `key` (`"*"` = a global floor across all keys). `intervalMs` /
+     * emits for `cacheKey` (`"*"` = a global floor across all keys). `intervalMs` /
      * `minBytes` are the resolved values the subscription layer computed as the
      * min across live subscribers; `-1` inherits the configured default.
      */
-    fun setProgressCadence(kind: Int, key: String, intervalMs: Int, minBytes: Long) {
+    fun setProgressCadence(kind: Int, cacheKey: String, intervalMs: Int, minBytes: Long) {
         checkNotDestroyed()
-        NativeBridge.setProgressCadence(nativePtr, kind, key, intervalMs, minBytes)
+        NativeBridge.setProgressCadence(nativePtr, kind, cacheKey, intervalMs, minBytes)
     }
 
     /** Remove a cadence override set via [setProgressCadence]; relaxes to the default. */
-    fun clearProgressCadence(kind: Int, key: String) {
+    fun clearProgressCadence(kind: Int, cacheKey: String) {
         checkNotDestroyed()
-        NativeBridge.clearProgressCadence(nativePtr, kind, key)
+        NativeBridge.clearProgressCadence(nativePtr, kind, cacheKey)
     }
 
     fun cancelAllDownloads() {
@@ -2506,14 +2506,14 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
-    fun pin(key: String) {
+    fun pin(cacheKey: String) {
         checkNotDestroyed()
-        NativeBridge.pin(nativePtr, key)
+        NativeBridge.pin(nativePtr, cacheKey)
     }
 
-    fun unpin(key: String) {
+    fun unpin(cacheKey: String) {
         checkNotDestroyed()
-        NativeBridge.unpin(nativePtr, key)
+        NativeBridge.unpin(nativePtr, cacheKey)
     }
 
     /**
@@ -2524,14 +2524,14 @@ class MediaCache private constructor(nativePtr: Long) {
      * refused rather than silently recorded and never acted on. Decide the
      * shape at stream time if you need chunk eviction.
      */
-    fun setVideoEvictionMode(key: String, mode: VideoShape): Boolean {
+    fun setVideoEvictionMode(cacheKey: String, mode: VideoShape): Boolean {
         checkNotDestroyed()
-        return NativeBridge.setVideoEvictionMode(nativePtr, key, mode.wireValue)
+        return NativeBridge.setVideoEvictionMode(nativePtr, cacheKey, mode.wireValue)
     }
 
-    fun listChunks(key: String): List<CacheEntry> {
+    fun listChunks(cacheKey: String): List<CacheEntry> {
         checkNotDestroyed()
-        val jsonStr = NativeBridge.listChunksJSON(nativePtr, key)
+        val jsonStr = NativeBridge.listChunksJSON(nativePtr, cacheKey)
         val arr = JSONArray(jsonStr)
         return (0 until arr.length()).map { i ->
             val obj = arr.getJSONObject(i)
@@ -2552,28 +2552,28 @@ class MediaCache private constructor(nativePtr: Long) {
      * push/clear after [destroy] is a harmless no-op.
      */
     private val progressCadence = ProgressCadence(
-        push = { kind, key, intervalMs ->
-            try { setProgressCadence(kind, key, intervalMs, -1L) } catch (_: Throwable) {}
+        push = { kind, cacheKey, intervalMs ->
+            try { setProgressCadence(kind, cacheKey, intervalMs, -1L) } catch (_: Throwable) {}
         },
-        clear = { kind, key ->
-            try { clearProgressCadence(kind, key) } catch (_: Throwable) {}
+        clear = { kind, cacheKey ->
+            try { clearProgressCadence(kind, cacheKey) } catch (_: Throwable) {}
         },
     )
 
     /**
      * Register a subscriber's requested producer cadence for [eventType]
      * (design §10). No-op for non-progress event types or a non-positive
-     * [everyMs]. [key] `null` registers a global (keyless) floor. Returns a
+     * [everyMs]. [cacheKey] `null` registers a global (keyless) floor. Returns a
      * disposer that relaxes the producer when the finest observer leaves.
      * `internal` so [Handle.on] can register per-key.
      */
-    internal fun registerProgressCadence(eventType: Int, key: String?, everyMs: Long): () -> Unit {
+    internal fun registerProgressCadence(eventType: Int, cacheKey: String?, everyMs: Long): () -> Unit {
         val kind = when (eventType) {
             EventType.DOWNLOAD_PROGRESS -> 0
             EventType.CACHE_PROGRESS -> 1
             else -> return {}
         }
-        return progressCadence.register(kind, key, everyMs)
+        return progressCadence.register(kind, cacheKey, everyMs)
     }
 
     // Events
@@ -2639,19 +2639,19 @@ class MediaCache private constructor(nativePtr: Long) {
         val gated = wrapCacheEventThrottle(options, listener)
         val id = NativeBridge.onEventKeyed(nativePtr, eventType, object : KeyedEventCallback {
             override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
+                type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long
             ) {
-                gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
+                gated(CacheEvent(type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes))
             }
 
             override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
+                type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long, reason: String?,
                 httpStatus: Int, consecutiveFailures: Int, suppressUntil: Long
             ) {
                 gated(CacheEvent(
-                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes,
                     reason, httpStatus, consecutiveFailures, suppressUntil,
                 ))
             }
@@ -2672,15 +2672,15 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Per-key event subscription. Fires only for events whose `key` matches.
+     * Per-key event subscription. Fires only for events whose `cacheKey` matches.
      * Backed by the C++ `EventEmitter`'s `Map<type, Map<key, listeners>>`
      * index - emit fan-out is a single hash lookup, no key comparison runs
      * in the hot path. Returns a listener id that can be passed to
      * [removeEventListener] (same id space as [on]).
      */
-    fun onForKey(key: String, eventType: Int, callback: KeyedEventCallback): Int {
+    fun onForCacheKey(cacheKey: String, eventType: Int, callback: KeyedEventCallback): Int {
         checkNotDestroyed()
-        return NativeBridge.onEventForKey(nativePtr, key, eventType, callback)
+        return NativeBridge.onEventForCacheKey(nativePtr, cacheKey, eventType, callback)
     }
 
     /**
@@ -2688,16 +2688,16 @@ class MediaCache private constructor(nativePtr: Long) {
      * in the payload (see [KeyedRangeEventCallback]). When [wantsRanges] is
      * true the core attaches the current range list to every emit (gated at the
      * C++ `EventEmitter`, so ranges are only materialised for opted-in keys).
-     * Returns a listener id (same id space as [onForKey] / [removeEventListener]).
+     * Returns a listener id (same id space as [onForCacheKey] / [removeEventListener]).
      */
-    fun onForKeyRanges(
-        key: String,
+    fun onForCacheKeyRanges(
+        cacheKey: String,
         eventType: Int,
         wantsRanges: Boolean,
         callback: KeyedRangeEventCallback,
     ): Int {
         checkNotDestroyed()
-        return NativeBridge.onEventForKeyRanges(nativePtr, key, eventType, wantsRanges, callback)
+        return NativeBridge.onEventForCacheKeyRanges(nativePtr, cacheKey, eventType, wantsRanges, callback)
     }
 
     /**
@@ -2705,9 +2705,9 @@ class MediaCache private constructor(nativePtr: Long) {
      * registered for `(eventType, key)`. Producer-side gate - lets host
      * code skip building expensive event payloads when nobody is watching.
      */
-    fun hasListeners(key: String, eventType: Int): Boolean {
+    fun hasListeners(cacheKey: String, eventType: Int): Boolean {
         checkNotDestroyed()
-        return NativeBridge.hasListenersForKey(nativePtr, key, eventType)
+        return NativeBridge.hasListenersForCacheKey(nativePtr, cacheKey, eventType)
     }
 
     /**
@@ -2716,7 +2716,7 @@ class MediaCache private constructor(nativePtr: Long) {
      * normalised, honouring `options.includeQueryString` (with the
      * cache-level default as fallback).
      *
-     * Useful when you want to attach [onForKey] listeners *before* calling
+     * Useful when you want to attach [onForCacheKey] listeners *before* calling
      * [get] so a fast cache-hit can't fire events between the two calls.
      */
     fun cacheKey(url: String, options: GetOptions = GetOptions()): String {
@@ -2751,23 +2751,23 @@ class MediaCache private constructor(nativePtr: Long) {
         // attach listeners *before* calling `get()` and then await on
         // the handle returned from `get()` itself if they later want
         // the entry.
-        val key = cacheKey(url, options)
+        val resolvedCacheKey = cacheKey(url, options)
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob(backgroundJob))
         val deferred = scope.async { null as CachedMedia? }
-        return makeHandle(url, key, deferred, scope)
+        return makeHandle(url, resolvedCacheKey, deferred, scope)
     }
 
     /**
      * Reprioritise an in-flight download. Forwards verbatim to the C++
-     * `MediaCache::setPriority`; idempotent and a no-op if `key` has
+     * `MediaCache::setPriority`; idempotent and a no-op if `cacheKey` has
      * no active download. See also [Handle.setPriority] which is the
      * preferred entry point - this raw method is exposed for callers
      * that have a key but not a handle (e.g. when reprioritising
      * URL-less entries inserted via `put(...)`).
      */
-    fun setPriority(key: String, priority: DownloadPriority) {
+    fun setPriority(cacheKey: String, priority: DownloadPriority) {
         checkNotDestroyed()
-        NativeBridge.setPriority(nativePtr, key, priority.value)
+        NativeBridge.setPriority(nativePtr, cacheKey, priority.value)
     }
 
     /**
@@ -2782,13 +2782,13 @@ class MediaCache private constructor(nativePtr: Long) {
             suspendCancellableCoroutine { cont ->
                 var listenerId: Int? = null
                 val cb = object : EventCallback {
-                    override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
+                    override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
                         val id = listenerId
                         if (id != null) {
                             try { NativeBridge.removeEvent(nativePtr, id) } catch (_: Throwable) {}
                         }
                         if (cont.isActive) {
-                            cont.resume(CacheEvent(type, key, sizeBytes, percent))
+                            cont.resume(CacheEvent(type, cacheKey, sizeBytes, percent))
                         }
                     }
                 }
@@ -2809,10 +2809,10 @@ class MediaCache private constructor(nativePtr: Long) {
         return if (timeoutMs != null && timeoutMs > 0) withTimeout(timeoutMs) { await() } else await()
     }
 
-    fun onEntryRevalidated(handler: (key: String, sizeBytes: Long) -> Unit): Int {
+    fun onEntryRevalidated(handler: (cacheKey: String, sizeBytes: Long) -> Unit): Int {
         return on(EventType.ENTRY_REVALIDATED, object : EventCallback {
-            override fun onEvent(type: Int, key: String, sizeBytes: Long, percent: Double) {
-                handler(key, sizeBytes)
+            override fun onEvent(type: Int, cacheKey: String, sizeBytes: Long, percent: Double) {
+                handler(cacheKey, sizeBytes)
             }
         })
     }
@@ -2833,10 +2833,10 @@ class MediaCache private constructor(nativePtr: Long) {
             send(result)
 
             if (options.strategy?.type == CacheStrategy.StaleWhileRevalidate.type) {
-                val key = result.key
+                val cacheKey = result.cacheKey
                 val listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
-                    override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
-                        if (eventKey == key) {
+                    override fun onEvent(type: Int, eventCacheKey: String, sizeBytes: Long, percent: Double) {
+                        if (eventCacheKey == cacheKey) {
                             val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CacheOnly))
                             if (fresh != null) trySend(fresh)
                         }
@@ -2911,12 +2911,12 @@ class MediaCache private constructor(nativePtr: Long) {
             onUpdate(result)
         }
 
-        val key = result?.key
+        val cacheKey = result?.cacheKey
         var listenerId: Int? = null
-        if (key != null && options.strategy?.type == CacheStrategy.StaleWhileRevalidate.type) {
+        if (cacheKey != null && options.strategy?.type == CacheStrategy.StaleWhileRevalidate.type) {
             listenerId = on(EventType.ENTRY_REVALIDATED, object : EventCallback {
-                override fun onEvent(type: Int, eventKey: String, sizeBytes: Long, percent: Double) {
-                    if (eventKey == key) {
+                override fun onEvent(type: Int, eventCacheKey: String, sizeBytes: Long, percent: Double) {
+                    if (eventCacheKey == cacheKey) {
                         val fresh = getBlocking(url, GetOptions(strategy = CacheStrategy.CacheOnly))
                         if (fresh != null) {
                             onUpdate(fresh)
@@ -2965,48 +2965,48 @@ class MediaCache private constructor(nativePtr: Long) {
     // ── Byte-range read ────────────────────────────────────────────────
 
     /**
-     * Read a byte range `[fromBytes, toBytes)` (end EXCLUSIVE) from a cached [key],
+     * Read a byte range `[fromBytes, toBytes)` (end EXCLUSIVE) from a cached [cacheKey],
      * spanning segments for chunked/segmented storage. The canonical way to
      * read bytes written by a byte-range [get] (whose result `src` is empty for
      * segmented keys). Returns `null` if the bytes are not fully present.
      *
      * Reads block on the calling thread - wrap in `withContext(Dispatchers.IO)`.
      */
-    fun readRange(key: String, fromBytes: Long, toBytes: Long): ByteArray? {
+    fun readRange(cacheKey: String, fromBytes: Long, toBytes: Long): ByteArray? {
         checkNotDestroyed()
         val length = (toBytes - fromBytes).toInt()
         if (length <= 0) return null
         val buf = ByteArray(length)
-        val n = NativeBridge.readBlocking(nativePtr, key, fromBytes, buf, 0, length)
+        val n = NativeBridge.readBlocking(nativePtr, cacheKey, fromBytes, buf, 0, length)
         return if (n >= 0) buf else null
     }
 
     // ── Composite members (one cache entry, many parts) ────────────────
 
     /** Address the members of a composite entry (`one cache entry per video`). */
-    fun composite(parentKey: String): CompositeEntry {
+    fun composite(parentCacheKey: String): CompositeEntry {
         checkNotDestroyed()
-        return CompositeEntry(this, parentKey)
+        return CompositeEntry(this, parentCacheKey)
     }
 
-    internal fun compositeWrite(parentKey: String, memberId: String, data: ByteArray, ttlSec: Long) {
+    internal fun compositeWrite(parentCacheKey: String, memberId: String, data: ByteArray, ttlSec: Long) {
         checkNotDestroyed()
-        NativeBridge.compositeWriteMember(nativePtr, parentKey, memberId, data, ttlSec)
+        NativeBridge.compositeWriteMember(nativePtr, parentCacheKey, memberId, data, ttlSec)
     }
 
-    internal fun compositeRead(parentKey: String, memberId: String): ByteArray? {
+    internal fun compositeRead(parentCacheKey: String, memberId: String): ByteArray? {
         checkNotDestroyed()
-        return NativeBridge.compositeReadMember(nativePtr, parentKey, memberId)
+        return NativeBridge.compositeReadMember(nativePtr, parentCacheKey, memberId)
     }
 
-    internal fun compositeHas(parentKey: String, memberId: String): Boolean {
+    internal fun compositeHas(parentCacheKey: String, memberId: String): Boolean {
         checkNotDestroyed()
-        return NativeBridge.compositeHasMember(nativePtr, parentKey, memberId)
+        return NativeBridge.compositeHasMember(nativePtr, parentCacheKey, memberId)
     }
 
-    internal fun compositeList(parentKey: String): List<CompositeMemberInfo> {
+    internal fun compositeList(parentCacheKey: String): List<CompositeMemberInfo> {
         checkNotDestroyed()
-        val arr = JSONArray(NativeBridge.compositeListMembers(nativePtr, parentKey))
+        val arr = JSONArray(NativeBridge.compositeListMembers(nativePtr, parentCacheKey))
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             CompositeMemberInfo(
@@ -3018,26 +3018,26 @@ class MediaCache private constructor(nativePtr: Long) {
         }
     }
 
-    internal fun compositeEvict(parentKey: String, memberId: String) {
+    internal fun compositeEvict(parentCacheKey: String, memberId: String) {
         checkNotDestroyed()
-        NativeBridge.compositeEvictMember(nativePtr, parentKey, memberId)
+        NativeBridge.compositeEvictMember(nativePtr, parentCacheKey, memberId)
     }
 
     // ── Composite Layer-1 offset chunks ────────────────────────────────
 
-    internal fun compositeWriteChunk(key: String, offset: Long, data: ByteArray) {
+    internal fun compositeWriteChunk(cacheKey: String, offset: Long, data: ByteArray) {
         checkNotDestroyed()
-        NativeBridge.compositeWriteChunk(nativePtr, key, offset, data)
+        NativeBridge.compositeWriteChunk(nativePtr, cacheKey, offset, data)
     }
 
-    internal fun compositeReadChunk(key: String, offset: Long, length: Long): ByteArray? {
+    internal fun compositeReadChunk(cacheKey: String, offset: Long, length: Long): ByteArray? {
         checkNotDestroyed()
-        return NativeBridge.compositeReadChunk(nativePtr, key, offset, length)
+        return NativeBridge.compositeReadChunk(nativePtr, cacheKey, offset, length)
     }
 
-    internal fun compositeChunkRanges(key: String): List<ByteRange> {
+    internal fun compositeChunkRanges(cacheKey: String): List<ByteRange> {
         checkNotDestroyed()
-        val flat = NativeBridge.compositeGetRanges(nativePtr, key)
+        val flat = NativeBridge.compositeGetRanges(nativePtr, cacheKey)
         val out = ArrayList<ByteRange>(flat.size / 2)
         var i = 0
         while (i + 1 < flat.size) {
@@ -3047,9 +3047,9 @@ class MediaCache private constructor(nativePtr: Long) {
         return out
     }
 
-    internal fun compositeEvictChunk(key: String, offset: Long, length: Long) {
+    internal fun compositeEvictChunk(cacheKey: String, offset: Long, length: Long) {
         checkNotDestroyed()
-        NativeBridge.compositeEvictChunk(nativePtr, key, offset, length)
+        NativeBridge.compositeEvictChunk(nativePtr, cacheKey, offset, length)
     }
 
     // ── VideoMemberStore (per-video) ───────────────────────────────────
@@ -3184,31 +3184,31 @@ class MediaCache private constructor(nativePtr: Long) {
             // Soft miss (no error) - e.g. an unresolvable seconds-range window.
             return null
         }
-        val key = json.optString("key", "")
+        val cacheKey = json.optString("key", "")
         // A ranged result is a window into the entry, so only a whole-file
         // result can stand for "the body" when there is no file.
         val storedBody = if (src.isEmpty() && body == null && wholeFile) {
             val cache = java.lang.ref.WeakReference(this)
             StoredBody(
-                key,
-                currentSize = { cache.get()?.storedSize(key) ?: -1L },
-                readRange = { offset, length -> cache.get()?.readStored(key, offset, length) },
+                cacheKey,
+                currentSize = { cache.get()?.storedSize(cacheKey) ?: -1L },
+                readRange = { offset, length -> cache.get()?.readStored(cacheKey, offset, length) },
             )
         } else {
             null
         }
-        if (body == null && storedBody == null) return CachedMedia(src, fromCache, sizeBytes, key)
+        if (body == null && storedBody == null) return CachedMedia(src, fromCache, sizeBytes, cacheKey)
         val uri = ResultBodies.newUri()
-        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, key, body, storedBody).also { media ->
+        return CachedMedia(uri?.toString() ?: src, fromCache, sizeBytes, cacheKey, body, storedBody).also { media ->
             uri?.let { ResultBodies.register(it, media) }
         }
     }
 
-    private fun storedSize(key: String): Long =
-        if (destroyed) -1L else NativeBridge.getTotalSize(nativePtr, key)
+    private fun storedSize(cacheKey: String): Long =
+        if (destroyed) -1L else NativeBridge.getTotalSize(nativePtr, cacheKey)
 
-    private fun readStored(key: String, offset: Long, length: Int): ByteArray? =
-        if (destroyed) null else readRange(key, offset, offset + length)
+    private fun readStored(cacheKey: String, offset: Long, length: Int): ByteArray? =
+        if (destroyed) null else readRange(cacheKey, offset, offset + length)
 
     companion object {
         /**
@@ -3249,7 +3249,7 @@ class MediaCache private constructor(nativePtr: Long) {
                 emptyList()
             }
             return CacheEntry(
-                key = obj.optString("key", ""),
+                cacheKey = obj.optString("key", ""),
                 url = obj.optString("url", ""),
                 totalSize = obj.optLong("totalSize", -1),
                 cachedBytes = obj.optLong("cachedBytes", 0),
@@ -3611,24 +3611,24 @@ data class CompositeMemberInfo(
 /**
  * Fluent handle for the members of one composite entry (`one cache entry per
  * video`). Mirrors the web `cache.composite(parent).members()` shape - sub-
- * resources are id-addressed and stored under a single [parentKey].
+ * resources are id-addressed and stored under a single [parentCacheKey].
  */
 class CompositeEntry internal constructor(
     private val cache: MediaCache,
-    val parentKey: String,
+    val parentCacheKey: String,
 ) {
     /** Persist a member's bytes. [ttlSec] `-1` = inherit cache default. */
     fun write(memberId: String, data: ByteArray, ttlSec: Long = -1L) =
-        cache.compositeWrite(parentKey, memberId, data, ttlSec)
+        cache.compositeWrite(parentCacheKey, memberId, data, ttlSec)
 
     /** Member bytes, or `null` if unknown / not fully present. */
-    fun read(memberId: String): ByteArray? = cache.compositeRead(parentKey, memberId)
+    fun read(memberId: String): ByteArray? = cache.compositeRead(parentCacheKey, memberId)
 
-    fun has(memberId: String): Boolean = cache.compositeHas(parentKey, memberId)
+    fun has(memberId: String): Boolean = cache.compositeHas(parentCacheKey, memberId)
 
-    fun list(): List<CompositeMemberInfo> = cache.compositeList(parentKey)
+    fun list(): List<CompositeMemberInfo> = cache.compositeList(parentCacheKey)
 
-    fun evict(memberId: String) = cache.compositeEvict(parentKey, memberId)
+    fun evict(memberId: String) = cache.compositeEvict(parentCacheKey, memberId)
 
     // ── Layer-1 offset chunks ──────────────────────────────────────────
 
@@ -3640,7 +3640,7 @@ class CompositeEntry internal constructor(
      * shards / any "one entry, many offset-addressed chunks" layout.
      */
     fun writeChunk(offset: Long, data: ByteArray) =
-        cache.compositeWriteChunk(parentKey, offset, data)
+        cache.compositeWriteChunk(parentCacheKey, offset, data)
 
     /**
      * Low-level Layer-1: non-blocking present-or-`null` read of the
@@ -3648,17 +3648,17 @@ class CompositeEntry internal constructor(
      * download). Mirrors the web `readChunk(offset, length)`.
      */
     fun readChunk(offset: Long, length: Long): ByteArray? =
-        cache.compositeReadChunk(parentKey, offset, length)
+        cache.compositeReadChunk(parentCacheKey, offset, length)
 
     /** Low-level Layer-1: cached byte ranges (`[fromBytes, toBytes)`). Mirrors `ranges()`. */
-    fun ranges(): List<ByteRange> = cache.compositeChunkRanges(parentKey)
+    fun ranges(): List<ByteRange> = cache.compositeChunkRanges(parentCacheKey)
 
     /**
      * Low-level Layer-1: drop the bytes in the `[offset, offset+length)` slot
      * (reclaims real disk in Segmented storage). Mirrors the web `evictChunk`.
      */
     fun evictChunk(offset: Long, length: Long) =
-        cache.compositeEvictChunk(parentKey, offset, length)
+        cache.compositeEvictChunk(parentCacheKey, offset, length)
 
     companion object {
         /** The shared byte-range member-id convention (`"<url>#<fromBytes>-<toBytes>"`). */
@@ -3830,7 +3830,7 @@ class VideoMemberStore internal constructor(private var storePtr: Long) : Closea
     }
 
     /** Resolved parent key (empty until the first note/fetch). */
-    val parentKey: String get() = NativeBridge.videoMemberParentKey(storePtr)
+    val parentCacheKey: String get() = NativeBridge.videoMemberParentCacheKey(storePtr)
 
     /** Member id for [url] (+ optional half-open byte range). */
     fun memberId(url: String, range: ByteRange? = null): String =

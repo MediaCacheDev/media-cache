@@ -118,7 +118,7 @@ data class SubscribeOptions(
  *    emits whenever the fetch transitions phase, plus periodic
  *    progress ticks while [HandleStatus.LOADING].
  * 3. **Per-item subscriptions** - [on] / [once] subscribe to
- *    [CacheEvent]s scoped to this handle's [key], routed through the
+ *    [CacheEvent]s scoped to this handle's [cacheKey], routed through the
  *    C++ `EventEmitter`'s per-key index (no key comparison runs in
  *    the hot path).
  * 4. **Lifecycle control** - [cancel], [setPriority] forward to the
@@ -154,7 +154,7 @@ class Handle internal constructor(
      * the explicit-`cacheKey` shortcut. Equals
      * `cache.cacheKey(url, options)`.
      */
-    val key: String,
+    val cacheKey: String,
     /**
      * Backing [Deferred] that resolves to the [CachedMedia] once the
      * fetch finishes. The underlying coroutine is launched eagerly when
@@ -299,7 +299,7 @@ class Handle internal constructor(
     fun cancel() {
         if (deferred.isCompleted) return
         deferred.cancel()
-        cache.cancelDownloadRequest(key, requestId)
+        cache.cancelDownloadRequest(cacheKey, requestId)
         mutableState.update { current ->
             current.copy(
                 status = HandleStatus.CANCELLED,
@@ -332,7 +332,7 @@ class Handle internal constructor(
      */
     fun setPriority(priority: DownloadPriority) {
         if (deferred.isCompleted) return
-        cache.setPriority(key, priority)
+        cache.setPriority(cacheKey, priority)
     }
 
     // ─── Subscriptions ───────────────────────────────────────────────
@@ -352,21 +352,21 @@ class Handle internal constructor(
         listener: (CacheEvent) -> Unit,
     ): () -> Unit {
         val gated = wrapWithThrottle(options, listener)
-        val id = cache.onForKey(key, eventType, object : KeyedEventCallback {
+        val id = cache.onForCacheKey(cacheKey, eventType, object : KeyedEventCallback {
             override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
+                type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long
             ) {
-                gated(CacheEvent(type, key, sizeBytes, percent, bytesReceived, totalBytes))
+                gated(CacheEvent(type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes))
             }
 
             override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
+                type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long, reason: String?,
                 httpStatus: Int, consecutiveFailures: Int, suppressUntil: Long
             ) {
                 gated(CacheEvent(
-                    type, key, sizeBytes, percent, bytesReceived, totalBytes,
+                    type, cacheKey, sizeBytes, percent, bytesReceived, totalBytes,
                     reason, httpStatus, consecutiveFailures, suppressUntil,
                 ))
             }
@@ -375,7 +375,7 @@ class Handle internal constructor(
         // rate (progress events only; no-op otherwise). `gated` still filters
         // this view - the producer just emits at the finest rate any live
         // observer of the key wants, and relaxes when they leave (design §10).
-        val offCadence = cache.registerProgressCadence(eventType, key, options.everyMs)
+        val offCadence = cache.registerProgressCadence(eventType, cacheKey, options.everyMs)
         synchronized(userListenerIds) { userListenerIds.add(id) }
         synchronized(userCadenceDisposers) { userCadenceDisposers.add(offCadence) }
         return {
@@ -388,7 +388,7 @@ class Handle internal constructor(
 
     /**
      * Coroutine companion to [on]. Suspends until the next event of
-     * `eventType` scoped to this handle's [key] arrives, then returns
+     * `eventType` scoped to this handle's [cacheKey] arrives, then returns
      * it. Optional [timeoutMs] wraps the wait in
      * [kotlinx.coroutines.withTimeout].
      */
@@ -416,7 +416,7 @@ class Handle internal constructor(
      * key. Mirrors the C++ `EventEmitter::hasListenersFor` check that
      * the engine uses internally.
      */
-    fun hasListeners(eventType: Int): Boolean = cache.hasListeners(key, eventType)
+    fun hasListeners(eventType: Int): Boolean = cache.hasListeners(cacheKey, eventType)
 
     // ─── Internal - state plumbing ───────────────────────────────────
 
@@ -432,9 +432,9 @@ class Handle internal constructor(
      * [HandleState]; progress is an explicit [on] subscription now.
      */
     private fun attachStateBindings() {
-        val started = cache.onForKey(key, MediaCache.EventType.DOWNLOAD_STARTED, object : KeyedEventCallback {
+        val started = cache.onForCacheKey(cacheKey, MediaCache.EventType.DOWNLOAD_STARTED, object : KeyedEventCallback {
             override fun onEvent(
-                type: Int, key: String, sizeBytes: Long, percent: Double,
+                type: Int, cacheKey: String, sizeBytes: Long, percent: Double,
                 bytesReceived: Long, totalBytes: Long
             ) {
                 mutableState.update {
@@ -565,11 +565,11 @@ class Handle internal constructor(
  */
 internal fun MediaCache.makeHandle(
     url: String,
-    key: String,
+    cacheKey: String,
     deferred: Deferred<CachedMedia?>,
     scope: CoroutineScope,
     requestId: Long = 0L,
-): Handle = Handle(this, url, key, deferred, scope, requestId)
+): Handle = Handle(this, url, cacheKey, deferred, scope, requestId)
 
 // ─── Shared subscription throttler ────────────────────────────────────────
 //

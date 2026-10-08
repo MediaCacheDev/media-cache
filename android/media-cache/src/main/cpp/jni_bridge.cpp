@@ -759,7 +759,7 @@ Java_dev_mediacache_NativeBridge_isComplete(JNIEnv* env, jobject, jlong ptr,
 }
 
 JNIEXPORT void JNICALL
-Java_dev_mediacache_NativeBridge_deleteKey(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
+Java_dev_mediacache_NativeBridge_deleteCacheKey(JNIEnv* env, jobject, jlong ptr, jstring cacheKey) {
     auto* cache = toCache(ptr);
     std::string k = jstringToString(env, cacheKey);
     cache->invalidate(k);
@@ -1734,7 +1734,7 @@ Java_dev_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint liste
 // `onEvent`, so `removeEvent` works for both subscription kinds.
 
 JNIEXPORT jint JNICALL
-Java_dev_mediacache_NativeBridge_onEventForKey(
+Java_dev_mediacache_NativeBridge_onEventForCacheKey(
         JNIEnv* env, jobject, jlong ptr,
         jstring cacheKey, jint eventType, jobject callback) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
@@ -1797,13 +1797,13 @@ Java_dev_mediacache_NativeBridge_onEventForKey(
 
 // ─── Per-key event subscription with ranges in payload ────────────────────
 //
-// Like `onEventForKey`, but the callback (`KeyedRangeEventCallback`) also
+// Like `onEventForCacheKey`, but the callback (`KeyedRangeEventCallback`) also
 // receives the merged cached byte `ranges` (flattened long[] of start,end
 // pairs). `wantsRanges` is threaded to the C++ `EventEmitter::onForCacheKey` so the
 // core only materialises ranges for opted-in keys; when false the array is
 // always empty. Mirrors the iOS `onForKey:wantsRanges:` path.
 JNIEXPORT jint JNICALL
-Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
+Java_dev_mediacache_NativeBridge_onEventForCacheKeyRanges(
         JNIEnv* env, jobject, jlong ptr,
         jstring cacheKey, jint eventType, jboolean wantsRanges, jobject callback) {
     if (!g_jvm) env->GetJavaVM(&g_jvm);
@@ -1890,7 +1890,7 @@ Java_dev_mediacache_NativeBridge_onEventForKeyRanges(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_dev_mediacache_NativeBridge_hasListenersForKey(
+Java_dev_mediacache_NativeBridge_hasListenersForCacheKey(
         JNIEnv* env, jobject, jlong ptr, jstring cacheKey, jint eventType) {
     auto* cache = toCache(ptr);
     const char* keyChars = env->GetStringUTFChars(cacheKey, nullptr);
@@ -2371,7 +2371,7 @@ Java_dev_mediacache_NativeBridge_videoMemberNote(
 }
 
 JNIEXPORT jstring JNICALL
-Java_dev_mediacache_NativeBridge_videoMemberParentKey(
+Java_dev_mediacache_NativeBridge_videoMemberParentCacheKey(
         JNIEnv* env, jobject, jlong storePtr) {
     return env->NewStringUTF(toVideoMember(storePtr)->store->parentCacheKey().c_str());
 }

@@ -76,11 +76,11 @@ class SqliteAdapterE2ETest {
         val url = "https://sqlite.test/blob.bin"
         val bytes = "sqlite-index-payload".toByteArray()
 
-        val key = cache.put(url, bytes)
-        assertEquals(url, key)
-        assertTrue(cache.has(key))
+        val cacheKey = cache.put(url, bytes)
+        assertEquals(url, cacheKey)
+        assertTrue(cache.has(cacheKey))
 
-        val entry = cache.getEntry(key)
+        val entry = cache.getEntry(cacheKey)
         assertNotNull("entry must be readable through the SQLite index", entry)
         assertEquals(bytes.size.toLong(), entry!!.totalSize)
 
@@ -123,15 +123,15 @@ class SqliteAdapterE2ETest {
     fun sqliteStorageUsesExample() = runBlocking {
         val dir = newDir()
         val cache = makeCache(dir, storage = "sqlite")
-        val key = "local:sqlite/storage-only"
+        val cacheKey = "local:sqlite/storage-only"
         val bytes = "bytes-in-a-blob-column".toByteArray()
-        cache.put(null, bytes, PutOptions(cacheKey = key))
+        cache.put(null, bytes, PutOptions(cacheKey = cacheKey))
 
-        assertTrue(cache.has(key))
+        assertTrue(cache.has(cacheKey))
 
         // No file holds the bytes: src is a content:// URI streamed through the
         // adapter, and data() reads the same way - no plaintext copy on disk.
-        val media = cache.get(key, GetOptions(strategy = CacheStrategy.CacheOnly)).await()!!
+        val media = cache.get(cacheKey, GetOptions(strategy = CacheStrategy.CacheOnly)).await()!!
         assertTrue("src=${media.src}", media.src.startsWith("content://"))
         assertArrayEquals(bytes, media.data())
         val context = InstrumentationRegistry.getInstrumentation().targetContext
