@@ -64,14 +64,14 @@ function Player() {
     <>
       {/* Starts playing immediately and caches while it plays */}
       <StreamingVideo
-        source={{ key: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
+        source={{ cacheKey: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />
 
       {/* Caches the whole file first, then plays it from disk */}
       <CachedVideo
-        source={{ key: "clip", url: "https://cdn.example.com/clip.mp4" }}
+        source={{ cacheKey: "clip", url: "https://cdn.example.com/clip.mp4" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />

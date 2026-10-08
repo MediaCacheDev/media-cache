@@ -55,7 +55,7 @@ struct MediaCacheImageProvider: ImageDataProvider {
     func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             guard let result = cache.get(url, strategy: strategy),
-                  let data = cache.mappedData(forKey: result.key) else {
+                  let data = cache.mappedData(forCacheKey: result.cacheKey) else {
                 handler(.failure(MediaCacheError.notFound))
                 return
             }
@@ -65,7 +65,7 @@ struct MediaCacheImageProvider: ImageDataProvider {
 }
 ```
 
-`mappedData(forKey:)` returns `NSData` backed by mmap - Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
+`mappedData(forCacheKey:)` returns `NSData` backed by mmap - Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
 
 Disable Kingfisher's disk cache at startup so MediaCache is the sole disk layer:
 
@@ -91,7 +91,7 @@ KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
 ```swift
 Task {
     for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-        guard let data = cache.mappedData(forKey: result.key) else { continue }
+        guard let data = cache.mappedData(forCacheKey: result.cacheKey) else { continue }
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
             .cacheMemoryOnly,
@@ -262,7 +262,7 @@ fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
 
 ## SDWebImage (iOS)
 
-[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol - the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
+[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol - the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forCacheKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
 
 
 </PlatformSection>
@@ -294,8 +294,8 @@ Request → MediaCache (SWR: serve stale, revalidate in background)
 
 ## Platform-specific I/O notes
 
-**iOS - true zero-copy via mmap.** `mappedData(forKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache - no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
+**iOS - true zero-copy via mmap.** `mappedData(forCacheKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache - no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
 
-**Android - file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(key)`) doesn't help for standard image decoding - `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
+**Android - file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(cacheKey)`) doesn't help for standard image decoding - `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
 
-Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
+Cancellation support is available through `MediaCache.cancel(cacheKey:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.

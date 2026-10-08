@@ -13,7 +13,7 @@ sidebar_custom_props:
 
 For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to. Not sure whether you need it at all? See [Service Worker - Do You Need One?](/web-serving/service-worker-do-you-need-one) above.
 
-**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder - no blob URLs, no extra copies.
+**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`cacheKeyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder - no blob URLs, no extra copies.
 
 ## Setup (3 steps)
 
@@ -138,7 +138,7 @@ const unsub = handle.onChange((state) => {
 });
 
 // Per-handle events - scoped to *this* request's cache key, with throttling.
-// Backed by an indexed `Map<type, Map<key, Set<fn>>>` on the emitter, so
+// Backed by an indexed `Map<type, Map<cacheKey, Set<fn>>>` on the emitter, so
 // fan-out is O(1) by key and producers can skip building progress payloads
 // when nobody listens. Listeners auto-dispose when the handle settles.
 const offProgress = handle.on("downloadProgress", (e) => {
@@ -172,11 +172,11 @@ By default, the SW handler uses the native **Cache API** fast path (`caches.matc
 
 ```typescript
 const handler = createMediaCacheSWHandler({
-  storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
+  storage: myIndexedDBAdapter,  // any object with read(cacheKey): Promise<ArrayBuffer | null>
 });
 ```
 
-When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
+When `storage` is provided, the handler reads via `storage.read(cacheKey)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
 
 The SW is a **read-only serving layer** - on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
 

@@ -25,10 +25,10 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` -
 | 10 | `cacheExpired` | An entry's TTL has expired. | - |
 | 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key or tag). | `mode`, `tags?` |
 | 12 | `cacheCleared` | The entire cache is cleared. | - |
-| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
+| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `cacheKey` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | - |
-| 16 | `entryRevalidated` | An SWR background revalidation completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
+| 16 | `entryRevalidated` | An SWR background revalidation completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `cacheKey`, `url` |
 | 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one - in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates - see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** - `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
 | 18 | `fetchSuppressed` | A request was answered from a remembered failure instead of the network. Silent unless [negative caching](/core-concepts/negative-caching) is enabled, and chatty in exactly the pathology it exists for - once per render for a broken thumbnail - so throttle it if you are logging (see [Throttling events](#throttling-events)). | `httpStatus` (`0` for a transport failure), `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
 | 19 | `failureRemembered` | A terminal failure opened a suppression window, or another failure extended one. `suppressUntil` is `0` while the failure is still only counting towards its status's `after` threshold, so nothing is being suppressed yet. | `httpStatus`, `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
@@ -52,14 +52,14 @@ optional third argument to throttle *that* subscription's delivery - see
 ```typescript
 // Web / JS - also React Native / Capacitor
 const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 });
 // later: unsub();
 
 // …or throttle this subscription (optional 3rd arg):
 const unsub2 = cache.on(
   "downloadProgress",
-  (event) => console.log(`${event.key}: ${event.percent}%`),
+  (event) => console.log(`${event.cacheKey}: ${event.percent}%`),
   { everyMs: 100, deltaPercent: 5 },
 );
 ```
@@ -70,7 +70,7 @@ const unsub2 = cache.on(
 ```swift
 // iOS - MediaCacheKit
 let cancel = cache.on(.downloadProgress) { event in
-    print("\(event.key): \(event.percent)%")
+    print("\(event.cacheKey): \(event.percent)%")
 }
 ```
 
@@ -79,8 +79,8 @@ let cancel = cache.on(.downloadProgress) { event in
 
 ```kotlin
 // Android - media-cache-android
-cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
-    println("$key: $percent%")
+cache.onEvent(EventType.DOWNLOAD_PROGRESS) { cacheKey, sizeBytes, percent ->
+    println("$cacheKey: $percent%")
 }
 ```
 
@@ -90,7 +90,7 @@ cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
 ```dart
 // Flutter - polling-based event stream
 cache.eventStream().listen((event) {
-  print('${event.type}: ${event.key}');
+  print('${event.type}: ${event.cacheKey}');
 });
 ```
 
@@ -172,7 +172,7 @@ Every SDK that has first-class async primitives exposes a Promise/coroutine/asyn
 // Web / JS - also React Native / Capacitor
 try {
   const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key}`);
+  showToast(`Saved ${event.cacheKey}`);
 } catch (err) {
   // Timed out or the AbortSignal fired.
 }
@@ -193,7 +193,7 @@ lifecycleScope.launch {
             MediaCache.EventType.DOWNLOAD_COMPLETED,
             timeoutMs = 5_000L
         )
-        showToast("Saved ${event.key}")
+        showToast("Saved ${event.cacheKey}")
     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
         // No event within 5s
     }
@@ -209,7 +209,7 @@ lifecycleScope.launch {
 Task {
     do {
         let event = try await cache.once(.downloadCompleted, timeoutMs: 5_000)
-        print("Saved \(event.key)")
+        print("Saved \(event.cacheKey)")
     } catch MediaCacheError.timeout {
         // No event within 5s
     } catch is CancellationError {
@@ -273,7 +273,7 @@ Events work via the NativeModule bridge:
 
 ```typescript
 const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 });
 // later: unsub();
 ```
@@ -285,7 +285,7 @@ When you need to wait for one specific event - e.g. to show a "Download complete
 ```typescript
 try {
   const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key} (${event.sizeBytes} bytes)`);
+  showToast(`Saved ${event.cacheKey} (${event.sizeBytes} bytes)`);
 } catch (err) {
   // Throws "once("downloadCompleted") timed out after 5000ms" if the event
   // never fires. Listener is auto-unsubscribed either way.
@@ -325,7 +325,7 @@ Behaviour:
 // is no broadcast to filter and no listener id to keep. It is live as soon as
 // `on` returns, on either engine.
 const off = cache.on('downloadProgress', (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 }, { everyMs: 250 });
 
 // Cleanup
@@ -361,7 +361,7 @@ On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs e
 
 ### React Native + Native Backend
 
-When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(key)` on mutation events - only the affected entry crosses the bridge, not the full index.
+When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(cacheKey)` on mutation events - only the affected entry crosses the bridge, not the full index.
 
 **`useCachedEntry` - smart resolve hook** (recommended for images/files):
 
@@ -390,8 +390,8 @@ One `backend.get()` call per URL. Subsequent renders with the same URL return fr
 function SecureImage({ assetKey }: { assetKey: string }) {
   // assetKey is the cache key - e.g. "user-avatars/alice", "products/hero-banner"
   const entry = useCachedEntry(store, assetKey, {
-    resolveSignedUrl: async (key) => {
-      const res = await fetch(`/api/signed-url?key=${key}`);
+    resolveSignedUrl: async (cacheKey) => {
+      const res = await fetch(`/api/signed-url?key=${cacheKey}`);
       const { url, expiresAt } = await res.json();
       return { url, expiresAt };
     },
@@ -438,7 +438,7 @@ const useAppStore = create((set) => ({
 // In a component - only re-renders when entries change
 function EntryList() {
   const entries = useAppStore((s) => s.cacheEntries);
-  return Object.values(entries).map((e) => <Text key={e.key}>{e.key} ({e.size} B)</Text>);
+  return Object.values(entries).map((e) => <Text key={e.cacheKey}>{e.cacheKey} ({e.size} B)</Text>);
 }
 ```
 

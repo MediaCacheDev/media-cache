@@ -25,8 +25,8 @@ const h1 = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "video:abc"
 // URL-less signed video - just a key + resolver (mirrors cache.get() overload 2):
 const h2 = cache.stream({
   cacheKey: "video:abc",
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key); // your backend
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await api.getSignedUrl(cacheKey); // your backend
     return { url, expiresAt };
   },
 });
@@ -61,8 +61,8 @@ const cache = MediaCache.create({
   name: "mc",
   storage,
   // One resolver for every signed item (get() and stream() alike):
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key);
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await api.getSignedUrl(cacheKey);
     return { url, expiresAt };
   },
 });
@@ -84,7 +84,7 @@ synthetic `/__mc-stream` src isn't fetchable. So:
 - Only when the persisted URL is missing/expired or returns `401`/`403` does the SW
   **refresh**, walking a tiered resolver chain (most-specific → generic):
 
-  1. **SW per-key static map** - `resolveSignedUrlByKey[key]`. Explicit, SW-side,
+  1. **SW per-key static map** - `resolveSignedUrlByCacheKey[cacheKey]`. Explicit, SW-side,
      works with no live client. For statically-known keys whose refresh *logic*
      differs.
   2. **Per-item page resolver, via client round-trip** - for an `item`-scoped key
@@ -92,7 +92,7 @@ synthetic `/__mc-stream` src isn't fetchable. So:
      page to re-run *that item's* resolver. Out-ranks cache-level so an item key never
      gets the wrong URL.
   3. **Cache-level**, two ways:
-     - **3a. SW-side `resolveSignedUrl(key)`** (preferred) - redefined in the SW
+     - **3a. SW-side `resolveSignedUrl(cacheKey)`** (preferred) - redefined in the SW
        script; receives the key so it covers **dynamic keys** and refreshes with **no
        client**.
      - **3b. Page cache-level, via client round-trip** - if no SW-side resolver is
@@ -116,14 +116,14 @@ createMediaCacheSWHandler({
 
     // Tier 3a - cache-level, dynamic keys. Same SignedUrlResolver shape as the page;
     // point it at the same backend. Covers the common case with no live client.
-    resolveSignedUrl: async (key) => {
-      const { url, expiresAt } = await api.getSignedUrl(key);
+    resolveSignedUrl: async (cacheKey) => {
+      const { url, expiresAt } = await api.getSignedUrl(cacheKey);
       return { url, expiresAt };
     },
 
     // Tier 1 - per-key static overrides (OPTIONAL, static keys only).
-    resolveSignedUrlByKey: {
-      "video:special": async (key) => signFromOtherBackend(key),
+    resolveSignedUrlByCacheKey: {
+      "video:special": async (cacheKey) => signFromOtherBackend(cacheKey),
     },
 
     // Tiers 2 / 3b - OPT-IN: let the SW ask the page to resolve via postMessage

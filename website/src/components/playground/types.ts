@@ -22,7 +22,7 @@ import type { BuildConfig, RequestConfig, StageId } from "./state";
 export interface PanelEvent {
   source: "cache" | "video";
   type: string;
-  key: string;
+  cacheKey: string;
   timestamp: number;
   detail?: string;
 }

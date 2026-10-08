@@ -128,7 +128,7 @@ mc_sync_result_t cr = mc_sync(cache, -1);
 Three details keep it from being destructive by accident:
 
 - **Composite/range-aware** - HLS/DASH/streamed videos are verified against their
-  RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
+  RangeStore coverage, not a single blob at `entry.cacheKey`, so a valid multi-file
   video is never mistaken for an orphan.
 - **Restart-safe** - coverage is hydrated before judging, so a freshly-restarted
   process doesn't false-positive valid entries.

@@ -17,18 +17,18 @@ It's built on the existing `RangeStore`, so every storage adapter works
 unchanged: a composite's parts are separate objects on any adapter, with no
 random-access `writeAt` required.
 
-## `cache.composite(key)`: two layers
+## `cache.composite(cacheKey)`: two layers
 
 ```typescript
 // Layer 1 - offset-addressed (the general primitive):
-const c = cache.composite(parentKey, { ttl, tags, pinned, strategy });
+const c = cache.composite(parentCacheKey, { ttl, tags, pinned, strategy });
 await c.writeChunk(offset, data);            // write bytes at an offset
 const buf = await c.readChunk(offset, len);  // null if not fully present
 const ranges = await c.ranges();             // ByteRange[] coverage
 await c.evictChunk(offset, len);             // drop one chunk
 
 // Layer 2 - id-addressed members (named sub-resources, built on Layer 1):
-const m = cache.composite(parentKey).members();
+const m = cache.composite(parentCacheKey).members();
 await m.write(memberId, data, { ttl });      // append + record id→{offset,len}
 const seg = await m.read(memberId);          // null if absent/evicted
 await m.has(memberId);                        // present (derived from coverage)
@@ -85,7 +85,7 @@ wired end-to-end through the **React Native, Flutter, and Ionic/Capacitor**
 composite configs (`VideoMemberStoreConfig.version`) on both their native and web
 backends, and is read back on the entry's `requestDefaults.version`.
 
-A **direct** `cache.composite(parentKey)` and `cache.createVideoMemberStore()`
+A **direct** `cache.composite(parentCacheKey)` and `cache.createVideoMemberStore()`
 binding is also exposed on the hybrid frameworks' *native* side
 (**React Native, Flutter, Ionic/Capacitor**) for using composite entries as a
 general multi-part primitive from framework code. These bindings are

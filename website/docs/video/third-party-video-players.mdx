@@ -36,7 +36,7 @@ playback:
 import videojs from "video.js";
 import { createStreamingAdapter } from "media-cache/video";
 
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter);
+const adapter = createStreamingAdapter(cacheKey, url, storage, fetcher, emitter);
 
 const player = videojs("my-player", {
   sources: [{ src: url, type: "video/mp4" }],
@@ -80,7 +80,7 @@ player's lifecycle, it drives cache-backed range fetching and reports buffer
 state:
 
 ```typescript
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter, {
+const adapter = createStreamingAdapter(cacheKey, url, storage, fetcher, emitter, {
   prefetchWindowMs: 10_000,
   pauseDownloadOnPause: true,
 });

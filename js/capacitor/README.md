@@ -135,7 +135,7 @@ cadence (`everyMs` / `deltaPercent` / `deltaBytes` / `leading` /
 `trailing`):
 
 ```typescript
-const off = cache.on('downloadProgress', (e) => console.log(e.key, e.percent), { everyMs: 250 });
+const off = cache.on('downloadProgress', (e) => console.log(e.cacheKey, e.percent), { everyMs: 250 });
 // ...
 off();
 ```
@@ -302,25 +302,25 @@ if (cache instanceof NativeMediaCache) {
 - `cache.get(url, options?)` → `Handle` - awaitable for `CachedMedia | null` (`null` on a soft miss or a cancel); `on` / `once` / `onChange` / `cancel()` / `setPriority()` while it loads.
 - `cache.put(url | null, data, options?)` → `string` (the key). `data` is a base64 string, bytes, or `{ path }` (native only: a file to copy or move in).
 - `cache.prefetch(urls | specs, sharedOptions?)`
-- `cache.has(urlOrKey)` → `boolean`
-- `cache.getEntry(key)` / `cache.listAll()` / `cache.listChunks(key)`
-- `cache.readRange(key, fromBytes, toBytes)` → `ArrayBuffer | null`
+- `cache.has(urlOrCacheKey)` → `boolean`
+- `cache.getEntry(cacheKey)` / `cache.listAll()` / `cache.listChunks(cacheKey)`
+- `cache.readRange(cacheKey, fromBytes, toBytes)` → `ArrayBuffer | null`
 - `cache.resolveCacheKey(url, options?)` → `string`
-- `cache.release(key)` - free what backs a resolved `src`. On the JS engine
+- `cache.release(cacheKey)` - free what backs a resolved `src`. On the JS engine
   without a Service Worker, `get()` returns a `blob:` URL that holds the
   payload in memory until revoked, and `release()` revokes every blob URL
   minted for the key. On the native engine (file URLs) it does nothing, so
   call it unconditionally when the consuming element is done - `watchMedia`
   calls it from `destroy()`.
-- `cache.invalidate(key)` / `cache.invalidateMany(keys)` → `number` / `cache.invalidateByTag(tag)` → `number`
-- `cache.pin(key)` / `cache.unpin(key)`
+- `cache.invalidate(cacheKey)` / `cache.invalidateMany(keys)` → `number` / `cache.invalidateByTag(tag)` → `number`
+- `cache.pin(cacheKey)` / `cache.unpin(cacheKey)`
 - `cache.clear()`
-- `cache.cancelDownload(key)` / `cache.cancelAllDownloads()`
+- `cache.cancelDownload(cacheKey)` / `cache.cancelAllDownloads()`
 - `cache.flushIndex()` / `cache.sync(options?)`
 
 ### Negative cache
-- `cache.getFailure(urlOrKey)` → `FailureRecord | null`
-- `cache.clearFailure(urlOrKey)` → `boolean` / `cache.clearFailures()` → `number`
+- `cache.getFailure(urlOrCacheKey)` → `FailureRecord | null`
+- `cache.clearFailure(urlOrCacheKey)` → `boolean` / `cache.clearFailures()` → `number`
 
 ### Stats & metrics
 - `cache.stats()` → `CacheStats`
@@ -332,15 +332,15 @@ if (cache instanceof NativeMediaCache) {
 - `cache.once(eventType, { timeoutMs?, signal? })` → `Promise<CacheEvent>`
 
 ### Composite entries
-- `cache.composite(parentKey)` → `CompositeEntry` - `write` / `read` / `has` / `list` / `evict` members, and `writeChunk` / `readChunk` / `ranges` / `evictChunk` for byte ranges.
+- `cache.composite(parentCacheKey)` → `CompositeEntry` - `write` / `read` / `has` / `list` / `evict` members, and `writeChunk` / `readChunk` / `ranges` / `evictChunk` for byte ranges.
 - `cache.createVideoMemberStore(config?)` → `VideoMemberStore` - HLS / DASH segments as members of one parent entry.
 
 ### Streaming
-- `cache.stream?(url, options?: StreamingSessionOptions)` → `StreamHandle` (`key`, `getBufferedRanges()`, `getTotalSize()`, `destroy()`). Present on the native engine, and on the JS engine where the WebView has `MediaSource`. The native handle adds `requestRange()` and `playerIdle()`.
+- `cache.stream?(url, options?: StreamingSessionOptions)` → `StreamHandle` (`cacheKey`, `getBufferedRanges()`, `getTotalSize()`, `destroy()`). Present on the native engine, and on the JS engine where the WebView has `MediaSource`. The native handle adds `requestRange()` and `playerIdle()`.
 - `cache.prefetchStream(url, options?)` - registers a first-class cache entry and warms just the head. Head size comes from `options.prefetchBytes` (preferred) or `options.prefetchSeconds`.
 - `cache.warmVideoSection(url, options?)` → `{ membersWarmed, membersFailed }` - warm an HLS / DASH time window.
-- `cache.getBufferedRanges(key)` → `ByteRange[]` / `cache.getTotalSize(key)` → `number`
-- `cache.setVideoEvictionMode(key, mode)` → `boolean` - switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
+- `cache.getBufferedRanges(cacheKey)` → `ByteRange[]` / `cache.getTotalSize(cacheKey)` → `number`
+- `cache.setVideoEvictionMode(cacheKey, mode)` → `boolean` - switch an existing video between `'whole'` and `'chunk'` eviction. Resolves `false` when the entry is missing or already stored whole: the layout is settled at the first write and the bytes are never migrated.
 
 `StreamingSessionOptions` extends `GetOptions` (ttl/tags/headers/priority/retry/pinned/strategy → a first-class streamed entry) with the streaming knobs `downloadMode`, `prefetchBytes`, `prefetchSeconds`, `fetchAheadSeconds`, `format`, `bitrate`, `videoStorageMode`, `videoEvictionMode` and `chunkSizeBytes`.
 

@@ -48,9 +48,9 @@ resolver mints the fetch URL.
 // Web / JS - the resolver is an async function returning { url, expiresAt? }
 const cache = MediaCache.create({
   storage,
-  resolveSignedUrl: async (key) => {
+  resolveSignedUrl: async (cacheKey) => {
     // key === "user-avatars/alice" - ask your backend for a signed URL
-    const res = await fetch(`/api/signed-url?key=${encodeURIComponent(key)}`);
+    const res = await fetch(`/api/signed-url?key=${encodeURIComponent(cacheKey)}`);
     const { url, expiresAt } = await res.json();
     return { url, expiresAt };
   },
@@ -70,8 +70,8 @@ await cache.get({ cacheKey: "user-avatars/alice" });
 // React Native - the resolver stays in JS; the bridge calls it before fetching
 const cache = await MediaCache.create({
   name: "mediacache",
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+  resolveSignedUrl: async (cacheKey) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${cacheKey}`);
     return res.json();                        // { url, expiresAt? }
   },
 });
@@ -83,12 +83,12 @@ await cache.get("user-avatars/alice");
 <TabItem value="flutter" label="Flutter">
 
 ```dart
-// Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String key)
+// Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String cacheKey)
 final cache = await MediaCache.create(
   CacheConfig(
     basePath: dir.path,
-    resolveSignedUrl: (key) async {
-      final res = await http.get(signingUri(key));
+    resolveSignedUrl: (cacheKey) async {
+      final res = await http.get(signingUri(cacheKey));
       return SignedUrlResult(url: jsonDecode(res.body)['url'] as String);
     },
   ),
@@ -103,8 +103,8 @@ await cache.get('user-avatars/alice');
 ```swift
 // iOS / Swift - a @Sendable async closure, so awaiting your backend is fine
 let cache = MediaCache.create(CacheConfig(
-    resolveSignedUrl: { key in
-        let (data, _) = try await URLSession.shared.data(from: signingURL(key))
+    resolveSignedUrl: { cacheKey in
+        let (data, _) = try await URLSession.shared.data(from: signingURL(cacheKey))
         let signed = try JSONDecoder().decode(Signed.self, from: data)
         return SignedUrlResult(url: signed.url)   // expiresAt read from the URL
     }
@@ -120,8 +120,8 @@ let media = try await cache.get("user-avatars/alice").value
 // Android / Kotlin - SignedUrlResolver is a SAM interface, and resolves *synchronously*
 val cache = MediaCache.create(context, CacheConfig(
     name = "mediacache",
-    resolveSignedUrl = SignedUrlResolver { key ->
-        SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
+    resolveSignedUrl = SignedUrlResolver { cacheKey ->
+        SignedUrlResult(url = api.signBlocking(cacheKey))   // expiresAt read from the URL
     },
 ))
 
@@ -135,8 +135,8 @@ val media = cache.get("user-avatars/alice").await()
 // Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
 const cache = await NativeMediaCache.create({
   name: "mediacache",
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+  resolveSignedUrl: async (cacheKey) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${cacheKey}`);
     return res.json();                      // { url, expiresAt? }
   },
 });
@@ -165,8 +165,8 @@ semantics (first argument = cache key):
 
 ```typescript
 const handle = cache.get("user-avatars/alice", {
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await otherBackend.sign(key);
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await otherBackend.sign(cacheKey);
     return { url, expiresAt };
   },
 });
@@ -183,7 +183,7 @@ in the tabs above.
 ## How resolution works
 
 1. The first argument is the cache key (path / slug / UUID / …).
-2. `resolveSignedUrl(key)` is called; your backend returns `{ url }`, optionally
+2. `resolveSignedUrl(cacheKey)` is called; your backend returns `{ url }`, optionally
    with `expiresAt`.
 3. The file is fetched from the signed URL and stored under the stable cache key.
 4. Subsequent requests serve from storage **without calling the resolver**.
@@ -248,7 +248,7 @@ touch video:
 | Tier | Defined in | Needs a live client | Dynamic keys | Use when |
 |---|---|---|---|---|
 | Page-persisted URL (reuse) | written by the page | No | Yes | Always - the default fast path; no resolver call while valid |
-| 1. `resolveSignedUrlByKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
+| 1. `resolveSignedUrlByCacheKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
 | 2. Per-item page resolver | page (`stream({ resolveSignedUrl })`) + bridge | **Yes** | Yes | Item-specific resolvers you don't want to duplicate in the SW |
 | 3a. `resolveSignedUrl` | SW script | No | Yes | The common case - one resolver, autonomous refresh, even for background/push fetches |
 | 3b. Cache-level page resolver | page (`config.resolveSignedUrl`) + bridge | **Yes** | Yes | You'd rather define the resolver only once, on the page |
@@ -265,7 +265,7 @@ touch video:
   never per range.
 - **Dynamic keys** are served from the page-persisted URL and refreshed by a
   *cache-level* resolver (3a/3b, which receive the key) - **not** the static
-  `resolveSignedUrlByKey` map.
+  `resolveSignedUrlByCacheKey` map.
 
 This machinery applies to assets registered via `cache.stream()` (which have
 a `RangeStore` manifest the SW re-fetches from). Plain `cache.get()` / `put()`

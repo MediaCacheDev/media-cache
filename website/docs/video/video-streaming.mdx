@@ -345,7 +345,7 @@ function Player({ url }: { url: string }) {
   return (
     <View>
       <StreamingVideo
-        source={{ key: "clip", url }}
+        source={{ cacheKey: "clip", url }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
         onLoad={(d) => setDurationSeconds(d.duration)}
@@ -386,10 +386,10 @@ shape, so you can drive your own bar:
 
 | SDK | Pull | Push (cache progress + ranges) |
 |-----|------|--------------------------------|
-| **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
-| **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
-| **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | the element's `player-cache-progress` event (both engines); a `cache.stream()` session polls `session.getBufferedRanges()` |
+| **Android (Kotlin)** | `cache.bufferedRanges(cacheKey)` | `cache.onCacheProgress(cacheKey) { p -> … }` → returns an unsubscribe lambda |
+| **iOS (Swift)** | `cache.bufferedRanges(for: cacheKey)` | `cache.onCacheProgress(for: cacheKey) { p in … }` → returns a `Cancellable` |
+| **Flutter (Dart)** | `await cache.bufferedRanges(cacheKey)` | `cache.cacheProgressStream(cacheKey).listen((p) { … })` |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(cacheKey)` | the element's `player-cache-progress` event (both engines); a `cache.stream()` session polls `session.getBufferedRanges()` |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each
@@ -397,7 +397,7 @@ payload - no `getBufferedRanges` round-trip per event. Plain `cacheProgress`
 subscriptions default to **ranges off** on the native SDKs (the array crosses a
 bridge; the gate lives in the C++ `EventEmitter`, so ranges are only
 materialised when an opted-in listener for that key exists) - pass
-`wantsRanges: true` (Swift `onForKey`, Kotlin `onForKeyRanges`) if you
+`wantsRanges: true` (Swift `onForCacheKey`, Kotlin `onForCacheKeyRanges`) if you
 subscribe manually and need the array. Stats-only consumers
 (`cachedBytes` / `percent`) just subscribe normally. One exception: Flutter's
 **desktop** FFI push path doesn't carry ranges on the payload yet -
@@ -485,7 +485,7 @@ function CustomPlayer({ url }) {
 >
 > <StreamingVideo
 >   source={{
->     key: "clip-1",
+>     cacheKey: "clip-1",
 >     url,
 >     options: { prefetchSeconds: 3, fetchAheadSeconds: 12 },
 >   }}
@@ -529,7 +529,7 @@ import type { StreamingVideoHandle } from "media-cache-react-native";
 function Clip() {
   return (
     <CachedVideo
-      source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
+      source={{ cacheKey: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
       // Full get() passthrough: retry / strategy / ttl / tags / priority /
       // pinned / headers / resolveSignedUrl / …
       options={{ strategy: "cache-first", retry: { transport: { maxRetries: 5 } } }}
@@ -545,7 +545,7 @@ function VideoPlayer() {
     <StreamingVideo
       ref={videoRef}
       source={{
-        key: "my-video",
+        cacheKey: "my-video",
         url: "https://cdn.example.com/video.mp4",
         downloadMode: "progressive", // or "full"
         mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
@@ -624,7 +624,7 @@ cache.destroy(); // releases the native C++ instance
 streaming session (registering the key as a first-class entry and auto-warming
 the head from `prefetchBytes`/`prefetchSeconds`) and returns a `StreamHandle`
 with the same query/control surface as the web handle. Use it when you want a
-single handle object rather than the raw `{ sessionId, key }`:
+single handle object rather than the raw `{ sessionId, cacheKey }`:
 
 ```typescript
 const handle = await cache.stream("video-key", videoUrl, {
@@ -656,7 +656,7 @@ for the same key resumes from the cached head instantly.
 // As feed items scroll near-viewport - warm heads cheaply, fire-and-forget:
 for (const item of visibleItems) {
   await cache.prefetchStream(item.url, {
-    cacheKey: item.key,            // optional - defaults to the URL
+    cacheKey: item.cacheKey,            // optional - defaults to the URL
     prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
     strategy: "stale-while-revalidate",
     tags: ["feed"],
@@ -760,7 +760,7 @@ session.destroy();
 cache.dispose();
 ```
 
-`cache.stream(key, url, options: ...)` is a web-symmetric alias for
+`cache.stream(cacheKey, url, options: ...)` is a web-symmetric alias for
 `createStreamingSession` that returns the same `StreamingSession` handle.
 
 For feed warming - register the entry + warm just the head, then forget the
@@ -774,7 +774,7 @@ the same key resumes from the cached head:
 // prefetchBytes (preferred) / prefetchSeconds. The cache key comes from
 // options.cacheKey (falling back to the URL):
 await cache.prefetchStream(url,
-    options: StreamingSessionOptions(cacheKey: key, prefetchBytes: 1000000, tags: ['feed']));
+    options: StreamingSessionOptions(cacheKey: cacheKey, prefetchBytes: 1000000, tags: ['feed']));
 await cache.prefetchStream(url,
     options: StreamingSessionOptions(prefetchSeconds: 3));
 // prefetchBytes wins over prefetchSeconds.

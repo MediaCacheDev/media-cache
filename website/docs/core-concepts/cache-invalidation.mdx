@@ -13,10 +13,10 @@ you name an entry, it goes.
 
 | Operation | What it does | Platforms |
 |---|---|---|
-| `invalidate(key)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
+| `invalidate(cacheKey)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
 | `invalidateMany(keys)` | Delete a known set of keys in one call. Returns how many of them had an entry, so a list built from stale state tells you what was actually there. | All |
 | `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
-| `delete(key)` / `deleteMany(keys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
+| `delete(cacheKey)` / `deleteMany(keys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
 | `clear()` | Delete everything - bytes, index, stats. | All |
 
 <PlatformTabs>

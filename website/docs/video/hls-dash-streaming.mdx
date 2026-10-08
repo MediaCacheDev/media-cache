@@ -187,7 +187,7 @@ fetch while members stay keyed by the stable URL. Resolved URLs are reused until
 they near expiry (auto-parsed from S3/GCS/Azure/CF params or the resolver's
 `expiresAt`), and a `401`/`403` triggers a re-resolve + retry (hls.js) or a
 re-sign on the player's retry (dash.js/Shaka). Signatures persist via the **index
-storage** under `${parentKey}:signed-urls`, so non-expired ones survive an app
+storage** under `${parentCacheKey}:signed-urls`, so non-expired ones survive an app
 restart - same lifecycle as the standard `get()` download path.
 
 <PlatformSection platforms="ios android">

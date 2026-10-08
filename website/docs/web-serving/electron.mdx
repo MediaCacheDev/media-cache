@@ -65,14 +65,14 @@ import { ipcMain } from "electron";
 ipcMain.handle("cache:get", async (_e, url: string, options?) => {
   const result = await cache.get(url, options);
   return {
-    key: result.metadata.key,
+    cacheKey: result.metadata.cacheKey,
     fromCache: result.fromCache,
     sizeBytes: result.metadata.sizeBytes,
     contentType: result.metadata.contentType,
   };
 });
 ipcMain.handle("cache:stats", () => cache.stats());
-ipcMain.handle("cache:invalidate", (_e, key: string) => cache.invalidate(key));
+ipcMain.handle("cache:invalidate", (_e, cacheKey: string) => cache.invalidate(cacheKey));
 ```
 
 ```typescript
@@ -82,7 +82,7 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("mediaCache", {
   get: (url: string, options?: unknown) => ipcRenderer.invoke("cache:get", url, options),
   stats: () => ipcRenderer.invoke("cache:stats"),
-  invalidate: (key: string) => ipcRenderer.invoke("cache:invalidate", key),
+  invalidate: (cacheKey: string) => ipcRenderer.invoke("cache:invalidate", cacheKey),
 });
 ```
 

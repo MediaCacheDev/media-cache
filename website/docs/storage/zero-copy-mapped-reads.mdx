@@ -18,7 +18,7 @@ The `mapFile` / `mappedData` API goes one step further: it hands the caller a **
 **C++:**
 
 ```cpp
-auto mapped = cache->mapFile(key);       // std::optional<MappedFile>
+auto mapped = cache->mapFile(cacheKey);       // std::optional<MappedFile>
 if (mapped) {
     const uint8_t* ptr = mapped->data(); // direct pointer into mmap'd pages
     size_t len = mapped->size();
@@ -35,7 +35,7 @@ if (mapped) {
 **iOS (Swift):**
 
 ```swift
-if let data = cache.mappedData(forKey: result.key) {
+if let data = cache.mappedData(forCacheKey: result.cacheKey) {
     // data.bytes points directly at mmap'd pages - zero heap allocation
     imageView.image = UIImage(data: data)
 }
@@ -52,7 +52,7 @@ The returned `Data` is backed by `NSData(bytesNoCopy:length:deallocator:)`. The 
 **Android (Kotlin):**
 
 ```kotlin
-cache.mapFile(key)?.use { mapped ->
+cache.mapFile(cacheKey)?.use { mapped ->
     // mapped.buffer is a DirectByteBuffer over mmap'd memory
     val channel = Channels.newChannel(ByteArrayInputStream(ByteArray(0)))
     // ... pass to decoder, write to texture, etc.
@@ -79,7 +79,7 @@ cache.mapFile(key)?.use { mapped ->
 ```
 get(url) → CachedMedia.src (file path)
                  ↓
-mapFile(key) → wholeFile(key, totalSize)   (none on a storage adapter that keeps no files)
+mapFile(cacheKey) → wholeFile(cacheKey, totalSize)   (none on a storage adapter that keeps no files)
                  ↓
            MappedFile(path)
                  ↓

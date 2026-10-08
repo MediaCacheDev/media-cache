@@ -167,7 +167,7 @@ export default function Workbench({
           pushEvent({
             source: "cache",
             type: event.type,
-            key: event.key,
+            cacheKey: event.cacheKey,
             timestamp: event.timestamp,
           }),
         // Both of these fire in exactly the pathology they exist for - a

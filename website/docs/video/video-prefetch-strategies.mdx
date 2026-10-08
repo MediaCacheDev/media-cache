@@ -61,7 +61,7 @@ cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 
 ```typescript
 // React Native - via the streaming component (downloadMode is a streaming concept)
-<StreamingVideo source={{ key: "k", url, downloadMode: "progressive" }} />
+<StreamingVideo source={{ cacheKey: "k", url, downloadMode: "progressive" }} />
 ```
 
 </TabItem>
@@ -203,7 +203,7 @@ fromSeconds, toSeconds } })`, which stays valid as the low-level primitive.
 const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
   fromSeconds: 0, toSeconds: 30, bitrate: "lowest", tags: ["vod"],
 });
-// { parentKey, format: "hls", membersWarmed, membersFailed }
+// { parentCacheKey, format: "hls", membersWarmed, membersFailed }
 ```
 
 </TabItem>

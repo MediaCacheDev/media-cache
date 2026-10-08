@@ -33,7 +33,7 @@ declaring higher tiers unlocks the granular fast paths.
 | --- | --- | --- | --- |
 | **0** | _(always required)_ | `getBlob` / `setBlob` / `deleteBlob` - one whole-value KV | Cache API, any KV, the default blob-tier wrapper |
 | **1** | `granularEntries` | `getEntry` / `putEntry` / `deleteEntry` / `iterate` - one record per cache key | IndexedDB, OPFS, native C++, SQLite |
-| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentKey, chunkId]` - per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
+| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentCacheKey, chunkId]` - per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
 | **3** | `query` | `evictionCandidates(...)` - eviction ranked **by the backend** (`ORDER BY … LIMIT`) | SQLite, Redis (future) |
 | - | `append` | random-access / append (delta logs) | OPFS / file |
 | - | `atomic` | native atomic counters (Redis `HINCRBY`, SQLite `x=x+1`) for shared stats | Redis, SQLite |
@@ -107,7 +107,7 @@ const cache = MediaCache.create({
 | --- | --- | --- | --- |
 | _(none - default)_ | - | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()` (`CacheApiIndexAdapter` for the default Cache API storage). A custom data adapter with no companion falls back to a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
 | `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket. Config: `{ cacheName? }`. |
-| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentCacheKey, chunkId]` chunks store. Config: `{ dbName? }`. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` - same `StorageLayout` as data). |
 | `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
 | `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index - the default. |
@@ -232,20 +232,20 @@ class RedisIndexAdapter implements IndexAdapter {
   };
 
   // Tier 0 - mandatory.
-  async getBlob(key: string) { /* GET */ return null; }
-  async setBlob(key: string, value: string) { /* SET */ }
-  async deleteBlob(key: string) { /* DEL */ }
+  async getBlob(cacheKey: string) { /* GET */ return null; }
+  async setBlob(cacheKey: string, value: string) { /* SET */ }
+  async deleteBlob(cacheKey: string) { /* DEL */ }
 
   // Tier 1 - because granularEntries is true.
-  async getEntry(key: string) { /* HGETALL → CacheEntry */ return null; }
+  async getEntry(cacheKey: string) { /* HGETALL → CacheEntry */ return null; }
   async putEntry(entry) { /* HSET one record */ }
-  async deleteEntry(key: string) { /* DEL */ }
+  async deleteEntry(cacheKey: string) { /* DEL */ }
   async *iterate() { /* SCAN → yield CacheEntry */ }
 
   // Tier 2 - because granularChunks is true.
-  async putChunk(parentKey, chunkId, meta) { /* HSET chunk field */ }
-  async deleteChunk(parentKey, chunkId) { /* HDEL */ }
-  async getChunks(parentKey) { /* HGETALL */ return {}; }
+  async putChunk(parentCacheKey, chunkId, meta) { /* HSET chunk field */ }
+  async deleteChunk(parentCacheKey, chunkId) { /* HDEL */ }
+  async getChunks(parentCacheKey) { /* HGETALL */ return {}; }
 }
 ```
 
@@ -306,13 +306,13 @@ filesystem - important for an encrypted store).
 >   bytes through the cache, so Glide, Coil and `ImageView.setImageURI` load it as
 >   they would a file; `data()` reads them the same way.
 > - **Byte-range gets** return an empty `src`; read the window with
->   `readRange(key, from, to)` (`readBlocking` on Flutter). `stream()` always
+>   `readRange(cacheKey, from, to)` (`readBlocking` on Flutter). `stream()` always
 >   reads through the adapter.
 > - **React Native:** `data()` reads the body through the cache. On Android `src`
 >   is the `content://` URI above; on iOS it is a `blob:` URL `<Image>` loads,
 >   for bodies up to `maxInMemoryBodyBytes` (default 100 MB; larger ones get an
 >   empty `src`, and `data()` still works). Either stays loadable while you hold the result, or until
->   `handle.release()` / `cache.release(key)`.
+>   `handle.release()` / `cache.release(cacheKey)`.
 > - **Capacitor:** the body crosses the bridge once, so `src` is a `blob:` URL
 >   the webview loads and `data()` returns the same bytes. Bodies over
 >   `maxInMemoryBodyBytes` (default 100 MB) keep
@@ -442,18 +442,18 @@ public:
         : files_(std::move(dataDir)), keyId_(std::move(keyId)) {}
     // The core names the files; pass its path policy to the filesystem adapter.
     void attachPathResolver(PathResolver r) override { files_.attachPathResolver(std::move(r)); }
-    void writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override {
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* d, size_t n) override {
         std::vector<uint8_t> sealed(d, d + n);
         crypt(sealed.data(), n, off);
-        files_.writeAt(key, off, sealed.data(), n);
+        files_.writeAt(cacheKey, off, sealed.data(), n);
     }
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
-        int64_t n = files_.readAt(key, off, len, dst);
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override {
+        int64_t n = files_.readAt(cacheKey, off, len, dst);
         if (n > 0) crypt(dst, static_cast<size_t>(n), off);
         return n;
     }
-    int64_t size(std::string_view key) override { return files_.size(key); }
-    void    remove(std::string_view key) override { files_.remove(key); }
+    int64_t size(std::string_view cacheKey) override { return files_.size(cacheKey); }
+    void    remove(std::string_view cacheKey) override { files_.remove(cacheKey); }
     int64_t totalBytes() override { return files_.totalBytes(); }
     // Caps stay at the default { mmap:false, installFile:false }: no file is
     // handed out or adopted, so every read comes back through readAt.

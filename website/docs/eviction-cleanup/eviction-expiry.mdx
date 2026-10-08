@@ -19,9 +19,9 @@ All policies share the same two-phase eviction cycle:
 |---|---|---|
 | Hot path (`cache.get()` / `getAsync()` returns) | **No** - expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes - `enforceSizeLimit()` runs synchronously if the cache is over budget |
 | Streaming writes (`stream()` / native streaming session) | **No** | Yes - `enforceSizeLimit()` runs (throttled) as streamed chunks land, so long streams can't blow past `maxSizeBytes`; the in-flight key being streamed is protected from its own eviction |
-| Per-key lazy check before a non-SWR read | Yes - `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
+| Per-key lazy check before a non-SWR read | Yes - `checkAndEvict(cacheKey)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
 | Background sweep (proactive + idle, on a timer) | Yes - `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes - when over budget or the idle budget shrinks |
-| Explicit `cache.clear()` / `cache.invalidate(key)` | - | - (deletes unconditionally) |
+| Explicit `cache.clear()` / `cache.invalidate(cacheKey)` | - | - (deletes unconditionally) |
 
 This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Revalidate*) relies on expired entries staying in the index so a subsequent SWR request can serve them immediately while revalidating in the background. The full two-phase cycle still runs on the background sweep, so expired entries without revalidation tokens don't accumulate forever.
 
@@ -232,7 +232,7 @@ public:
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
         std::vector<std::string> result;
         for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
+            result.push_back(sorted[i]->cacheKey);
         return result;
     }
 };
@@ -284,7 +284,7 @@ public:
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
         std::vector<std::string> result;
         for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
+            result.push_back(sorted[i]->cacheKey);
         return result;
     }
 };

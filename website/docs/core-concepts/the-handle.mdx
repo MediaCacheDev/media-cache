@@ -120,7 +120,7 @@ fire-and-forget form of the same fan-out at low priority.
 Because callers share downloads, there are two ways to cancel.
 `handle.cancel()` withdraws one caller: its handle reports `cancelled` at once,
 and the download stops only when nobody else is waiting on it.
-`cache.cancelDownload(key)` stops the download itself: the transfer is aborted,
+`cache.cancelDownload(cacheKey)` stops the download itself: the transfer is aborted,
 its partial bytes are discarded, and every caller sharing it gets a cancelled
 result. `cache.cancelAllDownloads()` does that for everything running or
 queued. All three exist on every binding, including the JS core and both React
@@ -189,7 +189,7 @@ off();
 ```
 
 > **Capacitor web parity.** On the web backend, `cancelDownload` and
-> `cancelAllDownloads` call the JS core's own `cancelDownload(key)` /
+> `cancelAllDownloads` call the JS core's own `cancelDownload(cacheKey)` /
 > `cancelAllDownloads()`, and `setPriority` reaches the in-flight handle's
 > `.setPriority(...)`, so behaviour matches iOS / Android: a cache-level
 > cancel stops the download for every caller sharing it, and each of their
@@ -206,12 +206,12 @@ built on top of it. Here is how the pieces relate:
 ```
                               ┌──────────────────────────────┐
                               │   MetadataStore (C++ / JS)   │  source of truth
-                              │   Map<key, CacheEntry>       │  for what's cached
+                              │   Map<cacheKey, CacheEntry>  │  for what's cached
                               └──────────────────────────────┘
                                             │
               ┌─────────────────────────────┼─────────────────────────────┐
               │                             │                             │
-     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(key)
+     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(cacheKey)
               │                             │                             │
               ▼                             ▼                             ▼
        ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
@@ -227,16 +227,16 @@ built on top of it. Here is how the pieces relate:
 
 - **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
 - **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.listAll()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
-- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
+- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[cacheKey].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
 
 ## Where each piece of state lives
 
 | State | Lives on | Why |
 |---|---|---|
-| Durable metadata (`url`, `key`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
+| Durable metadata (`url`, `cacheKey`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
 | Local file path | `Handle.src` (per-request) and `StoreEntry.src` (snapshot, JS only) | Same value, two reach paths - Handle is per-fetch, StoreEntry is keyed and survives renders. |
 | Loading / status / progress / cancel | `Handle` (`status`, `loading`, `on("downloadProgress")`, `cancel()`) | Transient and per-request - does not belong in a keyed snapshot. |
 | Last error for a key | `StoreEntry.error` (JS only) | Persists across renders so consumers can surface a sticky error banner. |
-| In-flight progress for a key | `CacheSnapshot.downloads[key]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
+| In-flight progress for a key | `CacheSnapshot.downloads[cacheKey]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
 
-`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry - read it off the Handle, or off `snapshot.downloads[key]` if all you need is a percent.
+`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry - read it off the Handle, or off `snapshot.downloads[cacheKey]` if all you need is a percent.

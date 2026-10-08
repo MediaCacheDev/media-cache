@@ -154,7 +154,7 @@ const cache = MediaCache.create({
   serviceWorkerControlled: undefined,                  // auto-detected via navigator.serviceWorker?.controller; set explicitly to override
 
   // ── Signed URLs & plugins ───────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult> - config-level resolver
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult> - config-level resolver
   plugins: [],                                         // MediaCachePlugin[] - encrypt / sign / namespace / veto-evict
 })
 ```
@@ -324,7 +324,7 @@ const cache = await NativeMediaCache.create({
   chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult>
   plugins: [],                                         // string[] | { type, …scalars }[] - references C++-registered plugin factories
 })
 ```
@@ -484,7 +484,7 @@ final cache = await MediaCache.create(CacheConfig(
   chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ───────────────────────────────────────
-  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
+  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String cacheKey)
   plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
@@ -614,7 +614,7 @@ const cache = await NativeMediaCache.create({
   chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
   plugins: [],                                         // ['hook-counter'] or [{ type: 'size-guard', maxBytes: 5000000 }] - references native C++ factories
 
 })
@@ -892,7 +892,7 @@ val cache = MediaCache.create(context, CacheConfig(
     maxInMemoryBodyBytes = null,                        // largest body held in memory (NetworkOnly result, its video window) - null (default) = 100 MB; larger fails with BODY_TOO_LARGE. Overridable per request
 
     // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
+    resolveSignedUrl = null,                            // SignedUrlResolver { cacheKey -> SignedUrlResult(url, expiresAt) }
     plugins = emptyList()                               // listOf(NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 5_000_000L)))
 ))
 ```

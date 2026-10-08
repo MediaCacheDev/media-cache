@@ -446,8 +446,8 @@ sequenceDiagram
 
     App->>BH: handle.cancel()
     Note over BH: non-blocking: binding resolves its own<br/>promise/deferred as cancelled immediately
-    BH->>DM: cancelDownload(key)  [boundary crossing]
-    Note over DM: cancelled_[key] = true<br/>wake retryCv_ + connectivity waiters<br/>completion callbacks stay registered<br/>for the cancelled-completion fan-out
+    BH->>DM: cancelDownload(cacheKey)  [boundary crossing]
+    Note over DM: cancelled_[cacheKey] = true<br/>wake retryCv_ + connectivity waiters<br/>completion callbacks stay registered<br/>for the cancelled-completion fan-out
     DM->>H: http_->cancel(url) if key is active
     Note over H: OkHttp: cancel retained Call (any phase)<br/>URLSession: cancel retained task<br/>(per-call streaming sessions included)
     H-->>W: read aborts / task errors NSURLErrorCancelled
@@ -751,7 +751,7 @@ sequenceDiagram
     IO-->>App: Deferred completes → Handle.await resumes
 ```
 
-- **cancel** - `Handle.cancel()`: cancel the `Deferred` + `cancelDownload(key)`
+- **cancel** - `Handle.cancel()`: cancel the `Deferred` + `cancelDownload(cacheKey)`
   → JNI → `DownloadManager::cancel` → JNI *upcall* → `OkHttpExecutor.cancel`
   (cancels retained `Call`s in any phase).
 - **destroy** - `destroy()`: set `destroyed` → `runBlocking {
@@ -1534,7 +1534,7 @@ a call that passed a native config there moves to
 Below the provider, the hooks read the same as on web. The two video
 components come from `media-cache-react-native` and render real native
 players (ExoPlayer / AVPlayer) over the C++ core; their `source` takes a
-`key` and a `url` rather than the web components' `{ uri }`. Under React
+`cacheKey` and a `url` rather than the web components' `{ uri }`. Under React
 Native Web the same import resolves to the core's `<video>` implementation,
 so the JSX below is written once:
 
@@ -1567,7 +1567,7 @@ function Gallery() {
       {/* Video, stream-while-cache - playback starts immediately while the
           cache fills behind the playhead. */}
       <StreamingVideo
-        source={{ key: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
+        source={{ cacheKey: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />
@@ -1575,7 +1575,7 @@ function Gallery() {
       {/* Video, download-then-play - the whole file is cached first, then
           plays from local disk. Best for short clips. */}
       <CachedVideo
-        source={{ key: "clip", url: "https://cdn.example.com/clip.mp4" }}
+        source={{ cacheKey: "clip", url: "https://cdn.example.com/clip.mp4" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />
@@ -1927,7 +1927,7 @@ std::ifstream in(api.uri, std::ios::binary);
 
 // Events
 cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
-    std::cout << "Hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
+    std::cout << "Hit: " << e.cacheKey << " (" << e.sizeBytes << " bytes)" << std::endl;
 });
 
 // Stats
@@ -2127,7 +2127,7 @@ const cache = MediaCache.create({
   serviceWorkerControlled: undefined,                  // auto-detected via navigator.serviceWorker?.controller; set explicitly to override
 
   // ── Signed URLs & plugins ───────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult> - config-level resolver
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult> - config-level resolver
   plugins: [],                                         // MediaCachePlugin[] - encrypt / sign / namespace / veto-evict
 })
 ```
@@ -2296,7 +2296,7 @@ const cache = await NativeMediaCache.create({
   chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult>
   plugins: [],                                         // string[] | { type, …scalars }[] - references C++-registered plugin factories
 })
 ```
@@ -2455,7 +2455,7 @@ final cache = await MediaCache.create(CacheConfig(
   chunkSizeBytes: 4 * 1024 * 1024,                  // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ───────────────────────────────────────
-  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String key)
+  resolveSignedUrl: null,                           // Future<SignedUrlResult> Function(String cacheKey)
   plugins: const [],                                // ['hook-counter'] or [CachePluginConfig('size-guard', { 'maxBytes': 5000000 })]
 
   // ── Web-only (ignored on Android / iOS / desktop FFI) ───────────
@@ -2584,7 +2584,7 @@ const cache = await NativeMediaCache.create({
   chunkSizeBytes: 4 * 1024 * 1024,                     // the chunk unit; progressive video only (adaptive sizes come from the manifest)
 
   // ── Signed URLs & plugins ─────────────────────────────────────────
-  resolveSignedUrl: undefined,                         // (key) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
+  resolveSignedUrl: undefined,                         // (cacheKey) => SignedUrlResult | Promise<SignedUrlResult>; SignedUrlResult = { url: string; expiresAt: number } - runs in JS
   plugins: [],                                         // ['hook-counter'] or [{ type: 'size-guard', maxBytes: 5000000 }] - references native C++ factories
 
 })
@@ -2860,7 +2860,7 @@ val cache = MediaCache.create(context, CacheConfig(
     maxInMemoryBodyBytes = null,                        // largest body held in memory (NetworkOnly result, its video window) - null (default) = 100 MB; larger fails with BODY_TOO_LARGE. Overridable per request
 
     // ── Signed URLs & plugins ───────────────────────────────────────
-    resolveSignedUrl = null,                            // SignedUrlResolver { key -> SignedUrlResult(url, expiresAt) }
+    resolveSignedUrl = null,                            // SignedUrlResolver { cacheKey -> SignedUrlResult(url, expiresAt) }
     plugins = emptyList()                               // listOf(NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 5_000_000L)))
 ))
 ```
@@ -3559,7 +3559,7 @@ class WifiOnlyDownloads extends Strategy {
   async handle(h: StrategyHandler) {
     const hit = await h.cacheMatch({ acceptStale: !this.onWifi() });
     if (hit) return hit;
-    if (!this.onWifi()) throw new CacheOnlyMissError(h.key);
+    if (!this.onWifi()) throw new CacheOnlyMissError(h.cacheKey);
     return h.fetchAndCachePut();
   }
 
@@ -3581,7 +3581,7 @@ const cache = new MediaCache({
 | `serveStale(error)` | The `staleIfError` fallback after a failed fetch, or `null`. |
 | `revalidate()` | Refresh in the background; reported on the handle as a revalidation. |
 | `waitUntil(promise)` | Track background work; a rejection is logged (`strategy.background_failed`). |
-| `freshness`, `entry`, `key`, `url`, `options`, `signal` | The request and its entry - freshness is `fresh`, `stale`, `expired` or `missing`. |
+| `freshness`, `entry`, `cacheKey`, `url`, `options`, `signal` | The request and its entry - freshness is `fresh`, `stale`, `expired` or `missing`. |
 
 The rules:
 
@@ -3670,7 +3670,7 @@ built-in type.
 | `serveStale()` | The `staleIfError` fallback after a failed fetch, or `std::nullopt`. |
 | `revalidate()` | Refresh in the background with a conditional request. |
 | `miss(message)` | A cache-miss failure for this key - how a strategy refuses a request. |
-| `url()`, `key()`, `options()`, `entry()`, `freshness()` | The request and its entry - freshness is `Fresh`, `Stale`, `Expired` or `Missing`. |
+| `url()`, `cacheKey()`, `options()`, `entry()`, `freshness()` | The request and its entry - freshness is `Fresh`, `Stale`, `Expired` or `Missing`. |
 
 Select it by type from any binding. A strategy configured once in `strategies`
 gives its options to every request that names the bare type, and to every entry
@@ -3921,9 +3921,9 @@ val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 
 #### Reactive streams: for Compose / SwiftUI / custom views
 
-`getFlow()` / `getStream()` return `CachedMedia` (src, key, size) - content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+`getFlow()` / `getStream()` return `CachedMedia` (src, cacheKey, size) - content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
-On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood - Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
+On iOS, `decodeImage(from:)` uses `mappedData(forCacheKey:)` under the hood - Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
 
 ```kotlin
 // Android - Kotlin Flow
@@ -3973,20 +3973,20 @@ struct CachedImage: View {
 }
 ```
 
-> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory - useful for custom JNI decoders or direct `ByteBuffer` consumers.
+> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forCacheKey: result.cacheKey)` gives zero-copy raw byte access. On Android, `mapFile(result.cacheKey)` returns a `DirectByteBuffer` over mmap'd memory - useful for custom JNI decoders or direct `ByteBuffer` consumers.
 
 #### Raw revalidation event: for maximum control
 
 ```swift
 // iOS
-let cancel = cache.onEntryRevalidated { key, sizeBytes in
+let cancel = cache.onEntryRevalidated { cacheKey, sizeBytes in
     // re-read the file to get the fresh data
 }
 ```
 
 ```kotlin
 // Android
-val listenerId = cache.onEntryRevalidated { key, sizeBytes ->
+val listenerId = cache.onEntryRevalidated { cacheKey, sizeBytes ->
     // re-read the file to get the fresh data
 }
 cache.removeEventListener(listenerId)
@@ -4169,7 +4169,7 @@ const cache = MediaCache.create({
 
 | Adapter | Import | Durable | Video / large media | Service Worker serving | Browser support | Best for |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CacheApiStorageAdapter` *(default)* | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `keyToUrl` (no duplication) | Universal (browsers + service workers; secure contexts only) | All-round default: images, API responses, moderate media - and zero-copy serving with the [Service Worker](#service-worker) |
+| `CacheApiStorageAdapter` *(default)* | `media-cache/web` | Yes | Good - HTTP-native `Response` storage, range responses out of the box | **Zero-copy** - the SW fetch handler reads the *same bucket* via `caches.match()` with the shared `cacheKeyToUrl` (no duplication) | Universal (browsers + service workers; secure contexts only) | All-round default: images, API responses, moderate media - and zero-copy serving with the [Service Worker](#service-worker) |
 | `IndexedDBStorageAdapter` | `media-cache/web` | Yes | OK - transaction + structured-clone overhead on big blobs | Via the generic `storage` option or `RangeStore` serve-and-fill | Universal, including non-secure contexts | Where the Cache API is unavailable |
 | `OPFSStorageAdapter` | `media-cache/web` | Yes | **Best** - near-direct disk I/O, bypasses IDB transaction overhead | Via `RangeStore` serve-and-fill (`rangeStorage.adapter`) | Chrome 102+, Firefox 111+, Safari 15.2+ | Large media, MSE streaming, predictable quotas |
 | `MemoryStorageAdapter` | `media-cache` | No - volatile | Fine (RAM-bound) | - | Universal | Tests, ephemeral caches, SSR |
@@ -4184,7 +4184,7 @@ The index is always held in memory as a `Map` (O(1) hot-path lookups); the adapt
 | Adapter | Import | Tiers | Notes |
 | --- | --- | --- | --- |
 | _(none - default)_ | - | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()`. Every built-in adapter provides one, so the default is granular. |
-| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentCacheKey, chunkId]` chunks store. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record under an OPFS directory; same `StorageLayout` options as data. |
 | `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket - granular writes without IDB. |
 | `FilesystemIndexAdapter` | `media-cache/node` | 0 · 1 · 2 | One file per record in a sibling `<directory>-index` tree; written temp-then-rename so a crash cannot leave an unparseable record. |
@@ -4349,8 +4349,8 @@ To fetch **without** persisting, choose the `network-only` strategy - that is th
 A `network-only` body is never written. On the JS core the result reads the response body directly. On the native bindings the body is held in memory, and `data()` / `text()` / `json()` return it:
 
 - **Android (Kotlin):** `src` is a private `content://` URI served from memory, so Glide, Coil and `ImageView.setImageURI` load it. It opens while the `CachedMedia` (or the `Handle` holding it) is still referenced. Call `media.release()` or `handle.release()` to free it sooner.
-- **Capacitor:** `src` is a `blob:` URL in the webview. `cache.release(key)` revokes it, as on the JS engine.
-- **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(key)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
+- **Capacitor:** `src` is a `blob:` URL in the webview. `cache.release(cacheKey)` revokes it, as on the JS engine.
+- **React Native:** `src` is a `blob:` URL on iOS and the `content://` URI on Android, so `<Image source={{ uri: src }} />` loads it. Native holds the body until JS garbage-collects the result (with JSI installed, as on Hermes), until `handle.release()` frees that handle's body, or until `cache.release(cacheKey)` frees every body for the key. The same two calls work unchanged on the web engine, where they revoke `blob:` srcs and do nothing under a Service Worker. Keep the result object, not just its `src`, while an image shows it. `useCachedMedia` does that for you: it holds the result while a component shows the key, and its `refresh()` goes back to the network.
 - **iOS (Swift) and Flutter:** no URL can point at app memory there, so `src` is empty. Reading it logs `storage.src_unavailable` once per cache. On Flutter, use `Image.memory(await media.data())`.
 
 Because the body is held in memory, it is capped by `maxInMemoryBodyBytes` (default 100 MB), set on the cache config and overridable per request in `GetOptions`. A larger body fails with `BODY_TOO_LARGE`, checked against `Content-Length` and again as the bytes arrive, so an oversized body is never read in full. On the JS core the `get()` itself succeeds, since `src` is the origin URL; reading the body (`data()`, `text()`, `json()`, `objectUrl()`) is what rejects, with a `BodyTooLargeError`. For large files use `network-first`, which writes to disk, or `stream()` for video. A byte-range `network-only` get fetches only that window, and a seconds-window one (`rangeSeconds`) fetches only the head and moov it needs to find the window, into memory too.
@@ -4494,7 +4494,7 @@ fire-and-forget form of the same fan-out at low priority.
 Because callers share downloads, there are two ways to cancel.
 `handle.cancel()` withdraws one caller: its handle reports `cancelled` at once,
 and the download stops only when nobody else is waiting on it.
-`cache.cancelDownload(key)` stops the download itself: the transfer is aborted,
+`cache.cancelDownload(cacheKey)` stops the download itself: the transfer is aborted,
 its partial bytes are discarded, and every caller sharing it gets a cancelled
 result. `cache.cancelAllDownloads()` does that for everything running or
 queued. All three exist on every binding, including the JS core and both React
@@ -4561,7 +4561,7 @@ off();
 ```
 
 > **Capacitor web parity.** On the web backend, `cancelDownload` and
-> `cancelAllDownloads` call the JS core's own `cancelDownload(key)` /
+> `cancelAllDownloads` call the JS core's own `cancelDownload(cacheKey)` /
 > `cancelAllDownloads()`, and `setPriority` reaches the in-flight handle's
 > `.setPriority(...)`, so behaviour matches iOS / Android: a cache-level
 > cancel stops the download for every caller sharing it, and each of their
@@ -4578,12 +4578,12 @@ built on top of it. Here is how the pieces relate:
 ```
                               ┌──────────────────────────────┐
                               │   MetadataStore (C++ / JS)   │  source of truth
-                              │   Map<key, CacheEntry>       │  for what's cached
+                              │   Map<cacheKey, CacheEntry>  │  for what's cached
                               └──────────────────────────────┘
                                             │
               ┌─────────────────────────────┼─────────────────────────────┐
               │                             │                             │
-     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(key)
+     cache.get(url, opts)          cache.listAll() / on(...)        cache.getEntrySync(cacheKey)
               │                             │                             │
               ▼                             ▼                             ▼
        ┌─────────────┐             ┌──────────────────┐           ┌────────────────┐
@@ -4599,19 +4599,19 @@ built on top of it. Here is how the pieces relate:
 
 - **`cache.get()`** is the universal fetch entry-point. The Handle it returns carries the live `src` / `status` / `loading` / `error` / `entry` for that one request.
 - **`CacheStore`** is an optional, JS-only reactive *projection* of the underlying index, intended for snapshot-style consumers (Redux, Zustand, MobX, `useSyncExternalStore`). Native platforms have a metadata index too but expose it through `cache.listAll()` / `cache.on(...)` / `cache.getEntry(...)` - there is no `CacheStore` equivalent on Swift / Kotlin / Flutter.
-- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[key].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
+- **`store.resolve()`** is a thin convenience over `cache.get()`. It calls `cache.get()`, returns the same handle, and lets the store observe events to keep its keyed `entries[cacheKey].src` populated. Use it from framework bindings; reach for `cache.get()` directly anywhere else.
 
 ### Where each piece of state lives
 
 | State | Lives on | Why |
 |---|---|---|
-| Durable metadata (`url`, `key`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
+| Durable metadata (`url`, `cacheKey`, `etag`, `size`, `complete`, …) | `CacheEntry` (in `MetadataStore`, mirrored to `StoreEntry`) | The on-disk facts about a cached resource. |
 | Local file path | `Handle.src` (per-request) and `StoreEntry.src` (snapshot, JS only) | Same value, two reach paths - Handle is per-fetch, StoreEntry is keyed and survives renders. |
 | Loading / status / progress / cancel | `Handle` (`status`, `loading`, `on("downloadProgress")`, `cancel()`) | Transient and per-request - does not belong in a keyed snapshot. |
 | Last error for a key | `StoreEntry.error` (JS only) | Persists across renders so consumers can surface a sticky error banner. |
-| In-flight progress for a key | `CacheSnapshot.downloads[key]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
+| In-flight progress for a key | `CacheSnapshot.downloads[cacheKey]` (JS only) | Aggregated from `downloadStarted` / `downloadProgress` events. |
 
-`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry - read it off the Handle, or off `snapshot.downloads[key]` if all you need is a percent.
+`StoreEntry` is therefore `CacheEntry` decorated with two store-only fields: `src` and `error`. Live transient state (`loading`, `status`, `percent`, …) is **not** mirrored onto the entry - read it off the Handle, or off `snapshot.downloads[cacheKey]` if all you need is a percent.
 
 ---
 
@@ -4658,9 +4658,9 @@ resolver mints the fetch URL.
 // Web / JS - the resolver is an async function returning { url, expiresAt? }
 const cache = MediaCache.create({
   storage,
-  resolveSignedUrl: async (key) => {
+  resolveSignedUrl: async (cacheKey) => {
     // key === "user-avatars/alice" - ask your backend for a signed URL
-    const res = await fetch(`/api/signed-url?key=${encodeURIComponent(key)}`);
+    const res = await fetch(`/api/signed-url?key=${encodeURIComponent(cacheKey)}`);
     const { url, expiresAt } = await res.json();
     return { url, expiresAt };
   },
@@ -4677,8 +4677,8 @@ await cache.get({ cacheKey: "user-avatars/alice" });
 // React Native - the resolver stays in JS; the bridge calls it before fetching
 const cache = await MediaCache.create({
   name: "mediacache",
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+  resolveSignedUrl: async (cacheKey) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${cacheKey}`);
     return res.json();                        // { url, expiresAt? }
   },
 });
@@ -4687,12 +4687,12 @@ await cache.get("user-avatars/alice");
 ```
 
 ```dart
-// Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String key)
+// Flutter - SignedUrlResolver is Future<SignedUrlResult> Function(String cacheKey)
 final cache = await MediaCache.create(
   CacheConfig(
     basePath: dir.path,
-    resolveSignedUrl: (key) async {
-      final res = await http.get(signingUri(key));
+    resolveSignedUrl: (cacheKey) async {
+      final res = await http.get(signingUri(cacheKey));
       return SignedUrlResult(url: jsonDecode(res.body)['url'] as String);
     },
   ),
@@ -4704,8 +4704,8 @@ await cache.get('user-avatars/alice');
 ```swift
 // iOS / Swift - a @Sendable async closure, so awaiting your backend is fine
 let cache = MediaCache.create(CacheConfig(
-    resolveSignedUrl: { key in
-        let (data, _) = try await URLSession.shared.data(from: signingURL(key))
+    resolveSignedUrl: { cacheKey in
+        let (data, _) = try await URLSession.shared.data(from: signingURL(cacheKey))
         let signed = try JSONDecoder().decode(Signed.self, from: data)
         return SignedUrlResult(url: signed.url)   // expiresAt read from the URL
     }
@@ -4718,8 +4718,8 @@ let media = try await cache.get("user-avatars/alice").value
 // Android / Kotlin - SignedUrlResolver is a SAM interface, and resolves *synchronously*
 val cache = MediaCache.create(context, CacheConfig(
     name = "mediacache",
-    resolveSignedUrl = SignedUrlResolver { key ->
-        SignedUrlResult(url = api.signBlocking(key))   // expiresAt read from the URL
+    resolveSignedUrl = SignedUrlResolver { cacheKey ->
+        SignedUrlResult(url = api.signBlocking(cacheKey))   // expiresAt read from the URL
     },
 ))
 
@@ -4730,8 +4730,8 @@ val media = cache.get("user-avatars/alice").await()
 // Ionic / Capacitor - the resolver stays in JS, bound to the instance it was created with
 const cache = await NativeMediaCache.create({
   name: "mediacache",
-  resolveSignedUrl: async (key) => {
-    const res = await fetch(`https://api.example.com/signed-url?key=${key}`);
+  resolveSignedUrl: async (cacheKey) => {
+    const res = await fetch(`https://api.example.com/signed-url?key=${cacheKey}`);
     return res.json();                      // { url, expiresAt? }
   },
 });
@@ -4759,8 +4759,8 @@ semantics (first argument = cache key):
 
 ```typescript
 const handle = cache.get("user-avatars/alice", {
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await otherBackend.sign(key);
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await otherBackend.sign(cacheKey);
     return { url, expiresAt };
   },
 });
@@ -4777,7 +4777,7 @@ in the tabs above.
 ### How resolution works
 
 1. The first argument is the cache key (path / slug / UUID / …).
-2. `resolveSignedUrl(key)` is called; your backend returns `{ url }`, optionally
+2. `resolveSignedUrl(cacheKey)` is called; your backend returns `{ url }`, optionally
    with `expiresAt`.
 3. The file is fetched from the signed URL and stored under the stable cache key.
 4. Subsequent requests serve from storage **without calling the resolver**.
@@ -4841,7 +4841,7 @@ touch video:
 | Tier | Defined in | Needs a live client | Dynamic keys | Use when |
 |---|---|---|---|---|
 | Page-persisted URL (reuse) | written by the page | No | Yes | Always - the default fast path; no resolver call while valid |
-| 1. `resolveSignedUrlByKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
+| 1. `resolveSignedUrlByCacheKey` | SW script | No | No (static keys) | A few known keys whose refresh *logic* differs (different backend) |
 | 2. Per-item page resolver | page (`stream({ resolveSignedUrl })`) + bridge | **Yes** | Yes | Item-specific resolvers you don't want to duplicate in the SW |
 | 3a. `resolveSignedUrl` | SW script | No | Yes | The common case - one resolver, autonomous refresh, even for background/push fetches |
 | 3b. Cache-level page resolver | page (`config.resolveSignedUrl`) + bridge | **Yes** | Yes | You'd rather define the resolver only once, on the page |
@@ -4858,7 +4858,7 @@ touch video:
   never per range.
 - **Dynamic keys** are served from the page-persisted URL and refreshed by a
   *cache-level* resolver (3a/3b, which receive the key) - **not** the static
-  `resolveSignedUrlByKey` map.
+  `resolveSignedUrlByCacheKey` map.
 
 This machinery applies to assets registered via `cache.stream()` (which have
 a `RangeStore` manifest the SW re-fetches from). Plain `cache.get()` / `put()`
@@ -4894,8 +4894,8 @@ Per-framework names (same primitives, framework-idiomatic naming):
 |---|---|---|---|---|
 | Render-ready | `useCachedMedia(url)` | `createCachedMedia(url)` | `createCachedMediaStore(cache, url)` | `service.watchMedia(url)` |
 | URL only | `useCachedSrc(url)` | `createCachedSrc(url)` | `cachedSrc` (action) | `service.getLive(url).pipe(map(s => s.src))` |
-| Raw entry | `useCachedEntry(store, key)` | `createCachedEntry(store, () => key)` | `createCachedEntryStore(store, key)` | `service.entry(key)` |
-| Live download | `useCacheDownload(store, key)` | `createCacheDownload(store, () => key)` | `createCacheDownloadStore(store, key)` | `service.download(key)` |
+| Raw entry | `useCachedEntry(store, cacheKey)` | `createCachedEntry(store, () => cacheKey)` | `createCachedEntryStore(store, cacheKey)` | `service.entry(cacheKey)` |
+| Live download | `useCacheDownload(store, cacheKey)` | `createCacheDownload(store, () => cacheKey)` | `createCacheDownloadStore(store, cacheKey)` | `service.download(cacheKey)` |
 | Whole snapshot | `useCacheState(store)` | `createCacheState(store)` | `createCacheStateStore(store)` | `service.state()` |
 
 > **Video sits outside these layers - and returns a `handle`.** The five
@@ -4933,7 +4933,7 @@ A few notes:
   `useCachedMedia` to drive a progress overlay without re-rendering on
   cache-only events.
 - **Subscribe scope**: render-ready, URL-only, raw-entry, and live-download
-  hooks subscribe per-key (`store.subscribeKey(...)`) - events for unrelated
+  hooks subscribe per-key (`store.subscribeCacheKey(...)`) - events for unrelated
   keys are skipped at the dispatch layer. Whole-snapshot hooks (`useCacheState`)
   subscribe globally because they project the full snapshot. State-manager
   bindings (Redux / Zustand / MobX / Vuex / Pinia) are whole-snapshot
@@ -4974,8 +4974,8 @@ every one of these hooks has a matching higher-order-component
 | `useCacheState(store)` | `withCacheState(Comp, opts?)` | `cacheState: CacheSnapshot` |
 | `useCachedMedia(url, opts?)` | `withCachedMedia(url, opts?)(Comp)` | `cachedMedia: UseCachedMediaResult` |
 | `useCachedSrc(url, opts?)` | `withCachedSrc(url, opts?)(Comp)` | `cachedSrc: string \| null` |
-| `useCachedEntry(store, key, opts?)` | `withCachedEntry(key, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
-| `useCacheDownload(store, key, opts?)` | `withCacheDownload(key, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
+| `useCachedEntry(store, cacheKey, opts?)` | `withCachedEntry(cacheKey, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
+| `useCacheDownload(store, cacheKey, opts?)` | `withCacheDownload(cacheKey, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
 
 #### Currying, and where the URL goes
 
@@ -5110,13 +5110,13 @@ forward the result.
 Both deliver progress updates for a single download - they're the
 event-driven and reactive-store sides of the same coin. The trade-offs:
 
-|  | `handle.on('progress', cb, opts?)` | `useCacheDownload(store, key, opts?)` |
+|  | `handle.on('progress', cb, opts?)` | `useCacheDownload(store, cacheKey, opts?)` |
 |---|---|---|
 | **Shape** | Event-driven callback (one call per delivered event) | Reactive snapshot (`DownloadState`) - re-renders on change |
 | **When to reach for it** | Imperative side effects (analytics ping, custom UI off the React tree, manual progress write into another store) | UI rendering - progress bars, badges, ETAs inside a component |
-| **Lazy emission** | Yes - cache only emits `downloadProgress` events when `hasListenersFor("downloadProgress", key)` is true (your handle counts) | Yes - the store attaches its own `downloadProgress` listener lazily, only while at least one `subscribe()` / `subscribeKey()` consumer is mounted |
-| **Throttling** | `{ everyMs, deltaPercent, deltaBytes, leading, trailing }` via `HandleSubscribeOptions` | Same vocabulary - `{ everyMs, deltaBytes, deltaPercent, passthroughTerminal }` via `SubscribeKeyOptions` |
-| **Per-key dispatch** | Yes - `onForKey` lookup is O(1), unrelated keys never wake your callback | Yes - `subscribeKey` lookup is O(1), unrelated keys never re-render your component |
+| **Lazy emission** | Yes - cache only emits `downloadProgress` events when `hasListenersFor("downloadProgress", cacheKey)` is true (your handle counts) | Yes - the store attaches its own `downloadProgress` listener lazily, only while at least one `subscribe()` / `subscribeCacheKey()` consumer is mounted |
+| **Throttling** | `{ everyMs, deltaPercent, deltaBytes, leading, trailing }` via `HandleSubscribeOptions` | Same vocabulary - `{ everyMs, deltaBytes, deltaPercent, passthroughTerminal }` via `SubscribeCacheKeyOptions` |
+| **Per-key dispatch** | Yes - `onForCacheKey` lookup is O(1), unrelated keys never wake your callback | Yes - `subscribeCacheKey` lookup is O(1), unrelated keys never re-render your component |
 | **Lifetime** | Tied to the handle (auto-disposed when the handle settles, or call the returned `off()` early) | Tied to the component - automatic teardown on unmount |
 | **Best for** | Throttled side effects on the imperative path, libs that wrap the cache | Idiomatic framework UI |
 
@@ -5129,7 +5129,7 @@ the last consumer flips it back off.
 
 ```tsx
 // Reactive UI - useCacheDownload re-renders the bar smoothly:
-const dl = useCacheDownload(store, key, { everyMs: 100, deltaPercent: 5 });
+const dl = useCacheDownload(store, cacheKey, { everyMs: 100, deltaPercent: 5 });
 return <progress value={dl?.percent ?? 0} max={1} />;
 
 // Imperative side effect - handle.on() pings analytics every 5%:
@@ -5154,9 +5154,9 @@ the lifetime you need:
 
 | Need | Use | Lifetime |
 |---|---|---|
-| Reactive UI (bars, badges, status) | `useCacheDownload(key)` | tied to the component (unmount = teardown) |
+| Reactive UI (bars, badges, status) | `useCacheDownload(cacheKey)` | tied to the component (unmount = teardown) |
 | Imperative side effect for one request (analytics, throttled writes) | `cache.get(url).on('downloadProgress', cb, opts?)` | tied to the handle (auto-disposed when it settles) |
-| Durable / arbitrary keyed events that outlive a request | `cache.events.onForKey(key, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
+| Durable / arbitrary keyed events that outlive a request | `cache.events.onForCacheKey(cacheKey, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
 
 `cache.get(url)` already *returns* the `Handle`, so you never need
 the hook to hand one back - subscribe in an effect and return the handle's
@@ -5202,7 +5202,7 @@ with different surface idioms:
 |---|---|---|---|
 | Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `Handle`; `handle.state` is `Stream<HandleState>` |
 | URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
-| Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
+| Raw entry | `cache.getEntry(cacheKey)` (one-shot) | `cache.getEntry(cacheKey)` (one-shot) | `cache.getEntry(cacheKey)` (one-shot) |
 | Live download | `handle.state` is the per-handle stream | same | same |
 | Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
 
@@ -5614,10 +5614,10 @@ Every cache operation fires a typed event. Subscribe with `on(type, callback)` -
 | 10 | `cacheExpired` | An entry's TTL has expired. | - |
 | 11 | `cacheInvalidated` | An entry is explicitly invalidated (by key or tag). | `mode`, `tags?` |
 | 12 | `cacheCleared` | The entire cache is cleared. | - |
-| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `key` (orphan key or path) |
+| 13 | `cacheSyncOrphaned` | A sync operation found an orphaned entry or file. | `cacheKey` (orphan key or path) |
 | 14 | `cacheSyncCompleted` | A sync operation completed. | `sizeBytes` (orphan count), `freedBytes` (removed count) |
 | 15 | `error` | A generic error occurred. | - |
-| 16 | `entryRevalidated` | An SWR background revalidation completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `key`, `url` |
+| 16 | `entryRevalidated` | An SWR background revalidation completed - fresh bytes (200) or a refreshed TTL (304); the on-disk entry may have changed. | `cacheKey`, `url` |
 | 17 | `cacheProgress` | Streamed bytes/ranges grew for a key (video streaming), or a member landed for an adaptive one - in which case `totalBytes` and `percent` are `0`, since a manifest carries no byte lengths. Gated on a live listener and coalesced per key by default (~100 ms), so it stays cheap under high chunk rates - see [Throttling events](#throttling-events). | `bytesReceived` (cachedBytes), `totalBytes` (totalSize), `percent`, `ranges` (**per-subscription opt-in** - `includeRanges` on the web `StreamHandle.on`, default on; `wantsRanges` on the native SDKs, default off; the `onCacheProgress` buffer-bar helpers opt in for you) |
 | 18 | `fetchSuppressed` | A request was answered from a remembered failure instead of the network. Silent unless [negative caching](#negative-caching) is enabled, and chatty in exactly the pathology it exists for - once per render for a broken thumbnail - so throttle it if you are logging (see [Throttling events](#throttling-events)). | `httpStatus` (`0` for a transport failure), `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
 | 19 | `failureRemembered` | A terminal failure opened a suppression window, or another failure extended one. `suppressUntil` is `0` while the failure is still only counting towards its status's `after` threshold, so nothing is being suppressed yet. | `httpStatus`, `suppressUntil`, `consecutiveFailures`; `reason` on the native SDKs |
@@ -5640,14 +5640,14 @@ optional third argument to throttle *that* subscription's delivery - see
 ```typescript
 // Web / JS - also React Native / Capacitor
 const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 });
 // later: unsub();
 
 // …or throttle this subscription (optional 3rd arg):
 const unsub2 = cache.on(
   "downloadProgress",
-  (event) => console.log(`${event.key}: ${event.percent}%`),
+  (event) => console.log(`${event.cacheKey}: ${event.percent}%`),
   { everyMs: 100, deltaPercent: 5 },
 );
 ```
@@ -5655,21 +5655,21 @@ const unsub2 = cache.on(
 ```swift
 // iOS - MediaCacheKit
 let cancel = cache.on(.downloadProgress) { event in
-    print("\(event.key): \(event.percent)%")
+    print("\(event.cacheKey): \(event.percent)%")
 }
 ```
 
 ```kotlin
 // Android - media-cache-android
-cache.onEvent(EventType.DOWNLOAD_PROGRESS) { key, sizeBytes, percent ->
-    println("$key: $percent%")
+cache.onEvent(EventType.DOWNLOAD_PROGRESS) { cacheKey, sizeBytes, percent ->
+    println("$cacheKey: $percent%")
 }
 ```
 
 ```dart
 // Flutter - polling-based event stream
 cache.eventStream().listen((event) {
-  print('${event.type}: ${event.key}');
+  print('${event.type}: ${event.cacheKey}');
 });
 ```
 
@@ -5746,7 +5746,7 @@ Every SDK that has first-class async primitives exposes a Promise/coroutine/asyn
 // Web / JS - also React Native / Capacitor
 try {
   const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key}`);
+  showToast(`Saved ${event.cacheKey}`);
 } catch (err) {
   // Timed out or the AbortSignal fired.
 }
@@ -5764,7 +5764,7 @@ lifecycleScope.launch {
             MediaCache.EventType.DOWNLOAD_COMPLETED,
             timeoutMs = 5_000L
         )
-        showToast("Saved ${event.key}")
+        showToast("Saved ${event.cacheKey}")
     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
         // No event within 5s
     }
@@ -5777,7 +5777,7 @@ lifecycleScope.launch {
 Task {
     do {
         let event = try await cache.once(.downloadCompleted, timeoutMs: 5_000)
-        print("Saved \(event.key)")
+        print("Saved \(event.cacheKey)")
     } catch MediaCacheError.timeout {
         // No event within 5s
     } catch is CancellationError {
@@ -5836,7 +5836,7 @@ Events work via the NativeModule bridge:
 
 ```typescript
 const unsub = cache.on("downloadProgress", (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 });
 // later: unsub();
 ```
@@ -5848,7 +5848,7 @@ When you need to wait for one specific event - e.g. to show a "Download complete
 ```typescript
 try {
   const event = await cache.once("downloadCompleted", { timeoutMs: 5_000 });
-  showToast(`Saved ${event.key} (${event.sizeBytes} bytes)`);
+  showToast(`Saved ${event.cacheKey} (${event.sizeBytes} bytes)`);
 } catch (err) {
   // Throws "once("downloadCompleted") timed out after 5000ms" if the event
   // never fires. Listener is auto-unsubscribed either way.
@@ -5886,7 +5886,7 @@ Behaviour:
 // is no broadcast to filter and no listener id to keep. It is live as soon as
 // `on` returns, on either engine.
 const off = cache.on('downloadProgress', (event) => {
-  console.log(`${event.key}: ${event.percent}%`);
+  console.log(`${event.cacheKey}: ${event.percent}%`);
 }, { everyMs: 250 });
 
 // Cleanup
@@ -5920,7 +5920,7 @@ On native platforms, the C++ `EventEmitter` fires the same events. Native SDKs e
 
 #### React Native + Native Backend
 
-When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(key)` on mutation events - only the affected entry crosses the bridge, not the full index.
+When using the C++ native backend on iOS/Android, the cache index lives in native memory. `createBackendCacheStore()` bridges native events to the same `CacheStore` / `CacheSnapshot` contract used by all JS state adapters. Entries are keyed by cache key (`Record<string, StoreEntry>`) and updated incrementally via `getEntry(cacheKey)` on mutation events - only the affected entry crosses the bridge, not the full index.
 
 **`useCachedEntry` - smart resolve hook** (recommended for images/files):
 
@@ -5949,8 +5949,8 @@ One `backend.get()` call per URL. Subsequent renders with the same URL return fr
 function SecureImage({ assetKey }: { assetKey: string }) {
   // assetKey is the cache key - e.g. "user-avatars/alice", "products/hero-banner"
   const entry = useCachedEntry(store, assetKey, {
-    resolveSignedUrl: async (key) => {
-      const res = await fetch(`/api/signed-url?key=${key}`);
+    resolveSignedUrl: async (cacheKey) => {
+      const res = await fetch(`/api/signed-url?key=${cacheKey}`);
       const { url, expiresAt } = await res.json();
       return { url, expiresAt };
     },
@@ -5997,7 +5997,7 @@ const useAppStore = create((set) => ({
 // In a component - only re-renders when entries change
 function EntryList() {
   const entries = useAppStore((s) => s.cacheEntries);
-  return Object.values(entries).map((e) => <Text key={e.key}>{e.key} ({e.size} B)</Text>);
+  return Object.values(entries).map((e) => <Text key={e.cacheKey}>{e.cacheKey} ({e.size} B)</Text>);
 }
 ```
 
@@ -6900,7 +6900,7 @@ try {
 
 The code is `REQUEST_SUPPRESSED` on every platform. Kotlin and Dart expose it
 as `MediaCacheException.isSuppressed`; Swift throws
-`MediaCacheError.suppressed(key:message:)`, a distinct case from `.getFailed`
+`MediaCacheError.suppressed(cacheKey:message:)`, a distinct case from `.getFailed`
 because retrying it immediately will just be suppressed again.
 
 ### Metrics and events
@@ -6914,7 +6914,7 @@ Two counters land on `metrics()` on every platform:
 
 Three events join the [event bus](#event-system):
 
-| Event                | Fires when                                                    | Payload beyond `key` |
+| Event                | Fires when                                                    | Payload beyond `cacheKey` |
 |----------------------|---------------------------------------------------------------|----------------------|
 | `fetchSuppressed`    | A request was answered from a record                          | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
 | `failureRemembered`  | A failure was written, or its window extended by another one  | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
@@ -6927,7 +6927,7 @@ record's: a `FailureRecord` calls the same two values `status` and
 
 ```ts
 cache.on('fetchSuppressed', (e) => {
-  console.log(`${e.key} suppressed until ${new Date(e.suppressUntil)}`);
+  console.log(`${e.cacheKey} suppressed until ${new Date(e.suppressUntil)}`);
 });
 ```
 
@@ -7335,10 +7335,10 @@ you name an entry, it goes.
 
 | Operation | What it does | Platforms |
 |---|---|---|
-| `invalidate(key)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
+| `invalidate(cacheKey)` | Delete one entry (bytes + index record). The JS core also accepts `{ mode: "soft" }` - mark the entry stale instead of deleting, so the next `get()` revalidates while stale-while-revalidate can still serve it. | All (`soft` mode: JS core) |
 | `invalidateMany(keys)` | Delete a known set of keys in one call. Returns how many of them had an entry, so a list built from stale state tells you what was actually there. | All |
 | `invalidateByTag(tag)` | Delete every entry carrying the tag (assigned via the per-request `tags` option). Returns the number of entries removed. | All |
-| `delete(key)` / `deleteMany(keys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
+| `delete(cacheKey)` / `deleteMany(keys)` | Aliases of `invalidate` / `invalidateMany` that discard the count. | JS core |
 | `clear()` | Delete everything - bytes, index, stats. | All |
 
 <!-- docs:tabs fences -->
@@ -7716,9 +7716,9 @@ All policies share the same two-phase eviction cycle:
 |---|---|---|
 | Hot path (`cache.get()` / `getAsync()` returns) | **No** - expired entries are kept so `stale-while-revalidate` can serve them stale + revalidate in the background | Yes - `enforceSizeLimit()` runs synchronously if the cache is over budget |
 | Streaming writes (`stream()` / native streaming session) | **No** | Yes - `enforceSizeLimit()` runs (throttled) as streamed chunks land, so long streams can't blow past `maxSizeBytes`; the in-flight key being streamed is protected from its own eviction |
-| Per-key lazy check before a non-SWR read | Yes - `checkAndEvict(key)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
+| Per-key lazy check before a non-SWR read | Yes - `checkAndEvict(cacheKey)` reaps an expired entry without revalidation tokens before cache-first / network-first / cache-only read it | No |
 | Background sweep (proactive + idle, on a timer) | Yes - `runBackgroundSweep()` + `runIdleSweep()` reap truly-dead expired entries | Yes - when over budget or the idle budget shrinks |
-| Explicit `cache.clear()` / `cache.invalidate(key)` | - | - (deletes unconditionally) |
+| Explicit `cache.clear()` / `cache.invalidate(cacheKey)` | - | - (deletes unconditionally) |
 
 This split is deliberate: the SWR 3-state model (see *Reactive Stale-While-Revalidate*) relies on expired entries staying in the index so a subsequent SWR request can serve them immediately while revalidating in the background. The full two-phase cycle still runs on the background sweep, so expired entries without revalidation tokens don't accumulate forever.
 
@@ -7920,7 +7920,7 @@ public:
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
         std::vector<std::string> result;
         for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
+            result.push_back(sorted[i]->cacheKey);
         return result;
     }
 };
@@ -7970,7 +7970,7 @@ public:
                   [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
         std::vector<std::string> result;
         for (int i = 0; i < std::min(count, (int)sorted.size()); ++i)
-            result.push_back(sorted[i]->key);
+            result.push_back(sorted[i]->cacheKey);
         return result;
     }
 };
@@ -8550,8 +8550,8 @@ Use pinning for critical assets that must remain cached regardless of storage pr
 
 | Method | Description |
 |--------|-------------|
-| `pin(key)` | Mark an entry as pinned - it survives all eviction and sweep operations |
-| `unpin(key)` | Remove the pin - the entry becomes eligible for eviction again |
+| `pin(cacheKey)` | Mark an entry as pinned - it survives all eviction and sweep operations |
+| `unpin(cacheKey)` | Remove the pin - the entry becomes eligible for eviction again |
 
 ### Examples
 
@@ -8662,8 +8662,8 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | Layout     | On-disk shape                                  | When to pick                       |
 | ---------- | ---------------------------------------------- | ---------------------------------- |
 | `"mirror"` (default) | `<root>/cdn.example.com/team/img.png` | URL hierarchy preserved as folders. Sibling URLs cluster naturally - easy to inspect via Finder / DevTools, predictable filesystem paths for downstream consumers (image libs, video players reading from disk). |
-| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
-| `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
+| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(cacheKey)>` suffix. |
+| `"hashed"` | `<root>/<fnv1a64-hex(cacheKey)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
 
 ### `naming` (cache-level and per-request)
 
@@ -8794,7 +8794,7 @@ declaring higher tiers unlocks the granular fast paths.
 | --- | --- | --- | --- |
 | **0** | _(always required)_ | `getBlob` / `setBlob` / `deleteBlob` - one whole-value KV | Cache API, any KV, the default blob-tier wrapper |
 | **1** | `granularEntries` | `getEntry` / `putEntry` / `deleteEntry` / `iterate` - one record per cache key | IndexedDB, OPFS, native C++, SQLite |
-| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentKey, chunkId]` - per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
+| **2** | `granularChunks` | `putChunk` / `deleteChunk` / `getChunks` keyed `[parentCacheKey, chunkId]` - per-segment rows for video | IndexedDB, OPFS, SQLite, Redis |
 | **3** | `query` | `evictionCandidates(...)` - eviction ranked **by the backend** (`ORDER BY … LIMIT`) | SQLite, Redis (future) |
 | - | `append` | random-access / append (delta logs) | OPFS / file |
 | - | `atomic` | native atomic counters (Redis `HINCRBY`, SQLite `x=x+1`) for shared stats | Redis, SQLite |
@@ -8867,7 +8867,7 @@ const cache = MediaCache.create({
 | --- | --- | --- | --- |
 | _(none - default)_ | - | 0 · 1 · 2 | Your data adapter's companion index, via `createIndexAdapter()` (`CacheApiIndexAdapter` for the default Cache API storage). A custom data adapter with no companion falls back to a blob-tier index under one namespaced key (`${name}::__meta_index__`). |
 | `CacheApiIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One `Response` per record/chunk in a dedicated Cache API bucket. Config: `{ cacheName? }`. |
-| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentKey, chunkId]` chunks store. Config: `{ dbName? }`. |
+| `IndexedDBIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One IDB record per entry (indexed on `lastAccessedAt`) + a `[parentCacheKey, chunkId]` chunks store. Config: `{ dbName? }`. |
 | `OPFSIndexAdapter` | `media-cache/web` | 0 · 1 · 2 | One file per record. Config: `{ directoryName?, layout? }` (`"hashed"` default, `"mirror"`, `"flat"` - same `StorageLayout` as data). |
 | `MemoryIndexAdapter` | `media-cache` | 0 | Non-persistent; for tests / ephemeral caches. |
 | `StorageBackedIndexAdapter` | `media-cache` | 0 | Wraps any binary `StorageAdapter` as a blob-tier index - the default. |
@@ -8990,20 +8990,20 @@ class RedisIndexAdapter implements IndexAdapter {
   };
 
   // Tier 0 - mandatory.
-  async getBlob(key: string) { /* GET */ return null; }
-  async setBlob(key: string, value: string) { /* SET */ }
-  async deleteBlob(key: string) { /* DEL */ }
+  async getBlob(cacheKey: string) { /* GET */ return null; }
+  async setBlob(cacheKey: string, value: string) { /* SET */ }
+  async deleteBlob(cacheKey: string) { /* DEL */ }
 
   // Tier 1 - because granularEntries is true.
-  async getEntry(key: string) { /* HGETALL → CacheEntry */ return null; }
+  async getEntry(cacheKey: string) { /* HGETALL → CacheEntry */ return null; }
   async putEntry(entry) { /* HSET one record */ }
-  async deleteEntry(key: string) { /* DEL */ }
+  async deleteEntry(cacheKey: string) { /* DEL */ }
   async *iterate() { /* SCAN → yield CacheEntry */ }
 
   // Tier 2 - because granularChunks is true.
-  async putChunk(parentKey, chunkId, meta) { /* HSET chunk field */ }
-  async deleteChunk(parentKey, chunkId) { /* HDEL */ }
-  async getChunks(parentKey) { /* HGETALL */ return {}; }
+  async putChunk(parentCacheKey, chunkId, meta) { /* HSET chunk field */ }
+  async deleteChunk(parentCacheKey, chunkId) { /* HDEL */ }
+  async getChunks(parentCacheKey) { /* HGETALL */ return {}; }
 }
 ```
 
@@ -9062,13 +9062,13 @@ filesystem - important for an encrypted store).
 >   bytes through the cache, so Glide, Coil and `ImageView.setImageURI` load it as
 >   they would a file; `data()` reads them the same way.
 > - **Byte-range gets** return an empty `src`; read the window with
->   `readRange(key, from, to)` (`readBlocking` on Flutter). `stream()` always
+>   `readRange(cacheKey, from, to)` (`readBlocking` on Flutter). `stream()` always
 >   reads through the adapter.
 > - **React Native:** `data()` reads the body through the cache. On Android `src`
 >   is the `content://` URI above; on iOS it is a `blob:` URL `<Image>` loads,
 >   for bodies up to `maxInMemoryBodyBytes` (default 100 MB; larger ones get an
 >   empty `src`, and `data()` still works). Either stays loadable while you hold the result, or until
->   `handle.release()` / `cache.release(key)`.
+>   `handle.release()` / `cache.release(cacheKey)`.
 > - **Capacitor:** the body crosses the bridge once, so `src` is a `blob:` URL
 >   the webview loads and `data()` returns the same bytes. Bodies over
 >   `maxInMemoryBodyBytes` (default 100 MB) keep
@@ -9198,18 +9198,18 @@ public:
         : files_(std::move(dataDir)), keyId_(std::move(keyId)) {}
     // The core names the files; pass its path policy to the filesystem adapter.
     void attachPathResolver(PathResolver r) override { files_.attachPathResolver(std::move(r)); }
-    void writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override {
+    void writeAt(std::string_view cacheKey, int64_t off, const uint8_t* d, size_t n) override {
         std::vector<uint8_t> sealed(d, d + n);
         crypt(sealed.data(), n, off);
-        files_.writeAt(key, off, sealed.data(), n);
+        files_.writeAt(cacheKey, off, sealed.data(), n);
     }
-    int64_t readAt(std::string_view key, int64_t off, int64_t len, uint8_t* dst) override {
-        int64_t n = files_.readAt(key, off, len, dst);
+    int64_t readAt(std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override {
+        int64_t n = files_.readAt(cacheKey, off, len, dst);
         if (n > 0) crypt(dst, static_cast<size_t>(n), off);
         return n;
     }
-    int64_t size(std::string_view key) override { return files_.size(key); }
-    void    remove(std::string_view key) override { files_.remove(key); }
+    int64_t size(std::string_view cacheKey) override { return files_.size(cacheKey); }
+    void    remove(std::string_view cacheKey) override { files_.remove(cacheKey); }
     int64_t totalBytes() override { return files_.totalBytes(); }
     // Caps stay at the default { mmap:false, installFile:false }: no file is
     // handed out or adopted, so every read comes back through readAt.
@@ -9383,31 +9383,31 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_writeByte
 
 The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
 
-1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<key, CacheEntry>`) directly - **no JSON serialization, no async bridge hop**:
+1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<cacheKey, CacheEntry>`) directly - **no JSON serialization, no async bridge hop**:
 
    | Host fn | Reads | C++ call |
    | ------- | ----- | -------- |
-   | `__mc_index.get(id, key)` | one entry by key (O(1)) | `getMetadata(key)` |
+   | `__mc_index.get(id, cacheKey)` | one entry by key (O(1)) | `getMetadata(cacheKey)` |
    | `__mc_index.keys(id)` | top-level keys | `listAll()` → filter |
    | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
-   | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
+   | `__mc_index.entries(id)` | all `[cacheKey, entry]` pairs | `listAll()` → filter |
    | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
    | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `metrics()` |
 
-   With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
+   With this path the store hydrates (`entries()`), patches per-event (`get(cacheKey)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
 
 2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, before the lazy Android install lands, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
 
 **Layering - what actually holds the data:**
 
 ```
-C++ unordered_map<key, CacheEntry>            ← single source of truth
+C++ unordered_map<cacheKey, CacheEntry>       ← single source of truth
   └─ globalThis.__mc_index (sync host fns)    ← zero-bridge reads, callable from plain JS
        └─ BackendCacheStore (immutable snapshot)
             └─ Redux / MobX / Zustand / hooks  ← wrap the store's snapshots
 ```
 
-The store still materializes an immutable `Record<key, StoreEntry>` snapshot - that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection - not an independently-maintained mirror kept in step over an async bridge.
+The store still materializes an immutable `Record<cacheKey, StoreEntry>` snapshot - that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection - not an independently-maintained mirror kept in step over an async bridge.
 
 **Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction - so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
 
@@ -9421,7 +9421,7 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.ge
 
 On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free - the JS core returns `src` as a `file://` URI over the on-disk path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
 
-The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
+The three bundled RN storage adapters each implement an **optional** `downloadToStorage(cacheKey, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
 
 | Adapter | Native download API used |
 | ------- | ------------------------ |
@@ -9438,7 +9438,7 @@ No app code changes - just construct the cache with one of these adapters. The e
 
 What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns - no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS - only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL).
 
-**Staging & commit (crash- and 403-safe).** The native download streams to a `<key>.part` **staging file** and is only **committed** (atomically moved onto the final `key` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `key` completely untouched** - so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently - it status-gates `writeRange` so an error body never enters the range index.)
+**Staging & commit (crash- and 403-safe).** The native download streams to a `<cacheKey>.part` **staging file** and is only **committed** (atomically moved onto the final `cacheKey` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `cacheKey` completely untouched** - so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently - it status-gates `writeRange` so an error body never enters the range index.)
 
 #### Trade-offs
 
@@ -9477,7 +9477,7 @@ The `mapFile` / `mappedData` API goes one step further: it hands the caller a **
 **C++:**
 
 ```cpp
-auto mapped = cache->mapFile(key);       // std::optional<MappedFile>
+auto mapped = cache->mapFile(cacheKey);       // std::optional<MappedFile>
 if (mapped) {
     const uint8_t* ptr = mapped->data(); // direct pointer into mmap'd pages
     size_t len = mapped->size();
@@ -9492,7 +9492,7 @@ if (mapped) {
 **iOS (Swift):**
 
 ```swift
-if let data = cache.mappedData(forKey: result.key) {
+if let data = cache.mappedData(forCacheKey: result.cacheKey) {
     // data.bytes points directly at mmap'd pages - zero heap allocation
     imageView.image = UIImage(data: data)
 }
@@ -9507,7 +9507,7 @@ The returned `Data` is backed by `NSData(bytesNoCopy:length:deallocator:)`. The 
 **Android (Kotlin):**
 
 ```kotlin
-cache.mapFile(key)?.use { mapped ->
+cache.mapFile(cacheKey)?.use { mapped ->
     // mapped.buffer is a DirectByteBuffer over mmap'd memory
     val channel = Channels.newChannel(ByteArrayInputStream(ByteArray(0)))
     // ... pass to decoder, write to texture, etc.
@@ -9533,7 +9533,7 @@ cache.mapFile(key)?.use { mapped ->
 ```
 get(url) → CachedMedia.src (file path)
                  ↓
-mapFile(key) → wholeFile(key, totalSize)   (none on a storage adapter that keeps no files)
+mapFile(cacheKey) → wholeFile(cacheKey, totalSize)   (none on a storage adapter that keeps no files)
                  ↓
            MappedFile(path)
                  ↓
@@ -9650,7 +9650,7 @@ mc_sync_result_t cr = mc_sync(cache, -1);
 Three details keep it from being destructive by accident:
 
 - **Composite/range-aware** - HLS/DASH/streamed videos are verified against their
-  RangeStore coverage, not a single blob at `entry.key`, so a valid multi-file
+  RangeStore coverage, not a single blob at `entry.cacheKey`, so a valid multi-file
   video is never mistaken for an orphan.
 - **Restart-safe** - coverage is hydrated before judging, so a freshly-restarted
   process doesn't false-positive valid entries.
@@ -9789,7 +9789,7 @@ SW mode above.
 
 For web apps, media-cache supports optional Service Worker integration that eliminates blob URL overhead for images, audio, and other static resources. When enabled, the SW intercepts fetch events and serves cached responses directly from the **same Cache API bucket** that `CacheApiStorageAdapter` writes to. Not sure whether you need it at all? See [Service Worker - Do You Need One?](#service-worker-do-you-need-one) above.
 
-**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`keyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder - no blob URLs, no extra copies.
+**How it works**: `CacheApiStorageAdapter` stores data as `Response` objects keyed by synthetic URLs. The SW fetch handler applies the same key transform (`cacheKeyToUrl`) to incoming requests. If a match is found, the `Response` is served directly to the browser's image/audio decoder - no blob URLs, no extra copies.
 
 ### Setup (3 steps)
 
@@ -9914,7 +9914,7 @@ const unsub = handle.onChange((state) => {
 });
 
 // Per-handle events - scoped to *this* request's cache key, with throttling.
-// Backed by an indexed `Map<type, Map<key, Set<fn>>>` on the emitter, so
+// Backed by an indexed `Map<type, Map<cacheKey, Set<fn>>>` on the emitter, so
 // fan-out is O(1) by key and producers can skip building progress payloads
 // when nobody listens. Listeners auto-dispose when the handle settles.
 const offProgress = handle.on("downloadProgress", (e) => {
@@ -9948,11 +9948,11 @@ By default, the SW handler uses the native **Cache API** fast path (`caches.matc
 
 ```typescript
 const handler = createMediaCacheSWHandler({
-  storage: myIndexedDBAdapter,  // any object with read(key): Promise<ArrayBuffer | null>
+  storage: myIndexedDBAdapter,  // any object with read(cacheKey): Promise<ArrayBuffer | null>
 });
 ```
 
-When `storage` is provided, the handler reads via `storage.read(key)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
+When `storage` is provided, the handler reads via `storage.read(cacheKey)` and wraps the result in a `Response`. When omitted, the handler uses the native Cache API path for best performance.
 
 The SW is a **read-only serving layer** - on cache miss it falls through to the network. All caching decisions (strategy, TTL, eviction, metadata) are made by the main-thread `MediaCache` instance via `cache.get()` or `cache.prefetch()`. This keeps one source of truth for cache state and avoids orphan entries.
 
@@ -10737,7 +10737,7 @@ function Player({ url }: { url: string }) {
   return (
     <View>
       <StreamingVideo
-        source={{ key: "clip", url }}
+        source={{ cacheKey: "clip", url }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
         onLoad={(d) => setDurationSeconds(d.duration)}
@@ -10778,10 +10778,10 @@ shape, so you can drive your own bar:
 
 | SDK | Pull | Push (cache progress + ranges) |
 |-----|------|--------------------------------|
-| **Android (Kotlin)** | `cache.bufferedRanges(key)` | `cache.onCacheProgress(key) { p -> … }` → returns an unsubscribe lambda |
-| **iOS (Swift)** | `cache.bufferedRanges(for: key)` | `cache.onCacheProgress(for: key) { p in … }` → returns a `Cancellable` |
-| **Flutter (Dart)** | `await cache.bufferedRanges(key)` | `cache.cacheProgressStream(key).listen((p) { … })` |
-| **Capacitor/Ionic** | `cache.getBufferedRanges(key)` | the element's `player-cache-progress` event (both engines); a `cache.stream()` session polls `session.getBufferedRanges()` |
+| **Android (Kotlin)** | `cache.bufferedRanges(cacheKey)` | `cache.onCacheProgress(cacheKey) { p -> … }` → returns an unsubscribe lambda |
+| **iOS (Swift)** | `cache.bufferedRanges(for: cacheKey)` | `cache.onCacheProgress(for: cacheKey) { p in … }` → returns a `Cancellable` |
+| **Flutter (Dart)** | `await cache.bufferedRanges(cacheKey)` | `cache.cacheProgressStream(cacheKey).listen((p) { … })` |
+| **Capacitor/Ionic** | `cache.getBufferedRanges(cacheKey)` | the element's `player-cache-progress` event (both engines); a `cache.stream()` session polls `session.getBufferedRanges()` |
 
 All push helpers are built on the per-key `cacheProgress` event and subscribe
 with the **`wantsRanges` opt-in** set, so the merged range list rides each
@@ -10789,7 +10789,7 @@ payload - no `getBufferedRanges` round-trip per event. Plain `cacheProgress`
 subscriptions default to **ranges off** on the native SDKs (the array crosses a
 bridge; the gate lives in the C++ `EventEmitter`, so ranges are only
 materialised when an opted-in listener for that key exists) - pass
-`wantsRanges: true` (Swift `onForKey`, Kotlin `onForKeyRanges`) if you
+`wantsRanges: true` (Swift `onForCacheKey`, Kotlin `onForCacheKeyRanges`) if you
 subscribe manually and need the array. Stats-only consumers
 (`cachedBytes` / `percent`) just subscribe normally. One exception: Flutter's
 **desktop** FFI push path doesn't carry ranges on the payload yet -
@@ -10875,7 +10875,7 @@ function CustomPlayer({ url }) {
 >
 > <StreamingVideo
 >   source={{
->     key: "clip-1",
+>     cacheKey: "clip-1",
 >     url,
 >     options: { prefetchSeconds: 3, fetchAheadSeconds: 12 },
 >   }}
@@ -10917,7 +10917,7 @@ import type { StreamingVideoHandle } from "media-cache-react-native";
 function Clip() {
   return (
     <CachedVideo
-      source={{ key: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
+      source={{ cacheKey: "my-clip", url: "https://cdn.example.com/clip.mp4" }}
       // Full get() passthrough: retry / strategy / ttl / tags / priority /
       // pinned / headers / resolveSignedUrl / …
       options={{ strategy: "cache-first", retry: { transport: { maxRetries: 5 } } }}
@@ -10933,7 +10933,7 @@ function VideoPlayer() {
     <StreamingVideo
       ref={videoRef}
       source={{
-        key: "my-video",
+        cacheKey: "my-video",
         url: "https://cdn.example.com/video.mp4",
         downloadMode: "progressive", // or "full"
         mimeType: 'video/mp4; codecs="avc1.42E01E"', // required for web MSE
@@ -11010,7 +11010,7 @@ cache.destroy(); // releases the native C++ instance
 streaming session (registering the key as a first-class entry and auto-warming
 the head from `prefetchBytes`/`prefetchSeconds`) and returns a `StreamHandle`
 with the same query/control surface as the web handle. Use it when you want a
-single handle object rather than the raw `{ sessionId, key }`:
+single handle object rather than the raw `{ sessionId, cacheKey }`:
 
 ```typescript
 const handle = await cache.stream("video-key", videoUrl, {
@@ -11042,7 +11042,7 @@ for the same key resumes from the cached head instantly.
 // As feed items scroll near-viewport - warm heads cheaply, fire-and-forget:
 for (const item of visibleItems) {
   await cache.prefetchStream(item.url, {
-    cacheKey: item.key,            // optional - defaults to the URL
+    cacheKey: item.cacheKey,            // optional - defaults to the URL
     prefetchBytes: 1_000_000,      // ~1 MB head (preferred for feeds)
     strategy: "stale-while-revalidate",
     tags: ["feed"],
@@ -11142,7 +11142,7 @@ session.destroy();
 cache.dispose();
 ```
 
-`cache.stream(key, url, options: ...)` is a web-symmetric alias for
+`cache.stream(cacheKey, url, options: ...)` is a web-symmetric alias for
 `createStreamingSession` that returns the same `StreamingSession` handle.
 
 For feed warming - register the entry + warm just the head, then forget the
@@ -11156,7 +11156,7 @@ the same key resumes from the cached head:
 // prefetchBytes (preferred) / prefetchSeconds. The cache key comes from
 // options.cacheKey (falling back to the URL):
 await cache.prefetchStream(url,
-    options: StreamingSessionOptions(cacheKey: key, prefetchBytes: 1000000, tags: ['feed']));
+    options: StreamingSessionOptions(cacheKey: cacheKey, prefetchBytes: 1000000, tags: ['feed']));
 await cache.prefetchStream(url,
     options: StreamingSessionOptions(prefetchSeconds: 3));
 // prefetchBytes wins over prefetchSeconds.
@@ -11382,18 +11382,18 @@ It's built on the existing `RangeStore`, so every storage adapter works
 unchanged: a composite's parts are separate objects on any adapter, with no
 random-access `writeAt` required.
 
-### `cache.composite(key)`: two layers
+### `cache.composite(cacheKey)`: two layers
 
 ```typescript
 // Layer 1 - offset-addressed (the general primitive):
-const c = cache.composite(parentKey, { ttl, tags, pinned, strategy });
+const c = cache.composite(parentCacheKey, { ttl, tags, pinned, strategy });
 await c.writeChunk(offset, data);            // write bytes at an offset
 const buf = await c.readChunk(offset, len);  // null if not fully present
 const ranges = await c.ranges();             // ByteRange[] coverage
 await c.evictChunk(offset, len);             // drop one chunk
 
 // Layer 2 - id-addressed members (named sub-resources, built on Layer 1):
-const m = cache.composite(parentKey).members();
+const m = cache.composite(parentCacheKey).members();
 await m.write(memberId, data, { ttl });      // append + record id→{offset,len}
 const seg = await m.read(memberId);          // null if absent/evicted
 await m.has(memberId);                        // present (derived from coverage)
@@ -11450,7 +11450,7 @@ wired end-to-end through the **React Native, Flutter, and Ionic/Capacitor**
 composite configs (`VideoMemberStoreConfig.version`) on both their native and web
 backends, and is read back on the entry's `requestDefaults.version`.
 
-A **direct** `cache.composite(parentKey)` and `cache.createVideoMemberStore()`
+A **direct** `cache.composite(parentCacheKey)` and `cache.createVideoMemberStore()`
 binding is also exposed on the hybrid frameworks' *native* side
 (**React Native, Flutter, Ionic/Capacitor**) for using composite entries as a
 general multi-part primitive from framework code. These bindings are
@@ -11723,7 +11723,7 @@ fetch while members stay keyed by the stable URL. Resolved URLs are reused until
 they near expiry (auto-parsed from S3/GCS/Azure/CF params or the resolver's
 `expiresAt`), and a `401`/`403` triggers a re-resolve + retry (hls.js) or a
 re-sign on the player's retry (dash.js/Shaka). Signatures persist via the **index
-storage** under `${parentKey}:signed-urls`, so non-expired ones survive an app
+storage** under `${parentCacheKey}:signed-urls`, so non-expired ones survive an app
 restart - same lifecycle as the standard `get()` download path.
 
 <!-- docs:platforms ios android -->
@@ -11942,7 +11942,7 @@ playback:
 import videojs from "video.js";
 import { createStreamingAdapter } from "media-cache/video";
 
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter);
+const adapter = createStreamingAdapter(cacheKey, url, storage, fetcher, emitter);
 
 const player = videojs("my-player", {
   sources: [{ src: url, type: "video/mp4" }],
@@ -11986,7 +11986,7 @@ player's lifecycle, it drives cache-backed range fetching and reports buffer
 state:
 
 ```typescript
-const adapter = createStreamingAdapter(key, url, storage, fetcher, emitter, {
+const adapter = createStreamingAdapter(cacheKey, url, storage, fetcher, emitter, {
   prefetchWindowMs: 10_000,
   pauseDownloadOnPause: true,
 });
@@ -12095,7 +12095,7 @@ cache.dataSourceFactory(VideoDownloadMode.PROGRESSIVE)
 
 ```typescript
 // React Native - via the streaming component (downloadMode is a streaming concept)
-<StreamingVideo source={{ key: "k", url, downloadMode: "progressive" }} />
+<StreamingVideo source={{ cacheKey: "k", url, downloadMode: "progressive" }} />
 ```
 
 ```typescript
@@ -12215,7 +12215,7 @@ fromSeconds, toSeconds } })`, which stays valid as the low-level primitive.
 const res = await cache.warmVideoSection("https://cdn/vod/master.m3u8", {
   fromSeconds: 0, toSeconds: 30, bitrate: "lowest", tags: ["vod"],
 });
-// { parentKey, format: "hls", membersWarmed, membersFailed }
+// { parentCacheKey, format: "hls", membersWarmed, membersFailed }
 ```
 
 ```typescript
@@ -12728,7 +12728,7 @@ cache.prefetchStream(
 ```swift
 // iOS - Swift
 let session = cache.stream(
-    key: "podcast-ep42.mp4",
+    cacheKey: "podcast-ep42.mp4",
     url: "https://cdn.example.com/podcast-ep42.mp4",
     options: StreamingSessionOptions(
         videoEvictionMode: .chunk,
@@ -12772,7 +12772,7 @@ const session = await cache.stream?.('https://cdn.example.com/podcast-ep42.mp4',
 
 ### Changing the eviction mode of an existing video
 
-`setVideoEvictionMode(key, mode)` retargets a video already in the cache. It **returns a boolean**: `false` when the entry cannot honour the change - the cache does not hold the key, or the video is stored whole and so has no pieces to reclaim. If you need chunk eviction, decide the shape at stream time; there is no way to re-lay-out bytes that are already on disk.
+`setVideoEvictionMode(cacheKey, mode)` retargets a video already in the cache. It **returns a boolean**: `false` when the entry cannot honour the change - the cache does not hold the key, or the video is stored whole and so has no pieces to reclaim. If you need chunk eviction, decide the shape at stream time; there is no way to re-lay-out bytes that are already on disk.
 
 ```typescript
 // JS
@@ -12878,8 +12878,8 @@ const h1 = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "video:abc"
 // URL-less signed video - just a key + resolver (mirrors cache.get() overload 2):
 const h2 = cache.stream({
   cacheKey: "video:abc",
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key); // your backend
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await api.getSignedUrl(cacheKey); // your backend
     return { url, expiresAt };
   },
 });
@@ -12913,8 +12913,8 @@ const cache = MediaCache.create({
   name: "mc",
   storage,
   // One resolver for every signed item (get() and stream() alike):
-  resolveSignedUrl: async (key) => {
-    const { url, expiresAt } = await api.getSignedUrl(key);
+  resolveSignedUrl: async (cacheKey) => {
+    const { url, expiresAt } = await api.getSignedUrl(cacheKey);
     return { url, expiresAt };
   },
 });
@@ -12936,7 +12936,7 @@ synthetic `/__mc-stream` src isn't fetchable. So:
 - Only when the persisted URL is missing/expired or returns `401`/`403` does the SW
   **refresh**, walking a tiered resolver chain (most-specific → generic):
 
-  1. **SW per-key static map** - `resolveSignedUrlByKey[key]`. Explicit, SW-side,
+  1. **SW per-key static map** - `resolveSignedUrlByCacheKey[cacheKey]`. Explicit, SW-side,
      works with no live client. For statically-known keys whose refresh *logic*
      differs.
   2. **Per-item page resolver, via client round-trip** - for an `item`-scoped key
@@ -12944,7 +12944,7 @@ synthetic `/__mc-stream` src isn't fetchable. So:
      page to re-run *that item's* resolver. Out-ranks cache-level so an item key never
      gets the wrong URL.
   3. **Cache-level**, two ways:
-     - **3a. SW-side `resolveSignedUrl(key)`** (preferred) - redefined in the SW
+     - **3a. SW-side `resolveSignedUrl(cacheKey)`** (preferred) - redefined in the SW
        script; receives the key so it covers **dynamic keys** and refreshes with **no
        client**.
      - **3b. Page cache-level, via client round-trip** - if no SW-side resolver is
@@ -12968,14 +12968,14 @@ createMediaCacheSWHandler({
 
     // Tier 3a - cache-level, dynamic keys. Same SignedUrlResolver shape as the page;
     // point it at the same backend. Covers the common case with no live client.
-    resolveSignedUrl: async (key) => {
-      const { url, expiresAt } = await api.getSignedUrl(key);
+    resolveSignedUrl: async (cacheKey) => {
+      const { url, expiresAt } = await api.getSignedUrl(cacheKey);
       return { url, expiresAt };
     },
 
     // Tier 1 - per-key static overrides (OPTIONAL, static keys only).
-    resolveSignedUrlByKey: {
-      "video:special": async (key) => signFromOtherBackend(key),
+    resolveSignedUrlByCacheKey: {
+      "video:special": async (cacheKey) => signFromOtherBackend(cacheKey),
     },
 
     // Tiers 2 / 3b - OPT-IN: let the SW ask the page to resolve via postMessage
@@ -13055,7 +13055,7 @@ struct MediaCacheImageProvider: ImageDataProvider {
     func data(handler: @escaping @Sendable (Result<Data, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             guard let result = cache.get(url, strategy: strategy),
-                  let data = cache.mappedData(forKey: result.key) else {
+                  let data = cache.mappedData(forCacheKey: result.cacheKey) else {
                 handler(.failure(MediaCacheError.notFound))
                 return
             }
@@ -13065,7 +13065,7 @@ struct MediaCacheImageProvider: ImageDataProvider {
 }
 ```
 
-`mappedData(forKey:)` returns `NSData` backed by mmap - Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
+`mappedData(forCacheKey:)` returns `NSData` backed by mmap - Core Graphics decodes directly from the kernel page cache, no heap allocation for the raw bytes.
 
 Disable Kingfisher's disk cache at startup so MediaCache is the sole disk layer:
 
@@ -13091,7 +13091,7 @@ KFImage(source: .provider(MediaCacheImageProvider(url: imageURL, cache: cache)))
 ```swift
 Task {
     for try await result in cache.getStream(url, strategy: .staleWhileRevalidate) {
-        guard let data = cache.mappedData(forKey: result.key) else { continue }
+        guard let data = cache.mappedData(forCacheKey: result.cacheKey) else { continue }
         let provider = MediaCacheImageProvider(url: url, cache: cache)
         imageView.kf.setImage(with: provider, options: [
             .cacheMemoryOnly,
@@ -13258,7 +13258,7 @@ fun SWRImage(url: String, cache: MediaCache, imageLoader: ImageLoader) {
 
 ### SDWebImage (iOS)
 
-[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol - the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
+[SDWebImage](https://github.com/SDWebImage/SDWebImage) supports a custom `SDImageLoader` protocol - the same pattern applies. Implement `requestImage(with:options:context:progress:completed:)` to fetch through MediaCache using `mappedData(forCacheKey:)` for zero-copy reads, then disable `SDImageCache` disk storage.
 
 <!-- docs:/platforms -->
 
@@ -13289,11 +13289,11 @@ Request → MediaCache (SWR: serve stale, revalidate in background)
 
 ### Platform-specific I/O notes
 
-**iOS - true zero-copy via mmap.** `mappedData(forKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache - no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
+**iOS - true zero-copy via mmap.** `mappedData(forCacheKey:)` returns `Data` backed by mmap. When you pass this to `UIImage(data:)`, or through a Kingfisher `ImageDataProvider`, Core Graphics decodes directly from the kernel page cache - no `malloc`, no `memcpy`. This is the recommended path for all iOS integrations.
 
-**Android - file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(key)`) doesn't help for standard image decoding - `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
+**Android - file-based streaming.** Android's `BitmapFactory` crosses a JNI boundary and reads through `InputStream` or `byte[]`, both of which require copying data from native memory into the Java heap. Glide and Coil also expect `InputStream` or Okio `Source`. Because of this, MediaCache's mmap (`mapFile(cacheKey)`) doesn't help for standard image decoding - `BitmapFactory.decodeFile()` and `FileInputStream` already read natively in chunks through Skia, with the OS paging data from the file cache on demand. The `mapFile()` API is still useful on Android for custom JNI decoders or direct `ByteBuffer` consumers that can read from native memory without copying.
 
-Cancellation support is available through `MediaCache.cancel(key:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
+Cancellation support is available through `MediaCache.cancel(cacheKey:)` on both platforms. If your image library supports cooperative cancellation (Kingfisher's `DownloadTask`, Glide's `DataFetcher.cancel()`), wire it through for faster cleanup on rapid scrolling.
 
 ---
 
@@ -13518,14 +13518,14 @@ import { ipcMain } from "electron";
 ipcMain.handle("cache:get", async (_e, url: string, options?) => {
   const result = await cache.get(url, options);
   return {
-    key: result.metadata.key,
+    cacheKey: result.metadata.cacheKey,
     fromCache: result.fromCache,
     sizeBytes: result.metadata.sizeBytes,
     contentType: result.metadata.contentType,
   };
 });
 ipcMain.handle("cache:stats", () => cache.stats());
-ipcMain.handle("cache:invalidate", (_e, key: string) => cache.invalidate(key));
+ipcMain.handle("cache:invalidate", (_e, cacheKey: string) => cache.invalidate(cacheKey));
 ```
 
 ```typescript
@@ -13535,7 +13535,7 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("mediaCache", {
   get: (url: string, options?: unknown) => ipcRenderer.invoke("cache:get", url, options),
   stats: () => ipcRenderer.invoke("cache:stats"),
-  invalidate: (key: string) => ipcRenderer.invoke("cache:invalidate", key),
+  invalidate: (cacheKey: string) => ipcRenderer.invoke("cache:invalidate", cacheKey),
 });
 ```
 
@@ -13627,7 +13627,7 @@ const sizeGuard: MediaCachePlugin = {
     return data;
   },
   handlerDidError: (ctx, error) => {
-    console.warn("cache error:", error, ctx.url, ctx.key);
+    console.warn("cache error:", error, ctx.url, ctx.cacheKey);
     return null; // don't recover
   },
 };
@@ -13751,7 +13751,7 @@ The cache does not ship a built-in content-integrity feature - you own the trust
 //                 cached.
 // cacheWillRead:  re-verify on a hit - on mismatch, throw: this get() fails
 //                 and the entry stays cached, so invalidate it yourself
-//                 (cache.invalidate(key)) and fetch again.
+//                 (cache.invalidate(cacheKey)) and fetch again.
 ```
 
 For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](#reactive-stale-while-revalidate) - revalidation is already built in.
@@ -14055,7 +14055,7 @@ If you write your own `PlatformHttp`, disable that client's response cache - see
 | `sync(removeOrphans?)` | Yes (`{ removeOrphans }`) | Yes (`std::optional<bool>` / three-state int) | Yes (`Bool?`) | Yes (`Boolean?`) | Yes (`{ removeOrphans }`) | Yes (`{removeOrphans}`) | Yes (`{ removeOrphans }`) |
 | `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
+| `getEntry(cacheKey)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -14118,13 +14118,13 @@ void* mc_create_urlsession_http(void); // iOS: returns PlatformHttp* for JSI
 
 ```c
 mc_get_result_t mc_get(mc_cache_t cache, const char* url, const mc_get_options_t* opts);
-int mc_has(mc_cache_t cache, const char* key);
+int mc_has(mc_cache_t cache, const char* cache_key);
 ```
 
 ### Streaming
 
 ```c
-mc_session_t mc_create_session(mc_cache_t cache, const char* key, const char* url,
+mc_session_t mc_create_session(mc_cache_t cache, const char* cache_key, const char* url,
                                int download_mode);
 void mc_destroy_session(mc_session_t session);
 void mc_request_range(mc_session_t session, int64_t start, int64_t end);
@@ -14132,29 +14132,29 @@ void mc_session_player_idle(mc_session_t session);
 int mc_session_read_blocking(mc_cache_t cache, mc_session_t session, int64_t start, int64_t end,
                              uint8_t* buffer, size_t buffer_size);
 int64_t mc_session_total_size(mc_session_t session);
-int mc_read_blocking(mc_cache_t cache, const char* key, int64_t start, int64_t end,
+int mc_read_blocking(mc_cache_t cache, const char* cache_key, int64_t start, int64_t end,
                      uint8_t* buffer, size_t buffer_size);
-int64_t mc_get_total_size(mc_cache_t cache, const char* key);
-int mc_get_buffered_ranges(mc_cache_t cache, const char* key,
+int64_t mc_get_total_size(mc_cache_t cache, const char* cache_key);
+int mc_get_buffered_ranges(mc_cache_t cache, const char* cache_key,
                            int64_t* out_ranges, int max_ranges);
 ```
 
-A player reads with `mc_session_read_blocking` and sizes the resource with `mc_session_total_size`. A `network-only` session's bytes live only in its memory buffer, so only these see them. `mc_read_blocking` reads what the cache holds for `key`.
+A player reads with `mc_session_read_blocking` and sizes the resource with `mc_session_total_size`. A `network-only` session's bytes live only in its memory buffer, so only these see them. `mc_read_blocking` reads what the cache holds for `cacheKey`.
 
 `mc_get_total_size` returns the total file size for a cache entry (resolved from the HTTP `Content-Length` header on first download), or `-1` if unknown.
 
 ### Downloads
 
 ```c
-void mc_enqueue_download(mc_cache_t cache, const char* key, const char* url,
+void mc_enqueue_download(mc_cache_t cache, const char* cache_key, const char* url,
                          int64_t from_bytes, int64_t to_bytes, int priority);
-void mc_cancel_download(mc_cache_t cache, const char* key);
+void mc_cancel_download(mc_cache_t cache, const char* cache_key);
 ```
 
 ### Invalidation
 
 ```c
-void mc_invalidate(mc_cache_t cache, const char* key);
+void mc_invalidate(mc_cache_t cache, const char* cache_key);
 int mc_invalidate_by_tag(mc_cache_t cache, const char* tag);
 void mc_clear(mc_cache_t cache);
 ```
@@ -14164,7 +14164,7 @@ void mc_clear(mc_cache_t cache);
 ```c
 int mc_list_all(mc_cache_t cache, mc_entry_t* entries, int max_entries);
 int mc_entry_count(mc_cache_t cache);
-int mc_get_entry(mc_cache_t cache, const char* key, mc_entry_t* entry);  // O(1) single-entry lookup
+int mc_get_entry(mc_cache_t cache, const char* cache_key, mc_entry_t* entry);  // O(1) single-entry lookup
 ```
 
 ### Stats / Metrics / Events

@@ -103,7 +103,7 @@ export const VideoStage = forwardRef<VideoHandle, Props>(function VideoStage(
       emitRef.current({
         source: "video",
         type,
-        key: VIDEO_URL,
+        cacheKey: VIDEO_URL,
         timestamp: Date.now(),
         detail,
       });

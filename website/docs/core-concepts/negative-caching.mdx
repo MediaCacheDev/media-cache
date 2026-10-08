@@ -412,7 +412,7 @@ try {
 
 The code is `REQUEST_SUPPRESSED` on every platform. Kotlin and Dart expose it
 as `MediaCacheException.isSuppressed`; Swift throws
-`MediaCacheError.suppressed(key:message:)`, a distinct case from `.getFailed`
+`MediaCacheError.suppressed(cacheKey:message:)`, a distinct case from `.getFailed`
 because retrying it immediately will just be suppressed again.
 
 ## Metrics and events
@@ -426,7 +426,7 @@ Two counters land on `metrics()` on every platform:
 
 Three events join the [event bus](/core-concepts/event-system):
 
-| Event                | Fires when                                                    | Payload beyond `key` |
+| Event                | Fires when                                                    | Payload beyond `cacheKey` |
 |----------------------|---------------------------------------------------------------|----------------------|
 | `fetchSuppressed`    | A request was answered from a record                          | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
 | `failureRemembered`  | A failure was written, or its window extended by another one  | `httpStatus`, `suppressUntil`, `consecutiveFailures` |
@@ -439,7 +439,7 @@ record's: a `FailureRecord` calls the same two values `status` and
 
 ```ts
 cache.on('fetchSuppressed', (e) => {
-  console.log(`${e.key} suppressed until ${new Date(e.suppressUntil)}`);
+  console.log(`${e.cacheKey} suppressed until ${new Date(e.suppressUntil)}`);
 });
 ```
 

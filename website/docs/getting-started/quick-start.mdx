@@ -764,7 +764,7 @@ a call that passed a native config there moves to
 Below the provider, the hooks read the same as on web. The two video
 components come from `media-cache-react-native` and render real native
 players (ExoPlayer / AVPlayer) over the C++ core; their `source` takes a
-`key` and a `url` rather than the web components' `{ uri }`. Under React
+`cacheKey` and a `url` rather than the web components' `{ uri }`. Under React
 Native Web the same import resolves to the core's `<video>` implementation,
 so the JSX below is written once:
 
@@ -797,7 +797,7 @@ function Gallery() {
       {/* Video, stream-while-cache - playback starts immediately while the
           cache fills behind the playhead. */}
       <StreamingVideo
-        source={{ key: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
+        source={{ cacheKey: "movie", url: "https://cdn.example.com/movie.mp4", downloadMode: "progressive" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />
@@ -805,7 +805,7 @@ function Gallery() {
       {/* Video, download-then-play - the whole file is cached first, then
           plays from local disk. Best for short clips. */}
       <CachedVideo
-        source={{ key: "clip", url: "https://cdn.example.com/clip.mp4" }}
+        source={{ cacheKey: "clip", url: "https://cdn.example.com/clip.mp4" }}
         style={{ width: "100%", aspectRatio: 16 / 9 }}
         controls
       />
@@ -1162,7 +1162,7 @@ std::ifstream in(api.uri, std::ios::binary);
 
 // Events
 cache.on(mediacache::EventType::CacheHit, [](const mediacache::CacheEvent& e) {
-    std::cout << "Hit: " << e.key << " (" << e.sizeBytes << " bytes)" << std::endl;
+    std::cout << "Hit: " << e.cacheKey << " (" << e.sizeBytes << " bytes)" << std::endl;
 });
 
 // Stats

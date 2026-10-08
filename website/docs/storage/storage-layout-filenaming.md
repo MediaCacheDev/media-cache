@@ -20,8 +20,8 @@ The two layers compose - `location` picks the bucket, `layout` decides the shape
 | Layout     | On-disk shape                                  | When to pick                       |
 | ---------- | ---------------------------------------------- | ---------------------------------- |
 | `"mirror"` (default) | `<root>/cdn.example.com/team/img.png` | URL hierarchy preserved as folders. Sibling URLs cluster naturally - easy to inspect via Finder / DevTools, predictable filesystem paths for downstream consumers (image libs, video players reading from disk). |
-| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(key)>` suffix. |
-| `"hashed"` | `<root>/<fnv1a64-hex(key)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
+| `"flat"`   | `<root>/img.png` (or `img-<8-hex>.png` on collision) | Single dir, just basenames. Lowest path overhead, easiest to migrate into / out of. Distinct keys with the same basename automatically gain a deterministic `-<8-hex(cacheKey)>` suffix. |
+| `"hashed"` | `<root>/<fnv1a64-hex(cacheKey)>/<basename>`        | Opaque, collision-free per-entry dirs; useful when keys may contain characters your filesystem dislikes. |
 
 ## `naming` (cache-level and per-request)
 

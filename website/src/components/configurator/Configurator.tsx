@@ -618,21 +618,21 @@ const JS_FEATURES: FeatureSection[] = [
         id: "custom-storage", label: "Custom", icon: LuWrench, configEntry: "storage: new MyStorageAdapter()",
         description: "Implement your own StorageAdapter interface",
         interfaceCode: `interface StorageAdapter {
-  read(key: string): Promise<ArrayBuffer | null>;
-  write(key: string, data: ArrayBuffer, meta?: { mime?: string }): Promise<void>;
-  delete(key: string): Promise<void>;
-  exists(key: string): Promise<boolean>;
-  getSize(key: string): Promise<number | null>;
+  read(cacheKey: string): Promise<ArrayBuffer | null>;
+  write(cacheKey: string, data: ArrayBuffer, meta?: { mime?: string }): Promise<void>;
+  delete(cacheKey: string): Promise<void>;
+  exists(cacheKey: string): Promise<boolean>;
+  getSize(cacheKey: string): Promise<number | null>;
   listKeys(): Promise<string[]>;
   getTotalSize(): Promise<number>;
 }
 
 class MyStorageAdapter implements StorageAdapter {
-  async read(key: string) { /* ... */ return null; }
-  async write(key: string, data: ArrayBuffer) { /* ... */ }
-  async delete(key: string) { /* ... */ }
-  async exists(key: string) { return false; }
-  async getSize(key: string) { return null; }
+  async read(cacheKey: string) { /* ... */ return null; }
+  async write(cacheKey: string, data: ArrayBuffer) { /* ... */ }
+  async delete(cacheKey: string) { /* ... */ }
+  async exists(cacheKey: string) { return false; }
+  async getSize(cacheKey: string) { return null; }
   async listKeys() { return []; }
   async getTotalSize() { return 0; }
 }`,
@@ -681,14 +681,14 @@ class MyIndexAdapter implements IndexAdapter {
   };
 
   // Tier 0 (mandatory) - opaque string blobs; any KV store satisfies it.
-  async getBlob(key: string) { return null; }
-  async setBlob(key: string, value: string) {}
-  async deleteBlob(key: string) {}
+  async getBlob(cacheKey: string) { return null; }
+  async setBlob(cacheKey: string, value: string) {}
+  async deleteBlob(cacheKey: string) {}
 
   // Tier 1 (iff granularEntries) - per-entry records.
-  async getEntry(key: string) { return null; }
+  async getEntry(cacheKey: string) { return null; }
   async putEntry(entry: CacheEntry) {}
-  async deleteEntry(key: string) {}
+  async deleteEntry(cacheKey: string) {}
   async *iterate(): AsyncIterable<CacheEntry> {}
 }`,
       },
@@ -904,7 +904,7 @@ const myCustomFetcher: RequestFunction = async (url, init) => {
         importLine: 'import { createVuexPlugin } from "media-cache/vue";\nimport { createStore } from "vuex";',
         setupCode: [
           '// Registers a namespaced "mediaCache" module and keeps it in sync via',
-          "// granular mutations (DOWNLOAD_PROGRESS only patches downloads[key]).",
+          "// granular mutations (DOWNLOAD_PROGRESS only patches downloads[cacheKey]).",
           "const store = createStore({",
           "  plugins: [createVuexPlugin(cache)],",
           "});",
@@ -1420,7 +1420,7 @@ const src = useCachedSrc(cache, "https://cdn.example.com/hero.jpg", undefined, v
     description: "Live progress for a single key. Returns Ref<DownloadState | null>.",
     importLine: 'import { useCacheDownload } from "media-cache/vue";\nimport * as vue from "vue";',
     render: (v) => `<script setup>
-const dl = useCacheDownload(cache, key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`}, vue);
+const dl = useCacheDownload(cache, cacheKey${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`}, vue);
 </script>
 <template>
   <progress v-if="dl?.status === 'downloading'" :value="dl.percent ?? 0" max="1" />
@@ -1432,7 +1432,7 @@ const dl = useCacheDownload(cache, key${v ? `, { everyMs: 100 /* default */ }` :
     description: "Raw StoreEntry ref - durable fields plus { src, error }.",
     importLine: 'import { useCachedEntry } from "media-cache/vue";\nimport * as vue from "vue";',
     render: () => `<script setup>
-const entry = useCachedEntry(cache, key, undefined, vue);
+const entry = useCachedEntry(cache, cacheKey, undefined, vue);
 </script>
 <template>
   <span v-if="entry">{{ entry.size }} bytes</span>
@@ -1511,7 +1511,7 @@ const SVELTE_HOOKS: HookDef[] = [
     description: "Live progress store for a single key.",
     importLine: 'import { createCacheDownloadStore } from "media-cache/svelte";',
     render: (v) => `<script>
-  const dl = createCacheDownloadStore(store, key${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
+  const dl = createCacheDownloadStore(store, cacheKey${v ? `, { everyMs: 100 /* default */ }` : `, { everyMs: 100 }`});
 </script>
 {#if $dl?.status === "downloading"}
   <progress value={$dl.percent ?? 0} max="1" />
@@ -1523,7 +1523,7 @@ const SVELTE_HOOKS: HookDef[] = [
     description: "Raw StoreEntry store - durable fields plus { src, error }.",
     importLine: 'import { createCachedEntryStore } from "media-cache/svelte";',
     render: () => `<script>
-  const entry = createCachedEntryStore(store, key);
+  const entry = createCachedEntryStore(store, cacheKey);
 </script>
 {#if $entry}<span>{$entry.size} bytes</span>{/if}`,
   },
@@ -1701,10 +1701,10 @@ const NATIVE_FEATURES: FeatureSection[] = [
 
 class MyStore final : public mediacache::IStorageAdapter {
 public:
-  void    writeAt(std::string_view key, int64_t off, const uint8_t* d, size_t n) override { /* SQLite / Redis / encrypted FS ... */ }
-  int64_t readAt (std::string_view key, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
-  int64_t size   (std::string_view key) override { return -1; }
-  void    remove (std::string_view key) override {}
+  void    writeAt(std::string_view cacheKey, int64_t off, const uint8_t* d, size_t n) override { /* SQLite / Redis / encrypted FS ... */ }
+  int64_t readAt (std::string_view cacheKey, int64_t off, int64_t len, uint8_t* dst) override { return -1; }
+  int64_t size   (std::string_view cacheKey) override { return -1; }
+  void    remove (std::string_view cacheKey) override {}
   int64_t totalBytes() override { return 0; }
 };
 
@@ -1754,10 +1754,10 @@ __attribute__((constructor)) static void registerMyStore() {
 class MyIndex final : public mediacache::IIndexAdapter {
 public:
   // The core owns serialization - your adapter just moves opaque records.
-  std::optional<std::string> getEntry(std::string_view key) override { return std::nullopt; }
-  void putEntry(std::string_view key, std::string_view recordJson) override {}
-  void removeEntry(std::string_view key) override {}
-  void iterate(const std::function<void(std::string_view key,
+  std::optional<std::string> getEntry(std::string_view cacheKey) override { return std::nullopt; }
+  void putEntry(std::string_view cacheKey, std::string_view recordJson) override {}
+  void removeEntry(std::string_view cacheKey) override {}
+  void iterate(const std::function<void(std::string_view cacheKey,
                                         std::string_view recordJson)>& fn) override {}
   std::optional<std::string> getMeta() override { return std::nullopt; }
   void putMeta(std::string_view json) override {}
@@ -2534,7 +2534,7 @@ const JS_PLUGIN_EXAMPLE = [
   "// This one vetoes evicting avatars: tiny, on every screen, cheap to keep.",
   "const keepAvatars: MediaCachePlugin = {",
   '  type: "keep-avatars",',
-  '  cacheWillEvict: (_ctx, key) => !key.includes("/avatars/"),',
+  '  cacheWillEvict: (_ctx, cacheKey) => !cacheKey.includes("/avatars/"),',
   "};",
 ];
 const JS_PLUGIN_IMPORT = 'import type { MediaCachePlugin } from "media-cache";';
@@ -2882,7 +2882,7 @@ const URL_SOURCE: FeatureSection = {
     {
       id: "resolver", label: "Signed-URL Resolver", icon: LuKeyRound,
       description:
-        "cache.get(key) - the config-level resolveSignedUrl(key) calls your backend for a fresh signed URL. The key stays stable while URLs rotate; resolved once, re-resolved only on expiry or 403.",
+        "cache.get(cacheKey) - the config-level resolveSignedUrl(cacheKey) calls your backend for a fresh signed URL. The key stays stable while URLs rotate; resolved once, re-resolved only on expiry or 403.",
     },
   ],
 };
@@ -4577,13 +4577,13 @@ function generateJsCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS): G
       `  // Signed URLs: get()/stream() take a STABLE CACHE KEY - the resolver`,
       `  // asks your backend for a short-lived download URL. Resolved once per`,
       `  // key, re-resolved only on expiry or 403 - never once per byte range.`,
-      `  resolveSignedUrl: async (key) => {`,
-      `    const res = await fetch("/api/signed-url?key=" + encodeURIComponent(key));`,
+      `  resolveSignedUrl: async (cacheKey) => {`,
+      `    const res = await fetch("/api/signed-url?key=" + encodeURIComponent(cacheKey));`,
       `    return await res.json(); // { url, expiresAt? }`,
       `  },`,
     );
   } else if (opts.verbose) {
-    configLines.push(`  resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
+    configLines.push(`  resolveSignedUrl: undefined, // default off - (cacheKey) => ({ url, expiresAt }) for content behind signed URLs`);
   }
 
   const retryEntry = buildRetryEntry(ctx, "js", 2, opts);
@@ -5065,8 +5065,8 @@ function generatePerItemCode(ctx: ConfigContext, genOpts: GenOpts = DEFAULT_GEN_
     if (perReqResolver) {
       opts.push(
         `    // Per-request signed-URL resolver - wins over the config-level one:`,
-        `    resolveSignedUrl: { key in`,
-        `        try await api.signedUrl(for: key) // -> SignedUrlResult(url:expiresAt:)`,
+        `    resolveSignedUrl: { cacheKey in`,
+        `        try await api.signedUrl(for: cacheKey) // -> SignedUrlResult(url:expiresAt:)`,
         `    },`,
       );
     }
@@ -5136,8 +5136,8 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (perReqResolver) {
       opts.push(
         `    // Per-request signed-URL resolver - wins over the config-level one:`,
-        `    resolveSignedUrl = { key ->`,
-        `        api.getSignedUrl(key) // -> SignedUrlResult(url, expiresAt)`,
+        `    resolveSignedUrl = { cacheKey ->`,
+        `        api.getSignedUrl(cacheKey) // -> SignedUrlResult(url, expiresAt)`,
         `    },`,
       );
     }
@@ -5247,7 +5247,7 @@ cache.prefetch(${urlSrc === "resolver" ? JSON.stringify(keyArg) : `"https://cdn.
     if (perReqResolver) {
       lines.push(
         `// Per-request signed-URL resolver - wins over the config-level one:`,
-        `opts.resolve_signed_url = my_signed_url_resolver; // int64_t (*)(const char* key, char* url_out, int size, void* ctx)`,
+        `opts.resolve_signed_url = my_signed_url_resolver; // int64_t (*)(const char* cache_key, char* url_out, int size, void* ctx)`,
         `opts.resolve_signed_url_ctx = my_api_ctx;`,
       );
     } else if (verbose) {
@@ -5324,8 +5324,8 @@ mc_prefetch(cache, &warm, 1, /* shared_options */ NULL);` : ""}`;
     if (perReqResolver) {
       opts.push(
         `  // Per-request signed-URL resolver - wins over the config-level one:`,
-        `  resolveSignedUrl: (key) async {`,
-        `    final res = await myApi.getSignedUrl(key);`,
+        `  resolveSignedUrl: (cacheKey) async {`,
+        `    final res = await myApi.getSignedUrl(cacheKey);`,
         `    return SignedUrlResult(url: res.url, expiresAt: res.expiresAt);`,
         `  },`,
       );
@@ -5411,8 +5411,8 @@ ${opts.join("\n").replace(/^/gm, "  ")}
   if (perReqResolver && p === "ionic") {
     opts.push(
       `  // Per-request signed-URL resolver - wins over the config-level one:`,
-      `  resolveSignedUrl: async (key) => {`,
-      `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+      `  resolveSignedUrl: async (cacheKey) => {`,
+      `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(cacheKey));`,
       `    return await res.json(); // { url, expiresAt? }`,
       `  },`,
     );
@@ -5519,8 +5519,8 @@ ${optsIndented}
     getCall = `const handle = cache.get({
   cacheKey: ${JSON.stringify(keyArg)}, // stable key - no URL needed
   // Per-request signed-URL resolver - wins over the config-level one:
-  resolveSignedUrl: async (key) => {
-    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));
+  resolveSignedUrl: async (cacheKey) => {
+    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(cacheKey));
     return await res.json(); // { url, expiresAt? }
   },${rest.length > 0 ? "\n" + rest.join("\n") : ""}
 });`;
@@ -5545,8 +5545,8 @@ ${opts.join("\n")}
     const prefetchOptLines = perReqResolver
       ? [
           `  // Per-request signed-URL resolver - wins over the config-level one:`,
-          `  resolveSignedUrl: async (key) => {`,
-          `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+          `  resolveSignedUrl: async (cacheKey) => {`,
+          `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(cacheKey));`,
           `    return await res.json(); // { url, expiresAt? }`,
           `  },`,
           ...opts.filter((l) => !l.includes("(defaults inherited from cache config)")),
@@ -5769,10 +5769,10 @@ function generateNativeCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
     }
     if (cacheResolverOn(ctx)) {
       swiftLines.push(
-        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // Signed URLs: cache.get(cacheKey) takes a STABLE CACHE KEY - the resolver`,
         `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
-        `    resolveSignedUrl: { key in`,
-        `        let res = try await api.signedUrl(for: key) // your backend call`,
+        `    resolveSignedUrl: { cacheKey in`,
+        `        let res = try await api.signedUrl(for: cacheKey) // your backend call`,
         `        return SignedUrlResult(url: res.url, expiresAt: res.expiresAt)`,
         `    },`,
       );
@@ -6000,10 +6000,10 @@ player.play()`,
     }
     if (cacheResolverOn(ctx)) {
       ktLines.push(
-        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // Signed URLs: cache.get(cacheKey) takes a STABLE CACHE KEY - the resolver`,
         `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
-        `    resolveSignedUrl = { key ->`,
-        `        val res = api.getSignedUrl(key) // your backend call`,
+        `    resolveSignedUrl = { cacheKey ->`,
+        `        val res = api.getSignedUrl(cacheKey) // your backend call`,
         `        SignedUrlResult(url = res.url, expiresAt = res.expiresAt)`,
         `    },`,
       );
@@ -6193,12 +6193,12 @@ player.play()`,
   }
   if (cacheResolverOn(ctx)) {
     cppExtras.push(
-      `// Signed URLs: mc_get(cache, key, ...) takes a STABLE CACHE KEY - the`,
+      `// Signed URLs: mc_get(cache, cache_key, ...) takes a STABLE CACHE KEY - the`,
       `// resolver writes a short-lived URL into url_out and returns its expiry`,
       `// (epoch ms, 0 = auto-parse from the URL). Re-resolved on expiry / 403.`,
-      `config.resolve_signed_url = [](const char* key, char* url_out, int url_out_size, void* ctx) -> int64_t {`,
+      `config.resolve_signed_url = [](const char* cache_key, char* url_out, int url_out_size, void* ctx) -> int64_t {`,
       `    // Ask your backend for a signed URL for this key.`,
-      `    snprintf(url_out, url_out_size, "https://cdn.example.com/%s?X-Amz-Signature=...", key);`,
+      `    snprintf(url_out, url_out_size, "https://cdn.example.com/%s?X-Amz-Signature=...", cache_key);`,
       `    return 0;`,
       `};`,
       `config.resolve_signed_url_ctx = nullptr;`,
@@ -6479,16 +6479,16 @@ function generateHybridCode(ctx: ConfigContext, opts: GenOpts = DEFAULT_GEN_OPTS
       }
       if (cacheResolverOn(ctx)) {
         lines.push(
-          `${indent}// Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+          `${indent}// Signed URLs: cache.get(cacheKey) takes a STABLE CACHE KEY - the resolver`,
           `${indent}// (always runs in JS; the native backends call back over the bridge)`,
           `${indent}// asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
-          `${indent}resolveSignedUrl: async (key) => {`,
-          `${indent}  const res = await fetch("/api/signed-url?key=" + encodeURIComponent(key));`,
+          `${indent}resolveSignedUrl: async (cacheKey) => {`,
+          `${indent}  const res = await fetch("/api/signed-url?key=" + encodeURIComponent(cacheKey));`,
           `${indent}  return await res.json(); // { url, expiresAt? }`,
           `${indent}},`,
         );
       } else if (opts.verbose) {
-        lines.push(`${indent}resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
+        lines.push(`${indent}resolveSignedUrl: undefined, // default off - (cacheKey) => ({ url, expiresAt }) for content behind signed URLs`);
       }
       const retryLine = buildRetryEntry(ctx, "js", indent.length, opts);
       if (retryLine) lines.push(retryLine);
@@ -6843,7 +6843,7 @@ import { StreamingVideo } from "${nativeBackendUsed ? "media-cache-react-native"
 
 <StreamingVideo
   source={{
-    key: "movie",
+    cacheKey: "movie",
     url: "https://cdn.example.com/movie.mp4",${rnSourceExtras}
   }}
   controls
@@ -7045,15 +7045,15 @@ function Player({ url }) {
     }
     if (cacheResolverOn(ctx)) {
       flutterLines.push(
-        `    // Signed URLs: cache.get(key) takes a STABLE CACHE KEY - the resolver`,
+        `    // Signed URLs: cache.get(cacheKey) takes a STABLE CACHE KEY - the resolver`,
         `    // asks your backend for a short-lived URL. Re-resolved on expiry / 403.`,
-        `    resolveSignedUrl: (key) async {`,
-        `      final res = await myApi.getSignedUrl(key); // your backend call`,
+        `    resolveSignedUrl: (cacheKey) async {`,
+        `      final res = await myApi.getSignedUrl(cacheKey); // your backend call`,
         `      return SignedUrlResult(url: res.url, expiresAt: res.expiresAt);`,
         `    },`,
       );
     } else if (opts.verbose) {
-      flutterLines.push(`    resolveSignedUrl: null, // default off - Future<SignedUrlResult> Function(String key), for content behind signed URLs`);
+      flutterLines.push(`    resolveSignedUrl: null, // default off - Future<SignedUrlResult> Function(String cacheKey), for content behind signed URLs`);
     }
     flutterLines.push(...buildIndexTuningEntry(ctx, "dart", 4, opts));
     const dartRetry = buildRetryEntry(ctx, "dart", 4, opts);
@@ -7285,13 +7285,13 @@ await controller.initialize();
         `  // Signed URLs: requests pass a STABLE CACHE KEY as \`url\` - the resolver`,
         `  // (runs in JS; the native engine calls back over the bridge) asks your`,
         `  // backend for a short-lived URL. Re-resolved on expiry / 403.`,
-        `  resolveSignedUrl: async (key) => {`,
-        `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(key));`,
+        `  resolveSignedUrl: async (cacheKey) => {`,
+        `    const res = await fetch('/api/signed-url?key=' + encodeURIComponent(cacheKey));`,
         `    return await res.json(); // { url, expiresAt? }`,
         `  },`,
       );
     } else if (opts.verbose) {
-      ionicLines.push(`  resolveSignedUrl: undefined, // default off - (key) => ({ url, expiresAt }) for content behind signed URLs`);
+      ionicLines.push(`  resolveSignedUrl: undefined, // default off - (cacheKey) => ({ url, expiresAt }) for content behind signed URLs`);
     }
     ionicLines.push(...buildIndexTuningEntry(ctx, "js", 2, opts));
 

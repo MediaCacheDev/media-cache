@@ -158,7 +158,7 @@ function Events({ events, onClear }: { events: PanelEvent[]; onClear(): void }) 
                 <span className={styles.eventType} data-source={event.source}>
                   {event.type}
                 </span>
-                <code className={styles.muted}>{event.key}</code>
+                <code className={styles.muted}>{event.cacheKey}</code>
               </span>
               {event.detail && (
                 <span className={styles.logMeta}>
@@ -240,8 +240,8 @@ function Storage({ storageLabel }: { storageLabel: StorageId }) {
       ) : (
         <ol className={styles.logList}>
           {rows.map((entry) => (
-            <li key={entry.key} className={styles.logRow}>
-              <span className={styles.logPath}>{entry.key}</span>
+            <li key={entry.cacheKey} className={styles.logRow}>
+              <span className={styles.logPath}>{entry.cacheKey}</span>
               <span className={styles.logMeta}>
                 <span>{formatBytes(entry.size ?? 0)}</span>
                 {entry.contentType && <code>{entry.contentType}</code>}

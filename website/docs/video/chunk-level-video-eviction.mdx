@@ -163,7 +163,7 @@ cache.prefetchStream(
 ```swift
 // iOS - Swift
 let session = cache.stream(
-    key: "podcast-ep42.mp4",
+    cacheKey: "podcast-ep42.mp4",
     url: "https://cdn.example.com/podcast-ep42.mp4",
     options: StreamingSessionOptions(
         videoEvictionMode: .chunk,
@@ -217,7 +217,7 @@ const session = await cache.stream?.('https://cdn.example.com/podcast-ep42.mp4',
 
 ## Changing the eviction mode of an existing video
 
-`setVideoEvictionMode(key, mode)` retargets a video already in the cache. It **returns a boolean**: `false` when the entry cannot honour the change - the cache does not hold the key, or the video is stored whole and so has no pieces to reclaim. If you need chunk eviction, decide the shape at stream time; there is no way to re-lay-out bytes that are already on disk.
+`setVideoEvictionMode(cacheKey, mode)` retargets a video already in the cache. It **returns a boolean**: `false` when the entry cannot honour the change - the cache does not hold the key, or the video is stored whole and so has no pieces to reclaim. If you need chunk eviction, decide the shape at stream time; there is no way to re-lay-out bytes that are already on disk.
 
 ```typescript
 // JS

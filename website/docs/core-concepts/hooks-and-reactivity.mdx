@@ -27,8 +27,8 @@ Per-framework names (same primitives, framework-idiomatic naming):
 |---|---|---|---|---|
 | Render-ready | `useCachedMedia(url)` | `createCachedMedia(url)` | `createCachedMediaStore(cache, url)` | `service.watchMedia(url)` |
 | URL only | `useCachedSrc(url)` | `createCachedSrc(url)` | `cachedSrc` (action) | `service.getLive(url).pipe(map(s => s.src))` |
-| Raw entry | `useCachedEntry(store, key)` | `createCachedEntry(store, () => key)` | `createCachedEntryStore(store, key)` | `service.entry(key)` |
-| Live download | `useCacheDownload(store, key)` | `createCacheDownload(store, () => key)` | `createCacheDownloadStore(store, key)` | `service.download(key)` |
+| Raw entry | `useCachedEntry(store, cacheKey)` | `createCachedEntry(store, () => cacheKey)` | `createCachedEntryStore(store, cacheKey)` | `service.entry(cacheKey)` |
+| Live download | `useCacheDownload(store, cacheKey)` | `createCacheDownload(store, () => cacheKey)` | `createCacheDownloadStore(store, cacheKey)` | `service.download(cacheKey)` |
 | Whole snapshot | `useCacheState(store)` | `createCacheState(store)` | `createCacheStateStore(store)` | `service.state()` |
 
 > **Video sits outside these layers - and returns a `handle`.** The five
@@ -66,7 +66,7 @@ A few notes:
   `useCachedMedia` to drive a progress overlay without re-rendering on
   cache-only events.
 - **Subscribe scope**: render-ready, URL-only, raw-entry, and live-download
-  hooks subscribe per-key (`store.subscribeKey(...)`) - events for unrelated
+  hooks subscribe per-key (`store.subscribeCacheKey(...)`) - events for unrelated
   keys are skipped at the dispatch layer. Whole-snapshot hooks (`useCacheState`)
   subscribe globally because they project the full snapshot. State-manager
   bindings (Redux / Zustand / MobX / Vuex / Pinia) are whole-snapshot
@@ -108,8 +108,8 @@ every one of these hooks has a matching higher-order-component
 | `useCacheState(store)` | `withCacheState(Comp, opts?)` | `cacheState: CacheSnapshot` |
 | `useCachedMedia(url, opts?)` | `withCachedMedia(url, opts?)(Comp)` | `cachedMedia: UseCachedMediaResult` |
 | `useCachedSrc(url, opts?)` | `withCachedSrc(url, opts?)(Comp)` | `cachedSrc: string \| null` |
-| `useCachedEntry(store, key, opts?)` | `withCachedEntry(key, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
-| `useCacheDownload(store, key, opts?)` | `withCacheDownload(key, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
+| `useCachedEntry(store, cacheKey, opts?)` | `withCachedEntry(cacheKey, opts?)(Comp)` | `cachedEntry: StoreEntry \| null` |
+| `useCacheDownload(store, cacheKey, opts?)` | `withCacheDownload(cacheKey, opts?)(Comp)` | `cacheDownload: DownloadState \| null` |
 
 ### Currying, and where the URL goes
 
@@ -245,13 +245,13 @@ forward the result.
 Both deliver progress updates for a single download - they're the
 event-driven and reactive-store sides of the same coin. The trade-offs:
 
-|  | `handle.on('progress', cb, opts?)` | `useCacheDownload(store, key, opts?)` |
+|  | `handle.on('progress', cb, opts?)` | `useCacheDownload(store, cacheKey, opts?)` |
 |---|---|---|
 | **Shape** | Event-driven callback (one call per delivered event) | Reactive snapshot (`DownloadState`) - re-renders on change |
 | **When to reach for it** | Imperative side effects (analytics ping, custom UI off the React tree, manual progress write into another store) | UI rendering - progress bars, badges, ETAs inside a component |
-| **Lazy emission** | Yes - cache only emits `downloadProgress` events when `hasListenersFor("downloadProgress", key)` is true (your handle counts) | Yes - the store attaches its own `downloadProgress` listener lazily, only while at least one `subscribe()` / `subscribeKey()` consumer is mounted |
-| **Throttling** | `{ everyMs, deltaPercent, deltaBytes, leading, trailing }` via `HandleSubscribeOptions` | Same vocabulary - `{ everyMs, deltaBytes, deltaPercent, passthroughTerminal }` via `SubscribeKeyOptions` |
-| **Per-key dispatch** | Yes - `onForKey` lookup is O(1), unrelated keys never wake your callback | Yes - `subscribeKey` lookup is O(1), unrelated keys never re-render your component |
+| **Lazy emission** | Yes - cache only emits `downloadProgress` events when `hasListenersFor("downloadProgress", cacheKey)` is true (your handle counts) | Yes - the store attaches its own `downloadProgress` listener lazily, only while at least one `subscribe()` / `subscribeCacheKey()` consumer is mounted |
+| **Throttling** | `{ everyMs, deltaPercent, deltaBytes, leading, trailing }` via `HandleSubscribeOptions` | Same vocabulary - `{ everyMs, deltaBytes, deltaPercent, passthroughTerminal }` via `SubscribeCacheKeyOptions` |
+| **Per-key dispatch** | Yes - `onForCacheKey` lookup is O(1), unrelated keys never wake your callback | Yes - `subscribeCacheKey` lookup is O(1), unrelated keys never re-render your component |
 | **Lifetime** | Tied to the handle (auto-disposed when the handle settles, or call the returned `off()` early) | Tied to the component - automatic teardown on unmount |
 | **Best for** | Throttled side effects on the imperative path, libs that wrap the cache | Idiomatic framework UI |
 
@@ -264,7 +264,7 @@ the last consumer flips it back off.
 
 ```tsx
 // Reactive UI - useCacheDownload re-renders the bar smoothly:
-const dl = useCacheDownload(store, key, { everyMs: 100, deltaPercent: 5 });
+const dl = useCacheDownload(store, cacheKey, { everyMs: 100, deltaPercent: 5 });
 return <progress value={dl?.percent ?? 0} max={1} />;
 
 // Imperative side effect - handle.on() pings analytics every 5%:
@@ -289,9 +289,9 @@ the lifetime you need:
 
 | Need | Use | Lifetime |
 |---|---|---|
-| Reactive UI (bars, badges, status) | `useCacheDownload(key)` | tied to the component (unmount = teardown) |
+| Reactive UI (bars, badges, status) | `useCacheDownload(cacheKey)` | tied to the component (unmount = teardown) |
 | Imperative side effect for one request (analytics, throttled writes) | `cache.get(url).on('downloadProgress', cb, opts?)` | tied to the handle (auto-disposed when it settles) |
-| Durable / arbitrary keyed events that outlive a request | `cache.events.onForKey(key, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
+| Durable / arbitrary keyed events that outlive a request | `cache.events.onForCacheKey(cacheKey, type, cb)` (or `cache.events.on(type, cb)`) | until you call the returned `off()` |
 
 `cache.get(url)` already *returns* the `Handle`, so you never need
 the hook to hand one back - subscribe in an effect and return the handle's
@@ -339,7 +339,7 @@ with different surface idioms:
 |---|---|---|---|
 | Render-ready | `cache.get(url)` returns `Handle`; `handle.state` is `AnyPublisher<HandleState, Never>` | `cache.get(url)` returns `Handle`; `handle.state` is `StateFlow<HandleState>` | `cache.getLive(url)` returns `Handle`; `handle.state` is `Stream<HandleState>` |
 | URL only | `handle.value` (awaitable `String`) | `handle.await()` (awaitable `String`) | `await handle.value` |
-| Raw entry | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) | `cache.getEntry(key)` (one-shot) |
+| Raw entry | `cache.getEntry(cacheKey)` (one-shot) | `cache.getEntry(cacheKey)` (one-shot) | `cache.getEntry(cacheKey)` (one-shot) |
 | Live download | `handle.state` is the per-handle stream | same | same |
 | Whole snapshot | `cache.metricsPublisher` | `cache.metricsFlow` | `cache.metricsStream` |
 

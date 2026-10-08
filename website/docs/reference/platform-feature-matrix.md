@@ -29,7 +29,7 @@ sidebar_position: 1
 | `sync(removeOrphans?)` | Yes (`{ removeOrphans }`) | Yes (`std::optional<bool>` / three-state int) | Yes (`Bool?`) | Yes (`Boolean?`) | Yes (`{ removeOrphans }`) | Yes (`{removeOrphans}`) | Yes (`{ removeOrphans }`) |
 | `storagePressure` (device-low-storage eviction) | No (native-only; browsers own origin storage) | Yes (`checkStoragePressure` + provider) | Yes (foreground check + BGTask + poll) | Yes (broadcast receiver + WorkManager + poll) | Yes (config + `checkStoragePressure`) | Yes (config + `checkStoragePressure`) | Yes (native; web resolves 0) |
 | `pin()` / `unpin()` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `getEntry(key)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
+| `getEntry(cacheKey)` | Yes | Yes (`mc_get_entry`) | Yes (`getEntry(for:)`) | Yes (`getEntryJSON`) | Yes (NM `getEntry`) | Yes (FFI + method channel) | Yes |
 | **Video Streaming** | | | | | | | |
 | Strategy: `progressive` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Strategy: `full` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

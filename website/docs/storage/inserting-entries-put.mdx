@@ -110,31 +110,31 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_writeByte
 
 The same JSI machinery powers the **reactive state layer** (`useCachedEntry`, `useCacheStats`, and the Redux / MobX / Zustand bindings). All of those read from a single `BackendCacheStore`, whose job is to keep an immutable JS snapshot of the cache index + aggregated counters in sync with the C++ source of truth. There are two transports for that sync:
 
-1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<key, CacheEntry>`) directly - **no JSON serialization, no async bridge hop**:
+1. **JSI fast path (`globalThis.__mc_index`).** A plain JS object carrying six synchronous host functions, installed by the native module alongside `__mc_readBytes` / `__mc_writeBytes`. Each takes the JS-visible `instanceId` and resolves the live `mediacache::MediaCache*` through the process-wide `InstanceRegistry`, reading the canonical C++ `CacheIndex` (an `unordered_map<cacheKey, CacheEntry>`) directly - **no JSON serialization, no async bridge hop**:
 
    | Host fn | Reads | C++ call |
    | ------- | ----- | -------- |
-   | `__mc_index.get(id, key)` | one entry by key (O(1)) | `getMetadata(key)` |
+   | `__mc_index.get(id, cacheKey)` | one entry by key (O(1)) | `getMetadata(cacheKey)` |
    | `__mc_index.keys(id)` | top-level keys | `listAll()` → filter |
    | `__mc_index.size(id)` | top-level entry count | `listAll()` → filter |
-   | `__mc_index.entries(id)` | all `[key, entry]` pairs | `listAll()` → filter |
+   | `__mc_index.entries(id)` | all `[cacheKey, entry]` pairs | `listAll()` → filter |
    | `__mc_index.stats(id)` | 5-field `BackendCacheStats` | `stats()` |
    | `__mc_index.metrics(id)` | 16-field `BackendCacheMetrics` | `metrics()` |
 
-   With this path the store hydrates (`entries()`), patches per-event (`get(key)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
+   With this path the store hydrates (`entries()`), patches per-event (`get(cacheKey)`), and refreshes its `metrics`/`queue` snapshot slices (`stats()` / `metrics()`) **synchronously** - the per-event metrics refresh makes zero bridge calls.
 
 2. **Bridge fallback (`backend.listAll()` / `getEntry()` / `stats()` / `metrics()`).** Standard async TurboModule calls returning JSON. Always correct on every RN runtime; used on web, before the lazy Android install lands, in mocked-native test environments, and on **any host object predating the `stats`/`metrics` fns** (each is probed independently and degrades on its own).
 
 **Layering - what actually holds the data:**
 
 ```
-C++ unordered_map<key, CacheEntry>            ← single source of truth
+C++ unordered_map<cacheKey, CacheEntry>       ← single source of truth
   └─ globalThis.__mc_index (sync host fns)    ← zero-bridge reads, callable from plain JS
        └─ BackendCacheStore (immutable snapshot)
             └─ Redux / MobX / Zustand / hooks  ← wrap the store's snapshots
 ```
 
-The store still materializes an immutable `Record<key, StoreEntry>` snapshot - that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection - not an independently-maintained mirror kept in step over an async bridge.
+The store still materializes an immutable `Record<cacheKey, StoreEntry>` snapshot - that copy is **required** by React's `useSyncExternalStore` contract (and the state-manager bindings built on it); you can't hand a consumer a live, mutating C++ map. But because reads are synchronous straight from C++, that JS snapshot is a cheap derived projection - not an independently-maintained mirror kept in step over an async bridge.
 
 **Install timing.** Like the body fast path, install is **eager on iOS** (synchronous `installJSI()` + `CallInvoker` from `getTurboModule:`) but **lazy on Android** (it lands on the first body read / put). To stay correct regardless, the store **re-probes `globalThis.__mc_index` on every read** rather than binding once at construction - so a store created before the first trigger transparently adopts the fast path the moment JSI lands, instead of being pinned to the bridge fallback. `getBoundIndex(instanceId)` is the helper that wraps the raw host object into an `instanceId`-bound view; it returns `null` (→ bridge fallback) when the object is absent or the `instanceId` is unknown.
 
@@ -148,7 +148,7 @@ You can verify the fast path is live in JS via `typeof globalThis.__mc_index?.ge
 
 On RN, the JS core's **download path** normally crosses the bridge twice: the network response is delivered into the JS heap (`fetch` → `ArrayBuffer`), then shipped *back* over the bridge to disk (`StorageAdapter.write`, base64 / ascii array). The read-for-render path is already bridge-free - the JS core returns `src` as a `file://` URI over the on-disk path, so `<Image source={{ uri: src }}>` reads natively; bytes only re-enter JS if you explicitly call `body.data()/text()/json()`.
 
-The three bundled RN storage adapters each implement an **optional** `downloadToStorage(key, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
+The three bundled RN storage adapters each implement an **optional** `downloadToStorage(cacheKey, url, init)` that routes the download through their library's native fetch-to-disk API, so **payload bytes go network → disk natively and never enter the JS heap or cross the bridge**:
 
 | Adapter | Native download API used |
 | ------- | ------------------------ |
@@ -165,7 +165,7 @@ No app code changes - just construct the cache with one of these adapters. The e
 
 What still works unchanged on the native path: **TTL / `ETag` / `Last-Modified`** (parsed from the response status + headers the adapter returns - no body needed), **download progress** (native byte callbacks, where the lib exposes them), and **retry / strategy / signed-URL resolution** (all stay in JS - only the transport changed; signed URLs are resolved in JS, then handed to the native downloader as a plain URL).
 
-**Staging & commit (crash- and 403-safe).** The native download streams to a `<key>.part` **staging file** and is only **committed** (atomically moved onto the final `key` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `key` completely untouched** - so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently - it status-gates `writeRange` so an error body never enters the range index.)
+**Staging & commit (crash- and 403-safe).** The native download streams to a `<cacheKey>.part` **staging file** and is only **committed** (atomically moved onto the final `cacheKey` via the adapter's optional `move()`, or read+write+delete fallback) **after** the response is verified `2xx` and length-checked. A `403` / `4xx` / `5xx` (or a transient/aborted download) discards the staging file and leaves any **pre-existing cached file at `cacheKey` completely untouched** - so a stale signed-URL `403` never corrupts or deletes good cached bytes; the engine just re-resolves and retries. (The C++ core achieves the same guarantee differently - it status-gates `writeRange` so an error body never enters the range index.)
 
 ### Trade-offs
 

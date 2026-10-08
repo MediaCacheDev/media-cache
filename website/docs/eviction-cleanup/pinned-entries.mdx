@@ -14,8 +14,8 @@ Use pinning for critical assets that must remain cached regardless of storage pr
 
 | Method | Description |
 |--------|-------------|
-| `pin(key)` | Mark an entry as pinned - it survives all eviction and sweep operations |
-| `unpin(key)` | Remove the pin - the entry becomes eligible for eviction again |
+| `pin(cacheKey)` | Mark an entry as pinned - it survives all eviction and sweep operations |
+| `unpin(cacheKey)` | Remove the pin - the entry becomes eligible for eviction again |
 
 ## Examples
 

@@ -68,7 +68,7 @@ class WifiOnlyDownloads extends Strategy {
   async handle(h: StrategyHandler) {
     const hit = await h.cacheMatch({ acceptStale: !this.onWifi() });
     if (hit) return hit;
-    if (!this.onWifi()) throw new CacheOnlyMissError(h.key);
+    if (!this.onWifi()) throw new CacheOnlyMissError(h.cacheKey);
     return h.fetchAndCachePut();
   }
 
@@ -90,7 +90,7 @@ const cache = new MediaCache({
 | `serveStale(error)` | The `staleIfError` fallback after a failed fetch, or `null`. |
 | `revalidate()` | Refresh in the background; reported on the handle as a revalidation. |
 | `waitUntil(promise)` | Track background work; a rejection is logged (`strategy.background_failed`). |
-| `freshness`, `entry`, `key`, `url`, `options`, `signal` | The request and its entry - freshness is `fresh`, `stale`, `expired` or `missing`. |
+| `freshness`, `entry`, `cacheKey`, `url`, `options`, `signal` | The request and its entry - freshness is `fresh`, `stale`, `expired` or `missing`. |
 
 The rules:
 
@@ -181,7 +181,7 @@ built-in type.
 | `serveStale()` | The `staleIfError` fallback after a failed fetch, or `std::nullopt`. |
 | `revalidate()` | Refresh in the background with a conditional request. |
 | `miss(message)` | A cache-miss failure for this key - how a strategy refuses a request. |
-| `url()`, `key()`, `options()`, `entry()`, `freshness()` | The request and its entry - freshness is `Fresh`, `Stale`, `Expired` or `Missing`. |
+| `url()`, `cacheKey()`, `options()`, `entry()`, `freshness()` | The request and its entry - freshness is `Fresh`, `Stale`, `Expired` or `Missing`. |
 
 Select it by type from any binding. A strategy configured once in `strategies`
 gives its options to every request that names the bare type, and to every entry
@@ -438,9 +438,9 @@ val handle = cache.bind(imageView, "https://cdn.example.com/hero.jpg")
 
 ### Reactive streams: for Compose / SwiftUI / custom views
 
-`getFlow()` / `getStream()` return `CachedMedia` (src, key, size) - content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
+`getFlow()` / `getStream()` return `CachedMedia` (src, cacheKey, size) - content-agnostic and suitable for any file type. Use `decodeBitmap()` / `decodeImage(from:)` as convenience helpers for image decoding.
 
-On iOS, `decodeImage(from:)` uses `mappedData(forKey:)` under the hood - Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
+On iOS, `decodeImage(from:)` uses `mappedData(forCacheKey:)` under the hood - Core Graphics decodes directly from mmap'd pages with no heap copy for the raw bytes. On Android, `decodeBitmap()` uses `BitmapFactory.decodeFile()` which reads natively through Skia in chunks, with the OS paging data from the file cache on demand.
 
 ```kotlin
 // Android - Kotlin Flow
@@ -490,20 +490,20 @@ struct CachedImage: View {
 }
 ```
 
-> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forKey: result.key)` gives zero-copy raw byte access. On Android, `mapFile(result.key)` returns a `DirectByteBuffer` over mmap'd memory - useful for custom JNI decoders or direct `ByteBuffer` consumers.
+> **Note:** For non-image content (video, audio, arbitrary files), use `result.src` directly. On iOS, `mappedData(forCacheKey: result.cacheKey)` gives zero-copy raw byte access. On Android, `mapFile(result.cacheKey)` returns a `DirectByteBuffer` over mmap'd memory - useful for custom JNI decoders or direct `ByteBuffer` consumers.
 
 ### Raw revalidation event: for maximum control
 
 ```swift
 // iOS
-let cancel = cache.onEntryRevalidated { key, sizeBytes in
+let cancel = cache.onEntryRevalidated { cacheKey, sizeBytes in
     // re-read the file to get the fresh data
 }
 ```
 
 ```kotlin
 // Android
-val listenerId = cache.onEntryRevalidated { key, sizeBytes ->
+val listenerId = cache.onEntryRevalidated { cacheKey, sizeBytes ->
     // re-read the file to get the fresh data
 }
 cache.removeEventListener(listenerId)

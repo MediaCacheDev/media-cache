@@ -225,8 +225,8 @@ sequenceDiagram
 
     App->>BH: handle.cancel()
     Note over BH: non-blocking: binding resolves its own<br/>promise/deferred as cancelled immediately
-    BH->>DM: cancelDownload(key)  [boundary crossing]
-    Note over DM: cancelled_[key] = true<br/>wake retryCv_ + connectivity waiters<br/>completion callbacks stay registered<br/>for the cancelled-completion fan-out
+    BH->>DM: cancelDownload(cacheKey)  [boundary crossing]
+    Note over DM: cancelled_[cacheKey] = true<br/>wake retryCv_ + connectivity waiters<br/>completion callbacks stay registered<br/>for the cancelled-completion fan-out
     DM->>H: http_->cancel(url) if key is active
     Note over H: OkHttp: cancel retained Call (any phase)<br/>URLSession: cancel retained task<br/>(per-call streaming sessions included)
     H-->>W: read aborts / task errors NSURLErrorCancelled
@@ -534,7 +534,7 @@ sequenceDiagram
     IO-->>App: Deferred completes → Handle.await resumes
 ```
 
-- **cancel** - `Handle.cancel()`: cancel the `Deferred` + `cancelDownload(key)`
+- **cancel** - `Handle.cancel()`: cancel the `Deferred` + `cancelDownload(cacheKey)`
   → JNI → `DownloadManager::cancel` → JNI *upcall* → `OkHttpExecutor.cancel`
   (cancels retained `Call`s in any phase).
 - **destroy** - `destroy()`: set `destroyed` → `runBlocking {

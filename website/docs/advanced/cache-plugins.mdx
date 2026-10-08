@@ -48,7 +48,7 @@ const sizeGuard: MediaCachePlugin = {
     return data;
   },
   handlerDidError: (ctx, error) => {
-    console.warn("cache error:", error, ctx.url, ctx.key);
+    console.warn("cache error:", error, ctx.url, ctx.cacheKey);
     return null; // don't recover
   },
 };
@@ -174,7 +174,7 @@ The cache does not ship a built-in content-integrity feature - you own the trust
 //                 cached.
 // cacheWillRead:  re-verify on a hit - on mismatch, throw: this get() fails
 //                 and the entry stays cached, so invalidate it yourself
-//                 (cache.invalidate(key)) and fetch again.
+//                 (cache.invalidate(cacheKey)) and fetch again.
 ```
 
 For a server-revalidation model (ETag / If-None-Match / `stale-while-revalidate`), use the [`stale-while-revalidate` strategy](/core-concepts/cache-strategies#reactive-stale-while-revalidate) - revalidation is already built in.
