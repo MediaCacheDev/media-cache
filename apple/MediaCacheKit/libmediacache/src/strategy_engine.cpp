@@ -2211,12 +2211,12 @@ bool StrategyEngine::clearFailure(const std::string& cacheKey) {
 }
 
 int StrategyEngine::clearFailures() {
-    std::vector<std::string> keys;
+    std::vector<std::string> cacheKeys;
     for (const auto& [cacheKey, entry] : index_.entries()) {
-        if (entry.failure.has_value()) keys.push_back(cacheKey);
+        if (entry.failure.has_value()) cacheKeys.push_back(cacheKey);
     }
     int cleared = 0;
-    for (const std::string& cacheKey : keys) {
+    for (const std::string& cacheKey : cacheKeys) {
         if (clearFailure(cacheKey)) ++cleared;
     }
     return cleared;

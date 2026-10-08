@@ -1135,15 +1135,15 @@ bool DownloadManager::isCacheKeyInFlight(const std::string& cacheKey) const {
 
 std::vector<std::string> DownloadManager::inFlightCacheKeys() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<std::string> keys;
-    keys.reserve(inFlight_.size());
+    std::vector<std::string> cacheKeys;
+    cacheKeys.reserve(inFlight_.size());
     for (const auto& [ifKey, entry] : inFlight_) {
         // One base key can have several ranges in flight at once.
-        if (std::find(keys.begin(), keys.end(), entry.baseKey) == keys.end()) {
-            keys.push_back(entry.baseKey);
+        if (std::find(cacheKeys.begin(), cacheKeys.end(), entry.baseKey) == cacheKeys.end()) {
+            cacheKeys.push_back(entry.baseKey);
         }
     }
-    return keys;
+    return cacheKeys;
 }
 
 void DownloadManager::setRetryCallback(std::function<void()> cb) {

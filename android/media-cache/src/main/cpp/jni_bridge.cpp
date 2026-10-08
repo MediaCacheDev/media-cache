@@ -1490,14 +1490,14 @@ Java_dev_mediacache_NativeBridge_invalidate(JNIEnv* env, jobject, jlong ptr, jst
 }
 
 JNIEXPORT jint JNICALL
-Java_dev_mediacache_NativeBridge_invalidateMany(JNIEnv* env, jobject, jlong ptr, jobjectArray keys) {
+Java_dev_mediacache_NativeBridge_invalidateMany(JNIEnv* env, jobject, jlong ptr, jobjectArray cacheKeys) {
     auto* cache = toCache(ptr);
     std::vector<std::string> list;
-    if (keys) {
-        int count = env->GetArrayLength(keys);
+    if (cacheKeys) {
+        int count = env->GetArrayLength(cacheKeys);
         list.reserve(static_cast<size_t>(count));
         for (int i = 0; i < count; ++i) {
-            auto jKey = (jstring)env->GetObjectArrayElement(keys, i);
+            auto jKey = (jstring)env->GetObjectArrayElement(cacheKeys, i);
             if (jKey) {
                 list.push_back(jstringToString(env, jKey));
                 env->DeleteLocalRef(jKey);

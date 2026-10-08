@@ -96,16 +96,16 @@ public:
             return descriptor.ascending ? a.rank < b.rank : a.rank > b.rank;
         });
 
-        std::vector<std::string> keys = injectKeys;
-        for (const auto& r : rows) keys.push_back(r.cacheKey);
-        if (static_cast<int>(keys.size()) > count) keys.resize(count);
-        return keys;
+        std::vector<std::string> cacheKeys = injectCacheKeys;
+        for (const auto& r : rows) cacheKeys.push_back(r.cacheKey);
+        if (static_cast<int>(cacheKeys.size()) > count) cacheKeys.resize(count);
+        return cacheKeys;
     }
 
     bool queryCap = true;
     bool failQueries = false;
     bool ignorePinnedFilter = false;
-    std::vector<std::string> injectKeys;
+    std::vector<std::string> injectCacheKeys;
     int queryCalls = 0;
     IndexQueryDescriptor lastDescriptor;
 
@@ -204,18 +204,18 @@ TEST_F(QueryPushdownTest, FlushesDirtyKeysToBackendBeforeQuerying) {
     EXPECT_FALSE(adapter_->getEntry("a").has_value());  // still only dirty
 
     IndexQueryDescriptor d{"lastAccessedAt", true, {}};
-    auto keys = index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
+    auto cacheKeys = index_->queryEvictionCandidates(d, 10, IndexEvictionFilters{});
 
-    ASSERT_EQ(keys.size(), 2u);
-    EXPECT_EQ(keys[0], "a");
-    EXPECT_EQ(keys[1], "b");
+    ASSERT_EQ(cacheKeys.size(), 2u);
+    EXPECT_EQ(cacheKeys[0], "a");
+    EXPECT_EQ(cacheKeys[1], "b");
     EXPECT_TRUE(adapter_->getEntry("a").has_value());  // flushed by the query
 }
 
 // ── Host-side re-checks (§2.5/§2.6) ─────────────────────────────────────
 
 TEST_F(QueryPushdownTest, SkipsKeysTheCoreNoLongerKnows) {
-    adapter_->injectKeys = {"ghost-key"};
+    adapter_->injectCacheKeys = {"ghost-key"};
     addEntry("a", 10 * KB, 100);
     addEntry("b", 10 * KB, 200);
     auto em = makeManager(createEvictionPolicy(EvictionPolicyType::LRU), 10 * KB);
@@ -294,10 +294,10 @@ TEST_F(QueryPushdownTest, NullDescriptorPolicyNeverQueries) {
             for (const auto& [k, v] : entries) sorted.push_back(&v);
             std::sort(sorted.begin(), sorted.end(),
                       [](auto* a, auto* b) { return a->createdAt < b->createdAt; });
-            std::vector<std::string> keys;
+            std::vector<std::string> cacheKeys;
             for (int i = 0; i < count && i < static_cast<int>(sorted.size()); ++i)
-                keys.push_back(sorted[i]->cacheKey);
-            return keys;
+                cacheKeys.push_back(sorted[i]->cacheKey);
+            return cacheKeys;
         }
         // No queryDescriptor override → nullopt → in-memory only.
     };
@@ -572,10 +572,10 @@ TEST_F(SqlitePushdownTest, DescriptorOrderingsMatchPoliciesOnRandomData) {
         auto descriptor = policy->queryDescriptor();
         ASSERT_TRUE(descriptor.has_value()) << policy->type();
 
-        auto sqlKeys = index_->queryEvictionCandidates(
+        auto sqlCacheKeys = index_->queryEvictionCandidates(
             *descriptor, 60, IndexEvictionFilters{});
-        auto memKeys = policy->getEvictionCandidates(index_->entries(), 60);
-        ASSERT_EQ(sqlKeys.size(), memKeys.size()) << policy->type();
+        auto memCacheKeys = policy->getEvictionCandidates(index_->entries(), 60);
+        ASSERT_EQ(sqlCacheKeys.size(), memCacheKeys.size()) << policy->type();
 
         // Ties (equal sort keys - e.g. the score-0 group under decay) may
         // legitimately order differently between SQLite and std::sort. Compare
@@ -591,8 +591,8 @@ TEST_F(SqlitePushdownTest, DescriptorOrderingsMatchPoliciesOnRandomData) {
                 ? -1e308
                 : std::log(e.score) + lambda * static_cast<double>(e.lastAccessedAt);
         };
-        for (size_t i = 0; i < sqlKeys.size(); ++i) {
-            EXPECT_DOUBLE_EQ(rankOf(sqlKeys[i]), rankOf(memKeys[i]))
+        for (size_t i = 0; i < sqlCacheKeys.size(); ++i) {
+            EXPECT_DOUBLE_EQ(rankOf(sqlCacheKeys[i]), rankOf(memCacheKeys[i]))
                 << policy->type() << " diverged at rank " << i;
         }
     }

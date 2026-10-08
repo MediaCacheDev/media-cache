@@ -34,7 +34,7 @@ public:
      * and readers see one transition rather than N. The bytes themselves are
      * still deleted one at a time - a filesystem offers nothing better.
      */
-    int invalidateMany(const std::vector<std::string>& keys,
+    int invalidateMany(const std::vector<std::string>& cacheKeys,
                        InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByPattern(const std::string& globOrRegex, InvalidationMode mode = InvalidationMode::Hard);
     int invalidateByTag(const std::string& tag, InvalidationMode mode = InvalidationMode::Hard);

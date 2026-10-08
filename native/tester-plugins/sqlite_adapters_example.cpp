@@ -312,10 +312,10 @@ public:
                 std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count());
 
-        std::vector<std::string> keys;
-        while (sqlite3_step(st) == SQLITE_ROW) keys.push_back(columnText(st, 0));
+        std::vector<std::string> cacheKeys;
+        while (sqlite3_step(st) == SQLITE_ROW) cacheKeys.push_back(columnText(st, 0));
         sqlite3_finalize(st);
-        return keys;
+        return cacheKeys;
     }
 
     // granularChunks: real per-chunk rows (tier-2, above). query: tier-3

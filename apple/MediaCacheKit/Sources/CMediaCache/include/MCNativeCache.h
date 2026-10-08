@@ -514,7 +514,7 @@ NS_SWIFT_NAME(prefetch(_:shared:));
 NS_SWIFT_NAME(putFromPath(_:srcPath:move:options:));
 
 - (void)invalidate:(NSString *)cacheKey;
-- (int)invalidateMany:(NSArray<NSString *> *)keys;
+- (int)invalidateMany:(NSArray<NSString *> *)cacheKeys;
 - (int)invalidateByTag:(NSString *)tag;
 - (void)clear;
 

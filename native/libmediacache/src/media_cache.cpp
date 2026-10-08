@@ -876,9 +876,9 @@ void MediaCache::invalidate(const std::string& cacheKey, InvalidationMode mode) 
     invalidation_->invalidateByCacheKey(cacheKey, mode);
 }
 
-int MediaCache::invalidateMany(const std::vector<std::string>& keys,
+int MediaCache::invalidateMany(const std::vector<std::string>& cacheKeys,
                                InvalidationMode mode) {
-    return invalidation_->invalidateMany(keys, mode);
+    return invalidation_->invalidateMany(cacheKeys, mode);
 }
 
 int MediaCache::invalidateByPattern(const std::string& pattern,

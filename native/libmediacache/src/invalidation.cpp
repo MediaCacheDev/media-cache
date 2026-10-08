@@ -26,24 +26,24 @@ int InvalidationEngine::invalidateByPattern(const std::string& globOrRegex, Inva
     return count;
 }
 
-int InvalidationEngine::invalidateMany(const std::vector<std::string>& keys, InvalidationMode mode) {
-    if (keys.empty()) return 0;
+int InvalidationEngine::invalidateMany(const std::vector<std::string>& cacheKeys, InvalidationMode mode) {
+    if (cacheKeys.empty()) return 0;
 
     // A soft invalidation is a read-modify-write per key and touches no bytes,
     // so there is nothing to batch: it goes through the single-key path.
     if (mode == InvalidationMode::Soft) {
         int count = 0;
-        for (const auto& cacheKey : keys) {
+        for (const auto& cacheKey : cacheKeys) {
             if (doInvalidate(cacheKey, mode)) count++;
         }
         return count;
     }
 
-    for (const auto& cacheKey : keys) {
+    for (const auto& cacheKey : cacheKeys) {
         store_.deleteAll(cacheKey);
     }
-    const int removed = index_.removeMany(keys);
-    for (const auto& cacheKey : keys) {
+    const int removed = index_.removeMany(cacheKeys);
+    for (const auto& cacheKey : cacheKeys) {
         notifyInvalidated(cacheKey, mode);
     }
     return removed;

@@ -829,21 +829,21 @@ TEST_F(IndexLayoutFsTest, SharedIndexStaysOnTheHistoricalLayout) {
 TEST_F(IndexLayoutFsTest, PackFramingSurvivesAwkwardKeys) {
     // The framing is `<keylen> <key><record>`, length-prefixed precisely so a
     // key containing the delimiter - or a newline - round-trips.
-    const std::vector<std::string> keys = {
+    const std::vector<std::string> cacheKeys = {
         "plain", "with space", "with\nnewline", "with\ttab", "trailing ", "9 9",
     };
     {
         CacheIndex writer(indexPath_);
-        for (size_t i = 0; i < keys.size(); ++i)
-            writer.put(makeEntry(keys[i], static_cast<int64_t>(i + 1)));
+        for (size_t i = 0; i < cacheKeys.size(); ++i)
+            writer.put(makeEntry(cacheKeys[i], static_cast<int64_t>(i + 1)));
         writer.persist();
     }
 
     CacheIndex reader(indexPath_);
     reader.load();
-    for (size_t i = 0; i < keys.size(); ++i) {
-        auto got = reader.get(keys[i]);
-        ASSERT_TRUE(got.has_value()) << "key: " << keys[i];
+    for (size_t i = 0; i < cacheKeys.size(); ++i) {
+        auto got = reader.get(cacheKeys[i]);
+        ASSERT_TRUE(got.has_value()) << "key: " << cacheKeys[i];
         EXPECT_EQ(got->cachedBytes, static_cast<int64_t>(i + 1));
     }
 }

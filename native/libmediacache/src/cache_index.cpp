@@ -466,10 +466,10 @@ void CacheIndex::remove(const std::string& cacheKey) {
     if (entries_.erase(cacheKey) > 0) markRemoved(cacheKey);
 }
 
-int CacheIndex::removeMany(const std::vector<std::string>& keys) {
+int CacheIndex::removeMany(const std::vector<std::string>& cacheKeys) {
     std::lock_guard<std::mutex> lock(mutex_);
     int removed = 0;
-    for (const auto& cacheKey : keys) {
+    for (const auto& cacheKey : cacheKeys) {
         if (entries_.erase(cacheKey) > 0) {
             markRemoved(cacheKey);
             removed++;
@@ -665,7 +665,7 @@ std::vector<std::string> CacheIndex::getExpired(int64_t now) const {
     return result;
 }
 
-std::vector<std::string> CacheIndex::getLRUKeys(int count) const {
+std::vector<std::string> CacheIndex::getLRUCacheKeys(int count) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<const CacheEntry*> sorted;
     sorted.reserve(entries_.size());
@@ -685,7 +685,7 @@ std::vector<std::string> CacheIndex::getLRUKeys(int count) const {
     return result;
 }
 
-std::vector<std::string> CacheIndex::getLFUKeys(int count) const {
+std::vector<std::string> CacheIndex::getLFUCacheKeys(int count) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<const CacheEntry*> sorted;
     sorted.reserve(entries_.size());
@@ -705,7 +705,7 @@ std::vector<std::string> CacheIndex::getLFUKeys(int count) const {
     return result;
 }
 
-std::vector<std::string> CacheIndex::getDecayKeys(int count, double lambda,
+std::vector<std::string> CacheIndex::getDecayCacheKeys(int count, double lambda,
                                                    double sizeWeight, double ageWeight) const {
     std::lock_guard<std::mutex> lock(mutex_);
     int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(

@@ -142,10 +142,10 @@ TEST_F(CacheIndexTest, GetAllReturnsAllEntries) {
     auto all = idx.getAll();
     EXPECT_EQ(all.size(), 3u);
 
-    std::vector<std::string> keys;
-    for (const auto& e : all) keys.push_back(e.cacheKey);
-    std::sort(keys.begin(), keys.end());
-    EXPECT_EQ(keys, (std::vector<std::string>{"a", "b", "c"}));
+    std::vector<std::string> cacheKeys;
+    for (const auto& e : all) cacheKeys.push_back(e.cacheKey);
+    std::sort(cacheKeys.begin(), cacheKeys.end());
+    EXPECT_EQ(cacheKeys, (std::vector<std::string>{"a", "b", "c"}));
 }
 
 TEST_F(CacheIndexTest, GetByTagFiltersCorrectly) {
@@ -184,12 +184,12 @@ TEST_F(CacheIndexTest, GetLRUKeysReturnsCorrectOrder) {
     idx.put(makeEntry("a", 1000, 100));
     idx.put(makeEntry("b", 1000, 200));
 
-    auto lru = idx.getLRUKeys(2);
+    auto lru = idx.getLRUCacheKeys(2);
     ASSERT_EQ(lru.size(), 2u);
     EXPECT_EQ(lru[0], "a");
     EXPECT_EQ(lru[1], "b");
 
-    auto all = idx.getLRUKeys(10);
+    auto all = idx.getLRUCacheKeys(10);
     ASSERT_EQ(all.size(), 3u);
     EXPECT_EQ(all[0], "a");
     EXPECT_EQ(all[1], "b");
@@ -314,7 +314,7 @@ TEST_F(CacheIndexTest, EmptyIndexBehavior) {
     EXPECT_TRUE(idx.getAll().empty());
     EXPECT_TRUE(idx.getByTag("any").empty());
     EXPECT_TRUE(idx.getExpired(99999).empty());
-    EXPECT_TRUE(idx.getLRUKeys(5).empty());
+    EXPECT_TRUE(idx.getLRUCacheKeys(5).empty());
     EXPECT_FALSE(idx.has("anything"));
     EXPECT_FALSE(idx.get("anything").has_value());
 }

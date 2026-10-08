@@ -822,14 +822,14 @@ void mc_invalidate(mc_cache_t cache, const char* cacheKey) {
     MC_CAPI_EXIT_VOID("mc_invalidate");
 }
 
-int mc_invalidate_many(mc_cache_t cache, const char** keys, int count) {
+int mc_invalidate_many(mc_cache_t cache, const char** cache_keys, int count) {
     MC_CAPI_ENTER();
     MC_CAPI_REQUIRE(cache != nullptr, "mc_invalidate_many", "null-handle", -1);
-    if (keys == nullptr || count <= 0) return 0;
+    if (cache_keys == nullptr || count <= 0) return 0;
     std::vector<std::string> list;
     list.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; i++) {
-        if (keys[i] != nullptr) list.emplace_back(keys[i]);
+        if (cache_keys[i] != nullptr) list.emplace_back(cache_keys[i]);
     }
     return cast(cache)->invalidateMany(list);
     MC_CAPI_EXIT("mc_invalidate_many", -1);

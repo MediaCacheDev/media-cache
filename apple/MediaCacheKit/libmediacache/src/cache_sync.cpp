@@ -41,9 +41,9 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
 
     // Keys a download is filling. An automatic pass must not judge them: their
     // bytes are arriving, not missing.
-    std::unordered_set<std::string> liveKeys;
+    std::unordered_set<std::string> liveCacheKeys;
     if (automatic && inFlightCacheKeys_) {
-        for (auto& cacheKey : inFlightCacheKeys_()) liveKeys.insert(std::move(cacheKey));
+        for (auto& cacheKey : inFlightCacheKeys_()) liveCacheKeys.insert(std::move(cacheKey));
     }
 
     // Set only for a pass driven by our own worker; a foreground `sync()` from
@@ -72,7 +72,7 @@ SyncResult CacheSyncEngine::sync(bool removeOrphans, bool automatic) {
         // there is nothing here for the pass to do (design §12).
         if (isFailureOnlyEntry(entry)) continue;
 
-        if (liveKeys.count(entry.cacheKey) != 0) continue;
+        if (liveCacheKeys.count(entry.cacheKey) != 0) continue;
 
         // Hydrate the per-key coverage manifest from disk before judging.
         // Without this, a post-restart sync sees an empty in-memory manifest

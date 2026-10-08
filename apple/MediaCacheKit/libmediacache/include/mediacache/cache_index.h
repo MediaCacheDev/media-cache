@@ -250,7 +250,7 @@ public:
      * them were actually present, so a batch invalidation can report what it
      * removed rather than what it was asked to remove.
      */
-    int removeMany(const std::vector<std::string>& keys);
+    int removeMany(const std::vector<std::string>& cacheKeys);
     bool has(const std::string& cacheKey) const;
     void touch(const std::string& cacheKey);  // update lastAccessedAt to now
     void touchWithDecay(const std::string& cacheKey, double lambda);  // update score + accessCount
@@ -278,9 +278,9 @@ public:
     std::vector<CacheEntry> getAll() const;
     std::vector<CacheEntry> getByTag(const std::string& tag) const;
     std::vector<std::string> getExpired(int64_t now) const;
-    std::vector<std::string> getLRUKeys(int count) const;  // sorted by lastAccessedAt ascending
-    std::vector<std::string> getLFUKeys(int count) const;  // sorted by accessCount ascending
-    std::vector<std::string> getDecayKeys(int count, double lambda,
+    std::vector<std::string> getLRUCacheKeys(int count) const;  // sorted by lastAccessedAt ascending
+    std::vector<std::string> getLFUCacheKeys(int count) const;  // sorted by accessCount ascending
+    std::vector<std::string> getDecayCacheKeys(int count, double lambda,
                                           double sizeWeight, double ageWeight) const;
 
     int64_t getTotalCachedSize() const;

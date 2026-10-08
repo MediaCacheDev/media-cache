@@ -118,7 +118,7 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
             int64_t length = 0;
         };
         std::unordered_map<std::string, SynthChunk> synthChunks;
-        std::vector<std::string> keys;
+        std::vector<std::string> cacheKeys;
 
         // ── Tier-3 query pushdown (tier3-query-pushdown-design.md §3) ──
         // A query-capable backend ranks the candidates itself; the core only
@@ -138,13 +138,13 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                     if (!e->parentCacheKey.empty()) continue;  // top-level rows only
                     if (isFailureOnlyEntry(*e)) continue;  // frees no bytes
                     if (cacheKeyProtected_ && cacheKeyProtected_(cacheKey)) continue;
-                    keys.push_back(std::move(cacheKey));
-                    if (static_cast<int>(keys.size()) >= kEvictionBatch) break;
+                    cacheKeys.push_back(std::move(cacheKey));
+                    if (static_cast<int>(cacheKeys.size()) >= kEvictionBatch) break;
                 }
             }
         }
 
-        if (keys.empty()) {
+        if (cacheKeys.empty()) {
             // In-memory path (no pushdown, or nothing usable this round):
             // build a filtered view of entries for the eviction policy.
             std::unordered_map<std::string, CacheEntry> filteredEntries;
@@ -204,13 +204,13 @@ int EvictionManager::evictByPolicy(int64_t targetSize, const char* reason) {
                 }
             }
 
-            keys = config_.policy->getEvictionCandidates(filteredEntries,
+            cacheKeys = config_.policy->getEvictionCandidates(filteredEntries,
                                                          kEvictionBatch);
         }
-        if (keys.empty()) break;
+        if (cacheKeys.empty()) break;
 
         bool evictedAny = false;
-        for (const auto& cacheKey : keys) {
+        for (const auto& cacheKey : cacheKeys) {
             // Packed-chunk candidate (composite, §6.4): resolve to the parent and
             // drop just this chunk's bytes + packed record.
             auto synthIt = synthChunks.find(cacheKey);
