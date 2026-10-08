@@ -122,9 +122,10 @@ void main() {
 
   testWidgets('size-guard: rejects a body over the limit and caches nothing',
       (tester) async {
+    // hook-counter first: a hook that throws stops the ones after it.
     final cache = await makeCache(plugins: [
-      const CachePluginConfig('size-guard', {'maxBytes': 1024}),
       const CachePluginConfig('hook-counter'),
+      const CachePluginConfig('size-guard', {'maxBytes': 1024}),
     ]);
     addTearDown(cache.dispose);
 

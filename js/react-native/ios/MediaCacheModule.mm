@@ -1014,13 +1014,18 @@ RCT_EXPORT_METHOD(readHeldBody:(NSString *)token
     resolve([data base64EncodedStringWithOptions:0]);
 }
 
-RCT_EXPORT_METHOD(releaseHeldBody:(NSString *)token) {
+// Both release on the JS thread, before the call returns: a `data()` right
+// after one reads through `__mc_readHeldBody` on that thread, and must find
+// the body gone.
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(releaseHeldBody:(NSString *)token) {
     MCReleaseHeldBody(std::string(token.UTF8String));
+    return @YES;
 }
 
-RCT_EXPORT_METHOD(releaseHeldBodies:(double)instanceId key:(NSString *)key) {
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(releaseHeldBodies:(double)instanceId key:(NSString *)key) {
     std::string k(key.UTF8String);
     MCReleaseHeldBodies((int)instanceId, &k);
+    return @YES;
 }
 
 RCT_EXPORT_METHOD(put:(double)instanceId

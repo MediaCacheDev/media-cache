@@ -80,9 +80,10 @@ final class DemoPluginsE2ETests: XCTestCase {
         let server = try makeServer(body: "0123456789")
         defer { server.stop() }
 
+        // hook-counter first: a hook that throws stops the ones after it.
         let cache = makeCache(plugins: [
-            NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 8]),
             NativeCustomCachePlugin(type: "hook-counter"),
+            NativeCustomCachePlugin(type: "size-guard", config: ["maxBytes": 8]),
         ])
 
         let url = server.url("/large")

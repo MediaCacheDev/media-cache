@@ -875,14 +875,19 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         promise.resolve(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
     }
 
-    @ReactMethod
-    override fun releaseHeldBody(token: String) {
+    // Both release on the JS thread, before the call returns: a `data()` right
+    // after one reads through `__mc_readHeldBody` on that thread, and must find
+    // the body gone.
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    override fun releaseHeldBody(token: String): Boolean {
         releaseHeld(token)
+        return true
     }
 
-    @ReactMethod
-    override fun releaseHeldBodies(instanceId: Double, key: String) {
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    override fun releaseHeldBodies(instanceId: Double, key: String): Boolean {
         releaseHeld(instanceId.toInt(), key)
+        return true
     }
 
     @ReactMethod

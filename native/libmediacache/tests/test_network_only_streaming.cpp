@@ -285,6 +285,21 @@ TEST_F(NetworkOnlyStreamingTest, ACacheFirstSessionOnTheSameKeyReadsTheCache) {
     EXPECT_EQ(cached->totalSize(), kFileSize);
 }
 
+// A player's read session in full mode requests nothing itself: a background
+// session downloads. It still has to learn the size, or it cannot tell the end
+// of the file from bytes that have not arrived yet.
+TEST_F(NetworkOnlyStreamingTest, ACacheFirstSessionLearnsASizeFoundAfterItOpened) {
+    StreamingConfig cacheFirst;
+    cacheFirst.cacheStrategy = CacheStrategy::CacheFirst;
+    auto reader = cache->createStreamingSession(kUrl, kUrl, cacheFirst);
+    ASSERT_LE(reader->totalSize(), 0);
+
+    ASSERT_TRUE(cache->get(kUrl).error.empty());
+    ASSERT_EQ(cache->getTotalSize(kUrl), kFileSize);
+
+    EXPECT_EQ(reader->totalSize(), kFileSize);
+}
+
 TEST_F(NetworkOnlyStreamingTest, CountsAsAMissThatSavedNothing) {
     cacheStaleCopy();
     std::vector<CacheEvent> outcomes;

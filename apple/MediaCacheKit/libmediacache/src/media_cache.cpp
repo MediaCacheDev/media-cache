@@ -1059,13 +1059,18 @@ std::shared_ptr<StreamingSession> MediaCache::makeStreamingSession(
             buffer->setLog(log_);
             return buffer;
         }));
-    } else if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
-        // Hand the session the size a previous session already discovered.
-        // Without it a warm session starts at "unknown" and cannot tell that
-        // the key is fully cached until it has probed the network - so an
-        // offline replay reported a miss, and reached out to confirm what was
-        // already on disk.
-        session->seedTotalSize(existing->totalSize);
+    } else {
+        if (auto existing = index_->get(key); existing.has_value() && existing->totalSize > 0) {
+            // Hand the session the size a previous session already discovered.
+            // Without it a warm session starts at "unknown" and cannot tell that
+            // the key is fully cached until it has probed the network - so an
+            // offline replay reported a miss, and reached out to confirm what was
+            // already on disk.
+            session->seedTotalSize(existing->totalSize);
+        }
+        // A session outlives no cache (it holds the store and downloads by
+        // reference), so `this` is safe here.
+        session->setIndexedSize([this, key] { return getTotalSize(key); });
     }
     // Sessions are the one subsystem worth correlating on its own: several can
     // run at once on the same cache, and their records interleave.

@@ -182,6 +182,12 @@ public:
      * it. Only takes effect before the session probes.
      */
     void seedTotalSize(int64_t totalSize);
+    /**
+     * Where a session with no buffer of its own learns a size it did not find
+     * itself - one another session or a whole-file get recorded in the index
+     * after this session opened. Asked while the session's own size is unknown.
+     */
+    void setIndexedSize(std::function<int64_t()> lookup) { indexedSize_ = std::move(lookup); }
 
 private:
 
@@ -207,6 +213,7 @@ private:
     EventEmitter& events_;
     StreamingConfig config_;
     std::shared_ptr<SessionBuffer> buffer_;
+    std::function<int64_t()> indexedSize_;
     mutable std::mutex mutex_;
 
     int64_t totalSize_ = -1;

@@ -62,11 +62,13 @@ export interface Spec extends TurboModule {
   /**
    * Free every held body this cache handed out for `key`: their `src` stops
    * loading and their readers reject. Called by `cache.release(key)`.
+   * Synchronous, so a `data()` right after it cannot reach the body through
+   * the JSI reader before native has freed it.
    */
-  releaseHeldBodies(instanceId: number, key: string): void;
+  releaseHeldBodies(instanceId: number, key: string): boolean;
 
-  /** Free the one held body under `token`. Called by `handle.release()`. */
-  releaseHeldBody(token: string): void;
+  /** Free the one held body under `token`. Called by `handle.release()`. Synchronous, as above. */
+  releaseHeldBody(token: string): boolean;
 
   // Main API
   get(instanceId: number, url: string, options: Object): Promise<Object>;

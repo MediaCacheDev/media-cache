@@ -136,11 +136,16 @@ RangeMap StreamingSession::heldRanges() const {
 }
 
 int64_t StreamingSession::totalSize() const {
+    int64_t own;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (totalSize_ > 0 || !buffer_) return totalSize_;
+        own = totalSize_;
     }
-    return buffer_->totalSize();
+    if (own > 0) return own;
+    if (buffer_) return buffer_->totalSize();
+    if (!indexedSize_) return own;
+    const int64_t indexed = indexedSize_();
+    return indexed > 0 ? indexed : own;
 }
 
 bool StreamingSession::supportsRanges() const {

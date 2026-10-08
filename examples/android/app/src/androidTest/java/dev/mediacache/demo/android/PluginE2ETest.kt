@@ -105,10 +105,11 @@ class PluginE2ETest {
     fun sizeGuardRejectsABodyOverTheLimit_andCachesNothing() = runBlocking {
         enqueue("0123456789")
         enqueue("0123456789")
+        // hook-counter first: a hook that throws stops the ones after it.
         val cache = makeCache(
             plugins = listOf(
-                NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 8L)),
                 NativeCustomCachePlugin("hook-counter"),
+                NativeCustomCachePlugin("size-guard", mapOf("maxBytes" to 8L)),
             )
         )
 

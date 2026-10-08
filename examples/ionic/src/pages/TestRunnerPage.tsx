@@ -1861,11 +1861,13 @@ const TestRunnerPage: React.FC = () => {
       label: 'plugins: size-guard caches within maxBytes, rejects over it',
       fn: async (): Promise<Result> => {
         // TEST_URL_A is ~20 KB: 1 MB lets it through, 1 KB doesn't.
+        // hook-counter goes first: a hook that throws stops the ones after it,
+        // so it counts every write, the ones size-guard then rejects included.
         const sizeGuarded = (name: string, maxBytes: number) =>
           createTestCache({
             name: `${name}_${Date.now()}`,
-            plugins: [{ type: 'size-guard', maxBytes }, 'hook-counter'],
-            jsPlugins: [demoWebPlugins.sizeGuard(maxBytes), demoWebPlugins.hookCounter()],
+            plugins: ['hook-counter', { type: 'size-guard', maxBytes }],
+            jsPlugins: [demoWebPlugins.hookCounter(), demoWebPlugins.sizeGuard(maxBytes)],
           });
         const counter = async (hook: string) =>
           (await DemoPluginCounters.getCounter({ hook })).value;
