@@ -2037,13 +2037,13 @@ class MediaCache private constructor(nativePtr: Long) {
     }
 
     /**
-     * Invalidate a known set of keys in one call, returning how many of them
+     * Invalidate a known set of cache keys in one call, returning how many of them
      * had an entry. The bytes go one file at a time, but the index rows drop
      * together, so a reader never sees half a batch.
      */
-    fun invalidateMany(keys: List<String>): Int {
+    fun invalidateMany(cacheKeys: List<String>): Int {
         checkNotDestroyed()
-        return NativeBridge.invalidateMany(nativePtr, keys.toTypedArray())
+        return NativeBridge.invalidateMany(nativePtr, cacheKeys.toTypedArray())
     }
 
     fun invalidateByTag(tag: String): Int {
