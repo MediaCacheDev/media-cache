@@ -91,8 +91,8 @@ final class ProgressCadence: @unchecked Sendable {
         let globalMin = global[kind]?.min()
         var desired: [String: Int] = [:]
         if let gm = globalMin { desired["*"] = gm }
-        if let keys = perCacheKey[kind] {
-            for (k, arr) in keys {
+        if let cacheKeys = perCacheKey[kind] {
+            for (k, arr) in cacheKeys {
                 guard let cacheKeyMin = arr.min() else { continue }
                 desired[k] = min(globalMin ?? Int.max, cacheKeyMin)
             }

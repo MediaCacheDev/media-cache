@@ -2361,8 +2361,8 @@ public final class MediaCache: @unchecked Sendable {
     /// had an entry. The bytes go one file at a time, but the index rows drop
     /// together, so a reader never sees half a batch.
     @discardableResult
-    public func invalidateMany(_ keys: [String]) -> Int {
-        Int(native.invalidateMany(keys))
+    public func invalidateMany(_ cacheKeys: [String]) -> Int {
+        Int(native.invalidateMany(cacheKeys))
     }
 
     @discardableResult
