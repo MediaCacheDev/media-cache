@@ -126,7 +126,7 @@ describe("indexStorage config option", () => {
     // and rewritten it on every flush. The companion keeps per-entry records
     // out of the payload namespace instead.
     expect(await storage.read("mediacache::__meta_index__")).toBeNull();
-    expect(await storage.listKeys()).not.toContain("mediacache::__meta_index__");
+    expect(await storage.listCacheKeys()).not.toContain("mediacache::__meta_index__");
   });
 
   it("keeps one index per storage instance so a re-opened cache still loads", async () => {

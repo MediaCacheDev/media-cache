@@ -1566,10 +1566,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun invalidateMany(instanceId: Double, keys: ReadableArray, promise: Promise) {
-        val list = ArrayList<String>(keys.size())
-        for (i in 0 until keys.size()) {
-            keys.getString(i)?.let { list.add(it) }
+    override fun invalidateMany(instanceId: Double, cacheKeys: ReadableArray, promise: Promise) {
+        val list = ArrayList<String>(cacheKeys.size())
+        for (i in 0 until cacheKeys.size()) {
+            cacheKeys.getString(i)?.let { list.add(it) }
         }
         executor.execute {
             try {

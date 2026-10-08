@@ -762,8 +762,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("cacheId required")
             return
         }
-        let keys = (call.getArray("keys") as? [String]) ?? []
-        call.resolve(["count": cache.invalidateMany(keys)])
+        let cacheKeys = (call.getArray("cacheKeys") as? [String]) ?? []
+        call.resolve(["count": cache.invalidateMany(cacheKeys)])
     }
 
     @objc func invalidateByTag(_ call: CAPPluginCall) {

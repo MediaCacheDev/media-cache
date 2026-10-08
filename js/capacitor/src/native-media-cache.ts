@@ -372,9 +372,9 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     return this._plugin.invalidate({ cacheId: this._cacheId, cacheKey });
   }
 
-  async invalidateMany(keys: string[]): Promise<number> {
-    if (keys.length === 0) return 0;
-    return (await this._plugin.invalidateMany({ cacheId: this._cacheId, keys })).count;
+  async invalidateMany(cacheKeys: string[]): Promise<number> {
+    if (cacheKeys.length === 0) return 0;
+    return (await this._plugin.invalidateMany({ cacheId: this._cacheId, cacheKeys })).count;
   }
 
   async invalidateByTag(tag: string): Promise<number> {

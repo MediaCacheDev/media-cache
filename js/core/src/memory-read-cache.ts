@@ -138,8 +138,8 @@ export function createMemoryReadCacheAdapter(
       return inner.getSize(cacheKey);
     },
 
-    listKeys(prefix?: string): Promise<string[]> {
-      return inner.listKeys(prefix);
+    listCacheKeys(prefix?: string): Promise<string[]> {
+      return inner.listCacheKeys(prefix);
     },
 
     getTotalSize(): Promise<number> {

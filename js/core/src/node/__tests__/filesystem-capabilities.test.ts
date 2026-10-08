@@ -70,7 +70,7 @@ describe("FilesystemStorageAdapter - random access", () => {
 
   it("keeps writeAt entries listable under their real key", async () => {
     await storage.writeAt(KEY, 0, buf("data"));
-    expect(await storage.listKeys()).toEqual([KEY]);
+    expect(await storage.listCacheKeys()).toEqual([KEY]);
   });
 });
 
@@ -106,7 +106,7 @@ describe("FilesystemStorageAdapter - move", () => {
     await storage.write(`${KEY}.part`, buf("x"), { contentType: "video/mp4" });
     await storage.move(`${KEY}.part`, KEY);
 
-    expect(await storage.listKeys()).toEqual([KEY]);
+    expect(await storage.listCacheKeys()).toEqual([KEY]);
     expect(await storage.readContentType(KEY)).toBe("video/mp4");
   });
 
@@ -252,8 +252,8 @@ describe("FilesystemStorageAdapter - durability and paths", () => {
 
   it("leaves no temp files behind after a write", async () => {
     await storage.write(KEY, buf("bytes"));
-    const keys = await storage.listKeys();
-    expect(keys.every((k) => !k.includes(".tmp-"))).toBe(true);
+    const cacheKeys = await storage.listCacheKeys();
+    expect(cacheKeys.every((k) => !k.includes(".tmp-"))).toBe(true);
   });
 
   it("replaces an entry atomically rather than truncating in place", async () => {
@@ -274,14 +274,14 @@ describe("FilesystemStorageAdapter - durability and paths", () => {
     await Promise.all(
       Array.from({ length: 25 }, (_, i) => fresh.write(`https://cdn.test/${i}.bin`, buf("x"))),
     );
-    expect(await fresh.listKeys()).toHaveLength(25);
+    expect(await fresh.listCacheKeys()).toHaveLength(25);
   });
 
   it("ignores a stray temp file left by a crashed write", async () => {
     await storage.write(KEY, buf("bytes"));
     await writeFile(join(dir, "cdn.example.com", "video", "movie.mp4.tmp-abc123"), "junk");
 
-    expect(await storage.listKeys()).toEqual([KEY]);
+    expect(await storage.listCacheKeys()).toEqual([KEY]);
     expect(await storage.getTotalSize()).toBe(5);
   });
 });
@@ -334,7 +334,7 @@ describe("Node cache end to end", () => {
 
     // The blob-tier fallback would have parked one `__meta_index__` file in the
     // data tree; the granular companion writes one record per entry next door.
-    expect(await storage.listKeys()).not.toContain("mediacache::__meta_index__");
+    expect(await storage.listCacheKeys()).not.toContain("mediacache::__meta_index__");
     const indexed = await storage
       .createIndexAdapter()
       .getBlob("mediacache::__meta_index__");

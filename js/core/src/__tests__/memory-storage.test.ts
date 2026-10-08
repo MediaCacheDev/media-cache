@@ -44,10 +44,10 @@ describe("MemoryStorageAdapter", () => {
     await storage.write("images/b.jpg", new ArrayBuffer(1));
     await storage.write("videos/c.mp4", new ArrayBuffer(1));
 
-    const all = await storage.listKeys();
+    const all = await storage.listCacheKeys();
     expect(all).toHaveLength(3);
 
-    const images = await storage.listKeys("images/");
+    const images = await storage.listCacheKeys("images/");
     expect(images).toHaveLength(2);
     expect(images).toContain("images/a.jpg");
     expect(images).toContain("images/b.jpg");
@@ -63,7 +63,7 @@ describe("MemoryStorageAdapter", () => {
     await storage.write("a", new ArrayBuffer(1));
     await storage.write("b", new ArrayBuffer(1));
     storage.clear();
-    expect(await storage.listKeys()).toHaveLength(0);
+    expect(await storage.listCacheKeys()).toHaveLength(0);
     expect(await storage.getTotalSize()).toBe(0);
   });
 });

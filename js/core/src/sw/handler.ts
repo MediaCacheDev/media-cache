@@ -139,7 +139,7 @@ interface RangeManifestLike {
  *
  *  1. the raw key (legacy stores written before namespacing);
  *  2. every namespace already discovered on this backend;
- *  3. full discovery: `listKeys()` scanned for `*::${cacheKey}:rangemap` (the
+ *  3. full discovery: `listCacheKeys()` scanned for `*::${cacheKey}:rangemap` (the
  *     namespace is remembered, so this runs once per cache name, not per
  *     request).
  *
@@ -178,10 +178,10 @@ async function resolvePhysicalKey(
     if (hit) return hit;
   }
 
-  if (!backend.adapter.listKeys) return null;
+  if (!backend.adapter.listCacheKeys) return null;
   let allKeys: string[];
   try {
-    allKeys = await backend.adapter.listKeys();
+    allKeys = await backend.adapter.listCacheKeys();
   } catch (err) {
     log.warn("storage.read_failed", {
       reason: "sw-list-keys",

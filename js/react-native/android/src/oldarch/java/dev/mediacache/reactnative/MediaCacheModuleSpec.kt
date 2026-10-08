@@ -34,7 +34,7 @@ abstract class MediaCacheModuleSpec(context: ReactApplicationContext) : ReactCon
     abstract fun unpin(instanceId: Double, cacheKey: String, promise: Promise)
     abstract fun flushIndex(instanceId: Double, promise: Promise)
     abstract fun checkStoragePressure(instanceId: Double, deviceFreeBytes: Double, signalled: Boolean, promise: Promise)
-    abstract fun invalidateMany(instanceId: Double, keys: ReadableArray, promise: Promise)
+    abstract fun invalidateMany(instanceId: Double, cacheKeys: ReadableArray, promise: Promise)
     abstract fun invalidateByTag(instanceId: Double, tag: String, promise: Promise)
     abstract fun clear(instanceId: Double, promise: Promise)
     abstract fun stats(instanceId: Double, promise: Promise)

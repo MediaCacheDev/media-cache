@@ -1288,7 +1288,7 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
-                  keys:(NSArray *)keys
+                  cacheKeys:(NSArray *)cacheKeys
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1299,8 +1299,8 @@ RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
                 return;
             }
             std::vector<std::string> list;
-            list.reserve(keys.count);
-            for (id cacheKey in keys) {
+            list.reserve(cacheKeys.count);
+            for (id cacheKey in cacheKeys) {
                 if ([cacheKey isKindOfClass:[NSString class]]) list.emplace_back([cacheKey UTF8String]);
             }
             resolve(@(cache->invalidateMany(list)));

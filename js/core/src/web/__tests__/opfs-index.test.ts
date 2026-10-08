@@ -131,15 +131,15 @@ describe("OPFSIndexAdapter", () => {
   it("iterate yields all entries with logical keys", async () => {
     await index.putEntry(makeEntry("https://a.com/x"));
     await index.putEntry(makeEntry("https://b.com/y"));
-    const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.cacheKey);
-    expect(keys.sort()).toEqual(["https://a.com/x", "https://b.com/y"]);
+    const cacheKeys: string[] = [];
+    for await (const e of index.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys.sort()).toEqual(["https://a.com/x", "https://b.com/y"]);
   });
 
   it("iterate on an empty index yields nothing", async () => {
-    const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.cacheKey);
-    expect(keys).toEqual([]);
+    const cacheKeys: string[] = [];
+    for await (const e of index.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys).toEqual([]);
   });
 
   // ── Tier 2 ──
@@ -184,9 +184,9 @@ describe.each(["hashed", "mirror", "flat"] as const)("OPFSIndexAdapter layout=%s
     await idx.putEntry(makeEntry(cacheKey, { size: 7 }));
     expect((await idx.getEntry(cacheKey))?.size).toBe(7);
 
-    const keys: string[] = [];
-    for await (const e of idx.iterate()) keys.push(e.cacheKey);
-    expect(keys).toContain(cacheKey);
+    const cacheKeys: string[] = [];
+    for await (const e of idx.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys).toContain(cacheKey);
 
     const meta: ChunkMeta = { offset: 0, length: 10, lastAccessedAt: 1, accessCount: 1, createdAt: 1 };
     await idx.putChunk("https://cdn.example.com/movie/video.mp4", "0-10", meta);

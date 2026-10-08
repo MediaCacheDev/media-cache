@@ -154,7 +154,7 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     return data ? data.byteLength : null;
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
+  async listCacheKeys(prefix?: string): Promise<string[]> {
     // Return LOGICAL keys: prefer the exact key stamped next to each data
     // record; fall back to the physical key for legacy (unstamped) records.
     const store = await this.tx("readonly");
@@ -163,7 +163,7 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     );
     const stamps = new Set(allKeys.filter((k) => k.endsWith(KEY_STAMP_SUFFIX)));
 
-    const keys: string[] = [];
+    const cacheKeys: string[] = [];
     for (const physKey of allKeys) {
       if (physKey.endsWith(KEY_STAMP_SUFFIX)) continue;
       const stampKey = physKey + KEY_STAMP_SUFFIX;
@@ -171,21 +171,21 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
         const stampStore = await this.tx("readonly");
         const raw = await this.wrap(stampStore.get(stampKey));
         if (raw instanceof ArrayBuffer) {
-          keys.push(new TextDecoder().decode(raw));
+          cacheKeys.push(new TextDecoder().decode(raw));
           continue;
         }
       }
-      keys.push(physKey);
+      cacheKeys.push(physKey);
     }
 
-    if (prefix) return keys.filter((k) => k.startsWith(prefix));
-    return keys;
+    if (prefix) return cacheKeys.filter((k) => k.startsWith(prefix));
+    return cacheKeys;
   }
 
   async getTotalSize(): Promise<number> {
-    const keys = await this.listKeys();
+    const cacheKeys = await this.listCacheKeys();
     let total = 0;
-    for (const cacheKey of keys) {
+    for (const cacheKey of cacheKeys) {
       const size = await this.getSize(cacheKey);
       if (size != null) total += size;
     }

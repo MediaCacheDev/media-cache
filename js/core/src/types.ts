@@ -138,7 +138,7 @@ export interface StorageAdapter {
   delete(cacheKey: string): Promise<void>;
   exists(cacheKey: string): Promise<boolean>;
   getSize(cacheKey: string): Promise<number | null>;
-  listKeys(prefix?: string): Promise<string[]>;
+  listCacheKeys(prefix?: string): Promise<string[]>;
   getTotalSize(): Promise<number>;
   /**
    * Optional companion-index factory (storage-vs-index design §8 Phase 2).

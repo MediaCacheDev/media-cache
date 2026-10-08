@@ -211,7 +211,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     }
   }
 
-  async listKeys(): Promise<string[]> {
+  async listCacheKeys(): Promise<string[]> {
     await this.ensureDir();
     try {
       const files = await this.fs.ls(this.baseDir);

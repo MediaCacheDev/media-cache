@@ -155,8 +155,8 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
     await writeVideoChunks(4);
 
     const candidates = metadata.getEvictionCandidates(10);
-    const candidateKeys = candidates.map((c) => c.cacheKey);
-    expect(candidateKeys).not.toContain(VIDEO_KEY);
+    const candidateCacheKeys = candidates.map((c) => c.cacheKey);
+    expect(candidateCacheKeys).not.toContain(VIDEO_KEY);
     expect(candidates).toHaveLength(4);
     for (const c of candidates) {
       expect(c.parentCacheKey).toBe(VIDEO_KEY);

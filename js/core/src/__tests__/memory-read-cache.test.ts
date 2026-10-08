@@ -172,7 +172,7 @@ describe("createMemoryReadCacheAdapter", () => {
     expect(await inner.read("seg1")).toBeNull();
   });
 
-  it("delegates exists/getSize/listKeys/getTotalSize to inner", async () => {
+  it("delegates exists/getSize/listCacheKeys/getTotalSize to inner", async () => {
     const inner = new MemoryStorageAdapter();
     const mem = new MemoryReadCache();
     const adapter = createMemoryReadCacheAdapter(inner, mem);
@@ -181,7 +181,7 @@ describe("createMemoryReadCacheAdapter", () => {
 
     expect(await adapter.exists("seg1")).toBe(true);
     expect(await adapter.getSize("seg1")).toBe(100);
-    expect(await adapter.listKeys()).toContain("seg1");
+    expect(await adapter.listCacheKeys()).toContain("seg1");
     expect(await adapter.getTotalSize()).toBe(100);
   });
 

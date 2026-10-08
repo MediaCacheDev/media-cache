@@ -117,8 +117,8 @@ export interface MediaCache {
   /** Is there an entry for this URL or cache key? Existence only. */
   has(urlOrCacheKey: string): Promise<boolean>;
   invalidate(cacheKey: string): Promise<void>;
-  /** Resolves how many of `keys` had an entry. */
-  invalidateMany(keys: string[]): Promise<number>;
+  /** Resolves how many of `cacheKeys` had an entry. */
+  invalidateMany(cacheKeys: string[]): Promise<number>;
   /** Resolves how many entries carried `tag`. */
   invalidateByTag(tag: string): Promise<number>;
   pin(cacheKey: string): Promise<void>;

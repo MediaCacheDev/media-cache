@@ -80,9 +80,9 @@ describe("state-adapters integration (real libraries)", () => {
       });
 
       const slice = reduxStore.getState().mediaCache;
-      const entryKeys = Object.keys(slice.entries);
-      expect(entryKeys.length).toBe(1);
-      expect(slice.entries[entryKeys[0]].url).toBe(URL_A);
+      const entryCacheKeys = Object.keys(slice.entries);
+      expect(entryCacheKeys.length).toBe(1);
+      expect(slice.entries[entryCacheKeys[0]].url).toBe(URL_A);
       expect(slice.metrics.totalRequests).toBeGreaterThan(0);
 
       unbind();

@@ -206,7 +206,7 @@ async function createTestCache(
  */
 function makeInstrumentedStorage() {
   const store = new Map<string, ArrayBuffer>();
-  const writeKeys: string[] = [];
+  const writeCacheKeys: string[] = [];
   const downloadCalls: string[] = [];
   let progressSeen = 0;
 
@@ -215,7 +215,7 @@ function makeInstrumentedStorage() {
       return store.get(cacheKey) ?? null;
     },
     async write(cacheKey, data) {
-      writeKeys.push(cacheKey);
+      writeCacheKeys.push(cacheKey);
       store.set(cacheKey, data);
     },
     async delete(cacheKey) {
@@ -237,7 +237,7 @@ function makeInstrumentedStorage() {
       const v = store.get(cacheKey);
       return v ? v.byteLength : null;
     },
-    async listKeys() {
+    async listCacheKeys() {
       return [...store.keys()];
     },
     async getTotalSize() {
@@ -271,7 +271,7 @@ function makeInstrumentedStorage() {
   return {
     adapter,
     store,
-    writeCountFor: (cacheKey: string) => writeKeys.filter((k) => k === cacheKey).length,
+    writeCountFor: (cacheKey: string) => writeCacheKeys.filter((k) => k === cacheKey).length,
     get downloadCount() {
       return downloadCalls.length;
     },
@@ -1353,7 +1353,7 @@ export function TestRunnerScreen() {
 
           const fromIndex = idx!.get(instanceId!, cacheKey);
           const fromBridge = await backend.getEntry(cacheKey);
-          const keys = idx!.keys(instanceId!);
+          const cacheKeys = idx!.keys(instanceId!);
           const size = idx!.size(instanceId!);
 
           const matches =
@@ -1379,14 +1379,14 @@ export function TestRunnerScreen() {
 
           return {
             ok:
-              installed && matches && keys.includes(cacheKey) && size >= 1 &&
+              installed && matches && cacheKeys.includes(cacheKey) && size >= 1 &&
               statsMatch && metricsMatch,
             data: {
               installed: true,
               runtime: jsRuntime(),
               cacheKey,
               size,
-              keyPresent: keys.includes(cacheKey),
+              keyPresent: cacheKeys.includes(cacheKey),
               indexBytes: fromIndex?.cachedBytes,
               bridgeBytes: fromBridge?.cachedBytes,
               statsMatch,
@@ -1551,8 +1551,8 @@ export function TestRunnerScreen() {
           } catch {
             threw = true;
           }
-          const keys = await inst.adapter.listKeys();
-          const orphan = keys.some((k) => k.includes('this-path-does-not-exist'));
+          const cacheKeys = await inst.adapter.listCacheKeys();
+          const orphan = cacheKeys.some((k) => k.includes('this-path-does-not-exist'));
           return {
             ok: threw && inst.downloadCount === 1 && !orphan,
             data: {
@@ -1560,7 +1560,7 @@ export function TestRunnerScreen() {
               threw,
               downloadCount: inst.downloadCount,
               orphan,
-              keyCount: keys.length,
+              keyCount: cacheKeys.length,
             },
           };
         } finally {
@@ -1760,7 +1760,7 @@ export function TestRunnerScreen() {
         const list = await backend.listAll();
         return {
           ok: list.length === 2,
-          data: { count: list.length, keys: list.map((e) => e.cacheKey) },
+          data: { count: list.length, cacheKeys: list.map((e) => e.cacheKey) },
         };
       },
     },
@@ -2292,18 +2292,18 @@ export function TestRunnerScreen() {
           // N*(K-1) for cacheHit) regardless of how many listeners are
           // installed. If that ever regresses, these checks catch drops
           // while the stricter count asserts catch duplicates.
-          const startedKeys = new Set(
+          const startedCacheKeys = new Set(
             events.filter((e) => e.type === 'downloadStarted').map((e) => e.cacheKey),
           );
-          const completedKeys = new Set(
+          const completedCacheKeys = new Set(
             events.filter((e) => e.type === 'downloadCompleted').map((e) => e.cacheKey),
           );
-          const hitKeys = new Set(
+          const hitCacheKeys = new Set(
             events.filter((e) => e.type === 'cacheHit').map((e) => e.cacheKey),
           );
-          const missingStarted = urls.filter((u) => !startedKeys.has(u));
-          const missingCompleted = urls.filter((u) => !completedKeys.has(u));
-          const missingHit = urls.filter((u) => !hitKeys.has(u));
+          const missingStarted = urls.filter((u) => !startedCacheKeys.has(u));
+          const missingCompleted = urls.filter((u) => !completedCacheKeys.has(u));
+          const missingHit = urls.filter((u) => !hitCacheKeys.has(u));
 
           const orderingViolations: string[] = [];
           for (const url of urls) {
@@ -2339,7 +2339,7 @@ export function TestRunnerScreen() {
           const allJsKeysInNative = urls.every((u) =>
             nativeList.some((e) => e.cacheKey === u),
           );
-          const allNativeKeysInJs = urls.every((u) => !!lastSnap.entries[u]);
+          const allNativeCacheKeysInJs = urls.every((u) => !!lastSnap.entries[u]);
 
           return {
             ok:
@@ -2359,10 +2359,10 @@ export function TestRunnerScreen() {
               entriesMatch &&
               metricsMatch &&
               allJsKeysInNative &&
-              allNativeKeysInJs &&
+              allNativeCacheKeysInJs &&
               jsEntryCount === N,
             data: {
-              distinctKeys: N,
+              distinctCacheKeys: N,
               opsPerKey: K,
               totalOps: N * K,
               phase1Hits,
@@ -2383,7 +2383,7 @@ export function TestRunnerScreen() {
               entriesMatch,
               metricsMatch,
               allJsKeysInNative,
-              allNativeKeysInJs,
+              allNativeCacheKeysInJs,
             },
           };
         } finally {
@@ -5401,7 +5401,7 @@ export function TestRunnerScreen() {
             ok: !!result && allMatch,
             data: {
               eventCount: events.length,
-              allKeysMatch: allMatch,
+              allCacheKeysMatch: allMatch,
               anyHasBytes,
               first: events[0] ?? null,
               last: events[events.length - 1] ?? null,
@@ -5515,16 +5515,16 @@ export function TestRunnerScreen() {
           );
           const elapsedMs = Date.now() - started;
           const sizes = results.map((r) => r?.sizeBytes ?? 0);
-          const keys = new Set(results.map((r) => r?.cacheKey ?? ''));
+          const cacheKeys = new Set(results.map((r) => r?.cacheKey ?? ''));
           return {
             ok:
               results.length === N &&
               sizes.every((s) => s > 0) &&
-              keys.size === N,
+              cacheKeys.size === N,
             data: {
               N,
               resolved: results.length,
-              distinctKeys: keys.size,
+              distinctCacheKeys: cacheKeys.size,
               smallestSizeBytes: Math.min(...sizes),
               elapsedMs,
             },

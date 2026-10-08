@@ -33,7 +33,7 @@ const META_SUFFIX = ".meta";
 /**
  * What the sidecar carries. `cacheKey` is the load-bearing field: every layout is
  * lossy (scheme stripped, `:` → `_`, hierarchy flattened), so a path cannot be
- * turned back into the key that produced it, and `listKeys` has to report exact
+ * turned back into the key that produced it, and `listCacheKeys` has to report exact
  * keys or the namespaced wrapper's `${ns}::` filter drops everything.
  */
 interface EntryMeta {
@@ -76,7 +76,7 @@ export interface FilesystemStorageOptions {
  *
  * Each entry is accompanied by a `<file>.meta` JSON sidecar holding the exact
  * cache key and content type, mirroring the OPFS adapter. The key stamp is what
- * makes `listKeys` (and therefore eviction budgets, `clear()` and index sync)
+ * makes `listCacheKeys` (and therefore eviction budgets, `clear()` and index sync)
  * correct for URL-shaped keys under a lossy layout.
  */
 export class FilesystemStorageAdapter implements StorageAdapter {
@@ -176,7 +176,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     } catch (err) {
       if (isNotFound(err)) return null;
       // A sidecar we cannot read costs us the exact key and the content type,
-      // so listKeys falls back to the lossy path and the SW serves without a
+      // so listCacheKeys falls back to the lossy path and the SW serves without a
       // type. Worth knowing about; not worth failing the read.
       this.log.warn("storage.corrupt", {
         reason: "meta-sidecar-unreadable",
@@ -200,7 +200,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
         reason: "meta-sidecar",
         cacheKey: meta.cacheKey,
         error: asError(err),
-        message: "listKeys will fall back to the path-derived key for this entry",
+        message: "listCacheKeys will fall back to the path-derived key for this entry",
       });
     }
   }
@@ -469,18 +469,18 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     return meta?.contentType ?? null;
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
+  async listCacheKeys(prefix?: string): Promise<string[]> {
     try {
       const files = await listDataFiles(this.dir);
-      const keys = await Promise.all(
+      const cacheKeys = await Promise.all(
         files.map(async (file) => {
           // Prefer the stamped key: the path alone cannot be reversed into it.
           const meta = await this.readMeta(file);
           return meta?.cacheKey ?? file.slice(this.dir.length + 1);
         }),
       );
-      if (!prefix) return keys;
-      return keys.filter((k) => k.startsWith(prefix));
+      if (!prefix) return cacheKeys;
+      return cacheKeys.filter((k) => k.startsWith(prefix));
     } catch (err) {
       // An unreadable directory makes the cache look empty, which sends eviction
       // and index sync down entirely the wrong path.

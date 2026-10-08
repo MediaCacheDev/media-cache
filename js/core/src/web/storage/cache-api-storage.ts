@@ -136,10 +136,10 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return data.byteLength;
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
+  async listCacheKeys(prefix?: string): Promise<string[]> {
     const cache = await this.getCache();
     const requests = await cache.keys();
-    const keys: string[] = [];
+    const cacheKeys: string[] = [];
     for (const request of requests) {
       const response = await cache.match(request);
       if (!response) continue;
@@ -147,14 +147,14 @@ export class CacheApiStorageAdapter implements StorageAdapter {
       // The synthetic URL alone can't be reversed: cacheKeyToUrl drops the scheme
       // and sanitizes characters like `:` and `?` to `_`, so a path-derived
       // key would no longer match what read()/getSize()/delete() expect -
-      // which silently breaks everything built on listKeys round-trips
+      // which silently breaks everything built on listCacheKeys round-trips
       // (namespaced getTotalSize → the eviction size budget, clear(), ...).
       const exact = response.headers.get("X-MediaCache-Key");
       const cacheKey = exact ?? this.cacheKeyFromUrl(request.url);
       if (prefix !== undefined && !cacheKey.startsWith(prefix)) continue;
-      keys.push(cacheKey);
+      cacheKeys.push(cacheKey);
     }
-    return keys;
+    return cacheKeys;
   }
 
   /**

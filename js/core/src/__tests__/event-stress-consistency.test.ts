@@ -123,12 +123,12 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
 
       // 2. No drops: every URL appears in every subscriber's bucket.
       for (const bucket of recorders.downloadStarted) {
-        const keys = new Set(bucket.map((e) => e.cacheKey));
-        for (const u of urls) expect(keys.has(u)).toBe(true);
+        const cacheKeys = new Set(bucket.map((e) => e.cacheKey));
+        for (const u of urls) expect(cacheKeys.has(u)).toBe(true);
       }
       for (const bucket of recorders.cacheHit) {
-        const keys = new Set(bucket.map((e) => e.cacheKey));
-        for (const u of urls) expect(keys.has(u)).toBe(true);
+        const cacheKeys = new Set(bucket.map((e) => e.cacheKey));
+        for (const u of urls) expect(cacheKeys.has(u)).toBe(true);
       }
 
       // 3. Per-key ordering (take bucket[0] as the witness - all M buckets
@@ -178,8 +178,8 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
 
       // 4. Store snapshot parity with the underlying cache.
       const snap = store.getSnapshot();
-      const snapKeys = Object.keys(snap.entries);
-      expect(snapKeys.length).toBe(N);
+      const snapCacheKeys = Object.keys(snap.entries);
+      expect(snapCacheKeys.length).toBe(N);
       for (const u of urls) expect(snap.entries[u]).toBeTruthy();
 
       // 5. Phase assertions: no cold-start cache hits, no phase-2 misses.
@@ -290,9 +290,9 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
     await Promise.all(gets);
 
     expect(received.length).toBe(N);
-    const keys = new Set(received.map((e) => e.cacheKey));
-    expect(keys.size).toBe(N);
-    for (const u of urls) expect(keys.has(u)).toBe(true);
+    const cacheKeys = new Set(received.map((e) => e.cacheKey));
+    expect(cacheKeys.size).toBe(N);
+    for (const u of urls) expect(cacheKeys.has(u)).toBe(true);
 
     unsub();
   });

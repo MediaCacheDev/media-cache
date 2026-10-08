@@ -49,7 +49,7 @@ class QueryIndexAdapter implements IndexAdapter {
   /** Recorded (descriptor, count) per evictionCandidates call. */
   queryCalls: Array<{ descriptor: IndexQueryDescriptor; count: number }> = [];
   /** Keys prepended to every result (simulates raced/backend-stale rows). */
-  injectKeys: string[] = [];
+  injectCacheKeys: string[] = [];
   /** When true, skip the pinned filter (simulates a raced pin). */
   ignorePinnedFilter = false;
   /** When set, evictionCandidates throws. */
@@ -87,7 +87,7 @@ class QueryIndexAdapter implements IndexAdapter {
     rows.sort((a, b) =>
       descriptor.direction === "asc" ? rank(a) - rank(b) : rank(b) - rank(a),
     );
-    return [...this.injectKeys, ...rows.map((r) => r.cacheKey)].slice(0, count);
+    return [...this.injectCacheKeys, ...rows.map((r) => r.cacheKey)].slice(0, count);
   }
 }
 
@@ -102,7 +102,7 @@ function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
     async delete(cacheKey) { store.delete(cacheKey); },
     async exists(cacheKey) { return store.has(cacheKey); },
     async getSize(cacheKey) { return store.get(cacheKey)?.byteLength ?? null; },
-    async listKeys() { return Array.from(store.keys()); },
+    async listCacheKeys() { return Array.from(store.keys()); },
     async getTotalSize() {
       let total = 0;
       for (const v of store.values()) total += v.byteLength;
@@ -144,7 +144,7 @@ function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): Cache
 
 /** Cache with N 100-byte entries, LRU-aged oldest-first (a < b < c …). */
 function setup(
-  keys: string[],
+  cacheKeys: string[],
   opts: {
     adapter?: QueryIndexAdapter;
     policy?: EvictionPolicy;
@@ -154,12 +154,12 @@ function setup(
 ) {
   const adapter = opts.adapter ?? new QueryIndexAdapter();
   const sizes: Record<string, number> = {};
-  for (const k of keys) sizes[k] = 100;
+  for (const k of cacheKeys) sizes[k] = 100;
   const storage = createMockStorage(sizes);
   const metadata = new MetadataStore(storage, adapter);
   metadata.setEvictionPolicy(opts.policy ?? new LRUEvictionPolicy());
   const base = Date.now() - 1_000_000;
-  keys.forEach((k, i) => {
+  cacheKeys.forEach((k, i) => {
     metadata.set(k, makeEntry(k, {
       lastAccessedAt: base + i * 1000,
       accessCount: i + 1,
@@ -243,7 +243,7 @@ describe("tier-3 pushdown - happy path", () => {
 describe("tier-3 pushdown - host-side re-checks", () => {
   it("skips keys the backend returned that no longer exist (raced delete)", async () => {
     const adapter = new QueryIndexAdapter();
-    adapter.injectKeys = ["ghost-key"];
+    adapter.injectCacheKeys = ["ghost-key"];
     const { metadata } = setup(["a", "b"], { adapter, maxSizeBytes: 1000 });
 
     const result = await metadata.getEvictionCandidatesViaQuery(2);
@@ -404,17 +404,17 @@ describe("decayRank ≡ effectiveScore ordering", () => {
 
     // Zero-score entries are mutually tied in both orderings; compare the
     // rank sequences as sets per position group instead of raw arrays.
-    const zeroKeys = new Set(
+    const zeroCacheKeys = new Set(
       entries.filter((e) => e.score <= 0).map((e) => e.cacheKey),
     );
-    const nonZeroInMemory = inMemoryOrder.filter((k) => !zeroKeys.has(k));
-    const nonZeroRank = rankOrder.filter((k) => !zeroKeys.has(k));
+    const nonZeroInMemory = inMemoryOrder.filter((k) => !zeroCacheKeys.has(k));
+    const nonZeroRank = rankOrder.filter((k) => !zeroCacheKeys.has(k));
     expect(nonZeroRank).toEqual(nonZeroInMemory);
     // And every zero-score entry precedes every non-zero entry in both.
-    const firstNonZero = inMemoryOrder.findIndex((k) => !zeroKeys.has(k));
+    const firstNonZero = inMemoryOrder.findIndex((k) => !zeroCacheKeys.has(k));
     expect(
-      inMemoryOrder.slice(0, firstNonZero).every((k) => zeroKeys.has(k)),
+      inMemoryOrder.slice(0, firstNonZero).every((k) => zeroCacheKeys.has(k)),
     ).toBe(true);
-    expect(firstNonZero).toBe(zeroKeys.size);
+    expect(firstNonZero).toBe(zeroCacheKeys.size);
   });
 });

@@ -89,9 +89,9 @@ describe("IndexedDBIndexAdapter", () => {
     await index.putEntry(makeEntry("a"));
     await index.putEntry(makeEntry("b"));
     await index.putEntry(makeEntry("c"));
-    const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.cacheKey);
-    expect(keys.sort()).toEqual(["a", "b", "c"]);
+    const cacheKeys: string[] = [];
+    for await (const e of index.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys.sort()).toEqual(["a", "b", "c"]);
   });
 
   // ── Tier 2 ──

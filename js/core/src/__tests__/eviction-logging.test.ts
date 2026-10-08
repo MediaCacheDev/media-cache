@@ -43,7 +43,7 @@ function setup(options: {
     delete: (k) => base.delete(k),
     exists: (k) => base.exists(k),
     getSize: (k) => base.getSize(k),
-    listKeys: (p) => base.listKeys(p),
+    listCacheKeys: (p) => base.listCacheKeys(p),
     getTotalSize: async () => options.totalSize,
     ...options.storage,
   };

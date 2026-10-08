@@ -159,8 +159,8 @@ export class DownloadQueue {
 
   /** {@link cancelKey} for every download running or queued. */
   cancelAll(): void {
-    const keys = new Set([...this.inFlight.keys(), ...this.queue.map((item) => item.cacheKey)]);
-    for (const cacheKey of keys) this.cancelKey(cacheKey);
+    const cacheKeys = new Set([...this.inFlight.keys(), ...this.queue.map((item) => item.cacheKey)]);
+    for (const cacheKey of cacheKeys) this.cancelKey(cacheKey);
   }
 
   getState(): QueueState {

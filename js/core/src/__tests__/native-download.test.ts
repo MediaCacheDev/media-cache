@@ -21,13 +21,13 @@ const NK = "mediacache::" + URL_A;
  */
 class MockNativeStorage implements StorageAdapter {
   store = new Map<string, ArrayBuffer>();
-  writeKeys: string[] = [];
+  writeCacheKeys: string[] = [];
   downloadCalls: Array<{ cacheKey: string; url: string; headers?: Record<string, string> }> = [];
   progressTicks: Array<{ received: number; total: number | null }> = [];
 
   /** Count of payload writes for a specific key (excludes index persistence). */
   writeCountFor(cacheKey: string): number {
-    return this.writeKeys.filter((k) => k === cacheKey).length;
+    return this.writeCacheKeys.filter((k) => k === cacheKey).length;
   }
 
   // Scriptable "server" response for the native download.
@@ -39,7 +39,7 @@ class MockNativeStorage implements StorageAdapter {
     return this.store.get(cacheKey) ?? null;
   }
   async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
-    this.writeKeys.push(cacheKey);
+    this.writeCacheKeys.push(cacheKey);
     this.store.set(cacheKey, data);
   }
   async delete(cacheKey: string): Promise<void> {
@@ -59,7 +59,7 @@ class MockNativeStorage implements StorageAdapter {
     const v = this.store.get(cacheKey);
     return v ? v.byteLength : null;
   }
-  async listKeys(): Promise<string[]> {
+  async listCacheKeys(): Promise<string[]> {
     return [...this.store.keys()];
   }
   async getTotalSize(): Promise<number> {

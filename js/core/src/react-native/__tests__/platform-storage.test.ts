@@ -28,7 +28,7 @@ function createMockAdapter(tag?: string): StorageAdapter {
     delete: vi.fn().mockResolvedValue(undefined),
     exists: vi.fn().mockResolvedValue(false),
     getSize: vi.fn().mockResolvedValue(null),
-    listKeys: vi.fn().mockResolvedValue([]),
+    listCacheKeys: vi.fn().mockResolvedValue([]),
     getTotalSize: vi.fn().mockResolvedValue(0),
     _tag: tag,
   } as unknown as StorageAdapter;
@@ -77,7 +77,7 @@ async function withGlobalsAsync(
   },
   fn: () => Promise<void>,
 ): Promise<void> {
-  const keys = [
+  const cacheKeys = [
     ["window", "window"],
     ["document", "document"],
     ["mcPlatform", "__MEDIA_CACHE_PLATFORM__"],
@@ -86,13 +86,13 @@ async function withGlobalsAsync(
     ["bridgeConfig", "__fbBatchedBridgeConfig"],
   ] as const;
 
-  const saved = keys.map(([, global]) => ({
+  const saved = cacheKeys.map(([, global]) => ({
     global,
     had: global in globalThis,
     value: (globalThis as any)[global],
   }));
 
-  for (const [cacheKey, global] of keys) {
+  for (const [cacheKey, global] of cacheKeys) {
     if (cacheKey in overrides) (globalThis as any)[global] = (overrides as any)[cacheKey];
     else delete (globalThis as any)[global];
   }

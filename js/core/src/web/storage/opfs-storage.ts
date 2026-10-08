@@ -63,7 +63,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
   /**
    * Keys whose `.meta` sidecar already carries the exact `cacheKey` string.
    * Every on-disk layout is lossy (scheme stripped, `:` sanitized, …), so
-   * `listKeys` cannot reconstruct exact keys from paths alone - the sidecar
+   * `listCacheKeys` cannot reconstruct exact keys from paths alone - the sidecar
    * stamp is the lossless source (same idea as CacheApiStorageAdapter's
    * `X-MediaCache-Key` header). This set makes the stamp a one-time cost
    * per key per adapter instance.
@@ -268,7 +268,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
       totalSize: number;
       contentType: string;
       ranges?: [number, number][];
-      /** Exact key string - the lossless source `listKeys` reads back. */
+      /** Exact key string - the lossless source `listCacheKeys` reads back. */
       cacheKey?: string;
     },
   ): Promise<void> {
@@ -363,7 +363,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
+  async listCacheKeys(prefix?: string): Promise<string[]> {
     const dir = await this.getDir();
     // Walk the OPFS tree. For each data file, prefer the exact key stamped
     // into its `.meta` sidecar - every on-disk layout is lossy (scheme
@@ -371,10 +371,10 @@ export class OPFSStorageAdapter implements StorageAdapter {
     // consumers like the namespaced wrapper's `${ns}::` prefix filter (which
     // getTotalSize / the eviction budget depend on). Files without a stamped
     // sidecar (legacy writes) fall back to the path-joined reconstruction.
-    const keys: string[] = [];
-    await walkOPFS(dir, "", keys);
-    if (!prefix) return keys;
-    return keys.filter((k) => k.startsWith(prefix));
+    const cacheKeys: string[] = [];
+    await walkOPFS(dir, "", cacheKeys);
+    if (!prefix) return cacheKeys;
+    return cacheKeys.filter((k) => k.startsWith(prefix));
   }
 
   async getTotalSize(): Promise<number> {

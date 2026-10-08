@@ -10,7 +10,7 @@ import type { IndexAdapter } from "./index-storage.js";
  * sidecars, the idle-decay marker - is transparently prefixed with `${ns}::`
  * before it reaches the underlying adapter. This guarantees two caches sharing
  * one backend (IndexedDB, Cache API, OPFS, Redis, SQLite, memory, …) never
- * collide on data, and that each cache's `getTotalSize()`/`listKeys()` (which
+ * collide on data, and that each cache's `getTotalSize()`/`listCacheKeys()` (which
  * the eviction budget reads) only see their own namespace.
  *
  * Wrapping once at construction means every downstream component (RangeStore,
@@ -53,19 +53,19 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
     exists: (cacheKey) => inner.exists(p(cacheKey)),
     getSize: (cacheKey) => inner.getSize(p(cacheKey)),
 
-    async listKeys(filter?: string): Promise<string[]> {
-      const keys = await inner.listKeys(prefix + (filter ?? ""));
+    async listCacheKeys(filter?: string): Promise<string[]> {
+      const cacheKeys = await inner.listCacheKeys(prefix + (filter ?? ""));
       // Only surface keys in this namespace, with the prefix stripped so callers
       // see logical keys (round-trips back through `p()` on the next op).
-      return keys.filter((k) => k.startsWith(prefix)).map(strip);
+      return cacheKeys.filter((k) => k.startsWith(prefix)).map(strip);
     },
 
     async getTotalSize(): Promise<number> {
       // Scope the budget to this namespace - a shared backend's other caches
       // must not inflate this one's eviction budget.
-      const keys = await inner.listKeys(prefix);
+      const cacheKeys = await inner.listCacheKeys(prefix);
       let total = 0;
-      for (const k of keys) {
+      for (const k of cacheKeys) {
         if (!k.startsWith(prefix)) continue;
         total += (await inner.getSize(k)) ?? 0;
       }
@@ -159,8 +159,8 @@ export function createNamespacedIndexAdapter(inner: IndexAdapter, ns: string): I
   }
   if (inner.evictionCandidates) {
     adapter.evictionCandidates = async (policy, descriptor, count, filters) => {
-      const keys = await inner.evictionCandidates!(policy, descriptor, count, filters);
-      return keys.map(strip);
+      const cacheKeys = await inner.evictionCandidates!(policy, descriptor, count, filters);
+      return cacheKeys.map(strip);
     };
   }
 

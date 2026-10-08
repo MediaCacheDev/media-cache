@@ -27,7 +27,7 @@ export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
  *   Service Worker) dispatches on this, never on how it was configured.
  * - `fragments`   - `chunked` mode: the individually-stored fragment blobs
  *   (`${cacheKey}:range:${fromBytes}-${toBytes}`). Lets reads locate the backing blobs
- *   directly from the manifest instead of a per-read `listKeys()` scan.
+ *   directly from the manifest instead of a per-read `listCacheKeys()` scan.
  * - `segments`    - `segmented` mode: the segment indices that hold data
  *   (blobs live at `${cacheKey}:seg:${n}`). `segmentSize` records the unit.
  * - `totalSize` / `contentType` - folded in from the old `.meta` sidecar so

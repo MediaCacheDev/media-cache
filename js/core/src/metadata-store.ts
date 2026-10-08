@@ -86,9 +86,9 @@ interface ResolvedCoherence {
 export class MetadataStore {
   private cache = new Map<string, CacheEntry>();
   /** Keys whose entry changed since the last flush (upsert/access/stale). */
-  private dirtyKeys = new Set<string>();
+  private dirtyCacheKeys = new Set<string>();
   /** Keys removed since the last flush (delete/clear/chunk removal). */
-  private removedKeys = new Set<string>();
+  private removedCacheKeys = new Set<string>();
   /**
    * Tier-2 only: packed-table chunk ids changed / removed since the last flush,
    * grouped by parent. A chunk mutation on a tier-2 backend dirties ONLY its
@@ -230,14 +230,14 @@ export class MetadataStore {
 
   private markDirty(cacheKey: string): void {
     this.chunkParentsStale = true;
-    this.dirtyKeys.add(cacheKey);
-    this.removedKeys.delete(cacheKey);
+    this.dirtyCacheKeys.add(cacheKey);
+    this.removedCacheKeys.delete(cacheKey);
   }
 
   private markRemoved(cacheKey: string): void {
     this.chunkParentsStale = true;
-    this.removedKeys.add(cacheKey);
-    this.dirtyKeys.delete(cacheKey);
+    this.removedCacheKeys.add(cacheKey);
+    this.dirtyCacheKeys.delete(cacheKey);
     // A removed parent's chunk records go with it (adapter deleteEntry does not
     // cascade into the tier-2 chunk store).
     if (this.chunksGranular) {
@@ -278,15 +278,15 @@ export class MetadataStore {
   /** Anything pending a write-back. */
   private get hasPending(): boolean {
     return (
-      this.dirtyKeys.size > 0 ||
-      this.removedKeys.size > 0 ||
+      this.dirtyCacheKeys.size > 0 ||
+      this.removedCacheKeys.size > 0 ||
       this.dirtyChunks.size > 0 ||
       this.removedChunks.size > 0
     );
   }
 
   private get pendingCount(): number {
-    return this.dirtyKeys.size + this.removedKeys.size + this.pendingChunkCount;
+    return this.dirtyCacheKeys.size + this.removedCacheKeys.size + this.pendingChunkCount;
   }
 
   /**
@@ -400,10 +400,10 @@ export class MetadataStore {
     if (!this.hasPending) return;
 
     if (this.granular) {
-      const dirty = [...this.dirtyKeys];
-      const removed = [...this.removedKeys];
-      this.dirtyKeys.clear();
-      this.removedKeys.clear();
+      const dirty = [...this.dirtyCacheKeys];
+      const removed = [...this.removedCacheKeys];
+      this.dirtyCacheKeys.clear();
+      this.removedCacheKeys.clear();
       for (const cacheKey of removed) {
         await this.indexStorage.deleteEntry?.(cacheKey);
       }
@@ -444,8 +444,8 @@ export class MetadataStore {
     // Blob tier: the in-memory Map is authoritative; write it whole.
     const entries = Array.from(this.cache.values());
     await this.indexStorage.setBlob(this.indexKey, JSON.stringify(entries));
-    this.dirtyKeys.clear();
-    this.removedKeys.clear();
+    this.dirtyCacheKeys.clear();
+    this.removedCacheKeys.clear();
   }
 
   /**
@@ -522,7 +522,7 @@ export class MetadataStore {
       const last = this.lastReadAt.get(cacheKey) ?? 0;
       if (now - last < this.coherence.staleMs) return;
     }
-    if (this.dirtyKeys.has(cacheKey) || this.removedKeys.has(cacheKey)) return;
+    if (this.dirtyCacheKeys.has(cacheKey) || this.removedCacheKeys.has(cacheKey)) return;
 
     try {
       const backend = await this.indexStorage.getEntry?.(cacheKey);
@@ -990,9 +990,9 @@ export class MetadataStore {
 
     // Over-fetch to absorb host-side post-filtering (protected / raced keys).
     const fetchCount = Math.min(count * 2 + 8, 256);
-    let keys: string[];
+    let cacheKeys: string[];
     try {
-      keys = await this.indexStorage.evictionCandidates(
+      cacheKeys = await this.indexStorage.evictionCandidates(
         this.evictionPolicy!,
         descriptor,
         fetchCount,
@@ -1006,10 +1006,10 @@ export class MetadataStore {
       this.queryPushdownDisabled = true;
       return null;
     }
-    if (keys.length === 0) return null;
+    if (cacheKeys.length === 0) return null;
 
     const usable: CacheEntry[] = [];
-    for (const cacheKey of keys) {
+    for (const cacheKey of cacheKeys) {
       const entry = this.cache.get(cacheKey);
       if (!entry) continue; // raced delete since the flush
       if (entry.parentCacheKey) continue; // backend must only rank top-level rows

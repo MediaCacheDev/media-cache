@@ -26,18 +26,18 @@ describe("FilesystemStorageAdapter - logical keys", () => {
   });
 
   for (const layout of ["mirror", "hashed", "flat"] as StorageLayout[]) {
-    it(`listKeys returns the exact cache key, not the on-disk path (${layout})`, async () => {
+    it(`listCacheKeys returns the exact cache key, not the on-disk path (${layout})`, async () => {
       const storage = new FilesystemStorageAdapter({ directory: dir, layout });
       await storage.write(URL_KEY, bytes(10));
 
-      expect(await storage.listKeys()).toEqual([URL_KEY]);
+      expect(await storage.listCacheKeys()).toEqual([URL_KEY]);
     });
 
-    it(`a key listed by listKeys can be read back (${layout})`, async () => {
+    it(`a key listed by listCacheKeys can be read back (${layout})`, async () => {
       const storage = new FilesystemStorageAdapter({ directory: dir, layout });
       await storage.write(URL_KEY, bytes(10));
 
-      const [listed] = await storage.listKeys();
+      const [listed] = await storage.listCacheKeys();
       expect(await storage.read(listed)).not.toBeNull();
     });
   }
@@ -47,7 +47,7 @@ describe("FilesystemStorageAdapter - logical keys", () => {
     const cacheKey = `mediacache::${URL_KEY}`;
     await storage.write(cacheKey, bytes(10));
 
-    expect(await storage.listKeys()).toEqual([cacheKey]);
+    expect(await storage.listCacheKeys()).toEqual([cacheKey]);
   });
 });
 
@@ -73,16 +73,16 @@ describe("FilesystemStorageAdapter - namespaced (how the cache actually uses it)
     expect(await ns.getTotalSize()).toBe(300);
   });
 
-  it("listKeys surfaces the logical key so clear() and sync() can act on it", async () => {
+  it("listCacheKeys surfaces the logical key so clear() and sync() can act on it", async () => {
     await ns.write(URL_KEY, bytes(10));
 
-    expect(await ns.listKeys()).toEqual([URL_KEY]);
+    expect(await ns.listCacheKeys()).toEqual([URL_KEY]);
   });
 
   it("keys listed through the namespace are deletable", async () => {
     await ns.write(URL_KEY, bytes(10));
 
-    for (const cacheKey of await ns.listKeys()) await ns.delete(cacheKey);
+    for (const cacheKey of await ns.listCacheKeys()) await ns.delete(cacheKey);
 
     expect(await ns.exists(URL_KEY)).toBe(false);
     expect(await ns.getTotalSize()).toBe(0);
@@ -162,7 +162,7 @@ describe("FilesystemStorageAdapter - content type", () => {
     await storage.write(URL_KEY, bytes(4), { contentType: "image/jpeg" });
     await storage.delete(URL_KEY);
 
-    expect(await storage.listKeys()).toEqual([]);
+    expect(await storage.listCacheKeys()).toEqual([]);
     expect(await storage.getTotalSize()).toBe(0);
     expect(await readdir(dir, { recursive: true })).not.toContain(
       expect.stringContaining("hero.jpg"),

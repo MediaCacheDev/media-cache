@@ -183,13 +183,13 @@ test.describe('Capacitor Web - Handle (cache.getLive)', () => {
   test('handle.on(downloadProgress) is per-key and carries byte fields', async ({ page }) => {
     const r = await run(page, 'handle-on-progress');
     expect(r.ok, r.error).toBe(true);
-    const d = r.data as { allKeysMatch: boolean };
+    const d = r.data as { allCacheKeysMatch: boolean };
     // Zero-event runs are tolerated on impossibly-fast loopback; what
     // we pin is "every event we DID get matches this key" (per-key
     // filter) and that the wire payload includes `bytesReceived` on
     // at least one event when any fired (the op encodes both into
     // `ok`).
-    expect(d.allKeysMatch).toBe(true);
+    expect(d.allCacheKeysMatch).toBe(true);
   });
 
   test('handle.once(downloadCompleted) resolves on terminal event', async ({ page }) => {

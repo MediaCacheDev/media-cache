@@ -1114,7 +1114,7 @@ describe('NativeMediaCache', () => {
       expect(await cache.invalidateMany(['a', 'b', 'gone'])).toBe(2);
       expect(mockNative.invalidateMany).toHaveBeenCalledWith({
         cacheId: 'cache-invalidate-many',
-        keys: ['a', 'b', 'gone'],
+        cacheKeys: ['a', 'b', 'gone'],
       });
 
       // Nothing to ask native about, so the bridge is left alone.

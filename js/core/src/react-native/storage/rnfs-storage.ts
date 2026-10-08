@@ -128,15 +128,15 @@ export class RNFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
+  async listCacheKeys(prefix?: string): Promise<string[]> {
     const files = await readdirRecursiveRNFS(this.fs, this.baseDir);
-    const keys = files.map((f) =>
+    const cacheKeys = files.map((f) =>
       f.startsWith(this.baseDir + "/")
         ? f.slice(this.baseDir.length + 1)
         : f
     );
-    if (!prefix) return keys;
-    return keys.filter((k) => k.startsWith(prefix));
+    if (!prefix) return cacheKeys;
+    return cacheKeys.filter((k) => k.startsWith(prefix));
   }
 
   async getTotalSize(): Promise<number> {

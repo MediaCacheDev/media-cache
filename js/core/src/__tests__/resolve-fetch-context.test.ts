@@ -19,7 +19,7 @@ const dummyStorage: StorageAdapter = {
   async getSize() {
     return null;
   },
-  async listKeys() {
+  async listCacheKeys() {
     return [];
   },
   async getTotalSize() {

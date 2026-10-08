@@ -866,18 +866,18 @@ describe("MediaCache Integration", () => {
     // attached to the same event type.
     assert.strictEqual(
       r.data?.downloadStartedCount,
-      r.data?.distinctKeys,
-      `expected exactly ${r.data?.distinctKeys} downloadStarted, got ${r.data?.downloadStartedCount} (native-bridge fan-out regression?)`,
+      r.data?.distinctCacheKeys,
+      `expected exactly ${r.data?.distinctCacheKeys} downloadStarted, got ${r.data?.downloadStartedCount} (native-bridge fan-out regression?)`,
     );
     assert.strictEqual(
       r.data?.downloadCompletedCount,
-      r.data?.distinctKeys,
-      `expected exactly ${r.data?.distinctKeys} downloadCompleted, got ${r.data?.downloadCompletedCount} (native-bridge fan-out regression?)`,
+      r.data?.distinctCacheKeys,
+      `expected exactly ${r.data?.distinctCacheKeys} downloadCompleted, got ${r.data?.downloadCompletedCount} (native-bridge fan-out regression?)`,
     );
     assert.strictEqual(
       r.data?.cacheHitCount,
-      r.data?.distinctKeys * (r.data?.opsPerKey - 1),
-      `expected exactly ${r.data?.distinctKeys * (r.data?.opsPerKey - 1)} cacheHit, got ${r.data?.cacheHitCount} (native-bridge fan-out regression?)`,
+      r.data?.distinctCacheKeys * (r.data?.opsPerKey - 1),
+      `expected exactly ${r.data?.distinctCacheKeys * (r.data?.opsPerKey - 1)} cacheHit, got ${r.data?.cacheHitCount} (native-bridge fan-out regression?)`,
     );
     assert.strictEqual(
       r.data?.orderingViolations,
@@ -895,7 +895,7 @@ describe("MediaCache Integration", () => {
       `JS totalRequests (${r.data?.jsTotalRequests}) must match native (${r.data?.nativeTotalRequests})`,
     );
     assert.strictEqual(r.data?.allJsKeysInNative, true, "every JS-tracked key must be in native index");
-    assert.strictEqual(r.data?.allNativeKeysInJs, true, "every native-index key must be in JS snapshot");
+    assert.strictEqual(r.data?.allNativeCacheKeysInJs, true, "every native-index key must be in JS snapshot");
   });
 
   // Closes the C13 audit gap (PRE_RELEASE_AUDIT). Native SDKs ship a
@@ -1546,7 +1546,7 @@ describe("MediaCache Integration", () => {
     // the op already encodes into `ok`. We additionally pin the
     // `bytesReceived` wire field - a regression here would mean
     // `MediaCacheModule` lost the field on iOS or Android.
-    assert.strictEqual((r.data as any)?.allKeysMatch, true);
+    assert.strictEqual((r.data as any)?.allCacheKeysMatch, true);
   });
 
   it("handle.once(downloadCompleted): resolves on terminal event", async () => {
@@ -1595,7 +1595,7 @@ describe("MediaCache Integration", () => {
     // here.
     assert.strictEqual(data?.resolved, data?.N, "every caller must settle");
     assert.strictEqual(
-      data?.distinctKeys,
+      data?.distinctCacheKeys,
       data?.N,
       "each distinct URL should land as its own entry",
     );

@@ -1643,19 +1643,19 @@ const TestRunnerPage: React.FC = () => {
             (e) => e.type === 'cacheHit',
           ).length;
 
-          const startedKeys = new Set(
+          const startedCacheKeys = new Set(
             events.filter((e) => e.type === 'downloadStarted').map((e) => e.cacheKey),);
-          const completedKeys = new Set(
+          const completedCacheKeys = new Set(
             events.filter((e) => e.type === 'downloadCompleted').map((e) => e.cacheKey),);
-          const hitKeys = new Set(
+          const hitCacheKeys = new Set(
             events.filter((e) => e.type === 'cacheHit').map((e) => e.cacheKey),);
-          const missingStarted = urls.filter((u) => !startedKeys.has(u));
-          const missingCompleted = urls.filter((u) => !completedKeys.has(u));
-          const missingHit = urls.filter((u) => !hitKeys.has(u));
+          const missingStarted = urls.filter((u) => !startedCacheKeys.has(u));
+          const missingCompleted = urls.filter((u) => !completedCacheKeys.has(u));
+          const missingHit = urls.filter((u) => !hitCacheKeys.has(u));
 
           const nativeList = await cache.listAll();
           const nativeEntryCount = nativeList.length;
-          const allKeysInNative = urls.every((u) =>
+          const allCacheKeysInNative = urls.every((u) =>
             nativeList.some((e) => e.cacheKey === u),);
 
           return {
@@ -1669,9 +1669,9 @@ const TestRunnerPage: React.FC = () => {
               downloadCompletedCount === N &&
               cacheHitCount === N * (K - 1) &&
               nativeEntryCount >= N &&
-              allKeysInNative,
+              allCacheKeysInNative,
             data: {
-              distinctKeys: N,
+              distinctCacheKeys: N,
               opsPerKey: K,
               onSubsPerType: M,
               totalOps: N * K,
@@ -1685,7 +1685,7 @@ const TestRunnerPage: React.FC = () => {
               missingCompleted: missingCompleted.length,
               missingHit: missingHit.length,
               nativeEntryCount,
-              allKeysInNative,
+              allCacheKeysInNative,
             },
           };
         } finally {
@@ -3279,7 +3279,7 @@ const TestRunnerPage: React.FC = () => {
           ok: !!result && allMatch,
           data: {
             eventCount: events.length,
-            allKeysMatch: allMatch,
+            allCacheKeysMatch: allMatch,
             anyHasBytes: events.some((e) => e.bytesReceived > 0),
             first: events[0] ?? null,
             last: events[events.length - 1] ?? null,
@@ -3359,16 +3359,16 @@ const TestRunnerPage: React.FC = () => {
             cache.get(`${TEST_URL_A}?${token}=${i}&__delay_ms=150`),
           ),);
         const sizes = results.map((r) => r?.sizeBytes ?? 0);
-        const keys = new Set(results.map((r) => r?.cacheKey ?? ''));
+        const cacheKeys = new Set(results.map((r) => r?.cacheKey ?? ''));
         // Work waiting its turn must not mean work lost: a call that never
         // settles hangs the op until the flow times out, one that settles empty
         // fails here.
         return {
-          ok: results.length === N && sizes.every((s) => s > 0) && keys.size === N,
+          ok: results.length === N && sizes.every((s) => s > 0) && cacheKeys.size === N,
           data: {
             N,
             resolved: results.length,
-            distinctKeys: keys.size,
+            distinctCacheKeys: cacheKeys.size,
             smallestSizeBytes: Math.min(...sizes),
           },
         };

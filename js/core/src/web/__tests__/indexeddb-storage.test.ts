@@ -49,27 +49,27 @@ describe("IndexedDBStorageAdapter", () => {
     expect(await storage.getSize("sized")).toBe(42);
   });
 
-  it("listKeys returns all string keys", async () => {
+  it("listCacheKeys returns all string keys", async () => {
     await storage.write("alpha", new ArrayBuffer(1));
     await storage.write("beta", new ArrayBuffer(1));
     await storage.write("gamma", new ArrayBuffer(1));
 
-    const keys = await storage.listKeys();
-    expect(keys).toContain("alpha");
-    expect(keys).toContain("beta");
-    expect(keys).toContain("gamma");
-    expect(keys).toHaveLength(3);
+    const cacheKeys = await storage.listCacheKeys();
+    expect(cacheKeys).toContain("alpha");
+    expect(cacheKeys).toContain("beta");
+    expect(cacheKeys).toContain("gamma");
+    expect(cacheKeys).toHaveLength(3);
   });
 
-  it("listKeys with prefix filters results", async () => {
+  it("listCacheKeys with prefix filters results", async () => {
     await storage.write("images/a.jpg", new ArrayBuffer(1));
     await storage.write("images/b.jpg", new ArrayBuffer(1));
     await storage.write("videos/c.mp4", new ArrayBuffer(1));
 
-    const imageKeys = await storage.listKeys("images/");
-    expect(imageKeys).toHaveLength(2);
-    expect(imageKeys).toContain("images/a.jpg");
-    expect(imageKeys).toContain("images/b.jpg");
+    const imageCacheKeys = await storage.listCacheKeys("images/");
+    expect(imageCacheKeys).toHaveLength(2);
+    expect(imageCacheKeys).toContain("images/a.jpg");
+    expect(imageCacheKeys).toContain("images/b.jpg");
   });
 
   it("getTotalSize sums all entries", async () => {
@@ -87,7 +87,7 @@ describe("IndexedDBStorageAdapter", () => {
 
     await storage.clear();
 
-    expect(await storage.listKeys()).toHaveLength(0);
+    expect(await storage.listCacheKeys()).toHaveLength(0);
     expect(await storage.exists("a")).toBe(false);
   });
 

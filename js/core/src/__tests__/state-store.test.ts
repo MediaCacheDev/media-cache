@@ -159,10 +159,10 @@ describe("createCacheStore", () => {
 
     await cache.get("https://cdn.example.com/track.jpg");
 
-    const downloadKeys = snapshots
+    const downloadCacheKeys = snapshots
       .map((s) => Object.keys(s.downloads))
-      .filter((keys) => keys.length > 0);
-    expect(downloadKeys.length).toBeGreaterThan(0);
+      .filter((cacheKeys) => cacheKeys.length > 0);
+    expect(downloadCacheKeys.length).toBeGreaterThan(0);
 
     const lastSnap = snapshots[snapshots.length - 1];
     const cacheKey = Object.keys(lastSnap.downloads)[0];
@@ -173,10 +173,10 @@ describe("createCacheStore", () => {
     await cache.get("https://cdn.example.com/done.jpg");
 
     const snap = store.getSnapshot();
-    const keys = Object.keys(snap.downloads);
-    expect(keys.length).toBeGreaterThanOrEqual(1);
+    const cacheKeys = Object.keys(snap.downloads);
+    expect(cacheKeys.length).toBeGreaterThanOrEqual(1);
 
-    const download = snap.downloads[keys[0]];
+    const download = snap.downloads[cacheKeys[0]];
     expect(download.status).toBe("complete");
     expect(download.percent).toBe(1);
   });

@@ -141,9 +141,9 @@ describe("CacheApiIndexAdapter", () => {
       offset: 0, length: 10, lastAccessedAt: 1, accessCount: 0, createdAt: 1,
     });
 
-    const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.cacheKey);
-    expect(keys.sort()).toEqual(["x", "y"]);
+    const cacheKeys: string[] = [];
+    for await (const e of index.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys.sort()).toEqual(["x", "y"]);
   });
 
   it("tier-2 putChunk / getChunks / deleteChunk keyed per parent", async () => {
@@ -170,9 +170,9 @@ describe("CacheApiIndexAdapter", () => {
     await index.putEntry(makeEntry(nasty));
     expect((await index.getEntry(nasty))?.cacheKey).toBe(nasty);
 
-    const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.cacheKey);
-    expect(keys).toEqual([nasty]);
+    const cacheKeys: string[] = [];
+    for await (const e of index.iterate()) cacheKeys.push(e.cacheKey);
+    expect(cacheKeys).toEqual([nasty]);
 
     const meta = { offset: 0, length: 4, lastAccessedAt: 1, accessCount: 0, createdAt: 1 };
     await index.putChunk(nasty, "0-4", meta);

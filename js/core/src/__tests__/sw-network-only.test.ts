@@ -98,6 +98,6 @@ describe("SW under network-only", () => {
     const [call] = networkFetch.mock.calls;
     expect(requestedUrl(call)).toBe("https://cdn.example.com/signed.mp4?sig=abc");
     expect((call[1] as RequestInit).headers).toEqual({ Range: "bytes=10-19" });
-    expect((await storage.listKeys()).some((k) => k.includes("movie-1"))).toBe(false);
+    expect((await storage.listCacheKeys()).some((k) => k.includes("movie-1"))).toBe(false);
   });
 });

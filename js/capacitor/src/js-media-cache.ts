@@ -357,8 +357,8 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     return this._cache.invalidate(cacheKey);
   }
 
-  invalidateMany(keys: string[]): Promise<number> {
-    return this._cache.invalidateMany(keys);
+  invalidateMany(cacheKeys: string[]): Promise<number> {
+    return this._cache.invalidateMany(cacheKeys);
   }
 
   invalidateByTag(tag: string): Promise<number> {

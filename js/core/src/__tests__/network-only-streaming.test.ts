@@ -54,7 +54,7 @@ function rangeOrigin(data: ArrayBuffer) {
 /** Every stored key that belongs to the video, with its bytes. */
 async function storedFor(storage: MemoryStorageAdapter, url: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const cacheKey of await storage.listKeys()) {
+  for (const cacheKey of await storage.listCacheKeys()) {
     if (!cacheKey.includes(url)) continue;
     const data = await storage.read(cacheKey);
     out.set(cacheKey, data ? Array.from(new Uint8Array(data)).join(",") : "");
@@ -124,7 +124,7 @@ describe("network-only streaming session", () => {
     expect(session.totalSize).toBe(FILE_SIZE);
     const read = await session.readRange(1000, 2000);
     expect(new Uint8Array(read!)).toEqual(new Uint8Array(patterned(FILE_SIZE).slice(1000, 2000)));
-    expect(await storage.listKeys()).toEqual([]);
+    expect(await storage.listCacheKeys()).toEqual([]);
     expect(onRangeWritten).not.toHaveBeenCalled();
     expect(onMetadataUpdate).not.toHaveBeenCalled();
   });

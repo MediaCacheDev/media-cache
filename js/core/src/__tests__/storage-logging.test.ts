@@ -42,7 +42,7 @@ describe("storage adapter logging", () => {
       }),
     });
 
-    await expect(store.listKeys()).resolves.toEqual([]);
+    await expect(store.listCacheKeys()).resolves.toEqual([]);
     expect(logger.records[0]).toMatchObject({
       level: "warn",
       event: "storage.read_failed",
@@ -54,7 +54,7 @@ describe("storage adapter logging", () => {
     let calls = 0;
     const { store, logger } = adapter({
       ls: vi.fn(async () => {
-        // The first call (listKeys in ensureDir path) succeeds; the total fails.
+        // The first call (listCacheKeys in ensureDir path) succeeds; the total fails.
         calls += 1;
         throw new Error("EIO");
       }),
@@ -73,7 +73,7 @@ describe("storage adapter logging", () => {
   it("stays silent on the happy path", async () => {
     const { store, logger } = adapter();
 
-    await store.listKeys();
+    await store.listCacheKeys();
     await store.getTotalSize();
 
     expect(logger.records).toEqual([]);
@@ -88,7 +88,7 @@ describe("storage adapter logging", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const store = new BlobUtilStorageAdapter({ blobUtil } as never);
 
-    await expect(store.listKeys()).resolves.toEqual([]);
+    await expect(store.listCacheKeys()).resolves.toEqual([]);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });

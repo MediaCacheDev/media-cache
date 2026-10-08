@@ -516,10 +516,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // Keys currently being traced above the cache's level, by `logLevel` on a
   // single call. Ref-counted, because two concurrent gets for one key may ask
   // for different levels and the more verbose one should win while it lasts.
-  const tracedKeys = new Map<string, { level: LogLevel; claims: number }>();
+  const tracedCacheKeys = new Map<string, { level: LogLevel; claims: number }>();
   const busLog = logBusEvents(emitter, log, {
     sizeOf: (cacheKey) => metadata.get(cacheKey)?.size,
-    levelFor: (cacheKey) => tracedKeys.get(cacheKey)?.level,
+    levelFor: (cacheKey) => tracedCacheKeys.get(cacheKey)?.level,
   });
 
   /**
@@ -529,9 +529,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    */
   function traceKey(cacheKey: string, level: LogLevel): () => void {
     const releaseVerbose = busLog.retainVerbose();
-    const existing = tracedKeys.get(cacheKey);
+    const existing = tracedCacheKeys.get(cacheKey);
     if (existing === undefined) {
-      tracedKeys.set(cacheKey, { level, claims: 1 });
+      tracedCacheKeys.set(cacheKey, { level, claims: 1 });
     } else {
       existing.claims += 1;
       if (LOG_LEVELS[level] < LOG_LEVELS[existing.level]) existing.level = level;
@@ -541,8 +541,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (released) return;
       released = true;
       releaseVerbose();
-      const entry = tracedKeys.get(cacheKey);
-      if (entry !== undefined && --entry.claims === 0) tracedKeys.delete(cacheKey);
+      const entry = tracedCacheKeys.get(cacheKey);
+      if (entry !== undefined && --entry.claims === 0) tracedCacheKeys.delete(cacheKey);
     };
   }
 
@@ -1702,23 +1702,23 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     await eviction.evict(cacheKey, "manual");
   }
 
-  async function invalidateMany(keys: string[]): Promise<number> {
+  async function invalidateMany(cacheKeys: string[]): Promise<number> {
     await ensureInitialized();
     let removed = 0;
-    for (const cacheKey of keys) {
+    for (const cacheKey of cacheKeys) {
       if (metadata.get(cacheKey) !== null) removed++;
       await eviction.evict(cacheKey, "manual");
     }
     return removed;
   }
 
-  async function deleteMany(keys: string[]): Promise<void> {
-    await invalidateMany(keys);
+  async function deleteMany(cacheKeys: string[]): Promise<void> {
+    await invalidateMany(cacheKeys);
   }
 
   async function clear(): Promise<void> {
     await ensureInitialized();
-    const allKeys = await config.storage.listKeys();
+    const allKeys = await config.storage.listCacheKeys();
     for (const cacheKey of allKeys) {
       await config.storage.delete(cacheKey);
     }
@@ -2041,10 +2041,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function clearFailures(): Promise<number> {
     await ensureInitialized();
-    const keys = metadata.getFailures().map((entry) => entry.cacheKey);
-    for (const cacheKey of keys) metadata.clearFailure(cacheKey);
-    if (keys.length > 0) await metadata.persist();
-    return keys.length;
+    const cacheKeys = metadata.getFailures().map((entry) => entry.cacheKey);
+    for (const cacheKey of cacheKeys) metadata.clearFailure(cacheKey);
+    if (cacheKeys.length > 0) await metadata.persist();
+    return cacheKeys.length;
   }
 
   const RANGEMAP_SUFFIX = ":rangemap";
@@ -2209,7 +2209,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
     }
 
-    const allKeys = await config.storage.listKeys();
+    const allKeys = await config.storage.listCacheKeys();
     for (const cacheKey of allKeys) {
       if (isInternalKey(cacheKey)) continue;
 
@@ -2740,10 +2740,10 @@ export interface MediaCache {
    * Invalidate known keys in one call. Returns how many of them had an entry,
    * so a caller working from stale state learns what was actually there.
    */
-  invalidateMany(keys: string[]): Promise<number>;
+  invalidateMany(cacheKeys: string[]): Promise<number>;
   delete(cacheKey: string): Promise<void>;
   /** Alias of {@link invalidateMany} that discards the count. */
-  deleteMany(keys: string[]): Promise<void>;
+  deleteMany(cacheKeys: string[]): Promise<void>;
   pin(cacheKey: string): Promise<void>;
   unpin(cacheKey: string): Promise<void>;
   /**

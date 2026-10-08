@@ -61,10 +61,10 @@ export class MemoryStorageAdapter implements StorageAdapter {
     return data ? data.byteLength : null;
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
-    const keys = Array.from(this.store.keys());
-    if (!prefix) return keys;
-    return keys.filter((k) => k.startsWith(prefix));
+  async listCacheKeys(prefix?: string): Promise<string[]> {
+    const cacheKeys = Array.from(this.store.keys());
+    if (!prefix) return cacheKeys;
+    return cacheKeys.filter((k) => k.startsWith(prefix));
   }
 
   async getTotalSize(): Promise<number> {

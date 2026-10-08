@@ -417,11 +417,11 @@ describe("JsMediaCache", () => {
     });
 
     it("handle.on filters to the handle's key", async () => {
-      const keys: string[] = [];
+      const cacheKeys: string[] = [];
       const handle = cache.get(URL_A);
-      handle.on("downloadCompleted", (e) => keys.push(e.cacheKey));
+      handle.on("downloadCompleted", (e) => cacheKeys.push(e.cacheKey));
       await Promise.all([handle, cache.get(URL_B)]);
-      await vi.waitFor(() => expect(keys).toEqual([URL_A]));
+      await vi.waitFor(() => expect(cacheKeys).toEqual([URL_A]));
     });
 
     it("carries the negative-cache fields on the failure events", async () => {

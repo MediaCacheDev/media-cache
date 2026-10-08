@@ -1713,10 +1713,10 @@ export class NativeMediaCache implements MediaCache {
    * entry. One bridge crossing rather than one per key, and the index rows
    * drop together.
    */
-  async invalidateMany(keys: string[]): Promise<number> {
+  async invalidateMany(cacheKeys: string[]): Promise<number> {
     this.ensureAlive();
-    if (keys.length === 0) return 0;
-    return this._nm.invalidateMany(this._instanceId, keys);
+    if (cacheKeys.length === 0) return 0;
+    return this._nm.invalidateMany(this._instanceId, cacheKeys);
   }
 
   async invalidateByTag(tag: string): Promise<number> {

@@ -233,9 +233,9 @@ describe("JsMediaCache - real integration", () => {
       await b.get(URL_B);
       const entries = await b.listAll();
       expect(entries.length).toBe(2);
-      const keys = entries.map((e) => e.cacheKey);
-      expect(keys).toContain(URL_A);
-      expect(keys).toContain(URL_B);
+      const cacheKeys = entries.map((e) => e.cacheKey);
+      expect(cacheKeys).toContain(URL_A);
+      expect(cacheKeys).toContain(URL_B);
       b.destroy();
     });
 

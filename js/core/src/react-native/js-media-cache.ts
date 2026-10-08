@@ -480,8 +480,8 @@ export class JsMediaCache implements MediaCache {
     urls.add(url);
   }
 
-  invalidateMany(keys: string[]): Promise<number> {
-    return this._cache.invalidateMany(keys);
+  invalidateMany(cacheKeys: string[]): Promise<number> {
+    return this._cache.invalidateMany(cacheKeys);
   }
 
   invalidateByTag(tag: string): Promise<number> {

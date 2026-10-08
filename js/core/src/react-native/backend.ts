@@ -568,7 +568,7 @@ export interface MediaCache {
    * the keys had an entry, so a caller working from stale state learns what
    * was actually there.
    */
-  invalidateMany(keys: string[]): Promise<number>;
+  invalidateMany(cacheKeys: string[]): Promise<number>;
 
   /** Remove every entry carrying this tag. Resolves the number removed. */
   invalidateByTag(tag: string): Promise<number>;

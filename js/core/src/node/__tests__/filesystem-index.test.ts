@@ -243,7 +243,7 @@ describe("FilesystemStorageAdapter.createIndexAdapter", () => {
     await index.putEntry!(makeEntry("https://cdn.test/a.jpg"));
 
     // The index must not show up as an orphaned payload to sync().
-    expect(await storage.listKeys()).toEqual(["https://cdn.test/a.jpg"]);
+    expect(await storage.listCacheKeys()).toEqual(["https://cdn.test/a.jpg"]);
     expect(await readdir(join(dir, "data-index"))).toContain("entries");
   });
 });

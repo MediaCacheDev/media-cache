@@ -358,7 +358,7 @@ function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
       const d = store.get(cacheKey);
       return d ? d.byteLength : null;
     },
-    async listKeys() {
+    async listCacheKeys() {
       return Array.from(store.keys());
     },
     async getTotalSize() {
@@ -947,7 +947,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     async delete() {},
     async exists() { return false; },
     async getSize() { return null; },
-    async listKeys() { return []; },
+    async listCacheKeys() { return []; },
     async getTotalSize() { return 0; },
   });
 
@@ -1134,7 +1134,7 @@ describe("MetadataStore: namespace isolation", () => {
       async delete(cacheKey: string) { data.delete(cacheKey); },
       async exists(cacheKey: string) { return data.has(cacheKey); },
       async getSize() { return null; },
-      async listKeys() { return [...data.keys()]; },
+      async listCacheKeys() { return [...data.keys()]; },
       async getTotalSize() { return 0; },
     };
   }

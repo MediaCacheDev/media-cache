@@ -120,9 +120,9 @@ describe("cache sync events", () => {
     expect(result.orphanedEntries).toHaveLength(3);
     expect(orphanedEvents).toHaveLength(3);
 
-    const orphanedKeys = orphanedEvents.map((e) => e.cacheKey);
+    const orphanedCacheKeys = orphanedEvents.map((e) => e.cacheKey);
     for (const url of urls) {
-      expect(orphanedKeys).toContain(url);
+      expect(orphanedCacheKeys).toContain(url);
     }
   });
 
@@ -258,7 +258,7 @@ describe("cache sync events", () => {
     await m.write("seg0", new Uint8Array(8).buffer as ArrayBuffer);
 
     // Wipe the coverage (all byte blobs + manifest) - simulate data loss.
-    for (const k of await storage.listKeys()) {
+    for (const k of await storage.listCacheKeys()) {
       if (k.startsWith(NS + KEY)) await storage.delete(k);
     }
 

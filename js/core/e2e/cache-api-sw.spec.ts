@@ -70,18 +70,18 @@ test.describe("CacheApiStorageAdapter - real browser", () => {
     expect(results.sizeFound).toBe(42);
   });
 
-  test("listKeys returns all keys", async ({ page }) => {
-    const keys = await page.evaluate(async () => {
+  test("listCacheKeys returns all keys", async ({ page }) => {
+    const cacheKeys = await page.evaluate(async () => {
       const adapter = (window as any).createCacheApiAdapter(`t-${Date.now()}`);
       await adapter.write("alpha", new ArrayBuffer(1));
       await adapter.write("beta", new ArrayBuffer(1));
       await adapter.write("gamma", new ArrayBuffer(1));
-      return adapter.listKeys();
+      return adapter.listCacheKeys();
     });
-    expect(keys).toHaveLength(3);
-    expect(keys).toContain("alpha");
-    expect(keys).toContain("beta");
-    expect(keys).toContain("gamma");
+    expect(cacheKeys).toHaveLength(3);
+    expect(cacheKeys).toContain("alpha");
+    expect(cacheKeys).toContain("beta");
+    expect(cacheKeys).toContain("gamma");
   });
 
   test("getTotalSize sums all entries", async ({ page }) => {
@@ -120,22 +120,22 @@ test.describe("CacheApiStorageAdapter - real browser", () => {
   test("handles keys with special characters", async ({ page }) => {
     const results = await page.evaluate(async () => {
       const adapter = (window as any).createCacheApiAdapter(`t-${Date.now()}`);
-      const keys = [
+      const cacheKeys = [
         "https://example.com/photo.jpg",
         "/api/media/nietzsche1.jpg",
         "cache:key:with:colons",
         "path/to/file?query=1&other=2",
       ];
-      for (const cacheKey of keys) {
+      for (const cacheKey of cacheKeys) {
         await adapter.write(cacheKey, new TextEncoder().encode(cacheKey).buffer);
       }
       const roundTripped: Record<string, string> = {};
-      for (const cacheKey of keys) {
+      for (const cacheKey of cacheKeys) {
         const data = await adapter.read(cacheKey);
         roundTripped[cacheKey] = new TextDecoder().decode(data);
       }
-      const allKeys = await adapter.listKeys();
-      return { roundTripped, keyCount: allKeys.length, expected: keys.length };
+      const allKeys = await adapter.listCacheKeys();
+      return { roundTripped, keyCount: allKeys.length, expected: cacheKeys.length };
     });
     expect(results.keyCount).toBe(results.expected);
     for (const [cacheKey, val] of Object.entries(results.roundTripped)) {

@@ -65,10 +65,10 @@ describe("FilesystemStorageAdapter", () => {
     await storage.write("a.jpg", new ArrayBuffer(1));
     await storage.write("b.jpg", new ArrayBuffer(1));
 
-    const keys = await storage.listKeys();
-    expect(keys).toHaveLength(2);
-    expect(keys).toContain("a.jpg");
-    expect(keys).toContain("b.jpg");
+    const cacheKeys = await storage.listCacheKeys();
+    expect(cacheKeys).toHaveLength(2);
+    expect(cacheKeys).toContain("a.jpg");
+    expect(cacheKeys).toContain("b.jpg");
   });
 
   it("lists keys with prefix filter", async () => {
@@ -76,7 +76,7 @@ describe("FilesystemStorageAdapter", () => {
     await storage.write("images/b.jpg", new ArrayBuffer(1));
     await storage.write("videos/c.mp4", new ArrayBuffer(1));
 
-    const images = await storage.listKeys("images/");
+    const images = await storage.listCacheKeys("images/");
     expect(images).toHaveLength(2);
   });
 

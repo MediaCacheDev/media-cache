@@ -113,16 +113,16 @@ export class ExpoStorageAdapter implements StorageAdapter {
     return info.size ?? null;
   }
 
-  async listKeys(prefix?: string): Promise<string[]> {
-    const keys = await readdirRecursiveExpo(this.fs, this.baseDir, this.baseDir);
-    if (!prefix) return keys;
-    return keys.filter((k) => k.startsWith(prefix));
+  async listCacheKeys(prefix?: string): Promise<string[]> {
+    const cacheKeys = await readdirRecursiveExpo(this.fs, this.baseDir, this.baseDir);
+    if (!prefix) return cacheKeys;
+    return cacheKeys.filter((k) => k.startsWith(prefix));
   }
 
   async getTotalSize(): Promise<number> {
-    const keys = await this.listKeys();
+    const cacheKeys = await this.listCacheKeys();
     let total = 0;
-    for (const cacheKey of keys) {
+    for (const cacheKey of cacheKeys) {
       const size = await this.getSize(cacheKey);
       if (size !== null) total += size;
     }

@@ -75,7 +75,7 @@ describe("cache.stream()", () => {
     await handle.ready;
 
     // Manifest persisted under the cache's namespace (`${ns}::${cacheKey}:rangemap`)
-    // - the SW discovers the prefix via listKeys (see sw/handler.ts).
+    // - the SW discovers the prefix via listCacheKeys (see sw/handler.ts).
     const manifest = await storage.read(`mediacache::${handle.cacheKey}:rangemap`);
     expect(manifest).not.toBeNull();
 
