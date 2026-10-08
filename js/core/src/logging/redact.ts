@@ -57,8 +57,8 @@ export function redactHeaders(headers: Record<string, unknown>): Record<string, 
 }
 
 /** `url`, and anything else whose name ends in "url" - `manifestUrl`, `baseURL`. */
-function isUrlField(key: string): boolean {
-  return key.length >= 3 && key.slice(-3).toLowerCase() === "url";
+function isUrlField(cacheKey: string): boolean {
+  return cacheKey.length >= 3 && cacheKey.slice(-3).toLowerCase() === "url";
 }
 
 /**
@@ -72,9 +72,9 @@ function isUrlField(key: string): boolean {
  * An app-authored key like `video?id=7` has no scheme and is left alone -
  * mangling it would cost correlation and buy no safety.
  */
-function needsRedaction(key: string, value: string): boolean {
+function needsRedaction(cacheKey: string, value: string): boolean {
   if (!value.includes("?") && !value.includes("@")) return false;
-  return isUrlField(key) || value.includes("://");
+  return isUrlField(cacheKey) || value.includes("://");
 }
 
 export type Redactor = (context?: LogContext) => LogContext | undefined;

@@ -31,9 +31,9 @@ import type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";
-import { subscribeKeyThrottled } from "../state-store.js";
+import { subscribeCacheKeyThrottled } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
 import { CacheObservable } from "./observable.js";
 import type { MediaCache } from "../media-cache.js";
@@ -186,26 +186,26 @@ export class MediaCacheService {
   }
 
   /**
-   * Observable that emits the latest {@link DownloadState} for `key`
+   * Observable that emits the latest {@link DownloadState} for `cacheKey`
    * (or `null` if no download exists for this key) every time the
    * store fires an event for this key.
    *
-   * Backed by {@link CacheStore.subscribeKey} - events for unrelated
+   * Backed by {@link CacheStore.subscribeCacheKey} - events for unrelated
    * keys are skipped at the dispatch layer, so this observable stays
-   * quiet for everything except `key`.
+   * quiet for everything except `cacheKey`.
    *
    * Cross-framework parity with `useCacheDownload` (React / Preact /
    * RN / Vue), `createCacheDownload` (Solid), and
    * `createCacheDownloadStore` (Svelte).
    */
   download(
-    key: string,
-    opts?: SubscribeKeyOptions,
+    cacheKey: string,
+    opts?: SubscribeCacheKeyOptions,
   ): CacheObservable<DownloadState | null> {
     return new CacheObservable((observer) => {
-      observer.next?.(this._store.getDownload(key));
-      const unsub = subscribeKeyThrottled(this._store, key, () => {
-        observer.next?.(this._store.getDownload(key));
+      observer.next?.(this._store.getDownload(cacheKey));
+      const unsub = subscribeCacheKeyThrottled(this._store, cacheKey, () => {
+        observer.next?.(this._store.getDownload(cacheKey));
       }, opts);
       return { unsubscribe: unsub };
     });
@@ -213,37 +213,37 @@ export class MediaCacheService {
 
   /**
    * Observable that emits the latest {@link StoreEntry} for
-   * `urlOrKey`. Auto-triggers `store.resolve()` on first subscribe if
+   * `urlOrCacheKey`. Auto-triggers `store.resolve()` on first subscribe if
    * no entry exists yet and no download is in flight - same auto-fetch
    * contract as {@link watchMedia} but exposes the *raw* store row
    * (size, etag, expiresAt, pinned, tags, score, …) instead of a
    * render-ready shape.
    *
-   * Backed by {@link CacheStore.subscribeKey}.
+   * Backed by {@link CacheStore.subscribeCacheKey}.
    *
    * Cross-framework parity with `useCachedEntry` (React / Preact / RN
    * / Vue), `createCachedEntry` (Solid), and `createCachedEntryStore`
    * (Svelte).
    */
-  entry(urlOrKey: string, options?: ResolveOptions): CacheObservable<StoreEntry | null> {
-    const key = options?.cacheKey ?? urlOrKey;
+  entry(urlOrCacheKey: string, options?: ResolveOptions): CacheObservable<StoreEntry | null> {
+    const cacheKey = options?.cacheKey ?? urlOrCacheKey;
 
     return new CacheObservable((observer) => {
       const get = (): StoreEntry | null =>
-        this._store.getSnapshot().entries[key] ?? null;
+        this._store.getSnapshot().entries[cacheKey] ?? null;
       const current = get();
       observer.next?.(current);
 
       // Auto-fetch on first subscribe - `store.resolve()` dedupes
       // concurrent in-flight requests by key.
       if (!(current?.complete && current.src !== null)) {
-        const dl = this._store.getDownload(key);
+        const dl = this._store.getDownload(cacheKey);
         if (dl?.status !== "downloading" && dl?.status !== "pending") {
-          this._store.resolve(urlOrKey, options);
+          this._store.resolve(urlOrCacheKey, options);
         }
       }
 
-      const unsub = this._store.subscribeKey(key, () => {
+      const unsub = this._store.subscribeCacheKey(cacheKey, () => {
         observer.next?.(get());
       });
       return { unsubscribe: unsub };
@@ -274,8 +274,8 @@ export class MediaCacheService {
     });
   }
 
-  getDownload(key: string): DownloadState | null {
-    return this._store.getDownload(key);
+  getDownload(cacheKey: string): DownloadState | null {
+    return this._store.getDownload(cacheKey);
   }
 
   destroy(): void {

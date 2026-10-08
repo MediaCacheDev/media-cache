@@ -531,12 +531,12 @@ export function createVideoSession(
       retryOptions: resolveRetryOptions(config.retry, cacheInstance._config?.retry) ?? undefined,
       timeouts: config.timeouts,
       signal: config.signal,
-      onMetadataUpdate(key, sessionUrl, totalSize) {
-        config.onMetadataUpdate?.(key, sessionUrl, totalSize);
+      onMetadataUpdate(cacheKey, sessionUrl, totalSize) {
+        config.onMetadataUpdate?.(cacheKey, sessionUrl, totalSize);
       },
-      onRangeWritten(parentKey, fromBytes, toBytes) {
+      onRangeWritten(parentCacheKey, fromBytes, toBytes) {
         cacheInstance._registerVideoChunk(
-          parentKey, url, fromBytes, toBytes, chunkCounter++, session.totalSize,
+          parentCacheKey, url, fromBytes, toBytes, chunkCounter++, session.totalSize,
         );
       },
     }

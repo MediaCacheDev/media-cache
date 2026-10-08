@@ -17,7 +17,7 @@ import { silentLog } from "../logging/index.js";
  * takes the JS-visible `instanceId` as its first argument and resolves the
  * live `MediaCache*` through the C++ `InstanceRegistry`. This module wraps
  * it in a per-instance `BoundIndex` so callers get the ergonomic
- * `idx.get(key)` / `idx.size` / `idx.keys()` / `idx.entries()` surface the
+ * `idx.get(cacheKey)` / `idx.size` / `idx.keys()` / `idx.entries()` surface the
  * plan describes - with the `instanceId` baked in.
  *
  * Returns `null` whenever the fast path is unavailable (Hermes off,
@@ -27,7 +27,7 @@ import { silentLog } from "../logging/index.js";
 export interface IndexHostObject {
   size(instanceId: number): number;
   keys(instanceId: number): string[];
-  get(instanceId: number, key: string): BackendCacheEntry | null;
+  get(instanceId: number, cacheKey: string): BackendCacheEntry | null;
   entries(instanceId: number): Array<[string, BackendCacheEntry]>;
   /** Aggregated cache stats (`BackendCacheStats`). May be absent on older natives. */
   stats?(instanceId: number): BackendCacheStats | null;
@@ -42,8 +42,8 @@ export interface BoundIndex {
   /** Keys of all top-level entries. */
   keys(): string[];
   /** A single entry by key, or `null` if absent. Synchronous, zero-copy. */
-  get(key: string): BackendCacheEntry | null;
-  /** All top-level `[key, entry]` pairs. */
+  get(cacheKey: string): BackendCacheEntry | null;
+  /** All top-level `[cacheKey, entry]` pairs. */
   entries(): Array<[string, BackendCacheEntry]>;
   /**
    * Aggregated cache stats read synchronously from native, or `null` if the
@@ -110,8 +110,8 @@ export function getBoundIndex(
     keys(): string[] {
       return read("keys", [], () => idx.keys(instanceId));
     },
-    get(key: string): BackendCacheEntry | null {
-      return read("get", null, () => idx.get(instanceId, key));
+    get(cacheKey: string): BackendCacheEntry | null {
+      return read("get", null, () => idx.get(instanceId, cacheKey));
     },
     entries(): Array<[string, BackendCacheEntry]> {
       return read("entries", [], () => idx.entries(instanceId));

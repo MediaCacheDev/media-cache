@@ -62,7 +62,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
     // Each recorder represents an independent JS subscriber. With the current
     // emitter design every real cache event fans out to exactly one call per
     // subscriber - not M× per emitter hit, not fewer on drops.
-    const recorders: Record<string, Array<Array<{ type: string; key: string }>>> = {
+    const recorders: Record<string, Array<Array<{ type: string; cacheKey: string }>>> = {
       downloadStarted: Array.from({ length: M }, () => []),
       downloadCompleted: Array.from({ length: M }, () => []),
       cacheHit: Array.from({ length: M }, () => []),
@@ -73,7 +73,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
       for (const bucket of buckets) {
         unsubs.push(
           cache.on(type as CacheEvent["type"], (e) =>
-            bucket.push({ type: e.type, key: e.key }),
+            bucket.push({ type: e.type, cacheKey: e.cacheKey }),
           ),
         );
       }
@@ -123,11 +123,11 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
 
       // 2. No drops: every URL appears in every subscriber's bucket.
       for (const bucket of recorders.downloadStarted) {
-        const keys = new Set(bucket.map((e) => e.key));
+        const keys = new Set(bucket.map((e) => e.cacheKey));
         for (const u of urls) expect(keys.has(u)).toBe(true);
       }
       for (const bucket of recorders.cacheHit) {
-        const keys = new Set(bucket.map((e) => e.key));
+        const keys = new Set(bucket.map((e) => e.cacheKey));
         for (const u of urls) expect(keys.has(u)).toBe(true);
       }
 
@@ -140,7 +140,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
       ];
       // Stable ordering of witness stream: reconstruct by insertion order
       // via interleaved recording by walking each bucket in parallel.
-      const witness: Array<{ type: string; key: string }> = [];
+      const witness: Array<{ type: string; cacheKey: string }> = [];
       const heads = {
         downloadStarted: 0,
         downloadCompleted: 0,
@@ -162,16 +162,16 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
       // per-key transitions are well-formed inside each phase.)
       for (const u of urls) {
         const startedIdx = recorders.downloadStarted[0].findIndex(
-          (e) => e.key === u,
+          (e) => e.cacheKey === u,
         );
         const completedIdx = recorders.downloadCompleted[0].findIndex(
-          (e) => e.key === u,
+          (e) => e.cacheKey === u,
         );
         expect(startedIdx).toBeGreaterThanOrEqual(0);
         expect(completedIdx).toBeGreaterThanOrEqual(0);
         // Every URL completed at least once.
         const firstHitIdx = recorders.cacheHit[0].findIndex(
-          (e) => e.key === u,
+          (e) => e.cacheKey === u,
         );
         expect(firstHitIdx).toBeGreaterThanOrEqual(0);
       }
@@ -267,14 +267,14 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
   it("surviving on()/off() churn under burst load: no duplicates, no drops", async () => {
     // Weaker but broader variant - subscribers come and go mid-burst.
     const N = 20;
-    const received: Array<{ type: string; key: string }> = [];
+    const received: Array<{ type: string; cacheKey: string }> = [];
     const urls = Array.from(
       { length: N },
       (_, i) => `https://cdn.example.com/churn/${i}.bin`,
     );
 
     const unsub = cache.on("downloadCompleted", (e) =>
-      received.push({ type: e.type, key: e.key }),
+      received.push({ type: e.type, cacheKey: e.cacheKey }),
     );
 
     // Fire off all downloads.
@@ -290,7 +290,7 @@ describe("Event stress - JS-core parity (TEST_MATRIX §P1.5f)", () => {
     await Promise.all(gets);
 
     expect(received.length).toBe(N);
-    const keys = new Set(received.map((e) => e.key));
+    const keys = new Set(received.map((e) => e.cacheKey));
     expect(keys.size).toBe(N);
     for (const u of urls) expect(keys.has(u)).toBe(true);
 

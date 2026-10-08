@@ -220,7 +220,7 @@ public final class Handle: @unchecked Sendable {
         disposeSubscriptions()
         // Don't cancel the task here - `Handle` may be released while the
         // download is still useful to the cache (other consumers can
-        // still observe `cache.events.onForKey(...)`). Explicit
+        // still observe `cache.events.onForCacheKey(...)`). Explicit
         // cancellation is opt-in via `cancel()`.
     }
 

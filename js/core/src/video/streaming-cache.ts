@@ -39,13 +39,13 @@ export interface StreamingCacheConfig {
   credentials?: RequestCredentials;
   /** Called when a streaming session is created or when totalSize is discovered.
    *  Allows the caller to register the entry in a metadata store. */
-  onMetadataUpdate?: (key: string, url: string, totalSize: number | null) => void;
+  onMetadataUpdate?: (cacheKey: string, url: string, totalSize: number | null) => void;
   /** Called when a chunk of data has been written to the range store.
    *  Allows the caller to keep an in-memory copy for low-latency reads. */
   onChunkReceived?: (offset: number, data: ArrayBuffer) => void;
   /** Called after a byte range has been written to the range store.
    *  Used to register chunk metadata entries for eviction tracking. */
-  onRangeWritten?: (parentKey: string, fromBytes: number, toBytes: number) => void;
+  onRangeWritten?: (parentCacheKey: string, fromBytes: number, toBytes: number) => void;
   /**
    * Cache strategy. When its streaming behaviour is "cache-only", network
    * fetches for missing ranges are skipped (offline mode). Under
@@ -91,7 +91,7 @@ export interface StreamingCacheConfig {
 
 export interface StreamingSession {
   /** The cache key for this resource. */
-  key: string;
+  cacheKey: string;
   /** Total file size (once known). */
   totalSize: number | null;
   /** Whether the server supports range requests. */
@@ -139,7 +139,7 @@ export interface StreamingSession {
  * Handles range probing, moov detection, keyframe-aligned fetching.
  */
 export function createStreamingSession(
-  key: string,
+  cacheKey: string,
   url: string,
   store: SessionRangeStore,
   fetcher: Fetcher,
@@ -180,7 +180,7 @@ export function createStreamingSession(
     if (!resolveSignedUrl) return url;
     if (!signedLoaded) {
       try {
-        const meta = await rangeStore.getMeta(key);
+        const meta = await rangeStore.getMeta(cacheKey);
         signedUrl = meta.signedUrl ?? null;
         signedExpiresAt = meta.signedUrlExpiresAt ?? null;
       } catch {
@@ -191,10 +191,10 @@ export function createStreamingSession(
     if (!forceRefresh && signedUrl && !isSignedUrlExpired(signedExpiresAt)) {
       return signedUrl;
     }
-    const resolved = normalizeResolverResult(await resolveSignedUrl(key));
+    const resolved = normalizeResolverResult(await resolveSignedUrl(cacheKey));
     signedUrl = resolved.url;
     signedExpiresAt = resolved.expiresAt ?? null;
-    await rangeStore.setMeta(key, {
+    await rangeStore.setMeta(cacheKey, {
       signedUrl: resolved.url,
       signedUrlExpiresAt: resolved.expiresAt,
       resolverScope,
@@ -261,7 +261,7 @@ export function createStreamingSession(
       controller.signal,
       {
         onEvent: createRetryLog(log, {
-          cacheKey: key,
+          cacheKey: cacheKey,
           url,
           maxAttempts: retryOptions.http.maxRetries,
           extra: { fromBytes: fromBytes, rangeLength: toBytes - fromBytes + 1 },
@@ -271,7 +271,7 @@ export function createStreamingSession(
   }
 
   // Register the entry immediately (totalSize unknown at this point)
-  onMetadataUpdate?.(key, url, null);
+  onMetadataUpdate?.(cacheKey, url, null);
 
   let totalSize: number | null = null;
   let supportsRanges = false;
@@ -312,12 +312,12 @@ export function createStreamingSession(
    */
   async function probeFromCache(): Promise<boolean> {
     try {
-      const meta = await rangeStore.getMeta(key);
+      const meta = await rangeStore.getMeta(cacheKey);
       if (!meta.totalSize) return false;
       const headEnd = Math.min(probeSize, meta.totalSize);
-      const map = await rangeStore.getRangeMap(key);
+      const map = await rangeStore.getRangeMap(cacheKey);
       if (!map.contains(0, headEnd)) return false;
-      const headData = await rangeStore.readRange(key, 0, headEnd);
+      const headData = await rangeStore.readRange(cacheKey, 0, headEnd);
       if (!headData) return false;
 
       totalSize = meta.totalSize;
@@ -340,9 +340,9 @@ export function createStreamingSession(
         }
       }
       probed = true;
-      onMetadataUpdate?.(key, url, totalSize);
+      onMetadataUpdate?.(cacheKey, url, totalSize);
       log.debug("video.probe_resolved", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         url,
         reason: "cache",
         ...(totalSize == null ? {} : { totalBytes: totalSize }),
@@ -353,7 +353,7 @@ export function createStreamingSession(
       // network probe - but it means we are paying for a round-trip we had
       // already avoided once, which is worth knowing about.
       log.warn("storage.read_failed", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "probe-sidecar-unreadable",
         error: asError(err),
       });
@@ -367,14 +367,14 @@ export function createStreamingSession(
     complete: boolean;
   }> {
     try {
-      const meta = await rangeStore.getMeta(key);
+      const meta = await rangeStore.getMeta(cacheKey);
       const knownSize = meta.totalSize ?? null;
-      const cachedBytes = (await rangeStore.getRangeMap(key)).getTotalBytes();
+      const cachedBytes = (await rangeStore.getRangeMap(cacheKey)).getTotalBytes();
       // The store's own notion of complete, rather than comparing byte totals
       // here - range ends are exclusive and a hand-rolled comparison gets the
       // boundary wrong by one, which silently turns a hit into a miss.
       const complete =
-        knownSize != null && (await rangeStore.isComplete(key, knownSize));
+        knownSize != null && (await rangeStore.isComplete(cacheKey, knownSize));
       return { cachedBytes, knownSize, complete };
     } catch {
       // No manifest yet, which is simply a cold key - and a cold key is a miss.
@@ -402,7 +402,7 @@ export function createStreamingSession(
     if (announced) return;
     announced = true;
     const startedAt = Date.now();
-    emitter.emit({ type: "mediaRequested", timestamp: startedAt, key, url });
+    emitter.emit({ type: "mediaRequested", timestamp: startedAt, cacheKey, url });
 
     // A network-only session reads no cache, so whatever another session on
     // its memory store already fetched saved this request nothing.
@@ -414,7 +414,7 @@ export function createStreamingSession(
       emitter.emit({
         type: "cacheHit",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         size: knownSize,
         latencyMs: Date.now() - startedAt,
@@ -423,7 +423,7 @@ export function createStreamingSession(
       emitter.emit({
         type: "cacheMiss",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         bytesFromCache: cachedBytes,
       });
@@ -441,20 +441,20 @@ export function createStreamingSession(
     toBytes: number,
   ): Promise<RangeFetchResult> {
     const startedAt = Date.now();
-    emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
+    emitter.emit({ type: "downloadStarted", timestamp: startedAt, cacheKey, url });
     try {
       const result = await fetchRangeResolved(fromBytes, toBytes);
       emitter.emit({
         type: "downloadCompleted",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         size: result.data.byteLength,
         latencyMs: Date.now() - startedAt,
       });
       return result;
     } catch (err) {
-      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), cacheKey, url });
       throw err;
     }
   }
@@ -484,7 +484,7 @@ export function createStreamingSession(
   ): Promise<void> {
     if (gaps.length === 0) return;
     const startedAt = Date.now();
-    emitter.emit({ type: "downloadStarted", timestamp: startedAt, key, url });
+    emitter.emit({ type: "downloadStarted", timestamp: startedAt, cacheKey, url });
     let bytes = 0;
     // Latency is the mean over the gaps, not the span of the fill. The fill is
     // one download by design, but its gaps are separate requests, so the span
@@ -501,7 +501,7 @@ export function createStreamingSession(
           // off exactly these events, and nothing else will arrive to correct
           // it. Per-gap tracking hid this by completing each pair before the
           // abort check.
-          emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), cacheKey, url });
           return;
         }
         const gapStartedAt = Date.now();
@@ -512,13 +512,13 @@ export function createStreamingSession(
         await onGap(result);
       }
     } catch (err) {
-      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+      emitter.emit({ type: "downloadFailed", timestamp: Date.now(), cacheKey, url });
       throw err;
     }
     emitter.emit({
       type: "downloadCompleted",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       size: bytes,
       // Falls back to the span only when no gap reported, so the sample is
@@ -534,7 +534,7 @@ export function createStreamingSession(
 
     if (cacheOnly) {
       probed = true;
-      log.debug("video.probe_resolved", { cacheKey: key, url, reason: "cache-only" });
+      log.debug("video.probe_resolved", { cacheKey: cacheKey, url, reason: "cache-only" });
       return;
     }
 
@@ -559,15 +559,15 @@ export function createStreamingSession(
       totalSize = probeResult.totalSize;
     }
 
-    await rangeStore.writeRange(key, 0, probeResult.data);
+    await rangeStore.writeRange(cacheKey, 0, probeResult.data);
     onChunkReceived?.(0, probeResult.data);
-    onRangeWritten?.(key, 0, probeResult.data.byteLength);
+    onRangeWritten?.(cacheKey, 0, probeResult.data.byteLength);
 
     // Persist totalSize + contentType into the range manifest so a controlling
     // SW can serve correct headers and skip its own `discoverTotalSize` probe
     // (the manifest is the cross-thread source of truth - see sw/handler.ts).
     if (totalSize != null || probeResult.contentType) {
-      await rangeStore.setMeta(key, {
+      await rangeStore.setMeta(cacheKey, {
         totalSize: totalSize ?? undefined,
         contentType: probeResult.contentType ?? undefined,
       });
@@ -595,7 +595,7 @@ export function createStreamingSession(
           };
           fastStart = false;
           log.debug("video.moov_resolved", {
-            cacheKey: key,
+            cacheKey: cacheKey,
             reason: "inferred",
             fromBytes: mdatEnd,
             bytes: totalSize - mdatEnd,
@@ -611,19 +611,19 @@ export function createStreamingSession(
           const moovResult = await fetchRangeTracked(
             moovBox.offset, moovBox.offset + moovBox.size,
           );
-          await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
+          await rangeStore.writeRange(cacheKey, moovBox.offset, moovResult.data);
           onChunkReceived?.(moovBox.offset, moovResult.data);
-          onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
+          onRangeWritten?.(cacheKey, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
           applyMoov(moovResult.data, moovBox.offset);
           log.debug("video.moov_resolved", {
-            cacheKey: key,
+            cacheKey: cacheKey,
             reason: "fetched",
             fromBytes: moovBox.offset,
             bytes: moovResult.data.byteLength,
           });
         } catch (err) {
           log.warn("video.moov_failed", {
-            cacheKey: key,
+            cacheKey: cacheKey,
             reason: "eager-fetch",
             error: asError(err),
             message: "will be fetched again when playback needs it, at the cost of a stall",
@@ -637,14 +637,14 @@ export function createStreamingSession(
     // The common path had no record at all: whether ranges are supported and how
     // big the asset is decide every download decision that follows.
     log.debug("video.probe_resolved", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       url,
       reason: supportsRanges ? "network" : "network-no-ranges",
       ...(totalSize == null ? {} : { totalBytes: totalSize }),
     });
 
     if (totalSize != null) {
-      onMetadataUpdate?.(key, url, totalSize);
+      onMetadataUpdate?.(cacheKey, url, totalSize);
     }
   }
 
@@ -656,7 +656,7 @@ export function createStreamingSession(
     const moovStart = moovBox.offset;
     const moovEnd = moovBox.offset + moovBox.size;
 
-    const rangeMap = await rangeStore.getRangeMap(key);
+    const rangeMap = await rangeStore.getRangeMap(cacheKey);
     if (!rangeMap.contains(moovStart, moovEnd)) {
       // Tracked like every other fetch: this is the moov-last path (a
       // non-faststart file, or an eager moov fetch that failed during probe),
@@ -665,9 +665,9 @@ export function createStreamingSession(
       // were the ones metrics under-reported.
       const moovResult = await fetchRangeTracked(moovStart, moovEnd);
 
-      await rangeStore.writeRange(key, moovBox.offset, moovResult.data);
+      await rangeStore.writeRange(cacheKey, moovBox.offset, moovResult.data);
       onChunkReceived?.(moovBox.offset, moovResult.data);
-      onRangeWritten?.(key, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
+      onRangeWritten?.(cacheKey, moovBox.offset, moovBox.offset + moovResult.data.byteLength);
 
       // Use the data we already have in hand - no storage round-trip
       applyMoov(moovResult.data, moovStart);
@@ -676,7 +676,7 @@ export function createStreamingSession(
 
     // Moov was already cached (e.g. sequential download reached it);
     // readRange will hit the tee buffer if available.
-    const moovData = await rangeStore.readRange(key, moovStart, moovEnd);
+    const moovData = await rangeStore.readRange(cacheKey, moovStart, moovEnd);
     if (moovData) {
       applyMoov(moovData, moovStart);
     }
@@ -723,10 +723,10 @@ export function createStreamingSession(
     await probe();
 
     if (cacheOnly) {
-      const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
+      const missing = await rangeStore.getMissing(cacheKey, fromBytes, toBytes);
       if (missing.length > 0) {
         log.warn("video.gap_served", {
-          cacheKey: key,
+          cacheKey: cacheKey,
           count: missing.length,
           fromBytes: fromBytes,
           rangeLength: toBytes - fromBytes + 1,
@@ -739,7 +739,7 @@ export function createStreamingSession(
     if (!supportsRanges) {
       // probe() already fetched the full file (server returned 200 instead of 206)
       // so data should be in the range store. Only re-fetch if truly missing.
-      const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
+      const missing = await rangeStore.getMissing(cacheKey, fromBytes, toBytes);
       if (missing.length === 0) return;
 
       if (fullFetchAttempted) {
@@ -783,7 +783,7 @@ export function createStreamingSession(
       // download and must show up as one - otherwise a server without Range
       // support looks, to metrics, like a video that cost nothing.
       const fullStartedAt = Date.now();
-      emitter.emit({ type: "downloadStarted", timestamp: fullStartedAt, key, url });
+      emitter.emit({ type: "downloadStarted", timestamp: fullStartedAt, cacheKey, url });
       let response: Response;
       let data: ArrayBuffer;
       try {
@@ -792,61 +792,61 @@ export function createStreamingSession(
           : await doFullFetch();
         data = await response.arrayBuffer();
       } catch (err) {
-        emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+        emitter.emit({ type: "downloadFailed", timestamp: Date.now(), cacheKey, url });
         throw err;
       }
       emitter.emit({
         type: "downloadCompleted",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         size: data.byteLength,
         latencyMs: Date.now() - fullStartedAt,
       });
       totalSize = data.byteLength;
-      await rangeStore.writeRange(key, 0, data);
+      await rangeStore.writeRange(cacheKey, 0, data);
       onChunkReceived?.(0, data);
-      onRangeWritten?.(key, 0, data.byteLength);
-      onMetadataUpdate?.(key, url, totalSize);
+      onRangeWritten?.(cacheKey, 0, data.byteLength);
+      onMetadataUpdate?.(cacheKey, url, totalSize);
       return;
     }
 
-    const missing = await rangeStore.getMissing(key, fromBytes, toBytes);
+    const missing = await rangeStore.getMissing(cacheKey, fromBytes, toBytes);
     if (missing.length === 0) return;
 
     // Each gap fetch already retries internally per `retryOptions` (transient
     // HTTP + transport/reconnect). A gap that still fails after its retry
     // budget throws and propagates - the caller decides how to surface it.
     await fetchGapsAggregated(missing, async (result) => {
-      await rangeStore.writeRange(key, result.fromBytes, result.data);
+      await rangeStore.writeRange(cacheKey, result.fromBytes, result.data);
       onChunkReceived?.(result.fromBytes, result.data);
-      onRangeWritten?.(key, result.fromBytes, result.fromBytes + result.data.byteLength);
+      onRangeWritten?.(cacheKey, result.fromBytes, result.fromBytes + result.data.byteLength);
     });
   }
 
   async function getBufferedRanges(): Promise<ByteRange[]> {
-    const map = await rangeStore.getRangeMap(key);
+    const map = await rangeStore.getRangeMap(cacheKey);
     return map.getAll();
   }
 
   async function getBufferedPercent(): Promise<number> {
     if (!totalSize || totalSize <= 0) return 0;
-    const map = await rangeStore.getRangeMap(key);
+    const map = await rangeStore.getRangeMap(cacheKey);
     return map.getPercent(totalSize);
   }
 
   async function hasRange(fromBytes: number, toBytes: number): Promise<boolean> {
-    const map = await rangeStore.getRangeMap(key);
+    const map = await rangeStore.getRangeMap(cacheKey);
     return map.contains(fromBytes, toBytes);
   }
 
   async function readRange(fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
-    return rangeStore.readRange(key, fromBytes, toBytes);
+    return rangeStore.readRange(cacheKey, fromBytes, toBytes);
   }
 
   async function isComplete(): Promise<boolean> {
     if (!totalSize) return false;
-    return rangeStore.isComplete(key, totalSize);
+    return rangeStore.isComplete(cacheKey, totalSize);
   }
 
   async function getByteOffsetForTime(timeMs: number): Promise<number | null> {
@@ -883,7 +883,7 @@ export function createStreamingSession(
   }
 
   return {
-    key,
+    cacheKey,
     get totalSize() { return totalSize; },
     get supportsRanges() { return supportsRanges; },
     get layout() { return layout; },

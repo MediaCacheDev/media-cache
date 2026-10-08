@@ -279,7 +279,7 @@ describe("Preact HOCs (class-component wrappers)", () => {
 
   it("withCacheDownload accepts SubscribeKeyOptions for throttling", () => {
     // Smoke test - detailed throttle behaviour is covered in the
-    // shared `subscribeKeyThrottled` tests. We just verify the opts
+    // shared `subscribeCacheKeyThrottled` tests. We just verify the opts
     // arg is plumbed through without runtime errors.
     class Probe extends Component<{
       url: string;

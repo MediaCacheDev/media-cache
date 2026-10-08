@@ -10,6 +10,6 @@ export interface VueApi {
     options?: { immediate?: boolean }
   ): () => void;
   onUnmounted(fn: () => void): void;
-  inject<T>(key: string | symbol): T | undefined;
-  provide(key: string | symbol, value: any): void;
+  inject<T>(cacheKey: string | symbol): T | undefined;
+  provide(cacheKey: string | symbol, value: any): void;
 }

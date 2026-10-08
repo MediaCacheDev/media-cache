@@ -2,7 +2,7 @@
 /**
  * On the web the JS engine hands out `blob:` srcs (without a Service Worker),
  * and the facade's two release calls revoke them: `handle.release()` its own,
- * `cache.release(key)` every one minted for the key.
+ * `cache.release(cacheKey)` every one minted for the key.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { JsMediaCache } from "../js-media-cache.js";
@@ -44,7 +44,7 @@ describe("JsMediaCache - releasing blob srcs on the web", () => {
   it("cache.release(key) revokes every blob handed out for the key", async () => {
     const first = await cache.get(URL_A);
     const second = await cache.get(URL_A);
-    await cache.release(first.key);
+    await cache.release(first.cacheKey);
     expect(revoke).toHaveBeenCalledWith(first.src);
     expect(revoke).toHaveBeenCalledWith(second.src);
   });

@@ -76,13 +76,13 @@ const DownloadsPage: React.FC = () => {
     // Hot path: patch the row from the payload. Upsert a minimal row if the
     // debounced reconcile hasn't landed it yet (progress can beat the debounce).
     const patchProgress = (data: any) => {
-      if (cancelled || !data.key) return;
+      if (cancelled || !data.cacheKey) return;
       const cachedBytes: number = data.bytesReceived ?? data.sizeBytes ?? 0;
       const totalBytes: number = data.totalBytes ?? 0;
       setEntries((prev) => {
         let found = false;
         const next = prev.map((row) => {
-          if (row.key !== data.key) return row;
+          if (row.cacheKey !== data.cacheKey) return row;
           found = true;
           return {
             ...row,
@@ -94,7 +94,7 @@ const DownloadsPage: React.FC = () => {
         if (found) return next;
         return [
           ...next,
-          { key: data.key, url: data.key, cachedBytes, totalSize: totalBytes, complete: false } as CacheEntry,
+          { cacheKey: data.cacheKey, url: data.cacheKey, cachedBytes, totalSize: totalBytes, complete: false } as CacheEntry,
         ];
       });
     };
@@ -211,10 +211,10 @@ const DownloadsPage: React.FC = () => {
           const truncatedUrl = entry.url.length > 45 ? '...' + entry.url.slice(-42) : entry.url;
 
           return (
-            <div key={entry.key} className="card">
+            <div key={entry.cacheKey} className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                  {entry.key}
+                  {entry.cacheKey}
                 </span>
                 <div
                   style={{
@@ -254,14 +254,14 @@ const DownloadsPage: React.FC = () => {
                 {!entry.complete ? (
                   <span
                     style={{ background: 'rgba(233,69,96,0.2)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: '#e94560', fontWeight: 600, cursor: 'pointer' }}
-                    onClick={() => cache.cancelDownload(entry.key)}
+                    onClick={() => cache.cancelDownload(entry.cacheKey)}
                   >
                     Cancel
                   </span>
                 ) : (
                   <span
                     style={{ background: 'rgba(136,136,136,0.2)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: '#888', fontWeight: 600, cursor: 'pointer' }}
-                    onClick={() => cache.invalidate(entry.key)}
+                    onClick={() => cache.invalidate(entry.cacheKey)}
                   >
                     Remove
                   </span>

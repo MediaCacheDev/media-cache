@@ -72,10 +72,10 @@ function signedFetcher(
 
 async function readManifest(
   storage: MemoryStorageAdapter,
-  key: string,
+  cacheKey: string,
 ): Promise<RangeManifest | null> {
   // Range writes go through the cache's namespaced storage (default ns).
-  const raw = await storage.read(`mediacache::${key}:rangemap`);
+  const raw = await storage.read(`mediacache::${cacheKey}:rangemap`);
   if (!raw) return null;
   return JSON.parse(new TextDecoder().decode(raw)) as RangeManifest;
 }
@@ -111,7 +111,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
     const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream("https://cdn.example.com/v.mp4", { cacheKey: "custom:1" });
-    expect(handle.key).toBe("custom:1");
+    expect(handle.cacheKey).toBe("custom:1");
     expect(handle.src).toBe("https://cdn.example.com/v.mp4?__mck=custom%3A1");
     await handle.ready;
     cache.destroy();
@@ -126,13 +126,13 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
     const handle = cache.stream({
       cacheKey: "video:abc",
       prefetchBytes: 96 * 1024,
-      resolveSignedUrl: async (key) => {
+      resolveSignedUrl: async (cacheKey) => {
         calls++;
-        return { url: `https://signed.example/${key}.mp4?sig=fresh`, expiresAt: Date.now() + 3_600_000 };
+        return { url: `https://signed.example/${cacheKey}.mp4?sig=fresh`, expiresAt: Date.now() + 3_600_000 };
       },
     });
 
-    expect(handle.key).toBe("video:abc");
+    expect(handle.cacheKey).toBe("video:abc");
     expect(handle.src).toBe(`${STREAM_SENTINEL_PATH}?__mck=video%3Aabc`);
 
     await handle.prefetched;
@@ -154,7 +154,7 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
     const cache = new MediaCache({
       storage,
       request: fn as any,
-      resolveSignedUrl: async (key) => ({ url: `https://signed.example/${key}.mp4?sig=fresh` }),
+      resolveSignedUrl: async (cacheKey) => ({ url: `https://signed.example/${cacheKey}.mp4?sig=fresh` }),
     });
 
     const handle = cache.stream({ cacheKey: "video:xyz" });
@@ -174,12 +174,12 @@ describe("cache.stream() - custom cache keys + signed URLs", () => {
     let calls = 0;
     const handle = cache.stream({
       cacheKey: "video:rot",
-      resolveSignedUrl: async (key) => {
+      resolveSignedUrl: async (cacheKey) => {
         calls++;
         // First resolve mints an "expired" signature (server 403s it); the
         // second mints a fresh one.
         const sig = calls === 1 ? "expired" : "fresh";
-        return { url: `https://signed.example/${key}.mp4?sig=${sig}`, expiresAt: Date.now() + 3_600_000 };
+        return { url: `https://signed.example/${cacheKey}.mp4?sig=${sig}`, expiresAt: Date.now() + 3_600_000 };
       },
     });
 

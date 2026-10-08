@@ -1,10 +1,10 @@
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
 import type { Ref, VueApi } from "./types.js";
@@ -41,7 +41,7 @@ export function useCacheState(
  * Returns a ref that updates whenever the store emits an event for
  * this key.
  *
- * Backed by {@link CacheStore.subscribeKey} - events for other keys
+ * Backed by {@link CacheStore.subscribeCacheKey} - events for other keys
  * never wake this listener.
  *
  * ```vue
@@ -51,20 +51,20 @@ export function useCacheState(
  */
 export function useCacheDownload(
   cache: MediaCache,
-  key: string,
-  opts?: SubscribeKeyOptions,
+  cacheKey: string,
+  opts?: SubscribeCacheKeyOptions,
   vue?: VueApi,
 ): Ref<DownloadState | null> {
   const store = getOrCreateDefaultStore(cache);
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
-  const state = defaultRef<DownloadState | null>(store.getDownload(key));
-  const unsub = subscribeKeyThrottled(
+  const state = defaultRef<DownloadState | null>(store.getDownload(cacheKey));
+  const unsub = subscribeCacheKeyThrottled(
     store,
-    key,
+    cacheKey,
     () => {
-      state.value = store.getDownload(key);
+      state.value = store.getDownload(cacheKey);
     },
     opts,
   );
@@ -80,11 +80,11 @@ export function useCacheDownload(
  * Returns the *raw* store row - for render-ready output use
  * {@link useCachedMedia} instead.
  *
- * Backed by {@link CacheStore.subscribeKey}.
+ * Backed by {@link CacheStore.subscribeCacheKey}.
  */
 export function useCachedEntry(
   cache: MediaCache,
-  urlOrKey: string | null | undefined,
+  urlOrCacheKey: string | null | undefined,
   options?: ResolveOptions,
   vue?: VueApi,
 ): Ref<StoreEntry | null> {
@@ -92,25 +92,25 @@ export function useCachedEntry(
   const defaultRef = <T>(v: T): Ref<T> =>
     vue ? vue.ref(v) : { value: v };
 
-  const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
-  const initial = explicitKey ? store.getSnapshot().entries[explicitKey] ?? null : null;
+  const explicitCacheKey = options?.cacheKey ?? urlOrCacheKey ?? null;
+  const initial = explicitCacheKey ? store.getSnapshot().entries[explicitCacheKey] ?? null : null;
   const state = defaultRef<StoreEntry | null>(initial);
 
-  if (!explicitKey) return state;
+  if (!explicitCacheKey) return state;
 
   const sync = (): void => {
-    state.value = store.getSnapshot().entries[explicitKey] ?? null;
+    state.value = store.getSnapshot().entries[explicitCacheKey] ?? null;
   };
 
-  const unsub = store.subscribeKey(explicitKey, sync);
+  const unsub = store.subscribeCacheKey(explicitCacheKey, sync);
 
   const maybeResolve = (): void => {
-    if (!urlOrKey) return;
+    if (!urlOrCacheKey) return;
     const e = state.value;
     if (e?.complete && e.src !== null) return;
-    const dl = store.getDownload(explicitKey);
+    const dl = store.getDownload(explicitCacheKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
-    store.resolve(urlOrKey, options);
+    store.resolve(urlOrCacheKey, options);
   };
   maybeResolve();
 

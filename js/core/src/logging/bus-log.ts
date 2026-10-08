@@ -38,7 +38,7 @@ export interface BusLogOptions {
    * Resolves the stored size for a key. `cacheStored` doesn't carry it, and
    * "we stored something, of unspecified size" is not worth logging.
    */
-  sizeOf?: (key: string) => number | undefined;
+  sizeOf?: (cacheKey: string) => number | undefined;
   /**
    * The level a single key is being traced at, when a caller passed
    * `logLevel` for one request. Most of the request lifecycle reaches the log
@@ -46,7 +46,7 @@ export interface BusLogOptions {
    * records - `cache.miss`, `download.start`, `download.complete` - the caller
    * asked for.
    */
-  levelFor?: (key: string) => LogLevel | undefined;
+  levelFor?: (cacheKey: string) => LogLevel | undefined;
 }
 
 /** A cache's lifecycle logging, and the two ways it is turned off and up. */
@@ -72,7 +72,7 @@ interface Mapping {
 }
 
 const base = (event: CacheEvent): LogContext =>
-  event.url === undefined ? { cacheKey: event.key } : { cacheKey: event.key, url: event.url };
+  event.url === undefined ? { cacheKey: event.cacheKey } : { cacheKey: event.cacheKey, url: event.url };
 
 const MAPPINGS: readonly Mapping[] = [
   {
@@ -90,8 +90,8 @@ const MAPPINGS: readonly Mapping[] = [
     context: (e) => {
       const p = e as CacheDownloadProgressEvent;
       return p.totalBytes === null
-        ? { cacheKey: p.key, bytes: p.bytesReceived }
-        : { cacheKey: p.key, bytes: p.bytesReceived, totalBytes: p.totalBytes };
+        ? { cacheKey: p.cacheKey, bytes: p.bytesReceived }
+        : { cacheKey: p.cacheKey, bytes: p.bytesReceived, totalBytes: p.totalBytes };
     },
   },
   {
@@ -100,7 +100,7 @@ const MAPPINGS: readonly Mapping[] = [
     event: "download.complete",
     context: (e) => {
       const d = e as CacheDownloadCompletedEvent;
-      return { cacheKey: d.key, bytes: d.size, durationMs: d.latencyMs };
+      return { cacheKey: d.cacheKey, bytes: d.size, durationMs: d.latencyMs };
     },
   },
   {
@@ -116,22 +116,22 @@ const MAPPINGS: readonly Mapping[] = [
     event: "cache.hit",
     context: (e) => {
       const h = e as CacheHitEvent;
-      return { cacheKey: h.key, bytes: h.size, durationMs: h.latencyMs };
+      return { cacheKey: h.cacheKey, bytes: h.size, durationMs: h.latencyMs };
     },
   },
   {
     type: "cacheMiss",
     level: "debug",
     event: "cache.miss",
-    context: (e) => ({ cacheKey: e.key }),
+    context: (e) => ({ cacheKey: e.cacheKey }),
   },
   {
     type: "cacheStored",
     level: "debug",
     event: "cache.stored",
     context: (e, options) => {
-      const bytes = options.sizeOf?.(e.key);
-      return bytes === undefined ? { cacheKey: e.key } : { cacheKey: e.key, bytes };
+      const bytes = options.sizeOf?.(e.cacheKey);
+      return bytes === undefined ? { cacheKey: e.cacheKey } : { cacheKey: e.cacheKey, bytes };
     },
   },
   {
@@ -140,14 +140,14 @@ const MAPPINGS: readonly Mapping[] = [
     event: "cache.evicted",
     context: (e) => {
       const v = e as CacheEvictedEvent;
-      return { cacheKey: v.key, reason: v.reason, freedBytes: v.freedBytes };
+      return { cacheKey: v.cacheKey, reason: v.reason, freedBytes: v.freedBytes };
     },
   },
   {
     type: "cacheExpired",
     level: "debug",
     event: "cache.expired",
-    context: (e) => ({ cacheKey: e.key }),
+    context: (e) => ({ cacheKey: e.cacheKey }),
   },
   {
     type: "cacheInvalidated",
@@ -156,7 +156,7 @@ const MAPPINGS: readonly Mapping[] = [
     context: (e) => {
       const i = e as CacheInvalidatedEvent;
       const context: LogContext = { mode: i.mode };
-      if (i.key !== "*") context.cacheKey = i.key;
+      if (i.cacheKey !== "*") context.cacheKey = i.cacheKey;
       if (i.tags?.length) context.tag = i.tags.join(",");
       return context;
     },
@@ -165,7 +165,7 @@ const MAPPINGS: readonly Mapping[] = [
     type: "entryRevalidated",
     level: "debug",
     event: "revalidate.not_modified",
-    context: (e) => ({ cacheKey: e.key }),
+    context: (e) => ({ cacheKey: e.cacheKey }),
   },
   {
     type: "cacheSyncOrphaned",
@@ -194,7 +194,7 @@ export function logBusEvents(emitter: CacheEventEmitter, log: Log, options: BusL
     // A key being traced uses the level its caller asked for, in either
     // direction: `logLevel: "trace"` to follow one request through, or
     // `"silent"` to keep one noisy poller out of an otherwise verbose log.
-    const traced = options.levelFor?.(event.key);
+    const traced = options.levelFor?.(event.cacheKey);
     const effective = traced === undefined ? log : log.at(traced);
     if (!effective.enabled(mapping.level)) return;
     effective[mapping.level](mapping.event, mapping.context(event, options));

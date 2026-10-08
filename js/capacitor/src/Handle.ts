@@ -91,7 +91,7 @@ export interface HandleInit {
   /** The owning cache's logger. Optional so test doubles can omit it. */
   log?: Log;
   url: string;
-  key: string;
+  cacheKey: string;
   promise: Promise<CachedMedia | null>;
   /**
    * Withdraw this handle's caller from its fetch. A download that other
@@ -128,7 +128,7 @@ export interface HandleInit {
  */
 export class Handle implements PromiseLike<CachedMedia | null> {
   readonly url: string;
-  readonly key: string;
+  readonly cacheKey: string;
 
   /**
    * The promise actually exposed via {@link then} - a race between the
@@ -174,7 +174,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
     if (init.log) this._log = init.log;
     this.url = init.url;
-    this.key = init.key;
+    this.cacheKey = init.cacheKey;
     this._cancelFetch = init.cancelFetch;
     this._setPriority = init.setPriority;
     this._subscribe = init.subscribe;
@@ -283,7 +283,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
    * *download* stops only if no other caller is still waiting on it - several
    * `get()` calls for one key share a single transfer, so closing one screen
    * must not abandon the same asset for the rest of the UI. Use
-   * `cache.cancelDownload(key)` to stop a download regardless of who is waiting.
+   * `cache.cancelDownload(cacheKey)` to stop a download regardless of who is waiting.
    */
   cancel(): void {
     if (this._cancelled) return;
@@ -295,7 +295,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         // the case where it is not, and bytes keep arriving after a cancel.
         this._log.debug(LogEvent.bridgeCallFailed, {
           method: 'cancelDownload',
-          cacheKey: this.key,
+          cacheKey: this.cacheKey,
           error: asError(error),
         });
       });
@@ -304,7 +304,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   /**
    * Settle a still-loading handle as cancelled without touching the download.
-   * For the cache's `cancelDownload(key)`, which stops the download itself
+   * For the cache's `cancelDownload(cacheKey)`, which stops the download itself
    * and would otherwise leave this handle to report the engine's abort as a
    * failure.
    *
@@ -334,7 +334,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
       // otherwise invisible.
       this._log.debug(LogEvent.bridgeCallFailed, {
         method: 'setPriority',
-        cacheKey: this.key,
+        cacheKey: this.cacheKey,
         error: asError(error),
       });
     });
@@ -344,7 +344,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
 
   /**
    * Per-key event subscription with throttling. Filters cache-level
-   * events down to this handle's `key`. Listeners registered for
+   * events down to this handle's `cacheKey`. Listeners registered for
    * terminal events (`downloadCompleted` / `downloadFailed` /
    * `downloadCancelled`) are torn down right after they fire so
    * short-lived handles don't accumulate dead subscribers on the
@@ -363,7 +363,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
     let removed = false;
     let listenerHandle: { remove: () => Promise<void> } | null = null;
     const wrapped = (event: CacheEvent) => {
-      if (event.key !== this.key) return;
+      if (event.cacheKey !== this.cacheKey) return;
       throttled(event);
       if (TERMINAL_EVENTS.has(event.type) && listenerHandle && !removed) {
         removed = true;
@@ -460,7 +460,7 @@ export class Handle implements PromiseLike<CachedMedia | null> {
         // to the others, but the app still needs to hear about its own bug.
         this._log.error(LogEvent.listenerThrew, {
           event: 'onChange',
-          cacheKey: this.key,
+          cacheKey: this.cacheKey,
           error: asError(error),
         });
       }

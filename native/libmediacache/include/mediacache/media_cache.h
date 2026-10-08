@@ -346,7 +346,7 @@ public:
      * a fetch. Used by SDK Handle facades (Swift, Kotlin, Dart, RN) to:
      *
      *   1. Subscribe to per-key events via
-     *      `cache.eventEmitter().onForKey(type, key, fn)` *before* calling
+     *      `cache.eventEmitter().onForCacheKey(type, cacheKey, fn)` *before* calling
      *      `get()` - avoids the race where a fast cache-hit fires events
      *      between `get()` returning and the listener attaching.
      *
@@ -826,7 +826,7 @@ private:
     // rates. The terminal state (cachedBytes >= totalSize) always flushes. Cheap
     // no-op when nobody is subscribed. The full merged buffered range set is
     // attached to the payload only when a subscriber for `cacheKey` asked for ranges
-    // (see EventEmitter::keyWantsRanges) - otherwise scalars + delta only.
+    // (see EventEmitter::cacheKeyWantsRanges) - otherwise scalars + delta only.
     void maybeEmitCacheProgress(const std::string& cacheKey,
                                 int64_t fromBytes, int64_t rangeLength);
 

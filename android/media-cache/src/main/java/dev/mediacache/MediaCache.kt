@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
  * passed to [EventCallback.onEvent].
  *
  * Everything past `percent` arrives over the [KeyedEventCallback] path (see
- * [MediaCache.onForKey], [Handle.on]); the legacy [EventCallback] interface
+ * [MediaCache.onForCacheKey], [Handle.on]); the legacy [EventCallback] interface
  * carries only `sizeBytes`/`percent`, so those fields read `0`/null for
  * subscribers still on it.
  */

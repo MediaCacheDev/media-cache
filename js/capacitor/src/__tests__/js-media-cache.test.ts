@@ -143,7 +143,7 @@ describe("JsMediaCache", () => {
       expect(handle.status).toBe("loading");
       await handle;
       expect(handle.status).toBe("cached");
-      expect(handle.key).toBe(URL_A);
+      expect(handle.cacheKey).toBe(URL_A);
     });
 
     it("cache-only rejects for an uncached entry without fetching", async () => {
@@ -204,15 +204,15 @@ describe("JsMediaCache", () => {
       expect(result!.src).toMatch(/^blob:nodedata:cap-\d+$/);
       expect(revokeSpy.mock.calls.flat()).not.toContain(result!.src);
 
-      await cache.release(result!.key);
+      await cache.release(result!.cacheKey);
       expect(revokeSpy.mock.calls.flat()).toContain(result!.src);
     });
 
     it("release() is idempotent and a no-op for unknown keys", async () => {
       const result = await cache.get(URL_A);
-      await cache.release(result!.key);
+      await cache.release(result!.cacheKey);
       const after = revokeSpy.mock.calls.length;
-      await cache.release(result!.key);
+      await cache.release(result!.cacheKey);
       await cache.release("nonexistent");
       expect(revokeSpy.mock.calls.length).toBe(after);
     });
@@ -255,34 +255,34 @@ describe("JsMediaCache", () => {
       const first = await cache.get(URL_A, { version: "v1" });
       fetchSpy.mockClear();
       const second = await cache.get(URL_A, { version: "v2" });
-      expect(second!.key).toBe(first!.key);
+      expect(second!.cacheKey).toBe(first!.cacheKey);
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect((await cache.getEntry(second!.key))!.requestDefaults!.version).toBe("v2");
+      expect((await cache.getEntry(second!.cacheKey))!.requestDefaults!.version).toBe("v2");
     });
   });
 
   describe("put", () => {
     it("base64 data round-trips and is addressable by url", async () => {
-      const key = await cache.put(URL_A, toBase64(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])));
-      const entry = await cache.getEntry(key);
+      const cacheKey = await cache.put(URL_A, toBase64(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])));
+      const entry = await cache.getEntry(cacheKey);
       expect(entry!.totalSize).toBe(8);
       expect(entry!.complete).toBe(true);
       expect(entry!.requestDefaults?.refetchable).toBe(true);
     });
 
     it("takes bytes directly", async () => {
-      const key = await cache.put(URL_A, new Uint8Array([9, 9, 9]));
-      expect((await cache.getEntry(key))!.totalSize).toBe(3);
+      const cacheKey = await cache.put(URL_A, new Uint8Array([9, 9, 9]));
+      expect((await cache.getEntry(cacheKey))!.totalSize).toBe(3);
     });
 
     it("url=null + cacheKey stores a non-refetchable entry, served cache-only", async () => {
       const bytes = new Uint8Array([99, 98, 97, 96, 95]);
-      const key = await cache.put(null, bytes, { cacheKey: "put-then-get" });
-      expect((await cache.getEntry(key))!.requestDefaults?.refetchable).toBe(false);
+      const cacheKey = await cache.put(null, bytes, { cacheKey: "put-then-get" });
+      expect((await cache.getEntry(cacheKey))!.requestDefaults?.refetchable).toBe(false);
       fetchSpy.mockClear();
       const r = await cache.get("put-then-get", { strategy: "cache-only", cacheKey: "put-then-get" });
       expect(r!.fromCache).toBe(true);
-      expect(r!.key).toBe(key);
+      expect(r!.cacheKey).toBe(cacheKey);
       expect(r!.sizeBytes).toBe(bytes.length);
       expect(fetchSpy).not.toHaveBeenCalled();
     });
@@ -292,14 +292,14 @@ describe("JsMediaCache", () => {
     });
 
     it("persists PutOptions onto the entry", async () => {
-      const key = await cache.put(URL_A, new Uint8Array([1, 2, 3]), {
+      const cacheKey = await cache.put(URL_A, new Uint8Array([1, 2, 3]), {
         strategy: "stale-while-revalidate",
         priority: "high",
         ignoreServerHeaders: true,
         headers: { "X-Test": "put" },
         credentials: "include",
       });
-      const rd = (await cache.getEntry(key))!.requestDefaults!;
+      const rd = (await cache.getEntry(cacheKey))!.requestDefaults!;
       expect(rd.strategy).toBe("stale-while-revalidate");
       expect(rd.priority).toBe("high");
       expect(rd.ignoreServerHeaders).toBe(true);
@@ -370,7 +370,7 @@ describe("JsMediaCache", () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("cancelDownload(key) stops the download for every caller", async () => {
+    it("cancelDownload(cacheKey) stops the download for every caller", async () => {
       slowFetch();
       const first = cache.get(URL_A);
       const second = cache.get(URL_A);
@@ -413,13 +413,13 @@ describe("JsMediaCache", () => {
     it("once resolves with the next event", async () => {
       const next = cache.once("downloadCompleted", { timeoutMs: 2000 });
       await cache.get(URL_A);
-      expect((await next).key).toBe(URL_A);
+      expect((await next).cacheKey).toBe(URL_A);
     });
 
     it("handle.on filters to the handle's key", async () => {
       const keys: string[] = [];
       const handle = cache.get(URL_A);
-      handle.on("downloadCompleted", (e) => keys.push(e.key));
+      handle.on("downloadCompleted", (e) => keys.push(e.cacheKey));
       await Promise.all([handle, cache.get(URL_B)]);
       await vi.waitFor(() => expect(keys).toEqual([URL_A]));
     });
@@ -450,7 +450,7 @@ describe("JsMediaCache", () => {
       let completed: CacheEvent | undefined;
       cache.on("downloadCompleted", (e) => (completed = e));
       await cache.get(URL_A);
-      expect(completed).toMatchObject({ type: "downloadCompleted", key: URL_A, sizeBytes: BODY.byteLength });
+      expect(completed).toMatchObject({ type: "downloadCompleted", cacheKey: URL_A, sizeBytes: BODY.byteLength });
       expect("httpStatus" in completed!).toBe(false);
       expect("consecutiveFailures" in completed!).toBe(false);
       expect("suppressUntil" in completed!).toBe(false);
@@ -460,7 +460,7 @@ describe("JsMediaCache", () => {
   describe("progress cadence", () => {
     const emitter = () =>
       (cache.core as unknown as {
-        _emitter: { minProgressInterval(type: string, key: string): number | null };
+        _emitter: { minProgressInterval(type: string, cacheKey: string): number | null };
       })._emitter;
 
     it("a handle subscriber's everyMs retunes the producer for its key, and relaxes on leave", () => {

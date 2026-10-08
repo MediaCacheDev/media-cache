@@ -6,8 +6,8 @@
  * Shared between OPFSStorageAdapter (main thread) and the SW
  * Range handler so both reference the same files.
  */
-export function keyToFilename(key: string): string {
-  const bytes = new TextEncoder().encode(key);
+export function keyToFilename(cacheKey: string): string {
+  const bytes = new TextEncoder().encode(cacheKey);
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);

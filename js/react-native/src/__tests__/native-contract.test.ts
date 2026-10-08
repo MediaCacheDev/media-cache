@@ -25,7 +25,7 @@ const DOWNLOAD_COMPLETED = 3;
 const DOWNLOAD_FAILED = 4;
 
 const ENTRY: CacheEntry = {
-  key: "https://cdn.test/a.jpg",
+  cacheKey: "https://cdn.test/a.jpg",
   url: "https://cdn.test/a.jpg",
   totalSize: 10,
   cachedBytes: 10,
@@ -69,8 +69,8 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       const get = vi.fn(() => ENTRY);
       (globalThis as Globals).__mc_index = { get };
 
-      expect(cache.getEntrySync(ENTRY.key)).toEqual(ENTRY);
-      expect(get).toHaveBeenCalledWith(INSTANCE, ENTRY.key);
+      expect(cache.getEntrySync(ENTRY.cacheKey)).toEqual(ENTRY);
+      expect(get).toHaveBeenCalledWith(INSTANCE, ENTRY.cacheKey);
       expect(__mockNm.getEntrySync).not.toHaveBeenCalled();
     });
 
@@ -83,8 +83,8 @@ describe("NativeMediaCache - the MediaCache contract", () => {
     it("falls back to the blocking native method when there is no index", () => {
       __mockNm.getEntrySync.mockReturnValueOnce(JSON.stringify(ENTRY));
 
-      expect(cache.getEntrySync(ENTRY.key)).toEqual(ENTRY);
-      expect(__mockNm.getEntrySync).toHaveBeenCalledWith(INSTANCE, ENTRY.key);
+      expect(cache.getEntrySync(ENTRY.cacheKey)).toEqual(ENTRY);
+      expect(__mockNm.getEntrySync).toHaveBeenCalledWith(INSTANCE, ENTRY.cacheKey);
     });
 
     it("decodes the fallback's \"null\" as a miss", () => {
@@ -104,8 +104,8 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       const warn = vi.spyOn(cache._log, "warn").mockImplementation(() => {});
       const debug = vi.spyOn(cache._log, "debug").mockImplementation(() => {});
 
-      expect(cache.getEntrySync(ENTRY.key)).toEqual(ENTRY);
-      expect(cache.getEntrySync(ENTRY.key)).toEqual(ENTRY);
+      expect(cache.getEntrySync(ENTRY.cacheKey)).toEqual(ENTRY);
+      expect(cache.getEntrySync(ENTRY.cacheKey)).toEqual(ENTRY);
 
       expect(__mockNm.getEntrySync).toHaveBeenCalledTimes(2);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -115,7 +115,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
 
     it("throws after destroy rather than reading a dead instance", async () => {
       await cache.destroy();
-      expect(() => cache.getEntrySync(ENTRY.key)).toThrow();
+      expect(() => cache.getEntrySync(ENTRY.cacheKey)).toThrow();
     });
   });
 
@@ -126,7 +126,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       (globalThis as Globals).__mc_index = { get };
 
       expect(stripping.getMetadataSync(`${ENTRY.url}?sig=abc`)).toEqual(ENTRY);
-      expect(get).toHaveBeenCalledWith(INSTANCE, ENTRY.key);
+      expect(get).toHaveBeenCalledWith(INSTANCE, ENTRY.cacheKey);
     });
 
     it("keeps the query string in the key when the cache does (the default)", () => {
@@ -141,14 +141,14 @@ describe("NativeMediaCache - the MediaCache contract", () => {
   describe("stream(url, options)", () => {
     it("keys the session on options.cacheKey, as prefetchStream does", async () => {
       const handle = await cache.stream("https://cdn.test/v.mp4?sig=1", { cacheKey: "v.mp4" });
-      expect(handle.key).toBe("v.mp4");
+      expect(handle.cacheKey).toBe("v.mp4");
       await handle.getTotalSize();
       expect(__mockNm.getTotalSize).toHaveBeenCalledWith(INSTANCE, "v.mp4");
     });
 
     it("defaults the key to the url", async () => {
       const handle = await cache.stream("https://cdn.test/v.mp4");
-      expect(handle.key).toBe("https://cdn.test/v.mp4");
+      expect(handle.cacheKey).toBe("https://cdn.test/v.mp4");
     });
 
     it("stopDownloads idles the session's player without destroying the session", async () => {
@@ -166,7 +166,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_FAILED,
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         reason: "HTTP 503",
       });
       expect(seen).toHaveLength(1);
@@ -179,7 +179,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_COMPLETED,
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         sizeBytes: 10,
         reason: "revalidated",
       });
@@ -189,7 +189,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
     it("on(): an event without a reason has no error", () => {
       const seen: CacheEvent[] = [];
       cache.on("downloadCompleted", (e) => seen.push(e));
-      __emitNativeEvent("MediaCacheEvent", { instanceId: INSTANCE, type: DOWNLOAD_COMPLETED, key: ENTRY.key });
+      __emitNativeEvent("MediaCacheEvent", { instanceId: INSTANCE, type: DOWNLOAD_COMPLETED, cacheKey: ENTRY.cacheKey });
       expect(seen[0].error).toBeUndefined();
     });
 
@@ -199,7 +199,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_PROGRESS,
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         bytesReceived: 512,
         totalBytes: 0,
       });
@@ -212,7 +212,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_PROGRESS,
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         bytesReceived: 512,
         totalBytes: 1024,
       });
@@ -226,12 +226,12 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_FAILED,
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         reason: "timeout",
       });
       await expect(pending).resolves.toMatchObject({
         type: "downloadFailed",
-        key: ENTRY.key,
+        cacheKey: ENTRY.cacheKey,
         reason: "timeout",
         error: "timeout",
       });
@@ -243,7 +243,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       const handle = cache.get(ENTRY.url);
       const onFinally = vi.fn();
       const media = await handle.catch(() => null).finally(onFinally);
-      expect(media).toMatchObject({ key: "v.mp4" });
+      expect(media).toMatchObject({ cacheKey: "v.mp4" });
       expect(onFinally).toHaveBeenCalledTimes(1);
       expect(Object.prototype.toString.call(handle)).toBe("[object Promise]");
     });
@@ -269,7 +269,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
         __emitNativeEvent("MediaCacheEvent", {
           instanceId: INSTANCE,
           type: DOWNLOAD_PROGRESS,
-          key: handle.key,
+          cacheKey: handle.cacheKey,
           bytesReceived,
           totalBytes: 1024,
           percent: bytesReceived / 10.24,
@@ -279,7 +279,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
       __emitNativeEvent("MediaCacheEvent", {
         instanceId: INSTANCE,
         type: DOWNLOAD_PROGRESS,
-        key: "someone-else",
+        cacheKey: "someone-else",
         bytesReceived: 1,
         totalBytes: 2,
       });
@@ -292,7 +292,7 @@ describe("NativeMediaCache - the MediaCache contract", () => {
 
     it("exposes the resolved key on its state before settling", () => {
       const handle = cache.get(`${ENTRY.url}?sig=1`, { cacheKey: "hero" });
-      expect(handle.state.key).toBe("hero");
+      expect(handle.state.cacheKey).toBe("hero");
       handle.cancel();
       handle.catch(() => {});
     });

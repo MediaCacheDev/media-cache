@@ -35,11 +35,11 @@ export class PluginRunner {
    * plugin and the hook. Whether the throw is then fatal is the caller's
    * decision, taken per hook below and stated in each one.
    */
-  private reportHookError(hook: string, plugin: MediaCachePlugin, key: string, err: unknown): void {
+  private reportHookError(hook: string, plugin: MediaCachePlugin, cacheKey: string, err: unknown): void {
     this.log.error("plugin.hook_failed", {
       hook,
       plugin: plugin.type,
-      cacheKey: key,
+      cacheKey: cacheKey,
       error: asError(err),
     });
   }
@@ -56,11 +56,11 @@ export class PluginRunner {
 
   private createContext(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions,
     metadata: PluginContext["metadata"] = null
   ): PluginContext {
-    return { url, key, options, metadata };
+    return { url, cacheKey, options, metadata };
   }
 
   /**
@@ -70,10 +70,10 @@ export class PluginRunner {
    */
   async runRequestWillStart(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions
   ): Promise<void> {
-    const ctx = this.createContext(url, key, options);
+    const ctx = this.createContext(url, cacheKey, options);
     for (const plugin of this.plugins) {
       if (plugin.requestWillStart) {
         // Inspection only: a broken observer has no business failing the
@@ -81,7 +81,7 @@ export class PluginRunner {
         try {
           await plugin.requestWillStart(ctx);
         } catch (err) {
-          this.reportHookError("requestWillStart", plugin, key, err);
+          this.reportHookError("requestWillStart", plugin, cacheKey, err);
         }
       }
     }
@@ -93,11 +93,11 @@ export class PluginRunner {
    */
   async runCacheKeyWillResolve(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions
   ): Promise<string> {
-    const ctx = this.createContext(url, key, options);
-    let resolved = key;
+    const ctx = this.createContext(url, cacheKey, options);
+    let resolved = cacheKey;
     for (const plugin of this.plugins) {
       if (plugin.cacheKeyWillResolve) {
         // Fatal by design: continuing with an untransformed key would read and
@@ -105,7 +105,7 @@ export class PluginRunner {
         try {
           resolved = await plugin.cacheKeyWillResolve(ctx, resolved);
         } catch (err) {
-          this.reportHookError("cacheKeyWillResolve", plugin, key, err);
+          this.reportHookError("cacheKeyWillResolve", plugin, cacheKey, err);
           throw err;
         }
       }
@@ -120,11 +120,11 @@ export class PluginRunner {
    */
   async runCacheWillRead(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions,
     data: ArrayBuffer
   ): Promise<ArrayBuffer> {
-    const ctx = this.createContext(url, key, options);
+    const ctx = this.createContext(url, cacheKey, options);
     let result = data;
     for (const plugin of this.plugins) {
       if (plugin.cacheWillRead) {
@@ -133,7 +133,7 @@ export class PluginRunner {
         try {
           result = await plugin.cacheWillRead(ctx, result);
         } catch (err) {
-          this.reportHookError("cacheWillRead", plugin, key, err);
+          this.reportHookError("cacheWillRead", plugin, cacheKey, err);
           throw err;
         }
       }
@@ -148,11 +148,11 @@ export class PluginRunner {
    */
   async runCacheWillWrite(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions,
     data: ArrayBuffer
   ): Promise<ArrayBuffer> {
-    const ctx = this.createContext(url, key, options);
+    const ctx = this.createContext(url, cacheKey, options);
     let result = data;
     for (const plugin of this.plugins) {
       if (plugin.cacheWillWrite) {
@@ -161,7 +161,7 @@ export class PluginRunner {
         try {
           result = await plugin.cacheWillWrite(ctx, result);
         } catch (err) {
-          this.reportHookError("cacheWillWrite", plugin, key, err);
+          this.reportHookError("cacheWillWrite", plugin, cacheKey, err);
           throw err;
         }
       }
@@ -175,10 +175,10 @@ export class PluginRunner {
    */
   async runCacheWillEvict(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions
   ): Promise<boolean> {
-    const ctx = this.createContext(url, key, options);
+    const ctx = this.createContext(url, cacheKey, options);
     for (const plugin of this.plugins) {
       if (plugin.cacheWillEvict) {
         // A hook that failed to express an opinion is not consent to delete the
@@ -186,9 +186,9 @@ export class PluginRunner {
         // left above its budget.
         let allow: boolean;
         try {
-          allow = await plugin.cacheWillEvict(ctx, key);
+          allow = await plugin.cacheWillEvict(ctx, cacheKey);
         } catch (err) {
-          this.reportHookError("cacheWillEvict", plugin, key, err);
+          this.reportHookError("cacheWillEvict", plugin, cacheKey, err);
           return false;
         }
         if (!allow) return false;
@@ -204,11 +204,11 @@ export class PluginRunner {
    */
   async runHandlerDidError(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions,
     error: Error
   ): Promise<CachedMedia | null> {
-    const ctx = this.createContext(url, key, options);
+    const ctx = this.createContext(url, cacheKey, options);
     for (const plugin of this.plugins) {
       if (plugin.handlerDidError) {
         // This hook exists to recover from an error; letting it throw a second
@@ -217,7 +217,7 @@ export class PluginRunner {
           const result = await plugin.handlerDidError(ctx, error);
           if (result) return result;
         } catch (err) {
-          this.reportHookError("handlerDidError", plugin, key, err);
+          this.reportHookError("handlerDidError", plugin, cacheKey, err);
         }
       }
     }

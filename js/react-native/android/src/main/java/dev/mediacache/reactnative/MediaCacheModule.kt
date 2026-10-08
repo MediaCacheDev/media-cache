@@ -61,7 +61,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         // Results with no file (network-only, or stored by an adapter that
         // keeps no files) handed to JS, by the token `get` returned as
         // `heldBody`. Holding the result keeps its content:// src open until JS
-        // calls `cache.release(key)` or, where JSI is installed, collects it.
+        // calls `cache.release(cacheKey)` or, where JSI is installed, collects it.
         private class HeldBody(val instanceId: Int, val media: CachedMedia)
         private val heldBodies = java.util.concurrent.ConcurrentHashMap<String, HeldBody>()
 
@@ -846,7 +846,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                     map.putString("src", result.src)
                     map.putBoolean("fromCache", result.fromCache)
                     map.putDouble("sizeBytes", result.sizeBytes.toDouble())
-                    map.putString("key", result.cacheKey)
+                    map.putString("cacheKey", result.cacheKey)
                     // A content:// src means no file holds the body (network-only,
                     // or an adapter that keeps no files); it opens only while the
                     // result is reachable, so hold it for JS.
@@ -1243,7 +1243,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 putInt("instanceId", instanceId)
                 putInt("storeId", storeId)
                 putInt("requestId", requestId)
-                putString("key", cacheKey)
+                putString("cacheKey", cacheKey)
             }
             try {
                 reactApplicationContext
@@ -1328,7 +1328,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     }
 
     @ReactMethod
-    override fun videoMemberParentKey(instanceId: Double, storeId: Double, promise: Promise) {
+    override fun videoMemberParentCacheKey(instanceId: Double, storeId: Double, promise: Promise) {
         executor.execute {
             try {
                 val store = videoStores[storeId.toInt()] ?: return@execute promise.resolve("")
@@ -1545,7 +1545,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                 val arr = Arguments.createArray()
                 for (e in entries) {
                     val obj = Arguments.createMap()
-                    obj.putString("key", e.cacheKey)
+                    obj.putString("cacheKey", e.cacheKey)
                     obj.putString("url", e.url)
                     obj.putDouble("totalSize", e.totalSize.toDouble())
                     obj.putDouble("cachedBytes", e.cachedBytes.toDouble())
@@ -1683,10 +1683,10 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     // record - `cacheKey`, `url`, `totalSize`, `cachedBytes`, `pinned`, etc.)
     // into the JS-side wire format. NOT to be confused with
     // [dev.mediacache.CachedMedia] which is the *resolved* result of
-    // `cache.get()` and only carries `{ src, fromCache, sizeBytes, key }`.
+    // `cache.get()` and only carries `{ src, fromCache, sizeBytes, cacheKey }`.
     private fun entryToMap(entry: dev.mediacache.CacheEntry): WritableMap {
         val obj = Arguments.createMap()
-        obj.putString("key", entry.cacheKey)
+        obj.putString("cacheKey", entry.cacheKey)
         obj.putString("url", entry.url)
         obj.putDouble("totalSize", entry.totalSize.toDouble())
         obj.putDouble("cachedBytes", entry.cachedBytes.toDouble())
@@ -2066,7 +2066,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
     /**
      * Withdraw one caller's interest, stopping the download only if nobody else
      * is waiting on it. Backs `handle.cancel()`; [cancelDownload] above is the
-     * unconditional form used by `cache.cancelDownload(key)`.
+     * unconditional form used by `cache.cancelDownload(cacheKey)`.
      */
     @ReactMethod
     override fun cancelDownloadRequest(
@@ -2450,11 +2450,11 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
 
     /**
      * Per-key sibling of [on]. Registers against the C++ core's per-key
-     * listener index (`EventEmitter::onForKey`, reached here through
+     * listener index (`EventEmitter::onForCacheKey`, reached here through
      * `NativeBridge.onEventForCacheKey`) instead of the cache-wide one - which is
      * what the standalone Kotlin and Swift SDKs have always done.
      *
-     * The gain is in the core, not on the wire. `hasListenersFor(type, key)`
+     * The gain is in the core, not on the wire. `hasListenersFor(type, cacheKey)`
      * decides whether an event is computed at all, and a cache-wide
      * registration answers yes for *every* key: one `downloadProgress`
      * subscriber made every concurrent download produce and ship progress, all
@@ -2462,7 +2462,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
      * no work.
      */
     @ReactMethod
-    override fun onForKey(
+    override fun onForCacheKey(
         instanceId: Double,
         eventType: Double,
         cacheKey: String,
@@ -2471,7 +2471,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
         subscribe(instanceId, eventType, cacheKey, promise)
     }
 
-    /** Shared body of [on] / [onForKey]. A null [cacheKey] subscribes cache-wide. */
+    /** Shared body of [on] / [onForCacheKey]. A null [cacheKey] subscribes cache-wide. */
     private fun subscribe(
         instanceId: Double,
         eventType: Double,
@@ -2494,7 +2494,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
             val ptr = getInstance(instId).getNativePtr()
 
             // Decide under the lock whether we're the first subscriber
-            // for this (instance, type[, key]) tuple. Only the first
+            // for this (instance, type[, cacheKey]) tuple. Only the first
             // subscriber registers a native callback; subsequent subscribers
             // just bump the refcount and share the existing one. This keeps
             // every real C++ event to a single `emit("MediaCacheEvent")`
@@ -2552,7 +2552,7 @@ class MediaCacheModule(reactContext: ReactApplicationContext) : MediaCacheModule
                         val params = Arguments.createMap()
                         params.putInt("instanceId", instId)
                         params.putInt("type", type)
-                        params.putString("key", cacheKey)
+                        params.putString("cacheKey", cacheKey)
                         params.putDouble("sizeBytes", sizeBytes.toDouble())
                         params.putDouble("percent", percent)
                         params.putDouble("bytesReceived", bytesReceived.toDouble())

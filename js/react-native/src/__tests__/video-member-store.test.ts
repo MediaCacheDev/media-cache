@@ -2,7 +2,7 @@
  * Tests for the RN `VideoMemberStore` surface ("one cache entry per video")
  * and the native→JS signed-URL resolver round-trip bridge:
  *   - `cache.createVideoMemberStore(config)` - config marshalling + handle
- *   - note / getParentKey / memberId / read / write / fetchThrough /
+ *   - note / getParentCacheKey / memberId / read / write / fetchThrough /
  *     signUrl / invalidateSignedUrl - argument + base64 marshalling
  *   - resolver round-trip - native emits `MediaCacheSignedUrlRequest`, JS
  *     resolves and replies via `resolveSignedUrlReply` /
@@ -142,7 +142,7 @@ describe("VideoMemberStore (RN)", () => {
 
     it("getParentKey returns the native parent key", async () => {
       const store = await cache.createVideoMemberStore();
-      expect(await store.getParentKey()).toBe("master.m3u8");
+      expect(await store.getParentCacheKey()).toBe("master.m3u8");
     });
 
     it("memberId with a range marshals start/end", async () => {
@@ -219,7 +219,7 @@ describe("VideoMemberStore (RN)", () => {
         instanceId: 42,
         storeId: 7,
         requestId: 101,
-        key: "seg.ts",
+        cacheKey: "seg.ts",
       });
       // Let the resolver microtasks flush.
       await new Promise((r) => setTimeout(r, 0));
@@ -236,7 +236,7 @@ describe("VideoMemberStore (RN)", () => {
     it("defaults a missing expiresAt to -1", async () => {
       const resolver = vi.fn().mockResolvedValue({ url: "https://signed/seg.ts" });
       await cache.createVideoMemberStore({ resolveSignedUrl: resolver });
-      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 7, requestId: 5, key: "seg.ts" });
+      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 7, requestId: 5, cacheKey: "seg.ts" });
       await new Promise((r) => setTimeout(r, 0));
       expect(__mockNm.resolveSignedUrlReply).toHaveBeenCalledWith(42, 5, "https://signed/seg.ts", -1);
     });
@@ -244,7 +244,7 @@ describe("VideoMemberStore (RN)", () => {
     it("replies with an error when the resolver throws", async () => {
       const resolver = vi.fn().mockRejectedValue(new Error("backend down"));
       await cache.createVideoMemberStore({ resolveSignedUrl: resolver });
-      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 7, requestId: 9, key: "seg.ts" });
+      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 7, requestId: 9, cacheKey: "seg.ts" });
       await new Promise((r) => setTimeout(r, 0));
       expect(__mockNm.resolveSignedUrlReplyError).toHaveBeenCalledWith(42, 9, "backend down");
       expect(__mockNm.resolveSignedUrlReply).not.toHaveBeenCalled();
@@ -253,8 +253,8 @@ describe("VideoMemberStore (RN)", () => {
     it("ignores events for a different storeId / instanceId", async () => {
       const resolver = vi.fn().mockResolvedValue({ url: "x" });
       await cache.createVideoMemberStore({ resolveSignedUrl: resolver });
-      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 999, requestId: 1, key: "k" });
-      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 99, storeId: 7, requestId: 2, key: "k" });
+      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 42, storeId: 999, requestId: 1, cacheKey: "k" });
+      __emitNativeEvent(SIGNED_URL_EVENT, { instanceId: 99, storeId: 7, requestId: 2, cacheKey: "k" });
       await new Promise((r) => setTimeout(r, 0));
       expect(resolver).not.toHaveBeenCalled();
     });

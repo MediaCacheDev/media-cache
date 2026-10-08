@@ -261,7 +261,7 @@ describe("attachBodyMethods", () => {
     src: "file:///cache/photo.jpg",
     fromCache: true,
     sizeBytes: 1024,
-    key: "https://cdn.example.com/photo.jpg",
+    cacheKey: "https://cdn.example.com/photo.jpg",
   };
 
   const utf8 = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer;
@@ -271,7 +271,7 @@ describe("attachBodyMethods", () => {
     expect(result.src).toBe(wire.src);
     expect(result.fromCache).toBe(wire.fromCache);
     expect(result.sizeBytes).toBe(wire.sizeBytes);
-    expect(result.key).toBe(wire.key);
+    expect(result.cacheKey).toBe(wire.cacheKey);
   });
 
   // The C++ core reports a bare `std::filesystem::path`, which is what the
@@ -425,8 +425,8 @@ describe("attachBodyMethods", () => {
 
     it("data() routes through bridgeReader when JSI is absent", async () => {
       const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
-      const reader = vi.fn(async (key: string) => {
-        expect(key).toBe(wire.key);
+      const reader = vi.fn(async (cacheKey: string) => {
+        expect(cacheKey).toBe(wire.cacheKey);
         return b64Bytes(bytes);
       });
       const got = await attachBodyMethods(wire, reader).data();

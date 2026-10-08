@@ -29,7 +29,7 @@ import { CacheBackendContext } from './context.js';
 import { detectAdaptiveFormat } from '../video/adaptive-format.js';
 
 export interface CachedVideoSource {
-  key: string;
+  cacheKey: string;
   url: string;
   /** Retained for API symmetry with `<StreamingVideo>`; ignored here - the
    * simple tier always downloads the full file before playback. */
@@ -139,10 +139,10 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
     // `{ start, end }`, so neither the types nor the cross-package parity
     // assertion could see it; naming the unit is what surfaced it.
     async getBufferedRanges(): Promise<ByteRange[]> {
-      const key = sourceRef.current?.key;
-      if (!backend?.getBufferedRanges || !key) return [];
+      const cacheKey = sourceRef.current?.cacheKey;
+      if (!backend?.getBufferedRanges || !cacheKey) return [];
       try {
-        return (await backend.getBufferedRanges(key)) ?? [];
+        return (await backend.getBufferedRanges(cacheKey)) ?? [];
       } catch {
         return [];
       }
@@ -208,7 +208,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
       let localSrc = sourceRef.current.url;
       try {
         const handle = resolved.get(sourceRef.current.url, {
-          cacheKey: sourceRef.current.key,
+          cacheKey: sourceRef.current.cacheKey,
           strategy: sourceRef.current.cacheStrategy,
           ...optionsRef.current,
         });
@@ -295,7 +295,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(funct
       videoRef.current = null;
       if (container) container.innerHTML = '';
     };
-  }, [source.key, source.url, options, backend, cacheProp, controls, resizeMode, paused]);
+  }, [source.cacheKey, source.url, options, backend, cacheProp, controls, resizeMode, paused]);
 
   useEffect(() => {
     const v = videoRef.current;

@@ -9,7 +9,7 @@ const PRIORITY_ORDER: Record<Priority, number> = {
 };
 
 interface QueueItem {
-  key: string;
+  cacheKey: string;
   priority: Priority;
   execute: () => Promise<CachedMedia>;
   resolve: (result: CachedMedia) => void;
@@ -46,9 +46,9 @@ export class DownloadQueue {
   /** Invoked once per key when a download is actually aborted (last subscriber
    *  cancelled). Lets the cache surface a `downloadCancelled` bus event, at
    *  parity with the C++ core's `DownloadCancelled` emit. */
-  private onCancelled?: (key: string) => void;
+  private onCancelled?: (cacheKey: string) => void;
 
-  constructor(maxConcurrent?: number | null, onCancelled?: (key: string) => void) {
+  constructor(maxConcurrent?: number | null, onCancelled?: (cacheKey: string) => void) {
     this.maxConcurrent =
       maxConcurrent != null && maxConcurrent > 0
         ? maxConcurrent
@@ -61,12 +61,12 @@ export class DownloadQueue {
    * the existing download instead of starting a new one.
    */
   enqueue(
-    key: string,
+    cacheKey: string,
     priority: Priority,
     execute: (signal: AbortSignal) => Promise<CachedMedia>
   ): { promise: Promise<CachedMedia>; cancel: () => void; setPriority: (p: Priority) => void } {
     // Deduplication: if already in-flight, subscribe
-    const existing = this.inFlight.get(key);
+    const existing = this.inFlight.get(cacheKey);
     if (existing) {
       existing.subscribers++;
       let released = false;
@@ -75,7 +75,7 @@ export class DownloadQueue {
         cancel: () => {
           if (released) return;
           released = true;
-          this.release(key, existing);
+          this.release(cacheKey, existing);
         },
         setPriority: () => {
           // Already running, priority change has no effect
@@ -93,7 +93,7 @@ export class DownloadQueue {
     });
 
     const item: QueueItem = {
-      key,
+      cacheKey,
       priority,
       execute: () => {
         const controller = new AbortController();
@@ -103,7 +103,7 @@ export class DownloadQueue {
           controller,
         };
         item.entry = entry;
-        this.inFlight.set(key, entry);
+        this.inFlight.set(cacheKey, entry);
         return entry.promise;
       },
       resolve: itemResolve!,
@@ -120,10 +120,10 @@ export class DownloadQueue {
         const wasAborted = item.aborted;
         item.aborted = true;
         if (item.entry) {
-          if (!wasAborted) this.release(key, item.entry);
+          if (!wasAborted) this.release(cacheKey, item.entry);
         } else if (!wasAborted) {
           // Still queued (never started) - a cancel is still a cancellation.
-          this.onCancelled?.(key);
+          this.onCancelled?.(cacheKey);
         }
       },
       setPriority: (newPriority: Priority) => {
@@ -134,33 +134,33 @@ export class DownloadQueue {
   }
 
   /**
-   * Stop the download for `key` outright: abort the transfer and reject every
+   * Stop the download for `cacheKey` outright: abort the transfer and reject every
    * caller sharing it, queued or running. This is the imperative statement
    * about the download; the per-caller `cancel()` from {@link enqueue} only
    * withdraws that caller, and the transfer stops when the last one leaves.
    */
-  cancelKey(key: string): void {
+  cancelKey(cacheKey: string): void {
     let cancelled = false;
-    const entry = this.inFlight.get(key);
+    const entry = this.inFlight.get(cacheKey);
     if (entry) {
-      this.inFlight.delete(key);
+      this.inFlight.delete(cacheKey);
       entry.controller.abort();
       cancelled = true;
     }
     this.queue = this.queue.filter((item) => {
-      if (item.key !== key) return true;
+      if (item.cacheKey !== cacheKey) return true;
       if (!item.aborted) cancelled = true;
       item.aborted = true;
       item.reject(createAbortError("Download cancelled"));
       return false;
     });
-    if (cancelled) this.onCancelled?.(key);
+    if (cancelled) this.onCancelled?.(cacheKey);
   }
 
   /** {@link cancelKey} for every download running or queued. */
   cancelAll(): void {
-    const keys = new Set([...this.inFlight.keys(), ...this.queue.map((item) => item.key)]);
-    for (const key of keys) this.cancelKey(key);
+    const keys = new Set([...this.inFlight.keys(), ...this.queue.map((item) => item.cacheKey)]);
+    for (const cacheKey of keys) this.cancelKey(cacheKey);
   }
 
   getState(): QueueState {
@@ -189,13 +189,13 @@ export class DownloadQueue {
   }
 
   /**
-   * True if a download for `key` is currently active or queued. Lets eviction
+   * True if a download for `cacheKey` is currently active or queued. Lets eviction
    * protect a resource whose bytes are still being fetched so a size sweep
    * never deletes data mid-download.
    */
-  isInFlight(key: string): boolean {
-    if (this.inFlight.has(key)) return true;
-    return this.queue.some((item) => item.key === key && !item.aborted);
+  isInFlight(cacheKey: string): boolean {
+    if (this.inFlight.has(cacheKey)) return true;
+    return this.queue.some((item) => item.cacheKey === cacheKey && !item.aborted);
   }
 
   /**
@@ -203,16 +203,16 @@ export class DownloadQueue {
    * once the record has settled or been cancelled, because by then a newer
    * download may hold the key.
    */
-  private release(key: string, entry: InFlightEntry): void {
+  private release(cacheKey: string, entry: InFlightEntry): void {
     entry.subscribers--;
-    if (entry.subscribers > 0 || this.inFlight.get(key) !== entry) return;
-    this.inFlight.delete(key);
+    if (entry.subscribers > 0 || this.inFlight.get(cacheKey) !== entry) return;
+    this.inFlight.delete(cacheKey);
     entry.controller.abort();
-    this.onCancelled?.(key);
+    this.onCancelled?.(cacheKey);
   }
 
   private forget(item: QueueItem): void {
-    if (item.entry && this.inFlight.get(item.key) === item.entry) this.inFlight.delete(item.key);
+    if (item.entry && this.inFlight.get(item.cacheKey) === item.entry) this.inFlight.delete(item.cacheKey);
   }
 
   private insertByPriority(item: QueueItem): void {

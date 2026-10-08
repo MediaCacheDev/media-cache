@@ -32,7 +32,7 @@ export function isSignedUrlExpired(expiresAt: number | null | undefined): boolea
  * Returns the current URL if still valid, or re-resolves if expired/about-to-expire.
  */
 export async function resolveSignedUrl(
-  key: string,
+  cacheKey: string,
   resolver: SignedUrlResolver,
   cachedUrl?: string | null,
   cachedExpiresAt?: number | null,
@@ -48,10 +48,10 @@ export async function resolveSignedUrl(
   const startedAt = Date.now();
   let raw: SignedUrlResult;
   try {
-    raw = await resolver(key);
+    raw = await resolver(cacheKey);
   } catch (err) {
     log.warn("signed_url.resolve_failed", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       error: asError(err),
       durationMs: Date.now() - startedAt,
     });
@@ -60,7 +60,7 @@ export async function resolveSignedUrl(
 
   const result = normalizeResolverResult(raw);
   log.debug("signed_url.resolved", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     durationMs: Date.now() - startedAt,
     reason: cachedUrl ? "expired" : "no-cached-url",
   });
@@ -69,7 +69,7 @@ export async function resolveSignedUrl(
   // failure would otherwise surface as an unexplained 403 from the origin.
   if (result.expiresAt !== undefined && result.expiresAt <= Date.now()) {
     log.warn("signed_url.expired", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       reason: "resolver-returned-expired",
       ageMs: Date.now() - result.expiresAt,
     });

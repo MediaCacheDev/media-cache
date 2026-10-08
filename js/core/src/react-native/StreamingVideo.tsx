@@ -28,7 +28,7 @@ import {
 import { CacheBackendContext, useAdaptiveLibs } from './context.js';
 
 export interface StreamingVideoSource {
-  key: string;
+  cacheKey: string;
   url: string;
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
@@ -266,7 +266,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         // and any way at all to pass the player library through.
         const handle = resolvedCache.stream(sourceRef.current.url, {
           ...opts,
-          cacheKey: sourceRef.current.key,
+          cacheKey: sourceRef.current.cacheKey,
           mimeType,
           // Convenience fields win over the bundle when set (mirrors native).
           ...(sourceRef.current.format ? { format: sourceRef.current.format } : {}),
@@ -369,7 +369,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       playerRef.current = null;
       if (container) container.innerHTML = '';
     };
-  }, [source.key, source.url, source.format, backend, cacheProp, controls, resizeMode, paused]);
+  }, [source.cacheKey, source.url, source.format, backend, cacheProp, controls, resizeMode, paused]);
 
   useEffect(() => {
     const p = playerRef.current;

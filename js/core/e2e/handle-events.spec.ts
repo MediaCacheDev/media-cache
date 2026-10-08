@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
  * E2E coverage for the unified `Handle` API in a real browser.
  *
  * `cache.get(...)` returns a Promise-like `Handle` that exposes:
- *   - live state (`.status`, `.loading`, `.src`, `.entry`, `.error`, `.key`)
+ *   - live state (`.status`, `.loading`, `.src`, `.entry`, `.error`, `.cacheKey`)
  *   - per-key event subscription (`.on(type, listener, opts?)`)
  *   - one-shot promise-style subscription (`.once(type, opts?)`)
  *   - state-change subscription (`.onChange(listener)`)
@@ -92,7 +92,7 @@ test.describe("Handle: live state", () => {
         src: handle.src,
         entry: handle.entry,
         error: handle.error,
-        keyType: typeof handle.key,
+        keyType: typeof handle.cacheKey,
       };
 
       const resolved = await handle;
@@ -106,7 +106,7 @@ test.describe("Handle: live state", () => {
         // test stable when the version derivation is tweaked.
         srcHasVersionStamp: /#v=/.test(handle.src ?? ""),
         entrySrc: resolved.src,
-        keyMatches: handle.key === resolved.metadata.key,
+        keyMatches: handle.cacheKey === resolved.metadata.cacheKey,
         error: handle.error,
       };
       return { initial, final };
@@ -116,7 +116,7 @@ test.describe("Handle: live state", () => {
     expect(result.initial.loading).toBe(true);
     expect(result.initial.entry).toBeNull();
     expect(result.initial.error).toBeNull();
-    // `key` is exposed synchronously from the moment the handle is created
+    // `cacheKey` is exposed synchronously from the moment the handle is created
     // so consumers can install per-key listeners *before* awaiting.
     expect(result.initial.keyType).toBe("string");
 
@@ -193,7 +193,7 @@ test.describe("Handle.on(...)", () => {
         let aEventsForOtherKey = 0;
         let aEventsForOwnKey = 0;
         const offA = handleA.on("downloadProgress", (e: any) => {
-          if (e.key === handleA.key) aEventsForOwnKey++;
+          if (e.cacheKey === handleA.cacheKey) aEventsForOwnKey++;
           else aEventsForOtherKey++;
         });
 
@@ -229,7 +229,7 @@ test.describe("Handle.on(...)", () => {
       // strategy's resolve path; no extra microtask flush needed here.
       return events.map((e) => ({
         type: e.type,
-        keyMatches: e.key === handle.key,
+        keyMatches: e.cacheKey === handle.cacheKey,
         size: e.size,
         hasLatency: typeof e.latencyMs === "number",
       }));
@@ -281,7 +281,7 @@ test.describe("Handle.on(...) throttling", () => {
       const cache = new (window as any).MediaCache({ name: `every-${Date.now()}` });
 
       // Subscribe BEFORE issuing the request so the streaming reader is
-      // gated on by `hasListenersFor("downloadProgress", key)`. Two parallel
+      // gated on by `hasListenersFor("downloadProgress", cacheKey)`. Two parallel
       // handles for the same URL would dedupe in the queue, so we test the
       // throttle by comparing against a sibling (no-throttle) subscription
       // on the cache-level emitter - same emit, two subscribers, two
@@ -297,7 +297,7 @@ test.describe("Handle.on(...) throttling", () => {
         { everyMs: 200, leading: true, trailing: true },
       );
       cache.on("downloadProgress", (e: any) => {
-        if (e.key === handle.key) unthrottled++;
+        if (e.cacheKey === handle.cacheKey) unthrottled++;
       });
       await handle;
       return { throttled, unthrottled };
@@ -373,7 +373,7 @@ test.describe("Handle.once(...)", () => {
       // proves `once` resolves on its own (terminal event arrives via the
       // emitter, not the handle's outer Promise).
       const e = await handle.once("downloadCompleted");
-      return { type: e.type, keyMatches: e.key === handle.key, size: e.size };
+      return { type: e.type, keyMatches: e.cacheKey === handle.cacheKey, size: e.size };
     }, url);
 
     expect(ev.type).toBe("downloadCompleted");

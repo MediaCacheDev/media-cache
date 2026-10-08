@@ -84,10 +84,10 @@ function createMockBackend() {
         Promise.resolve({
           src: `/cache/${url}`,
           fromCache: false,
-          key: url,
+          cacheKey: url,
           sizeBytes: 100,
         } as BackendCachedMedia),
-        { key: url, url },
+        { cacheKey: url, url },
       ),
     ),
     put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
@@ -97,7 +97,7 @@ function createMockBackend() {
     stats: vi.fn(async () => ({ ...stats })),
     metrics: vi.fn(async () => ({ ...metrics })),
     listAll: vi.fn(async () => Array.from(entries.values())),
-    getEntry: vi.fn(async (key: string) => entries.get(key) ?? null),
+    getEntry: vi.fn(async (cacheKey: string) => entries.get(cacheKey) ?? null),
     getFailure: vi.fn(async () => null),
     clearFailure: vi.fn(async () => false),
     clearFailures: vi.fn(async () => 0),
@@ -114,7 +114,7 @@ function createMockBackend() {
       if (cbs) for (const cb of cbs) cb(event);
     },
     _setEntry(entry: BackendCacheEntry) {
-      entries.set(entry.key, entry);
+      entries.set(entry.cacheKey, entry);
     },
     _updateMetrics(patch: Partial<BackendCacheMetrics>) {
       Object.assign(metrics, patch);
@@ -124,11 +124,11 @@ function createMockBackend() {
   return backend;
 }
 
-function makeEntry(key: string, size = 1024): BackendCacheEntry {
+function makeEntry(cacheKey: string, size = 1024): BackendCacheEntry {
   const now = Date.now();
   return {
-    key,
-    url: `https://cdn.example.com/${key}`,
+    cacheKey,
+    url: `https://cdn.example.com/${cacheKey}`,
     totalSize: size,
     cachedBytes: size,
     complete: true,
@@ -168,10 +168,10 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const dispatch = vi.fn();
       createReduxBinding(store).syncToRedux(dispatch);
 
-      backend._emit({ type: "downloadStarted", key: "vid.mp4" });
-      backend._emit({ type: "downloadProgress", key: "vid.mp4", sizeBytes: 500, percent: 0.5 });
+      backend._emit({ type: "downloadStarted", cacheKey: "vid.mp4" });
+      backend._emit({ type: "downloadProgress", cacheKey: "vid.mp4", sizeBytes: 500, percent: 0.5 });
       backend._setEntry(makeEntry("vid.mp4", 1000));
-      backend._emit({ type: "downloadCompleted", key: "vid.mp4" });
+      backend._emit({ type: "downloadCompleted", cacheKey: "vid.mp4" });
       await flush();
 
       const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
@@ -184,8 +184,8 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const dispatch = vi.fn();
       createReduxBinding(store).syncToRedux(dispatch);
 
-      backend._emit({ type: "cacheHit", key: "hit.jpg" });
-      backend._emit({ type: "cacheMiss", key: "miss.jpg" });
+      backend._emit({ type: "cacheHit", cacheKey: "hit.jpg" });
+      backend._emit({ type: "cacheMiss", cacheKey: "miss.jpg" });
       await flush();
 
       const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
@@ -197,8 +197,8 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const dispatch = vi.fn();
       createReduxBinding(store).syncToRedux(dispatch);
 
-      backend._emit({ type: "cacheEvicted", key: "old.jpg" });
-      backend._emit({ type: "cacheCleared", key: "" });
+      backend._emit({ type: "cacheEvicted", cacheKey: "old.jpg" });
+      backend._emit({ type: "cacheCleared", cacheKey: "" });
 
       const types = dispatch.mock.calls.map((c) => (c[0] as ReduxAction).type);
       expect(types).toContain(REDUX_ACTION_TYPES.CACHE_EVICTED);
@@ -209,7 +209,7 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const dispatch = vi.fn();
       createReduxBinding(store).syncToRedux(dispatch, "APP/MEDIA_CACHE_UPDATED");
 
-      backend._emit({ type: "cacheHit", key: "a" });
+      backend._emit({ type: "cacheHit", cacheKey: "a" });
 
       const last = dispatch.mock.calls.at(-1)![0] as ReduxAction;
       expect(last.type).toBe("APP/MEDIA_CACHE_UPDATED");
@@ -221,7 +221,7 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       unsub();
       dispatch.mockClear();
 
-      backend._emit({ type: "cacheHit", key: "a" });
+      backend._emit({ type: "cacheHit", cacheKey: "a" });
       expect(dispatch).not.toHaveBeenCalled();
     });
 
@@ -234,7 +234,7 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
         cacheHits: 3,
         totalBytesDownloaded: 12345,
       });
-      backend._emit({ type: "cacheHit", key: "a" });
+      backend._emit({ type: "cacheHit", cacheKey: "a" });
       await flush();
 
       const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
@@ -252,12 +252,12 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       createReduxBinding(store).syncToRedux(dispatch);
 
       backend._setEntry(makeEntry("reducer-key", 777));
-      backend._emit({ type: "downloadCompleted", key: "reducer-key" });
+      backend._emit({ type: "downloadCompleted", cacheKey: "reducer-key" });
 
       const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
       const nextState = mediaCacheReducer(undefined, action);
       expect(nextState.lastEvent?.type).toBe("downloadCompleted");
-      expect(nextState.lastEvent?.key).toBe("reducer-key");
+      expect(nextState.lastEvent?.cacheKey).toBe("reducer-key");
     });
 
     it("DOWNLOAD_PROGRESS only updates downloads/activeCount/lastEvent", () => {
@@ -280,8 +280,8 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
 
       const dispatch = vi.fn();
       createReduxBinding(store).syncToRedux(dispatch);
-      backend._emit({ type: "downloadStarted", key: "p.mp4" });
-      backend._emit({ type: "downloadProgress", key: "p.mp4", sizeBytes: 50, percent: 0.1 });
+      backend._emit({ type: "downloadStarted", cacheKey: "p.mp4" });
+      backend._emit({ type: "downloadProgress", cacheKey: "p.mp4", sizeBytes: 50, percent: 0.1 });
 
       const progressAction = dispatch.mock.calls
         .map((c) => c[0] as ReduxAction)
@@ -329,8 +329,8 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const set = vi.fn();
       slice(set);
 
-      backend._emit({ type: "downloadStarted", key: "z.mp4" });
-      backend._emit({ type: "downloadProgress", key: "z.mp4", sizeBytes: 250, percent: 0.25 });
+      backend._emit({ type: "downloadStarted", cacheKey: "z.mp4" });
+      backend._emit({ type: "downloadProgress", cacheKey: "z.mp4", sizeBytes: 250, percent: 0.25 });
       await flush();
 
       const progressPatches = set.mock.calls
@@ -348,7 +348,7 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const set = vi.fn();
       slice(set);
 
-      backend._emit({ type: "cacheHit", key: "hit" });
+      backend._emit({ type: "cacheHit", cacheKey: "hit" });
 
       const lastEventPatches = set.mock.calls
         .map((c) => c[0] as Record<string, unknown>)
@@ -372,11 +372,11 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const runInAction = vi.fn((fn: () => void) => fn());
       createMobxBinding(store).syncToObservable(target, runInAction);
 
-      backend._emit({ type: "cacheHit", key: "mob" });
+      backend._emit({ type: "cacheHit", cacheKey: "mob" });
 
       expect(runInAction).toHaveBeenCalled();
       expect(target.cacheState.lastEvent?.type).toBe("cacheHit");
-      expect(target.cacheState.lastEvent?.key).toBe("mob");
+      expect(target.cacheState.lastEvent?.cacheKey).toBe("mob");
     });
 
     it("only touches cacheDownloads when downloads change", () => {
@@ -391,8 +391,8 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       const runInAction = vi.fn((fn: () => void) => fn());
       createMobxBinding(store).syncToObservable(target, runInAction);
 
-      backend._emit({ type: "downloadStarted", key: "only-dl" });
-      backend._emit({ type: "downloadProgress", key: "only-dl", sizeBytes: 1, percent: 0.01 });
+      backend._emit({ type: "downloadStarted", cacheKey: "only-dl" });
+      backend._emit({ type: "downloadProgress", cacheKey: "only-dl", sizeBytes: 1, percent: 0.01 });
 
       expect(runInAction).toHaveBeenCalled();
       // cacheDownloads should have been replaced with a new reference reflecting the progress
@@ -409,7 +409,7 @@ describe("RN state-adapters - Redux/Zustand/MobX with createBackendCacheStore", 
       unsub();
 
       runInAction.mockClear();
-      backend._emit({ type: "cacheHit", key: "x" });
+      backend._emit({ type: "cacheHit", cacheKey: "x" });
       expect(runInAction).not.toHaveBeenCalled();
     });
   });
@@ -433,12 +433,12 @@ function installMockIndex(
   const prev = (globalThis as { __mc_index?: unknown }).__mc_index;
   (globalThis as { __mc_index?: unknown }).__mc_index = {
     size: (id: number) => (byInstance.get(id) ?? []).length,
-    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.key),
-    get: (id: number, key: string) =>
-      (byInstance.get(id) ?? []).find((e) => e.key === key) ?? null,
+    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.cacheKey),
+    get: (id: number, cacheKey: string) =>
+      (byInstance.get(id) ?? []).find((e) => e.cacheKey === cacheKey) ?? null,
     entries: (id: number) =>
       (byInstance.get(id) ?? []).map(
-        (e) => [e.key, e] as [string, BackendCacheEntry],
+        (e) => [e.cacheKey, e] as [string, BackendCacheEntry],
       ),
   };
   return () => {
@@ -481,7 +481,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
     // Native stores a second entry: it lands in the index and a cacheStored
     // event fires. No bridge list()/getEntry() should be involved.
     byInstance.set(id, [makeEntry("hero.jpg", 4096), makeEntry("banner.jpg", 8192)]);
-    backend._emit({ type: "cacheStored", key: "banner.jpg", sizeBytes: 8192 });
+    backend._emit({ type: "cacheStored", cacheKey: "banner.jpg", sizeBytes: 8192 });
     await flush();
 
     const action = dispatch.mock.calls.at(-1)![0] as ReduxAction;
@@ -514,7 +514,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
     createMobxBinding(store).syncToObservable(target, runInAction);
 
     byInstance.set(id, [makeEntry("clip.mp4", 2048)]);
-    backend._emit({ type: "downloadCompleted", key: "clip.mp4", sizeBytes: 2048 });
+    backend._emit({ type: "downloadCompleted", cacheKey: "clip.mp4", sizeBytes: 2048 });
     await flush();
 
     const entries = target.cacheEntries as CacheSnapshot["entries"];
@@ -533,7 +533,7 @@ describe("RN state-adapters over the JSI fast path (new arch)", () => {
 
     const dispatch = vi.fn();
     createReduxBinding(store).syncToRedux(dispatch);
-    backend._emit({ type: "cacheHit", key: "legacy.jpg" });
+    backend._emit({ type: "cacheHit", cacheKey: "legacy.jpg" });
     await flush();
 
     // Old arch: the store MUST use the bridge to source entries.

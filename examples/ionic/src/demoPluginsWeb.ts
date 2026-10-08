@@ -35,10 +35,10 @@ function bump(hook: string): void {
 interface JsPlugin {
   type: string;
   requestWillStart?(ctx: unknown): void;
-  cacheKeyWillResolve?(ctx: unknown, key: string): string;
+  cacheKeyWillResolve?(ctx: unknown, cacheKey: string): string;
   cacheWillRead?(ctx: unknown, data: ArrayBuffer): ArrayBuffer;
   cacheWillWrite?(ctx: unknown, data: ArrayBuffer): ArrayBuffer;
-  cacheWillEvict?(ctx: unknown, key: string): boolean;
+  cacheWillEvict?(ctx: unknown, cacheKey: string): boolean;
   handlerDidError?(ctx: unknown, error: Error): null;
 }
 
@@ -58,9 +58,9 @@ export const demoWebPlugins = {
   hookCounter: (): JsPlugin => ({
     type: 'hook-counter',
     requestWillStart: () => bump('requestWillStart'),
-    cacheKeyWillResolve: (_ctx, key) => {
+    cacheKeyWillResolve: (_ctx, cacheKey) => {
       bump('cacheKeyWillResolve');
-      return key;
+      return cacheKey;
     },
     cacheWillRead: (_ctx, data) => {
       bump('cacheWillRead');
@@ -83,14 +83,14 @@ export const demoWebPlugins = {
   /** Namespaces every key, so the entry is only findable by the new one. */
   keyPrefix: (prefix = 'p/'): JsPlugin => ({
     type: 'key-prefix',
-    cacheKeyWillResolve: (_ctx, key) => prefix + key,
+    cacheKeyWillResolve: (_ctx, cacheKey) => prefix + cacheKey,
   }),
 
   /** The "pin this asset" case, expressed as a hook rather than a schema flag. */
   evictVeto: (protectedPrefix = 'pinned/'): JsPlugin => ({
     type: 'evict-veto',
-    cacheWillEvict: (_ctx, key) =>
-      protectedPrefix === '' ? true : !key.startsWith(protectedPrefix),
+    cacheWillEvict: (_ctx, cacheKey) =>
+      protectedPrefix === '' ? true : !cacheKey.startsWith(protectedPrefix),
   }),
 };
 

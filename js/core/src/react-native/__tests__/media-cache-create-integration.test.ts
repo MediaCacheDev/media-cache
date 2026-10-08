@@ -188,7 +188,7 @@ describe("MediaCache.create - real integration", () => {
 
       const entry = await backend.getEntry("custom-a");
       expect(entry).not.toBeNull();
-      expect(entry!.key).toBe("custom-a");
+      expect(entry!.cacheKey).toBe("custom-a");
     });
 
     it("is a no-op for an empty batch (no fetches)", async () => {

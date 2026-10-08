@@ -19,7 +19,7 @@ const SURFACE = [
   "_registerSignedUrlResolver",
   "_registerStream",
   "_registerVideoChunk",
-  "_resolveSignedUrlForKey",
+  "_resolveSignedUrlForCacheKey",
   "_resolveStrategy",
   "_storage",
   "cancelAllDownloads",

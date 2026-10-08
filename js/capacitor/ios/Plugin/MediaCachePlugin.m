@@ -66,7 +66,7 @@ CAP_PLUGIN(MediaCachePlugin, "MediaCache",
     CAP_PLUGIN_METHOD(createVideoMemberStore, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(destroyVideoMemberStore, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(videoMemberNote, CAPPluginReturnPromise);
-    CAP_PLUGIN_METHOD(videoMemberParentKey, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(videoMemberParentCacheKey, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(videoMemberId, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(videoMemberRead, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(videoMemberWrite, CAPPluginReturnPromise);

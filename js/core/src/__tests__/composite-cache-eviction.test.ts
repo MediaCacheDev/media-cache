@@ -45,7 +45,7 @@ describe("composite eviction through the real cache", () => {
     const chunks = cache.getEntrySync(KEY)!.chunks!;
     expect(Object.keys(chunks).sort()).toEqual(["0-4", "4-10"]);
     // The eviction surface still sees per-chunk rows, synthesized on demand.
-    expect((await cache.listChunks(KEY)).map((c) => c.key)).toEqual([
+    expect((await cache.listChunks(KEY)).map((c) => c.cacheKey)).toEqual([
       `${KEY}:range:0-4`,
       `${KEY}:range:4-10`,
     ]);

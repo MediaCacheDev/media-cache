@@ -97,7 +97,7 @@ jsi::Object requestDefaultsObject(jsi::Runtime& rt, const mediacache::CacheEntry
 // does (`js/core/src/facade-types.ts`).
 jsi::Object entryToObject(jsi::Runtime& rt, const mediacache::CacheEntry& e) {
   jsi::Object obj(rt);
-  obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, e.cacheKey));
+  obj.setProperty(rt, "cacheKey", jsi::String::createFromUtf8(rt, e.cacheKey));
   obj.setProperty(rt, "url", jsi::String::createFromUtf8(rt, e.url));
   obj.setProperty(rt, "totalSize", jsi::Value(static_cast<double>(e.totalSize)));
   obj.setProperty(rt, "cachedBytes", jsi::Value(static_cast<double>(e.cachedBytes)));

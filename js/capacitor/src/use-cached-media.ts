@@ -182,7 +182,7 @@ export function watchMedia(
   let state: CachedMediaState = url
     ? { ...INITIAL, loading: true, status: 'downloading' }
     : INITIAL;
-  let observedKey: string | null = null;
+  let observedCacheKey: string | null = null;
   let observedUri: string | null = null;
   let lastVersion: string | null = null;
   let unsubscribe: (() => void) | null = null;
@@ -229,7 +229,7 @@ export function watchMedia(
         return;
       }
 
-      observedKey = result.key;
+      observedCacheKey = result.cacheKey;
       // Every src the hook emits comes off the entry the cache resolved, so
       // the value the caller binds is the value the body readers fetch.
       const media = result;
@@ -237,7 +237,7 @@ export function watchMedia(
 
       let entry: CacheEntry | null = null;
       try {
-        entry = await cache.getEntry(result.key);
+        entry = await cache.getEntry(result.cacheKey);
       } catch {
         entry = null;
       }
@@ -279,7 +279,7 @@ export function watchMedia(
   async function emitRevalidated(): Promise<void> {
     if (destroyed || !url) return;
     if (emitting) return;
-    if (!observedKey || !observedUri) return;
+    if (!observedCacheKey || !observedUri) return;
     emitting = true;
     try {
       // Surface the in-flight phase so consumers can render a subtle
@@ -293,7 +293,7 @@ export function watchMedia(
 
       let entry: CacheEntry | null = null;
       try {
-        entry = await cache.getEntry(observedKey);
+        entry = await cache.getEntry(observedCacheKey);
       } catch {
         entry = null;
       }
@@ -331,7 +331,7 @@ export function watchMedia(
           src: observedUri,
           fromCache: true,
           sizeBytes: entry.cachedBytes,
-          key: observedKey,
+          cacheKey: observedCacheKey,
         }),
       });
     } finally {
@@ -346,7 +346,7 @@ export function watchMedia(
     // surfaces `entryRevalidated`. Only the key filter is left to do here.
     unsubscribe = cache.on('entryRevalidated', (evt) => {
       if (destroyed) return;
-      if (!observedKey || evt.key !== observedKey) return;
+      if (!observedCacheKey || evt.cacheKey !== observedCacheKey) return;
       // Fire-and-forget - emit() handles its own errors.
       void emitRevalidated();
     });
@@ -355,7 +355,7 @@ export function watchMedia(
   if (url) {
     // Kick off initial fetch + listener registration in parallel, but
     // sequence the listener install AFTER the initial fetch resolves so
-    // observedKey is populated before any event filtering runs.
+    // observedCacheKey is populated before any event filtering runs.
     void (async () => {
       await emitInitial();
       attachListener();
@@ -389,9 +389,9 @@ export function watchMedia(
       // without a service worker the engine minted a blob URL for this key;
       // revoking it frees the pinned bytes. A no-op on the native engine
       // (file:// path) and in service worker mode.
-      if (observedKey) {
+      if (observedCacheKey) {
         try {
-          await cache.release(observedKey);
+          await cache.release(observedCacheKey);
         } catch {
           /* swallow - teardown is best-effort */
         }

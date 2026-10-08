@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { keyToUrl } from "./key-to-url.js";
+import { cacheKeyToUrl } from "./key-to-url.js";
 import { DEFAULT_CACHE_NAME } from "../namespaced-storage.js";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -141,9 +141,9 @@ async function lookupInMediaCache(
   cacheName: string,
   resolveKey: (url: string) => string,
 ): Promise<Response | undefined> {
-  const key = resolveKey(url);
+  const cacheKey = resolveKey(url);
   const cache = await caches.open(cacheName);
-  return cache.match(keyToUrl(key));
+  return cache.match(cacheKeyToUrl(cacheKey));
 }
 
 async function fetchNavigationWithFallback(

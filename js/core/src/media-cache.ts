@@ -271,10 +271,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // still wins.
   const sharedIndex = config.indexCoherence?.shared === true;
   const plugins = new PluginRunner(config.plugins ?? [], log);
-  const queue = new DownloadQueue(config.maxConcurrentDownloads, (key) => {
+  const queue = new DownloadQueue(config.maxConcurrentDownloads, (cacheKey) => {
     // Parity with the C++ core: a real abort surfaces as a bus event so
     // subscribers observe cancellation identically across cores.
-    emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), key });
+    emitter.emit({ type: "downloadCancelled", timestamp: Date.now(), cacheKey });
   });
 
   // Per-key signed-URL resolvers registered by `cache.stream({ resolveSignedUrl })`
@@ -300,8 +300,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     sharedIndex ? { enabled: false, ...config.proactiveSweep } : config.proactiveSweep,
     sharedIndex ? { enabled: false, ...config.idleCacheDecay } : config.idleCacheDecay,
     undefined,
-    async (parentKey, chunkStart, chunkEnd) => {
-      await evictionRangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
+    async (parentCacheKey, chunkStart, chunkEnd) => {
+      await evictionRangeStore.deleteRange(parentCacheKey, chunkStart, chunkEnd);
     },
     log,
   );
@@ -315,11 +315,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // forever (unlike tracking stream-handle lifetime).
   const recentStreamWrites = new Map<string, number>();
   const STREAM_WRITE_PROTECT_MS = 5_000;
-  const isRecentlyStreamed = (key: string): boolean => {
-    const at = recentStreamWrites.get(key);
+  const isRecentlyStreamed = (cacheKey: string): boolean => {
+    const at = recentStreamWrites.get(cacheKey);
     if (at === undefined) return false;
     if (Date.now() - at > STREAM_WRITE_PROTECT_MS) {
-      recentStreamWrites.delete(key);
+      recentStreamWrites.delete(cacheKey);
       return false;
     }
     return true;
@@ -329,8 +329,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    * key, and neither must sync: between a row being registered and its bytes
    * landing, a live entry is indistinguishable from a dead one.
    */
-  const isLiveKey = (key: string): boolean =>
-    queue.isInFlight(key) || isRecentlyStreamed(key);
+  const isLiveKey = (cacheKey: string): boolean =>
+    queue.isInFlight(cacheKey) || isRecentlyStreamed(cacheKey);
   eviction.setProtectedKeyPredicate(isLiveKey);
 
   // Coalesce streamed-write size enforcement to once per ~chunk of new bytes
@@ -346,17 +346,17 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     storage: config.storage,
     log,
     videoShapeDefaults: config,
-    onParent(parentKey, options) {
+    onParent(parentCacheKey, options) {
       const shape = resolveCompositeShape(options, config);
       warnIfEvictionDowngraded(shape, log);
       const chunkType = options.composite?.format ?? options.format ?? "composite";
       metadata.upsertStreamingEntry(
-        parentKey,
-        parentKey,
+        parentCacheKey,
+        parentCacheKey,
         options.totalSize ?? null,
         { videoEvictionMode: shape.eviction, chunkType },
       );
-      const entry = metadata.get(parentKey);
+      const entry = metadata.get(parentCacheKey);
       if (!entry) return;
       // Apply the full per-request option set so the parent obeys the same
       // TTL / tags / pinned / strategy rules as a get()/stream() entry, while
@@ -385,19 +385,19 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         // ttlIsSet, which is what createEntry() relies on too.
         entry.expiresAt = Date.now() + ttlSec * 1000;
       }
-      metadata.set(parentKey, entry);
+      metadata.set(parentCacheKey, entry);
     },
-    onChunkWritten(parentKey, fromBytes, toBytes, ttlSec) {
+    onChunkWritten(parentCacheKey, fromBytes, toBytes, ttlSec) {
       // Packed chunk table on the parent (design §6, §9): one record per cached
       // chunk keyed by byte-window, carrying full eviction stats - the SINGLE
       // source of truth for chunk metadata (no per-chunk child rows). Eviction
       // candidates and listChunks() are synthesized from it; tier-2 index
       // adapters persist each record O(1) via putChunk.
-      metadata.upsertChunkMeta(parentKey, fromBytes, toBytes, Date.now(), ttlSec);
+      metadata.upsertChunkMeta(parentCacheKey, fromBytes, toBytes, Date.now(), ttlSec);
       metadata.schedulePersist();
     },
-    onChunkEvicted(parentKey, fromBytes, toBytes) {
-      metadata.removeChunkMeta(parentKey, fromBytes, toBytes);
+    onChunkEvicted(parentCacheKey, fromBytes, toBytes) {
+      metadata.removeChunkMeta(parentCacheKey, fromBytes, toBytes);
       metadata.schedulePersist();
     },
   });
@@ -518,8 +518,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // for different levels and the more verbose one should win while it lasts.
   const tracedKeys = new Map<string, { level: LogLevel; claims: number }>();
   const busLog = logBusEvents(emitter, log, {
-    sizeOf: (key) => metadata.get(key)?.size,
-    levelFor: (key) => tracedKeys.get(key)?.level,
+    sizeOf: (cacheKey) => metadata.get(cacheKey)?.size,
+    levelFor: (cacheKey) => tracedKeys.get(cacheKey)?.level,
   });
 
   /**
@@ -527,11 +527,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    * the release, which must run whatever the request's outcome - a leaked claim
    * would leave the cache permanently verbose for that key.
    */
-  function traceKey(key: string, level: LogLevel): () => void {
+  function traceKey(cacheKey: string, level: LogLevel): () => void {
     const releaseVerbose = busLog.retainVerbose();
-    const existing = tracedKeys.get(key);
+    const existing = tracedKeys.get(cacheKey);
     if (existing === undefined) {
-      tracedKeys.set(key, { level, claims: 1 });
+      tracedKeys.set(cacheKey, { level, claims: 1 });
     } else {
       existing.claims += 1;
       if (LOG_LEVELS[level] < LOG_LEVELS[existing.level]) existing.level = level;
@@ -541,8 +541,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       if (released) return;
       released = true;
       releaseVerbose();
-      const entry = tracedKeys.get(key);
-      if (entry !== undefined && --entry.claims === 0) tracedKeys.delete(key);
+      const entry = tracedKeys.get(cacheKey);
+      if (entry !== undefined && --entry.claims === 0) tracedKeys.delete(cacheKey);
     };
   }
 
@@ -636,7 +636,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // resolveFetchContext (call > entry > "normal"). Forwarding stays explicit
     // when the caller passed one.
     const priority = options.priority;
-    const key = resolveCacheKey(url, options, config, log);
+    const cacheKey = resolveCacheKey(url, options, config, log);
 
     const revalidation: { promise?: Promise<import("./types.js").CachedMedia | null> } = {};
 
@@ -646,7 +646,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     emitter.emit({
       type: "mediaRequested",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
     });
 
@@ -657,14 +657,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     const manifestKind: ManifestKind | null =
       options.composite?.format ?? detectManifestKind(url);
     if (manifestKind && url) {
-      return getManifest(url, key, manifestKind, options);
+      return getManifest(url, cacheKey, manifestKind, options);
     }
 
     // §Range: a `range` window routes `get()` into the composite offset path -
     // resolve to exactly the requested bytes (cache-first, gap-fill from the
     // network) instead of the whole-asset strategy engine.
     if (options.range) {
-      return getRange(url, key, options);
+      return getRange(url, cacheKey, options);
     }
 
     // Outer cancel/priority controller - forwarded to the queue handle when
@@ -693,7 +693,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     // The claim covers the whole lifecycle, including the bus events the
     // strategy emits, and is released on settle whatever the outcome.
-    const releaseTrace = options.logLevel === undefined ? null : traceKey(key, options.logLevel);
+    const releaseTrace = options.logLevel === undefined ? null : traceKey(cacheKey, options.logLevel);
 
     const promise: Promise<CachedMedia> = (async () => {
       await ensureInitialized();
@@ -701,7 +701,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Cross-realm coherence (§9.6): re-read this key from the backing index
       // before the strategy consults the local copy. No-op unless
       // indexCoherence.readThrough is enabled.
-      await metadata.refreshFromBackend(key);
+      await metadata.refreshFromBackend(cacheKey);
 
       const optionsWithSignal: CacheRequestOptions = {
         ...options,
@@ -712,7 +712,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // §Plugin-v2: fires once per get() call, before key-resolution /
       // cache lookup / network. Plugins wanting early-exit on a specific
       // request throw here and are caught by the handlerDidError recovery.
-      await plugins.runRequestWillStart(url, key, optionsWithSignal);
+      await plugins.runRequestWillStart(url, cacheKey, optionsWithSignal);
 
       // `cancel()` is synchronous and usually comes straight after `get()`, before
       // any of the awaits above have let the download reach the queue - so there
@@ -734,7 +734,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         const result = outcome.result;
 
         if (optionsWithSignal.pinned) {
-          const resultKey = result.metadata.key;
+          const resultKey = result.metadata.cacheKey;
           const entry = metadata.get(resultKey);
           if (entry) {
             entry.pinned = true;
@@ -749,7 +749,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         return result;
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
-        const fallback = await plugins.runHandlerDidError(url, key, options, err);
+        const fallback = await plugins.runHandlerDidError(url, cacheKey, options, err);
         if (fallback) return fallback;
         throw err;
       } finally {
@@ -771,7 +771,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         : null,
       storage: swControlled ? undefined : config.storage,
       revalidation,
-      key,
+      cacheKey,
       log,
       emitter,
     });
@@ -780,7 +780,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   /**
    * Ranged `get()` - resolve a single asset to exactly the requested byte
    * window, served from (and persisted into) the composite offset store under
-   * the same parent `key` a whole-asset `get()`/`stream()` would use.
+   * the same parent `cacheKey` a whole-asset `get()`/`stream()` would use.
    *
    * - **`{ fromBytes, toBytes }`** - exact. Cache-first: serve cached coverage,
    *   gap-fill the missing sub-ranges with `Range` requests, write them back,
@@ -807,13 +807,13 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    * Returns `null` (→ caller soft-misses) when the asset isn't time-addressable:
    * no reachable moov (non-MP4 / fragmented-without-index), no range support, a
    * `cache-only` miss, or no URL/resolver to fetch the moov. The transient
-   * session reads/writes the *same* `config.storage` under `key` as the
+   * session reads/writes the *same* `config.storage` under `cacheKey` as the
    * composite entry, so a moov region it fetches is reused (default storage
    * mode; a `segmented`-mode entry may refetch the moov region once - harmless).
    */
   async function resolveSecondsWindow(
     url: string,
-    key: string,
+    cacheKey: string,
     range: TimeRange,
     ctx: {
       strategy: Strategy;
@@ -831,7 +831,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
     const sessionRangeStore = new RangeStore(config.storage, undefined, {}, log);
     const session = createStreamingSession(
-      key,
+      cacheKey,
       url,
       sessionRangeStore,
       fetcher,
@@ -867,7 +867,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Returning null makes the caller skip the section entirely, so a request
       // in seconds quietly warms nothing at all.
       log.warn("video.probe_resolved", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "seconds-window-failed",
         url,
         error: asError(err),
@@ -907,7 +907,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   function getRange(
     url: string,
-    key: string,
+    cacheKey: string,
     options: CacheRequestOptions,
   ): Handle {
     const log = requestLog(options);
@@ -946,7 +946,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       let fromBytes: number;
       let toBytes: number;
       if (isTimeRange(range)) {
-        const resolved = await resolveSecondsWindow(url, key, range, {
+        const resolved = await resolveSecondsWindow(url, cacheKey, range, {
           strategy,
           headers: options.headers,
           credentials: options.credentials,
@@ -959,7 +959,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
           log.warn("api.misuse", {
             method: "get",
             reason: "time-range-unresolvable",
-            cacheKey: key,
+            cacheKey: cacheKey,
             url,
             fromBytes: range.fromSeconds,
             message:
@@ -967,7 +967,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
               "needs a time-addressable asset (an indexed MP4 with a reachable moov, or an " +
               "HLS/DASH manifest). No bytes fetched.",
           });
-          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), cacheKey, url });
           return null as unknown as CachedMedia;
         }
         fromBytes = resolved.fromBytes;
@@ -990,10 +990,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       async function resolveFetchUrl(): Promise<string> {
         let fetchUrl = url;
         const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
-        if (resolver) fetchUrl = normalizeResolverResult(await resolver(key)).url;
+        if (resolver) fetchUrl = normalizeResolverResult(await resolver(cacheKey)).url;
         if (!fetchUrl) {
           throw new ConfigError(
-            `get({ range }) for "${key}" needs a URL or a resolveSignedUrl resolver`,
+            `get({ range }) for "${cacheKey}" needs a URL or a resolveSignedUrl resolver`,
           );
         }
         return fetchUrl;
@@ -1010,14 +1010,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         // A server that ignored Range sent the whole file from 0.
         const end = Math.min(toBytes, result.fromBytes + result.data.byteLength);
         if (result.fromBytes > fromBytes || end <= fromBytes) {
-          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), cacheKey, url });
           return null as unknown as CachedMedia;
         }
         const bytes = result.data.slice(fromBytes - result.fromBytes, end - result.fromBytes);
         emitter.emit({
           type: "downloadCompleted",
           timestamp: Date.now(),
-          key,
+          cacheKey,
           url,
           size: bytes.byteLength,
           latencyMs: Date.now() - startedAt,
@@ -1025,14 +1025,14 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         const contentType = result.contentType ?? "application/octet-stream";
         return windowMedia(
           bytes,
-          { key, url, contentType, size: bytes.byteLength, totalBytes: result.totalSize } as CacheEntry,
+          { cacheKey, url, contentType, size: bytes.byteLength, totalBytes: result.totalSize } as CacheEntry,
           blobSrcForWindow(bytes, contentType, "a ranged read"),
           false,
         );
       }
 
       const requested = toBytes - fromBytes;
-      const entryHandle = compositeManager.composite(key, options);
+      const entryHandle = compositeManager.composite(cacheKey, options);
 
       // 1. Cache-first read of the exact window.
       let fromCacheHit = false;
@@ -1045,7 +1045,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // 2. Miss → gap-fill from the network (unless cache-only).
       if (!data) {
         if (!allowNetwork) {
-          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), cacheKey, url });
           return null as unknown as CachedMedia;
         }
 
@@ -1070,18 +1070,18 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         const cov = await entryHandle.ranges();
         const effEnd = Math.min(toBytes, contiguousFrom(cov, fromBytes));
         if (effEnd <= fromBytes) {
-          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), cacheKey, url });
           return null as unknown as CachedMedia;
         }
         data = await entryHandle.readChunk(fromBytes, effEnd - fromBytes);
         if (!data) {
-          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), key, url });
+          emitter.emit({ type: "cacheMiss", timestamp: Date.now(), cacheKey, url });
           return null as unknown as CachedMedia;
         }
         emitter.emit({
           type: "downloadCompleted",
           timestamp: Date.now(),
-          key,
+          cacheKey,
           url,
           size: data.byteLength,
           latencyMs: Date.now() - startedAt,
@@ -1090,7 +1090,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         emitter.emit({
           type: "cacheHit",
           timestamp: Date.now(),
-          key,
+          cacheKey,
           url,
           size: data.byteLength,
           latencyMs: Date.now() - startedAt,
@@ -1107,8 +1107,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // is why a window that did arrive was reported as zero bytes by every
       // facade mapping a size off the returned entry.
       const entry =
-        getEntrySync(key) ??
-        metadata.createEntry(key, url || key, key, { size: bytes.byteLength });
+        getEntrySync(cacheKey) ??
+        metadata.createEntry(cacheKey, url || cacheKey, cacheKey, { size: bytes.byteLength });
       const contentType = entry.contentType ?? "application/octet-stream";
 
       // Without a SW the consumer-visible `src` is a blob over the requested
@@ -1131,9 +1131,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
       // Bytes come from the CachedMedia's pre-built blob/url, not a whole-asset
-      // storage read keyed by `key` (range bytes live as composite fragments).
+      // storage read keyed by `cacheKey` (range bytes live as composite fragments).
       storage: undefined,
-      key,
+      cacheKey,
       emitter,
       log,
     });
@@ -1228,12 +1228,12 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    * When `variant` and/or `range` is given it parses the manifest, selects a
    * variant (highest-bitrate default), windows the covering segments, and warms
    * them - plus init/map + (HLS) AES keys - into the member store of the parent
-   * `key`. Resolves to a {@link CachedMedia} over the manifest text; the parent
+   * `cacheKey`. Resolves to a {@link CachedMedia} over the manifest text; the parent
    * key is what the player/adapter reads from.
    */
   function getManifest(
     url: string,
-    key: string,
+    cacheKey: string,
     kind: ManifestKind,
     options: CacheRequestOptions,
     // When present, member warms are tolerant (per-member try/catch) and the
@@ -1264,11 +1264,11 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       let manifestUrl = url;
       const resolver = options.resolveSignedUrl ?? config.resolveSignedUrl;
       if (resolver) {
-        const resolved = normalizeResolverResult(await resolver(key));
+        const resolved = normalizeResolverResult(await resolver(cacheKey));
         if (resolved.url) manifestUrl = resolved.url;
       }
 
-      const entry = compositeManager.composite(key, {
+      const entry = compositeManager.composite(cacheKey, {
         ...options,
         composite: { ...co, format: kind },
       });
@@ -1326,7 +1326,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
               log.warn("video.member_failed", {
                 memberId: p.id,
                 url: p.url,
-                cacheKey: key,
+                cacheKey: cacheKey,
                 reason: "warm-section",
                 error: asError(err),
               });
@@ -1344,8 +1344,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Aggregated for the same reason as the ranged path above: an adaptive
       // parent holds every segment in the chunk table and nothing on the row.
       const parentEntry =
-        getEntrySync(key) ??
-        metadata.createEntry(key, url, key, { size: manifestBytes.byteLength });
+        getEntrySync(cacheKey) ??
+        metadata.createEntry(cacheKey, url, cacheKey, { size: manifestBytes.byteLength });
       const contentType =
         kind === "hls" ? "application/vnd.apple.mpegurl" : "application/dash+xml";
 
@@ -1363,7 +1363,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       emitter.emit({
         type: downloaded ? "downloadCompleted" : "cacheHit",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         size: manifestBytes.byteLength,
         latencyMs: Date.now() - startedAt,
@@ -1397,7 +1397,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         ? (instanceTag ? appendInstanceTag(url, instanceTag) : url)
         : null,
       storage: undefined,
-      key,
+      cacheKey,
       emitter,
       log,
     });
@@ -1467,7 +1467,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     await ensureInitialized();
     touchActivity();
 
-    const key =
+    const cacheKey =
       options.cacheKey ?? resolveCacheKey(url as string, options, config, log);
     const storedUrl = url ?? "";
     const ct = (options.headers?.["Content-Type"] ?? options.headers?.["content-type"]) as string | undefined;
@@ -1476,17 +1476,17 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     let resolvedFilename: string;
 
     if (isPutFilePath(data)) {
-      const installed = await installFromPath(key, data, ct);
+      const installed = await installFromPath(cacheKey, data, ct);
       storedBytes = installed.size;
-      resolvedFilename = options.filename ?? installed.basename ?? key;
+      resolvedFilename = options.filename ?? installed.basename ?? cacheKey;
     } else {
       const buffer = toArrayBuffer(data);
-      await config.storage.write(key, buffer, ct ? { contentType: ct } : undefined);
+      await config.storage.write(cacheKey, buffer, ct ? { contentType: ct } : undefined);
       storedBytes = buffer.byteLength;
-      resolvedFilename = options.filename ?? key;
+      resolvedFilename = options.filename ?? cacheKey;
     }
 
-    const entry = metadata.createEntry(key, storedUrl, resolvedFilename, {
+    const entry = metadata.createEntry(cacheKey, storedUrl, resolvedFilename, {
       strategy: strategyTypeOf(options.strategy),
       // Same inheritance as a fetched entry, and as the C++ core's put(): there
       // are no response headers to fall back on here, so an omitted ttl means
@@ -1503,18 +1503,18 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     if (options.pinned) entry.pinned = true;
     applyRequestDefaultsToEntry(entry, options);
 
-    metadata.set(key, entry);
+    metadata.set(cacheKey, entry);
     await metadata.persist();
 
     emitter.emit({
       type: "cacheStored",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url: storedUrl,
     });
 
     await eviction.enforceSizeLimit();
-    return key;
+    return cacheKey;
   }
 
   // --- put() helpers -------------------------------------------------------
@@ -1543,7 +1543,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
    * web equivalent.
    */
   async function installFromPath(
-    key: string,
+    cacheKey: string,
     spec: PutFilePath,
     contentType?: string,
   ): Promise<{ size: number; basename: string }> {
@@ -1558,7 +1558,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     const writeOpts = contentType ? { contentType } : undefined;
 
     if (typeof config.storage.writeFromPath === "function") {
-      const size = await config.storage.writeFromPath(key, srcPath, {
+      const size = await config.storage.writeFromPath(cacheKey, srcPath, {
         ...writeOpts,
         move: spec.move === true,
       });
@@ -1580,7 +1580,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       buf.byteOffset,
       buf.byteOffset + buf.byteLength,
     ) as ArrayBuffer;
-    await config.storage.write(key, ab, writeOpts);
+    await config.storage.write(cacheKey, ab, writeOpts);
     if (spec.move === true) {
       try {
         await fs.unlink(srcPath);
@@ -1663,26 +1663,26 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     options: { mode?: InvalidationMode } = {}
   ): Promise<void> {
     await ensureInitialized();
-    const key = resolveCacheKey(url, {}, config);
+    const cacheKey = resolveCacheKey(url, {}, config);
     const mode = options.mode ?? "hard";
 
     if (mode === "soft") {
-      metadata.markStale(key);
+      metadata.markStale(cacheKey);
       // Forget any remembered failure too. A soft invalidation says "check this
       // again next time", and an active suppression window would answer that
       // request from the record instead - the caller would have asked for a
       // refresh and got silence. (A hard invalidation drops the whole row, so
       // the record goes with it.)
-      metadata.clearFailure(key);
+      metadata.clearFailure(cacheKey);
       await metadata.persist();
     } else {
-      await eviction.evict(key, "manual");
+      await eviction.evict(cacheKey, "manual");
     }
 
     emitter.emit({
       type: "cacheInvalidated",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       mode,
     });
@@ -1692,22 +1692,22 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     await ensureInitialized();
     const entries = metadata.getByTag(tag);
     for (const entry of entries) {
-      await eviction.evict(entry.key, "manual");
+      await eviction.evict(entry.cacheKey, "manual");
     }
     return entries.length;
   }
 
-  async function del(key: string): Promise<void> {
+  async function del(cacheKey: string): Promise<void> {
     await ensureInitialized();
-    await eviction.evict(key, "manual");
+    await eviction.evict(cacheKey, "manual");
   }
 
   async function invalidateMany(keys: string[]): Promise<number> {
     await ensureInitialized();
     let removed = 0;
-    for (const key of keys) {
-      if (metadata.get(key) !== null) removed++;
-      await eviction.evict(key, "manual");
+    for (const cacheKey of keys) {
+      if (metadata.get(cacheKey) !== null) removed++;
+      await eviction.evict(cacheKey, "manual");
     }
     return removed;
   }
@@ -1719,8 +1719,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   async function clear(): Promise<void> {
     await ensureInitialized();
     const allKeys = await config.storage.listKeys();
-    for (const key of allKeys) {
-      await config.storage.delete(key);
+    for (const cacheKey of allKeys) {
+      await config.storage.delete(cacheKey);
     }
     metadata.clear();
     await metadata.persist();
@@ -1728,7 +1728,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     emitter.emit({
       type: "cacheCleared",
       timestamp: Date.now(),
-      key: "*",
+      cacheKey: "*",
     });
   }
 
@@ -1737,9 +1737,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     return metadata.getAllTopLevel();
   }
 
-  async function listChunks(key: string) {
+  async function listChunks(cacheKey: string) {
     await ensureInitialized();
-    return metadata.getChunks(key);
+    return metadata.getChunks(cacheKey);
   }
 
   async function stats(): Promise<CacheStats> {
@@ -1791,15 +1791,15 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     return queue.getState();
   }
 
-  async function cancelDownload(key: string): Promise<void> {
-    queue.cancelKey(key);
+  async function cancelDownload(cacheKey: string): Promise<void> {
+    queue.cancelKey(cacheKey);
   }
 
   async function cancelAllDownloads(): Promise<void> {
     queue.cancelAll();
   }
 
-  async function has(urlOrKey: string): Promise<boolean> {
+  async function has(urlOrCacheKey: string): Promise<boolean> {
     await ensureInitialized();
     // Either form is accepted. The argument is tried as a key first - for a
     // default-derived key it *is* the normalized URL, so that single read
@@ -1814,44 +1814,44 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     // read as cached.
     const present = (entry: import("./types.js").CacheEntry | null): boolean =>
       entry !== null && !isFailureOnlyEntry(entry);
-    if (present(await metadata.getCoherent(urlOrKey))) return true;
-    const key = resolveCacheKey(urlOrKey, {}, config);
-    if (key === urlOrKey) return false;
-    return present(await metadata.getCoherent(key));
+    if (present(await metadata.getCoherent(urlOrCacheKey))) return true;
+    const cacheKey = resolveCacheKey(urlOrCacheKey, {}, config);
+    if (cacheKey === urlOrCacheKey) return false;
+    return present(await metadata.getCoherent(cacheKey));
   }
 
-  async function pin(key: string): Promise<void> {
+  async function pin(cacheKey: string): Promise<void> {
     await ensureInitialized();
     // Read-modify-write on the freshest copy so a cross-realm update isn't
     // silently clobbered by a stale local entry.
-    const entry = await metadata.getCoherent(key);
+    const entry = await metadata.getCoherent(cacheKey);
     if (entry) {
       entry.pinned = true;
-      metadata.set(key, entry);
+      metadata.set(cacheKey, entry);
       await metadata.persist();
     }
   }
 
-  async function unpin(key: string): Promise<void> {
+  async function unpin(cacheKey: string): Promise<void> {
     await ensureInitialized();
-    const entry = await metadata.getCoherent(key);
+    const entry = await metadata.getCoherent(cacheKey);
     if (entry) {
       entry.pinned = false;
-      metadata.set(key, entry);
+      metadata.set(cacheKey, entry);
       await metadata.persist();
     }
   }
 
-  async function setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
+  async function setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean> {
     await ensureInitialized();
-    const entry = await metadata.getCoherent(key);
+    const entry = await metadata.getCoherent(cacheKey);
     if (!entry) return false;
     // Chunk eviction over bytes stored as one file would reclaim nothing while
     // making the entry look reclaimable, so refuse rather than mislead. The
     // storage shape was frozen at the first write and cannot be changed here.
     if (mode === "chunk" && entry.videoStorageMode === "whole") return false;
     entry.videoEvictionMode = mode;
-    metadata.set(key, entry);
+    metadata.set(cacheKey, entry);
     await metadata.persist();
     return true;
   }
@@ -1938,25 +1938,25 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   }
 
   function getMetadataSync(url: string): import("./types.js").CacheEntry | null {
-    const key = resolveCacheKey(url, {}, config);
-    return metadata.get(key);
+    const cacheKey = resolveCacheKey(url, {}, config);
+    return metadata.get(cacheKey);
   }
 
-  function getEntrySync(key: string): import("./types.js").CacheEntry | null {
-    const entry = metadata.get(key);
+  function getEntrySync(cacheKey: string): import("./types.js").CacheEntry | null {
+    const entry = metadata.get(cacheKey);
     // A streamed parent keeps its bytes in the packed chunk table rather than
     // on the row, so the raw row reports a fully cached video as 0 B. Matches
     // what `listAll()` reports - the two must not disagree about the same entry.
-    if (entry?.chunks) return metadata.aggregateParent(key) ?? entry;
+    if (entry?.chunks) return metadata.aggregateParent(cacheKey) ?? entry;
     return entry;
   }
 
   // The async name is the one the framework bindings expose, so it is the one
   // most code should reach for; `getEntrySync` stays for callers that cannot
   // await. The `await` buys initialization - the lookup itself is a map read.
-  async function getEntry(key: string): Promise<import("./types.js").CacheEntry | null> {
+  async function getEntry(cacheKey: string): Promise<import("./types.js").CacheEntry | null> {
     await ensureInitialized();
-    return getEntrySync(key);
+    return getEntrySync(cacheKey);
   }
 
   // Coverage for a streamed/composite entry, read straight off the range
@@ -1964,7 +1964,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // stream handle's own `getBufferedRanges()` reports. Having it here as well
   // is what lets a caller ask about a video it is not currently playing:
   // after `prefetchStream()`, or on the next page load, there is no handle to
-  // ask, and the bindings' `getBufferedRanges(key)` had nothing to delegate to.
+  // ask, and the bindings' `getBufferedRanges(cacheKey)` had nothing to delegate to.
   // On native the by-key form is the primitive and the handle accessor wraps
   // it, so this also closes that shape difference.
   //
@@ -1977,9 +1977,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   // The size the native facade has always reported by key. Reads the entry
   // rather than the range map: a partially cached video knows its total from
   // the first `Content-Range`, and coverage is what `getBufferedRanges` is for.
-  async function getTotalSize(key: string): Promise<number> {
+  async function getTotalSize(cacheKey: string): Promise<number> {
     await ensureInitialized();
-    const entry = getEntrySync(key);
+    const entry = getEntrySync(cacheKey);
     // `-1` for "no such entry" and `0` for "an entry that does not know its
     // size yet" are different answers, and `mc_get_total_size` has always
     // drawn that line. `totalBytes` is the advertised length, known from the
@@ -1989,9 +1989,9 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     return entry.totalBytes ?? entry.size ?? 0;
   }
 
-  async function getBufferedRanges(key: string): Promise<ByteRange[]> {
+  async function getBufferedRanges(cacheKey: string): Promise<ByteRange[]> {
     await ensureInitialized();
-    const map = await evictionRangeStore.getRangeMap(key);
+    const map = await evictionRangeStore.getRangeMap(cacheKey);
     return map.getAll();
   }
 
@@ -2017,19 +2017,19 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function clearFailure(url: string): Promise<boolean> {
     await ensureInitialized();
-    const key = metadata.get(url)?.failure
+    const cacheKey = metadata.get(url)?.failure
       ? url
       : resolveCacheKey(url, {}, config);
-    const record = metadata.clearFailure(key);
+    const record = metadata.clearFailure(cacheKey);
     if (!record) return false;
     emitter.emit({
       type: "failureCleared",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       suppressedHits: record.suppressedHits,
     } as import("./types.js").CacheFailureClearedEvent);
     log.info("negative.cleared", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       httpStatus: record.status,
       consecutive: record.consecutive,
       count: record.suppressedHits,
@@ -2041,8 +2041,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
 
   async function clearFailures(): Promise<number> {
     await ensureInitialized();
-    const keys = metadata.getFailures().map((entry) => entry.key);
-    for (const key of keys) metadata.clearFailure(key);
+    const keys = metadata.getFailures().map((entry) => entry.cacheKey);
+    for (const cacheKey of keys) metadata.clearFailure(cacheKey);
     if (keys.length > 0) await metadata.persist();
     return keys.length;
   }
@@ -2056,34 +2056,34 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
   const MEMBERS_SUFFIX = ":members";
   const SIGNED_URLS_SUFFIX = ":signed-urls";
 
-  function isInternalKey(key: string): boolean {
-    if (key === metadata.indexKey) return true;
-    if (key === eviction.lastActiveKey) return true;
+  function isInternalKey(cacheKey: string): boolean {
+    if (cacheKey === metadata.indexKey) return true;
+    if (cacheKey === eviction.lastActiveKey) return true;
     // Also skip legacy unprefixed internal keys and any namespaced variants
-    if (key === "__meta_index__" || key.endsWith("::__meta_index__")) return true;
-    if (key === "__mediacache_lastActiveAt__" || key.endsWith("::__mediacache_lastActiveAt__")) return true;
-    if (key.endsWith(RANGEMAP_SUFFIX)) return true;
+    if (cacheKey === "__meta_index__" || cacheKey.endsWith("::__meta_index__")) return true;
+    if (cacheKey === "__mediacache_lastActiveAt__" || cacheKey.endsWith("::__mediacache_lastActiveAt__")) return true;
+    if (cacheKey.endsWith(RANGEMAP_SUFFIX)) return true;
     // Composite/range byte blobs + sidecars are owned by a parent entry.
-    if (key.endsWith(MEMBERS_SUFFIX)) return true;
-    if (key.endsWith(SIGNED_URLS_SUFFIX)) return true;
-    if (RANGE_BLOB_RE.test(key)) return true;
-    if (SEG_BLOB_RE.test(key)) return true;
-    if (key.startsWith("__meta__:")) return true;
+    if (cacheKey.endsWith(MEMBERS_SUFFIX)) return true;
+    if (cacheKey.endsWith(SIGNED_URLS_SUFFIX)) return true;
+    if (RANGE_BLOB_RE.test(cacheKey)) return true;
+    if (SEG_BLOB_RE.test(cacheKey)) return true;
+    if (cacheKey.startsWith("__meta__:")) return true;
     return false;
   }
 
   /**
    * How many bytes a chunked/composite parent actually holds - measured from
    * RangeStore coverage / the packed chunk table rather than a blob at
-   * `entry.key` (whose bytes live under `:range:*` / `:seg:*` / `:members`).
+   * `entry.cacheKey` (whose bytes live under `:range:*` / `:seg:*` / `:members`).
    * This is what makes `sync()` composite/range-aware (design §9.7).
    *
    * Returns null when the coverage cannot be read, which the caller must not
    * confuse with zero: see below.
    */
-  async function measureCoverage(key: string): Promise<number | null> {
+  async function measureCoverage(cacheKey: string): Promise<number | null> {
     try {
-      const map = await evictionRangeStore.getRangeMap(key);
+      const map = await evictionRangeStore.getRangeMap(cacheKey);
       return map.getTotalBytes();
     } catch (err) {
       // Null rather than 0, because sync reads a zero as "the payload is gone"
@@ -2091,7 +2091,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // re-download of a video that is in fact still on disk.
       log.warn("storage.read_failed", {
         reason: "coverage-probe",
-        cacheKey: key,
+        cacheKey: cacheKey,
         error: asError(err),
         message: "left alone, so sync neither repairs nor drops the record",
       });
@@ -2141,12 +2141,12 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Child chunk rows are owned by their parent (their bytes are parent
       // coverage, never a blob at the child key) - never orphan-check them
       // directly; they're reclaimed with the parent.
-      if (entry.parentKey) continue;
+      if (entry.parentCacheKey) continue;
 
       // Never judge a key something is writing right now - between a row being
       // registered and its bytes landing it is indistinguishable from a dead
       // one. Same predicate eviction uses, for the same reason.
-      if (automatic && isLiveKey(entry.key)) continue;
+      if (automatic && isLiveKey(entry.cacheKey)) continue;
 
       // Composite/streamed entries store bytes as RangeStore coverage / a packed
       // chunk table, not a blob at entry.key. Judging them by exists(entry.key)
@@ -2158,7 +2158,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // call it replaces.
       let measured: number;
       if (isCoverageEntry(entry)) {
-        const covered = await measureCoverage(entry.key);
+        const covered = await measureCoverage(entry.cacheKey);
         // Unreadable is not the same as absent. A transient storage error must
         // not become a dropped record and a re-download, so leave the entry
         // exactly as it is and let the next pass judge it.
@@ -2167,7 +2167,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       } else {
         // getSize is null when there is nothing at the key, which for a plain
         // blob is the same statement as zero coverage.
-        measured = (await config.storage.getSize(entry.key)) ?? 0;
+        measured = (await config.storage.getSize(entry.cacheKey)) ?? 0;
       }
 
       if (measured === 0) {
@@ -2179,12 +2179,12 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         // there is little to win here and a live video to lose.
         if (automatic && !removeOrphanedFiles) continue;
 
-        metadata.delete(entry.key);
-        result.orphanedEntries.push(entry.key);
+        metadata.delete(entry.cacheKey);
+        result.orphanedEntries.push(entry.cacheKey);
         emitter.emit({
           type: "cacheSyncOrphaned",
           timestamp: Date.now(),
-          key: entry.key,
+          cacheKey: entry.cacheKey,
           url: entry.url,
         });
         continue;
@@ -2204,19 +2204,19 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         if (entry.totalBytes !== null && entry.totalBytes > 0) {
           entry.complete = measured >= entry.totalBytes;
         }
-        metadata.set(entry.key, entry);
+        metadata.set(entry.cacheKey, entry);
         result.repairedEntries++;
       }
     }
 
     const allKeys = await config.storage.listKeys();
-    for (const key of allKeys) {
-      if (isInternalKey(key)) continue;
+    for (const cacheKey of allKeys) {
+      if (isInternalKey(cacheKey)) continue;
 
-      if (!metadata.has(key)) {
-        result.orphanedFiles.push(key);
+      if (!metadata.has(cacheKey)) {
+        result.orphanedFiles.push(cacheKey);
         if (removeOrphanedFiles) {
-          await config.storage.delete(key);
+          await config.storage.delete(cacheKey);
           result.removedOrphanedFiles++;
         }
       }
@@ -2238,7 +2238,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     emitter.emit({
       type: "cacheSyncCompleted",
       timestamp: Date.now(),
-      key: "*",
+      cacheKey: "*",
     });
 
     return result;
@@ -2341,7 +2341,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
     _config: config,
     _log: log,
     isServiceWorkerControlled: swControlled,
-    _registerVideoChunk(parentKey: string, url: string, fromBytes: number, toBytes: number, _chunkIndex: number, totalSize?: number | null): void {
+    _registerVideoChunk(parentCacheKey: string, url: string, fromBytes: number, toBytes: number, _chunkIndex: number, totalSize?: number | null): void {
       // Packed table only (§9): the progressive/MSE path now records chunks the
       // same way the composite path does - previously it materialised child
       // rows and never populated the packed table, leaving the two video paths
@@ -2353,18 +2353,18 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // Record the resource size once the probe knows it. Without it the entry
       // can never report `complete`, since completeness is cached-vs-total and
       // the total was simply missing.
-      metadata.upsertStreamingEntry(parentKey, url, totalSize ?? null, {
+      metadata.upsertStreamingEntry(parentCacheKey, url, totalSize ?? null, {
         chunkType: "progressive",
       });
-      metadata.upsertChunkMeta(parentKey, fromBytes, toBytes);
+      metadata.upsertChunkMeta(parentCacheKey, fromBytes, toBytes);
       metadata.schedulePersist();
 
       // Streamed writes never reach the inline enforceSizeLimit() that get()/
       // put() run after storing, so a long stream could balloon past the budget
       // until the next get/put or background sweep. Enforce here too, coalesced
-      // to once per ~chunk of new bytes. `parentKey` is protected from eviction
+      // to once per ~chunk of new bytes. `parentCacheKey` is protected from eviction
       // for a short window (recentStreamWrites) so we never delete mid-write.
-      recentStreamWrites.set(parentKey, Date.now());
+      recentStreamWrites.set(parentCacheKey, Date.now());
       streamBytesSinceEnforce += Math.max(0, toBytes - fromBytes);
       if (streamBytesSinceEnforce >= STREAM_ENFORCE_BYTES) {
         streamBytesSinceEnforce = 0;
@@ -2395,8 +2395,8 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       }
       return createStream(cache, null, opts);
     },
-    composite(parentKey, options) {
-      return compositeManager.composite(parentKey, options ?? {});
+    composite(parentCacheKey, options) {
+      return compositeManager.composite(parentCacheKey, options ?? {});
     },
     async prefetchStream(
       url: string,
@@ -2460,7 +2460,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         );
       }
 
-      const key = resolveCacheKey(url, request, config, log);
+      const cacheKey = resolveCacheKey(url, request, config, log);
       const range =
         fromSeconds !== undefined || toSeconds !== undefined
           ? { fromSeconds: fromSeconds ?? 0, toSeconds: toSeconds ?? Number.POSITIVE_INFINITY }
@@ -2469,7 +2469,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       const warm = { warmed: 0, failed: 0 };
       const handle = getManifest(
         url,
-        key,
+        cacheKey,
         kind,
         {
           ...request,
@@ -2485,7 +2485,7 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         // the manifest itself was the thing that failed.
         log.warn("video.member_failed", {
           memberId: "manifest",
-          cacheKey: key,
+          cacheKey: cacheKey,
           url,
           reason: "warm-section-manifest",
           error: asError(err),
@@ -2496,22 +2496,22 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         if (warm.warmed === 0 && warm.failed === 0) warm.failed++;
       }
       return {
-        parentKey: key,
+        parentCacheKey: cacheKey,
         format: kind,
         membersWarmed: warm.warmed,
         membersFailed: warm.failed,
       };
     },
     _registerStream(
-      key: string,
+      cacheKey: string,
       url: string,
       options: StreamOptions & { videoEvictionMode: VideoShape; videoStorageMode: VideoShape },
     ): void {
-      metadata.upsertStreamingEntry(key, url, null, {
+      metadata.upsertStreamingEntry(cacheKey, url, null, {
         videoEvictionMode: options.videoEvictionMode,
         chunkType: "progressive",
       });
-      const entry = metadata.get(key);
+      const entry = metadata.get(cacheKey);
       if (!entry) return;
 
       // Apply the full per-request option set so a streamed entry obeys the
@@ -2535,13 +2535,13 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
         entry.expiresAt = Date.now() + ttlSec * 1000;
       }
 
-      metadata.set(key, entry);
+      metadata.set(cacheKey, entry);
     },
-    _registerSignedUrlResolver(key: string, resolver: SignedUrlResolver): void {
-      signedUrlResolvers.set(key, resolver);
+    _registerSignedUrlResolver(cacheKey: string, resolver: SignedUrlResolver): void {
+      signedUrlResolvers.set(cacheKey, resolver);
     },
-    async _resolveSignedUrlForKey(
-      key: string,
+    async _resolveSignedUrlForCacheKey(
+      cacheKey: string,
       scope?: "item" | "cache",
     ): Promise<SignedUrlResult | null> {
       // `item` scope must use the per-key resolver only - falling back to the
@@ -2549,10 +2549,10 @@ function buildCache(configIn: MediaCacheConfig = {}): MediaCache {
       // (or unspecified) uses the per-key resolver if present, else config.
       const resolver =
         scope === "item"
-          ? signedUrlResolvers.get(key)
-          : signedUrlResolvers.get(key) ?? config.resolveSignedUrl;
+          ? signedUrlResolvers.get(cacheKey)
+          : signedUrlResolvers.get(cacheKey) ?? config.resolveSignedUrl;
       if (!resolver) return null;
-      return normalizeResolverResult(await resolver(key));
+      return normalizeResolverResult(await resolver(cacheKey));
     },
   } satisfies MediaCache;
 
@@ -2702,7 +2702,7 @@ export interface MediaCache {
    * composite knobs) - in this context the streaming knobs are first-class, so
    * no nesting. `get(manifestUrl, { composite })` is sugar that forwards here.
    */
-  composite(parentKey: string, options?: CompositeOptions): CompositeEntry;
+  composite(parentCacheKey: string, options?: CompositeOptions): CompositeEntry;
   /**
    * Warm a video head into the cache and release the session - the canonical
    * everyday video-prefetch verb (the video counterpart of {@link prefetch},
@@ -2741,11 +2741,11 @@ export interface MediaCache {
    * so a caller working from stale state learns what was actually there.
    */
   invalidateMany(keys: string[]): Promise<number>;
-  delete(key: string): Promise<void>;
+  delete(cacheKey: string): Promise<void>;
   /** Alias of {@link invalidateMany} that discards the count. */
   deleteMany(keys: string[]): Promise<void>;
-  pin(key: string): Promise<void>;
-  unpin(key: string): Promise<void>;
+  pin(cacheKey: string): Promise<void>;
+  unpin(cacheKey: string): Promise<void>;
   /**
    * Change what eviction reclaims for an existing video entry.
    *
@@ -2754,7 +2754,7 @@ export interface MediaCache {
    * the first write, so accepting that would leave an entry that advertises
    * chunk-level reclaim while every chunk eviction frees nothing.
    */
-  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean>;
+  setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean>;
   /**
    * Flush coalesced index changes to the backing store now - the explicit
    * lifecycle durability point. Web also flushes automatically on
@@ -2764,7 +2764,7 @@ export interface MediaCache {
   clear(): Promise<void>;
   listAll(): Promise<CacheEntry[]>;
   /** Returns chunk detail entries for a specific video. */
-  listChunks(key: string): Promise<CacheEntry[]>;
+  listChunks(cacheKey: string): Promise<CacheEntry[]>;
   stats(): Promise<CacheStats>;
   metrics(): Promise<CacheMetrics>;
   /**
@@ -2779,13 +2779,13 @@ export interface MediaCache {
   resetMetrics(): Promise<void>;
   getQueueState(): QueueState;
   /**
-   * Stop the download for `key`, whoever is waiting on it. The transfer is
+   * Stop the download for `cacheKey`, whoever is waiting on it. The transfer is
    * aborted, its partial bytes are discarded, and every `get()` sharing it
    * rejects with an `AbortError`, queued or running. `handle.cancel()` is the
    * form that withdraws one caller and leaves the download to the others.
    * A key with nothing in flight is a no-op.
    */
-  cancelDownload(key: string): Promise<void>;
+  cancelDownload(cacheKey: string): Promise<void>;
   /** {@link MediaCache.cancelDownload} for every download running or queued. */
   cancelAllDownloads(): Promise<void>;
   /**
@@ -2796,7 +2796,7 @@ export interface MediaCache {
    * a single byte range cached. For "can I play this offline?" inspect the
    * entry's coverage instead.
    */
-  has(urlOrKey: string): Promise<boolean>;
+  has(urlOrCacheKey: string): Promise<boolean>;
   /**
    * The entry for a cache key, or `null`.
    *
@@ -2809,14 +2809,14 @@ export interface MediaCache {
    * Takes a key, not a URL - {@link MediaCache.getMetadataSync} is the
    * URL-shaped question, and {@link MediaCache.has} accepts either.
    */
-  getEntry(key: string): Promise<CacheEntry | null>;
+  getEntry(cacheKey: string): Promise<CacheEntry | null>;
   /**
    * Which byte ranges of a streamed entry are cached, in order.
    *
    * A **one-shot** query, read from the entry's range manifest, so it answers
    * for an entry nobody is playing: after a `prefetchStream()`, before
    * playback starts, or on a later page load. The native SDKs expose the same
-   * thing by key (`bufferedRanges(key)`), and their `StreamHandle` accessor is
+   * thing by key (`bufferedRanges(cacheKey)`), and their `StreamHandle` accessor is
    * built on it.
    *
    * **Not the way to drive a buffer bar.** Do not poll this. The
@@ -2833,14 +2833,14 @@ export interface MediaCache {
    * "stored whole" - a single-blob entry records no ranges. Pair it with
    * {@link MediaCache.getEntry} if you need to tell those apart.
    */
-  getBufferedRanges(key: string): Promise<ByteRange[]>;
+  getBufferedRanges(cacheKey: string): Promise<ByteRange[]>;
   /**
-   * Total size in bytes of the entry under `key`: `-1` when there is no such
+   * Total size in bytes of the entry under `cacheKey`: `-1` when there is no such
    * entry, `0` when there is one that does not know its size yet. Matches
    * `mc_get_total_size` on the native cores. How much of it is *cached* is
    * {@link getBufferedRanges}.
    */
-  getTotalSize(key: string): Promise<number>;
+  getTotalSize(cacheKey: string): Promise<number>;
   /**
    * Subscribe to a cache-level event. Pass `opts` to throttle high-frequency
    * streams (`downloadProgress` / `cacheProgress`) at the cache level - same
@@ -2912,7 +2912,7 @@ export interface MediaCache {
    * the cache first.
    */
   getMetadataSync(url: string): CacheEntry | null;
-  getEntrySync(key: string): CacheEntry | null;
+  getEntrySync(cacheKey: string): CacheEntry | null;
 
   /**
    * What is known about this asset's failures, or `null` if nothing is.
@@ -3005,7 +3005,7 @@ export interface MediaCache {
    * with the RangeStore storage key so eviction can delete the correct blob.
    * @internal
    */
-  _registerVideoChunk(parentKey: string, url: string, start: number, end: number, chunkIndex: number, totalSize?: number | null): void;
+  _registerVideoChunk(parentCacheKey: string, url: string, start: number, end: number, chunkIndex: number, totalSize?: number | null): void;
 
   /**
    * Register (or refresh) a streamed video as a first-class parent cache
@@ -3017,7 +3017,7 @@ export interface MediaCache {
    * Called by `cache.stream()`. @internal
    */
   _registerStream(
-    key: string,
+    cacheKey: string,
     url: string,
     options: StreamOptions & {
       videoEvictionMode: VideoShape;
@@ -3030,17 +3030,17 @@ export interface MediaCache {
    * round-trip bridge can refresh it on demand. Called by `cache.stream()` when
    * a per-call `resolveSignedUrl` is supplied. @internal
    */
-  _registerSignedUrlResolver(key: string, resolver: SignedUrlResolver): void;
+  _registerSignedUrlResolver(cacheKey: string, resolver: SignedUrlResolver): void;
 
   /**
-   * Resolve a signed URL for `key` on behalf of a controlling Service Worker
+   * Resolve a signed URL for `cacheKey` on behalf of a controlling Service Worker
    * (the client round-trip). `scope: "item"` uses only the per-key resolver
    * registered via `cache.stream()`; otherwise falls back to the cache-level
    * `resolveSignedUrl`. Returns `null` when no applicable resolver exists.
    * Wired to the SW by {@link connectSignedUrlBridge}. @internal
    */
-  _resolveSignedUrlForKey(
-    key: string,
+  _resolveSignedUrlForCacheKey(
+    cacheKey: string,
     scope?: "item" | "cache"
   ): Promise<SignedUrlResult | null>;
 }

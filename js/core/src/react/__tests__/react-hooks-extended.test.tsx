@@ -102,7 +102,7 @@ describe("useCachedMedia - extended", () => {
 
     expect(result.current.entry).not.toBeNull();
     expect(result.current.entry?.metadata).toBeDefined();
-    expect(result.current.entry?.metadata.key).toBeTruthy();
+    expect(result.current.entry?.metadata.cacheKey).toBeTruthy();
   });
 
   it("URL change triggers a new fetch", async () => {

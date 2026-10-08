@@ -107,7 +107,7 @@ export class VideoMemberStore {
    * Resolved signed URLs keyed by their stable URL, reused until they near
    * expiry (same 30s buffer as the standard get() path). Lazily hydrated from -
    * and written through to - the storage adapter under
-   * `${parentKey}:signed-urls`, so non-expired signatures survive an app
+   * `${parentCacheKey}:signed-urls`, so non-expired signatures survive an app
    * restart (mirrors how the index entry persists `url` / `signedUrlExpiresAt`
    * on the standard get() path). `null` until first hydrated.
    */
@@ -115,7 +115,7 @@ export class VideoMemberStore {
   private signedUrlsLoading: Promise<Map<string, SignedUrlRecord>> | null = null;
 
   private masterManifestUrl: string | null = null;
-  private _parentKey: string | null = null;
+  private _parentCacheKey: string | null = null;
   private entry: CompositeEntry | null = null;
 
   private readonly log: Log;
@@ -152,8 +152,8 @@ export class VideoMemberStore {
     return this.flags.writeCache;
   }
 
-  get parentKey(): string | null {
-    return this._parentKey;
+  get parentCacheKey(): string | null {
+    return this._parentCacheKey;
   }
 
   /**
@@ -165,12 +165,12 @@ export class VideoMemberStore {
    */
   note(url: string, isManifest: boolean): void {
     if (isManifest && !this.masterManifestUrl) this.masterManifestUrl = url;
-    if (!this._parentKey) {
+    if (!this._parentCacheKey) {
       // Explicit cacheKey wins as the composite parent identity, so distinct
       // manifest/segment URLs can share one video entry; otherwise derive it
       // from the first URL (legacy). URLs are still used for fetches + member
       // ids either way. Mirrors the native `VideoMemberStoreConfig.cacheKey`.
-      this._parentKey =
+      this._parentCacheKey =
         this.options.cacheKey || normalizeUrl(url, this.includeQuery);
     }
   }
@@ -183,12 +183,12 @@ export class VideoMemberStore {
   }
 
   private composite(): CompositeEntry | null {
-    if (!this._parentKey) return null;
+    if (!this._parentCacheKey) return null;
     if (!this.entry) {
       // Forward the full per-video option set verbatim; `cache.composite`
       // inherits cache-level config and applies these as per-item overrides.
       // `format` is pinned by the adapter so it always reflects the stream type.
-      this.entry = this.cache.composite(this._parentKey, {
+      this.entry = this.cache.composite(this._parentCacheKey, {
         ...this.options,
         ...(this.format ? { format: this.format } : {}),
       });
@@ -394,14 +394,14 @@ export class VideoMemberStore {
     if (this.signedUrls) return Promise.resolve(this.signedUrls);
     // Not hydratable until a parent key exists - hand back a transient map so
     // signing still works; it gets persisted once the parent key is known.
-    if (!this._parentKey) return Promise.resolve(new Map());
+    if (!this._parentCacheKey) return Promise.resolve(new Map());
     if (!this.signedUrlsLoading) {
-      const parentKey = this._parentKey;
+      const parentCacheKey = this._parentCacheKey;
       this.signedUrlsLoading = (async () => {
         const map = new Map<string, SignedUrlRecord>();
         try {
           const json = await this.cache._indexStorage.getBlob(
-            `${parentKey}${SIGNED_URLS_SUFFIX}`,
+            `${parentCacheKey}${SIGNED_URLS_SUFFIX}`,
           );
           if (json) {
             const parsed = JSON.parse(json) as Record<string, SignedUrlRecord>;
@@ -411,7 +411,7 @@ export class VideoMemberStore {
           // Starting fresh costs one re-resolve per member: recoverable, but it
           // explains a burst of resolver calls after a reload.
           this.log.warn("storage.corrupt", {
-            cacheKey: parentKey,
+            cacheKey: parentCacheKey,
             reason: "signed-url-sidecar-unreadable",
             error: asError(err),
             message: "signed URLs will be resolved again from scratch",
@@ -426,11 +426,11 @@ export class VideoMemberStore {
 
   /** Write the signed-URL map through to index storage (same place as the index). */
   private async persistSignedUrls(): Promise<void> {
-    if (!this._parentKey || !this.signedUrls) return;
+    if (!this._parentCacheKey || !this.signedUrls) return;
     const obj: Record<string, SignedUrlRecord> = {};
     for (const [k, v] of this.signedUrls) obj[k] = v;
     await this.cache._indexStorage.setBlob(
-      `${this._parentKey}${SIGNED_URLS_SUFFIX}`,
+      `${this._parentCacheKey}${SIGNED_URLS_SUFFIX}`,
       JSON.stringify(obj),
     );
   }

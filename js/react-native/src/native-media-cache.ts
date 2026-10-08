@@ -122,14 +122,14 @@ export type { HandleState, HandleStatus, SubscribeOptions } from './Handle';
  * Body reads walk the three-tier dispatch chain in `readCachedBytes()`
  * (jsi-bridge.ts):
  *   1. JSI host fn - zero-copy on Hermes (both arches) and new arch + JSC.
- *   2. Native bridge `nm.readBytes(instanceId, key)` - base64 fallback that
+ *   2. Native bridge `nm.readBytes(instanceId, cacheKey)` - base64 fallback that
  *      always works on RN regardless of engine/arch.
  *   3. `fetch(src)` - last resort for non-RN environments (web/Capacitor).
  *
  * The first call to any body method opportunistically triggers
  * `installJSI()`; subsequent calls reuse the cached install state.
  *
- * @param wire          Slim native bridge payload (`{ src, key, fromCache, sizeBytes }`).
+ * @param wire          Slim native bridge payload (`{ src, cacheKey, fromCache, sizeBytes }`).
  * @param bridgeReader  Bound base64 reader for the current cache instance.
  *                      Required on RN; omit for unit tests / web mocks.
  */
@@ -143,14 +143,14 @@ export function attachBodyMethods(
   };
   const readBytes = async (): Promise<ArrayBuffer> => {
     ensureInstalled();
-    return readBody ? readBody() : readCachedBytes(wire.src, wire.key, bridgeReader);
+    return readBody ? readBody() : readCachedBytes(wire.src, wire.cacheKey, bridgeReader);
   };
   return {
     // The public `src` is a URI; `readBytes` above keeps the raw path.
     src: toFileUri(wire.src),
     fromCache: wire.fromCache,
     sizeBytes: wire.sizeBytes,
-    key: wire.key,
+    cacheKey: wire.cacheKey,
     async data(): Promise<ArrayBuffer> {
       return readBytes();
     },
@@ -186,14 +186,14 @@ function wireDescriptor(value: { type: string }, what: string, field: string): W
     throw new TypeError(`MediaCache: a ${what} object needs a non-empty \`type\``);
   }
   const descriptor: WireDescriptor = { type: value.type };
-  for (const [key, fieldValue] of Object.entries(value)) {
-    if (key === 'type' || fieldValue === undefined) continue;
+  for (const [cacheKey, fieldValue] of Object.entries(value)) {
+    if (cacheKey === 'type' || fieldValue === undefined) continue;
     if (typeof fieldValue !== 'number' && typeof fieldValue !== 'string' && typeof fieldValue !== 'boolean') {
       throw new TypeError(
-        `MediaCache: ${what} "${value.type}" ${field} "${key}" must be a number, string or boolean`,
+        `MediaCache: ${what} "${value.type}" ${field} "${cacheKey}" must be a number, string or boolean`,
       );
     }
-    descriptor[key] = fieldValue;
+    descriptor[cacheKey] = fieldValue;
   }
   return descriptor;
 }
@@ -311,7 +311,7 @@ function minOf(arr: number[]): number {
 /**
  * JS-owned ref-count + min aggregator that retunes the native producer cadence
  * (design §10.6). Subscriptions register their requested `everyMs` per
- * `(kind, key)` (or globally with `key === null`); this collapses them to a
+ * `(kind, cacheKey)` (or globally with `cacheKey === null`); this collapses them to a
  * single resolved interval per key - the finest (min) across that key's
  * subscribers and the global floor - and pushes only the *diffs* across the
  * bridge, so a burst of subscribe/unsubscribe churns at most one native call
@@ -322,19 +322,19 @@ export class NativeProgressCadence {
   // kind → global everyMs multiset
   private global = new Map<number, number[]>();
   // kind → key → everyMs multiset
-  private perKey = new Map<number, Map<string, number[]>>();
+  private perCacheKey = new Map<number, Map<string, number[]>>();
   // kind → (key|"*") → last value pushed to native (diff suppression)
   private lastPushed = new Map<number, Map<string, number>>();
 
   constructor(
-    private readonly push: (kind: number, key: string, intervalMs: number) => void,
-    private readonly clear: (kind: number, key: string) => void,
+    private readonly push: (kind: number, cacheKey: string, intervalMs: number) => void,
+    private readonly clear: (kind: number, cacheKey: string) => void,
   ) {}
 
-  register(kind: number, key: string | null, everyMs: number | undefined): () => void {
+  register(kind: number, cacheKey: string | null, everyMs: number | undefined): () => void {
     if (!everyMs || everyMs <= 0) return () => {};
     const arr =
-      key === null ? this._globalBucket(kind) : this._perKeyBucket(kind, key);
+      cacheKey === null ? this._globalBucket(kind) : this._perCacheKeyBucket(kind, cacheKey);
     arr.push(everyMs);
     this._recompute(kind);
     let disposed = false;
@@ -343,7 +343,7 @@ export class NativeProgressCadence {
       disposed = true;
       const i = arr.indexOf(everyMs);
       if (i >= 0) arr.splice(i, 1);
-      if (key !== null && arr.length === 0) this.perKey.get(kind)?.delete(key);
+      if (cacheKey !== null && arr.length === 0) this.perCacheKey.get(kind)?.delete(cacheKey);
       this._recompute(kind);
     };
   }
@@ -357,16 +357,16 @@ export class NativeProgressCadence {
     return a;
   }
 
-  private _perKeyBucket(kind: number, key: string): number[] {
-    let byKey = this.perKey.get(kind);
-    if (!byKey) {
-      byKey = new Map();
-      this.perKey.set(kind, byKey);
+  private _perCacheKeyBucket(kind: number, cacheKey: string): number[] {
+    let byCacheKey = this.perCacheKey.get(kind);
+    if (!byCacheKey) {
+      byCacheKey = new Map();
+      this.perCacheKey.set(kind, byCacheKey);
     }
-    let a = byKey.get(key);
+    let a = byCacheKey.get(cacheKey);
     if (!a) {
       a = [];
-      byKey.set(key, a);
+      byCacheKey.set(cacheKey, a);
     }
     return a;
   }
@@ -381,11 +381,11 @@ export class NativeProgressCadence {
     const globalMin = minOf(this.global.get(kind) ?? []);
     const desired = new Map<string, number>();
     if (Number.isFinite(globalMin)) desired.set('*', globalMin);
-    const byKey = this.perKey.get(kind);
-    if (byKey) {
-      for (const [key, arr] of byKey) {
+    const byCacheKey = this.perCacheKey.get(kind);
+    if (byCacheKey) {
+      for (const [cacheKey, arr] of byCacheKey) {
         const m = Math.min(globalMin, minOf(arr));
-        if (Number.isFinite(m)) desired.set(key, m);
+        if (Number.isFinite(m)) desired.set(cacheKey, m);
       }
     }
     let last = this.lastPushed.get(kind);
@@ -393,16 +393,16 @@ export class NativeProgressCadence {
       last = new Map();
       this.lastPushed.set(kind, last);
     }
-    for (const [key, val] of desired) {
-      if (last.get(key) !== val) {
-        this.push(kind, key, val);
-        last.set(key, val);
+    for (const [cacheKey, val] of desired) {
+      if (last.get(cacheKey) !== val) {
+        this.push(kind, cacheKey, val);
+        last.set(cacheKey, val);
       }
     }
-    for (const key of [...last.keys()]) {
-      if (!desired.has(key)) {
-        this.clear(kind, key);
-        last.delete(key);
+    for (const cacheKey of [...last.keys()]) {
+      if (!desired.has(cacheKey)) {
+        this.clear(kind, cacheKey);
+        last.delete(cacheKey);
       }
     }
   }
@@ -781,7 +781,7 @@ export function serializeConfig(config: NativeMediaCacheConfig): NativeCreateCon
 
 /**
  * A native `MediaCacheEvent` payload as a {@link CacheEvent} - one builder for
- * `on`, `onForKey` and `once`, so all three deliver the same fields.
+ * `on`, `onForCacheKey` and `once`, so all three deliver the same fields.
  *
  * Carries what the shared `MediaCache` contract names differently from the
  * bridge, as the JS engine reports it: `error` beside `reason`, `sizeBytes` as
@@ -795,7 +795,7 @@ function toCacheEvent(type: EventType, data: any): CacheEvent {
   const bytesReceived: number = data.bytesReceived ?? 0;
   return {
     type,
-    key: data.key,
+    cacheKey: data.cacheKey,
     sizeBytes: type === 'downloadProgress' && bytesReceived > 0 ? bytesReceived : data.sizeBytes,
     percent: data.percent,
     bytesReceived,
@@ -823,7 +823,7 @@ function toCacheEvent(type: EventType, data: any): CacheEvent {
  * packages would see two declarations disagree.
  */
 interface IndexReader {
-  get(instanceId: number, key: string): CacheEntry | null;
+  get(instanceId: number, cacheKey: string): CacheEntry | null;
 }
 
 let _cachedNm: MediaCacheNativeModule | undefined;
@@ -928,16 +928,16 @@ export class NativeMediaCache implements MediaCache {
     this._includeQueryString = includeQueryString;
     this._log = log;
     if (typeof nm.readBytes === 'function') {
-      this._bridgeReader = (key: string) => nm.readBytes!(instanceId, key);
+      this._bridgeReader = (cacheKey: string) => nm.readBytes!(instanceId, cacheKey);
     }
     this._cadence = new NativeProgressCadence(
-      (kind, key, intervalMs) => {
+      (kind, cacheKey, intervalMs) => {
         // minBytes stays at the configured default (subscriptions drive only
         // the time interval via `everyMs`), signalled with the -1 sentinel.
-        nm.setProgressCadence?.(instanceId, kind, key, intervalMs, -1);
+        nm.setProgressCadence?.(instanceId, kind, cacheKey, intervalMs, -1);
       },
-      (kind, key) => {
-        nm.clearProgressCadence?.(instanceId, kind, key);
+      (kind, cacheKey) => {
+        nm.clearProgressCadence?.(instanceId, kind, cacheKey);
       },
     );
   }
@@ -945,18 +945,18 @@ export class NativeMediaCache implements MediaCache {
   /**
    * Register a subscriber's requested producer cadence for `eventType`
    * (design §10). No-op for non-progress event types or a non-positive
-   * `everyMs`. `key === null` registers a global (keyless `cache.on`) floor.
+   * `everyMs`. `cacheKey === null` registers a global (keyless `cache.on`) floor.
    * Returns a disposer that relaxes the producer when the finest observer
    * leaves.
    */
   private registerCadence(
     eventType: EventType,
-    key: string | null,
+    cacheKey: string | null,
     everyMs: number | undefined,
   ): () => void {
     const kind = EVENT_TO_PROGRESS_KIND[eventType];
     if (kind === undefined) return () => {};
-    return this._cadence.register(kind, key, everyMs);
+    return this._cadence.register(kind, cacheKey, everyMs);
   }
 
   static async create(config: NativeMediaCacheConfig): Promise<NativeMediaCache> {
@@ -1086,7 +1086,7 @@ export class NativeMediaCache implements MediaCache {
   get(url: string, opts?: GetOptions): Handle {
     this.ensureAlive();
 
-    const key = this.cacheKey(url, opts);
+    const cacheKey = this.cacheKey(url, opts);
     // Identity for this one fetch, so `handle.cancel()` can say "*this* caller is
     // done" rather than "stop this key". Several handles on the same key share
     // one download in the native engine; without an id the first cancel would
@@ -1102,25 +1102,25 @@ export class NativeMediaCache implements MediaCache {
         nm: this._nm,
         // Per-key native registration, so this handle's subscriptions don't
         // open the core's progress gate for every other in-flight download.
-        subscribe: (type, cb) => this.onForKey(type, key, cb),
+        subscribe: (type, cb) => this.onForCacheKey(type, cacheKey, cb),
         // Per-key producer-cadence retuning for `handle.on(type, …, {everyMs})`
         // - bound to this handle's key (design §10).
-        registerCadence: (type, everyMs) => this.registerCadence(type, key, everyMs),
+        registerCadence: (type, everyMs) => this.registerCadence(type, cacheKey, everyMs),
         log: this._log,
       },
       url,
-      key,
+      cacheKey,
       options: opts ?? {},
       promise,
       requestId,
     });
 
-    const live = this._liveHandles.get(key) ?? new Set();
-    this._liveHandles.set(key, live);
+    const live = this._liveHandles.get(cacheKey) ?? new Set();
+    this._liveHandles.set(cacheKey, live);
     live.add(handle);
     const forget = () => {
       live.delete(handle);
-      if (live.size === 0 && this._liveHandles.get(key) === live) this._liveHandles.delete(key);
+      if (live.size === 0 && this._liveHandles.get(cacheKey) === live) this._liveHandles.delete(cacheKey);
     };
     promise.then(forget, forget);
 
@@ -1296,9 +1296,9 @@ export class NativeMediaCache implements MediaCache {
    * Existence only: an expired entry answers `true`, and so does a video with
    * a single byte range cached.
    */
-  async has(urlOrKey: string): Promise<boolean> {
+  async has(urlOrCacheKey: string): Promise<boolean> {
     this.ensureAlive();
-    return this._nm.has(this._instanceId, urlOrKey);
+    return this._nm.has(this._instanceId, urlOrCacheKey);
   }
 
   /**
@@ -1414,7 +1414,7 @@ export class NativeMediaCache implements MediaCache {
    * gap-fill first).
    */
   async readRange(
-    key: string,
+    cacheKey: string,
     start: number,
     end: number,
   ): Promise<ArrayBuffer | null> {
@@ -1430,24 +1430,24 @@ export class NativeMediaCache implements MediaCache {
     const bridge = nm.readRange
       ? (k: string, s: number, e: number) => nm.readRange!(instanceId, k, s, e)
       : undefined;
-    return readRangeBytes(instanceId, key, start, end, bridge);
+    return readRangeBytes(instanceId, cacheKey, start, end, bridge);
   }
 
   /**
    * Open a fluent handle for the members of one composite entry ("one cache
-   * entry per video"). Mirrors the web `cache.composite(parentKey)` low-level
-   * primitive and the Swift/Kotlin `composite(parentKey:)` facades - segments,
+   * entry per video"). Mirrors the web `cache.composite(parentCacheKey)` low-level
+   * primitive and the Swift/Kotlin `composite(parentCacheKey:)` facades - segments,
    * manifests and keys are id-addressed sub-resources under a single parent
    * key. Binary `read`/`write` use the JSI zero-copy fast path on new arch with
    * a base64 bridge fallback on old arch.
    */
-  composite(parentKey: string): CompositeCache {
+  composite(parentCacheKey: string): CompositeCache {
     this.ensureAlive();
     tryInstallJSI(this._nm, this._log);
     const nm = this._nm;
     const instanceId = this._instanceId;
     return {
-      parentKey,
+      parentCacheKey,
       write: async (
         memberId: string,
         data: ArrayBuffer | Uint8Array,
@@ -1466,7 +1466,7 @@ export class NativeMediaCache implements MediaCache {
           : undefined;
         await compositeWriteBytes(
           instanceId,
-          parentKey,
+          parentCacheKey,
           memberId,
           buf,
           ttlSec,
@@ -1479,23 +1479,23 @@ export class NativeMediaCache implements MediaCache {
           ? (pk: string, id: string) =>
               nm.compositeReadMember!(instanceId, pk, id)
           : undefined;
-        return compositeReadBytes(instanceId, parentKey, memberId, bridge);
+        return compositeReadBytes(instanceId, parentCacheKey, memberId, bridge);
       },
       has: async (memberId: string): Promise<boolean> => {
         if (!nm.compositeHasMember) return false;
-        return nm.compositeHasMember(instanceId, parentKey, memberId);
+        return nm.compositeHasMember(instanceId, parentCacheKey, memberId);
       },
       list: async (): Promise<CompositeMemberInfo[]> => {
         if (!nm.compositeListMembers) return [];
         const members = (await nm.compositeListMembers(
           instanceId,
-          parentKey,
+          parentCacheKey,
         )) as Omit<CompositeMemberInfo, 'size'>[];
         return members.map((m) => ({ ...m, size: m.length }));
       },
       evict: async (memberId: string): Promise<void> => {
         if (nm.compositeEvictMember) {
-          await nm.compositeEvictMember(instanceId, parentKey, memberId);
+          await nm.compositeEvictMember(instanceId, parentCacheKey, memberId);
         }
       },
 
@@ -1511,7 +1511,7 @@ export class NativeMediaCache implements MediaCache {
         const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
         await nm.compositeWriteChunk(
           instanceId,
-          parentKey,
+          parentCacheKey,
           offset,
           arrayBufferToBase64(u8),
         );
@@ -1523,7 +1523,7 @@ export class NativeMediaCache implements MediaCache {
         if (!nm.compositeReadChunk) return null;
         const b64 = await nm.compositeReadChunk(
           instanceId,
-          parentKey,
+          parentCacheKey,
           offset,
           length,
         );
@@ -1532,7 +1532,7 @@ export class NativeMediaCache implements MediaCache {
       },
       ranges: async (): Promise<ByteRange[]> => {
         if (!nm.compositeGetRanges) return [];
-        const flat = await nm.compositeGetRanges(instanceId, parentKey);
+        const flat = await nm.compositeGetRanges(instanceId, parentCacheKey);
         const out: ByteRange[] = [];
         for (let i = 0; i + 1 < flat.length; i += 2) {
           out.push({ fromBytes: flat[i], toBytes: flat[i + 1] });
@@ -1541,7 +1541,7 @@ export class NativeMediaCache implements MediaCache {
       },
       evictChunk: async (offset: number, length: number): Promise<void> => {
         if (nm.compositeEvictChunk) {
-          await nm.compositeEvictChunk(instanceId, parentKey, offset, length);
+          await nm.compositeEvictChunk(instanceId, parentCacheKey, offset, length);
         }
       },
     };
@@ -1650,7 +1650,7 @@ export class NativeMediaCache implements MediaCache {
     try {
       const r = await store.warmSection(url, fromSeconds, toSeconds, bitrate);
       return {
-        parentKey: request.cacheKey ?? url,
+        parentCacheKey: request.cacheKey ?? url,
         format: kind,
         membersWarmed: r.membersWarmed,
         membersFailed: r.membersFailed,
@@ -1660,23 +1660,23 @@ export class NativeMediaCache implements MediaCache {
     }
   }
 
-  async invalidate(key: string): Promise<void> {
+  async invalidate(cacheKey: string): Promise<void> {
     this.ensureAlive();
-    await this._nm.invalidate(this._instanceId, key);
+    await this._nm.invalidate(this._instanceId, cacheKey);
   }
 
-  async release(key: string): Promise<void> {
-    this._nm.releaseHeldBodies?.(this._instanceId, key);
+  async release(cacheKey: string): Promise<void> {
+    this._nm.releaseHeldBodies?.(this._instanceId, cacheKey);
   }
 
-  async pin(key: string): Promise<void> {
+  async pin(cacheKey: string): Promise<void> {
     this.ensureAlive();
-    return this._nm.pin(this._instanceId, key);
+    return this._nm.pin(this._instanceId, cacheKey);
   }
 
-  async unpin(key: string): Promise<void> {
+  async unpin(cacheKey: string): Promise<void> {
     this.ensureAlive();
-    return this._nm.unpin(this._instanceId, key);
+    return this._nm.unpin(this._instanceId, cacheKey);
   }
 
   /**
@@ -1749,9 +1749,9 @@ export class NativeMediaCache implements MediaCache {
     return this._nm.listAll(this._instanceId);
   }
 
-  async getEntry(key: string): Promise<CacheEntry | null> {
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
     this.ensureAlive();
-    return this._nm.getEntry(this._instanceId, key);
+    return this._nm.getEntry(this._instanceId, cacheKey);
   }
 
   /**
@@ -1762,12 +1762,12 @@ export class NativeMediaCache implements MediaCache {
    * blocking native call: the same entry, serialised, with the JS thread held
    * for the round trip. Never a silent `null` for want of JSI.
    */
-  getEntrySync(key: string): CacheEntry | null {
+  getEntrySync(cacheKey: string): CacheEntry | null {
     this.ensureAlive();
     const idx = (globalThis as { __mc_index?: IndexReader }).__mc_index;
     if (idx && typeof idx.get === 'function') {
       try {
-        return idx.get(this._instanceId, key);
+        return idx.get(this._instanceId, cacheKey);
       } catch (error) {
         // Only the first is a warning: a torn-down host object fails every
         // read, and every one of them still gets its answer from the bridge.
@@ -1777,7 +1777,7 @@ export class NativeMediaCache implements MediaCache {
         this._indexReadFailed = true;
       }
     }
-    return JSON.parse(this._nm.getEntrySync(this._instanceId, key)) as CacheEntry | null;
+    return JSON.parse(this._nm.getEntrySync(this._instanceId, cacheKey)) as CacheEntry | null;
   }
 
   /**
@@ -1795,11 +1795,11 @@ export class NativeMediaCache implements MediaCache {
    * answers - so this is how a UI explains itself. `suppressUntil` turns a dead
    * icon into "unavailable, retrying in 2 min". Accepts a URL or a cache key.
    */
-  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
+  async getFailure(urlOrCacheKey: string): Promise<FailureRecord | null> {
     this.ensureAlive();
     return (await this._nm.getFailure(
       this._instanceId,
-      urlOrKey,
+      urlOrCacheKey,
     )) as FailureRecord | null;
   }
 
@@ -1809,9 +1809,9 @@ export class NativeMediaCache implements MediaCache {
    *
    * Resolves `false` when there was no record.
    */
-  async clearFailure(urlOrKey: string): Promise<boolean> {
+  async clearFailure(urlOrCacheKey: string): Promise<boolean> {
     this.ensureAlive();
-    return this._nm.clearFailure(this._instanceId, urlOrKey);
+    return this._nm.clearFailure(this._instanceId, urlOrCacheKey);
   }
 
   /** Forget every failure record. Resolves the number dropped. */
@@ -1820,9 +1820,9 @@ export class NativeMediaCache implements MediaCache {
     return this._nm.clearFailures(this._instanceId);
   }
 
-  async listChunks(key: string): Promise<CacheEntry[]> {
+  async listChunks(cacheKey: string): Promise<CacheEntry[]> {
     this.ensureAlive();
-    return this._nm.listChunks(this._instanceId, key);
+    return this._nm.listChunks(this._instanceId, cacheKey);
   }
 
   /**
@@ -1833,9 +1833,9 @@ export class NativeMediaCache implements MediaCache {
    * rather than recorded and never acted on. Decide the shape at stream time
    * if you need chunk eviction.
    */
-  async setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
+  async setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean> {
     this.ensureAlive();
-    return this._nm.setVideoEvictionMode(this._instanceId, key, mode);
+    return this._nm.setVideoEvictionMode(this._instanceId, cacheKey, mode);
   }
 
   /**
@@ -1856,16 +1856,16 @@ export class NativeMediaCache implements MediaCache {
   }
 
   /**
-   * Stop the download for `key` outright. The transfer is aborted and its partial
+   * Stop the download for `cacheKey` outright. The transfer is aborted and its partial
    * bytes discarded even if other `get()` calls were sharing it, and those callers
    * get a cancelled result - this is an imperative statement about the download.
    * `handle.cancel()` is the one that expresses a single caller's waning interest
    * and leaves the download alone while others want it.
    */
-  async cancelDownload(key: string): Promise<void> {
+  async cancelDownload(cacheKey: string): Promise<void> {
     this.ensureAlive();
-    for (const handle of [...(this._liveHandles.get(key) ?? [])]) handle._markCancelled();
-    await this._nm.cancelDownload(this._instanceId, key);
+    for (const handle of [...(this._liveHandles.get(cacheKey) ?? [])]) handle._markCancelled();
+    await this._nm.cancelDownload(this._instanceId, cacheKey);
   }
 
   async cancelAllDownloads(): Promise<void> {
@@ -1876,16 +1876,16 @@ export class NativeMediaCache implements MediaCache {
     await this._nm.cancelAllDownloads(this._instanceId);
   }
 
-  async createVideoSource(key: string, url: string): Promise<VideoSource> {
+  async createVideoSource(cacheKey: string, url: string): Promise<VideoSource> {
     this.ensureAlive();
-    const source = await this._nm.createVideoSource(this._instanceId, key, url);
+    const source = await this._nm.createVideoSource(this._instanceId, cacheKey, url);
     // `uri` goes to `<Video source={{ uri }} />`. ExoPlayer would take the bare
     // path, AVPlayer would not, and neither is worth the asymmetry.
     return { ...source, uri: toFileUri(source.uri) };
   }
 
   async createStreamingSession(
-    key: string,
+    cacheKey: string,
     url: string,
     options?: StreamingSessionOptions,
   ): Promise<StreamingSessionInfo> {
@@ -1901,9 +1901,9 @@ export class NativeMediaCache implements MediaCache {
       (!!options && Object.keys(options).some((k) => k !== 'downloadMode' && k !== 'strategy'));
     if (!hasRichOpts) {
       const sessionId = await this._nm.createStreamingSession(
-        this._instanceId, key, url, downloadModeNum, strategy ?? '',
+        this._instanceId, cacheKey, url, downloadModeNum, strategy ?? '',
       );
-      return { sessionId, key };
+      return { sessionId, cacheKey };
     }
 
     // Full per-request option bundle → makes the streamed video a first-class
@@ -1913,7 +1913,7 @@ export class NativeMediaCache implements MediaCache {
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
-      const resolved = await resolver(options!.cacheKey ?? key);
+      const resolved = await resolver(options!.cacheKey ?? cacheKey);
       if (resolved?.url) fetchUrl = resolved.url;
     }
 
@@ -1930,9 +1930,9 @@ export class NativeMediaCache implements MediaCache {
     if (getOpts.chunkSizeBytes) nativeOpts.chunkSizeBytes = getOpts.chunkSizeBytes;
 
     const sessionId = await this._nm.createStreamingSessionWithOptions(
-      this._instanceId, key, fetchUrl, downloadModeNum, nativeOpts,
+      this._instanceId, cacheKey, fetchUrl, downloadModeNum, nativeOpts,
     );
-    return { sessionId, key };
+    return { sessionId, cacheKey };
   }
 
   /**
@@ -1941,7 +1941,7 @@ export class NativeMediaCache implements MediaCache {
    * auto-warming the head from `options.prefetchBytes`/`prefetchSeconds`) and
    * returns a {@link StreamHandle}. Equivalent to
    * {@link createStreamingSession} but returns the richer handle rather than a
-   * raw `{ sessionId, key }`. For feed warming without keeping a session open,
+   * raw `{ sessionId, cacheKey }`. For feed warming without keeping a session open,
    * prefer {@link prefetchStream}.
    *
    * Url-first, with the key from `options.cacheKey` - the same shape as
@@ -1950,13 +1950,13 @@ export class NativeMediaCache implements MediaCache {
    * resumes from the head that call warmed.
    */
   async stream(url: string, options?: StreamingSessionOptions): Promise<StreamHandle> {
-    const key = options?.cacheKey ?? url;
-    const { sessionId } = await this.createStreamingSession(key, url, options);
+    const cacheKey = options?.cacheKey ?? url;
+    const { sessionId } = await this.createStreamingSession(cacheKey, url, options);
     return {
       sessionId,
-      key,
-      getBufferedRanges: () => this.getBufferedRanges(key),
-      getTotalSize: () => this.getTotalSize(key),
+      cacheKey,
+      getBufferedRanges: () => this.getBufferedRanges(cacheKey),
+      getTotalSize: () => this.getTotalSize(cacheKey),
       requestRange: (start: number, end: number) => this.requestRange(sessionId, start, end),
       stopDownloads: () => this.sessionPlayerIdle(sessionId),
       destroy: () => this.destroyStreamingSession(sessionId),
@@ -1965,7 +1965,7 @@ export class NativeMediaCache implements MediaCache {
 
   /**
    * Feed-style stream prefetch - the native analogue of web `cache.stream()`
-   * called without attaching a player. Registers `key` as a first-class cache
+   * called without attaching a player. Registers `cacheKey` as a first-class cache
    * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
    * written) and warms just its head - `options.prefetchBytes` (preferred) or
    * `options.prefetchSeconds` - then forgets it. No session is created/kept; a
@@ -1981,12 +1981,12 @@ export class NativeMediaCache implements MediaCache {
   ): Promise<void> {
     this.ensureAlive();
 
-    const key = options?.cacheKey ?? url;
+    const cacheKey = options?.cacheKey ?? url;
     const { resolveSignedUrl, ...getOpts } = options ?? {};
     let fetchUrl = url;
     const resolver = resolveSignedUrl ?? this._configResolver;
     if (resolver) {
-      const resolved = await resolver(key);
+      const resolved = await resolver(cacheKey);
       if (resolved?.url) fetchUrl = resolved.url;
     }
 
@@ -2008,7 +2008,7 @@ export class NativeMediaCache implements MediaCache {
     }
     await this._nm.prefetchStream(
       this._instanceId,
-      key,
+      cacheKey,
       fetchUrl,
       getOpts.prefetchBytes ?? 0,
       getOpts.prefetchSeconds ?? 0,
@@ -2021,14 +2021,14 @@ export class NativeMediaCache implements MediaCache {
     await this._nm.destroyStreamingSession(this._instanceId, sessionId);
   }
 
-  async getBufferedRanges(key: string): Promise<ByteRange[]> {
+  async getBufferedRanges(cacheKey: string): Promise<ByteRange[]> {
     this.ensureAlive();
-    return this._nm.getBufferedRanges(this._instanceId, key);
+    return this._nm.getBufferedRanges(this._instanceId, cacheKey);
   }
 
-  async getTotalSize(key: string): Promise<number> {
+  async getTotalSize(cacheKey: string): Promise<number> {
     this.ensureAlive();
-    return this._nm.getTotalSize(this._instanceId, key);
+    return this._nm.getTotalSize(this._instanceId, cacheKey);
   }
 
   requestRange(sessionId: number, start: number, end: number): void {
@@ -2050,36 +2050,36 @@ export class NativeMediaCache implements MediaCache {
   }
 
   /**
-   * Subscribe to one event type on one cache `key`.
+   * Subscribe to one event type on one cache `cacheKey`.
    *
-   * Parity with `eventEmitter().onForKey` on Swift and Kotlin, and the reason
+   * Parity with `eventEmitter().onForCacheKey` on Swift and Kotlin, and the reason
    * it matters is the producer gate rather than the delivery: the C++ core
-   * checks `hasListenersFor(type, key)` before it computes an event at all, so
+   * checks `hasListenersFor(type, cacheKey)` before it computes an event at all, so
    * a cache-wide subscription satisfies that check for *every* key. One
    * `downloadProgress` subscriber used to make every concurrent download
    * produce and ship progress, all of it thrown away by the key filter on this
    * side. Scoped to a key, the other downloads do no work and cross no bridge.
    *
    * Falls back to a cache-wide native subscription plus the same JS-side key
-   * filter when the native binary predates `onForKey` - identical behaviour,
+   * filter when the native binary predates `onForCacheKey` - identical behaviour,
    * without the gate precision.
    */
-  onForKey(
+  onForCacheKey(
     eventType: EventType,
-    key: string,
+    cacheKey: string,
     callback: (event: CacheEvent) => void,
     options?: SubscribeOptions,
   ): () => void {
-    return this._subscribe(eventType, key, callback, options);
+    return this._subscribe(eventType, cacheKey, callback, options);
   }
 
   /**
-   * Shared implementation of {@link on} and {@link onForKey}. `key === null`
+   * Shared implementation of {@link on} and {@link onForCacheKey}. `cacheKey === null`
    * means "every key".
    */
   private _subscribe(
     eventType: EventType,
-    key: string | null,
+    cacheKey: string | null,
     callback: (event: CacheEvent) => void,
     options?: SubscribeOptions,
   ): () => void {
@@ -2097,10 +2097,10 @@ export class NativeMediaCache implements MediaCache {
       // `MediaCacheEvent` is a single shared emitter, so this listener sees
       // every subscription's traffic no matter how narrowly it registered
       // natively. The key check is therefore required for correctness, not
-      // just as a fallback for binaries without `onForKey`.
+      // just as a fallback for binaries without `onForCacheKey`.
       if (data.instanceId === this._instanceId &&
           data.type === typeNum &&
-          (key === null || data.key === key)) {
+          (cacheKey === null || data.cacheKey === cacheKey)) {
         gated(toCacheEvent(eventType, data));
       }
     });
@@ -2113,8 +2113,8 @@ export class NativeMediaCache implements MediaCache {
     // pairs are ordinary in React effects, so this is not a corner case.
     let unsubscribed = false;
     const registered =
-      key !== null && this._nm.onForKey
-        ? this._nm.onForKey(this._instanceId, typeNum, key)
+      cacheKey !== null && this._nm.onForCacheKey
+        ? this._nm.onForCacheKey(this._instanceId, typeNum, cacheKey)
         : this._nm.on(this._instanceId, typeNum);
     registered.then((id) => {
       listenerId = id;
@@ -2126,7 +2126,7 @@ export class NativeMediaCache implements MediaCache {
     // A keyless cache-level progress subscriber contributes a *global* cadence
     // floor across every key (design §10.8-A); a keyed one retunes only its own
     // key. No-op for non-progress types or when no `everyMs` was requested.
-    const offCadence = this.registerCadence(eventType, key, options?.everyMs);
+    const offCadence = this.registerCadence(eventType, cacheKey, options?.everyMs);
 
     return () => {
       unsubscribed = true;
@@ -2217,7 +2217,7 @@ function rangeArgs(range?: ByteRange): [number, number] {
  *
  * The novel piece is the **native→JS signed-URL resolver round-trip**: when the
  * native store needs a fresh signature mid-fetch it emits a
- * `MediaCacheSignedUrlRequest` event (`{instanceId, storeId, requestId, key}`)
+ * `MediaCacheSignedUrlRequest` event (`{instanceId, storeId, requestId, cacheKey}`)
  * and parks its (background) fetch thread; this class runs the JS resolver and
  * replies via `resolveSignedUrlReply` / `resolveSignedUrlReplyError`, which
  * unparks native. The JS thread is never blocked, so there's no deadlock.
@@ -2258,7 +2258,7 @@ class VideoMemberStoreImpl implements VideoMemberStore {
         // Run the (possibly async) JS resolver, then unpark the native fetch
         // thread with the fresh signature - or an error so it can fail fast.
         Promise.resolve()
-          .then(() => resolver(data.key))
+          .then(() => resolver(data.cacheKey))
           .then((result) => {
             nm.resolveSignedUrlReply?.(
               instanceId,
@@ -2294,10 +2294,10 @@ class VideoMemberStoreImpl implements VideoMemberStore {
     );
   }
 
-  async getParentKey(): Promise<string> {
+  async getParentCacheKey(): Promise<string> {
     this.ensureAlive();
     return (
-      (await this._nm.videoMemberParentKey?.(this._instanceId, this._storeId)) ??
+      (await this._nm.videoMemberParentCacheKey?.(this._instanceId, this._storeId)) ??
       ''
     );
   }

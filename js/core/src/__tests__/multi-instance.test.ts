@@ -69,8 +69,8 @@ describe("multi-instance MediaCache", () => {
 
     expect(aEntries).toHaveLength(2);
     expect(bEntries).toHaveLength(1);
-    expect(aEntries.map((e) => e.key)).toContain("https://cdn.example.com/1.jpg");
-    expect(bEntries.map((e) => e.key)).toContain("https://cdn.example.com/3.jpg");
+    expect(aEntries.map((e) => e.cacheKey)).toContain("https://cdn.example.com/1.jpg");
+    expect(bEntries.map((e) => e.cacheKey)).toContain("https://cdn.example.com/3.jpg");
   });
 
   // ─── stats() isolation ────────────────────────────────────────

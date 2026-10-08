@@ -44,10 +44,10 @@ describe("FilesystemStorageAdapter - logical keys", () => {
 
   it("round-trips keys containing the namespace separator", async () => {
     const storage = new FilesystemStorageAdapter({ directory: dir });
-    const key = `mediacache::${URL_KEY}`;
-    await storage.write(key, bytes(10));
+    const cacheKey = `mediacache::${URL_KEY}`;
+    await storage.write(cacheKey, bytes(10));
 
-    expect(await storage.listKeys()).toEqual([key]);
+    expect(await storage.listKeys()).toEqual([cacheKey]);
   });
 });
 
@@ -82,7 +82,7 @@ describe("FilesystemStorageAdapter - namespaced (how the cache actually uses it)
   it("keys listed through the namespace are deletable", async () => {
     await ns.write(URL_KEY, bytes(10));
 
-    for (const key of await ns.listKeys()) await ns.delete(key);
+    for (const cacheKey of await ns.listKeys()) await ns.delete(cacheKey);
 
     expect(await ns.exists(URL_KEY)).toBe(false);
     expect(await ns.getTotalSize()).toBe(0);

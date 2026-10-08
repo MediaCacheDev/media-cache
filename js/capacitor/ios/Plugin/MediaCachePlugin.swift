@@ -73,7 +73,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "createVideoMemberStore", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "destroyVideoMemberStore", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberNote", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "videoMemberParentKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "videoMemberParentCacheKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberId", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberRead", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "videoMemberWrite", returnType: CAPPluginReturnPromise),
@@ -524,7 +524,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 var reply: [String: Any] = [
                     "fromCache": result?.fromCache ?? false,
                     "sizeBytes": result?.sizeBytes ?? 0,
-                    "key": result?.cacheKey ?? "",
+                    "cacheKey": result?.cacheKey ?? "",
                 ]
                 // A body with no file (network-only, or stored by an adapter
                 // that keeps no files) has nothing for the webview to load, so
@@ -550,8 +550,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func has(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         call.resolve(["value": cache.has(cacheKey)])
@@ -613,7 +613,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 if cacheKey.isEmpty {
                     call.reject("put: native returned empty key")
                 } else {
-                    call.resolve(["key": cacheKey])
+                    call.resolve(["cacheKey": cacheKey])
                 }
             } catch {
                 call.reject(error.localizedDescription)
@@ -676,7 +676,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 if cacheKey.isEmpty {
                     call.reject("putFromPath: native returned empty key")
                 } else {
-                    call.resolve(["key": cacheKey])
+                    call.resolve(["cacheKey": cacheKey])
                 }
             } catch {
                 call.reject(error.localizedDescription)
@@ -687,8 +687,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getEntry(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         if let entry = cache.getEntry(for: cacheKey) {
@@ -703,8 +703,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getFailure(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let urlOrCacheKey = call.getString("urlOrKey") else {
-            call.reject("cacheId and urlOrKey required")
+              let urlOrCacheKey = call.getString("urlOrCacheKey") else {
+            call.reject("cacheId and urlOrCacheKey required")
             return
         }
         // `record` is always present, `null` when nothing is known: a bare
@@ -728,8 +728,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func clearFailure(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let urlOrCacheKey = call.getString("urlOrKey") else {
-            call.reject("cacheId and urlOrKey required")
+              let urlOrCacheKey = call.getString("urlOrCacheKey") else {
+            call.reject("cacheId and urlOrCacheKey required")
             return
         }
         call.resolve(["cleared": cache.clearFailure(urlOrCacheKey)])
@@ -748,8 +748,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func invalidate(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         cache.invalidate(cacheKey)
@@ -792,8 +792,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func pin(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         cache.pin(cacheKey)
@@ -803,8 +803,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func unpin(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         cache.unpin(cacheKey)
@@ -884,8 +884,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func listChunks(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let chunks = cache.listChunks(cacheKey).map { serializeCacheEntry($0) }
@@ -895,9 +895,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setVideoEvictionMode(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key"),
+              let cacheKey = call.getString("cacheKey"),
               let mode = (call.getString("mode")).flatMap(VideoShape.init(rawValue:)) else {
-            call.reject("cacheId, key, and mode ('whole' | 'chunk') required")
+            call.reject("cacheId, cacheKey, and mode ('whole' | 'chunk') required")
             return
         }
         call.resolve(["value": cache.setVideoEvictionMode(cacheKey, mode: mode)])
@@ -906,8 +906,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getTotalSize(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let size = cache.entries.first(where: { $0.cacheKey == cacheKey })?.totalSize ?? -1
@@ -934,9 +934,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func enqueueDownload(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key"),
+              let cacheKey = call.getString("cacheKey"),
               let url = call.getString("url") else {
-            call.reject("cacheId, key, and url required")
+            call.reject("cacheId, cacheKey, and url required")
             return
         }
         let priority = mapPriority(call.getString("priority") ?? "normal")
@@ -952,12 +952,12 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// `requestId` present ⇒ one caller withdrawing (a JS handle's `cancel()`),
     /// which stops the download only if nobody else is waiting on it. Absent or 0
-    /// ⇒ the unconditional `cancelDownload(key)`.
+    /// ⇒ the unconditional `cancelDownload(cacheKey)`.
     @objc func cancelDownload(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let requestId = UInt64(call.getInt("requestId") ?? 0)
@@ -996,8 +996,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setPriority(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let priority = call.getInt("priority") ?? 1
@@ -1014,8 +1014,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setProgressCadence(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let kind = call.getInt("kind") ?? 0
@@ -1030,8 +1030,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func clearProgressCadence(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let kind = call.getInt("kind") ?? 0
@@ -1062,7 +1062,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
             includeQueryString: call.getBool("includeQueryString")
         )
         let resolved = cache.cacheKey(forUrl: url, options: opts)
-        call.resolve(["key": resolved])
+        call.resolve(["cacheKey": resolved])
     }
 
     // MARK: - Sweep / Activity
@@ -1165,7 +1165,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
                 var data: [String: Any] = [
                     "cacheId": cacheId,
                     "type": self?.reverseEventType(event.type) ?? "error",
-                    "key": event.cacheKey,
+                    "cacheKey": event.cacheKey,
                     "sizeBytes": event.sizeBytes,
                     "percent": event.percent,
                     // Carried so the JS-side `Handle` can byte-delta gate
@@ -1237,9 +1237,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func createStreamingSession(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key"),
+              let cacheKey = call.getString("cacheKey"),
               let url = call.getString("url") else {
-            call.reject("cacheId, key, and url required")
+            call.reject("cacheId, cacheKey, and url required")
             return
         }
         // Single streaming option bundle (StreamingSessionOptions) → first-class
@@ -1306,8 +1306,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getBufferedRanges(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"),
               let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId and key required")
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId and cacheKey required")
             return
         }
         let ranges = cache.bufferedRanges(for: cacheKey).map { r -> [String: Any] in
@@ -1821,7 +1821,7 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     // sizeBytes, key }`.
     private func serializeCacheEntry(_ e: MediaCacheKit.CacheEntry) -> [String: Any] {
         var obj: [String: Any] = [
-            "key": e.cacheKey,
+            "cacheKey": e.cacheKey,
             "url": e.url,
             "totalSize": e.totalSize,
             "cachedBytes": e.cachedBytes,
@@ -1899,9 +1899,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeWriteMember(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let parentCacheKey = call.getString("parentKey"),
+              let parentCacheKey = call.getString("parentCacheKey"),
               let memberId = call.getString("memberId") else {
-            call.reject("cacheId, parentKey, memberId required"); return
+            call.reject("cacheId, parentCacheKey, memberId required"); return
         }
         let data = Data(base64Encoded: call.getString("data") ?? "") ?? Data()
         let ttl = (call.getObject("options")?["ttlSec"] as? NSNumber)?.int64Value
@@ -1914,9 +1914,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeReadMember(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let parentCacheKey = call.getString("parentKey"),
+              let parentCacheKey = call.getString("parentCacheKey"),
               let memberId = call.getString("memberId") else {
-            call.reject("cacheId, parentKey, memberId required"); return
+            call.reject("cacheId, parentCacheKey, memberId required"); return
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let bytes = cache.composite(parentCacheKey).read(memberId: memberId)
@@ -1926,17 +1926,17 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeHasMember(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let parentCacheKey = call.getString("parentKey"),
+              let parentCacheKey = call.getString("parentCacheKey"),
               let memberId = call.getString("memberId") else {
-            call.reject("cacheId, parentKey, memberId required"); return
+            call.reject("cacheId, parentCacheKey, memberId required"); return
         }
         call.resolve(["value": cache.composite(parentCacheKey).has(memberId: memberId)])
     }
 
     @objc func compositeListMembers(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let parentCacheKey = call.getString("parentKey") else {
-            call.reject("cacheId, parentKey required"); return
+              let parentCacheKey = call.getString("parentCacheKey") else {
+            call.reject("cacheId, parentCacheKey required"); return
         }
         let members = cache.composite(parentCacheKey).list().map { m -> [String: Any] in
             ["id": m.id, "offset": m.offset, "length": m.length, "present": m.present]
@@ -1946,9 +1946,9 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeEvictMember(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let parentCacheKey = call.getString("parentKey"),
+              let parentCacheKey = call.getString("parentCacheKey"),
               let memberId = call.getString("memberId") else {
-            call.reject("cacheId, parentKey, memberId required"); return
+            call.reject("cacheId, parentCacheKey, memberId required"); return
         }
         cache.composite(parentCacheKey).evict(memberId: memberId)
         call.resolve()
@@ -1958,8 +1958,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeWriteChunk(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId, key required"); return
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId, cacheKey required"); return
         }
         let data = Data(base64Encoded: call.getString("data") ?? "") ?? Data()
         let offset = Int64(call.getInt("offset") ?? -1)
@@ -1971,8 +1971,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeReadChunk(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId, key required"); return
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId, cacheKey required"); return
         }
         let offset = Int64(call.getInt("offset") ?? -1)
         let length = Int64(call.getInt("length") ?? -1)
@@ -1987,8 +1987,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
     /// if the window is not complete by then.
     @objc func readRange(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId, key required"); return
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId, cacheKey required"); return
         }
         let fromBytes = Int64(call.getInt("fromBytes") ?? -1)
         let toBytes = Int64(call.getInt("toBytes") ?? -1)
@@ -2003,8 +2003,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeGetRanges(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId, key required"); return
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId, cacheKey required"); return
         }
         let ranges = cache.composite(cacheKey).ranges().map { r -> [String: Any] in
             ["fromBytes": r.fromBytes, "toBytes": r.toBytes]
@@ -2014,8 +2014,8 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func compositeEvictChunk(_ call: CAPPluginCall) {
         guard let cacheId = call.getString("cacheId"), let cache = caches[cacheId],
-              let cacheKey = call.getString("key") else {
-            call.reject("cacheId, key required"); return
+              let cacheKey = call.getString("cacheKey") else {
+            call.reject("cacheId, cacheKey required"); return
         }
         let offset = Int64(call.getInt("offset") ?? -1)
         let length = Int64(call.getInt("length") ?? -1)
@@ -2126,11 +2126,11 @@ public class MediaCachePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    @objc func videoMemberParentKey(_ call: CAPPluginCall) {
+    @objc func videoMemberParentCacheKey(_ call: CAPPluginCall) {
         guard let store = videoStores[call.getString("storeId") ?? ""] else {
             call.reject("storeId required"); return
         }
-        call.resolve(["parentKey": store.parentCacheKey])
+        call.resolve(["parentCacheKey": store.parentCacheKey])
     }
 
     @objc func videoMemberId(_ call: CAPPluginCall) {

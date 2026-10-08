@@ -37,7 +37,7 @@ class GranularMemoryIndexAdapter implements IndexAdapter {
     return this.entries.get(k) ?? null;
   }
   async putEntry(e: CacheEntry) {
-    this.entries.set(e.key, { ...e });
+    this.entries.set(e.cacheKey, { ...e });
   }
   async deleteEntry(k: string) {
     this.entries.delete(k);
@@ -45,27 +45,27 @@ class GranularMemoryIndexAdapter implements IndexAdapter {
   async *iterate() {
     for (const e of this.entries.values()) yield e;
   }
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta) {
-    this.chunks.set(`${parentKey}::${chunkId}`, meta);
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta) {
+    this.chunks.set(`${parentCacheKey}::${chunkId}`, meta);
   }
-  async deleteChunk(parentKey: string, chunkId: string) {
-    this.chunks.delete(`${parentKey}::${chunkId}`);
+  async deleteChunk(parentCacheKey: string, chunkId: string) {
+    this.chunks.delete(`${parentCacheKey}::${chunkId}`);
   }
-  async getChunks(parentKey: string) {
+  async getChunks(parentCacheKey: string) {
     const out: Record<string, ChunkMeta> = {};
     for (const [k, v] of this.chunks) {
       const [p, id] = k.split("::");
-      if (p === parentKey) out[id] = v;
+      if (p === parentCacheKey) out[id] = v;
     }
     return out;
   }
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: "application/octet-stream",
     etag: null,
@@ -111,7 +111,7 @@ describe("MetadataStore - granular write-back", () => {
     store.updateLastAccess("a");
     await store.persist();
     expect(putSpy).toHaveBeenCalledTimes(1);
-    expect(putSpy.mock.calls[0][0].key).toBe("a");
+    expect(putSpy.mock.calls[0][0].cacheKey).toBe("a");
 
     putSpy.mockClear();
     store.delete("b");
@@ -289,7 +289,7 @@ describe("MediaCache - granular index adapter", () => {
     // key only when read through the wrapper, e.g. on iterate()).
     const stored = await adapter.getEntry("v::https://cdn.example.com/a.jpg");
     expect(stored).not.toBeNull();
-    expect(stored!.key).toBe("v::https://cdn.example.com/a.jpg");
+    expect(stored!.cacheKey).toBe("v::https://cdn.example.com/a.jpg");
 
     // Re-open: loads via iterate(), strips the namespace back to logical keys.
     cache = new MediaCache({ storage, request: fetcher(), indexStorage: adapter, name: "v" });

@@ -16,17 +16,17 @@ import { NativeProgressCadence } from "../native-media-cache";
 const KIND_DOWNLOAD = 0;
 const KIND_CACHE = 1;
 
-type PushCall = [kind: number, key: string, intervalMs: number];
-type ClearCall = [kind: number, key: string];
+type PushCall = [kind: number, cacheKey: string, intervalMs: number];
+type ClearCall = [kind: number, cacheKey: string];
 
 function make() {
   const pushed: PushCall[] = [];
   const cleared: ClearCall[] = [];
-  const push = vi.fn((kind: number, key: string, intervalMs: number) => {
-    pushed.push([kind, key, intervalMs]);
+  const push = vi.fn((kind: number, cacheKey: string, intervalMs: number) => {
+    pushed.push([kind, cacheKey, intervalMs]);
   });
-  const clear = vi.fn((kind: number, key: string) => {
-    cleared.push([kind, key]);
+  const clear = vi.fn((kind: number, cacheKey: string) => {
+    cleared.push([kind, cacheKey]);
   });
   const cadence = new NativeProgressCadence(push, clear);
   return { cadence, push, clear, pushed, cleared };
@@ -127,8 +127,8 @@ describe("NativeProgressCadence", () => {
   it("does not clear a key that still has the global floor as its resolved value", () => {
     const { cadence, pushed, cleared } = make();
     cadence.register(KIND_DOWNLOAD, null, 200);
-    const offKey = cadence.register(KIND_DOWNLOAD, "a.mp4", 50); // a.mp4=50
-    offKey(); // a.mp4's own sub gone → key falls back to global; entry removed from per-key map
+    const offCacheKey = cadence.register(KIND_DOWNLOAD, "a.mp4", 50); // a.mp4=50
+    offCacheKey(); // a.mp4's own sub gone → key falls back to global; entry removed from per-key map
     // '*' stays; a.mp4 no longer tracked as a distinct override → cleared.
     expect(pushed).toContainEqual([KIND_DOWNLOAD, "*", 200]);
     expect(cleared).toContainEqual([KIND_DOWNLOAD, "a.mp4"]);

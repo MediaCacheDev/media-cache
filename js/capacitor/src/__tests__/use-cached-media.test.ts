@@ -45,14 +45,14 @@ function makeResult(overrides: Partial<CachedMedia> = {}): CachedMedia {
     src: 'file:///cache/photo.jpg',
     fromCache: true,
     sizeBytes: 1024,
-    key: KEY,
+    cacheKey: KEY,
     ...overrides,
   };
 }
 
 function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key: KEY,
+    cacheKey: KEY,
     url: URL_A,
     totalSize: 1024,
     cachedBytes: 1024,
@@ -237,7 +237,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'entryRevalidated',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 200,
       percent: 0,
     });
@@ -266,7 +266,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'entryRevalidated',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 0,
       percent: 0,
     });
@@ -345,7 +345,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'entryRevalidated',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 200,
       percent: 0,
     });
@@ -392,7 +392,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'entryRevalidated',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 0,
       percent: 0,
     });
@@ -418,7 +418,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: 'OTHER-CACHE',
       type: 'entryRevalidated',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 0,
       percent: 0,
     });
@@ -438,7 +438,7 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'entryRevalidated',
-      key: 'some-other-key',
+      cacheKey: 'some-other-key',
       sizeBytes: 0,
       percent: 0,
     });
@@ -458,14 +458,14 @@ describe('watchMedia', () => {
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'cacheHit',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 0,
       percent: 0,
     });
     emitNativeEvent({
       cacheId: CACHE_ID,
       type: 'downloadCompleted',
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 0,
       percent: 0,
     });

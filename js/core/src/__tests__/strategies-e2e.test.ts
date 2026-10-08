@@ -314,7 +314,7 @@ describe("Strategy E2E - network-only", () => {
 
     expect(await cache.has(URL_A)).toBe(false);
     const entries = await cache.listAll();
-    expect(entries.some((e) => e.key === URL_A)).toBe(false);
+    expect(entries.some((e) => e.cacheKey === URL_A)).toBe(false);
   });
 
   it("after network-only, cache-first must fetch from network (nothing cached)", async () => {
@@ -693,7 +693,7 @@ describe("Strategy E2E - event integrity", () => {
     }
 
     expect(events).toHaveLength(1);
-    expect(events[0].key).toBe(URL_A);
+    expect(events[0].cacheKey).toBe(URL_A);
 
     failCache.destroy();
   });
@@ -809,7 +809,7 @@ describe("Strategy E2E - cancellation", () => {
     cache = new MediaCache({ storage, request: slowFetcher });
 
     const cancelled: string[] = [];
-    cache.on("downloadCancelled", (e) => cancelled.push(e.key));
+    cache.on("downloadCancelled", (e) => cancelled.push(e.cacheKey));
 
     const handle = cache.get(URL_A);
     await new Promise((r) => setTimeout(r, 10));

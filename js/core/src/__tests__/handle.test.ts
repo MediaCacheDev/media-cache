@@ -16,7 +16,7 @@ function makeCacheEntry(overrides: Partial<CachedMedia> = {}): CachedMedia {
     fromCache: false,
     src: "https://cdn.example.com/hero.jpg",
     metadata: {
-      key: "hero.jpg",
+      cacheKey: "hero.jpg",
       url: "https://cdn.example.com/hero.jpg",
       filename: "hero.jpg",
       size: 10,
@@ -1169,10 +1169,10 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "hero.jpg",
+        cacheKey: "hero.jpg",
         emitter,
       });
-      expect(handle.key).toBe("hero.jpg");
+      expect(handle.cacheKey).toBe("hero.jpg");
     });
 
     it("on() routes events scoped to the handle's key only", () => {
@@ -1182,18 +1182,18 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "a.mp4",
+        cacheKey: "a.mp4",
         emitter,
       });
 
       const fn = vi.fn();
       handle.on("downloadProgress", fn);
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 });
 
       expect(fn).toHaveBeenCalledOnce();
-      expect(fn).toHaveBeenCalledWith(expect.objectContaining({ key: "a.mp4" }));
+      expect(fn).toHaveBeenCalledWith(expect.objectContaining({ cacheKey: "a.mp4" }));
     });
 
     it("on() returned unsubscribe removes the listener", () => {
@@ -1203,13 +1203,13 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "a.mp4",
+        cacheKey: "a.mp4",
         emitter,
       });
       const fn = vi.fn();
       const off = handle.on("downloadProgress", fn);
       off();
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4" } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4" } as any);
       expect(fn).not.toHaveBeenCalled();
     });
 
@@ -1221,7 +1221,7 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: "https://cdn.example.com/hero.jpg",
-        key: "hero.jpg",
+        cacheKey: "hero.jpg",
         emitter,
       });
 
@@ -1232,7 +1232,7 @@ describe("createHandle", () => {
       // Allow the disposal microtask chain to run.
       await new Promise((r) => setTimeout(r, 0));
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "hero.jpg" } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "hero.jpg" } as any);
       expect(fn).not.toHaveBeenCalled();
       expect(emitter.listenerCount("downloadProgress", "hero.jpg")).toBe(0);
     });
@@ -1244,7 +1244,7 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "x",
+        cacheKey: "x",
         emitter,
       });
       handle.on("downloadProgress", vi.fn());
@@ -1273,16 +1273,16 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "a.mp4",
+        cacheKey: "a.mp4",
         emitter,
       });
 
       const promise = handle.once("downloadCompleted");
-      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "b.mp4", size: 1, latencyMs: 1 } as any);
-      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "a.mp4", size: 2, latencyMs: 2 } as any);
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, cacheKey: "b.mp4", size: 1, latencyMs: 1 } as any);
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, cacheKey: "a.mp4", size: 2, latencyMs: 2 } as any);
 
       const ev = await promise;
-      expect(ev).toMatchObject({ key: "a.mp4", size: 2 });
+      expect(ev).toMatchObject({ cacheKey: "a.mp4", size: 2 });
     });
   });
 
@@ -1296,13 +1296,13 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "k",
+        cacheKey: "k",
         emitter,
       });
       const fn = vi.fn();
       handle.on("downloadProgress", fn);
       for (let i = 0; i < 5; i++) {
-        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
+        emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
       }
       expect(fn).toHaveBeenCalledTimes(5);
     });
@@ -1314,14 +1314,14 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "k",
+        cacheKey: "k",
         emitter,
       });
       const fn = vi.fn();
       handle.on("downloadProgress", fn, { everyMs: 9999, leading: true, trailing: false });
       // Burst of 5 emits in the same tick - only the leading one should get through.
       for (let i = 0; i < 5; i++) {
-        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
+        emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "k", bytesReceived: i, totalBytes: 10, percent: i / 10 } as any);
       }
       expect(fn).toHaveBeenCalledTimes(1);
     });
@@ -1333,7 +1333,7 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "k",
+        cacheKey: "k",
         emitter,
       });
       const fn = vi.fn();
@@ -1342,7 +1342,7 @@ describe("createHandle", () => {
       // 0% (leading) → 0.1 (skipped) → 0.6 (≥50% jump, allowed) → 0.7 (skipped) → 1.0 (terminal-like, but still progress so skipped)
       const pcts = [0, 0.1, 0.6, 0.7, 1.0];
       for (const pct of pcts) {
-        emitter.emit({ type: "downloadProgress", timestamp: 1, key: "k", bytesReceived: pct * 100, totalBytes: 100, percent: pct } as any);
+        emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "k", bytesReceived: pct * 100, totalBytes: 100, percent: pct } as any);
       }
       // Leading + the 0.6 jump.
       expect(fn).toHaveBeenCalledTimes(2);
@@ -1355,12 +1355,12 @@ describe("createHandle", () => {
         cancel: vi.fn(),
         setPriority: vi.fn(),
         immediateSrc: null,
-        key: "k",
+        cacheKey: "k",
         emitter,
       });
       const fn = vi.fn();
       handle.on("downloadCompleted", fn, { everyMs: 9999 });
-      emitter.emit({ type: "downloadCompleted", timestamp: 1, key: "k", size: 1, latencyMs: 1 } as any);
+      emitter.emit({ type: "downloadCompleted", timestamp: 1, cacheKey: "k", size: 1, latencyMs: 1 } as any);
       expect(fn).toHaveBeenCalledOnce();
     });
   });

@@ -56,7 +56,7 @@ declare global {
     connectSignedUrlBridge: typeof connectSignedUrlBridge;
     seedRangeManifest: (
       dirName: string,
-      key: string,
+      cacheKey: string,
       meta: {
         totalSize?: number;
         contentType?: string;
@@ -66,12 +66,12 @@ declare global {
       },
     ) => Promise<void>;
     writeOPFSVideoFile: (
-      key: string,
+      cacheKey: string,
       data: ArrayBuffer,
       meta: { totalSize: number; contentType: string },
       dirName?: string,
     ) => Promise<void>;
-    readOPFSFileSize: (key: string, dirName?: string) => Promise<number>;
+    readOPFSFileSize: (cacheKey: string, dirName?: string) => Promise<number>;
     OPFSStorageAdapter: typeof OPFSStorageAdapter;
     CacheApiStorageAdapter: typeof CacheApiStorageAdapter;
     IndexedDBStorageAdapter: typeof IndexedDBStorageAdapter;
@@ -137,10 +137,10 @@ window.connectSignedUrlBridge = connectSignedUrlBridge;
  * persisted signed URL) but no cached ranges, so every range the SW serves is a
  * miss that forces a network fill through its resolver chain.
  */
-window.seedRangeManifest = async (dirName, key, meta) => {
+window.seedRangeManifest = async (dirName, cacheKey, meta) => {
   const adapter = new OPFSStorageAdapter({ directoryName: dirName });
   const store = new RangeStore(adapter);
-  await store.setMeta(key, {
+  await store.setMeta(cacheKey, {
     totalSize: meta.totalSize,
     contentType: meta.contentType ?? "video/mp4",
     signedUrl: meta.signedUrl,
@@ -159,15 +159,15 @@ window.seedRangeManifest = async (dirName, key, meta) => {
  * SW's manifest-driven serving treats the seeded key as a streamed entry.
  */
 window.writeOPFSVideoFile = async (
-  key: string,
+  cacheKey: string,
   data: ArrayBuffer,
   meta: { totalSize: number; contentType: string },
   dirName = "e2e-range-test",
 ) => {
   const adapter = new OPFSStorageAdapter({ directoryName: dirName });
   const store = new RangeStore(adapter);
-  await store.writeRange(key, 0, data);
-  await store.setMeta(key, {
+  await store.writeRange(cacheKey, 0, data);
+  await store.setMeta(cacheKey, {
     totalSize: meta.totalSize,
     contentType: meta.contentType,
   });
@@ -177,11 +177,11 @@ window.writeOPFSVideoFile = async (
  * Read current file size from OPFS (useful for verifying progressive writes).
  */
 window.readOPFSFileSize = async (
-  key: string,
+  cacheKey: string,
   dirName = "e2e-range-test",
 ): Promise<number> => {
   const adapter = new OPFSStorageAdapter({ directoryName: dirName });
-  return (await adapter.getSize(key)) ?? 0;
+  return (await adapter.getSize(cacheKey)) ?? 0;
 };
 
 // The engine, with a Cache API adapter named after the cache, so a spec that

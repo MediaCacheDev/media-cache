@@ -71,9 +71,9 @@ function createOPFSMock() {
   return { root };
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key, url: `https://cdn.test/${key}`, filename: key, size: 100,
+    cacheKey, url: `https://cdn.test/${cacheKey}`, filename: cacheKey, size: 100,
     contentType: "application/octet-stream", etag: null, lastModified: null,
     createdAt: Date.now(), lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
     strategy: "cache-first", tags: [], version: null, storedHash: null, headers: {},
@@ -110,7 +110,7 @@ describe("OPFSIndexAdapter", () => {
     await index.putEntry(makeEntry("a", { size: 42 }));
     const got = await index.getEntry("a");
     expect(got?.size).toBe(42);
-    expect(got?.key).toBe("a");
+    expect(got?.cacheKey).toBe("a");
   });
 
   it("putEntry overwrites in place (one file per key)", async () => {
@@ -119,7 +119,7 @@ describe("OPFSIndexAdapter", () => {
     expect((await index.getEntry("a"))?.size).toBe(2);
     const all: CacheEntry[] = [];
     for await (const e of index.iterate()) all.push(e);
-    expect(all.filter((e) => e.key === "a")).toHaveLength(1);
+    expect(all.filter((e) => e.cacheKey === "a")).toHaveLength(1);
   });
 
   it("deleteEntry removes the record", async () => {
@@ -132,13 +132,13 @@ describe("OPFSIndexAdapter", () => {
     await index.putEntry(makeEntry("https://a.com/x"));
     await index.putEntry(makeEntry("https://b.com/y"));
     const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.key);
+    for await (const e of index.iterate()) keys.push(e.cacheKey);
     expect(keys.sort()).toEqual(["https://a.com/x", "https://b.com/y"]);
   });
 
   it("iterate on an empty index yields nothing", async () => {
     const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.key);
+    for await (const e of index.iterate()) keys.push(e.cacheKey);
     expect(keys).toEqual([]);
   });
 
@@ -180,20 +180,20 @@ describe.each(["hashed", "mirror", "flat"] as const)("OPFSIndexAdapter layout=%s
 
   it("entry + chunk round-trip", async () => {
     const idx = new OPFSIndexAdapter({ directoryName: `idx-${layout}-${Math.random()}`, layout });
-    const key = "https://cdn.example.com/movie/master.m3u8";
-    await idx.putEntry(makeEntry(key, { size: 7 }));
-    expect((await idx.getEntry(key))?.size).toBe(7);
+    const cacheKey = "https://cdn.example.com/movie/master.m3u8";
+    await idx.putEntry(makeEntry(cacheKey, { size: 7 }));
+    expect((await idx.getEntry(cacheKey))?.size).toBe(7);
 
     const keys: string[] = [];
-    for await (const e of idx.iterate()) keys.push(e.key);
-    expect(keys).toContain(key);
+    for await (const e of idx.iterate()) keys.push(e.cacheKey);
+    expect(keys).toContain(cacheKey);
 
     const meta: ChunkMeta = { offset: 0, length: 10, lastAccessedAt: 1, accessCount: 1, createdAt: 1 };
     await idx.putChunk("https://cdn.example.com/movie/video.mp4", "0-10", meta);
     expect(Object.keys(await idx.getChunks("https://cdn.example.com/movie/video.mp4"))).toEqual(["0-10"]);
 
-    await idx.deleteEntry(key);
-    expect(await idx.getEntry(key)).toBeNull();
+    await idx.deleteEntry(cacheKey);
+    expect(await idx.getEntry(cacheKey)).toBeNull();
   });
 });
 

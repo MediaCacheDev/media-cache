@@ -27,8 +27,8 @@ export interface CacheApiIndexConfig {
  * `Response` per record** and a single mutation touches exactly one of them.
  *
  * Keyspace (three disjoint synthetic-URL prefixes in one bucket):
- *  - `blob/<enc(key)>`                 - tier-0 string KV (sidecars, legacy blob key)
- *  - `entry/<enc(key)>`                - tier-1, one JSON `CacheEntry` per key
+ *  - `blob/<enc(cacheKey)>`                 - tier-0 string KV (sidecars, legacy blob key)
+ *  - `entry/<enc(cacheKey)>`                - tier-1, one JSON `CacheEntry` per key
  *  - `chunk/<enc(parent)>/<enc(id)>`   - tier-2, one JSON `ChunkMeta` per chunk
  *
  * Keys are `encodeURIComponent`-encoded into a single path segment, which is
@@ -74,35 +74,35 @@ export class CacheApiIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 0 - blob KV (sidecars, legacy index key) ──
-  async getBlob(key: string): Promise<string | null> {
-    return this.readText(BLOB_PREFIX + encodeURIComponent(key));
+  async getBlob(cacheKey: string): Promise<string | null> {
+    return this.readText(BLOB_PREFIX + encodeURIComponent(cacheKey));
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
-    await this.putJson(BLOB_PREFIX + encodeURIComponent(key), value);
+  async setBlob(cacheKey: string, value: string): Promise<void> {
+    await this.putJson(BLOB_PREFIX + encodeURIComponent(cacheKey), value);
   }
 
-  async deleteBlob(key: string): Promise<void> {
+  async deleteBlob(cacheKey: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(BLOB_PREFIX + encodeURIComponent(key));
+    await cache.delete(BLOB_PREFIX + encodeURIComponent(cacheKey));
   }
 
   // ── Tier 1 - per-entry records ──
-  async getEntry(key: string): Promise<CacheEntry | null> {
-    const text = await this.readText(ENTRY_PREFIX + encodeURIComponent(key));
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    const text = await this.readText(ENTRY_PREFIX + encodeURIComponent(cacheKey));
     return text ? (JSON.parse(text) as CacheEntry) : null;
   }
 
   async putEntry(entry: CacheEntry): Promise<void> {
     await this.putJson(
-      ENTRY_PREFIX + encodeURIComponent(entry.key),
+      ENTRY_PREFIX + encodeURIComponent(entry.cacheKey),
       JSON.stringify(entry),
     );
   }
 
-  async deleteEntry(key: string): Promise<void> {
+  async deleteEntry(cacheKey: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(ENTRY_PREFIX + encodeURIComponent(key));
+    await cache.delete(ENTRY_PREFIX + encodeURIComponent(cacheKey));
   }
 
   async *iterate(): AsyncIterable<CacheEntry> {
@@ -119,22 +119,22 @@ export class CacheApiIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 2 - per-chunk records ──
-  private chunkUrl(parentKey: string, chunkId: string): string {
-    return `${CHUNK_PREFIX}${encodeURIComponent(parentKey)}/${encodeURIComponent(chunkId)}`;
+  private chunkUrl(parentCacheKey: string, chunkId: string): string {
+    return `${CHUNK_PREFIX}${encodeURIComponent(parentCacheKey)}/${encodeURIComponent(chunkId)}`;
   }
 
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
-    await this.putJson(this.chunkUrl(parentKey, chunkId), JSON.stringify(meta));
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+    await this.putJson(this.chunkUrl(parentCacheKey, chunkId), JSON.stringify(meta));
   }
 
-  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
+  async deleteChunk(parentCacheKey: string, chunkId: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(this.chunkUrl(parentKey, chunkId));
+    await cache.delete(this.chunkUrl(parentCacheKey, chunkId));
   }
 
-  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
+  async getChunks(parentCacheKey: string): Promise<Record<string, ChunkMeta>> {
     const cache = await this.getCache();
-    const parentPrefix = `${CHUNK_PREFIX}${encodeURIComponent(parentKey)}/`;
+    const parentPrefix = `${CHUNK_PREFIX}${encodeURIComponent(parentCacheKey)}/`;
     const requests = await cache.keys();
     const out: Record<string, ChunkMeta> = {};
     for (const request of requests) {

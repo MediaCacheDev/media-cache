@@ -75,7 +75,7 @@ describe("NativeMediaCache.warmVideoSection (RN)", () => {
     expect(call[5]).toBe(1); // variantPreference: lowest
 
     expect(res).toEqual({
-      parentKey: "https://cdn/master.m3u8",
+      parentCacheKey: "https://cdn/master.m3u8",
       format: "hls",
       membersWarmed: 4,
       membersFailed: 0,
@@ -87,7 +87,7 @@ describe("NativeMediaCache.warmVideoSection (RN)", () => {
       cacheKey: "movie-9",
     });
     expect(res.format).toBe("dash");
-    expect(res.parentKey).toBe("movie-9");
+    expect(res.parentCacheKey).toBe("movie-9");
   });
 
   it("accepts an explicit format for an extensionless manifest URL", async () => {

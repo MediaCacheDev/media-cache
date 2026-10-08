@@ -69,18 +69,18 @@ describe("cache.stream()", () => {
     const cache = new MediaCache({ storage, request: fn as any });
 
     const handle = cache.stream(TEST_URL);
-    expect(handle.key).toBe("https://cdn.example.com/manta.mp4");
+    expect(handle.cacheKey).toBe("https://cdn.example.com/manta.mp4");
     expect(handle.src).toBe(TEST_URL);
 
     await handle.ready;
 
-    // Manifest persisted under the cache's namespace (`${ns}::${key}:rangemap`)
+    // Manifest persisted under the cache's namespace (`${ns}::${cacheKey}:rangemap`)
     // - the SW discovers the prefix via listKeys (see sw/handler.ts).
-    const manifest = await storage.read(`mediacache::${handle.key}:rangemap`);
+    const manifest = await storage.read(`mediacache::${handle.cacheKey}:rangemap`);
     expect(manifest).not.toBeNull();
 
     // The streamed resource is a first-class parent cache entry.
-    const entry = cache.getEntrySync(handle.key);
+    const entry = cache.getEntrySync(handle.cacheKey);
     expect(entry).not.toBeNull();
     cache.destroy();
   });
@@ -97,7 +97,7 @@ describe("cache.stream()", () => {
     // React Native awaits it instead, and gets the same handle once the head
     // probe has settled.
     const awaited = await handle;
-    expect(awaited.key).toBe(handle.key);
+    expect(awaited.cacheKey).toBe(handle.cacheKey);
     expect(awaited.session).toBe(handle.session);
 
     // Live getters survive the wrapping - they are accessors, not values
@@ -135,7 +135,7 @@ describe("cache.stream()", () => {
 
     await handle.ready;
     // Serveable: manifest exists and the head is present...
-    expect(await storage.read(`mediacache::${handle.key}:rangemap`)).not.toBeNull();
+    expect(await storage.read(`mediacache::${handle.cacheKey}:rangemap`)).not.toBeNull();
     expect(await handle.session.hasRange(0, 1)).toBe(true);
     // ...but the full prefetch window has NOT been pulled yet.
     expect(maxFetchedEnd(ranges)).toBeLessThan(200 * 1024);
@@ -192,7 +192,7 @@ describe("cache.stream()", () => {
     });
     await handle.ready;
 
-    const entry = cache.getEntrySync(handle.key)!;
+    const entry = cache.getEntrySync(handle.cacheKey)!;
     expect(entry.tags).toContain("feed");
     expect(entry.pinned).toBe(true);
     expect(entry.videoEvictionMode).toBe("whole");
@@ -207,7 +207,7 @@ describe("cache.stream()", () => {
     const handle = cache.stream(TEST_URL);
     await handle.ready;
 
-    const entry = cache.getEntrySync(handle.key)!;
+    const entry = cache.getEntrySync(handle.cacheKey)!;
     expect(entry.videoStorageMode).toBe("whole");
     expect(entry.videoEvictionMode).toBe("whole");
     cache.destroy();
@@ -221,7 +221,7 @@ describe("cache.stream()", () => {
     const handle = cache.stream(TEST_URL, { videoEvictionMode: "chunk" });
     await handle.ready;
 
-    const entry = cache.getEntrySync(handle.key)!;
+    const entry = cache.getEntrySync(handle.cacheKey)!;
     expect(entry.videoStorageMode).toBe("chunk");
     expect(entry.videoEvictionMode).toBe("chunk");
     cache.destroy();
@@ -239,7 +239,7 @@ describe("cache.stream()", () => {
     });
     await handle.ready;
 
-    const entry = cache.getEntrySync(handle.key)!;
+    const entry = cache.getEntrySync(handle.cacheKey)!;
     expect(entry.videoEvictionMode).toBe("whole");
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();

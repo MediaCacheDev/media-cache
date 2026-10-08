@@ -107,13 +107,13 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     return this.initializing;
   }
 
-  private path(key: string): string {
-    return `${this.baseDir}/${encodeURIComponent(key)}`;
+  private path(cacheKey: string): string {
+    return `${this.baseDir}/${encodeURIComponent(cacheKey)}`;
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
     await this.ensureDir();
-    const filePath = this.path(key);
+    const filePath = this.path(cacheKey);
     try {
       const exists = await this.fs.exists(filePath);
       if (!exists) return null;
@@ -124,7 +124,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
       // effectively lost and will be fetched again.
       this.log.warn("storage.read_failed", {
         reason: "read-file",
-        cacheKey: key,
+        cacheKey: cacheKey,
         path: filePath,
         error: asError(err),
       });
@@ -132,9 +132,9 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     }
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
     await this.ensureDir();
-    const filePath = this.path(key);
+    const filePath = this.path(cacheKey);
     const bytes = new Uint8Array(data);
 
     if (bytes.length <= CHUNK_SIZE) {
@@ -159,16 +159,16 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     }
   }
 
-  async delete(key: string): Promise<void> {
+  async delete(cacheKey: string): Promise<void> {
     await this.ensureDir();
     try {
-      await this.fs.unlink(this.path(key));
+      await this.fs.unlink(this.path(cacheKey));
     } catch (err) {
       // Usually the file was already gone, which is indistinguishable here
       // without an extra stat - so this stays below the default level.
       this.log.debug("storage.delete_failed", {
         reason: "unlink",
-        cacheKey: key,
+        cacheKey: cacheKey,
         error: asError(err),
       });
     }
@@ -189,22 +189,22 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     await this.fs.mv(from, to);
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(cacheKey: string): Promise<boolean> {
     await this.ensureDir();
-    return this.fs.exists(this.path(key));
+    return this.fs.exists(this.path(cacheKey));
   }
 
-  async getSize(key: string): Promise<number | null> {
+  async getSize(cacheKey: string): Promise<number | null> {
     await this.ensureDir();
     try {
-      const exists = await this.fs.exists(this.path(key));
+      const exists = await this.fs.exists(this.path(cacheKey));
       if (!exists) return null;
-      const stat = await this.fs.stat(this.path(key));
+      const stat = await this.fs.stat(this.path(cacheKey));
       return stat.size;
     } catch (err) {
       this.log.warn("storage.read_failed", {
         reason: "stat-size",
-        cacheKey: key,
+        cacheKey: cacheKey,
         error: asError(err),
       });
       return null;
@@ -259,8 +259,8 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     }
   }
 
-  getFilePath(key: string): string {
-    return this.path(key);
+  getFilePath(cacheKey: string): string {
+    return this.path(cacheKey);
   }
 
   /**
@@ -270,12 +270,12 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
    * no parent directories beyond `baseDir` need creating.
    */
   async downloadToStorage(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit
   ): Promise<DownloadToStorageResult> {
     await this.ensureDir();
-    const dest = this.path(key);
+    const dest = this.path(cacheKey);
 
     const task = this.blobUtil.config({ path: dest }).fetch("GET", url, init.headers);
 
@@ -294,7 +294,7 @@ export class BlobUtilStorageAdapter implements StorageAdapter {
     try {
       const res = await task;
       const info = res.info();
-      const size = (await this.getSize(key)) ?? 0;
+      const size = (await this.getSize(cacheKey)) ?? 0;
       return { size, status: info.status, headers: normalizeHeaders(info.headers) };
     } finally {
       init.signal?.removeEventListener("abort", onAbort);

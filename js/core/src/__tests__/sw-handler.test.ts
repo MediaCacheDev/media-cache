@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   parseRangeHeader,
   buildRangeResponse,
-  keyToUrl,
-  urlToKey,
+  cacheKeyToUrl,
+  urlToCacheKey,
   keyToFilename,
   filenameToKey,
   parseInstanceTag,
@@ -92,34 +92,34 @@ describe("buildRangeResponse", () => {
   });
 });
 
-// ─── keyToUrl / urlToKey ─────────────────────────────────────
+// ─── cacheKeyToUrl / urlToCacheKey ─────────────────────────────────────
 
 describe("keyToUrl / urlToKey", () => {
   it("strips http(s) scheme from mirror-layout URLs (the hierarchy is preserved as URL path segments)", () => {
-    const key = "https://cdn.example.com/video.mp4";
+    const cacheKey = "https://cdn.example.com/video.mp4";
     // The synthetic URL preserves the URL hierarchy as real path segments
     // so the Cache API can group entries by path. The scheme is intentionally
-    // stripped - `urlToKey` is documented as a listing helper, not a perfect
+    // stripped - `urlToCacheKey` is documented as a listing helper, not a perfect
     // inverse of the original input string.
-    expect(urlToKey(keyToUrl(key))).toBe("cdn.example.com/video.mp4");
+    expect(urlToCacheKey(cacheKeyToUrl(cacheKey))).toBe("cdn.example.com/video.mp4");
   });
 
   it("round-trips a key with special characters across path segments", () => {
-    const key = "path/with spaces & symbols";
+    const cacheKey = "path/with spaces & symbols";
     // Each segment is percent-encoded individually so spaces / ampersands
     // round-trip cleanly. Query/fragment characters are not part of the
-    // mirror-layout key shape and are dropped from `keyToUrl`'s input by
+    // mirror-layout key shape and are dropped from `cacheKeyToUrl`'s input by
     // upstream `resolveCacheKey` (when `includeQueryString` is false).
-    expect(urlToKey(keyToUrl(key))).toBe(key);
+    expect(urlToCacheKey(cacheKeyToUrl(cacheKey))).toBe(cacheKey);
   });
 
   it("round-trips unicode keys", () => {
-    const key = "动画/视频.mp4";
-    expect(urlToKey(keyToUrl(key))).toBe(key);
+    const cacheKey = "动画/视频.mp4";
+    expect(urlToCacheKey(cacheKeyToUrl(cacheKey))).toBe(cacheKey);
   });
 
   it("produces a valid URL", () => {
-    const url = keyToUrl("my-key");
+    const url = cacheKeyToUrl("my-key");
     expect(() => new URL(url)).not.toThrow();
     expect(url).toContain("media-cache.internal");
   });
@@ -129,18 +129,18 @@ describe("keyToUrl / urlToKey", () => {
 
 describe("keyToFilename / filenameToKey", () => {
   it("round-trips a simple key", () => {
-    const key = "https://cdn.example.com/video.mp4";
-    expect(filenameToKey(keyToFilename(key))).toBe(key);
+    const cacheKey = "https://cdn.example.com/video.mp4";
+    expect(filenameToKey(keyToFilename(cacheKey))).toBe(cacheKey);
   });
 
   it("round-trips a key with slashes", () => {
-    const key = "path/to/deep/resource.bin";
-    expect(filenameToKey(keyToFilename(key))).toBe(key);
+    const cacheKey = "path/to/deep/resource.bin";
+    expect(filenameToKey(keyToFilename(cacheKey))).toBe(cacheKey);
   });
 
   it("round-trips unicode keys", () => {
-    const key = "日本語/ファイル.mp4";
-    expect(filenameToKey(keyToFilename(key))).toBe(key);
+    const cacheKey = "日本語/ファイル.mp4";
+    expect(filenameToKey(keyToFilename(cacheKey))).toBe(cacheKey);
   });
 
   it("produces OPFS-safe filenames (no slashes or special chars)", () => {

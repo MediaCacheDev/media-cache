@@ -25,8 +25,8 @@ describe("Vue bindings", () => {
       const plugin = createCachePlugin(cache);
       const providedValues: Record<string | symbol, unknown> = {};
       const fakeApp = {
-        provide: (key: string | symbol, value: unknown) => {
-          providedValues[key] = value;
+        provide: (cacheKey: string | symbol, value: unknown) => {
+          providedValues[cacheKey] = value;
         },
       };
 

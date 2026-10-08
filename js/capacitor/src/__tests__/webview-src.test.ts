@@ -65,7 +65,7 @@ describe('attachBodyMethods on a native path', () => {
     src: '/data/user/0/dev.app/files/media-cache/body.json',
     fromCache: true,
     sizeBytes: 12,
-    key: 'https://cdn.test/body.json',
+    cacheKey: 'https://cdn.test/body.json',
   };
   const bridged =
     'http://localhost/_capacitor_file_/data/user/0/dev.app/files/media-cache/body.json';

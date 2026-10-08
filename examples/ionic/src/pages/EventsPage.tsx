@@ -48,7 +48,7 @@ const EVENT_COLORS: Record<string, string> = {
 interface EventEntry {
   id: number;
   type: string;
-  key: string;
+  cacheKey: string;
   sizeBytes: number;
   percent: number;
   timestamp: Date;
@@ -89,7 +89,7 @@ const EventsPage: React.FC = () => {
           {
             id,
             type: event.type,
-            key: event.key ?? '',
+            cacheKey: event.cacheKey ?? '',
             sizeBytes: event.sizeBytes ?? 0,
             percent: event.percent ?? 0,
             timestamp: new Date(),
@@ -207,7 +207,7 @@ const EventsPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="mono text-xs" style={{ color: '#888', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {entry.key || '\u2014'}
+                    {entry.cacheKey || '\u2014'}
                   </div>
                   {entry.sizeBytes > 0 && (
                     <div className="text-xs" style={{ color: '#666', marginTop: 1 }}>

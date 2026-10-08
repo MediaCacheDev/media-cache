@@ -19,8 +19,8 @@ export interface OPFSStorageConfig {
    *   folders via `getDirectoryHandle({ create: true })`. Inspectable in
    *   browser DevTools' OPFS panel; sibling entries cluster naturally.
    * - `"flat"`:   single OPFS folder with basename-only files (collision
-   *   resolved via `-<8-hex(key)>` suffix on the basename).
-   * - `"hashed"`: legacy `<root>/<fnv1a64-hex(key)>/<basename>` shape.
+   *   resolved via `-<8-hex(cacheKey)>` suffix on the basename).
+   * - `"hashed"`: legacy `<root>/<fnv1a64-hex(cacheKey)>/<basename>` shape.
    *   Mirrors the libmediacache C++ Hashed layout for parity.
    */
   layout?: StorageLayout;
@@ -61,7 +61,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
    */
   private writeLocks = new Map<string, Promise<unknown>>();
   /**
-   * Keys whose `.meta` sidecar already carries the exact `key` string.
+   * Keys whose `.meta` sidecar already carries the exact `cacheKey` string.
    * Every on-disk layout is lossy (scheme stripped, `:` sanitized, …), so
    * `listKeys` cannot reconstruct exact keys from paths alone - the sidecar
    * stamp is the lossless source (same idea as CacheApiStorageAdapter's
@@ -76,8 +76,8 @@ export class OPFSStorageAdapter implements StorageAdapter {
   }
 
   /** Serialize `fn` against other writes to the same logical key. */
-  private withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.writeLocks.get(key) ?? Promise.resolve();
+  private withLock<T>(cacheKey: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeLocks.get(cacheKey) ?? Promise.resolve();
     // Run after the previous op settles (success OR failure) so one rejection
     // doesn't wedge the queue.
     const result = prev.then(fn, fn) as Promise<T>;
@@ -85,10 +85,10 @@ export class OPFSStorageAdapter implements StorageAdapter {
       () => {},
       () => {},
     );
-    this.writeLocks.set(key, tail);
+    this.writeLocks.set(cacheKey, tail);
     // Drop the entry once it's the idle tail, to bound the map.
     void tail.then(() => {
-      if (this.writeLocks.get(key) === tail) this.writeLocks.delete(key);
+      if (this.writeLocks.get(cacheKey) === tail) this.writeLocks.delete(cacheKey);
     });
     return result;
   }
@@ -103,17 +103,17 @@ export class OPFSStorageAdapter implements StorageAdapter {
   }
 
   /** Decompose a key into the OPFS path segments (parent dirs + filename). */
-  private pathSegments(key: string): string[] {
-    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+  private pathSegments(cacheKey: string): string[] {
+    const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
     const segments = stripped.split("/").filter(Boolean);
     const basename = segments.length > 0 ? segments[segments.length - 1] : "data.bin";
 
     let rel: string;
     switch (this.layout) {
-      case "flat":   rel = flatPath(key, basename); break;
-      case "hashed": rel = hashedPath(key, basename); break;
+      case "flat":   rel = flatPath(cacheKey, basename); break;
+      case "hashed": rel = hashedPath(cacheKey, basename); break;
       case "mirror":
-      default:       rel = mirrorPath(key, basename); break;
+      default:       rel = mirrorPath(cacheKey, basename); break;
     }
     return rel.split("/").filter(Boolean);
   }
@@ -125,10 +125,10 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * an intermediate folder is missing - convenient for `read`/`exists`.
    */
   private async resolveHandle(
-    key: string,
+    cacheKey: string,
     createDirs: boolean,
   ): Promise<{ parent: FileSystemDirectoryHandle; filename: string } | null> {
-    const segments = this.pathSegments(key);
+    const segments = this.pathSegments(cacheKey);
     if (segments.length === 0) return null;
     const filename = segments[segments.length - 1];
     let parent = await this.getDir();
@@ -150,10 +150,10 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * was acquired"). The rangemap manifest is rewritten on every `writeRange`,
    * so unserialized reads of hot keys hit this race constantly.
    */
-  read(key: string): Promise<ArrayBuffer | null> {
-    return this.withLock(key, async () => {
+  read(cacheKey: string): Promise<ArrayBuffer | null> {
+    return this.withLock(cacheKey, async () => {
       try {
-        const loc = await this.resolveHandle(key, false);
+        const loc = await this.resolveHandle(cacheKey, false);
         if (!loc) return null;
         const handle = await loc.parent.getFileHandle(loc.filename);
         const file = await handle.getFile();
@@ -173,33 +173,33 @@ export class OPFSStorageAdapter implements StorageAdapter {
     });
   }
 
-  write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
-    return this.withLock(key, async () => {
-      const loc = await this.resolveHandle(key, true);
-      if (!loc) throw new Error(`OPFS: cannot resolve write path for key "${key}"`);
+  write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+    return this.withLock(cacheKey, async () => {
+      const loc = await this.resolveHandle(cacheKey, true);
+      if (!loc) throw new Error(`OPFS: cannot resolve write path for key "${cacheKey}"`);
       const handle = await loc.parent.getFileHandle(loc.filename, { create: true });
       const writable = await handle.createWritable();
       await writable.write(data);
       await writable.close();
 
-      if (options?.contentType || !this.keyStamped.has(key)) {
-        const existing = await this.readMeta(key);
-        await this._writeMeta(key, {
+      if (options?.contentType || !this.keyStamped.has(cacheKey)) {
+        const existing = await this.readMeta(cacheKey);
+        await this._writeMeta(cacheKey, {
           totalSize: existing?.totalSize ?? data.byteLength,
           contentType:
             options?.contentType ?? existing?.contentType ?? "application/octet-stream",
           ranges: existing?.ranges,
-          key,
+          cacheKey,
         });
-        this.keyStamped.add(key);
+        this.keyStamped.add(cacheKey);
       }
     });
   }
 
-  writeAt(key: string, offset: number, data: ArrayBuffer): Promise<void> {
-    return this.withLock(key, async () => {
-      const loc = await this.resolveHandle(key, true);
-      if (!loc) throw new Error(`OPFS: cannot resolve writeAt path for key "${key}"`);
+  writeAt(cacheKey: string, offset: number, data: ArrayBuffer): Promise<void> {
+    return this.withLock(cacheKey, async () => {
+      const loc = await this.resolveHandle(cacheKey, true);
+      if (!loc) throw new Error(`OPFS: cannot resolve writeAt path for key "${cacheKey}"`);
       const handle = await loc.parent.getFileHandle(loc.filename, { create: true });
       const writable = await handle.createWritable({ keepExistingData: true });
       if (offset > 0) await writable.seek(offset);
@@ -207,28 +207,28 @@ export class OPFSStorageAdapter implements StorageAdapter {
       await writable.close();
 
       // Sparse-mode entries may only ever see writeAt - stamp them too.
-      if (!this.keyStamped.has(key)) {
-        const existing = await this.readMeta(key);
-        await this._writeMeta(key, {
+      if (!this.keyStamped.has(cacheKey)) {
+        const existing = await this.readMeta(cacheKey);
+        await this._writeMeta(cacheKey, {
           totalSize: existing?.totalSize ?? offset + data.byteLength,
           contentType: existing?.contentType ?? "application/octet-stream",
           ranges: existing?.ranges,
-          key,
+          cacheKey,
         });
-        this.keyStamped.add(key);
+        this.keyStamped.add(cacheKey);
       }
     });
   }
 
   /** Serialized like {@link read} - sparse-mode files are rewritten in place. */
   readAt(
-    key: string,
+    cacheKey: string,
     offset: number,
     length: number
   ): Promise<ArrayBuffer | null> {
-    return this.withLock(key, async () => {
+    return this.withLock(cacheKey, async () => {
       try {
-        const loc = await this.resolveHandle(key, false);
+        const loc = await this.resolveHandle(cacheKey, false);
         if (!loc) return null;
         const handle = await loc.parent.getFileHandle(loc.filename);
         const file = await handle.getFile();
@@ -255,25 +255,25 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * Call after writing the data file (or progressively updating it).
    */
   writeMeta(
-    key: string,
+    cacheKey: string,
     meta: { totalSize: number; contentType: string; ranges?: [number, number][] },
   ): Promise<void> {
-    return this.withLock(key, () => this._writeMeta(key, { ...meta, key }));
+    return this.withLock(cacheKey, () => this._writeMeta(cacheKey, { ...meta, cacheKey }));
   }
 
   /** Unlocked meta write - callers must already hold the per-key lock. */
   private async _writeMeta(
-    key: string,
+    cacheKey: string,
     meta: {
       totalSize: number;
       contentType: string;
       ranges?: [number, number][];
       /** Exact key string - the lossless source `listKeys` reads back. */
-      key?: string;
+      cacheKey?: string;
     },
   ): Promise<void> {
-    const loc = await this.resolveHandle(key, true);
-    if (!loc) throw new Error(`OPFS: cannot resolve meta path for key "${key}"`);
+    const loc = await this.resolveHandle(cacheKey, true);
+    if (!loc) throw new Error(`OPFS: cannot resolve meta path for key "${cacheKey}"`);
     const handle = await loc.parent.getFileHandle(loc.filename + ".meta", { create: true });
     const writable = await handle.createWritable();
     await writable.write(JSON.stringify(meta));
@@ -284,10 +284,10 @@ export class OPFSStorageAdapter implements StorageAdapter {
    * Read the `.meta` sidecar for a key (if it exists).
    */
   async readMeta(
-    key: string,
-  ): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][]; key?: string } | null> {
+    cacheKey: string,
+  ): Promise<{ totalSize: number; contentType: string; ranges?: [number, number][]; cacheKey?: string } | null> {
     try {
-      const loc = await this.resolveHandle(key, false);
+      const loc = await this.resolveHandle(cacheKey, false);
       if (!loc) return null;
       const handle = await loc.parent.getFileHandle(loc.filename + ".meta");
       const file = await handle.getFile();
@@ -299,7 +299,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
       // `Response` handling care about.
       if ((err as { name?: string } | undefined)?.name !== "NotFoundError") {
         this.log.warn("storage.corrupt", {
-          cacheKey: key,
+          cacheKey: cacheKey,
           reason: "meta-sidecar-unreadable",
           error: asError(err),
           message: "serving without a stored content type",
@@ -309,14 +309,14 @@ export class OPFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async readContentType(key: string): Promise<string | null> {
-    const meta = await this.readMeta(key);
+  async readContentType(cacheKey: string): Promise<string | null> {
+    const meta = await this.readMeta(cacheKey);
     return meta?.contentType ?? null;
   }
 
-  delete(key: string): Promise<void> {
-    return this.withLock(key, async () => {
-      const loc = await this.resolveHandle(key, false);
+  delete(cacheKey: string): Promise<void> {
+    return this.withLock(cacheKey, async () => {
+      const loc = await this.resolveHandle(cacheKey, false);
       if (!loc) return;
       try {
         await loc.parent.removeEntry(loc.filename);
@@ -330,7 +330,7 @@ export class OPFSStorageAdapter implements StorageAdapter {
         if ((err as { name?: string } | undefined)?.name !== "NotFoundError") {
           this.log.warn("storage.delete_failed", {
             reason: "meta-sidecar",
-            cacheKey: key,
+            cacheKey: cacheKey,
             error: asError(err),
           });
         }
@@ -338,9 +338,9 @@ export class OPFSStorageAdapter implements StorageAdapter {
     });
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(cacheKey: string): Promise<boolean> {
     try {
-      const loc = await this.resolveHandle(key, false);
+      const loc = await this.resolveHandle(cacheKey, false);
       if (!loc) return false;
       await loc.parent.getFileHandle(loc.filename);
       return true;
@@ -350,9 +350,9 @@ export class OPFSStorageAdapter implements StorageAdapter {
     }
   }
 
-  async getSize(key: string): Promise<number | null> {
+  async getSize(cacheKey: string): Promise<number | null> {
     try {
-      const loc = await this.resolveHandle(key, false);
+      const loc = await this.resolveHandle(cacheKey, false);
       if (!loc) return null;
       const handle = await loc.parent.getFileHandle(loc.filename);
       const file = await handle.getFile();
@@ -428,7 +428,7 @@ async function exactKeyFromSidecar(
     const handle = await dir.getFileHandle(`${filename}.meta`);
     const file = await handle.getFile();
     const meta = JSON.parse(await file.text());
-    return typeof meta?.key === "string" ? meta.key : null;
+    return typeof meta?.cacheKey === "string" ? meta.cacheKey : null;
   } catch {
     return null;
   }

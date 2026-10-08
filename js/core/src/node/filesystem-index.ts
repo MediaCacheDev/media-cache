@@ -18,7 +18,7 @@ export interface FilesystemIndexOptions {
   /**
    * How a record's logical key maps to its on-disk filename(s):
    *
-   * - `"hashed"` (default): `<fnv1a64-hex(key)>` - opaque, fixed-length, safe
+   * - `"hashed"` (default): `<fnv1a64-hex(cacheKey)>` - opaque, fixed-length, safe
    *   for any key (URLs, namespaced keys, query strings). No edge cases.
    * - `"mirror"`: sanitized key path as nested folders - human-inspectable.
    *   Any single segment over the filename-length limit falls back to a hash
@@ -44,8 +44,8 @@ export interface FilesystemIndexOptions {
  * per-entry write-back plus `iterate()`-based load automatically.
  *
  * Layout (under `directory`, filename derivation per the `layout` option):
- *  - `blobs/<key→name>`               - tier-0 string KV (sidecars, legacy blob)
- *  - `entries/<key→path>`             - tier-1, one JSON `CacheEntry` per key
+ *  - `blobs/<cacheKey→name>`               - tier-0 string KV (sidecars, legacy blob)
+ *  - `entries/<cacheKey→path>`             - tier-1, one JSON `CacheEntry` per key
  *  - `chunks/<parent→path>/<id→name>` - tier-2, one JSON `ChunkMeta` per chunk
  */
 export class FilesystemIndexAdapter implements IndexAdapter {
@@ -79,19 +79,19 @@ export class FilesystemIndexAdapter implements IndexAdapter {
    * `hashed`/`flat` this is a single segment; with `mirror` it's the nested key
    * path, each segment length-guarded with a hash fallback.
    */
-  private keySegments(key: string): string[] {
+  private keySegments(cacheKey: string): string[] {
     switch (this.layout) {
       case "mirror":
-        return mirrorPath(key, "").split("/").filter(Boolean).map(guardSegment);
+        return mirrorPath(cacheKey, "").split("/").filter(Boolean).map(guardSegment);
       case "flat": {
-        const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+        const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
         const parts = stripped.split("/").filter(Boolean);
         const basename = parts.length ? parts[parts.length - 1] : "data";
-        return [guardSegment(flatPathSafe(key, basename))];
+        return [guardSegment(flatPathSafe(cacheKey, basename))];
       }
       case "hashed":
       default:
-        return [fnv1a64Hex(key)];
+        return [fnv1a64Hex(cacheKey)];
     }
   }
 
@@ -168,40 +168,40 @@ export class FilesystemIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 0 - blob KV (sidecars, legacy index key) ──
-  async getBlob(key: string): Promise<string | null> {
+  async getBlob(cacheKey: string): Promise<string | null> {
     try {
-      return await readFile(this.pathFor(BLOBS_DIR, this.keySegments(key)), "utf8");
+      return await readFile(this.pathFor(BLOBS_DIR, this.keySegments(cacheKey)), "utf8");
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;
     }
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
-    const path = this.pathFor(BLOBS_DIR, this.keySegments(key));
+  async setBlob(cacheKey: string, value: string): Promise<void> {
+    const path = this.pathFor(BLOBS_DIR, this.keySegments(cacheKey));
     await this.withLock(path, async () => {
       await mkdir(join(path, ".."), { recursive: true });
       await writeFile(path, value);
     });
   }
 
-  async deleteBlob(key: string): Promise<void> {
-    const path = this.pathFor(BLOBS_DIR, this.keySegments(key));
+  async deleteBlob(cacheKey: string): Promise<void> {
+    const path = this.pathFor(BLOBS_DIR, this.keySegments(cacheKey));
     await this.withLock(path, () => this.remove(path));
   }
 
   // ── Tier 1 - per-entry records ──
-  async getEntry(key: string): Promise<CacheEntry | null> {
-    return this.readJson<CacheEntry>(this.pathFor(ENTRIES_DIR, this.keySegments(key)));
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    return this.readJson<CacheEntry>(this.pathFor(ENTRIES_DIR, this.keySegments(cacheKey)));
   }
 
   async putEntry(entry: CacheEntry): Promise<void> {
-    const path = this.pathFor(ENTRIES_DIR, this.keySegments(entry.key));
+    const path = this.pathFor(ENTRIES_DIR, this.keySegments(entry.cacheKey));
     await this.withLock(path, () => this.writeJson(path, entry));
   }
 
-  async deleteEntry(key: string): Promise<void> {
-    const path = this.pathFor(ENTRIES_DIR, this.keySegments(key));
+  async deleteEntry(cacheKey: string): Promise<void> {
+    const path = this.pathFor(ENTRIES_DIR, this.keySegments(cacheKey));
     await this.withLock(path, () => this.remove(path));
   }
 
@@ -217,24 +217,24 @@ export class FilesystemIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 2 - per-chunk records ──
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
     const path = join(
-      this.pathFor(CHUNKS_DIR, this.keySegments(parentKey)),
+      this.pathFor(CHUNKS_DIR, this.keySegments(parentCacheKey)),
       this.chunkFilename(chunkId),
     );
     await this.withLock(path, () => this.writeJson(path, { chunkId, ...meta }));
   }
 
-  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
+  async deleteChunk(parentCacheKey: string, chunkId: string): Promise<void> {
     const path = join(
-      this.pathFor(CHUNKS_DIR, this.keySegments(parentKey)),
+      this.pathFor(CHUNKS_DIR, this.keySegments(parentCacheKey)),
       this.chunkFilename(chunkId),
     );
     await this.withLock(path, () => this.remove(path));
   }
 
-  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
-    const dir = this.pathFor(CHUNKS_DIR, this.keySegments(parentKey));
+  async getChunks(parentCacheKey: string): Promise<Record<string, ChunkMeta>> {
+    const dir = this.pathFor(CHUNKS_DIR, this.keySegments(parentCacheKey));
     const out: Record<string, ChunkMeta> = {};
     let names: string[];
     try {

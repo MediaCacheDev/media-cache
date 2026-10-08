@@ -91,7 +91,7 @@ struct CacheEvent {
     int64_t rangeLength = 0;
     // CacheProgress only: the full merged buffered range set for the key. Built
     // and attached by the producer **only** when a subscriber for the key asked
-    // for ranges (`onForKey(..., wantsRanges=true)` → `keyWantsRanges(key)`), so
+    // for ranges (`onForCacheKey(..., wantsRanges=true)` → `cacheKeyWantsRanges(cacheKey)`), so
     // stats-only subscribers never pay the build/marshal cost. Empty otherwise.
     std::vector<ByteRange> ranges;
     // Negative-cache payload (FetchSuppressed / FailureRemembered /
@@ -110,7 +110,7 @@ using EventListener = std::function<void(const CacheEvent&)>;
  * Typed event emitter with two listener tiers, indexed differently:
  *
  *   • Cache-level   `on(type, fn)`            → `Map<type, vec<fn>>`
- *   • Per-key       `onForKey(type, key, fn)` → `Map<type, Map<key, vec<fn>>>`
+ *   • Per-key       `onForCacheKey(type, cacheKey, fn)` → `Map<type, Map<cacheKey, vec<fn>>>`
  *
  * On `emit()` we look up both tiers by hash - no key comparison or filter
  * predicate runs anywhere on the hot path. `hasListenersFor(type, key)`
@@ -138,7 +138,7 @@ public:
 
     /**
      * Subscribe to events of the given type **scoped to a specific cache
-     * key**. Backed by an indexed `Map<type, Map<key, vec<fn>>>` - emit
+     * key**. Backed by an indexed `Map<type, Map<cacheKey, vec<fn>>>` - emit
      * fan-out is O(1) by key, with no key comparison. Used by the C++
      * `Handle::on()` per-request facade.
      */
@@ -203,7 +203,7 @@ private:
         std::unordered_map<std::string, std::vector<Slot>>,
         EventTypeHash> perCacheKey_;
     // Per-key count of CacheProgress subscribers that asked for ranges. Keyed by
-    // cache key; a positive count means `keyWantsRanges(key)` is true.
+    // cache key; a positive count means `cacheKeyWantsRanges(cacheKey)` is true.
     std::unordered_map<std::string, int> rangeWanters_;
     std::atomic<ListenerId> nextId_{0};
 };

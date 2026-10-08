@@ -2,7 +2,7 @@
  * Dispatch tests for the byte-range read + composite-member surface added
  * for HLS/DASH "one cache entry per video" support:
  *   - `cache.get({ range })`        - top-level slice get (option marshalling)
- *   - `cache.readRange(key, s, e)`  - range read-back (bytes)
+ *   - `cache.readRange(cacheKey, s, e)`  - range read-back (bytes)
  *   - `cache.composite(parent)`     - fluent member handle (read/write/has/list/evict)
  *   - `NativeMediaCache.byteRangeMemberId` - pure-JS id convention
  *
@@ -207,7 +207,7 @@ describe("HLS/DASH range + composite dispatch", () => {
     });
 
     it("exposes the parentKey on the handle", () => {
-      expect(cache.composite("video-42").parentKey).toBe("video-42");
+      expect(cache.composite("video-42").parentCacheKey).toBe("video-42");
     });
   });
 

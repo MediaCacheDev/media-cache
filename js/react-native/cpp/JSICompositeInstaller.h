@@ -12,13 +12,13 @@ namespace mediacache::rn {
  * bridge entirely and moves bytes as `ArrayBuffer`s with no JSON marshalling.
  *
  * Globals installed:
- *   - `__mc_readRange(instanceId: number, key: string, start: number,
+ *   - `__mc_readRange(instanceId: number, cacheKey: string, start: number,
  *       end: number) -> ArrayBuffer | null` - canonical cross-mode range read
  *       (spans segments in Segmented storage). `null` when the slice isn't
  *       fully present (no implicit network fetch).
- *   - `__mc_compositeReadMember(instanceId: number, parentKey: string,
+ *   - `__mc_compositeReadMember(instanceId: number, parentCacheKey: string,
  *       memberId: string) -> ArrayBuffer | null` - member bytes or `null`.
- *   - `__mc_compositeWriteMember(instanceId: number, parentKey: string,
+ *   - `__mc_compositeWriteMember(instanceId: number, parentCacheKey: string,
  *       memberId: string, data: ArrayBuffer, ttlSec: number) -> undefined`.
  *
  * Each looks the cache up via `InstanceRegistry`, so the registered

@@ -165,17 +165,17 @@ test.describe('Capacitor Web - Handle (cache.getLive)', () => {
     await gotoApp(page);
   });
 
-  test('await handle resolves to CachedMedia, .key matches at create time', async ({ page }) => {
+  test('await handle resolves to CachedMedia, .cacheKey matches at create time', async ({ page }) => {
     const r = await run(page, 'handle-await');
     expect(r.ok, r.error).toBe(true);
     const d = r.data as {
       keyAtCreate: string;
-      resolvedKey: string;
+      resolvedCacheKey: string;
       hasSrc: boolean;
       status: string;
     };
     expect(d.keyAtCreate).toBeTruthy();
-    expect(d.resolvedKey).toBe(d.keyAtCreate);
+    expect(d.resolvedCacheKey).toBe(d.keyAtCreate);
     expect(d.hasSrc).toBe(true);
     expect(d.status).toBe('cached');
   });

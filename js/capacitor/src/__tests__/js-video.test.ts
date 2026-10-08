@@ -184,7 +184,7 @@ describe("JsMediaCache - video", () => {
     it("surfaces the eviction mode on listed entries", async () => {
       const c = await create({ videoEvictionMode: "chunk" });
       await warm(c);
-      const parent = (await c.listAll()).find((e) => e.key === "clip");
+      const parent = (await c.listAll()).find((e) => e.cacheKey === "clip");
       expect(parent?.videoEvictionMode).toBe("chunk");
       expect(parent).not.toHaveProperty("evictionGranularity");
     });
@@ -223,7 +223,7 @@ describe("JsMediaCache - video", () => {
       const read = await store.read(seg);
       expect(new TextDecoder().decode(read!)).toBe(`bytes:${seg}`);
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect(await store.getParentKey()).toBe("show-1");
+      expect(await store.getParentCacheKey()).toBe("show-1");
       await store.close();
     });
   });

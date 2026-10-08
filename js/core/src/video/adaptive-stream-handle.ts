@@ -44,13 +44,13 @@ export function createAdaptiveStreamHandle(
   format: AdaptiveFormat,
   options: StreamOptions = {},
 ): StreamHandle {
-  const key = resolveCacheKey(url, options, cache._config);
+  const cacheKey = resolveCacheKey(url, options, cache._config);
 
   const adaptive = createAdaptiveStream({
     cache,
     url,
     format,
-    cacheKey: key,
+    cacheKey: cacheKey,
     bitrate: options.bitrate,
     strategy: options.strategy,
     hlsLib: options.hlsLib,
@@ -74,7 +74,7 @@ export function createAdaptiveStreamHandle(
       .then(() => undefined)
       .catch((err) => {
         logOf(cache).warn("video.prefetch_failed", {
-          cacheKey: key,
+          cacheKey: cacheKey,
           reason: "variant-warm",
           error: asError(err),
         });
@@ -171,7 +171,7 @@ export function createAdaptiveStreamHandle(
   }
 
   return {
-    key,
+    cacheKey,
     get src() {
       return url;
     },

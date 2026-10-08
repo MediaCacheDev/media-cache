@@ -88,8 +88,8 @@ describe("createCacheStore", () => {
   it("subscribeKey only fires for events whose key matches", async () => {
     const aListener = vi.fn();
     const bListener = vi.fn();
-    store.subscribeKey("https://cdn.example.com/a.jpg", aListener);
-    store.subscribeKey("https://cdn.example.com/b.jpg", bListener);
+    store.subscribeCacheKey("https://cdn.example.com/a.jpg", aListener);
+    store.subscribeCacheKey("https://cdn.example.com/b.jpg", bListener);
 
     await cache.get("https://cdn.example.com/a.jpg");
 
@@ -99,7 +99,7 @@ describe("createCacheStore", () => {
 
   it("subscribeKey unsubscribe stops further notifications", async () => {
     const listener = vi.fn();
-    const unsub = store.subscribeKey("https://cdn.example.com/a.jpg", listener);
+    const unsub = store.subscribeCacheKey("https://cdn.example.com/a.jpg", listener);
     unsub();
 
     await cache.get("https://cdn.example.com/a.jpg");
@@ -110,8 +110,8 @@ describe("createCacheStore", () => {
   it("subscribeKey supports multiple listeners on the same key", async () => {
     const a = vi.fn();
     const b = vi.fn();
-    store.subscribeKey("https://cdn.example.com/a.jpg", a);
-    store.subscribeKey("https://cdn.example.com/a.jpg", b);
+    store.subscribeCacheKey("https://cdn.example.com/a.jpg", a);
+    store.subscribeCacheKey("https://cdn.example.com/a.jpg", b);
 
     await cache.get("https://cdn.example.com/a.jpg");
 
@@ -128,8 +128,8 @@ describe("createCacheStore", () => {
     await cache.get("https://cdn.example.com/a.jpg");
     await cache.get("https://cdn.example.com/b.jpg");
 
-    store.subscribeKey("https://cdn.example.com/a.jpg", aListener);
-    store.subscribeKey("https://cdn.example.com/b.jpg", bListener);
+    store.subscribeCacheKey("https://cdn.example.com/a.jpg", aListener);
+    store.subscribeCacheKey("https://cdn.example.com/b.jpg", bListener);
 
     await cache.clear();
 
@@ -141,7 +141,7 @@ describe("createCacheStore", () => {
     const global = vi.fn();
     const keyed = vi.fn();
     store.subscribe(global);
-    store.subscribeKey("https://cdn.example.com/a.jpg", keyed);
+    store.subscribeCacheKey("https://cdn.example.com/a.jpg", keyed);
 
     await cache.get("https://cdn.example.com/a.jpg");
 
@@ -165,8 +165,8 @@ describe("createCacheStore", () => {
     expect(downloadKeys.length).toBeGreaterThan(0);
 
     const lastSnap = snapshots[snapshots.length - 1];
-    const key = Object.keys(lastSnap.downloads)[0];
-    expect(key).toBeDefined();
+    const cacheKey = Object.keys(lastSnap.downloads)[0];
+    expect(cacheKey).toBeDefined();
   });
 
   it("tracks downloads to completed status", async () => {
@@ -191,8 +191,8 @@ describe("createCacheStore", () => {
     await cache.get("https://cdn.example.com/dl.jpg");
 
     const snap = store.getSnapshot();
-    const key = Object.keys(snap.downloads)[0];
-    const dl = store.getDownload(key);
+    const cacheKey = Object.keys(snap.downloads)[0];
+    const dl = store.getDownload(cacheKey);
 
     expect(dl).not.toBeNull();
     expect(dl!.status).toBe("complete");
@@ -282,14 +282,14 @@ describe("createCacheStore", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     const before = store.getSnapshot();
-    const key = Object.values(before.entries)[0]?.key;
-    expect(key).toBeDefined();
+    const cacheKey = Object.values(before.entries)[0]?.cacheKey;
+    expect(cacheKey).toBeDefined();
 
-    await cache.delete(key!);
+    await cache.delete(cacheKey!);
     await new Promise((r) => setTimeout(r, 10));
 
     const after = store.getSnapshot();
-    const gone = after.entries[key!];
+    const gone = after.entries[cacheKey!];
     expect(gone).toBeUndefined();
   });
 
@@ -422,7 +422,7 @@ describe("createCacheStore", () => {
   it("resolve() returns a thenable handle and starts a download", async () => {
     // After Tier 2 the store no longer paints a "resolving" placeholder
     // entry - transient resolve state lives on the returned Handle / on
-    // `downloads[key]`. The store still surfaces the entry once metadata is
+    // `downloads[cacheKey]`. The store still surfaces the entry once metadata is
     // persisted by the cache.
     const url = "https://cdn.example.com/resolving.jpg";
     const handle = store.resolve(url);
@@ -519,7 +519,7 @@ describe("createCacheStore", () => {
       const emitter = emitterOf(cache2);
 
       expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
-      const off = store2.subscribeKey("https://x/y", () => {});
+      const off = store2.subscribeCacheKey("https://x/y", () => {});
       expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
       off();
       expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
@@ -536,8 +536,8 @@ describe("createCacheStore", () => {
       const emitter = emitterOf(cache2);
 
       const offA = store2.subscribe(() => {});
-      const offB = store2.subscribeKey("x", () => {});
-      const offC = store2.subscribeKey("y", () => {});
+      const offB = store2.subscribeCacheKey("x", () => {});
+      const offC = store2.subscribeCacheKey("y", () => {});
       expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
       offA();
       expect(emitter.hasListenersFor("downloadProgress")).toBe(true);

@@ -126,7 +126,7 @@ describe("cache.warmVideoSection() - canonical adaptive warm", () => {
   it("whole-video warm (no window) fetches init + all segments of the highest rendition", async () => {
     const res = await cache.warmVideoSection(MASTER);
 
-    expect(res.parentKey).toBe(MASTER);
+    expect(res.parentCacheKey).toBe(MASTER);
     expect(res.format).toBe("hls");
     expect(res.membersFailed).toBe(0);
     // manifest + init + seg0..seg2 → at least 4 members counted.
@@ -180,7 +180,7 @@ describe("cache.warmVideoSection() - canonical adaptive warm", () => {
       fromSeconds: 0,
       toSeconds: 4,
     });
-    expect(res.parentKey).toBe("movie-42");
+    expect(res.parentCacheKey).toBe("movie-42");
   });
 
   it("rejects a non-manifest URL with a helpful error", async () => {

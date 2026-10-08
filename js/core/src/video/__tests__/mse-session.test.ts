@@ -226,7 +226,7 @@ describe("createVideoSession", () => {
       cacheKey: "custom-key",
     });
 
-    expect(vs.session.key).toBe("custom-key");
+    expect(vs.session.cacheKey).toBe("custom-key");
 
     vs.destroy();
     unstubMediaSource();

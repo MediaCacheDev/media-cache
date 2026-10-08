@@ -97,23 +97,23 @@ function makeProgressGate(getIntervalMs: () => number, minBytes: number) {
 }
 
 /**
- * Resolve the effective `downloadProgress` producer interval for `key`:
+ * Resolve the effective `downloadProgress` producer interval for `cacheKey`:
  * the finest of the cache-configured default and any live subscriber request
  * (`min(default, minSubscriberEveryMs)`). A `defaultIntervalMs` of 0 (emit per
  * chunk) always wins. See design §10.6.
  */
 function resolveDownloadInterval(
   emitter: CacheEventEmitter,
-  key: string,
+  cacheKey: string,
   defaultIntervalMs: number,
 ): number {
-  const sub = emitter.minProgressInterval("downloadProgress", key);
+  const sub = emitter.minProgressInterval("downloadProgress", cacheKey);
   return sub === null ? defaultIntervalMs : Math.min(defaultIntervalMs, sub);
 }
 
 function makeProgressForwarder(
   emitter: CacheEventEmitter,
-  key: string,
+  cacheKey: string,
   url: string,
   defaultIntervalMs: number,
   minBytes: number,
@@ -123,7 +123,7 @@ function makeProgressForwarder(
 } {
   let delivered = false;
   const gate = makeProgressGate(
-    () => resolveDownloadInterval(emitter, key, defaultIntervalMs),
+    () => resolveDownloadInterval(emitter, cacheKey, defaultIntervalMs),
     minBytes,
   );
   return {
@@ -134,7 +134,7 @@ function makeProgressForwarder(
       emitter.emit({
         type: "downloadProgress",
         timestamp: Date.now(),
-        key,
+        cacheKey,
         url,
         bytesReceived: e.bytesReceived,
         totalBytes: e.totalBytes,
@@ -170,7 +170,7 @@ function isEligibleForNativeDownload(ctx: StrategyContext): boolean {
 
 /**
  * Read a response body, optionally streaming progress as `downloadProgress`
- * events to the emitter. Gated on `hasListenersFor("downloadProgress", key)`
+ * events to the emitter. Gated on `hasListenersFor("downloadProgress", cacheKey)`
  * so callers pay zero overhead when nobody is listening - neither the
  * streaming reader nor the per-chunk event allocation.
  *
@@ -193,7 +193,7 @@ function isEligibleForNativeDownload(ctx: StrategyContext): boolean {
  */
 async function readBodyWithProgress(
   response: Response,
-  key: string,
+  cacheKey: string,
   url: string,
   emitter: CacheEventEmitter,
   fetcherDeliveredProgress: boolean,
@@ -207,15 +207,15 @@ async function readBodyWithProgress(
   const tooLarge = (bytes: number) => maxBytes !== undefined && bytes > maxBytes;
   if (totalBytes != null && tooLarge(totalBytes)) {
     void response.body?.cancel().catch(() => {});
-    throw new BodyTooLargeError(key, maxBytes!);
+    throw new BodyTooLargeError(cacheKey, maxBytes!);
   }
   const readWhole = async () => {
     const buf = await response.arrayBuffer();
-    if (tooLarge(buf.byteLength)) throw new BodyTooLargeError(key, maxBytes!);
+    if (tooLarge(buf.byteLength)) throw new BodyTooLargeError(cacheKey, maxBytes!);
     return buf;
   };
 
-  const emitting = !fetcherDeliveredProgress && emitter.hasListenersFor("downloadProgress", key);
+  const emitting = !fetcherDeliveredProgress && emitter.hasListenersFor("downloadProgress", cacheKey);
   if (!emitting && maxBytes === undefined) return response.arrayBuffer();
   const body = response.body;
   if (!body) return readWhole();
@@ -229,7 +229,7 @@ async function readBodyWithProgress(
     if (emitting) {
       log.warn("config.option_downgraded", {
         field: "onProgress",
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "stream-reader-unavailable",
         error: asError(err),
         message: "the body is read in one piece, so no progress events are emitted",
@@ -239,14 +239,14 @@ async function readBodyWithProgress(
   }
 
   const gate = makeProgressGate(
-    () => resolveDownloadInterval(emitter, key, intervalMs),
+    () => resolveDownloadInterval(emitter, cacheKey, intervalMs),
     minBytes,
   );
   const emitProgress = (received: number) =>
     emitter.emit({
       type: "downloadProgress",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       bytesReceived: received,
       totalBytes,
@@ -263,7 +263,7 @@ async function readBodyWithProgress(
       received += value.byteLength;
       if (tooLarge(received)) {
         void reader.cancel().catch(() => {});
-        throw new BodyTooLargeError(key, maxBytes!);
+        throw new BodyTooLargeError(cacheKey, maxBytes!);
       }
       chunks.push(value);
       if (!emitting) continue;
@@ -345,9 +345,9 @@ export async function resolveWithStrategy(
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<StrategyOutcome> {
-  const key = await resolveKey(url, options, ctx);
-  const strategy = ctx.strategies.select(options.strategy, ctx.metadata.get(key));
-  const handler = new RequestStrategyHandler(strategy, url, key, options, ctx);
+  const cacheKey = await resolveKey(url, options, ctx);
+  const strategy = ctx.strategies.select(options.strategy, ctx.metadata.get(cacheKey));
+  const handler = new RequestStrategyHandler(strategy, url, cacheKey, options, ctx);
   let result: CachedMedia;
   try {
     result = await strategy.handle(handler);
@@ -355,13 +355,13 @@ export async function resolveWithStrategy(
     // The network blocks emit `cacheMiss` themselves. A strategy that gave up
     // without reaching them - cache-only, or a custom one refusing the
     // network - still missed, and observers counting misses must hear it.
-    if (!handler.wentToNetwork && !isAbortError(error)) emitMiss(ctx, key, url);
+    if (!handler.wentToNetwork && !isAbortError(error)) emitMiss(ctx, cacheKey, url);
     throw error;
   }
   if (!handler.produced(result)) {
     throw new MediaCacheError(
       "STRATEGY_RESULT_INVALID",
-      `strategy "${strategy.type}" resolved "${key}" with a result its handler did not produce`,
+      `strategy "${strategy.type}" resolved "${cacheKey}" with a result its handler did not produce`,
     );
   }
   return { result, revalidationPromise: handler.revalidationFor(result) };
@@ -412,50 +412,50 @@ class RequestStrategyHandler implements StrategyHandler {
   constructor(
     private readonly strategy: Strategy,
     readonly url: string,
-    readonly key: string,
+    readonly cacheKey: string,
     readonly options: CacheRequestOptions,
     private readonly ctx: StrategyContext,
   ) {
-    const entry = servable(ctx.metadata.get(key));
+    const entry = servable(ctx.metadata.get(cacheKey));
     this.entry = entry ? { ...entry } : null;
     this.signal = options.signal ?? new AbortController().signal;
   }
 
   get freshness(): Freshness {
-    return freshnessOf(servable(this.ctx.metadata.get(this.key)));
+    return freshnessOf(servable(this.ctx.metadata.get(this.cacheKey)));
   }
 
   async cacheMatch(opts: CacheMatchOptions = {}): Promise<CachedMedia | null> {
     this.throwIfAborted();
-    const { ctx, key, url, options } = this;
-    const entry = servable(ctx.metadata.get(key));
+    const { ctx, cacheKey, url, options } = this;
+    const entry = servable(ctx.metadata.get(cacheKey));
     if (!entry || !cacheMatchAccepts(entry, opts)) return null;
 
     const t0 = performance.now();
-    const data = await ctx.storage.read(key);
+    const data = await ctx.storage.read(cacheKey);
     if (!data) {
       // Lazy self-heal (design §9.7): a whole-file entry whose blob has vanished
       // is a dead row - drop it so the index stays truthful, `has()` doesn't
       // lie, and the refetch that follows isn't sent conditionally for bytes we
       // no longer have. Coverage-backed entries (composite / range / streamed)
-      // never store a blob at `key`; their presence is validated by
+      // never store a blob at `cacheKey`; their presence is validated by
       // `sync()`/the range path, not this read.
-      if (!isCoverageBackedEntry(entry)) ctx.metadata.delete(key);
+      if (!isCoverageBackedEntry(entry)) ctx.metadata.delete(cacheKey);
       return null;
     }
 
     const cacheLatency = performance.now() - t0;
-    ctx.metadata.updateLastAccess(key);
+    ctx.metadata.updateLastAccess(cacheKey);
     applyRequestDefaultsToEntry(entry, options);
-    ctx.metadata.set(key, entry);
-    emitHit(ctx, key, url, data.byteLength, cacheLatency);
-    const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-    return this.own(await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out));
+    ctx.metadata.set(cacheKey, entry);
+    emitHit(ctx, cacheKey, url, data.byteLength, cacheLatency);
+    const out = await ctx.plugins.runCacheWillRead(url, cacheKey, options, data);
+    return this.own(await buildResult(cacheKey, entry, "cached", true, ctx.storage, ctx.log, out));
   }
 
   fetchAndCachePut(opts: FetchAndCachePutOptions = {}): Promise<CachedMedia> {
     this.wentToNetwork = true;
-    const download = fetchAndStore(this.url, this.key, this.options, this.ctx).then((r) =>
+    const download = fetchAndStore(this.url, this.cacheKey, this.options, this.ctx).then((r) =>
       this.own(r),
     );
     const record = { promise: download, settled: false };
@@ -467,16 +467,16 @@ class RequestStrategyHandler implements StrategyHandler {
 
     const { deadlineMs } = opts;
     if (deadlineMs === undefined || !(deadlineMs >= 0)) return download;
-    return withDeadline(download, deadlineMs, this.key);
+    return withDeadline(download, deadlineMs, this.cacheKey);
   }
 
   async fetch(): Promise<CachedMedia> {
     this.wentToNetwork = true;
-    return this.own(await networkOnly(this.url, this.key, this.options, this.ctx));
+    return this.own(await networkOnly(this.url, this.cacheKey, this.options, this.ctx));
   }
 
   async serveStale(error: unknown): Promise<CachedMedia | null> {
-    const fallback = await tryServeStaleOnError(this.url, this.key, this.options, this.ctx, error);
+    const fallback = await tryServeStaleOnError(this.url, this.cacheKey, this.options, this.ctx, error);
     return fallback ? this.own(fallback) : null;
   }
 
@@ -490,7 +490,7 @@ class RequestStrategyHandler implements StrategyHandler {
       if (work === this.revalidationSource || isAbortError(err)) return;
       this.ctx.log.warn("strategy.background_failed", {
         strategy: this.strategy.type,
-        cacheKey: this.key,
+        cacheKey: this.cacheKey,
         url: this.url,
         error: asError(err),
       });
@@ -517,7 +517,7 @@ class RequestStrategyHandler implements StrategyHandler {
   }
 
   private asRevalidation(download: Promise<CachedMedia>): Promise<CachedMedia | null> {
-    const { ctx, key, url } = this;
+    const { ctx, cacheKey, url } = this;
     return download
       .then((fresh) => {
         // The C++ core emits EntryRevalidated from its SWR background path
@@ -532,14 +532,14 @@ class RequestStrategyHandler implements StrategyHandler {
         // Emitted here rather than in `fetchAndStore` because that is also
         // the plain first-download path, where nothing was revalidated.
         if (fresh.status !== "revalidated") {
-          ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), key, url });
+          ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), cacheKey, url });
         }
         return fresh;
       })
       .catch((err) => {
         // Recovered, but not invisible: the caller got stale-but-valid bytes while
         // the refresh behind them failed, and only a log can say so.
-        ctx.log.warn("revalidate.failed", { cacheKey: key, error: asError(err) });
+        ctx.log.warn("revalidate.failed", { cacheKey: cacheKey, error: asError(err) });
         return null;
       });
   }
@@ -557,11 +557,11 @@ class RequestStrategyHandler implements StrategyHandler {
 function withDeadline(
   download: Promise<CachedMedia>,
   deadlineMs: number,
-  key: string,
+  cacheKey: string,
 ): Promise<CachedMedia> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new DeadlineExceededError(key, deadlineMs, download)),
+      () => reject(new DeadlineExceededError(cacheKey, deadlineMs, download)),
       deadlineMs,
     );
     download.then(
@@ -584,11 +584,11 @@ function withDeadline(
  */
 async function networkOnly(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CachedMedia> {
-  const entry = ctx.metadata.get(key);
+  const entry = ctx.metadata.get(cacheKey);
   const fctx = resolveFetchContext(options, entry ?? null, ctx.config);
   const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
@@ -598,13 +598,13 @@ async function networkOnly(
   // network-only render loop against a dead asset is precisely the pathology
   // this exists for, so the traffic wins. `{ negativeCache: { consult: false } }`
   // is the per-request way out.
-  guardSuppressed(url, key, options, ctx);
+  guardSuppressed(url, cacheKey, options, ctx);
 
-  ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), key, url });
+  ctx.emitter.emit({ type: "downloadStarted", timestamp: Date.now(), cacheKey, url });
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
   const retryLog = createRetryLog(ctx.log, {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     maxAttempts: retryOptions?.http.maxRetries,
   });
@@ -613,11 +613,11 @@ async function networkOnly(
   // for this key - saves the closure allocation when nobody cares. Adapters
   // that natively expose progress (XHR, RN bridges) call it; otherwise we
   // fall back to streaming `response.body` ourselves in `readBodyWithProgress`.
-  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
+  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", cacheKey);
   const progress = wantProgress
     ? makeProgressForwarder(
         ctx.emitter,
-        key,
+        cacheKey,
         url,
         ctx.config.downloadProgressIntervalMs ?? 100,
         ctx.config.downloadProgressMinBytes ?? 0,
@@ -651,7 +651,7 @@ async function networkOnly(
             // The bus event is per-attempt by design; subscribers count
             // attempts. The log record for a *terminal* failure is emitted once,
             // from the catch below.
-            ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), key, url });
+            ctx.emitter.emit({ type: "downloadFailed", timestamp: Date.now(), cacheKey, url });
             ctx.onRetryScheduled?.();
           }
           retryLog.onEvent(ev);
@@ -665,23 +665,23 @@ async function networkOnly(
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       terminal: true,
     } as import("./types.js").CacheDownloadFailedEvent);
     // Surfaced to the caller, so it is reported once at `error` - except for a
     // cancellation, which is what the caller asked for, not a fault.
     if (isAbortError(err)) {
-      ctx.log.debug("download.cancelled", { cacheKey: key, url });
+      ctx.log.debug("download.cancelled", { cacheKey: cacheKey, url });
     } else {
       ctx.log.error("download.failed", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         url,
         error: err,
         ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
       });
     }
-    rememberFailure(url, key, options, ctx, err);
+    rememberFailure(url, cacheKey, options, ctx, err);
     throw err;
   }
 
@@ -690,25 +690,25 @@ async function networkOnly(
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       terminal: true,
       status: response.status,
     } as import("./types.js").CacheDownloadFailedEvent);
-    ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status });
-    rememberFailure(url, key, options, ctx, err, response);
+    ctx.log.error("download.failed", { cacheKey: cacheKey, url, httpStatus: response.status });
+    rememberFailure(url, cacheKey, options, ctx, err, response);
     throw err;
   }
 
   // The origin answered, so anything remembered about this asset is void.
-  clearFailure(url, key, options, ctx);
+  clearFailure(url, cacheKey, options, ctx);
 
   const size = parseInt(response.headers.get("Content-Length") ?? "0", 10) || 0;
   const fetchLatency = performance.now() - fetchStart;
   ctx.emitter.emit({
     type: "downloadCompleted",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     size,
     latencyMs: fetchLatency,
@@ -719,7 +719,7 @@ async function networkOnly(
     if (!cachedRead) {
       cachedRead = readBodyWithProgress(
         response,
-        key,
+        cacheKey,
         url,
         ctx.emitter,
         progress?.delivered() ?? false,
@@ -736,7 +736,7 @@ async function networkOnly(
     src: url,
     status: "downloaded",
     metadata: {
-      key,
+      cacheKey,
       url,
       filename: resolveFilename(url, options, ctx.config),
       contentType: response.headers.get("Content-Type"),
@@ -771,7 +771,7 @@ async function resolveKey(
 
 async function fetchAndStore(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CachedMedia> {
@@ -780,21 +780,21 @@ async function fetchAndStore(
   // network-going strategies are covered at one choke point - and note it is
   // *after* the fresh-hit checks in those strategies, so a good cached copy is
   // always served whatever the last revalidation did.
-  guardSuppressed(url, key, options, ctx);
+  guardSuppressed(url, cacheKey, options, ctx);
 
   // §P1.5g: `cacheMiss` is per-caller observability - emit before the
   // queue gate so subscribers who piggyback on an existing in-flight fetch
   // still record their miss.
-  emitMiss(ctx, key, url);
+  emitMiss(ctx, cacheKey, url);
 
   // When a queue is wired in, coalesce the actual work (network fetch,
   // storage write, download-lifecycle events). K concurrent callers share
   // one execution of `doFetchAndStoreLeader`.
   if (ctx.queue) {
-    const peekEntry = ctx.metadata.get(key);
+    const peekEntry = ctx.metadata.get(cacheKey);
     const priority = (options.priority ?? peekEntry?.priority ?? "normal") as Priority;
-    const handle = ctx.queue.enqueue(key, priority, async (signal) => {
-      return doFetchAndStoreLeader(url, key, { ...options, signal }, ctx);
+    const handle = ctx.queue.enqueue(cacheKey, priority, async (signal) => {
+      return doFetchAndStoreLeader(url, cacheKey, { ...options, signal }, ctx);
     });
     ctx.onQueueHandle?.({ cancel: handle.cancel, setPriority: handle.setPriority });
     return handle.promise;
@@ -802,12 +802,12 @@ async function fetchAndStore(
 
   // Fallback path (unit tests / direct strategy calls without a queue):
   // run the leader body inline. Same semantics as before the split.
-  return doFetchAndStoreLeader(url, key, options, ctx);
+  return doFetchAndStoreLeader(url, cacheKey, options, ctx);
 }
 
 async function doFetchAndStoreLeader(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext
 ): Promise<CachedMedia> {
@@ -828,12 +828,12 @@ async function doFetchAndStoreLeader(
   let signedUrlReresolved = false;
 
   if (resolver) {
-    const existing = ctx.metadata.get(key);
+    const existing = ctx.metadata.get(cacheKey);
     if (existing?.url && !isSignedUrlExpired(existing.signedUrlExpiresAt)) {
       currentFetchUrl = existing.url;
       signedUrlExpiresAt = existing.signedUrlExpiresAt ?? undefined;
     } else {
-      const resolved = normalizeResolverResult(await resolver(key));
+      const resolved = normalizeResolverResult(await resolver(cacheKey));
       currentFetchUrl = resolved.url;
       signedUrlExpiresAt = resolved.expiresAt;
       signedUrlReresolved = !ctx.config.reresolveFreshSignedUrlOn403;
@@ -842,7 +842,7 @@ async function doFetchAndStoreLeader(
     currentFetchUrl = url;
   }
 
-  const existingEntry = ctx.metadata.get(key);
+  const existingEntry = ctx.metadata.get(cacheKey);
   const fctx = resolveFetchContext(options, existingEntry ?? null, ctx.config);
   const headers = fctx.headers;
   const method = options.method ?? ctx.config.method ?? "GET";
@@ -867,34 +867,34 @@ async function doFetchAndStoreLeader(
   const useNativeDownload =
     isEligibleForNativeDownload(ctx) && !willSendConditional;
   // Staging key for the native path: the download streams straight to disk
-  // under `<key>.part` and is only committed (moved) onto `key` after the
+  // under `<cacheKey>.part` and is only committed (moved) onto `cacheKey` after the
   // response is verified 2xx. A 403/4xx/5xx discards the staging file and
-  // leaves any pre-existing cached file at `key` completely untouched.
-  const stagingKey = `${key}.part`;
+  // leaves any pre-existing cached file at `cacheKey` completely untouched.
+  const stagingKey = `${cacheKey}.part`;
   // Set by the native branch once bytes are persisted straight to disk.
   let nativePersistedSize: number | null = null;
 
   ctx.emitter.emit({
     type: "downloadStarted",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
   });
 
   const retryOptions = resolveRetryOptions(fctx.retry, undefined);
   const retryLog = createRetryLog(ctx.log, {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     maxAttempts: retryOptions?.http.maxRetries,
   });
 
   // See `networkOnly` for the rationale: only build the forwarder when
   // someone is listening for `downloadProgress` on this key.
-  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", key);
+  const wantProgress = ctx.emitter.hasListenersFor("downloadProgress", cacheKey);
   const progress = wantProgress
     ? makeProgressForwarder(
         ctx.emitter,
-        key,
+        cacheKey,
         url,
         ctx.config.downloadProgressIntervalMs ?? 100,
         ctx.config.downloadProgressMinBytes ?? 0,
@@ -902,7 +902,7 @@ async function doFetchAndStoreLeader(
     : null;
 
   // Discard a staged native download (error body or stale bytes). The live
-  // cache file at `key` is never touched - only the `.part` sibling. Declared
+  // cache file at `cacheKey` is never touched - only the `.part` sibling. Declared
   // out here so the catch below can reach it: an abort or a dropped socket
   // strands a staging file too, and nothing else ever comes back for it.
   const discardStaging = async (): Promise<void> => {
@@ -959,11 +959,11 @@ async function doFetchAndStoreLeader(
         // already expired. We recover for free, but someone caching URLs too
         // long only ever finds out from this record.
         ctx.log.warn("signed_url.expired", {
-          cacheKey: key,
+          cacheKey: cacheKey,
           reason: "stale-signature",
           httpStatus: resp.status,
         });
-        const resolved = normalizeResolverResult(await resolver(key));
+        const resolved = normalizeResolverResult(await resolver(cacheKey));
         currentFetchUrl = resolved.url;
         signedUrlExpiresAt = resolved.expiresAt;
         resp = await transport();
@@ -990,7 +990,7 @@ async function doFetchAndStoreLeader(
             ctx.emitter.emit({
               type: "downloadFailed",
               timestamp: Date.now(),
-              key,
+              cacheKey,
               url,
             });
             ctx.onRetryScheduled?.();
@@ -1010,15 +1010,15 @@ async function doFetchAndStoreLeader(
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       terminal: true,
     } as import("./types.js").CacheDownloadFailedEvent);
     if (isAbortError(err)) {
-      ctx.log.debug("download.cancelled", { cacheKey: key, url });
+      ctx.log.debug("download.cancelled", { cacheKey: cacheKey, url });
     } else {
       ctx.log.error("download.failed", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         url,
         error: err,
         ...(retryLog.attempts() > 0 ? { attempt: retryLog.attempts() } : {}),
@@ -1026,7 +1026,7 @@ async function doFetchAndStoreLeader(
     }
     // No response to read server guidance from: the request never completed,
     // or its error body was already discarded above.
-    rememberFailure(url, key, options, ctx, err);
+    rememberFailure(url, cacheKey, options, ctx, err);
     throw err;
   }
 
@@ -1043,17 +1043,17 @@ async function doFetchAndStoreLeader(
     existingEntry.stale = revalTtl.stale === true;
     existingEntry.lastAccessedAt = Date.now();
     applyRequestDefaultsToEntry(existingEntry, options);
-    ctx.metadata.set(key, existingEntry);
+    ctx.metadata.set(cacheKey, existingEntry);
     // A 304 is the origin answering, so a failing revalidation has recovered.
-    clearFailure(url, key, options, ctx);
+    clearFailure(url, cacheKey, options, ctx);
     await ctx.metadata.persist();
 
     // Parity with the C++ core: surface a successful conditional revalidation
     // (304) as a first-class bus event, not just handle state, so SWR is
     // observable identically across cores.
-    ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), key, url });
+    ctx.emitter.emit({ type: "entryRevalidated", timestamp: Date.now(), cacheKey, url });
 
-    return await buildResult(key, existingEntry, "revalidated", true, ctx.storage, ctx.log);
+    return await buildResult(cacheKey, existingEntry, "revalidated", true, ctx.storage, ctx.log);
   }
 
   if (!response.ok) {
@@ -1061,15 +1061,15 @@ async function doFetchAndStoreLeader(
     ctx.emitter.emit({
       type: "downloadFailed",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       url,
       terminal: true,
       status: response.status,
     } as import("./types.js").CacheDownloadFailedEvent);
-    ctx.log.error("download.failed", { cacheKey: key, url, httpStatus: response.status, error: err });
+    ctx.log.error("download.failed", { cacheKey: cacheKey, url, httpStatus: response.status, error: err });
     // The error response is in hand, so `Retry-After` / `Cache-Control` on it
     // can set the window instead of our defaults.
-    rememberFailure(url, key, options, ctx, err, response);
+    rememberFailure(url, cacheKey, options, ctx, err, response);
     throw err;
   }
 
@@ -1094,7 +1094,7 @@ async function doFetchAndStoreLeader(
   } else {
     const data = await readBodyWithProgress(
       response,
-      key,
+      cacheKey,
       url,
       ctx.emitter,
       progress?.delivered() ?? false,
@@ -1110,7 +1110,7 @@ async function doFetchAndStoreLeader(
     }
 
     // Let plugins transform data before writing
-    finalData = await ctx.plugins.runCacheWillWrite(url, key, options, data);
+    finalData = await ctx.plugins.runCacheWillWrite(url, cacheKey, options, data);
     storedSize = finalData.byteLength;
   }
 
@@ -1121,15 +1121,15 @@ async function doFetchAndStoreLeader(
 
   const ct = response.headers.get("Content-Type") ?? undefined;
   if (!useNativeDownload) {
-    await ctx.storage.write(key, finalData!, ct ? { contentType: ct } : undefined);
+    await ctx.storage.write(cacheKey, finalData!, ct ? { contentType: ct } : undefined);
   } else {
     // Commit the staged download onto its final key now that the response is
     // verified 2xx + length-checked. Until this point any pre-existing file at
-    // `key` was untouched, so a failed/aborted download never corrupts it.
-    await commitStaging(ctx, stagingKey, key);
+    // `cacheKey` was untouched, so a failed/aborted download never corrupts it.
+    await commitStaging(ctx, stagingKey, cacheKey);
   }
 
-  const entry = ctx.metadata.createEntry(key, storedUrl, filename, {
+  const entry = ctx.metadata.createEntry(cacheKey, storedUrl, filename, {
     strategy: strategyTypeOf(options.strategy ?? ctx.config.strategy),
     ttl: ttlResult.ttl,
     tags: options.tags,
@@ -1161,16 +1161,16 @@ async function doFetchAndStoreLeader(
   // Bytes are committed, so the asset has genuinely recovered. Before the
   // replacement below, which would drop the record silently - the row needs to
   // go through `clearFailure` for the event and the counter to stay honest.
-  clearFailure(url, key, options, ctx);
+  clearFailure(url, cacheKey, options, ctx);
 
-  ctx.metadata.set(key, entry);
+  ctx.metadata.set(cacheKey, entry);
   await ctx.metadata.persist();
 
   const fetchLatency = performance.now() - fetchStart;
   ctx.emitter.emit({
     type: "downloadCompleted",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     size: storedSize,
     latencyMs: fetchLatency,
@@ -1179,15 +1179,15 @@ async function doFetchAndStoreLeader(
   ctx.emitter.emit({
     type: "cacheStored",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
   });
 
-  return await buildResult(key, entry, "downloaded", false, ctx.storage, ctx.log, finalData ?? undefined);
+  return await buildResult(cacheKey, entry, "downloaded", false, ctx.storage, ctx.log, finalData ?? undefined);
 }
 
 async function buildResult(
-  key: string,
+  cacheKey: string,
   metadata: CacheEntry,
   status: CachedMedia["status"],
   fromCache: boolean,
@@ -1200,8 +1200,8 @@ async function buildResult(
 
   function readOnce(): Promise<ArrayBuffer> {
     if (!cachedRead) {
-      cachedRead = storage.read(key).then((buf) => {
-        if (!buf) throw new MediaCacheError("BODY_UNAVAILABLE", `Body unavailable for key "${key}"`);
+      cachedRead = storage.read(cacheKey).then((buf) => {
+        if (!buf) throw new MediaCacheError("BODY_UNAVAILABLE", `Body unavailable for key "${cacheKey}"`);
         return buf;
       });
     }
@@ -1211,7 +1211,7 @@ async function buildResult(
   // On the web the key is the honest placeholder rather than the final answer:
   // blobbing here would force an eager read of every entry on every `get()`,
   // so the handle path does it lazily instead (see `handle.ts`).
-  const src = await resolveWholeEntrySrc({ storage, key, webFallback: key, log });
+  const src = await resolveWholeEntrySrc({ storage, cacheKey, webFallback: cacheKey, log });
 
   const media: CachedMedia = {
     src,
@@ -1268,32 +1268,32 @@ function staleIfErrorAllows(
  */
 async function tryServeStaleOnError(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext,
   cause: unknown,
 ): Promise<CachedMedia | null> {
   if (isAbortError(cause)) return null;
 
-  const entry = ctx.metadata.get(key);
+  const entry = ctx.metadata.get(cacheKey);
   if (!entry) return null;
   if (isExpired(entry) && !staleIfErrorAllows(entry, options, ctx.config)) {
     return null;
   }
 
   const t0 = performance.now();
-  const data = await ctx.storage.read(key);
+  const data = await ctx.storage.read(cacheKey);
   if (!data) return null;
 
   const cacheLatency = performance.now() - t0;
-  ctx.metadata.updateLastAccess(key);
+  ctx.metadata.updateLastAccess(cacheKey);
   applyRequestDefaultsToEntry(entry, options);
-  ctx.metadata.set(key, entry);
+  ctx.metadata.set(cacheKey, entry);
   // The caller is handed bytes and a successful result, so nothing in its own
   // code path reveals that the network attempt failed or how old these bytes
   // are. This record is the only place that says so (D6).
   ctx.log.warn("cache.stale_served", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     ageMs: Date.now() - entry.createdAt,
     bytes: data.byteLength,
@@ -1302,9 +1302,9 @@ async function tryServeStaleOnError(
       ? {}
       : { expiredForMs: Math.max(0, Date.now() - entry.expiresAt) }),
   });
-  emitHit(ctx, key, url, data.byteLength, cacheLatency);
-  const out = await ctx.plugins.runCacheWillRead(url, key, options, data);
-  return await buildResult(key, entry, "cached", true, ctx.storage, ctx.log, out);
+  emitHit(ctx, cacheKey, url, data.byteLength, cacheLatency);
+  const out = await ctx.plugins.runCacheWillRead(url, cacheKey, options, data);
+  return await buildResult(cacheKey, entry, "cached", true, ctx.storage, ctx.log, out);
 }
 
 // ─── Negative cache (docs/negative-caching-design.md) ────────────────────
@@ -1351,14 +1351,14 @@ function servable(entry: CacheEntry | null): CacheEntry | null {
  */
 function guardSuppressed(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext,
 ): void {
   const opts = negativeCacheFor(options, ctx);
   if (!opts?.consult) return;
 
-  const record = ctx.metadata.get(key)?.failure;
+  const record = ctx.metadata.get(cacheKey)?.failure;
   if (!isSuppressed(record) || !record) return;
 
   // Mutated in place, without marking the key dirty. The whole point of this
@@ -1370,7 +1370,7 @@ function guardSuppressed(
   ctx.emitter.emit({
     type: "fetchSuppressed",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     httpStatus: record.status,
     suppressUntil: record.suppressUntil,
@@ -1381,7 +1381,7 @@ function guardSuppressed(
   // is the only remaining evidence that anything happened. At `debug` because
   // in the pathology it exists for, it fires as often as the render loop.
   ctx.log.debug("negative.suppressed", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     httpStatus: record.status,
     errorCode: record.errorCode,
@@ -1390,7 +1390,7 @@ function guardSuppressed(
     delayMs: Math.max(0, record.suppressUntil - Date.now()),
   });
 
-  throw new SuppressedRequestError(key, record);
+  throw new SuppressedRequestError(cacheKey, record);
 }
 
 /**
@@ -1402,7 +1402,7 @@ function guardSuppressed(
  */
 function rememberFailure(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext,
   error: unknown,
@@ -1430,16 +1430,16 @@ function rememberFailure(
       ? parseServerHint(response?.headers)
       : undefined;
 
-  const existing = ctx.metadata.get(key)?.failure;
+  const existing = ctx.metadata.get(cacheKey)?.failure;
   const record = recordFailure(existing, outcome, opts, { serverHint });
   if (!record) return;
 
-  ctx.metadata.setFailure(key, url, record, opts);
+  ctx.metadata.setFailure(cacheKey, url, record, opts);
 
   ctx.emitter.emit({
     type: "failureRemembered",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     httpStatus: record.status,
     suppressUntil: record.suppressUntil,
@@ -1447,7 +1447,7 @@ function rememberFailure(
   } as import("./types.js").CacheFailureRememberedEvent);
 
   ctx.log.info("negative.remembered", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     httpStatus: record.status,
     errorCode: record.errorCode,
@@ -1460,27 +1460,27 @@ function rememberFailure(
 /** Forget this key's failures - the asset answered, so the history is void. */
 function clearFailure(
   url: string,
-  key: string,
+  cacheKey: string,
   options: CacheRequestOptions,
   ctx: StrategyContext,
 ): void {
   // Read the record before consulting the policy: a success must clear whatever
   // is there even if the feature was switched off since it was written, or a
   // record outlives the config that created it and suppresses forever.
-  if (!ctx.metadata.get(key)?.failure) return;
-  const record = ctx.metadata.clearFailure(key);
+  if (!ctx.metadata.get(cacheKey)?.failure) return;
+  const record = ctx.metadata.clearFailure(cacheKey);
   if (!record) return;
 
   ctx.emitter.emit({
     type: "failureCleared",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     suppressedHits: record.suppressedHits,
   } as import("./types.js").CacheFailureClearedEvent);
 
   ctx.log.info("negative.cleared", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     url,
     httpStatus: record.status,
     consecutive: record.consecutive,
@@ -1490,8 +1490,8 @@ function clearFailure(
 
 /**
  * Whether an entry stores its bytes as RangeStore coverage / a packed chunk
- * table (composite, range, streamed) rather than a single blob at `entry.key`.
- * Such entries must not be judged present/absent by `storage.read(key)`
+ * table (composite, range, streamed) rather than a single blob at `entry.cacheKey`.
+ * Such entries must not be judged present/absent by `storage.read(cacheKey)`
  * (design §9.7) - used to gate lazy self-heal in the whole-file read path.
  */
 function isCoverageBackedEntry(entry: CacheEntry): boolean {
@@ -1804,7 +1804,7 @@ function extractCacheHeaders(response: Response): Record<string, string> {
 
 function emitHit(
   ctx: StrategyContext,
-  key: string,
+  cacheKey: string,
   url: string,
   size: number,
   latencyMs: number = 0,
@@ -1812,7 +1812,7 @@ function emitHit(
   ctx.emitter.emit({
     type: "cacheHit",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
     size,
     latencyMs,
@@ -1823,7 +1823,7 @@ function emitHit(
 }
 
 /**
- * Commit a staged native download (`srcKey`, e.g. `<key>.part`) onto its final
+ * Commit a staged native download (`srcKey`, e.g. `<cacheKey>.part`) onto its final
  * `destKey`, replacing any existing payload. Prefers the adapter's atomic
  * `move` (native `rename(2)`); falls back to read + write + delete when the
  * adapter doesn't implement it (correct, but transits the JS heap).
@@ -1844,25 +1844,25 @@ async function commitStaging(
 
 /** Best-effort delete used to clean up a partial/error file from the native
  *  download path before retrying or throwing. Never throws. */
-async function safeDelete(ctx: StrategyContext, key: string): Promise<void> {
+async function safeDelete(ctx: StrategyContext, cacheKey: string): Promise<void> {
   try {
-    await ctx.storage.delete(key);
+    await ctx.storage.delete(cacheKey);
   } catch (err) {
     // Usually there was nothing to delete. When there was, a partial file stays
     // on disk, counted against the budget but never served.
     ctx.log.debug("storage.delete_failed", {
       reason: "partial-cleanup",
-      cacheKey: key,
+      cacheKey: cacheKey,
       error: asError(err),
     });
   }
 }
 
-function emitMiss(ctx: StrategyContext, key: string, url: string): void {
+function emitMiss(ctx: StrategyContext, cacheKey: string, url: string): void {
   ctx.emitter.emit({
     type: "cacheMiss",
     timestamp: Date.now(),
-    key,
+    cacheKey,
     url,
   });
 }

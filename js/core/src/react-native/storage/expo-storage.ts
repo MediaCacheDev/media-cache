@@ -49,12 +49,12 @@ export class ExpoStorageAdapter implements StorageAdapter {
     return this.initializing;
   }
 
-  private resolve(key: string): string {
-    return `${this.baseDir}/${sanitizeKey(key)}`;
+  private resolve(cacheKey: string): string {
+    return `${this.baseDir}/${sanitizeKey(cacheKey)}`;
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
-    const uri = this.resolve(key);
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
+    const uri = this.resolve(cacheKey);
     const info = await this.fs.getInfoAsync(uri);
     if (!info.exists) return null;
 
@@ -64,9 +64,9 @@ export class ExpoStorageAdapter implements StorageAdapter {
     return base64ToArrayBuffer(base64);
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
     await this.ensureDir();
-    const uri = this.resolve(key);
+    const uri = this.resolve(cacheKey);
 
     const dir = uri.substring(0, uri.lastIndexOf("/"));
     const dirInfo = await this.fs.getInfoAsync(dir);
@@ -78,8 +78,8 @@ export class ExpoStorageAdapter implements StorageAdapter {
     await this.fs.writeAsStringAsync(uri, base64, { encoding: "base64" });
   }
 
-  async delete(key: string): Promise<void> {
-    const uri = this.resolve(key);
+  async delete(cacheKey: string): Promise<void> {
+    const uri = this.resolve(cacheKey);
     await this.fs.deleteAsync(uri, { idempotent: true });
   }
 
@@ -102,13 +102,13 @@ export class ExpoStorageAdapter implements StorageAdapter {
     await this.fs.moveAsync({ from, to });
   }
 
-  async exists(key: string): Promise<boolean> {
-    const info = await this.fs.getInfoAsync(this.resolve(key));
+  async exists(cacheKey: string): Promise<boolean> {
+    const info = await this.fs.getInfoAsync(this.resolve(cacheKey));
     return info.exists;
   }
 
-  async getSize(key: string): Promise<number | null> {
-    const info = await this.fs.getInfoAsync(this.resolve(key));
+  async getSize(cacheKey: string): Promise<number | null> {
+    const info = await this.fs.getInfoAsync(this.resolve(cacheKey));
     if (!info.exists) return null;
     return info.size ?? null;
   }
@@ -122,8 +122,8 @@ export class ExpoStorageAdapter implements StorageAdapter {
   async getTotalSize(): Promise<number> {
     const keys = await this.listKeys();
     let total = 0;
-    for (const key of keys) {
-      const size = await this.getSize(key);
+    for (const cacheKey of keys) {
+      const size = await this.getSize(cacheKey);
       if (size !== null) total += size;
     }
     return total;
@@ -133,8 +133,8 @@ export class ExpoStorageAdapter implements StorageAdapter {
     return this.baseDir;
   }
 
-  getFilePath(key: string): string {
-    return this.resolve(key);
+  getFilePath(cacheKey: string): string {
+    return this.resolve(cacheKey);
   }
 
   /**
@@ -147,12 +147,12 @@ export class ExpoStorageAdapter implements StorageAdapter {
    * Progress events still fire on the standard fetch path.
    */
   async downloadToStorage(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit
   ): Promise<DownloadToStorageResult> {
     await this.ensureDir();
-    const uri = this.resolve(key);
+    const uri = this.resolve(cacheKey);
 
     // Mirror layout: ensure the parent directory exists.
     const dir = uri.substring(0, uri.lastIndexOf("/"));
@@ -164,7 +164,7 @@ export class ExpoStorageAdapter implements StorageAdapter {
     }
 
     const res = await this.fs.downloadAsync(url, uri, { headers: init.headers });
-    const size = (await this.getSize(key)) ?? 0;
+    const size = (await this.getSize(cacheKey)) ?? 0;
     return { size, status: res.status, headers: normalizeHeaders(res.headers) };
   }
 }
@@ -178,8 +178,8 @@ function normalizeHeaders(headers: Record<string, string>): Record<string, strin
 
 // An explicit `cacheKey` is any string and skips URL normalization, so a `.`
 // or `..` segment here would resolve outside `baseDir`.
-function sanitizeKey(key: string): string {
-  return key
+function sanitizeKey(cacheKey: string): string {
+  return cacheKey
     .replace(/^https?:\/\//, "")
     .replace(/[<>:"|?*\\]/g, "_")
     .replace(/\/{2,}/g, "/")

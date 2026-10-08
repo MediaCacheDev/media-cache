@@ -36,7 +36,7 @@ export type HandleStatus =
 export interface HandleState {
   status: HandleStatus;
   /** The handle's resolved cache key - the same as {@link Handle.key}. */
-  key: string;
+  cacheKey: string;
   /** Final entry once `status === 'cached'`; otherwise `null`. */
   entry: CachedMedia | null;
   /** Convenience alias for `entry?.src`. */
@@ -151,7 +151,7 @@ interface HandleInit {
     nm: MediaCacheNativeModule;
     /**
      * Subscribe to one event type on this handle's key. Returns an
-     * unsubscribe function. Implemented by `MediaCache.onForKey` so we don't
+     * unsubscribe function. Implemented by `MediaCache.onForCacheKey` so we don't
      * reach into the native module directly from here - and so the fallback
      * for native binaries without a keyed bridge method lives in one place.
      *
@@ -175,7 +175,7 @@ interface HandleInit {
     log?: Log;
   };
   url: string;
-  key: string;
+  cacheKey: string;
   options: GetOptions;
   /** Resolves with the `CachedMedia` when the underlying `get()` finishes. */
   promise: Promise<CachedMedia | null>;
@@ -208,14 +208,14 @@ function cancelledError(url: string): Error {
  * `.setPriority(...)`, `.state` etc.
  *
  * Handle-scoped listeners register against the C++ core's per-key listener
- * index via `MediaCache.onForKey`, so the core's `hasListenersFor(type, key)`
+ * index via `MediaCache.onForCacheKey`, so the core's `hasListenersFor(type, cacheKey)`
  * gate stays precise: subscribing here does not make sibling downloads
  * produce events. Payloads are still key-filtered on this side because
  * `MediaCacheEvent` is a single shared emitter.
  */
 export class Handle implements Promise<CachedMedia> {
   readonly url: string;
-  readonly key: string;
+  readonly cacheKey: string;
   readonly [Symbol.toStringTag] = 'Promise';
 
   private _cache: HandleInit['cache'];
@@ -264,12 +264,12 @@ export class Handle implements Promise<CachedMedia> {
 
     this._cache = init.cache;
     this.url = init.url;
-    this.key = init.key;
+    this.cacheKey = init.cacheKey;
     this._options = init.options;
     this._requestId = init.requestId ?? 0;
     this._state = {
       status: 'idle',
-      key: init.key,
+      cacheKey: init.cacheKey,
       entry: null,
       src: null,
       error: null,
@@ -385,7 +385,7 @@ export class Handle implements Promise<CachedMedia> {
    * *download* stops only if no other caller is still waiting on it - several
    * `get()` calls for one key share a single transfer, so closing one screen must
    * not abandon the same asset for the rest of the UI. Use
-   * `cache.cancelDownload(key)` to stop a download regardless of who is waiting.
+   * `cache.cancelDownload(cacheKey)` to stop a download regardless of who is waiting.
    */
   cancel(): void {
     if (this._cancelled) return;
@@ -395,8 +395,8 @@ export class Handle implements Promise<CachedMedia> {
     // is what it did before this existed.
     const withdraw = this._cache.nm.cancelDownloadRequest;
     const call = withdraw && this._requestId !== 0
-      ? withdraw.call(this._cache.nm, this._cache.instanceId, this.key, this._requestId)
-      : this._cache.nm.cancelDownload(this._cache.instanceId, this.key);
+      ? withdraw.call(this._cache.nm, this._cache.instanceId, this.cacheKey, this._requestId)
+      : this._cache.nm.cancelDownload(this._cache.instanceId, this.cacheKey);
     // `Promise.resolve` because the rest of this method - the state transition and
     // unblocking `await handle` - must happen even if the bridge hands back
     // something that isn't a promise.
@@ -407,7 +407,7 @@ export class Handle implements Promise<CachedMedia> {
         // for the case where it isn't, and bytes keep arriving after a cancel.
         this.log.debug(LogEvent.bridgeCallFailed, {
           method: 'cancelDownload',
-          cacheKey: this.key,
+          cacheKey: this.cacheKey,
           error: asError(error),
         });
       });
@@ -416,7 +416,7 @@ export class Handle implements Promise<CachedMedia> {
 
   /**
    * Settle a still-loading handle as cancelled without touching the download.
-   * For the cache's `cancelDownload(key)`, which stops the download itself and
+   * For the cache's `cancelDownload(cacheKey)`, which stops the download itself and
    * would otherwise leave this handle to report the engine's abort as a failure.
    *
    * @internal
@@ -468,14 +468,14 @@ export class Handle implements Promise<CachedMedia> {
       });
       return;
     }
-    void fn(this._cache.instanceId, this.key, PRIORITY_MAP[priority])
+    void fn(this._cache.instanceId, this.cacheKey, PRIORITY_MAP[priority])
       .catch((error: unknown) => {
         // Priority is advisory, so the download continues at its old one. The
         // symptom - a "high" request that never overtakes anything - is
         // otherwise invisible.
         this.log.debug(LogEvent.bridgeCallFailed, {
           method: 'setPriority',
-          cacheKey: this.key,
+          cacheKey: this.cacheKey,
           error: asError(error),
         });
       });
@@ -485,7 +485,7 @@ export class Handle implements Promise<CachedMedia> {
 
   /**
    * Per-key event subscription with throttling. Filters cache-level
-   * events down to this handle's `key`. Listeners registered for
+   * events down to this handle's `cacheKey`. Listeners registered for
    * terminal events (`downloadCompleted` / `downloadFailed` /
    * `downloadCancelled`) are torn down right after they fire so
    * short-lived handles don't leak listeners.
@@ -499,7 +499,7 @@ export class Handle implements Promise<CachedMedia> {
 
     let off: (() => void) | null = null;
     const wrapped = (event: CacheEvent) => {
-      if (event.key !== this.key) return;
+      if (event.cacheKey !== this.cacheKey) return;
       throttled(event);
       if (TERMINAL_EVENTS.has(event.type) && off) {
         const f = off;
@@ -582,7 +582,7 @@ export class Handle implements Promise<CachedMedia> {
         // to the others, but the app still needs to hear about its own bug.
         this.log.error(LogEvent.listenerThrew, {
           event: 'onChange',
-          cacheKey: this.key,
+          cacheKey: this.cacheKey,
           error: asError(error),
         });
       }

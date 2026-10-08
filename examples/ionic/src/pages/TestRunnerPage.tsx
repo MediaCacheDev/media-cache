@@ -248,29 +248,29 @@ async function failingGet(
   }
 }
 
-/** The composite (per-video) member ids cached under `parentKey` - the JS
- * equivalent of the native `cache.composite(parentKey).list()`. Proves HLS/DASH
+/** The composite (per-video) member ids cached under `parentCacheKey` - the JS
+ * equivalent of the native `cache.composite(parentCacheKey).list()`. Proves HLS/DASH
  * segments land as members of ONE entry. */
-async function compositeMemberIds(cache: MediaCache, parentKey: string): Promise<string[]> {
+async function compositeMemberIds(cache: MediaCache, parentCacheKey: string): Promise<string[]> {
   try {
-    const members = await cache.composite(parentKey).list();
+    const members = await cache.composite(parentCacheKey).list();
     return members.filter((m) => m.present).map((m) => m.id);
   } catch {
     return [];
   }
 }
 
-/** Poll `getEntry(key).cachedBytes` until it reaches `min` (or times out). */
+/** Poll `getEntry(cacheKey).cachedBytes` until it reaches `min` (or times out). */
 async function waitCachedBytes(
   cache: MediaCache,
-  key: string,
+  cacheKey: string,
   min: number,
   timeoutMs = 30000,
 ): Promise<number> {
   const start = Date.now();
   let cached = 0;
   while (Date.now() - start < timeoutMs) {
-    const e = await cache.getEntry(key);
+    const e = await cache.getEntry(cacheKey);
     cached = e?.cachedBytes ?? 0;
     if (cached >= min) return cached;
     await sleep(100);
@@ -814,8 +814,8 @@ const TestRunnerPage: React.FC = () => {
         const entry = await cache.getEntry(TEST_URL_A);
         const missing = await cache.getEntry('https://example.com/no-such-thing.bin');
         return {
-          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && missing == null,
-          data: { key: entry?.key, size: entry?.totalSize, missing },
+          ok: entry != null && entry.cacheKey === TEST_URL_A && entry.totalSize > 0 && missing == null,
+          data: { cacheKey: entry?.cacheKey, size: entry?.totalSize, missing },
         };
       },
     },
@@ -854,7 +854,7 @@ const TestRunnerPage: React.FC = () => {
         const bytes = (await r.data()).byteLength;
         const stored = await cache.has(TEST_URL_A);
         const scheme = r.src === '' ? '' : r.src.split(':')[0];
-        await cache.release(r.key);
+        await cache.release(r.cacheKey);
         return {
           ok: !r.fromCache && !stored && r.sizeBytes > 0 && bytes === r.sizeBytes,
           data: { scheme, bytes, sizeBytes: r.sizeBytes, stored },
@@ -870,7 +870,7 @@ const TestRunnerPage: React.FC = () => {
         if (!cache.stream) return { ok: true, data: { skipped: 'no-stream' } };
         const session = await cache.stream(TEST_URL_A);
         await session.destroy();
-        return { ok: session.key === TEST_URL_A, data: { key: session.key } };
+        return { ok: session.cacheKey === TEST_URL_A, data: { cacheKey: session.cacheKey } };
       },
     },
     {
@@ -1448,10 +1448,10 @@ const TestRunnerPage: React.FC = () => {
       label: 'cacheKey: custom key groups URLs',
       fn: async (): Promise<Result> => {
         await cache.clear();
-        const key = 'custom-logical-key-ionic';
-        const r1 = await cache.get(TEST_URL_A, { cacheKey: key });
-        const r2 = await cache.get(TEST_URL_B, { cacheKey: key });
-        const hasByKey = await cache.has(key);
+        const cacheKey = 'custom-logical-key-ionic';
+        const r1 = await cache.get(TEST_URL_A, { cacheKey: cacheKey });
+        const r2 = await cache.get(TEST_URL_B, { cacheKey: cacheKey });
+        const hasByKey = await cache.has(cacheKey);
         const hasByUrlA = await cache.has(TEST_URL_A);
         const entries = await cache.listAll();
         return {
@@ -1590,7 +1590,7 @@ const TestRunnerPage: React.FC = () => {
         // ever stops sharing callbacks, counts become M× what they should be.
         const M = 3;
 
-        const events: Array<{ type: string; key: string }> = [];
+        const events: Array<{ type: string; cacheKey: string }> = [];
 
         const subscriptions: Array<() => void> = [];
         try {
@@ -1603,7 +1603,7 @@ const TestRunnerPage: React.FC = () => {
               const records = i === 0;
               subscriptions.push(
                 cache.on(t as any, (evt) => {
-                  if (records) events.push({ type: evt.type, key: evt.key });
+                  if (records) events.push({ type: evt.type, cacheKey: evt.cacheKey });
                 }),
               );
             }
@@ -1644,11 +1644,11 @@ const TestRunnerPage: React.FC = () => {
           ).length;
 
           const startedKeys = new Set(
-            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),);
+            events.filter((e) => e.type === 'downloadStarted').map((e) => e.cacheKey),);
           const completedKeys = new Set(
-            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),);
+            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.cacheKey),);
           const hitKeys = new Set(
-            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),);
+            events.filter((e) => e.type === 'cacheHit').map((e) => e.cacheKey),);
           const missingStarted = urls.filter((u) => !startedKeys.has(u));
           const missingCompleted = urls.filter((u) => !completedKeys.has(u));
           const missingHit = urls.filter((u) => !hitKeys.has(u));
@@ -1656,7 +1656,7 @@ const TestRunnerPage: React.FC = () => {
           const nativeList = await cache.listAll();
           const nativeEntryCount = nativeList.length;
           const allKeysInNative = urls.every((u) =>
-            nativeList.some((e) => e.key === u),);
+            nativeList.some((e) => e.cacheKey === u),);
 
           return {
             ok:
@@ -1940,11 +1940,11 @@ const TestRunnerPage: React.FC = () => {
         try {
           const r = await scopedCache.get(TEST_URL_B);
           const resolveCount = (await DemoPluginCounters.getCounter({ hook: 'cacheKeyWillResolve' })).value;
-          const keyStartsCorrectly = typeof r?.key === 'string' && r!.key.startsWith('demo/');
-          const hasPrefixedKey = r?.key ? await scopedCache.has(r.key) : false;
+          const keyStartsCorrectly = typeof r?.cacheKey === 'string' && r!.cacheKey.startsWith('demo/');
+          const hasPrefixedKey = r?.cacheKey ? await scopedCache.has(r.cacheKey) : false;
           return {
             ok: keyStartsCorrectly && hasPrefixedKey && resolveCount >= 1,
-            data: { key: r?.key, resolveCount, hasPrefixedKey },
+            data: { cacheKey: r?.cacheKey, resolveCount, hasPrefixedKey },
           };
         } finally {
           await scopedCache.destroy();
@@ -2730,8 +2730,8 @@ const TestRunnerPage: React.FC = () => {
         const scopedCache = await createTestCache({ name: `put_url_${Date.now()}` });
         try {
           const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-          const key = await scopedCache.put(`${TEST_URL_A}?put=${Date.now()}`, data);
-          const entry = await scopedCache.getEntry(key);
+          const cacheKey = await scopedCache.put(`${TEST_URL_A}?put=${Date.now()}`, data);
+          const entry = await scopedCache.getEntry(cacheKey);
           return {
             ok:
               entry != null &&
@@ -2739,7 +2739,7 @@ const TestRunnerPage: React.FC = () => {
               entry.totalSize === 8 &&
               entry.requestDefaults?.refetchable === true,
             data: {
-              key,
+              cacheKey,
               totalSize: entry?.totalSize,
               complete: entry?.complete,
               refetchable: entry?.requestDefaults?.refetchable,
@@ -2757,8 +2757,8 @@ const TestRunnerPage: React.FC = () => {
         const scopedCache = await createTestCache({ name: `put_keyless_${Date.now()}` });
         try {
           const data = new Uint8Array([10, 20, 30, 40]);
-          const key = await scopedCache.put(null, data, { cacheKey: 'put-keyless' });
-          const entry = await scopedCache.getEntry(key);
+          const cacheKey = await scopedCache.put(null, data, { cacheKey: 'put-keyless' });
+          const entry = await scopedCache.getEntry(cacheKey);
           return {
             // Empty URL is the cross-SDK signal that the strategy
             // engine must NOT attempt a network refetch when this
@@ -2770,7 +2770,7 @@ const TestRunnerPage: React.FC = () => {
               entry.requestDefaults?.refetchable === false &&
               (!entry.url || entry.url === ''),
             data: {
-              key,
+              cacheKey,
               url: entry?.url,
               refetchable: entry?.requestDefaults?.refetchable,
             },
@@ -2786,14 +2786,14 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         const scopedCache = await createTestCache({ name: `put_defaults_${Date.now()}` });
         try {
-          const key = await scopedCache.put(`${TEST_URL_A}?put-defaults=${Date.now()}`, new Uint8Array([1, 2, 3]), {
+          const cacheKey = await scopedCache.put(`${TEST_URL_A}?put-defaults=${Date.now()}`, new Uint8Array([1, 2, 3]), {
               strategy: 'stale-while-revalidate',
               priority: 'high',
               ignoreServerHeaders: true,
               headers: { 'X-Test': 'put' },
               credentials: 'include',
             });
-          const entry = await scopedCache.getEntry(key);
+          const entry = await scopedCache.getEntry(cacheKey);
           const rd = entry?.requestDefaults;
           return {
             ok:
@@ -2839,7 +2839,7 @@ const TestRunnerPage: React.FC = () => {
         const scopedCache = await createTestCache({ name: `put_then_get_${Date.now()}` });
         try {
           const data = new Uint8Array([99, 98, 97, 96, 95]);
-          const key = await scopedCache.put(null, data, { cacheKey: 'put-then-get' });
+          const cacheKey = await scopedCache.put(null, data, { cacheKey: 'put-then-get' });
           // `cache-only` never touches the network, so a hit here proves the
           // put is readable through the normal get path and not just through
           // getEntry metadata.
@@ -2849,8 +2849,8 @@ const TestRunnerPage: React.FC = () => {
               r != null &&
               r.fromCache === true &&
               r.sizeBytes === 5 &&
-              r.key === key,
-            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, key: r?.key },
+              r.cacheKey === cacheKey,
+            data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, cacheKey: r?.cacheKey },
           };
         } finally {
           await scopedCache.destroy();
@@ -2939,17 +2939,17 @@ const TestRunnerPage: React.FC = () => {
           const signed = `${TEST_URL_A}?token=abc&v=1`;
           const resigned = `${TEST_URL_A}?token=zzz&v=9`;
           const first = await noQueryCache.get(signed);
-          const key = await noQueryCache.resolveCacheKey(signed);
-          const stored = await noQueryCache.has(key);
+          const cacheKey = await noQueryCache.resolveCacheKey(signed);
+          const stored = await noQueryCache.has(cacheKey);
           // A re-signed URL for the same asset is what this setting exists for.
           const second = await noQueryCache.get(resigned);
           return {
             ok:
               !!first &&
-              !key.includes('token=abc') &&
+              !cacheKey.includes('token=abc') &&
               stored === true &&
               second?.fromCache === true,
-            data: { key, stored: stored, secondFromCache: second?.fromCache },
+            data: { cacheKey, stored: stored, secondFromCache: second?.fromCache },
           };
         } finally {
           await noQueryCache.destroy();
@@ -3127,7 +3127,7 @@ const TestRunnerPage: React.FC = () => {
           const srcPath = uri.replace(/^file:\/\//, '');
 
           const url = `${TEST_URL_A}?put-file-copy=${Date.now()}`;
-          const key = await scopedCache.put(url, { path: srcPath, move: false });
+          const cacheKey = await scopedCache.put(url, { path: srcPath, move: false });
 
           let srcStillThere = false;
           try {
@@ -3136,7 +3136,7 @@ const TestRunnerPage: React.FC = () => {
           } catch {
             srcStillThere = false;
           }
-          const entry = await scopedCache.getEntry(key);
+          const entry = await scopedCache.getEntry(cacheKey);
           // Best-effort cleanup.
           try {
             await Filesystem.deleteFile({
@@ -3150,11 +3150,11 @@ const TestRunnerPage: React.FC = () => {
           void Encoding;
           return {
             ok:
-              key === url &&
+              cacheKey === url &&
               srcStillThere === true &&
               entry?.totalSize === 15 &&
               entry?.requestDefaults?.refetchable === true,
-            data: { key, srcStillThere, totalSize: entry?.totalSize },
+            data: { cacheKey, srcStillThere, totalSize: entry?.totalSize },
           };
         } finally {
           await scopedCache.destroy();
@@ -3184,7 +3184,7 @@ const TestRunnerPage: React.FC = () => {
           const srcPath = uri.replace(/^file:\/\//, '');
 
           const url = `${TEST_URL_A}?put-file-move=${Date.now()}`;
-          const key = await scopedCache.put(url, { path: srcPath, move: true });
+          const cacheKey = await scopedCache.put(url, { path: srcPath, move: true });
 
           let srcStillThere = false;
           try {
@@ -3193,13 +3193,13 @@ const TestRunnerPage: React.FC = () => {
           } catch {
             srcStillThere = false;
           }
-          const entry = await scopedCache.getEntry(key);
+          const entry = await scopedCache.getEntry(cacheKey);
           return {
             ok:
-              key === url &&
+              cacheKey === url &&
               srcStillThere === false &&
               entry?.totalSize === 7,
-            data: { key, srcStillThere, totalSize: entry?.totalSize },
+            data: { cacheKey, srcStillThere, totalSize: entry?.totalSize },
           };
         } finally {
           await scopedCache.destroy();
@@ -3224,16 +3224,16 @@ const TestRunnerPage: React.FC = () => {
       fn: async (): Promise<Result> => {
         await cache.clear();
         const handle = cache.get(TEST_URL_A);
-        // `key` is sync from creation - the Capacitor Handle resolves
+        // `cacheKey` is sync from creation - the Capacitor Handle resolves
         // it on the JS side before kicking off the native fetch so
         // listener attachment is race-free.
-        const keyAtCreate = handle.key;
+        const keyAtCreate = handle.cacheKey;
         const result = await handle;
         return {
-          ok: !!result && result.key === keyAtCreate,
+          ok: !!result && result.cacheKey === keyAtCreate,
           data: {
             keyAtCreate,
-            resolvedKey: result?.key,
+            resolvedCacheKey: result?.cacheKey,
             fromCache: result?.fromCache,
             hasSrc: typeof result?.src === 'string' && result.src.length > 0,
             status: handle.status,
@@ -3264,7 +3264,7 @@ const TestRunnerPage: React.FC = () => {
             percent: e.percent ?? 0,
             bytesReceived: e.bytesReceived ?? 0,
             totalBytes: e.totalBytes ?? 0,
-            keyMatches: e.key === handle.key,
+            keyMatches: e.cacheKey === handle.cacheKey,
           });
         });
         const result = await handle;
@@ -3299,10 +3299,10 @@ const TestRunnerPage: React.FC = () => {
           oncePromise,
         ]);
         return {
-          ok: !!entry && completedEvent.key === handle.key,
+          ok: !!entry && completedEvent.cacheKey === handle.cacheKey,
           data: {
-            entryKey: entry?.key,
-            completedKey: completedEvent.key,
+            entryKey: entry?.cacheKey,
+            completedKey: completedEvent.cacheKey,
             completedType: completedEvent.type,
           },
         };
@@ -3359,7 +3359,7 @@ const TestRunnerPage: React.FC = () => {
             cache.get(`${TEST_URL_A}?${token}=${i}&__delay_ms=150`),
           ),);
         const sizes = results.map((r) => r?.sizeBytes ?? 0);
-        const keys = new Set(results.map((r) => r?.key ?? ''));
+        const keys = new Set(results.map((r) => r?.cacheKey ?? ''));
         // Work waiting its turn must not mean work lost: a call that never
         // settles hangs the op until the flow times out, one that settles empty
         // fails here.
@@ -3432,11 +3432,11 @@ const TestRunnerPage: React.FC = () => {
         };
       },
     },
-    // The imperative counterpart to the case above: `cache.cancelDownload({ key })`
+    // The imperative counterpart to the case above: `cache.cancelDownload({ cacheKey })`
     // is a statement about the download, so every caller sharing it loses it.
     {
       id: 'cache-cancel-download-stops-sharers',
-      label: 'cancelDownload({ key }) stops a download for every caller sharing it',
+      label: 'cancelDownload({ cacheKey }) stops a download for every caller sharing it',
       fn: async (): Promise<Result> => {
         await cache.clear();
         const K = 3;
@@ -3444,7 +3444,7 @@ const TestRunnerPage: React.FC = () => {
         const startedAt = Date.now();
         const handles = Array.from({ length: K }, () => cache.get(url));
         await sleep(250);
-        await cache.cancelDownload(handles[0].key);
+        await cache.cancelDownload(handles[0].cacheKey);
         const settled = await Promise.all(
           handles.map(async (h) => {
             try {
@@ -3456,7 +3456,7 @@ const TestRunnerPage: React.FC = () => {
         );
         const elapsedMs = Date.now() - startedAt;
         const statuses = handles.map((h) => h.status);
-        const cached = await cache.has(handles[0].key);
+        const cached = await cache.has(handles[0].cacheKey);
         return {
           ok:
             !settled.includes('entry') &&
@@ -3546,7 +3546,7 @@ const TestRunnerPage: React.FC = () => {
         handle.setPriority('low');
         handle.setPriority('background');
         const entry = await handle;
-        return { ok: !!entry, data: { resolvedKey: entry?.key } };
+        return { ok: !!entry, data: { resolvedCacheKey: entry?.cacheKey } };
       },
     },
     {
@@ -3921,12 +3921,12 @@ const TestRunnerPage: React.FC = () => {
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
         // Key by URL: the player keys by URL, so a shared head requires it.
-        const key = url;
+        const cacheKey = url;
         const fileBytes = MEDIA.long.bytes;
         const TARGET = 256 * 1024;
         await cache.prefetchStream(url, { prefetchBytes: TARGET });
-        const cached = await waitCachedBytes(cache, key, TARGET);
-        const ranges = await cache.getBufferedRanges(key);
+        const cached = await waitCachedBytes(cache, cacheKey, TARGET);
+        const ranges = await cache.getBufferedRanges(cacheKey);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
         const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
@@ -3951,15 +3951,15 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
-        const key = url;
+        const cacheKey = url;
         const fileBytes = MEDIA.long.bytes;
         const durationSec = MEDIA.long.approxDurationSec;
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
         await cache.prefetchStream(url, { prefetchSeconds: SECONDS });
-        const cached = await waitCachedBytes(cache, key, minExpected);
-        const ranges = await cache.getBufferedRanges(key);
+        const cached = await waitCachedBytes(cache, cacheKey, minExpected);
+        const ranges = await cache.getBufferedRanges(cacheKey);
         const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
         const firstStart = ranges[0]?.fromBytes ?? -1;
         const ok =
@@ -3988,12 +3988,12 @@ const TestRunnerPage: React.FC = () => {
         try {
           await ctlReset();
           const url = mediaUrl(MEDIA.long.file);
-          const key = url;
+          const cacheKey = url;
           const fileBytes = MEDIA.long.bytes;
           // No per-call opts → inherit the cache-level default.
           await cfgCache.prefetchStream(url);
-          const cached = await waitCachedBytes(cfgCache, key, TARGET);
-          const ranges = await cfgCache.getBufferedRanges(key);
+          const cached = await waitCachedBytes(cfgCache, cacheKey, TARGET);
+          const ranges = await cfgCache.getBufferedRanges(cacheKey);
           const settled = await assertRequestsSettled(mediaPath(MEDIA.long.file));
           const firstStart = ranges[0]?.fromBytes ?? -1;
           const ok =
@@ -4020,10 +4020,10 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.long.file);
-        const key = url;
+        const cacheKey = url;
         const HEAD = 512 * 1024;
         await cache.prefetchStream(url, { prefetchBytes: HEAD });
-        const warmed = await waitCachedBytes(cache, key, HEAD);
+        const warmed = await waitCachedBytes(cache, cacheKey, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play
         return withVideoPlayer(
@@ -4177,12 +4177,12 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
-        const key = `logical-hls-${Date.now()}`;
+        const cacheKey = `logical-hls-${Date.now()}`;
         return withVideoPlayer(
-          { url, format: 'hls', downloadMode: 'progressive', cacheKey: key },
+          { url, format: 'hls', downloadMode: 'progressive', cacheKey: cacheKey },
           async ({ events, waitFor }) => {
             const live = await waitFor(() => events.maxTime >= 1, 45000);
-            const underKey = await compositeMemberIds(cache, key);
+            const underKey = await compositeMemberIds(cache, cacheKey);
             const underUrl = await compositeMemberIds(cache, url);
             const hasPlaylist = underKey.some((i) => i.includes('.m3u8') || i === 'manifest');
             const hasSegment = underKey.some((i) => i.includes('.ts'));
@@ -4211,15 +4211,15 @@ const TestRunnerPage: React.FC = () => {
         await cache.clear();
         await ctlReset();
         const url = mediaUrl(MEDIA.hls.file);
-        const key = `shared-hls-${Date.now()}`;
+        const cacheKey = `shared-hls-${Date.now()}`;
         let cachedSegs = 0;
         // Cold: play manifest A until the pinned variant's segments are cached.
         await withVideoPlayer(
-          { url: `${url}?sig=a`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: key },
+          { url: `${url}?sig=a`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: cacheKey },
           async () => {
             const start = Date.now();
             while (Date.now() - start < 45000) {
-              const ids = await compositeMemberIds(cache, key);
+              const ids = await compositeMemberIds(cache, cacheKey);
               cachedSegs = ids.filter((i) => i.includes('.ts')).length;
               if (cachedSegs >= 5) break;
               await sleep(500);
@@ -4230,7 +4230,7 @@ const TestRunnerPage: React.FC = () => {
         // Warm: play manifest B (different URL, same key) - segments must serve
         // from the shared entry, so zero .ts re-fetches.
         return withVideoPlayer(
-          { url: `${url}?sig=b`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: key },
+          { url: `${url}?sig=b`, format: 'hls', downloadMode: 'progressive', bitrate: 'highest', cacheKey: cacheKey },
           async ({ events, waitFor }) => {
             const live = await waitFor(() => events.maxTime >= 1, 45000);
             await sleep(1500);

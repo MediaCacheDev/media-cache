@@ -110,7 +110,7 @@ function toBackendEvent(
 
   return {
     type,
-    key: e.key,
+    cacheKey: e.cacheKey,
     sizeBytes,
     totalBytes,
     percent,
@@ -150,8 +150,8 @@ function attachHandleControls(
   handle: Handle,
 ): BackendHandle {
   const controls: BackendHandleControls = {
-    get key() {
-      return handle.key;
+    get cacheKey() {
+      return handle.cacheKey;
     },
     get url() {
       return url;
@@ -206,14 +206,14 @@ function attachHandleControls(
       const off = handle.onChange((state) =>
         cb({
           status: HANDLE_STATUS_MAP[state.status],
-          key: handle.key,
+          cacheKey: handle.cacheKey,
           src: state.src,
           error: state.error,
         }),
       );
       cb({
         status: HANDLE_STATUS_MAP[handle.status],
-        key: handle.key,
+        cacheKey: handle.cacheKey,
         src: handle.src,
         error: handle.error,
       });
@@ -364,10 +364,10 @@ export class JsMediaCache implements MediaCache {
     }
 
     // Every `blob:` src the handle settles on - the first and each SWR
-    // revalidation's - so `release(key)` can revoke them.
+    // revalidation's - so `release(cacheKey)` can revoke them.
     handle.onChange((state) => {
       const src = state.entry?.src;
-      if (src?.startsWith("blob:")) this._trackBlobSrc(state.entry!.metadata.key, src);
+      if (src?.startsWith("blob:")) this._trackBlobSrc(state.entry!.metadata.cacheKey, src);
     });
 
     // A withdrawn caller rejects, as on the native engine, even when the shared
@@ -379,7 +379,7 @@ export class JsMediaCache implements MediaCache {
         return {
         src: result.src,
         fromCache: result.fromCache,
-        key: result.metadata.key,
+        cacheKey: result.metadata.cacheKey,
         sizeBytes: result.metadata.size,
         data: () => result.data(),
         text: () => result.text(),
@@ -461,22 +461,22 @@ export class JsMediaCache implements MediaCache {
     return this._cache.put(url, data, putOptions);
   }
 
-  has(urlOrKey: string): Promise<boolean> {
-    return this._cache.has(urlOrKey);
+  has(urlOrCacheKey: string): Promise<boolean> {
+    return this._cache.has(urlOrCacheKey);
   }
 
-  invalidate(key: string): Promise<void> {
-    return this._cache.invalidate(key);
+  invalidate(cacheKey: string): Promise<void> {
+    return this._cache.invalidate(cacheKey);
   }
 
-  async release(key: string): Promise<void> {
-    for (const url of this._blobSrcs.get(key) ?? []) revokeBlobUrl(url);
-    this._blobSrcs.delete(key);
+  async release(cacheKey: string): Promise<void> {
+    for (const url of this._blobSrcs.get(cacheKey) ?? []) revokeBlobUrl(url);
+    this._blobSrcs.delete(cacheKey);
   }
 
-  private _trackBlobSrc(key: string, url: string): void {
-    let urls = this._blobSrcs.get(key);
-    if (!urls) this._blobSrcs.set(key, (urls = new Set()));
+  private _trackBlobSrc(cacheKey: string, url: string): void {
+    let urls = this._blobSrcs.get(cacheKey);
+    if (!urls) this._blobSrcs.set(cacheKey, (urls = new Set()));
     urls.add(url);
   }
 
@@ -488,20 +488,20 @@ export class JsMediaCache implements MediaCache {
     return this._cache.invalidateByTag(tag);
   }
 
-  pin(key: string): Promise<void> {
-    return this._cache.pin(key);
+  pin(cacheKey: string): Promise<void> {
+    return this._cache.pin(cacheKey);
   }
 
-  unpin(key: string): Promise<void> {
-    return this._cache.unpin(key);
+  unpin(cacheKey: string): Promise<void> {
+    return this._cache.unpin(cacheKey);
   }
 
   clear(): Promise<void> {
     return this._cache.clear();
   }
 
-  cancelDownload(key: string): Promise<void> {
-    return this._cache.cancelDownload(key);
+  cancelDownload(cacheKey: string): Promise<void> {
+    return this._cache.cancelDownload(cacheKey);
   }
 
   cancelAllDownloads(): Promise<void> {
@@ -553,17 +553,17 @@ export class JsMediaCache implements MediaCache {
     return entries.map(metadataToEntry);
   }
 
-  async listChunks(key: string): Promise<BackendCacheEntry[]> {
-    return (await this._cache.listChunks(key)).map(metadataToEntry);
+  async listChunks(cacheKey: string): Promise<BackendCacheEntry[]> {
+    return (await this._cache.listChunks(cacheKey)).map(metadataToEntry);
   }
 
-  async getEntry(key: string): Promise<BackendCacheEntry | null> {
-    const m = await this._cache.getEntry(key);
+  async getEntry(cacheKey: string): Promise<BackendCacheEntry | null> {
+    const m = await this._cache.getEntry(cacheKey);
     return m ? metadataToEntry(m) : null;
   }
 
-  getEntrySync(key: string): BackendCacheEntry | null {
-    const m = this._cache.getEntrySync(key);
+  getEntrySync(cacheKey: string): BackendCacheEntry | null {
+    const m = this._cache.getEntrySync(cacheKey);
     return m ? metadataToEntry(m) : null;
   }
 
@@ -576,16 +576,16 @@ export class JsMediaCache implements MediaCache {
   // because the JS core only answered this through a live `StreamHandle` -
   // which is no use to a caller asking about a video it is not playing. The
   // core reads it off the range manifest now, so web can answer too.
-  async getBufferedRanges(key: string): Promise<BackendByteRange[]> {
-    return this._cache.getBufferedRanges(key);
+  async getBufferedRanges(cacheKey: string): Promise<BackendByteRange[]> {
+    return this._cache.getBufferedRanges(cacheKey);
   }
 
-  getTotalSize(key: string): Promise<number> {
-    return this._cache.getTotalSize(key);
+  getTotalSize(cacheKey: string): Promise<number> {
+    return this._cache.getTotalSize(cacheKey);
   }
 
-  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
-    return this._cache.setVideoEvictionMode(key, mode);
+  setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean> {
+    return this._cache.setVideoEvictionMode(cacheKey, mode);
   }
 
   prefetchStream(url: string, options?: BackendStreamOptions): Promise<void> {
@@ -613,12 +613,12 @@ export class JsMediaCache implements MediaCache {
 
   // The core's `getFailure` is synchronous; the contract is async because the
   // native backend has a bridge in the way. Wrapping is free.
-  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
-    return this._cache.getFailure(urlOrKey);
+  async getFailure(urlOrCacheKey: string): Promise<FailureRecord | null> {
+    return this._cache.getFailure(urlOrCacheKey);
   }
 
-  async clearFailure(urlOrKey: string): Promise<boolean> {
-    return this._cache.clearFailure(urlOrKey);
+  async clearFailure(urlOrCacheKey: string): Promise<boolean> {
+    return this._cache.clearFailure(urlOrCacheKey);
   }
 
   async clearFailures(): Promise<number> {
@@ -681,12 +681,12 @@ export class JsMediaCache implements MediaCache {
     });
   }
 
-  async createVideoSource(key: string, url: string): Promise<BackendVideoSource> {
+  async createVideoSource(cacheKey: string, url: string): Promise<BackendVideoSource> {
     return { uri: url };
   }
 
   async readRange(
-    key: string,
+    cacheKey: string,
     start: number,
     end: number,
   ): Promise<ArrayBuffer | null> {
@@ -696,14 +696,14 @@ export class JsMediaCache implements MediaCache {
       );
     }
     // Layer-1 offset read over the composite entry - the JS-core equivalent of
-    // the native `readBlocking(key, start, end)` cross-mode read.
-    return this._cache.composite(key).readChunk(start, end - start);
+    // the native `readBlocking(cacheKey, start, end)` cross-mode read.
+    return this._cache.composite(cacheKey).readChunk(start, end - start);
   }
 
-  composite(parentKey: string): BackendCompositeEntry {
-    const members = this._cache.composite(parentKey).members();
+  composite(parentCacheKey: string): BackendCompositeEntry {
+    const members = this._cache.composite(parentCacheKey).members();
     return {
-      parentKey,
+      parentCacheKey,
       async write(
         memberId: string,
         data: ArrayBuffer | Uint8Array,
@@ -764,8 +764,8 @@ export class JsMediaCache implements MediaCache {
       async note(url: string, isManifest = false): Promise<void> {
         store.note(url, isManifest);
       },
-      async getParentKey(): Promise<string> {
-        return store.parentKey ?? "";
+      async getParentCacheKey(): Promise<string> {
+        return store.parentCacheKey ?? "";
       },
       async memberId(url: string, range?: BackendByteRange): Promise<string> {
         return store.memberId(url, range);

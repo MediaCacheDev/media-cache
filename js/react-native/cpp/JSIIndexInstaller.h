@@ -28,8 +28,8 @@ namespace mediacache::rn {
  *
  *   - `__mc_index.size(instanceId): number`
  *   - `__mc_index.keys(instanceId): string[]`
- *   - `__mc_index.get(instanceId, key): Entry | null`
- *   - `__mc_index.entries(instanceId): Array<[key, Entry]>`
+ *   - `__mc_index.get(instanceId, cacheKey): Entry | null`
+ *   - `__mc_index.entries(instanceId): Array<[cacheKey, Entry]>`
  *   - `__mc_index.stats(instanceId): Stats | null`
  *   - `__mc_index.metrics(instanceId): Metrics | null`
  *

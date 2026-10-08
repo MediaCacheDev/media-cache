@@ -22,11 +22,11 @@ function openDB(): Promise<IDBDatabase> {
 }
 
 const storage = {
-  async read(key: string): Promise<ArrayBuffer | null> {
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
-      const req = tx.objectStore(STORE_NAME).get(key);
+      const req = tx.objectStore(STORE_NAME).get(cacheKey);
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => reject(req.error);
     });

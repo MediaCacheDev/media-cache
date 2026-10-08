@@ -170,7 +170,7 @@ export type {
   MemberByteRange,
 } from "./video/video-member-store.js";
 
-export { createCacheStore, subscribeKeyThrottled } from "./state-store.js";
+export { createCacheStore, subscribeCacheKeyThrottled } from "./state-store.js";
 export type {
   CacheStore,
   CacheSnapshot,
@@ -179,7 +179,7 @@ export type {
   ResolveOptions,
   SignedUrlResult,
   SignedUrlResolver,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "./state-store.js";
 export {
   DEFAULT_CACHE_KEY,

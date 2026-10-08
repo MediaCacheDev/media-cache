@@ -34,7 +34,7 @@ export interface UseCachedMediaResult {
   /**
    * Raw version stamp (without the `#v=` prefix). Exposed for consumers that
    * forward `src` to a third-party component which normalises URIs and would
-   * strip the fragment - pass `version` as a `key` to force a remount instead.
+   * strip the fragment - pass `version` as a `cacheKey` to force a remount instead.
    */
   version: string | null;
   /** True while the entry is being resolved or downloaded. */
@@ -108,7 +108,7 @@ function toCachedMedia(storeEntry: StoreEntry, src: string, body: InMemoryBody |
     const res = await fetch(src);
     if (!res.ok) {
       throw new Error(
-        `[media-cache/react-native] Failed to read cached body for key "${storeEntry.key}" (src=${src}, status=${res.status})`,
+        `[media-cache/react-native] Failed to read cached body for key "${storeEntry.cacheKey}" (src=${src}, status=${res.status})`,
       );
     }
     return res;
@@ -172,7 +172,7 @@ function deriveStatus(
  *      in-memory cache and re-decodes the new on-disk bytes.
  *   2. **Idiomatic shape.** `{ src, version, loading, error, entry, refresh }`
  *      mirrors the web `useCachedMedia(url)` API.
- *   3. **Live progress / status** derived from `downloads[key]` instead of
+ *   3. **Live progress / status** derived from `downloads[cacheKey]` instead of
  *      sitting on the keyed entry - the entry only carries the durable
  *      `src` + `error` fields.
  *
@@ -185,8 +185,8 @@ export function useCachedMedia(
 ): UseCachedMediaResult {
   const store = useCacheStoreContext(options);
   const entry = useCachedEntry(url, options);
-  const key = options?.cacheKey ?? url ?? "";
-  const download = useCacheDownload(key, options);
+  const cacheKey = options?.cacheKey ?? url ?? "";
+  const download = useCacheDownload(cacheKey, options);
 
   const version = deriveVersion(entry);
   const src = entry?.src && version ? stampUri(entry.src, version) : entry?.src ?? null;
@@ -210,7 +210,7 @@ export function useCachedMedia(
   // `fetch()` before opening the file, so body methods still read the
   // correct bytes from disk. A network-only row may have an empty `src` and
   // still have a body.
-  const body = entry ? store.inMemoryBody?.(entry.key) ?? null : null;
+  const body = entry ? store.inMemoryBody?.(entry.cacheKey) ?? null : null;
   const cachedMedia = useMemo<CachedMedia | null>(
     () => (entry && (src || body) ? toCachedMedia(entry, src ?? "", body) : null),
     [entry, src, body],

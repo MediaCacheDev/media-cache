@@ -10,7 +10,7 @@ import type { CacheEntry } from "../types.js";
 
 function entry(over: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key: "https://cdn.test/a.bin",
+    cacheKey: "https://cdn.test/a.bin",
     url: "https://cdn.test/a.bin",
     filename: "a.bin",
     size: 100,

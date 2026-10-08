@@ -45,7 +45,7 @@ describe("file:// scheme on everything native returns", () => {
       src: NATIVE_PATH,
       fromCache: true,
       sizeBytes: 186463,
-      key: "logo",
+      cacheKey: "logo",
     });
 
     const media = await cache.get("https://cdn.example.com/logo.png");
@@ -77,7 +77,7 @@ describe("file:// scheme on everything native returns", () => {
       src: "http://127.0.0.1:8080/stream/abc.m3u8",
       fromCache: false,
       sizeBytes: 0,
-      key: "stream",
+      cacheKey: "stream",
     });
 
     const media = await cache.get("https://cdn.example.com/abc.m3u8");

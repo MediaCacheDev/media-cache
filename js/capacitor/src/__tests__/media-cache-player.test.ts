@@ -57,7 +57,7 @@ function makePlugin(playerId = 'p1', cacheKey = 'k1'): MockPlugin {
     destroyPlayer: vi.fn(async () => {}),
     playerPlay: vi.fn(async () => {}),
     playerPause: vi.fn(async () => {}),
-    get: vi.fn(async () => ({ result: { src: '', fromCache: false, sizeBytes: 0, key: '' } })),
+    get: vi.fn(async () => ({ result: { src: '', fromCache: false, sizeBytes: 0, cacheKey: '' } })),
   };
 }
 
@@ -281,7 +281,7 @@ describe('<media-cache-player> on the native engine', () => {
       src: 'capacitor://localhost/_capacitor_file_/clip',
       fromCache: false,
       sizeBytes: 1,
-      key: 'clip-v1',
+      cacheKey: 'clip-v1',
     });
     const el = makeElement(nativeCache(plugin), {
       'playback-mode': 'download',

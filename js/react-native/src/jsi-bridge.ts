@@ -21,7 +21,7 @@
  *      - Zero-copy: returns an `ArrayBuffer` backed by an mmap'd C++
  *        buffer.
  *
- *   2. Native bridge fallback (`nm.readBytes(instanceId, key)`)
+ *   2. Native bridge fallback (`nm.readBytes(instanceId, cacheKey)`)
  *      - Standard async TurboModule / RCT_EXPORT_METHOD returning a
  *        base64 string. JS decodes once on receipt.
  *      - Always correct - works on every RN runtime that loads the
@@ -91,20 +91,20 @@ type WriteBytesJSI = (
  */
 type ReadRangeJSI = (
   instanceId: number,
-  key: string,
+  cacheKey: string,
   start: number,
   end: number,
 ) => ArrayBuffer | null;
 /** Synchronous JSI host fn reading a composite member's bytes (or `null`). */
 type CompositeReadJSI = (
   instanceId: number,
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
 ) => ArrayBuffer | null;
 /** Synchronous JSI host fn writing a composite member's bytes (zero-copy). */
 type CompositeWriteJSI = (
   instanceId: number,
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
   data: ArrayBuffer,
   ttlSec: number,
@@ -137,7 +137,7 @@ interface InstallableNativeModule {
 }
 
 /** A bound bridge reader: takes a cache key, returns base64-encoded bytes. */
-export type BridgeReader = (key: string) => Promise<string>;
+export type BridgeReader = (cacheKey: string) => Promise<string>;
 
 let installAttempted = false;
 let installResult = false;
@@ -248,14 +248,14 @@ export function base64ToArrayBuffer(b64: string): ArrayBuffer {
  * reflects a real corruption / lifecycle bug the caller needs to see.
  *
  * @param src           The `file://`-or-http(s) URI the native get() returned.
- * @param key           The canonical cache key - used for bridge reads.
+ * @param cacheKey           The canonical cache key - used for bridge reads.
  * @param bridgeReader  Optional async base64 reader bound to the current
  *                      cache instance. Pass `undefined` for environments
  *                      with no native module (web unit tests, Capacitor).
  */
 export async function readCachedBytes(
   src: string,
-  key: string,
+  cacheKey: string,
   bridgeReader?: BridgeReader,
 ): Promise<ArrayBuffer> {
   // Tier 1: JSI fast path - it maps a file, so an empty `src` (a storage
@@ -266,7 +266,7 @@ export async function readCachedBytes(
   }
   // Tier 2: native bridge fallback (RN, both arches, all engines).
   if (bridgeReader) {
-    const b64 = await bridgeReader(key);
+    const b64 = await bridgeReader(cacheKey);
     return base64ToArrayBuffer(b64);
   }
   // Tier 3: fetch - last resort, web/Capacitor only. RN's fetch can't
@@ -275,7 +275,7 @@ export async function readCachedBytes(
   const res = await fetch(src);
   if (!res.ok) {
     throw new Error(
-      `[media-cache] Failed to read cached body for key "${key}" (src=${src}, status=${res.status})`,
+      `[media-cache] Failed to read cached body for key "${cacheKey}" (src=${src}, status=${res.status})`,
     );
   }
   return res.arrayBuffer();
@@ -302,7 +302,7 @@ const HELD_BODY_TOKEN = Symbol('mediacache.heldBodyToken');
 /**
  * Ties the native body under `token` to `owner`: when JS collects `owner`, the
  * keeper goes with it and native frees the body. Without JSI the body lives
- * until `handle.release()` or `cache.release(key)`.
+ * until `handle.release()` or `cache.release(cacheKey)`.
  */
 export function holdBodyWhileReachable(owner: object, token: string): void {
   Object.defineProperty(owner, HELD_BODY_TOKEN, { value: token });
@@ -317,7 +317,7 @@ export function heldBodyTokenOf(owner: object | null | undefined): string | unde
 
 /** Bridge fallback for a byte-range read: base64 bytes (or `""` when absent). */
 export type RangeBridgeReader = (
-  key: string,
+  cacheKey: string,
   start: number,
   end: number,
 ) => Promise<string>;
@@ -330,16 +330,16 @@ export type RangeBridgeReader = (
  */
 export async function readRangeBytes(
   instanceId: number,
-  key: string,
+  cacheKey: string,
   start: number,
   end: number,
   bridge?: RangeBridgeReader,
 ): Promise<ArrayBuffer | null> {
   if (typeof globalThis.__mc_readRange === 'function') {
-    return globalThis.__mc_readRange(instanceId, key, start, end);
+    return globalThis.__mc_readRange(instanceId, cacheKey, start, end);
   }
   if (bridge) {
-    const b64 = await bridge(key, start, end);
+    const b64 = await bridge(cacheKey, start, end);
     return b64 ? base64ToArrayBuffer(b64) : null;
   }
   return null;
@@ -347,12 +347,12 @@ export async function readRangeBytes(
 
 /** Bridge fallback for a composite member read: base64 bytes (`""` = absent). */
 export type CompositeReadBridge = (
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
 ) => Promise<string>;
 /** Bridge fallback for a composite member write: base64-encoded bytes. */
 export type CompositeWriteBridge = (
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
   dataBase64: string,
   ttlSec: number,
@@ -364,15 +364,15 @@ export type CompositeWriteBridge = (
  */
 export async function compositeReadBytes(
   instanceId: number,
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
   bridge?: CompositeReadBridge,
 ): Promise<ArrayBuffer | null> {
   if (typeof globalThis.__mc_compositeReadMember === 'function') {
-    return globalThis.__mc_compositeReadMember(instanceId, parentKey, memberId);
+    return globalThis.__mc_compositeReadMember(instanceId, parentCacheKey, memberId);
   }
   if (bridge) {
-    const b64 = await bridge(parentKey, memberId);
+    const b64 = await bridge(parentCacheKey, memberId);
     return b64 ? base64ToArrayBuffer(b64) : null;
   }
   return null;
@@ -384,7 +384,7 @@ export async function compositeReadBytes(
  */
 export async function compositeWriteBytes(
   instanceId: number,
-  parentKey: string,
+  parentCacheKey: string,
   memberId: string,
   data: ArrayBuffer,
   ttlSec: number,
@@ -392,11 +392,11 @@ export async function compositeWriteBytes(
   bridge?: CompositeWriteBridge,
 ): Promise<void> {
   if (typeof globalThis.__mc_compositeWriteMember === 'function') {
-    globalThis.__mc_compositeWriteMember(instanceId, parentKey, memberId, data, ttlSec);
+    globalThis.__mc_compositeWriteMember(instanceId, parentCacheKey, memberId, data, ttlSec);
     return;
   }
   if (bridge) {
-    await bridge(parentKey, memberId, encodeBase64(new Uint8Array(data)), ttlSec);
+    await bridge(parentCacheKey, memberId, encodeBase64(new Uint8Array(data)), ttlSec);
     return;
   }
   throw new Error(

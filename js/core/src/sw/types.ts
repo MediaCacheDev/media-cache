@@ -5,9 +5,9 @@
  * so both sides share the same underlying database/bucket.
  */
 export interface SWStorageAdapter {
-  read(key: string): Promise<ArrayBuffer | null>;
+  read(cacheKey: string): Promise<ArrayBuffer | null>;
   /** Return the stored Content-Type for a key (e.g. from a `.meta` sidecar). */
-  readContentType?(key: string): Promise<string | null>;
+  readContentType?(cacheKey: string): Promise<string | null>;
 }
 
 /**
@@ -57,7 +57,7 @@ export interface SWRangeStorageConfig {
    * Map request URL to the cache key. **Must** produce the same key the main
    * thread used with `cache.stream()`. Default: identity.
    *
-   * Note: when `handle.src` carries a `?__mck=<key>` tag (custom cache key or a
+   * Note: when `handle.src` carries a `?__mck=<cacheKey>` tag (custom cache key or a
    * URL-less signed stream), that key wins over `resolveKey` - the SW routes by
    * the page-supplied key directly.
    *
@@ -84,7 +84,7 @@ export interface SWRangeStorageConfig {
    * For statically-known keys whose refresh *logic* differs (e.g. a different
    * backend). Dynamic keys belong on `resolveSignedUrl` (it receives the key).
    */
-  resolveSignedUrlByKey?: Record<
+  resolveSignedUrlByCacheKey?: Record<
     string,
     import("../types.js").SignedUrlResolver
   >;
@@ -138,7 +138,7 @@ export interface SWHandlerConfig {
   cacheName?: string;
   /**
    * Optional generic storage adapter for serving cached data. When provided,
-   * the handler reads via `storage.read(key)` and wraps the result in a
+   * the handler reads via `storage.read(cacheKey)` and wraps the result in a
    * Response. This allows using any StorageAdapter (IndexedDB, OPFS, etc.)
    * with the SW.
    *
@@ -163,7 +163,7 @@ export interface SWHandlerConfig {
   excludePatterns?: (string | RegExp)[];
   /**
    * Transform the incoming request URL into the cache key that media-cache
-   * used when storing the data. The result is fed into `keyToUrl()` to look
+   * used when storing the data. The result is fed into `cacheKeyToUrl()` to look
    * up the synthetic Cache API entry.
    *
    * Default: identity (uses the full request URL as the key).

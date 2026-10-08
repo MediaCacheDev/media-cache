@@ -530,7 +530,7 @@ export interface WarmVideoSectionOptions extends GetOptions {
 
 /** Result of `cache.warmVideoSection(url, opts)`. */
 export interface WarmVideoSectionResult {
-  parentKey: string;
+  parentCacheKey: string;
   format: 'hls' | 'dash';
   membersWarmed: number;
   membersFailed: number;
@@ -555,7 +555,7 @@ export interface SignedUrlResult {
  * (Bucket B4) - wrap a bare URL with `{ url }`.
  */
 export type SignedUrlResolver = (
-  key: string,
+  cacheKey: string,
 ) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /**
@@ -572,7 +572,7 @@ export interface CachedMediaWire {
   src: string;
   fromCache: boolean;
   sizeBytes: number;
-  key: string;
+  cacheKey: string;
 }
 
 /**
@@ -608,7 +608,7 @@ export interface CachedMedia extends CachedMediaWire {
   src: string;
   fromCache: boolean;
   sizeBytes: number;
-  key: string;
+  cacheKey: string;
 
   /**
    * Read the cached body as raw bytes (like `Response.arrayBuffer()`).
@@ -674,7 +674,7 @@ export interface RequestDefaults {
 }
 
 export interface CacheEntry {
-  key: string;
+  cacheKey: string;
   url: string;
   totalSize: number;
   cachedBytes: number;
@@ -779,7 +779,7 @@ export interface CompositeMemberInfo {
  * exactly like {@link MediaCache.get}/`put`.
  */
 export interface CompositeCache {
-  readonly parentKey: string;
+  readonly parentCacheKey: string;
   /** Persist a member's bytes. `ttlSec` `-1` (default) = inherit cache default. */
   write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
   /** Member bytes, or `null` if unknown / not fully present. */
@@ -907,7 +907,7 @@ export interface VideoMemberStore {
    */
   note(url: string, isManifest?: boolean): Promise<void>;
   /** Resolved parent key (empty string until the first note/fetch). */
-  getParentKey(): Promise<string>;
+  getParentCacheKey(): Promise<string>;
   /** Member id for `url` (+ optional half-open `[fromBytes,toBytes)` byte range). */
   memberId(url: string, range?: ByteRange): Promise<string>;
   /** Cache read honouring strategy; `null` on miss / network-first|only gate. */
@@ -986,7 +986,7 @@ export interface SyncResult {
 
 export interface CacheEvent {
   type: EventType;
-  key: string;
+  cacheKey: string;
   /**
    * The entry's size - except on `downloadProgress`, where it carries
    * {@link bytesReceived}, as the shared `MediaCache` contract defines it.
@@ -1238,8 +1238,8 @@ export interface NativeMediaCacheConfig {
    *    (e.g. `<dir>/cdn.example.com/team/img.png`). Matches the JS Node
    *    adapter byte-for-byte.
    * - `"flat"`: every entry shares one directory; basename becomes the
-   *    file (collision-resolved with an `-<8-hex(key)>` suffix).
-   * - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex(key)>/<file>`).
+   *    file (collision-resolved with an `-<8-hex(cacheKey)>` suffix).
+   * - `"hashed"`: legacy opaque shape (`<dir>/<fnv1a64-hex(cacheKey)>/<file>`).
    *
    * The `name`/`location`/`basePath` config fields decide *where the cache
    * root lives*; `layout` decides *how each entry is laid out below it*.
@@ -1476,7 +1476,7 @@ export type DownloadMode = 'progressive' | 'full';
 
 export interface StreamingSessionInfo {
   sessionId: number;
-  key: string;
+  cacheKey: string;
 }
 
 /**
@@ -1490,7 +1490,7 @@ export interface StreamingSessionInfo {
  */
 export interface StreamHandle {
   readonly sessionId: number;
-  readonly key: string;
+  readonly cacheKey: string;
   getBufferedRanges(): Promise<ByteRange[]>;
   getTotalSize(): Promise<number>;
   requestRange(start: number, end: number): void;
@@ -1699,12 +1699,12 @@ export interface MediaCacheNativeModule {
    * older native module builds (or non-RN test mocks) may not implement it.
    * See {@link readCachedBytes} for the priority chain.
    */
-  readBytes?: (instanceId: number, key: string) => Promise<string>;
+  readBytes?: (instanceId: number, cacheKey: string) => Promise<string>;
 
   /** Bridge fallback for a held body (base64); see {@link HeldBodyReply}. */
   readHeldBody?: (token: string) => Promise<string>;
-  /** Frees every held body handed out for `key`. */
-  releaseHeldBodies?: (instanceId: number, key: string) => void;
+  /** Frees every held body handed out for `cacheKey`. */
+  releaseHeldBodies?: (instanceId: number, cacheKey: string) => void;
   /** Frees the one held body under `token`. */
   releaseHeldBody?: (token: string) => void;
 
@@ -1735,10 +1735,10 @@ export interface MediaCacheNativeModule {
     move: boolean,
     options: Record<string, unknown>,
   ): Promise<string>;
-  has(instanceId: number, key: string): Promise<boolean>;
-  invalidate(instanceId: number, key: string): Promise<void>;
-  pin(instanceId: number, key: string): Promise<void>;
-  unpin(instanceId: number, key: string): Promise<void>;
+  has(instanceId: number, cacheKey: string): Promise<boolean>;
+  invalidate(instanceId: number, cacheKey: string): Promise<void>;
+  pin(instanceId: number, cacheKey: string): Promise<void>;
+  unpin(instanceId: number, cacheKey: string): Promise<void>;
   /** Flush coalesced index changes to the backing store now (§5.6). */
   flushIndex(instanceId: number): Promise<void>;
   /**
@@ -1759,20 +1759,20 @@ export interface MediaCacheNativeModule {
   metrics(instanceId: number): Promise<CacheMetrics>;
   resetMetrics(instanceId: number): Promise<void>;
   listAll(instanceId: number): Promise<CacheEntry[]>;
-  getEntry(instanceId: number, key: string): Promise<CacheEntry | null>;
+  getEntry(instanceId: number, cacheKey: string): Promise<CacheEntry | null>;
   /** {@link getEntry}, blocking: the entry as JSON, `"null"` when absent. */
-  getEntrySync(instanceId: number, key: string): string;
-  getFailure(instanceId: number, urlOrKey: string): Promise<FailureRecord | null>;
-  clearFailure(instanceId: number, urlOrKey: string): Promise<boolean>;
+  getEntrySync(instanceId: number, cacheKey: string): string;
+  getFailure(instanceId: number, urlOrCacheKey: string): Promise<FailureRecord | null>;
+  clearFailure(instanceId: number, urlOrCacheKey: string): Promise<boolean>;
   clearFailures(instanceId: number): Promise<number>;
-  listChunks(instanceId: number, key: string): Promise<CacheEntry[]>;
-  setVideoEvictionMode(instanceId: number, key: string, mode: string): Promise<boolean>;
+  listChunks(instanceId: number, cacheKey: string): Promise<CacheEntry[]>;
+  setVideoEvictionMode(instanceId: number, cacheKey: string, mode: string): Promise<boolean>;
   /**
    * `removeOrphans` is three-state because the bridge cannot carry `undefined`:
    * negative = "unspecified, use the configured policy", 0 = false, 1 = true.
    */
   sync(instanceId: number, removeOrphans: number): Promise<SyncResult>;
-  cancelDownload(instanceId: number, key: string): Promise<void>;
+  cancelDownload(instanceId: number, cacheKey: string): Promise<void>;
   /**
    * Withdraw one caller's interest - the `requestId` its `get` carried - so the
    * download stops only if nobody else is waiting on it. Optional in the runtime
@@ -1780,7 +1780,7 @@ export interface MediaCacheNativeModule {
    * `Handle.cancel` falls back to `cancelDownload` when it is missing, which is
    * the pre-refcount behaviour.
    */
-  cancelDownloadRequest?(instanceId: number, key: string, requestId: number): Promise<void>;
+  cancelDownloadRequest?(instanceId: number, cacheKey: string, requestId: number): Promise<void>;
   cancelAllDownloads(instanceId: number): Promise<void>;
   /**
    * Reprioritise an in-flight download (added with the unified
@@ -1789,22 +1789,22 @@ export interface MediaCacheNativeModule {
    * the symbol don't trip a hard crash - the JS `Handle.setPriority`
    * silently no-ops when this is missing.
    */
-  setPriority?(instanceId: number, key: string, priority: number): Promise<void>;
+  setPriority?(instanceId: number, cacheKey: string, priority: number): Promise<void>;
   /**
    * Resolve the cache key for `(url, options)` *without* dispatching
    * a fetch. Optional for the same reason as `setPriority` - JS falls
    * back to URL-as-key when the bridge is older than the Handle API.
    */
   resolveCacheKey?(instanceId: number, url: string, options: Record<string, unknown>): Promise<string>;
-  createVideoSource(instanceId: number, key: string, url: string): Promise<VideoSource>;
+  createVideoSource(instanceId: number, cacheKey: string, url: string): Promise<VideoSource>;
   on(instanceId: number, eventType: number): Promise<number>;
   /**
-   * As {@link on}, but scoped to one cache `key` - the C++ core's per-key
-   * listener index (`EventEmitter::onForKey`), which Swift and Kotlin have
+   * As {@link on}, but scoped to one cache `cacheKey` - the C++ core's per-key
+   * listener index (`EventEmitter::onForCacheKey`), which Swift and Kotlin have
    * always used and this bridge did not.
    *
    * What this buys is producer gating, not cheaper delivery. The core checks
-   * `hasListenersFor(type, key)` before computing an event, so a cache-wide
+   * `hasListenersFor(type, cacheKey)` before computing an event, so a cache-wide
    * subscription satisfies it for *every* key: one `downloadProgress`
    * subscriber made every concurrent download produce and ship progress, all
    * discarded by the key filter on this side. Scoped to a key, the rest do no
@@ -1813,34 +1813,34 @@ export interface MediaCacheNativeModule {
    * Optional - older native binaries lack it, and `MediaCache` falls back to
    * {@link on} with the same JS-side key filter.
    */
-  onForKey?(instanceId: number, eventType: number, key: string): Promise<number>;
+  onForCacheKey?(instanceId: number, eventType: number, cacheKey: string): Promise<number>;
   removeListener(instanceId: number, id: number): void;
 
   /**
    * Retune the *producer* cadence of a progress event stream (design §10).
    * `kind` selects the stream (`0` = downloadProgress, `1` = cacheProgress),
-   * `key` is the cache key or `"*"` for a global floor, `intervalMs` is the
+   * `cacheKey` is the cache key or `"*"` for a global floor, `intervalMs` is the
    * resolved emit interval and `minBytes` the resolved byte-advance (`-1`
    * inherits the configured default). Fire-and-forget. Optional so older native
    * module builds (without cadence support) degrade gracefully - the JS layer
    * calls it through `?.` and the per-subscriber JS throttle still applies.
    */
-  setProgressCadence?(instanceId: number, kind: number, key: string, intervalMs: number, minBytes: number): void;
+  setProgressCadence?(instanceId: number, kind: number, cacheKey: string, intervalMs: number, minBytes: number): void;
   /** Remove a cadence override set via {@link setProgressCadence}; relaxes to the default. */
-  clearProgressCadence?(instanceId: number, kind: number, key: string): void;
+  clearProgressCadence?(instanceId: number, kind: number, cacheKey: string): void;
 
-  createStreamingSession(instanceId: number, key: string, url: string, downloadMode: number, cacheStrategy: string): Promise<number>;
-  createStreamingSessionWithOptions(instanceId: number, key: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
+  createStreamingSession(instanceId: number, cacheKey: string, url: string, downloadMode: number, cacheStrategy: string): Promise<number>;
+  createStreamingSessionWithOptions(instanceId: number, cacheKey: string, url: string, downloadMode: number, options: Record<string, unknown>): Promise<number>;
   /**
    * Feed-style stream prefetch (native analogue of web `cache.stream()` without
-   * `attach()`): registers `key` as a first-class entry and warms just its head,
+   * `attach()`): registers `cacheKey` as a first-class entry and warms just its head,
    * then forgets it - no session handle is returned. Optional so older native
    * modules without the symbol degrade gracefully.
    */
-  prefetchStream?(instanceId: number, key: string, url: string, bytes: number, seconds: number, options: Record<string, unknown>): Promise<void>;
+  prefetchStream?(instanceId: number, cacheKey: string, url: string, bytes: number, seconds: number, options: Record<string, unknown>): Promise<void>;
   destroyStreamingSession(instanceId: number, sessionId: number): Promise<void>;
-  getBufferedRanges(instanceId: number, key: string): Promise<ByteRange[]>;
-  getTotalSize(instanceId: number, key: string): Promise<number>;
+  getBufferedRanges(instanceId: number, cacheKey: string): Promise<ByteRange[]>;
+  getTotalSize(instanceId: number, cacheKey: string): Promise<number>;
   requestRange(instanceId: number, sessionId: number, start: number, end: number): void;
   sessionPlayerIdle(instanceId: number, sessionId: number): void;
 
@@ -1849,27 +1849,27 @@ export interface MediaCacheNativeModule {
   // the new-arch JSI host fns (`__mc_readRange` / `__mc_compositeReadMember` /
   // `__mc_compositeWriteMember`) are the zero-copy fast path checked first.
 
-  /** Base64 bytes of `[fromBytes,toBytes)` from `key`, or `""` when not fully present. */
-  readRange?(instanceId: number, key: string, start: number, end: number): Promise<string>;
+  /** Base64 bytes of `[fromBytes,toBytes)` from `cacheKey`, or `""` when not fully present. */
+  readRange?(instanceId: number, cacheKey: string, start: number, end: number): Promise<string>;
   compositeWriteMember?(
     instanceId: number,
-    parentKey: string,
+    parentCacheKey: string,
     memberId: string,
     dataBase64: string,
     ttlSec: number,
   ): Promise<void>;
   /** Base64 member bytes, or `""` when unknown / not fully present. */
-  compositeReadMember?(instanceId: number, parentKey: string, memberId: string): Promise<string>;
-  compositeHasMember?(instanceId: number, parentKey: string, memberId: string): Promise<boolean>;
-  compositeListMembers?(instanceId: number, parentKey: string): Promise<CompositeMemberInfo[]>;
-  compositeEvictMember?(instanceId: number, parentKey: string, memberId: string): Promise<void>;
+  compositeReadMember?(instanceId: number, parentCacheKey: string, memberId: string): Promise<string>;
+  compositeHasMember?(instanceId: number, parentCacheKey: string, memberId: string): Promise<boolean>;
+  compositeListMembers?(instanceId: number, parentCacheKey: string): Promise<CompositeMemberInfo[]>;
+  compositeEvictMember?(instanceId: number, parentCacheKey: string, memberId: string): Promise<void>;
   // Layer-1 offset chunks. Optional so older native modules degrade gracefully.
-  compositeWriteChunk?(instanceId: number, key: string, offset: number, dataBase64: string): Promise<void>;
+  compositeWriteChunk?(instanceId: number, cacheKey: string, offset: number, dataBase64: string): Promise<void>;
   /** Base64 bytes of `[offset, offset+length)`, or `""` when not fully present. */
-  compositeReadChunk?(instanceId: number, key: string, offset: number, length: number): Promise<string>;
+  compositeReadChunk?(instanceId: number, cacheKey: string, offset: number, length: number): Promise<string>;
   /** Flat `[start0, end0, start1, end1, …]` of cached byte ranges. */
-  compositeGetRanges?(instanceId: number, key: string): Promise<number[]>;
-  compositeEvictChunk?(instanceId: number, key: string, offset: number, length: number): Promise<void>;
+  compositeGetRanges?(instanceId: number, cacheKey: string): Promise<number[]>;
+  compositeEvictChunk?(instanceId: number, cacheKey: string, offset: number, length: number): Promise<void>;
 
   // ── Per-video member store (stateful native handle) ──
   // Optional so older native modules without the symbols degrade gracefully.
@@ -1882,7 +1882,7 @@ export interface MediaCacheNativeModule {
   createVideoMemberStore?(instanceId: number, config: Record<string, unknown>): Promise<number>;
   destroyVideoMemberStore?(instanceId: number, storeId: number): Promise<void>;
   videoMemberNote?(instanceId: number, storeId: number, url: string, isManifest: boolean): Promise<void>;
-  videoMemberParentKey?(instanceId: number, storeId: number): Promise<string>;
+  videoMemberParentCacheKey?(instanceId: number, storeId: number): Promise<string>;
   /** `fromBytes`/`toBytes` of `-1` mean "no range". */
   videoMemberMemberId?(instanceId: number, storeId: number, url: string, fromBytes: number, toBytes: number): Promise<string>;
   /** Base64 member bytes, or `""` on miss / strategy gate. */

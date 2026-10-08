@@ -82,10 +82,10 @@ describe("JsMediaCache - real integration", () => {
     });
 
     it("has returns true after get, false before", async () => {
-      const key = URL_A;
-      expect(await backend.has(key)).toBe(false);
+      const cacheKey = URL_A;
+      expect(await backend.has(cacheKey)).toBe(false);
       await backend.get(URL_A);
-      const entry = await backend.getEntry(key);
+      const entry = await backend.getEntry(cacheKey);
       expect(entry).not.toBeNull();
     });
 
@@ -193,7 +193,7 @@ describe("JsMediaCache - real integration", () => {
       const [remembered, suppressed] = events;
       expect(remembered).toMatchObject({
         type: "failureRemembered",
-        key: URL_A,
+        cacheKey: URL_A,
         httpStatus: 404,
         consecutiveFailures: 1,
       });
@@ -233,7 +233,7 @@ describe("JsMediaCache - real integration", () => {
       await b.get(URL_B);
       const entries = await b.listAll();
       expect(entries.length).toBe(2);
-      const keys = entries.map((e) => e.key);
+      const keys = entries.map((e) => e.cacheKey);
       expect(keys).toContain(URL_A);
       expect(keys).toContain(URL_B);
       b.destroy();
@@ -247,7 +247,7 @@ describe("JsMediaCache - real integration", () => {
       await backend.get(URL_A);
       const entry = await backend.getEntry(URL_A);
       expect(entry).not.toBeNull();
-      expect(entry!.key).toBe(URL_A);
+      expect(entry!.cacheKey).toBe(URL_A);
       expect(entry!.totalSize).toBe(BODY.byteLength);
       expect(entry!.complete).toBe(true);
     });
@@ -322,8 +322,8 @@ describe("JsMediaCache - real integration", () => {
      * in the RN binding and only ever ran on the *native* path.
      */
     class FileBackedStorage extends MemoryStorageAdapter {
-      getFilePath(key: string): string {
-        return `/var/mobile/Containers/Data/cache/${encodeURIComponent(key)}`;
+      getFilePath(cacheKey: string): string {
+        return `/var/mobile/Containers/Data/cache/${encodeURIComponent(cacheKey)}`;
       }
     }
 
@@ -402,7 +402,7 @@ describe("JsMediaCache - real integration", () => {
         const first = b.get(URL_A);
         const second = b.get(URL_A);
         await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-        await b.cancelDownload(first.key);
+        await b.cancelDownload(first.cacheKey);
         await expect(first).rejects.toMatchObject({ name: "AbortError" });
         await expect(second).rejects.toMatchObject({ name: "AbortError" });
         expect(first.status).toBe("cancelled");
@@ -483,10 +483,10 @@ describe("JsMediaCache - real integration", () => {
 
     it("getEntrySync / getMetadataSync answer in the facade shape", async () => {
       await backend.get(URL_A);
-      const byKey = backend.getEntrySync(URL_A);
-      expect(byKey).toMatchObject({ key: URL_A, cachedBytes: BODY.byteLength, complete: true });
-      expect(byKey).not.toHaveProperty("bytesReceived");
-      expect(backend.getMetadataSync(URL_A)).toEqual(byKey);
+      const byCacheKey = backend.getEntrySync(URL_A);
+      expect(byCacheKey).toMatchObject({ cacheKey: URL_A, cachedBytes: BODY.byteLength, complete: true });
+      expect(byCacheKey).not.toHaveProperty("bytesReceived");
+      expect(backend.getMetadataSync(URL_A)).toEqual(byCacheKey);
       expect(backend.getEntrySync("https://cdn.test/absent")).toBeNull();
     });
 
@@ -548,7 +548,7 @@ describe("JsMediaCache - real integration", () => {
     });
 
     it("warmVideoSection hands the core the window over the request options", async () => {
-      const result = { parentKey: "p", format: "hls" as const, membersWarmed: 3, membersFailed: 0 };
+      const result = { parentCacheKey: "p", format: "hls" as const, membersWarmed: 3, membersFailed: 0 };
       const spy = vi.spyOn(backend._core, "warmVideoSection").mockResolvedValue(result);
       await expect(
         backend.warmVideoSection("https://cdn.test/v.m3u8", {
@@ -586,7 +586,7 @@ describe("JsMediaCache - real integration", () => {
       };
       const b = new JsMediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
       const handle = {
-        key: "clip",
+        cacheKey: "clip",
         getBufferedRanges: async () => [],
         getTotalSize: async () => 0,
         destroy: async () => {},

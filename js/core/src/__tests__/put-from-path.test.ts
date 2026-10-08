@@ -65,8 +65,8 @@ describe("MediaCache.put({ path }) - file-path input", () => {
     it("copy mode leaves source in place", async () => {
       const src = await makeSourceFile(scratch, "payload-bytes-here");
 
-      const key = await cache.put("https://cdn.example.com/file-copy.bin", { path: src });
-      expect(key).toBe("https://cdn.example.com/file-copy.bin");
+      const cacheKey = await cache.put("https://cdn.example.com/file-copy.bin", { path: src });
+      expect(cacheKey).toBe("https://cdn.example.com/file-copy.bin");
 
       // Source untouched.
       const srcStat = await stat(src);
@@ -80,11 +80,11 @@ describe("MediaCache.put({ path }) - file-path input", () => {
     it("move mode unlinks source", async () => {
       const src = await makeSourceFile(scratch, "moved-payload", "to-move.bin");
 
-      const key = await cache.put("https://cdn.example.com/file-move.bin", {
+      const cacheKey = await cache.put("https://cdn.example.com/file-move.bin", {
         path: src,
         move: true,
       });
-      expect(key).toBeTruthy();
+      expect(cacheKey).toBeTruthy();
 
       // Source must be gone.
       await expect(stat(src)).rejects.toMatchObject({ code: "ENOENT" });
@@ -93,20 +93,20 @@ describe("MediaCache.put({ path }) - file-path input", () => {
     it("filename override wins over basename", async () => {
       const src = await makeSourceFile(scratch, "abc", "actual-name.bin");
 
-      const key = await cache.put("https://cdn.example.com/named.bin", { path: src }, {
+      const cacheKey = await cache.put("https://cdn.example.com/named.bin", { path: src }, {
         filename: "override.bin",
       });
       const entries = await cache.listAll();
-      const entry = entries.find((e) => e.key === key)!;
+      const entry = entries.find((e) => e.cacheKey === cacheKey)!;
       expect(entry.filename).toBe("override.bin");
     });
 
     it("falls back to basename when filename omitted", async () => {
       const src = await makeSourceFile(scratch, "xyz", "auto-name.bin");
 
-      const key = await cache.put("https://cdn.example.com/auto.bin", { path: src });
+      const cacheKey = await cache.put("https://cdn.example.com/auto.bin", { path: src });
       const entries = await cache.listAll();
-      const entry = entries.find((e) => e.key === key)!;
+      const entry = entries.find((e) => e.cacheKey === cacheKey)!;
       expect(entry.filename).toBe("auto-name.bin");
     });
 
@@ -126,10 +126,10 @@ describe("MediaCache.put({ path }) - file-path input", () => {
 
     it("URL-less put with cacheKey serves from cache", async () => {
       const src = await makeSourceFile(scratch, "key-only-payload");
-      const key = await cache.put(null, { path: src }, { cacheKey: "local:asset/1" });
-      expect(key).toBe("local:asset/1");
+      const cacheKey = await cache.put(null, { path: src }, { cacheKey: "local:asset/1" });
+      expect(cacheKey).toBe("local:asset/1");
 
-      const entry = (await cache.listAll()).find((e) => e.key === key)!;
+      const entry = (await cache.listAll()).find((e) => e.cacheKey === cacheKey)!;
       expect(entry).toBeTruthy();
       expect(entry.size).toBe(16);
     });
@@ -141,9 +141,9 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const cache = new MediaCache({ storage, request: fetcher404 });
 
       const src = await makeSourceFile(scratch, "hello-from-disk", "fallback.bin");
-      const key = await cache.put("https://cdn.example.com/fallback.bin", { path: src });
+      const cacheKey = await cache.put("https://cdn.example.com/fallback.bin", { path: src });
 
-      const stored = await storage.read("mediacache::" + key);
+      const stored = await storage.read("mediacache::" + cacheKey);
       expect(stored).not.toBeNull();
       expect(new TextDecoder().decode(stored!)).toBe("hello-from-disk");
 
@@ -172,9 +172,9 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const uri = `file://${src}`;
 
       try {
-        const key = await cache.put("https://cdn.example.com/uri.bin", { path: uri });
+        const cacheKey = await cache.put("https://cdn.example.com/uri.bin", { path: uri });
         const entries = await cache.listAll();
-        const entry = entries.find((e) => e.key === key)!;
+        const entry = entries.find((e) => e.cacheKey === cacheKey)!;
         expect(entry.size).toBe(11);
         // Filename derives from basename of the *clean* path, not the URI.
         expect(entry.filename).toBe("with-uri.bin");
@@ -190,8 +190,8 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const src = await makeSourceFile(scratch, "fb-uri", "fb-with-uri.bin");
       const uri = `file://${src}`;
 
-      const key = await cache.put("https://cdn.example.com/fb-uri.bin", { path: uri });
-      const stored = await storage.read("mediacache::" + key);
+      const cacheKey = await cache.put("https://cdn.example.com/fb-uri.bin", { path: uri });
+      const stored = await storage.read("mediacache::" + cacheKey);
       expect(new TextDecoder().decode(stored!)).toBe("fb-uri");
     });
   });
@@ -204,8 +204,8 @@ describe("MediaCache.put({ path }) - file-path input", () => {
       const text = "hello base64";
       const b64 = Buffer.from(text, "utf-8").toString("base64");
 
-      const key = await cache.put("https://cdn.example.com/b64.bin", b64);
-      const stored = await storage.read("mediacache::" + key);
+      const cacheKey = await cache.put("https://cdn.example.com/b64.bin", b64);
+      const stored = await storage.read("mediacache::" + cacheKey);
       expect(new TextDecoder().decode(stored!)).toBe(text);
     });
   });

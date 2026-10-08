@@ -1,10 +1,10 @@
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
 import type { Readable } from "./types.js";
@@ -35,7 +35,7 @@ export function createCacheStateStore(
  *
  * Emits the latest {@link DownloadState} (or `null` if no download
  * exists for this key) every time the store fires an event for
- * this key. Backed by {@link CacheStore.subscribeKey} - events for
+ * this key. Backed by {@link CacheStore.subscribeCacheKey} - events for
  * other keys are skipped at the dispatch layer.
  *
  * ```svelte
@@ -47,15 +47,15 @@ export function createCacheStateStore(
  */
 export function createCacheDownloadStore(
   cache: MediaCache,
-  key: string,
-  opts?: SubscribeKeyOptions,
+  cacheKey: string,
+  opts?: SubscribeCacheKeyOptions,
 ): Readable<DownloadState | null> {
   const store = getOrCreateDefaultStore(cache);
   return {
     subscribe(run: (value: DownloadState | null) => void): () => void {
-      run(store.getDownload(key));
-      return subscribeKeyThrottled(store, key, () => {
-        run(store.getDownload(key));
+      run(store.getDownload(cacheKey));
+      return subscribeCacheKeyThrottled(store, cacheKey, () => {
+        run(store.getDownload(cacheKey));
       }, opts);
     },
   };
@@ -63,34 +63,34 @@ export function createCacheDownloadStore(
 
 /**
  * Svelte readable store that emits the latest {@link StoreEntry}
- * for `urlOrKey`. Auto-triggers `store.resolve()` on first
+ * for `urlOrCacheKey`. Auto-triggers `store.resolve()` on first
  * subscribe if no entry exists yet and no download is in flight -
  * same auto-fetch contract as {@link createCachedMediaStore} but
  * exposes the *raw* store row instead of a render-ready shape.
  */
 export function createCachedEntryStore(
   cache: MediaCache,
-  urlOrKey: string,
+  urlOrCacheKey: string,
   options?: ResolveOptions,
 ): Readable<StoreEntry | null> {
   const store = getOrCreateDefaultStore(cache);
-  const key = options?.cacheKey ?? urlOrKey;
+  const cacheKey = options?.cacheKey ?? urlOrCacheKey;
 
   return {
     subscribe(run: (value: StoreEntry | null) => void): () => void {
       const get = (): StoreEntry | null =>
-        store.getSnapshot().entries[key] ?? null;
+        store.getSnapshot().entries[cacheKey] ?? null;
       const current = get();
       run(current);
 
       if (!(current?.complete && current.src !== null)) {
-        const dl = store.getDownload(key);
+        const dl = store.getDownload(cacheKey);
         if (dl?.status !== "downloading" && dl?.status !== "pending") {
-          store.resolve(urlOrKey, options);
+          store.resolve(urlOrCacheKey, options);
         }
       }
 
-      return store.subscribeKey(key, () => {
+      return store.subscribeCacheKey(cacheKey, () => {
         run(get());
       });
     },

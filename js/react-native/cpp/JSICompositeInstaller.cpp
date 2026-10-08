@@ -68,7 +68,7 @@ mediacache::MediaCache* lookupOrThrow(jsi::Runtime& rt, const jsi::Value& arg,
 }  // namespace
 
 void installCompositeBindings(jsi::Runtime& runtime) {
-  // __mc_readRange(instanceId, key, start, end) -> ArrayBuffer | null
+  // __mc_readRange(instanceId, cacheKey, start, end) -> ArrayBuffer | null
   runtime.global().setProperty(
       runtime, "__mc_readRange",
       jsi::Function::createFromHostFunction(
@@ -80,7 +80,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
                 !args[3].isNumber()) {
               throw jsi::JSError(
                   rt,
-                  "__mc_readRange(instanceId, key, start, end): bad arguments");
+                  "__mc_readRange(instanceId, cacheKey, start, end): bad arguments");
             }
             auto* cache = lookupOrThrow(rt, args[0], "__mc_readRange");
             std::string cacheKey = args[1].getString(rt).utf8(rt);
@@ -102,7 +102,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
             }
           }));
 
-  // __mc_compositeReadMember(instanceId, parentKey, memberId)
+  // __mc_compositeReadMember(instanceId, parentCacheKey, memberId)
   //   -> ArrayBuffer | null
   runtime.global().setProperty(
       runtime, "__mc_compositeReadMember",
@@ -115,7 +115,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
             if (count < 3 || !args[1].isString() || !args[2].isString()) {
               throw jsi::JSError(
                   rt,
-                  "__mc_compositeReadMember(instanceId, parentKey, memberId): "
+                  "__mc_compositeReadMember(instanceId, parentCacheKey, memberId): "
                   "bad arguments");
             }
             auto* cache = lookupOrThrow(rt, args[0], "__mc_compositeReadMember");
@@ -130,7 +130,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
             }
           }));
 
-  // __mc_compositeWriteMember(instanceId, parentKey, memberId, data, ttlSec)
+  // __mc_compositeWriteMember(instanceId, parentCacheKey, memberId, data, ttlSec)
   //   -> undefined
   runtime.global().setProperty(
       runtime, "__mc_compositeWriteMember",
@@ -144,7 +144,7 @@ void installCompositeBindings(jsi::Runtime& runtime) {
                 !args[3].isObject() || !args[4].isNumber()) {
               throw jsi::JSError(
                   rt,
-                  "__mc_compositeWriteMember(instanceId, parentKey, memberId, "
+                  "__mc_compositeWriteMember(instanceId, parentCacheKey, memberId, "
                   "data, ttlSec): bad arguments");
             }
             auto* cache =

@@ -20,10 +20,10 @@ class FakeServiceWorkerContainer {
   }
 }
 
-/** Simulate the SW asking the page to resolve `key`; resolve with the reply. */
+/** Simulate the SW asking the page to resolve `cacheKey`; resolve with the reply. */
 function askPage(
   sw: FakeServiceWorkerContainer,
-  key: string,
+  cacheKey: string,
   scope: "item" | "cache",
 ): Promise<{ url?: string; expiresAt?: number; error?: string }> {
   const channel = new MessageChannel();
@@ -33,7 +33,7 @@ function askPage(
     },
   );
   sw.dispatch({
-    data: { type: "media-cache:resolve-signed-url", key, scope },
+    data: { type: "media-cache:resolve-signed-url", cacheKey, scope },
     ports: [channel.port2],
   });
   return reply;
@@ -176,10 +176,10 @@ describe("cache._resolveSignedUrlForKey precedence", () => {
     });
     cache._registerSignedUrlResolver("k1", async (k) => ({ url: `item://${k}` }));
 
-    expect(await cache._resolveSignedUrlForKey("k1", "item")).toMatchObject({
+    expect(await cache._resolveSignedUrlForCacheKey("k1", "item")).toMatchObject({
       url: "item://k1",
     });
-    expect(await cache._resolveSignedUrlForKey("k2", "item")).toBeNull();
+    expect(await cache._resolveSignedUrlForCacheKey("k2", "item")).toBeNull();
     cache.destroy();
   });
 
@@ -188,7 +188,7 @@ describe("cache._resolveSignedUrlForKey precedence", () => {
       storage: new MemoryStorageAdapter(),
       resolveSignedUrl: async (k) => ({ url: `cache://${k}` }),
     });
-    expect(await cache._resolveSignedUrlForKey("k3", "cache")).toMatchObject({
+    expect(await cache._resolveSignedUrlForCacheKey("k3", "cache")).toMatchObject({
       url: "cache://k3",
     });
     cache.destroy();

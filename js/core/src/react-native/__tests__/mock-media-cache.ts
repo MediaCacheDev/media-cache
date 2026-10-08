@@ -5,7 +5,7 @@ import type { BackendCachedMedia, MediaCache } from "../backend.js";
  * that use it assert on the fields, and a read they did not expect should fail.
  */
 export function cachedMedia(
-  fields: Pick<BackendCachedMedia, "src" | "fromCache" | "key" | "sizeBytes">,
+  fields: Pick<BackendCachedMedia, "src" | "fromCache" | "cacheKey" | "sizeBytes">,
 ): BackendCachedMedia {
   const unread = (): never => {
     throw new Error("CachedMedia body is not mocked in this test");

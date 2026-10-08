@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { keyToUrl } from "./key-to-url.js";
+import { cacheKeyToUrl } from "./key-to-url.js";
 import { parseRangeHeader, buildRangeResponse } from "./range-utils.js";
 import { asError } from "../errors.js";
 import { createLog, type Log } from "../logging/index.js";
@@ -85,7 +85,7 @@ export function parseInstanceTag(url: string): {
  */
 interface ResolvedInstanceConfig {
   cacheName: string;
-  storage?: { read(key: string): Promise<ArrayBuffer | null>; readContentType?(key: string): Promise<string | null> };
+  storage?: { read(cacheKey: string): Promise<ArrayBuffer | null>; readContentType?(cacheKey: string): Promise<string | null> };
   resolveKey: (url: string) => string;
   rangeStorage?: SWRangeStorageConfig;
 }
@@ -131,15 +131,15 @@ interface RangeManifestLike {
 }
 
 /**
- * Find the physical store key holding `key`'s streaming manifest.
+ * Find the physical store key holding `cacheKey`'s streaming manifest.
  *
  * The page-side `MediaCache` namespaces every write with its cache name
- * (`${name}::${key}`, design §9.2) so eviction/stats budgets stay per-cache -
+ * (`${name}::${cacheKey}`, design §9.2) so eviction/stats budgets stay per-cache -
  * but the SW only knows the logical key from the request URL. Probe order:
  *
  *  1. the raw key (legacy stores written before namespacing);
  *  2. every namespace already discovered on this backend;
- *  3. full discovery: `listKeys()` scanned for `*::${key}:rangemap` (the
+ *  3. full discovery: `listKeys()` scanned for `*::${cacheKey}:rangemap` (the
  *     namespace is remembered, so this runs once per cache name, not per
  *     request).
  *
@@ -148,7 +148,7 @@ interface RangeManifestLike {
  */
 async function resolvePhysicalKey(
   backend: RangeBackend,
-  key: string,
+  cacheKey: string,
   log: Log,
 ): Promise<{ physKey: string; manifest: RangeManifestLike } | null> {
   const tryKey = async (
@@ -170,11 +170,11 @@ async function resolvePhysicalKey(
     }
   };
 
-  const direct = await tryKey(key);
+  const direct = await tryKey(cacheKey);
   if (direct) return direct;
 
   for (const ns of backend.namespaces) {
-    const hit = await tryKey(ns + key);
+    const hit = await tryKey(ns + cacheKey);
     if (hit) return hit;
   }
 
@@ -185,17 +185,17 @@ async function resolvePhysicalKey(
   } catch (err) {
     log.warn("storage.read_failed", {
       reason: "sw-list-keys",
-      cacheKey: key,
+      cacheKey: cacheKey,
       error: asError(err),
       message: "cannot search for a namespaced manifest; the request goes to the network",
     });
     return null;
   }
-  const suffix = NS_SEPARATOR + key + RANGEMAP_SUFFIX;
+  const suffix = NS_SEPARATOR + cacheKey + RANGEMAP_SUFFIX;
   for (const k of allKeys) {
     if (!k.endsWith(suffix)) continue;
-    const ns = k.slice(0, k.length - (key + RANGEMAP_SUFFIX).length);
-    const hit = await tryKey(ns + key);
+    const ns = k.slice(0, k.length - (cacheKey + RANGEMAP_SUFFIX).length);
+    const hit = await tryKey(ns + cacheKey);
     if (hit) {
       if (!backend.namespaces.includes(ns)) backend.namespaces.unshift(ns);
       return hit;
@@ -218,7 +218,7 @@ async function resolvePhysicalKey(
 async function serveRangeIfManifest(
   event: FetchEvent,
   config: SWRangeStorageConfig,
-  key: string,
+  cacheKey: string,
   cleanUrl: string,
   parentLog: Log,
 ): Promise<Response | null> {
@@ -228,8 +228,8 @@ async function serveRangeIfManifest(
   // The manifest may live under the raw key or a page cache's `${ns}::` prefix
   // - every subsequent store op (reads AND fills) must use the physical key so
   // the page and the SW stay in one keyspace.
-  const log = parentLog.child({ cacheKey: key });
-  const resolved = await resolvePhysicalKey(backend, key, log);
+  const log = parentLog.child({ cacheKey: cacheKey });
+  const resolved = await resolvePhysicalKey(backend, cacheKey, log);
   if (!resolved) return null;
   const physKey = resolved.physKey;
   const manifest = resolved.manifest as Awaited<ReturnType<RangeStore["getManifest"]>>;
@@ -239,9 +239,9 @@ async function serveRangeIfManifest(
   // cache-level resolver (SW-side, else client round-trip) → the request URL
   // (regular video). Synthetic URL-less srcs have no fetchable origin, so
   // without a resolver/persisted URL fills are impossible.
-  // Resolver lookups (`resolveSignedUrlByKey`) stay keyed by the LOGICAL key -
+  // Resolver lookups (`resolveSignedUrlByCacheKey`) stay keyed by the LOGICAL key -
   // the namespace prefix is a storage detail the page never sees.
-  const urlFor = makeFetchUrlResolver(store, physKey, key, cleanUrl, config, event.clientId, log);
+  const urlFor = makeFetchUrlResolver(store, physKey, cacheKey, cleanUrl, config, event.clientId, log);
 
   const contentType = manifest.contentType ?? DEFAULT_CONTENT_TYPE;
   let totalSize = manifest.totalSize ?? null;
@@ -290,18 +290,18 @@ async function serveRangeIfManifest(
  * (after a `401`/`403`) or when the persisted URL is expired/absent.
  *
  * Refresh precedence (most-specific → generic):
- *   1. SW per-key static map (`resolveSignedUrlByKey[key]`);
+ *   1. SW per-key static map (`resolveSignedUrlByCacheKey[cacheKey]`);
  *   2. per-item page resolver via the client round-trip (when the manifest marks
  *      the key `item`-scoped) - out-ranks cache-level so an item key never gets
  *      the wrong URL; if it can't refresh, we do NOT fall to cache-level;
- *   3a. SW-side cache-level `resolveSignedUrl(key)`, else
+ *   3a. SW-side cache-level `resolveSignedUrl(cacheKey)`, else
  *   3b. page cache-level resolver via the client round-trip;
  *   4. the request URL (regular video) / persisted URL (synthetic).
  */
 function makeFetchUrlResolver(
   store: Pick<RangeStore, "getMeta" | "setMeta">,
   physKey: string,
-  key: string,
+  cacheKey: string,
   cleanUrl: string,
   config: SWRangeStorageConfig,
   clientId: string,
@@ -355,13 +355,13 @@ function makeFetchUrlResolver(
     }
 
     // 1. SW per-key static map.
-    const perKey = config.resolveSignedUrlByKey?.[key];
-    if (perKey) return persist(normalizeResolverResult(await perKey(key)));
+    const perCacheKey = config.resolveSignedUrlByCacheKey?.[cacheKey];
+    if (perCacheKey) return persist(normalizeResolverResult(await perCacheKey(cacheKey)));
 
     // 2. item-scoped page resolver via client round-trip.
     if (scope === "item") {
       if (config.clientResolveFallback) {
-        const r = await requestUrlFromClient(clientId, key, "item", log);
+        const r = await requestUrlFromClient(clientId, cacheKey, "item", log);
         if (r) return persist(r);
       }
       return lastResort();
@@ -369,12 +369,12 @@ function makeFetchUrlResolver(
 
     // 3a. SW-side cache-level resolver.
     if (config.resolveSignedUrl) {
-      return persist(normalizeResolverResult(await config.resolveSignedUrl(key)));
+      return persist(normalizeResolverResult(await config.resolveSignedUrl(cacheKey)));
     }
 
     // 3b. cache-level resolver via client round-trip.
     if (config.clientResolveFallback) {
-      const r = await requestUrlFromClient(clientId, key, "cache", log);
+      const r = await requestUrlFromClient(clientId, cacheKey, "cache", log);
       if (r) return persist(r);
     }
 
@@ -395,11 +395,11 @@ const CLIENT_RESOLVE_TIMEOUT_MS = 5_000;
 
 async function requestUrlFromClient(
   clientId: string,
-  key: string,
+  cacheKey: string,
   scope: "item" | "cache",
   log: Log,
 ): Promise<{ url: string; expiresAt?: number } | null> {
-  const dedupKey = `${key}::${scope}`;
+  const dedupKey = `${cacheKey}::${scope}`;
   const existing = inflightClientResolves.get(dedupKey);
   if (existing) return existing;
 
@@ -431,7 +431,7 @@ async function requestUrlFromClient(
       // cannot be filled - the request fails with nothing said otherwise.
       log.warn("bridge.call_failed", {
         method: "resolveSignedUrl",
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "no-page-client",
         ...(lookupError === undefined ? {} : { error: asError(lookupError) }),
       });
@@ -455,7 +455,7 @@ async function requestUrlFromClient(
       const timer = setTimeout(() => {
         log.warn("bridge.call_failed", {
           method: "resolveSignedUrl",
-          cacheKey: key,
+          cacheKey: cacheKey,
           reason: "client-timeout",
           delayMs: CLIENT_RESOLVE_TIMEOUT_MS,
         });
@@ -471,13 +471,13 @@ async function requestUrlFromClient(
       };
       try {
         (client as Client).postMessage(
-          { type: RESOLVE_SIGNED_URL_MSG, key, scope },
+          { type: RESOLVE_SIGNED_URL_MSG, cacheKey, scope },
           [channel.port2],
         );
       } catch (err) {
         log.warn("bridge.call_failed", {
           method: "resolveSignedUrl",
-          cacheKey: key,
+          cacheKey: cacheKey,
           reason: "post-message-failed",
           error: asError(err),
         });
@@ -500,7 +500,7 @@ async function requestUrlFromClient(
  */
 async function fillAndRead(
   store: RangeStore,
-  key: string,
+  cacheKey: string,
   urlFor: FetchUrlResolver,
   fromBytes: number,
   toBytes: number,
@@ -510,12 +510,12 @@ async function fillAndRead(
   const clampedTo = Math.min(toBytes, totalSize);
   if (clampedTo <= fromBytes) return new ArrayBuffer(0);
 
-  const missing = await store.getMissing(key, fromBytes, clampedTo);
+  const missing = await store.getMissing(cacheKey, fromBytes, clampedTo);
   for (const gap of missing) {
-    const ok = await fetchAndStoreRange(store, key, urlFor, gap.fromBytes, gap.toBytes, log);
+    const ok = await fetchAndStoreRange(store, cacheKey, urlFor, gap.fromBytes, gap.toBytes, log);
     if (!ok) return null;
   }
-  return store.readRange(key, fromBytes, clampedTo);
+  return store.readRange(cacheKey, fromBytes, clampedTo);
 }
 
 /**
@@ -572,7 +572,7 @@ async function safeFetch(url: string, headers: Record<string, string>): Promise<
  */
 async function fetchAndStoreRange(
   store: RangeStore,
-  key: string,
+  cacheKey: string,
   urlFor: FetchUrlResolver,
   fromBytes: number,
   toBytes: number,
@@ -590,7 +590,7 @@ async function fetchAndStoreRange(
   // the browser surfaces as a bare failed media request. All were silent.
   if (!resp) {
     log.error("download.failed", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       reason: attempt.error === undefined ? "no-fetchable-url" : "network-error",
       ...(attempt.url === undefined ? {} : { url: attempt.url }),
       ...(attempt.error === undefined ? {} : { error: asError(attempt.error) }),
@@ -600,7 +600,7 @@ async function fetchAndStoreRange(
   }
   if (!resp.ok && resp.status !== 206) {
     log.error("download.failed", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       url: resp.url,
       httpStatus: resp.status,
       reason: "unexpected-status",
@@ -612,7 +612,7 @@ async function fetchAndStoreRange(
   const buf = await resp.arrayBuffer();
   if (buf.byteLength === 0) {
     log.error("download.failed", {
-      cacheKey: key,
+      cacheKey: cacheKey,
       url: resp.url,
       reason: "empty-body",
       ...range,
@@ -624,8 +624,8 @@ async function fetchAndStoreRange(
 
   if (resp.status === 200) {
     // Server ignored the Range - body is the whole file from offset 0.
-    await store.writeRange(key, 0, buf);
-    await store.setMeta(key, {
+    await store.writeRange(cacheKey, 0, buf);
+    await store.setMeta(cacheKey, {
       totalSize: buf.byteLength,
       contentType: ct ?? undefined,
     });
@@ -637,10 +637,10 @@ async function fetchAndStoreRange(
   const m = contentRange?.match(/bytes (\d+)-(\d+)\/(\d+|\*)/);
   if (m) {
     writeStart = parseInt(m[1], 10);
-    if (m[3] !== "*") await store.setMeta(key, { totalSize: parseInt(m[3], 10) });
+    if (m[3] !== "*") await store.setMeta(cacheKey, { totalSize: parseInt(m[3], 10) });
   }
-  await store.writeRange(key, writeStart, buf);
-  if (ct) await store.setMeta(key, { contentType: ct });
+  await store.writeRange(cacheKey, writeStart, buf);
+  if (ct) await store.setMeta(cacheKey, { contentType: ct });
   return true;
 }
 
@@ -653,7 +653,7 @@ async function fetchAndStoreRange(
 async function fetchNetworkOnly(
   event: FetchEvent,
   config: SWRangeStorageConfig | undefined,
-  key: string,
+  cacheKey: string,
   request: {
     cleanUrl: string;
     cleanRequest: Request;
@@ -667,18 +667,18 @@ async function fetchNetworkOnly(
   let meta: RangeManifestMeta = { resolverScope };
   const requestMeta = {
     getMeta: async () => meta,
-    setMeta: async (_key: string, next: RangeManifestMeta) => {
+    setMeta: async (_cacheKey: string, next: RangeManifestMeta) => {
       meta = { ...meta, ...next };
     },
   };
   const urlFor: FetchUrlResolver = config
-    ? makeFetchUrlResolver(requestMeta, key, key, cleanUrl, config, event.clientId, log)
+    ? makeFetchUrlResolver(requestMeta, cacheKey, cacheKey, cleanUrl, config, event.clientId, log)
     : async () => null;
   const range = event.request.headers.get("Range");
   const attempt = await fetchRangeWithResolve(urlFor, range ? { Range: range } : {}, log);
   if (attempt.response) return attempt.response;
   log.error("download.failed", {
-    cacheKey: key,
+    cacheKey: cacheKey,
     reason: attempt.error === undefined ? "no-fetchable-url" : "network-error",
     ...(attempt.url === undefined ? {} : { url: attempt.url }),
     ...(attempt.error === undefined ? {} : { error: asError(attempt.error) }),
@@ -703,7 +703,7 @@ async function discoverTotalSize(urlFor: FetchUrlResolver, log: Log): Promise<nu
 // ── Generic storage serving ─────────────────────────────────────────────
 
 async function serveFromGenericStorage(
-  storage: { read(key: string): Promise<ArrayBuffer | null>; readContentType?(key: string): Promise<string | null> },
+  storage: { read(cacheKey: string): Promise<ArrayBuffer | null>; readContentType?(cacheKey: string): Promise<string | null> },
   cacheKey: string,
 ): Promise<Response | null> {
   const data = await storage.read(cacheKey);
@@ -895,7 +895,7 @@ export function createMediaCacheSWHandler(
           return response ?? fetch(cleanRequest);
         }
         const cacheStore = await caches.open(inst.cacheName);
-        const cached = await cacheStore.match(keyToUrl(cacheKey));
+        const cached = await cacheStore.match(cacheKeyToUrl(cacheKey));
         return cached ?? fetch(cleanRequest);
       })(),
     );

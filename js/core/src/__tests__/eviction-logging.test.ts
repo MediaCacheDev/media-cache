@@ -13,11 +13,11 @@ import { PluginRunner } from "../plugin-runner.js";
 import { MemoryStorageAdapter } from "../storage/memory-storage.js";
 import type { CacheEntry, StorageAdapter } from "../types.js";
 
-function entry(key: string, size: number): CacheEntry {
+function entry(cacheKey: string, size: number): CacheEntry {
   const now = Date.now();
   return {
-    key,
-    url: `https://e.test/${key}`,
+    cacheKey,
+    url: `https://e.test/${cacheKey}`,
     size,
     createdAt: now,
     lastAccessedAt: now,
@@ -48,7 +48,7 @@ function setup(options: {
     ...options.storage,
   };
   const metadata = new MetadataStore(storage);
-  for (const e of options.entries ?? []) metadata.set(e.key, e);
+  for (const e of options.entries ?? []) metadata.set(e.cacheKey, e);
 
   const logger = createRecordingLogger();
   const manager = new EvictionManager(
@@ -113,7 +113,7 @@ describe("eviction logging", () => {
     const now = Date.now();
     const older = { ...entry("pinned/a", 2000), lastAccessedAt: now - 60_000 };
     const plugins = new PluginRunner([
-      { type: "keeper", cacheWillEvict: (_ctx, key) => !key.startsWith("pinned/") },
+      { type: "keeper", cacheWillEvict: (_ctx, cacheKey) => !cacheKey.startsWith("pinned/") },
     ]);
     const { manager, metadata } = setup({
       totalSize: 5000,

@@ -16,7 +16,7 @@ export interface OPFSIndexConfig {
   /**
    * How a record's logical key maps to its on-disk filename(s):
    *
-   * - `"hashed"` (default): `<fnv1a64-hex(key)>` - opaque, fixed-length, safe
+   * - `"hashed"` (default): `<fnv1a64-hex(cacheKey)>` - opaque, fixed-length, safe
    *   for any key (URLs, namespaced keys, query strings). No edge cases.
    * - `"mirror"`: sanitized key path as nested folders
    *   (`cdn.example.com/movie/master.m3u8`) - human-inspectable in the DevTools
@@ -41,8 +41,8 @@ export interface OPFSIndexConfig {
  * to per-entry write-back + `iterate()`-based load automatically.
  *
  * Layout (under `directoryName`, filename derivation per the `layout` option):
- *  - `blobs/<key→name>`              - tier-0 string KV (sidecars, legacy index blob)
- *  - `entries/<key→path>`           - tier-1, one JSON `CacheEntry` per key
+ *  - `blobs/<cacheKey→name>`              - tier-0 string KV (sidecars, legacy index blob)
+ *  - `entries/<cacheKey→path>`           - tier-1, one JSON `CacheEntry` per key
  *  - `chunks/<parent→path>/<id→name>` - tier-2, one JSON `ChunkMeta` per chunk
  */
 export class OPFSIndexAdapter implements IndexAdapter {
@@ -70,20 +70,20 @@ export class OPFSIndexAdapter implements IndexAdapter {
    * `hashed`/`flat` this is a single segment (flat dir); with `mirror` it's the
    * nested key path, each segment length-guarded with a hash fallback.
    */
-  private keySegments(key: string): string[] {
+  private keySegments(cacheKey: string): string[] {
     switch (this.layout) {
       case "mirror": {
-        return mirrorPath(key, "").split("/").filter(Boolean).map(guardSegment);
+        return mirrorPath(cacheKey, "").split("/").filter(Boolean).map(guardSegment);
       }
       case "flat": {
-        const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+        const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
         const parts = stripped.split("/").filter(Boolean);
         const basename = parts.length ? parts[parts.length - 1] : "data";
-        return [guardSegment(flatPathSafe(key, basename))];
+        return [guardSegment(flatPathSafe(cacheKey, basename))];
       }
       case "hashed":
       default:
-        return [fnv1a64Hex(key)];
+        return [fnv1a64Hex(cacheKey)];
     }
   }
 
@@ -184,22 +184,22 @@ export class OPFSIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 0 - blob KV (sidecars, legacy index key) ──
-  async getBlob(key: string): Promise<string | null> {
-    const loc = await this.resolveFile(BLOBS_DIR, this.keySegments(key), false);
+  async getBlob(cacheKey: string): Promise<string | null> {
+    const loc = await this.resolveFile(BLOBS_DIR, this.keySegments(cacheKey), false);
     if (!loc) return null;
     return this.readText(loc.parent, loc.filename);
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
-    const segments = this.keySegments(key);
+  async setBlob(cacheKey: string, value: string): Promise<void> {
+    const segments = this.keySegments(cacheKey);
     await this.withLock(`${BLOBS_DIR}/${segments.join("/")}`, async () => {
       const loc = await this.resolveFile(BLOBS_DIR, segments, true);
       await this.writeText(loc!.parent, loc!.filename, value);
     });
   }
 
-  async deleteBlob(key: string): Promise<void> {
-    const segments = this.keySegments(key);
+  async deleteBlob(cacheKey: string): Promise<void> {
+    const segments = this.keySegments(cacheKey);
     await this.withLock(`${BLOBS_DIR}/${segments.join("/")}`, async () => {
       const loc = await this.resolveFile(BLOBS_DIR, segments, false);
       if (loc) await this.removeFile(loc.parent, loc.filename);
@@ -207,23 +207,23 @@ export class OPFSIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 1 - per-entry records ──
-  async getEntry(key: string): Promise<CacheEntry | null> {
-    const loc = await this.resolveFile(ENTRIES_DIR, this.keySegments(key), false);
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    const loc = await this.resolveFile(ENTRIES_DIR, this.keySegments(cacheKey), false);
     if (!loc) return null;
     const text = await this.readText(loc.parent, loc.filename);
     return text ? (JSON.parse(text) as CacheEntry) : null;
   }
 
   async putEntry(entry: CacheEntry): Promise<void> {
-    const segments = this.keySegments(entry.key);
+    const segments = this.keySegments(entry.cacheKey);
     await this.withLock(`${ENTRIES_DIR}/${segments.join("/")}`, async () => {
       const loc = await this.resolveFile(ENTRIES_DIR, segments, true);
       await this.writeText(loc!.parent, loc!.filename, JSON.stringify(entry));
     });
   }
 
-  async deleteEntry(key: string): Promise<void> {
-    const segments = this.keySegments(key);
+  async deleteEntry(cacheKey: string): Promise<void> {
+    const segments = this.keySegments(cacheKey);
     await this.withLock(`${ENTRIES_DIR}/${segments.join("/")}`, async () => {
       const loc = await this.resolveFile(ENTRIES_DIR, segments, false);
       if (loc) await this.removeFile(loc.parent, loc.filename);
@@ -244,8 +244,8 @@ export class OPFSIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 2 - per-chunk records ──
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
-    const parentSegs = this.keySegments(parentKey);
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+    const parentSegs = this.keySegments(parentCacheKey);
     const filename = this.chunkFilename(chunkId);
     await this.withLock(`${CHUNKS_DIR}/${parentSegs.join("/")}/${filename}`, async () => {
       const dir = await this.resolveDir(CHUNKS_DIR, parentSegs, true);
@@ -253,8 +253,8 @@ export class OPFSIndexAdapter implements IndexAdapter {
     });
   }
 
-  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
-    const parentSegs = this.keySegments(parentKey);
+  async deleteChunk(parentCacheKey: string, chunkId: string): Promise<void> {
+    const parentSegs = this.keySegments(parentCacheKey);
     const filename = this.chunkFilename(chunkId);
     await this.withLock(`${CHUNKS_DIR}/${parentSegs.join("/")}/${filename}`, async () => {
       const dir = await this.resolveDir(CHUNKS_DIR, parentSegs, false);
@@ -262,8 +262,8 @@ export class OPFSIndexAdapter implements IndexAdapter {
     });
   }
 
-  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
-    const dir = await this.resolveDir(CHUNKS_DIR, this.keySegments(parentKey), false);
+  async getChunks(parentCacheKey: string): Promise<Record<string, ChunkMeta>> {
+    const dir = await this.resolveDir(CHUNKS_DIR, this.keySegments(parentCacheKey), false);
     const out: Record<string, ChunkMeta> = {};
     if (!dir) return out;
     const names: string[] = [];

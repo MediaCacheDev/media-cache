@@ -59,7 +59,7 @@ describe("NativeMediaCache.on - event payload", () => {
     __emitNativeEvent("MediaCacheEvent", {
       instanceId: INSTANCE,
       type: FETCH_SUPPRESSED,
-      key: KEY,
+      cacheKey: KEY,
       reason: "http-404",
       httpStatus: 404,
       consecutiveFailures: 3,
@@ -69,7 +69,7 @@ describe("NativeMediaCache.on - event payload", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
       type: "fetchSuppressed",
-      key: KEY,
+      cacheKey: KEY,
       error: "http-404",
       httpStatus: 404,
       consecutiveFailures: 3,
@@ -86,7 +86,7 @@ describe("NativeMediaCache.on - event payload", () => {
     __emitNativeEvent("MediaCacheEvent", {
       instanceId: INSTANCE,
       type: DOWNLOAD_COMPLETED,
-      key: KEY,
+      cacheKey: KEY,
       sizeBytes: 1024,
     });
 

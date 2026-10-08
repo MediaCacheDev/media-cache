@@ -1,11 +1,11 @@
 import { useSyncExternalStore, useCallback, useEffect, useRef } from "react";
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCacheStoreContext } from "./context.js";
@@ -22,10 +22,10 @@ export interface UseCachedEntryOptions
 
 /**
  * Options for {@link useCacheDownload}. Combines the core throttle
- * settings ({@link SubscribeKeyOptions}) with the cache selector.
+ * settings ({@link SubscribeCacheKeyOptions}) with the cache selector.
  */
 export interface UseCacheDownloadOptions
-  extends SubscribeKeyOptions,
+  extends SubscribeCacheKeyOptions,
     CacheBindingOptions {}
 
 /**
@@ -57,11 +57,11 @@ export function useCacheState(
  * Returns `null` if the key has no active or completed download.
  * Re-renders only when the store emits an event for this key
  * (not on every event for any key) - backed by
- * {@link CacheStore.subscribeKey}.
+ * {@link CacheStore.subscribeCacheKey}.
  *
  * Pass `options` to coalesce re-renders. Throttling matches the
  * shape of the per-handle `handle.on('progress', cb, opts)` API
- * ({@link SubscribeKeyOptions}) - terminal state transitions are
+ * ({@link SubscribeCacheKeyOptions}) - terminal state transitions are
  * passed through by default so the final 100% / failed / cancelled
  * state is never lost.
  *
@@ -74,7 +74,7 @@ export function useCacheState(
  * ```
  */
 export function useCacheDownload(
-  key: string,
+  cacheKey: string,
   options?: UseCacheDownloadOptions,
 ): DownloadState | null {
   const store = useCacheStoreContext(options);
@@ -83,18 +83,18 @@ export function useCacheDownload(
 
   const subscribe = useCallback(
     (listener: () => void) =>
-      subscribeKeyThrottled(store, key, listener, optsRef.current),
-    [store, key],
+      subscribeCacheKeyThrottled(store, cacheKey, listener, optsRef.current),
+    [store, cacheKey],
   );
   const getSnapshot = useCallback(
-    () => store.getDownload(key),
-    [store, key],
+    () => store.getDownload(cacheKey),
+    [store, cacheKey],
   );
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /**
- * Reactive read of a single {@link StoreEntry} for `urlOrKey`.
+ * Reactive read of a single {@link StoreEntry} for `urlOrCacheKey`.
  * Returns the durable, on-disk row (`size`, `etag`, `expiresAt`,
  * `pinned`, `tags`, `score`, `lastAccessedAt`, …) plus the
  * convenience `src` / `error` fields populated by
@@ -107,46 +107,46 @@ export function useCacheDownload(
  * size, pin toggles, expiry display) where you need fields that
  * `useCachedMedia` hides.
  *
- * Backed by {@link CacheStore.subscribeKey} - re-renders only when
+ * Backed by {@link CacheStore.subscribeCacheKey} - re-renders only when
  * an event for this key lands.
  *
  * Cross-framework parity with `useCachedEntry` (Preact, RN, Vue),
  * `createCachedEntry` (Solid), `createCachedEntryStore` (Svelte),
- * and `service.entry(urlOrKey)` (Angular).
+ * and `service.entry(urlOrCacheKey)` (Angular).
  */
 export function useCachedEntry(
-  urlOrKey: string | null | undefined,
+  urlOrCacheKey: string | null | undefined,
   options?: UseCachedEntryOptions,
 ): StoreEntry | null {
   const store = useCacheStoreContext(options);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
+  const explicitCacheKey = options?.cacheKey ?? urlOrCacheKey ?? null;
   const subscribe = useCallback(
     (listener: () => void) => {
-      if (!explicitKey) return () => {};
-      return store.subscribeKey(explicitKey, listener);
+      if (!explicitCacheKey) return () => {};
+      return store.subscribeCacheKey(explicitCacheKey, listener);
     },
-    [store, explicitKey],
+    [store, explicitCacheKey],
   );
 
   const getSnapshot = useCallback(() => {
-    if (!urlOrKey) return null;
-    const key = optionsRef.current?.cacheKey ?? urlOrKey;
-    return store.getSnapshot().entries[key] ?? null;
-  }, [store, urlOrKey]);
+    if (!urlOrCacheKey) return null;
+    const cacheKey = optionsRef.current?.cacheKey ?? urlOrCacheKey;
+    return store.getSnapshot().entries[cacheKey] ?? null;
+  }, [store, urlOrCacheKey]);
 
   const entry = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => {
-    if (!urlOrKey) return;
-    const key = optionsRef.current?.cacheKey ?? urlOrKey;
+    if (!urlOrCacheKey) return;
+    const cacheKey = optionsRef.current?.cacheKey ?? urlOrCacheKey;
     if (entry?.complete && entry.src !== null) return;
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
-    store.resolve(urlOrKey, optionsRef.current);
-  }, [store, urlOrKey, entry?.complete, entry?.src]);
+    store.resolve(urlOrCacheKey, optionsRef.current);
+  }, [store, urlOrCacheKey, entry?.complete, entry?.src]);
 
   return entry;
 }

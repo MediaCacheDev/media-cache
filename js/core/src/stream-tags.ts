@@ -48,21 +48,21 @@ export function tagNetworkOnly(src: string, resolverScope?: "item" | "cache"): s
  *   for a URL-less (signed) stream - in which case the synthetic
  *   {@link STREAM_SENTINEL_PATH} is used so the element still has a fetchable,
  *   same-origin `src` the SW can intercept.
- * - `key` is appended as `?__mck=<encoded>` only when `tagKey` is true (the key
+ * - `cacheKey` is appended as `?__mck=<encoded>` only when `tagKey` is true (the key
  *   was explicitly customised, or there is no base URL). Regular streams whose
  *   key derives from the URL get an untouched `src`.
  */
 export function buildStreamSrc(
   base: string | null,
-  key: string,
+  cacheKey: string,
   tagKey: boolean,
 ): string {
   if (!base) {
-    return `${STREAM_SENTINEL_PATH}?${MCK_QS_PARAM}=${encodeURIComponent(key)}`;
+    return `${STREAM_SENTINEL_PATH}?${MCK_QS_PARAM}=${encodeURIComponent(cacheKey)}`;
   }
   if (!tagKey) return base;
   const sep = base.includes("?") ? "&" : "?";
-  return `${base}${sep}${MCK_QS_PARAM}=${encodeURIComponent(key)}`;
+  return `${base}${sep}${MCK_QS_PARAM}=${encodeURIComponent(cacheKey)}`;
 }
 
 /**

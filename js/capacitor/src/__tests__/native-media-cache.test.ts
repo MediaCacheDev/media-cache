@@ -11,7 +11,7 @@
  *    the URL, strips the function, and forwards a derived `cacheKey`.
  *  - Signed-URL 403 retry: when native returns null (or a 403-shaped error)
  *    and the strategy allows it, the fresh URL is retried.
- *  - Native "empty placeholder" result (`{ key: '' }`) is normalised to null.
+ *  - Native "empty placeholder" result (`{ cacheKey: '' }`) is normalised to null.
  *  - `on` installs both halves of a subscription and its unsubscribe undoes both.
  */
 import {
@@ -298,7 +298,7 @@ describe('NativeMediaCache', () => {
       const fresh = await createCache('cache-destroy-resolver');
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 1,
         fromCache: true,
       });
@@ -320,7 +320,7 @@ describe('NativeMediaCache', () => {
     it('passes through url + options unchanged', async () => {
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
       });
@@ -337,7 +337,7 @@ describe('NativeMediaCache', () => {
     });
 
     it('sends a strategy class as its type and own options', async () => {
-      mockNative.get.mockResolvedValue({ src: 'file:///x', key: 'https://cdn.test/a', sizeBytes: 5, fromCache: true });
+      mockNative.get.mockResolvedValue({ src: 'file:///x', cacheKey: 'https://cdn.test/a', sizeBytes: 5, fromCache: true });
 
       await cache.get('https://cdn.test/a', { strategy: new NetworkFirst({ fallbackAfterMs: 300 }) });
       await cache.get('https://cdn.test/a', { strategy: new NetworkFirst() });
@@ -350,7 +350,7 @@ describe('NativeMediaCache', () => {
     it('passes per-request timeouts through untouched', async () => {
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
       });
@@ -365,7 +365,7 @@ describe('NativeMediaCache', () => {
     it('returns the wire fields plus body-reader methods on success', async () => {
       const raw = {
         src: 'file:///hit',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 123,
         fromCache: true,
       };
@@ -375,7 +375,7 @@ describe('NativeMediaCache', () => {
 
       expect(result).not.toBeNull();
       expect(result!.src).toBe(raw.src);
-      expect(result!.key).toBe(raw.key);
+      expect(result!.cacheKey).toBe(raw.cacheKey);
       expect(result!.sizeBytes).toBe(raw.sizeBytes);
       expect(result!.fromCache).toBe(raw.fromCache);
       expect(typeof result!.data).toBe('function');
@@ -389,7 +389,7 @@ describe('NativeMediaCache', () => {
       // must convert that to `null`.
       mockNative.get.mockResolvedValue({
         src: '',
-        key: '',
+        cacheKey: '',
         sizeBytes: 0,
         fromCache: false,
       });
@@ -408,7 +408,7 @@ describe('NativeMediaCache', () => {
     it('forwards per-request RetryConfig override to native unchanged', async () => {
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
       });
@@ -458,7 +458,7 @@ describe('NativeMediaCache', () => {
       });
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'https://cdn.test/a',
+        cacheKey: 'https://cdn.test/a',
         sizeBytes: 5,
         fromCache: false,
       });
@@ -488,7 +488,7 @@ describe('NativeMediaCache', () => {
         .mockResolvedValue('https://signed.test/a?sig=raw');
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'k',
+        cacheKey: 'k',
         sizeBytes: 1,
         fromCache: false,
       });
@@ -505,7 +505,7 @@ describe('NativeMediaCache', () => {
       const resolver = vi.fn().mockResolvedValue(null);
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'k',
+        cacheKey: 'k',
         sizeBytes: 1,
         fromCache: false,
       });
@@ -525,7 +525,7 @@ describe('NativeMediaCache', () => {
       });
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'stable-key',
+        cacheKey: 'stable-key',
         sizeBytes: 1,
         fromCache: false,
       });
@@ -556,7 +556,7 @@ describe('NativeMediaCache', () => {
 
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'k',
+        cacheKey: 'k',
         sizeBytes: 1,
         fromCache: false,
       });
@@ -580,7 +580,7 @@ describe('NativeMediaCache', () => {
 
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'k',
+        cacheKey: 'k',
         sizeBytes: 1,
         fromCache: false,
       });
@@ -615,13 +615,13 @@ describe('NativeMediaCache', () => {
       mockNative.get
         .mockResolvedValueOnce({
           src: '',
-          key: '',
+          cacheKey: '',
           sizeBytes: 0,
           fromCache: false,
         })
         .mockResolvedValueOnce({
           src: 'file:///hit',
-          key: 'https://cdn.test/a',
+          cacheKey: 'https://cdn.test/a',
           sizeBytes: 42,
           fromCache: false,
         });
@@ -657,7 +657,7 @@ describe('NativeMediaCache', () => {
         .mockRejectedValueOnce(new Error('HTTP 403 Forbidden'))
         .mockResolvedValueOnce({
           src: 'file:///hit',
-          key: 'https://cdn.test/a',
+          cacheKey: 'https://cdn.test/a',
           sizeBytes: 9,
           fromCache: false,
         });
@@ -678,7 +678,7 @@ describe('NativeMediaCache', () => {
 
       mockNative.get.mockResolvedValue({
         src: '',
-        key: '',
+        cacheKey: '',
         sizeBytes: 0,
         fromCache: false,
       });
@@ -694,7 +694,7 @@ describe('NativeMediaCache', () => {
     it('does NOT retry when the strategy is a cache-only object', async () => {
       const resolver = vi.fn().mockResolvedValue({ url: 'https://signed.test/a?sig=1', expiresAt: 0 });
       const cache = await createCache('cache-retry', {}, resolver);
-      mockNative.get.mockResolvedValue({ src: '', key: '', sizeBytes: 0, fromCache: false });
+      mockNative.get.mockResolvedValue({ src: '', cacheKey: '', sizeBytes: 0, fromCache: false });
 
       expect(await cache.get('https://cdn.test/a', { strategy: new CacheOnly() })).toBeNull();
       expect(await cache.get('https://cdn.test/a', { strategy: { type: 'cache-only' } })).toBeNull();
@@ -711,7 +711,7 @@ describe('NativeMediaCache', () => {
 
       mockNative.get.mockResolvedValue({
         src: '',
-        key: '',
+        cacheKey: '',
         sizeBytes: 0,
         fromCache: false,
       });
@@ -748,7 +748,7 @@ describe('NativeMediaCache', () => {
     });
 
     it('forwards Uint8Array data to native as base64 and resolves the key', async () => {
-      mockNative.put.mockResolvedValue({ key: 'native-key' });
+      mockNative.put.mockResolvedValue({ cacheKey: 'native-key' });
       const data = new Uint8Array([1, 2, 3, 4, 5]);
       const result = await cache.put('https://cdn.test/asset.bin', data);
 
@@ -765,7 +765,7 @@ describe('NativeMediaCache', () => {
     });
 
     it('forwards ArrayBuffer data via the same base64 path', async () => {
-      mockNative.put.mockResolvedValue({ key: 'k' });
+      mockNative.put.mockResolvedValue({ cacheKey: 'k' });
       const buf = new Uint8Array([10, 20, 30]).buffer;
       await cache.put('https://cdn.test/x', buf);
       const passed = mockNative.put.mock.calls[0][0];
@@ -776,13 +776,13 @@ describe('NativeMediaCache', () => {
       // Lets advanced callers skip the encode round-trip when they
       // already have base64 (e.g. data fetched from a server-side
       // signing endpoint).
-      mockNative.put.mockResolvedValue({ key: 'k' });
+      mockNative.put.mockResolvedValue({ cacheKey: 'k' });
       await cache.put('https://cdn.test/y', 'AQIDBAU=');
       expect(mockNative.put.mock.calls[0][0].data).toBe('AQIDBAU=');
     });
 
     it('forwards url=null + cacheKey to native (key-only put)', async () => {
-      mockNative.put.mockResolvedValue({ key: 'put-keyless' });
+      mockNative.put.mockResolvedValue({ cacheKey: 'put-keyless' });
       const result = await cache.put(null, new Uint8Array([99]), {
         cacheKey: 'put-keyless',
       });
@@ -805,7 +805,7 @@ describe('NativeMediaCache', () => {
     });
 
     it('forwards persistable PutOptions verbatim to native', async () => {
-      mockNative.put.mockResolvedValue({ key: 'k' });
+      mockNative.put.mockResolvedValue({ cacheKey: 'k' });
       await cache.put('https://cdn.test/asset', new Uint8Array([1]), {
         strategy: 'stale-while-revalidate',
         priority: 'high',
@@ -860,7 +860,7 @@ describe('NativeMediaCache', () => {
     it('installs both halves and delivers only this cache own events of this type', async () => {
       const cache = await createCache('cad-a');
       const seen: string[] = [];
-      cache.on('downloadCompleted', (e) => seen.push(e.key));
+      cache.on('downloadCompleted', (e) => seen.push(e.cacheKey));
       await flush();
 
       expect(mockNative.on).toHaveBeenCalledWith({
@@ -871,9 +871,9 @@ describe('NativeMediaCache', () => {
       // Replay what the bridge would broadcast: a sibling cache's event, a
       // different type, then ours.
       const handler = mockNative.addListener.mock.calls[0][1];
-      handler({ cacheId: 'cad-other', type: 'downloadCompleted', key: 'theirs' });
-      handler({ cacheId: 'cad-a', type: 'downloadProgress', key: 'wrong-type' });
-      handler({ cacheId: 'cad-a', type: 'downloadCompleted', key: 'ours' });
+      handler({ cacheId: 'cad-other', type: 'downloadCompleted', cacheKey: 'theirs' });
+      handler({ cacheId: 'cad-a', type: 'downloadProgress', cacheKey: 'wrong-type' });
+      handler({ cacheId: 'cad-a', type: 'downloadCompleted', cacheKey: 'ours' });
 
       expect(seen).toEqual(['ours']);
     });
@@ -964,7 +964,7 @@ describe('NativeMediaCache', () => {
       });
       await flush();
       const handler = mockNative.addListener.mock.calls[0][1];
-      expect(() => handler({ cacheId: 'cad-throw', type: 'downloadCompleted', key: 'k' })).not.toThrow();
+      expect(() => handler({ cacheId: 'cad-throw', type: 'downloadCompleted', cacheKey: 'k' })).not.toThrow();
     });
 
     it('once resolves with the next event', async () => {
@@ -972,8 +972,8 @@ describe('NativeMediaCache', () => {
       const next = cache.once('downloadCompleted');
       await flush();
       const handler = mockNative.addListener.mock.calls[0][1];
-      handler({ cacheId: 'cad-once', type: 'downloadCompleted', key: 'k1' });
-      await expect(next).resolves.toMatchObject({ key: 'k1' });
+      handler({ cacheId: 'cad-once', type: 'downloadCompleted', cacheKey: 'k1' });
+      await expect(next).resolves.toMatchObject({ cacheKey: 'k1' });
     });
 
     it('registers a global (kind 0, key "*") floor for downloadProgress everyMs', async () => {
@@ -990,7 +990,7 @@ describe('NativeMediaCache', () => {
       expect(mockNative.setProgressCadence).toHaveBeenCalledWith({
         cacheId: 'cad-b',
         kind: 0,
-        key: '*',
+        cacheKey: '*',
         intervalMs: 40,
         minBytes: -1,
       });
@@ -1023,7 +1023,7 @@ describe('NativeMediaCache', () => {
       expect(mockNative.clearProgressCadence).toHaveBeenCalledWith({
         cacheId: 'cad-e',
         kind: 0,
-        key: '*',
+        cacheKey: '*',
       });
       expect(mockNative.removeCacheListener).toHaveBeenCalledWith({
         cacheId: 'cad-e',
@@ -1045,7 +1045,7 @@ describe('NativeMediaCache', () => {
       fine();
       await flush();
       const last = mockNative.setProgressCadence.mock.calls.at(-1)?.[0];
-      expect(last).toMatchObject({ key: '*', intervalMs: 200 });
+      expect(last).toMatchObject({ cacheKey: '*', intervalMs: 200 });
       // The coarse floor is still live, so nothing is cleared yet.
       expect(mockNative.clearProgressCadence).not.toHaveBeenCalled();
 
@@ -1081,7 +1081,7 @@ describe('NativeMediaCache', () => {
       expect(await cache.composite('video-1').has('seg-3')).toBe(true);
       expect(mockNative.compositeHasMember).toHaveBeenCalledWith({
         cacheId: 'cache-composite',
-        parentKey: 'video-1',
+        parentCacheKey: 'video-1',
         memberId: 'seg-3',
       });
     });
@@ -1094,7 +1094,7 @@ describe('NativeMediaCache', () => {
         .mockResolvedValueOnce({ data: null });
 
       expect(new Uint8Array((await cache.readRange('k', 0, 3))!)).toEqual(new Uint8Array([1, 2, 3]));
-      expect(mockNative.readRange).toHaveBeenCalledWith({ cacheId: 'cache-range', key: 'k', fromBytes: 0, toBytes: 3 });
+      expect(mockNative.readRange).toHaveBeenCalledWith({ cacheId: 'cache-range', cacheKey: 'k', fromBytes: 0, toBytes: 3 });
       expect(await cache.readRange('k', 3, 6)).toBeNull();
     });
 
@@ -1144,7 +1144,7 @@ describe('NativeMediaCache', () => {
         });
         URL.revokeObjectURL = vi.fn((url: string) => { revoked.push(url); });
         mockNative.get.mockResolvedValue({
-          src: '', fromCache: false, sizeBytes: 0, key: 'live.json',
+          src: '', fromCache: false, sizeBytes: 0, cacheKey: 'live.json',
           body: Buffer.from(json).toString('base64'),
         });
       });
@@ -1187,7 +1187,7 @@ describe('NativeMediaCache', () => {
   // calls: the three call forms, the shared/item merge (item wins, tags union,
   // shared cacheKey dropped), the low-priority default, and the fire-and-forget
   // contract. `overrides.get` normalises a native placeholder to null, so a
-  // default `{ key: '' }` mock is enough - the return value is discarded anyway.
+  // default `{ cacheKey: '' }` mock is enough - the return value is discarded anyway.
   describe('prefetch', () => {
     let cache: NativeMediaCache;
 
@@ -1195,7 +1195,7 @@ describe('NativeMediaCache', () => {
       cache = await createCache('cache-prefetch');
       mockNative.get.mockResolvedValue({
         src: 'file:///x',
-        key: 'k',
+        cacheKey: 'k',
         sizeBytes: 1,
         fromCache: true,
       });
@@ -1295,7 +1295,7 @@ describe('NativeMediaCache', () => {
       mockNative.get.mockReset();
       mockNative.get
         .mockRejectedValueOnce(new Error('boom-500'))
-        .mockResolvedValueOnce({ src: 'file:///y', key: 'k2', sizeBytes: 1, fromCache: true });
+        .mockResolvedValueOnce({ src: 'file:///y', cacheKey: 'k2', sizeBytes: 1, fromCache: true });
 
       await expect(
         cache.prefetch(['https://cdn.test/a.mp4', 'https://cdn.test/b.mp4']),
@@ -1327,7 +1327,7 @@ describe('attachBodyMethods (capacitor)', () => {
     src: 'file:///cache/photo.jpg',
     fromCache: true,
     sizeBytes: 1024,
-    key: 'https://cdn.test/photo.jpg',
+    cacheKey: 'https://cdn.test/photo.jpg',
   };
 
   it('preserves wire fields verbatim', async () => {
@@ -1335,7 +1335,7 @@ describe('attachBodyMethods (capacitor)', () => {
     expect(result.src).toBe(wire.src);
     expect(result.fromCache).toBe(wire.fromCache);
     expect(result.sizeBytes).toBe(wire.sizeBytes);
-    expect(result.key).toBe(wire.key);
+    expect(result.cacheKey).toBe(wire.cacheKey);
   });
 
   it('data() reads bytes from src via fetch and returns ArrayBuffer', async () => {

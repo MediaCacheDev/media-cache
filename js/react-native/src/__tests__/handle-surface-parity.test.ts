@@ -42,7 +42,7 @@ describe("the native backend returns a real handle", () => {
     expect(typeof handle.cancel).toBe("function");
     expect(typeof handle.setPriority).toBe("function");
     expect(handle.url).toBe("https://cdn.test/hero.jpg");
-    expect(typeof handle.key).toBe("string");
+    expect(typeof handle.cacheKey).toBe("string");
     expect(handle.status).toBe("loading");
   });
 
@@ -52,7 +52,7 @@ describe("the native backend returns a real handle", () => {
     // is `PromiseLike`, so the seam has to adopt it rather than forward it.
     expect(typeof handle.catch).toBe("function");
     expect(typeof handle.finally).toBe("function");
-    await expect(handle).resolves.toMatchObject({ key: expect.any(String) });
+    await expect(handle).resolves.toMatchObject({ cacheKey: expect.any(String) });
   });
 
   it("cancels for real - the control used to be typed but never assigned", async () => {
@@ -80,7 +80,7 @@ describe("the native backend returns a real handle", () => {
     // Handle-scoped listeners register against the core's per-key index, so
     // the keyed bridge method is the one that should have been called.
     expect(
-      (__mockNm.onForKey as ReturnType<typeof vi.fn>).mock.calls.filter(
+      (__mockNm.onForCacheKey as ReturnType<typeof vi.fn>).mock.calls.filter(
         (c) => c[1] === 2,
       ),
     ).toHaveLength(1);

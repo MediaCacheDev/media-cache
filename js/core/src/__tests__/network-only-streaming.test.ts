@@ -54,10 +54,10 @@ function rangeOrigin(data: ArrayBuffer) {
 /** Every stored key that belongs to the video, with its bytes. */
 async function storedFor(storage: MemoryStorageAdapter, url: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const key of await storage.listKeys()) {
-    if (!key.includes(url)) continue;
-    const data = await storage.read(key);
-    out.set(key, data ? Array.from(new Uint8Array(data)).join(",") : "");
+  for (const cacheKey of await storage.listKeys()) {
+    if (!cacheKey.includes(url)) continue;
+    const data = await storage.read(cacheKey);
+    out.set(cacheKey, data ? Array.from(new Uint8Array(data)).join(",") : "");
   }
   return out;
 }

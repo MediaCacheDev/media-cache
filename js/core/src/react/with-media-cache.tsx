@@ -53,7 +53,7 @@ import type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import {
   useMediaCacheContext,
@@ -243,7 +243,7 @@ export function withCachedSrc<P extends object>(
  * {@link useCachedEntry}.
  */
 export function withCachedEntry<P extends object>(
-  urlOrKey: ValueOrSelector<P, string | null | undefined>,
+  urlOrCacheKey: ValueOrSelector<P, string | null | undefined>,
   options?: ValueOrSelector<P, UseCachedEntryOptions | undefined>,
 ) {
   return function wrap(
@@ -251,9 +251,9 @@ export function withCachedEntry<P extends object>(
   ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
     const C = forwardRef<unknown, P>((props, ref) => {
       const p = props as P;
-      const key = resolve(urlOrKey, p);
+      const cacheKey = resolve(urlOrCacheKey, p);
       const opts = options !== undefined ? resolve(options, p) : undefined;
-      const cachedEntry = useCachedEntry(key, opts);
+      const cachedEntry = useCachedEntry(cacheKey, opts);
       return (
         <Wrapped {...p} cachedEntry={cachedEntry} ref={ref} />
       );
@@ -279,7 +279,7 @@ export function withCachedEntry<P extends object>(
  * ```
  */
 export function withCacheDownload<P extends object>(
-  key: ValueOrSelector<P, string>,
+  cacheKey: ValueOrSelector<P, string>,
   opts?: ValueOrSelector<P, UseCacheDownloadOptions | undefined>,
 ) {
   return function wrap(
@@ -287,7 +287,7 @@ export function withCacheDownload<P extends object>(
   ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<unknown>> {
     const C = forwardRef<unknown, P>((props, ref) => {
       const p = props as P;
-      const k = resolve(key, p);
+      const k = resolve(cacheKey, p);
       const o = opts !== undefined ? resolve(opts, p) : undefined;
       const cacheDownload = useCacheDownload(k, o);
       return (
@@ -312,5 +312,5 @@ export type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 };

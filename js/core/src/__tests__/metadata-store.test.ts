@@ -28,11 +28,11 @@ function makeStore(opts: { indexStorage?: InstanceType<typeof MemoryIndexAdapter
   };
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: "application/octet-stream",
     etag: null,
@@ -163,7 +163,7 @@ describe("MetadataStore - CRUD", () => {
     store.set("b", makeEntry("b"));
     const all = store.getAll();
     expect(all).toHaveLength(2);
-    expect(all.map((e) => e.key).sort()).toEqual(["a", "b"]);
+    expect(all.map((e) => e.cacheKey).sort()).toEqual(["a", "b"]);
   });
 
   it("size reflects current count", () => {
@@ -199,7 +199,7 @@ describe("MetadataStore - persist / load", () => {
     const s2 = new MetadataStore(new MemoryStorageAdapter(), indexStorage);
     await s2.load();
     const loaded = s2.get("x");
-    expect(loaded?.key).toBe("x");
+    expect(loaded?.cacheKey).toBe("x");
     expect(loaded?.etag).toBe('"e1"');
     expect(loaded?.lastModified).toBe("Mon, 01 Jan 2025 00:00:00 GMT");
   });
@@ -361,7 +361,7 @@ describe("MetadataStore - persist / load", () => {
     const legacyRows = [
       makeEntry("video.mp4", { videoEvictionMode: "chunk" }),
       makeEntry("video.mp4:range:0-1024", {
-        parentKey: "video.mp4",
+        parentCacheKey: "video.mp4",
         chunkStart: 0,
         chunkEnd: 1024,
       }),
@@ -418,7 +418,7 @@ describe("MetadataStore - createEntry", () => {
     const { store } = makeStore();
     const entry = store.createEntry("k", "https://x.com/k", "k.dat");
 
-    expect(entry.key).toBe("k");
+    expect(entry.cacheKey).toBe("k");
     expect(entry.url).toBe("https://x.com/k");
     expect(entry.filename).toBe("k.dat");
     expect(entry.size).toBe(0);
@@ -508,7 +508,7 @@ describe("MetadataStore - markStale & getExpired", () => {
 
     const expired = store.getExpired(now);
     expect(expired).toHaveLength(1);
-    expect(expired[0].key).toBe("expired");
+    expect(expired[0].cacheKey).toBe("expired");
   });
 
   it("getExpired returns empty when nothing is expired", () => {
@@ -532,8 +532,8 @@ describe("MetadataStore - getByTag", () => {
   });
 
   it("getByTag returns matching entries", () => {
-    expect(store.getByTag("image").map((e) => e.key).sort()).toEqual(["img1", "img2"]);
-    expect(store.getByTag("hd").map((e) => e.key).sort()).toEqual(["img1", "vid1"]);
+    expect(store.getByTag("image").map((e) => e.cacheKey).sort()).toEqual(["img1", "img2"]);
+    expect(store.getByTag("hd").map((e) => e.cacheKey).sort()).toEqual(["img1", "vid1"]);
   });
 
   it("getByTag returns empty for non-existent tag", () => {
@@ -560,7 +560,7 @@ describe("MetadataStore - updateLastAccess", () => {
   it("propagates access to parent", () => {
     const { store } = makeStore();
     const parent = makeEntry("parent", { lastAccessedAt: 1000 });
-    const child = makeEntry("child", { parentKey: "parent", lastAccessedAt: 1000 });
+    const child = makeEntry("child", { parentCacheKey: "parent", lastAccessedAt: 1000 });
     store.set("parent", parent);
     store.set("child", child);
 
@@ -600,7 +600,7 @@ describe("MetadataStore - upsertStreamingEntry", () => {
     store.upsertStreamingEntry("video.mp4", "https://cdn.test/video.mp4", 10_000_000);
 
     const entry = store.get("video.mp4")!;
-    expect(entry.key).toBe("video.mp4");
+    expect(entry.cacheKey).toBe("video.mp4");
     expect(entry.totalBytes).toBe(10_000_000);
     expect(entry.size).toBe(0);
   });
@@ -659,13 +659,13 @@ describe("MetadataStore - chunk helpers (packed table, §9)", () => {
 
   it("getChunks synthesizes rows from the packed table sorted by offset", () => {
     const chunks = store.getChunks("video");
-    expect(chunks.map((c) => c.key)).toEqual([
+    expect(chunks.map((c) => c.cacheKey)).toEqual([
       "video:range:0-100",
       "video:range:100-300",
       "video:range:300-600",
     ]);
     expect(chunks.map((c) => c.size)).toEqual([100, 200, 300]);
-    expect(chunks.every((c) => c.parentKey === "video")).toBe(true);
+    expect(chunks.every((c) => c.parentCacheKey === "video")).toBe(true);
     expect(chunks[1].chunkStart).toBe(100);
     expect(chunks[1].chunkEnd).toBe(300);
   });
@@ -688,7 +688,7 @@ describe("MetadataStore - chunk helpers (packed table, §9)", () => {
 
   it("getAllTopLevel / getTopLevelCount see one entry per video", () => {
     const top = store.getAllTopLevel();
-    expect(top.map((e) => e.key).sort()).toEqual(["other", "video"]);
+    expect(top.map((e) => e.cacheKey).sort()).toEqual(["other", "video"]);
     expect(store.getTopLevelCount()).toBe(2);
   });
 });
@@ -757,7 +757,7 @@ describe("MetadataStore - getEvictionCandidates", () => {
     store.set("normal", makeEntry("normal", { lastAccessedAt: 1 }));
 
     const candidates = store.getEvictionCandidates(10);
-    expect(candidates.map((e) => e.key)).toEqual(["normal"]);
+    expect(candidates.map((e) => e.cacheKey)).toEqual(["normal"]);
   });
 
   it("excludes chunk-mode parents (packed-table chunks are candidates instead)", () => {
@@ -766,8 +766,8 @@ describe("MetadataStore - getEvictionCandidates", () => {
     store.upsertChunkMeta("video", 0, 100, 1);
 
     const candidates = store.getEvictionCandidates(10);
-    expect(candidates.map((e) => e.key)).toEqual(["video:range:0-100"]);
-    expect(candidates[0].parentKey).toBe("video");
+    expect(candidates.map((e) => e.cacheKey)).toEqual(["video:range:0-100"]);
+    expect(candidates[0].parentCacheKey).toBe("video");
   });
 
   it("excludes chunks when parent is pinned", () => {
@@ -793,7 +793,7 @@ describe("MetadataStore - getEvictionCandidates", () => {
     store.set("mid", makeEntry("mid", { lastAccessedAt: 200 }));
 
     const candidates = store.getEvictionCandidates(10);
-    expect(candidates.map((e) => e.key)).toEqual(["old", "mid", "new"]);
+    expect(candidates.map((e) => e.cacheKey)).toEqual(["old", "mid", "new"]);
   });
 
   it("respects count limit", () => {

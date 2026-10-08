@@ -16,8 +16,8 @@ export const LOG_LEVEL_ENV_VAR = "MEDIACACHE_LOG_LEVEL";
 /** Parses a level name, case-insensitively. Returns undefined for anything unrecognised. */
 export function parseLogLevel(value: unknown): LogLevel | undefined {
   if (typeof value !== "string") return undefined;
-  const key = value.trim().toLowerCase();
-  return key in LOG_LEVELS ? (key as LogLevel) : undefined;
+  const cacheKey = value.trim().toLowerCase();
+  return cacheKey in LOG_LEVELS ? (cacheKey as LogLevel) : undefined;
 }
 
 /**

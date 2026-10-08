@@ -1,11 +1,11 @@
 import { useSyncExternalStore, useCallback, useEffect, useRef } from "react";
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCacheStoreContext } from "./context.js";
@@ -15,7 +15,7 @@ export interface UseCachedEntryOptions
     CacheBindingOptions {}
 
 export interface UseCacheDownloadOptions
-  extends SubscribeKeyOptions,
+  extends SubscribeCacheKeyOptions,
     CacheBindingOptions {}
 
 /**
@@ -38,16 +38,16 @@ export function useCacheState(
  * React Native hook that tracks a single download by cache key.
  *
  * Returns null if the key has no active or completed download.
- * Subscribes via {@link CacheStore.subscribeKey} so the listener
+ * Subscribes via {@link CacheStore.subscribeCacheKey} so the listener
  * only fires for events that touch this specific key.
  *
- * Pass `options` (extends {@link SubscribeKeyOptions}) to coalesce
+ * Pass `options` (extends {@link SubscribeCacheKeyOptions}) to coalesce
  * re-renders - useful for image grids where 60fps progress would
  * otherwise rerender the host on every chunk. Terminal state
  * transitions are passed through by default.
  */
 export function useCacheDownload(
-  key: string,
+  cacheKey: string,
   options?: UseCacheDownloadOptions,
 ): DownloadState | null {
   const store = useCacheStoreContext(options);
@@ -56,25 +56,25 @@ export function useCacheDownload(
 
   const subscribe = useCallback(
     (listener: () => void) =>
-      subscribeKeyThrottled(store, key, listener, optsRef.current),
-    [store, key],
+      subscribeCacheKeyThrottled(store, cacheKey, listener, optsRef.current),
+    [store, cacheKey],
   );
   const getSnapshot = useCallback(
-    () => store.getDownload(key),
-    [store, key],
+    () => store.getDownload(cacheKey),
+    [store, cacheKey],
   );
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /**
- * Reactive hook that reads a {@link StoreEntry} for `urlOrKey`
+ * Reactive hook that reads a {@link StoreEntry} for `urlOrCacheKey`
  * from the store and auto-triggers `store.resolve()` if it isn't
  * cached yet.
  *
  * The returned shape is `CacheEntry` decorated with `src` (local
  * file URI once resolved) and `error` (last-known error message).
  * Live transient state (loading/percent/status) is **not** carried
- * on the entry - read it off `useCacheDownload(key)` for granular
+ * on the entry - read it off `useCacheDownload(cacheKey)` for granular
  * progress, or use {@link useCachedMedia} for the bundled
  * UI-friendly shape.
  *
@@ -82,38 +82,38 @@ export function useCacheDownload(
  * URL hit the snapshot path with zero bridge crossings.
  */
 export function useCachedEntry(
-  urlOrKey: string | null | undefined,
+  urlOrCacheKey: string | null | undefined,
   options?: UseCachedEntryOptions,
 ): StoreEntry | null {
   const store = useCacheStoreContext(options);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
+  const explicitCacheKey = options?.cacheKey ?? urlOrCacheKey ?? null;
   const subscribe = useCallback(
     (listener: () => void) => {
-      if (!explicitKey) return () => {};
-      return store.subscribeKey(explicitKey, listener);
+      if (!explicitCacheKey) return () => {};
+      return store.subscribeCacheKey(explicitCacheKey, listener);
     },
-    [store, explicitKey],
+    [store, explicitCacheKey],
   );
 
   const getSnapshot = useCallback(() => {
-    if (!urlOrKey) return null;
-    const key = optionsRef.current?.cacheKey ?? urlOrKey;
-    return store.getSnapshot().entries[key] ?? null;
-  }, [store, urlOrKey]);
+    if (!urlOrCacheKey) return null;
+    const cacheKey = optionsRef.current?.cacheKey ?? urlOrCacheKey;
+    return store.getSnapshot().entries[cacheKey] ?? null;
+  }, [store, urlOrCacheKey]);
 
   const entry = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => {
-    if (!urlOrKey) return;
-    const key = optionsRef.current?.cacheKey ?? urlOrKey;
+    if (!urlOrCacheKey) return;
+    const cacheKey = optionsRef.current?.cacheKey ?? urlOrCacheKey;
     if (entry?.complete && entry.src !== null) return;
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
-    store.resolve(urlOrKey, optionsRef.current);
-  }, [store, urlOrKey, entry?.complete, entry?.src]);
+    store.resolve(urlOrCacheKey, optionsRef.current);
+  }, [store, urlOrCacheKey, entry?.complete, entry?.src]);
 
   return entry;
 }

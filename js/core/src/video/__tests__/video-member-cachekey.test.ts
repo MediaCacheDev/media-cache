@@ -28,7 +28,7 @@ describe("VideoMemberStore - custom cacheKey", () => {
       options: { cacheKey: "my-video-id" },
     });
     store.note(`${MASTER}?token=abc`, true);
-    expect(store.parentKey).toBe("my-video-id");
+    expect(store.parentCacheKey).toBe("my-video-id");
     // URLs are still used for member ids (master → "manifest").
     expect(store.memberId(`${MASTER}?token=abc`)).toBe("manifest");
     expect(store.memberId(SEG)).toBe(SEG);
@@ -44,7 +44,7 @@ describe("VideoMemberStore - custom cacheKey", () => {
     });
     a.note(MASTER, true);
     await a.write(SEG, bytes, "segment");
-    expect(a.parentKey).toBe("shared-key");
+    expect(a.parentCacheKey).toBe("shared-key");
 
     // A second store over a DIFFERENT manifest URL but the same cacheKey reads
     // back the segment written by the first - proving URL ≠ identity.
@@ -54,14 +54,14 @@ describe("VideoMemberStore - custom cacheKey", () => {
       options: { cacheKey: "shared-key" },
     });
     b.note(MASTER_B, true);
-    expect(b.parentKey).toBe("shared-key");
+    expect(b.parentCacheKey).toBe("shared-key");
     expect(await b.read(SEG)).toEqual(bytes);
   });
 
   it("falls back to the normalized URL when no cacheKey is given", () => {
     const store = new VideoMemberStore({ cache, format: "hls" });
     store.note(MASTER, true);
-    expect(store.parentKey).not.toBe("");
-    expect(store.parentKey).toContain("master.m3u8");
+    expect(store.parentCacheKey).not.toBe("");
+    expect(store.parentCacheKey).toContain("master.m3u8");
   });
 });

@@ -48,7 +48,7 @@ describe("NativeMediaCache.prefetch", () => {
       uri: "/cached/v.mp4",
       fromCache: true,
       sizeBytes: 2048,
-      key: "v.mp4",
+      cacheKey: "v.mp4",
     });
     cache = await NativeMediaCache.create({ name: "prefetch" });
   });

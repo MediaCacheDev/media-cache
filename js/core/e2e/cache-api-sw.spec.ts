@@ -126,20 +126,20 @@ test.describe("CacheApiStorageAdapter - real browser", () => {
         "cache:key:with:colons",
         "path/to/file?query=1&other=2",
       ];
-      for (const key of keys) {
-        await adapter.write(key, new TextEncoder().encode(key).buffer);
+      for (const cacheKey of keys) {
+        await adapter.write(cacheKey, new TextEncoder().encode(cacheKey).buffer);
       }
       const roundTripped: Record<string, string> = {};
-      for (const key of keys) {
-        const data = await adapter.read(key);
-        roundTripped[key] = new TextDecoder().decode(data);
+      for (const cacheKey of keys) {
+        const data = await adapter.read(cacheKey);
+        roundTripped[cacheKey] = new TextDecoder().decode(data);
       }
       const allKeys = await adapter.listKeys();
       return { roundTripped, keyCount: allKeys.length, expected: keys.length };
     });
     expect(results.keyCount).toBe(results.expected);
-    for (const [key, val] of Object.entries(results.roundTripped)) {
-      expect(val).toBe(key);
+    for (const [cacheKey, val] of Object.entries(results.roundTripped)) {
+      expect(val).toBe(cacheKey);
     }
   });
 
@@ -323,20 +323,20 @@ test.describe("CacheApiStorageAdapter + Service Worker", () => {
     const results = await page.evaluate(async () => {
       const adapter = (window as any).createCacheApiAdapter();
       const items = [
-        { key: "/img-1.jpg", data: "image-one" },
-        { key: "/img-2.jpg", data: "image-two" },
-        { key: "/img-3.jpg", data: "image-three" },
+        { cacheKey: "/img-1.jpg", data: "image-one" },
+        { cacheKey: "/img-2.jpg", data: "image-two" },
+        { cacheKey: "/img-3.jpg", data: "image-three" },
       ];
 
       for (const item of items) {
         await adapter.write(
-          item.key,
+          item.cacheKey,
           new TextEncoder().encode(item.data).buffer,
         );
       }
 
       const fetches = items.map((item) =>
-        fetch(item.key).then((r) => r.text()),
+        fetch(item.cacheKey).then((r) => r.text()),
       );
       return Promise.all(fetches);
     });
@@ -391,32 +391,32 @@ test.describe("CacheApiStorageAdapter + Service Worker", () => {
   }) => {
     const results = await page.evaluate(async () => {
       const adapter = (window as any).createCacheApiAdapter();
-      const key = "/lifecycle-test.dat";
+      const cacheKey = "/lifecycle-test.dat";
       const payload = "lifecycle data";
 
       // Write
-      await adapter.write(key, new TextEncoder().encode(payload).buffer);
+      await adapter.write(cacheKey, new TextEncoder().encode(payload).buffer);
 
       // Read via adapter
-      const adapterData = new TextDecoder().decode(await adapter.read(key));
+      const adapterData = new TextDecoder().decode(await adapter.read(cacheKey));
 
       // Serve via SW
-      const swData = await fetch(key).then((r) => r.text());
+      const swData = await fetch(cacheKey).then((r) => r.text());
 
       // Verify exists
-      const exists = await adapter.exists(key);
+      const exists = await adapter.exists(cacheKey);
 
       // Get size
-      const size = await adapter.getSize(key);
+      const size = await adapter.getSize(cacheKey);
 
       // Delete
-      await adapter.delete(key);
+      await adapter.delete(cacheKey);
 
       // Verify gone from adapter
-      const readAfterDelete = await adapter.read(key);
+      const readAfterDelete = await adapter.read(cacheKey);
 
       // Verify gone from SW (fetch falls through)
-      const fetchAfterDelete = await fetch(key);
+      const fetchAfterDelete = await fetch(cacheKey);
       const fetchTextAfter = await fetchAfterDelete.text();
 
       return {

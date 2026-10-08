@@ -2,7 +2,7 @@
  * A network-only `get` writes nothing to the store: native holds the body
  * under the reply's `heldBody` token. These cover the JS side of that - reading
  * the body through JSI or the bridge, tying it to the result's lifetime, and
- * `cache.release(key)`.
+ * `cache.release(cacheKey)`.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as RN from "react-native";
@@ -22,7 +22,7 @@ const heldReply = {
   src: "blob:abc?offset=0&size=5",
   fromCache: false,
   sizeBytes: 5,
-  key: "https://cdn.test/live.json",
+  cacheKey: "https://cdn.test/live.json",
   heldBody: "token-1",
 };
 
@@ -45,7 +45,7 @@ describe("NativeMediaCache - network-only results", () => {
 
   function getHeld() {
     __mockNm.get.mockResolvedValueOnce(heldReply);
-    return cache.get(heldReply.key);
+    return cache.get(heldReply.cacheKey);
   }
 
   afterEach(() => {
@@ -59,7 +59,7 @@ describe("NativeMediaCache - network-only results", () => {
       src: heldReply.src,
       fromCache: false,
       sizeBytes: 5,
-      key: heldReply.key,
+      cacheKey: heldReply.cacheKey,
       data: expect.any(Function),
       text: expect.any(Function),
       json: expect.any(Function),
@@ -99,7 +99,7 @@ describe("NativeMediaCache - network-only results", () => {
     expect(hold).toHaveBeenCalledWith("token-1");
     const held = result as unknown as Record<symbol, unknown>;
     expect(Object.getOwnPropertySymbols(result).map((s) => held[s])).toContain(keeper);
-    expect(Object.keys(result!)).toEqual(["src", "fromCache", "sizeBytes", "key", "data", "text", "json"]);
+    expect(Object.keys(result!)).toEqual(["src", "fromCache", "sizeBytes", "cacheKey", "data", "text", "json"]);
   });
 
   it("holds no keeper without JSI, but still knows its token", async () => {
@@ -110,7 +110,7 @@ describe("NativeMediaCache - network-only results", () => {
 
   it("handle.release() frees only that handle's body", async () => {
     __mockNm.get.mockResolvedValueOnce(heldReply);
-    const handle = cache.get(heldReply.key);
+    const handle = cache.get(heldReply.cacheKey);
     await handle;
     handle.release();
     expect(__mockNm.releaseHeldBody).toHaveBeenCalledWith("token-1");
@@ -120,7 +120,7 @@ describe("NativeMediaCache - network-only results", () => {
   it("handle.release() before the fetch settles frees the body as it arrives", async () => {
     let reply!: (value: typeof heldReply) => void;
     __mockNm.get.mockReturnValueOnce(new Promise((r) => (reply = r)));
-    const handle = cache.get(heldReply.key);
+    const handle = cache.get(heldReply.cacheKey);
     handle.release();
     expect(__mockNm.releaseHeldBody).not.toHaveBeenCalled();
     reply(heldReply);
@@ -129,7 +129,7 @@ describe("NativeMediaCache - network-only results", () => {
   });
 
   it("handle.release() on a stored result calls nothing native", async () => {
-    __mockNm.get.mockResolvedValueOnce({ src: "/cache/a.bin", fromCache: true, sizeBytes: 3, key: "a" });
+    __mockNm.get.mockResolvedValueOnce({ src: "/cache/a.bin", fromCache: true, sizeBytes: 3, cacheKey: "a" });
     const handle = cache.get("https://cdn.test/a.bin");
     await handle;
     handle.release();
@@ -137,12 +137,12 @@ describe("NativeMediaCache - network-only results", () => {
   });
 
   it("release(key) frees the bodies native holds for that key", async () => {
-    await cache.release(heldReply.key);
-    expect(__mockNm.releaseHeldBodies).toHaveBeenCalledWith(42, heldReply.key);
+    await cache.release(heldReply.cacheKey);
+    expect(__mockNm.releaseHeldBodies).toHaveBeenCalledWith(42, heldReply.cacheKey);
   });
 
   it("a stored result still reads through readBytes", async () => {
-    __mockNm.get.mockResolvedValueOnce({ src: "/cache/a.bin", fromCache: true, sizeBytes: 3, key: "a" });
+    __mockNm.get.mockResolvedValueOnce({ src: "/cache/a.bin", fromCache: true, sizeBytes: 3, cacheKey: "a" });
     __mockNm.readBytes.mockResolvedValueOnce(btoa("abc"));
     const result = await cache.get("https://cdn.test/a.bin");
     await expect(result!.text()).resolves.toBe("abc");

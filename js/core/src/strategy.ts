@@ -76,7 +76,7 @@ export interface FetchAndCachePutOptions {
  */
 export interface StrategyHandler {
   readonly url: string;
-  readonly key: string;
+  readonly cacheKey: string;
   readonly options: Readonly<CacheRequestOptions>;
   /** The entry as it was before the strategy ran, or null. Metadata only. */
   readonly entry: Readonly<CacheEntry> | null;
@@ -143,14 +143,14 @@ export abstract class Strategy {
  * waiting.
  */
 export class DeadlineExceededError extends MediaCacheError {
-  readonly key: string;
+  readonly cacheKey: string;
   readonly deadlineMs: number;
   readonly download: Promise<CachedMedia>;
 
-  constructor(key: string, deadlineMs: number, download: Promise<CachedMedia>) {
-    super("DEADLINE_EXCEEDED", `"${key}" was not downloaded within ${deadlineMs} ms; still downloading`);
+  constructor(cacheKey: string, deadlineMs: number, download: Promise<CachedMedia>) {
+    super("DEADLINE_EXCEEDED", `"${cacheKey}" was not downloaded within ${deadlineMs} ms; still downloading`);
     this.name = "DeadlineExceededError";
-    this.key = key;
+    this.cacheKey = cacheKey;
     this.deadlineMs = deadlineMs;
     this.download = download;
   }
@@ -226,7 +226,7 @@ export class CacheOnly extends Strategy {
   async handle(h: StrategyHandler): Promise<CachedMedia> {
     const hit = await h.cacheMatch({ acceptMustRevalidate: true });
     if (hit) return hit;
-    throw new CacheOnlyMissError(h.key);
+    throw new CacheOnlyMissError(h.cacheKey);
   }
 }
 
@@ -438,7 +438,7 @@ export class StrategyRegistry {
   /** Request > entry > cache, the order a whole-asset `get()` picks its strategy in. */
   select(requested: StrategyOption | undefined, entry: CacheEntry | null): Strategy {
     if (requested !== undefined && requested !== null) return this.forRequest(requested);
-    if (entry?.strategy) return this.forStoredType(entry.strategy, entry.key);
+    if (entry?.strategy) return this.forStoredType(entry.strategy, entry.cacheKey);
     return this.cacheLevel;
   }
 

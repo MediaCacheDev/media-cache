@@ -34,7 +34,7 @@ interface Fragment {
 /**
  * The bytes of one network-only video, held in memory and never written.
  *
- * It holds a single resource, so the `key` every method takes (to match
+ * It holds a single resource, so the `cacheKey` every method takes (to match
  * {@link RangeStore}) is ignored. The read position is the start of the last
  * read, or whatever {@link setReadCursor} was given. When the bytes held pass
  * `maxBytes`, fragments are dropped furthest-behind the read position first,
@@ -50,17 +50,17 @@ export class MemoryRangeStore implements SessionRangeStore {
 
   constructor(readonly maxBytes: number = DEFAULT_MAX_IN_MEMORY_BODY_BYTES) {}
 
-  async getMeta(_key: string): Promise<RangeManifestMeta> {
+  async getMeta(_cacheKey: string): Promise<RangeManifestMeta> {
     return { ...this.meta };
   }
 
-  async setMeta(_key: string, meta: RangeManifestMeta): Promise<void> {
+  async setMeta(_cacheKey: string, meta: RangeManifestMeta): Promise<void> {
     for (const [field, value] of Object.entries(meta)) {
       if (value != null) (this.meta as Record<string, unknown>)[field] = value;
     }
   }
 
-  async writeRange(_key: string, fromBytes: number, data: ArrayBuffer): Promise<void> {
+  async writeRange(_cacheKey: string, fromBytes: number, data: ArrayBuffer): Promise<void> {
     if (data.byteLength === 0) return;
     const toBytes = fromBytes + data.byteLength;
     const written: Fragment = { fromBytes, data: new Uint8Array(data.slice(0)) };
@@ -85,7 +85,7 @@ export class MemoryRangeStore implements SessionRangeStore {
     this.evict(written);
   }
 
-  async readRange(_key: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
+  async readRange(_cacheKey: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
     if (!this.held.contains(fromBytes, toBytes)) return null;
     this.cursor = fromBytes;
     const out = new Uint8Array(toBytes - fromBytes);
@@ -100,20 +100,20 @@ export class MemoryRangeStore implements SessionRangeStore {
     return out.buffer;
   }
 
-  async getRangeMap(_key: string): Promise<RangeMap> {
+  async getRangeMap(_cacheKey: string): Promise<RangeMap> {
     return RangeMap.fromJSON(this.held.toJSON());
   }
 
-  async getMissing(_key: string, fromBytes: number, toBytes: number): Promise<ReturnType<RangeMap["getMissing"]>> {
+  async getMissing(_cacheKey: string, fromBytes: number, toBytes: number): Promise<ReturnType<RangeMap["getMissing"]>> {
     return this.held.getMissing(fromBytes, toBytes);
   }
 
-  async isComplete(_key: string, totalSize: number): Promise<boolean> {
+  async isComplete(_cacheKey: string, totalSize: number): Promise<boolean> {
     return this.held.contains(0, totalSize);
   }
 
   /** Move the read position eviction measures from (the MSE feed's append frontier). */
-  setReadCursor(_key: string, offset: number): void {
+  setReadCursor(_cacheKey: string, offset: number): void {
     this.cursor = offset;
   }
 

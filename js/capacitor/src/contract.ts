@@ -34,7 +34,7 @@ import type { Handle } from './Handle';
 
 /** One entry's id-addressed members, plus its offset-addressed byte chunks. */
 export interface CompositeEntry {
-  readonly parentKey: string;
+  readonly parentCacheKey: string;
   /** Write one member's bytes. `ttlSec` overrides the parent's TTL for this member. */
   write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
   /** A member's bytes, or `null` when it is not cached. */
@@ -58,7 +58,7 @@ export interface CompositeEntry {
  */
 export interface VideoMemberStore {
   note(url: string, isManifest?: boolean): Promise<void>;
-  getParentKey(): Promise<string>;
+  getParentCacheKey(): Promise<string>;
   memberId(url: string, range?: ByteRange): Promise<string>;
   read(url: string, range?: ByteRange): Promise<ArrayBuffer | null>;
   write(url: string, data: ArrayBuffer | Uint8Array, kind?: MemberKind, range?: ByteRange): Promise<void>;
@@ -90,7 +90,7 @@ export interface WarmVideoSectionResult {
 
 /** A live streamed entry. {@link destroy} ends it; the cached bytes stay. */
 export interface StreamHandle {
-  readonly key: string;
+  readonly cacheKey: string;
   getBufferedRanges(): Promise<ByteRange[]>;
   getTotalSize(): Promise<number>;
   destroy(): Promise<void>;
@@ -115,20 +115,20 @@ export interface MediaCache {
    */
   put(url: string | null, data: PutData, options?: PutOptions): Promise<string>;
   /** Is there an entry for this URL or cache key? Existence only. */
-  has(urlOrKey: string): Promise<boolean>;
-  invalidate(key: string): Promise<void>;
+  has(urlOrCacheKey: string): Promise<boolean>;
+  invalidate(cacheKey: string): Promise<void>;
   /** Resolves how many of `keys` had an entry. */
   invalidateMany(keys: string[]): Promise<number>;
   /** Resolves how many entries carried `tag`. */
   invalidateByTag(tag: string): Promise<number>;
-  pin(key: string): Promise<void>;
-  unpin(key: string): Promise<void>;
+  pin(cacheKey: string): Promise<void>;
+  unpin(cacheKey: string): Promise<void>;
   clear(): Promise<void>;
   /**
-   * Stop the download for `key`, whoever is waiting on it. Every handle on it
+   * Stop the download for `cacheKey`, whoever is waiting on it. Every handle on it
    * reports `cancelled`. `handle.cancel()` withdraws only its own caller.
    */
-  cancelDownload(key: string): Promise<void>;
+  cancelDownload(cacheKey: string): Promise<void>;
   cancelAllDownloads(): Promise<void>;
   /** Write coalesced index changes to storage now. */
   flushIndex(): Promise<void>;
@@ -142,13 +142,13 @@ export interface MediaCache {
   resetMetrics(): Promise<void>;
   listAll(): Promise<CacheEntry[]>;
   /** The stored byte ranges of a chunked (video) entry. */
-  listChunks(key: string): Promise<CacheEntry[]>;
-  getEntry(key: string): Promise<CacheEntry | null>;
+  listChunks(cacheKey: string): Promise<CacheEntry[]>;
+  getEntry(cacheKey: string): Promise<CacheEntry | null>;
   /** The key `get(url, options)` would store under, without fetching. */
   resolveCacheKey(url: string, options?: { cacheKey?: string; includeQueryString?: boolean }): Promise<string>;
-  getFailure(urlOrKey: string): Promise<FailureRecord | null>;
+  getFailure(urlOrCacheKey: string): Promise<FailureRecord | null>;
   /** `false` when there was no record. */
-  clearFailure(urlOrKey: string): Promise<boolean>;
+  clearFailure(urlOrCacheKey: string): Promise<boolean>;
   /** Resolves how many records were dropped. */
   clearFailures(): Promise<number>;
   /**
@@ -160,14 +160,14 @@ export interface MediaCache {
   /** The next event of `type`, or a rejection on timeout / abort. */
   once(type: EventType, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<CacheEvent>;
   /** Cached byte ranges of a streamed entry, for a buffer bar. */
-  getBufferedRanges(key: string): Promise<ByteRange[]>;
-  /** Bytes stored for `key`, summed across its chunks. */
-  getTotalSize(key: string): Promise<number>;
+  getBufferedRanges(cacheKey: string): Promise<ByteRange[]>;
+  /** Bytes stored for `cacheKey`, summed across its chunks. */
+  getTotalSize(cacheKey: string): Promise<number>;
   /** Change what eviction reclaims for a video. `false` when it cannot. */
-  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean>;
+  setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean>;
   /** `[fromBytes, toBytes)` of an entry, or `null` when it is not all cached. */
-  readRange(key: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null>;
-  composite(parentKey: string): CompositeEntry;
+  readRange(cacheKey: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null>;
+  composite(parentCacheKey: string): CompositeEntry;
   createVideoMemberStore(config?: VideoMemberStoreConfig): Promise<VideoMemberStore>;
   /**
    * Start a streamed entry. Absent on the JS engine on iOS, where the
@@ -179,10 +179,10 @@ export interface MediaCache {
   /** Warm a time section of an HLS / DASH video. */
   warmVideoSection(url: string, options?: WarmVideoSectionOptions): Promise<WarmVideoSectionResult>;
   /**
-   * Free what backs `key`'s resolved `src`: the `blob:` URLs minted for it -
+   * Free what backs `cacheKey`'s resolved `src`: the `blob:` URLs minted for it -
    * every result on the JS engine, network-only results on the native one,
    * where any other `src` is a file. Safe to call either way.
    */
-  release(key: string): Promise<void>;
+  release(cacheKey: string): Promise<void>;
   destroy(): Promise<void>;
 }

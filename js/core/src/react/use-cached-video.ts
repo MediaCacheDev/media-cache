@@ -19,7 +19,7 @@ export interface UseCachedVideoResult {
   /**
    * Underlying `Handle` for imperative ops and opt-in subscriptions
    * (e.g. `handle.onChange(...)`, `handle.setPriority(...)`, or
-   * `cache.events.onForKey(handle.key, 'downloadProgress', …)`). `null` until a
+   * `cache.events.onForCacheKey(handle.cacheKey, 'downloadProgress', …)`). `null` until a
    * download is started. Render with `src`/`loading`/`error`; use `handle` only
    * for actions/subscriptions.
    */

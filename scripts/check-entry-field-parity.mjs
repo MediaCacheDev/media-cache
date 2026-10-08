@@ -45,7 +45,7 @@ const LIST = process.argv.includes("--list");
  * is what every native binding is handed.
  */
 const ENTRY_FIELDS = [
-  "key",
+  "cacheKey",
   "url",
   "totalSize",
   "cachedBytes",

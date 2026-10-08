@@ -68,7 +68,7 @@ const control = vi.hoisted(() => {
 vi.mock("../adaptive-player.js", () => ({
   detectAdaptiveFormat: () => "hls",
   createAdaptiveStream: () => ({
-    key: "k",
+    cacheKey: "k",
     format: "hls",
     totalSize: 100,
     playing: false,

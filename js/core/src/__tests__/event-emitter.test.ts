@@ -7,11 +7,11 @@ describe("CacheEventEmitter", () => {
     const listener = vi.fn();
     emitter.on("cacheHit", listener);
 
-    emitter.emit({ type: "cacheHit", timestamp: 1, key: "k", size: 100, latencyMs: 5 } as any);
+    emitter.emit({ type: "cacheHit", timestamp: 1, cacheKey: "k", size: 100, latencyMs: 5 } as any);
 
     expect(listener).toHaveBeenCalledOnce();
     expect(listener).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "cacheHit", key: "k" })
+      expect.objectContaining({ type: "cacheHit", cacheKey: "k" })
     );
   });
 
@@ -21,7 +21,7 @@ describe("CacheEventEmitter", () => {
     const unsub = emitter.on("cacheHit", listener);
 
     unsub();
-    emitter.emit({ type: "cacheHit", timestamp: 1, key: "k" } as any);
+    emitter.emit({ type: "cacheHit", timestamp: 1, cacheKey: "k" } as any);
 
     expect(listener).not.toHaveBeenCalled();
   });
@@ -33,7 +33,7 @@ describe("CacheEventEmitter", () => {
     emitter.on("cacheMiss", a);
     emitter.on("cacheMiss", b);
 
-    emitter.emit({ type: "cacheMiss", timestamp: 1, key: "k" });
+    emitter.emit({ type: "cacheMiss", timestamp: 1, cacheKey: "k" });
 
     expect(a).toHaveBeenCalledOnce();
     expect(b).toHaveBeenCalledOnce();
@@ -44,7 +44,7 @@ describe("CacheEventEmitter", () => {
     const listener = vi.fn();
     emitter.on("cacheHit", listener);
 
-    emitter.emit({ type: "cacheMiss", timestamp: 1, key: "k" });
+    emitter.emit({ type: "cacheMiss", timestamp: 1, cacheKey: "k" });
 
     expect(listener).not.toHaveBeenCalled();
   });
@@ -56,7 +56,7 @@ describe("CacheEventEmitter", () => {
     emitter.on("cacheHit", bad);
     emitter.on("cacheHit", good);
 
-    emitter.emit({ type: "cacheHit", timestamp: 1, key: "k" } as any);
+    emitter.emit({ type: "cacheHit", timestamp: 1, cacheKey: "k" } as any);
 
     expect(bad).toHaveBeenCalledOnce();
     expect(good).toHaveBeenCalledOnce();
@@ -87,17 +87,17 @@ describe("CacheEventEmitter", () => {
       const emitter = new CacheEventEmitter();
       const promise = emitter.once("cacheHit");
 
-      emitter.emit({ type: "cacheHit", timestamp: 1, key: "k", size: 100, latencyMs: 5 } as any);
+      emitter.emit({ type: "cacheHit", timestamp: 1, cacheKey: "k", size: 100, latencyMs: 5 } as any);
 
       const ev = await promise;
-      expect(ev).toMatchObject({ type: "cacheHit", key: "k" });
+      expect(ev).toMatchObject({ type: "cacheHit", cacheKey: "k" });
     });
 
     it("does not resolve on non-matching event types", async () => {
       const emitter = new CacheEventEmitter();
       const promise = emitter.once("cacheHit", { timeoutMs: 50 });
 
-      emitter.emit({ type: "cacheMiss", timestamp: 1, key: "k" });
+      emitter.emit({ type: "cacheMiss", timestamp: 1, cacheKey: "k" });
 
       await expect(promise).rejects.toThrow(/timed out/);
     });
@@ -106,7 +106,7 @@ describe("CacheEventEmitter", () => {
       const emitter = new CacheEventEmitter();
       const promise = emitter.once("cacheHit");
 
-      emitter.emit({ type: "cacheHit", timestamp: 1, key: "k" } as any);
+      emitter.emit({ type: "cacheHit", timestamp: 1, cacheKey: "k" } as any);
       await promise;
 
       expect(emitter.listenerCount("cacheHit")).toBe(0);
@@ -145,13 +145,13 @@ describe("CacheEventEmitter", () => {
     it("only delivers events for the subscribed key", () => {
       const emitter = new CacheEventEmitter();
       const a = vi.fn();
-      emitter.onForKey("downloadProgress", "a.mp4", a);
+      emitter.onForCacheKey("downloadProgress", "a.mp4", a);
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "b.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
 
       expect(a).toHaveBeenCalledOnce();
-      expect(a).toHaveBeenCalledWith(expect.objectContaining({ key: "a.mp4" }));
+      expect(a).toHaveBeenCalledWith(expect.objectContaining({ cacheKey: "a.mp4" }));
     });
 
     it("delivers to both cache-level and per-key subscribers", () => {
@@ -159,9 +159,9 @@ describe("CacheEventEmitter", () => {
       const all = vi.fn();
       const justA = vi.fn();
       emitter.on("downloadProgress", all);
-      emitter.onForKey("downloadProgress", "a.mp4", justA);
+      emitter.onForCacheKey("downloadProgress", "a.mp4", justA);
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4", bytesReceived: 10, totalBytes: 100, percent: 0.1 } as any);
 
       expect(all).toHaveBeenCalledOnce();
       expect(justA).toHaveBeenCalledOnce();
@@ -170,31 +170,31 @@ describe("CacheEventEmitter", () => {
     it("unsubscribe removes only the targeted listener and tears down empty buckets", () => {
       const emitter = new CacheEventEmitter();
       const fn = vi.fn();
-      const off = emitter.onForKey("downloadProgress", "a.mp4", fn);
+      const off = emitter.onForCacheKey("downloadProgress", "a.mp4", fn);
 
       expect(emitter.listenerCount("downloadProgress", "a.mp4")).toBe(1);
       off();
       expect(emitter.listenerCount("downloadProgress", "a.mp4")).toBe(0);
       expect(emitter.hasListenersFor("downloadProgress")).toBe(false);
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4" } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4" } as any);
       expect(fn).not.toHaveBeenCalled();
     });
 
     it("once() with key only resolves on a matching key", async () => {
       const emitter = new CacheEventEmitter();
-      const promise = emitter.once("downloadProgress", { key: "a.mp4", timeoutMs: 50 });
+      const promise = emitter.once("downloadProgress", { cacheKey: "a.mp4", timeoutMs: 50 });
 
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "b.mp4" } as any);
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "b.mp4" } as any);
       await expect(promise).rejects.toThrow(/timed out/);
     });
 
     it("once() with key resolves on the matching event", async () => {
       const emitter = new CacheEventEmitter();
-      const promise = emitter.once("downloadProgress", { key: "a.mp4" });
-      emitter.emit({ type: "downloadProgress", timestamp: 1, key: "a.mp4", bytesReceived: 1 } as any);
+      const promise = emitter.once("downloadProgress", { cacheKey: "a.mp4" });
+      emitter.emit({ type: "downloadProgress", timestamp: 1, cacheKey: "a.mp4", bytesReceived: 1 } as any);
       const ev = await promise;
-      expect(ev).toMatchObject({ key: "a.mp4" });
+      expect(ev).toMatchObject({ cacheKey: "a.mp4" });
     });
   });
 
@@ -215,7 +215,7 @@ describe("CacheEventEmitter", () => {
 
     it("returns true only for the matching key when only per-key listeners exist", () => {
       const emitter = new CacheEventEmitter();
-      emitter.onForKey("downloadProgress", "a.mp4", vi.fn());
+      emitter.onForCacheKey("downloadProgress", "a.mp4", vi.fn());
       expect(emitter.hasListenersFor("downloadProgress")).toBe(true);
       expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(true);
       expect(emitter.hasListenersFor("downloadProgress", "b.mp4")).toBe(false);
@@ -223,7 +223,7 @@ describe("CacheEventEmitter", () => {
 
     it("flips back to false after unsubscribe", () => {
       const emitter = new CacheEventEmitter();
-      const off = emitter.onForKey("downloadProgress", "a.mp4", vi.fn());
+      const off = emitter.onForCacheKey("downloadProgress", "a.mp4", vi.fn());
       off();
       expect(emitter.hasListenersFor("downloadProgress", "a.mp4")).toBe(false);
     });

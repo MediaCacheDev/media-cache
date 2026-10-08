@@ -103,13 +103,13 @@ export function DownloadsScreen() {
     // On `downloadProgress`, `sizeBytes` carries bytesReceived and `totalBytes`
     // the advertised content length (see BackendCacheEvent docs).
     const onProgress = (event: BackendCacheEvent) => {
-      if (cancelled || !event.key) return;
+      if (cancelled || !event.cacheKey) return;
       const cachedBytes = event.sizeBytes ?? 0;
       const totalBytes = event.totalBytes ?? 0;
       setEntries(prev => {
         let found = false;
         const next = prev.map(row => {
-          if (row.key !== event.key) return row;
+          if (row.cacheKey !== event.cacheKey) return row;
           found = true;
           return {
             ...row,
@@ -122,8 +122,8 @@ export function DownloadsScreen() {
         return [
           ...next,
           {
-            key: event.key,
-            url: event.key,
+            cacheKey: event.cacheKey,
+            url: event.cacheKey,
             cachedBytes,
             totalSize: totalBytes,
             complete: false,
@@ -239,10 +239,10 @@ export function DownloadsScreen() {
           entry.url.length > 45 ? '...' + entry.url.slice(-42) : entry.url;
 
         return (
-          <View key={entry.key} style={styles.entryCard}>
+          <View key={entry.cacheKey} style={styles.entryCard}>
             <View style={styles.entryHeader}>
               <Text style={styles.entryKey} numberOfLines={1}>
-                {entry.key}
+                {entry.cacheKey}
               </Text>
               <View
                 style={[
@@ -276,7 +276,7 @@ export function DownloadsScreen() {
                 <TouchableOpacity
                   style={styles.cancelBtn}
                   onPress={() => {
-                    void cache.cancelDownload(entry.key);
+                    void cache.cancelDownload(entry.cacheKey);
                   }}>
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </TouchableOpacity>
@@ -284,7 +284,7 @@ export function DownloadsScreen() {
               {entry.complete && (
                 <TouchableOpacity
                   style={styles.removeBtn}
-                  onPress={() => cache.invalidate(entry.key)}>
+                  onPress={() => cache.invalidate(entry.cacheKey)}>
                   <Text style={styles.removeBtnText}>Remove</Text>
                 </TouchableOpacity>
               )}

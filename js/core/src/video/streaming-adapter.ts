@@ -67,7 +67,7 @@ export interface StreamingPlayerAdapter {
  * - Adapter → Player: bufferProgress, seekReady, streamReady, downloadComplete
  */
 export function createStreamingAdapter(
-  key: string,
+  cacheKey: string,
   url: string,
   storage: StorageAdapter,
   fetcher: Fetcher,
@@ -90,7 +90,7 @@ export function createStreamingAdapter(
   let teeResized = false;
 
   const session = createStreamingSession(
-    key, url, rangeStore, fetcher, emitter, config
+    cacheKey, url, rangeStore, fetcher, emitter, config
   );
   const adapterEmitter = new AdapterEventEmitter();
 
@@ -107,7 +107,7 @@ export function createStreamingAdapter(
     for (const t of session.tracks) {
       if (t.duration > 0 && t.timescale > 0) {
         const durationMs = Math.round((t.duration / t.timescale) * 1000);
-        tee.resize(key, computeTeeCapacity(total, durationMs, {
+        tee.resize(cacheKey, computeTeeCapacity(total, durationMs, {
           teeSeconds: teeSeconds ?? 4,
         }));
         teeResized = true;
@@ -119,7 +119,7 @@ export function createStreamingAdapter(
   function updateReadCursor(timeMs: number): void {
     session.getByteOffsetForTime(timeMs).then((byteOffset) => {
       if (byteOffset != null) {
-        rangeStore.setReadCursor(key, byteOffset);
+        rangeStore.setReadCursor(cacheKey, byteOffset);
       }
     }).catch(() => {});
   }
@@ -206,7 +206,7 @@ export function createStreamingAdapter(
 
   function destroy(): void {
     session.abort();
-    tee.clear(key);
+    tee.clear(cacheKey);
     if (prefetchTimer) {
       clearTimeout(prefetchTimer);
       prefetchTimer = null;
@@ -279,13 +279,13 @@ export function createStreamingAdapter(
         // session is the one that matters; the rest are detail.
         if (prefetchFailures++ === 0) {
           log.warn("video.prefetch_failed", {
-            cacheKey: key,
+            cacheKey: cacheKey,
             reason: "background-pass",
             error: asError(err),
           });
         } else {
           log.debug("video.prefetch_failed", {
-            cacheKey: key,
+            cacheKey: cacheKey,
             reason: "background-pass",
             attempt: prefetchFailures,
             error: asError(err),

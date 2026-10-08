@@ -71,7 +71,7 @@ export function isServiceWorkerControlling(): boolean {
  */
 export async function resolveImageSrc(
   url: string,
-  storage: { read(key: string): Promise<ArrayBuffer | null> },
+  storage: { read(cacheKey: string): Promise<ArrayBuffer | null> },
   contentType = "application/octet-stream",
 ): Promise<{ src: string; isBlob: boolean }> {
   if (isServiceWorkerControlling()) {
@@ -118,8 +118,8 @@ export async function getStorageEstimate(): Promise<StorageEstimate | null> {
  * passed to `cache.stream({ resolveSignedUrl })`, or the cache-level
  * `resolveSignedUrl` you'd rather define only on the page.
  *
- * On each request the SW posts `{ key, scope }` over a `MessageChannel`; this
- * handler runs `cache._resolveSignedUrlForKey(key, scope)` and replies with the
+ * On each request the SW posts `{ cacheKey, scope }` over a `MessageChannel`; this
+ * handler runs `cache._resolveSignedUrlForCacheKey(cacheKey, scope)` and replies with the
  * fresh `{ url, expiresAt }` (the SW then persists it to the manifest and
  * fetches). Returns an unsubscribe function.
  *
@@ -140,17 +140,17 @@ export function connectSignedUrlBridge(cache: MediaCache): () => void {
 
   const handler = (event: MessageEvent): void => {
     const data = event.data as
-      | { type?: string; key?: string; scope?: "item" | "cache" }
+      | { type?: string; cacheKey?: string; scope?: "item" | "cache" }
       | undefined;
-    if (!data || data.type !== RESOLVE_SIGNED_URL_MSG || !data.key) return;
+    if (!data || data.type !== RESOLVE_SIGNED_URL_MSG || !data.cacheKey) return;
 
     const port = event.ports?.[0];
     if (!port) return;
 
-    const { key, scope } = data;
+    const { cacheKey, scope } = data;
     void (async () => {
       try {
-        const result = await cache._resolveSignedUrlForKey(key, scope);
+        const result = await cache._resolveSignedUrlForCacheKey(cacheKey, scope);
         port.postMessage(
           result
             ? { url: result.url, expiresAt: result.expiresAt }

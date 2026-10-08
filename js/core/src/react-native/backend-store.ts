@@ -63,7 +63,7 @@ const ALWAYS_ON_BACKEND_EVENTS: BackendEventType[] = (
 
 /**
  * High-frequency backend events the store subscribes to lazily -
- * only while at least one consumer (`subscribe()` / `subscribeKey()`)
+ * only while at least one consumer (`subscribe()` / `subscribeCacheKey()`)
  * is interested. Saves the per-event Map mutation, snapshot rebuild,
  * and React-tree fan-out when no UI is observing progress; some
  * backend implementations (e.g. capacitor on web) may also gate
@@ -108,9 +108,9 @@ function backendEntryToStoreEntry(
   existing?: StoreEntry | null,
 ): StoreEntry {
   return {
-    key: e.key,
+    cacheKey: e.cacheKey,
     url: e.url,
-    filename: e.key,
+    filename: e.cacheKey,
     size: e.cachedBytes,
     contentType: null,
     etag: null,
@@ -144,8 +144,8 @@ function updateDownloads(
   event: BackendCacheEvent,
   downloads: Map<string, DownloadState>,
 ): void {
-  const key = event.key;
-  if (!key) return;
+  const cacheKey = event.cacheKey;
+  if (!cacheKey) return;
 
   const now = Date.now();
 
@@ -155,10 +155,10 @@ function updateDownloads(
       // download has actually started. Some plugins emit
       // `mediaRequested`; others go straight to `downloadStarted` -
       // the next branch handles both paths idempotently.
-      if (!downloads.has(key)) {
-        downloads.set(key, {
-          url: key,
-          key,
+      if (!downloads.has(cacheKey)) {
+        downloads.set(cacheKey, {
+          url: cacheKey,
+          cacheKey,
           status: "pending",
           bytesReceived: 0,
           totalBytes: null,
@@ -169,9 +169,9 @@ function updateDownloads(
       break;
 
     case "downloadStarted":
-      downloads.set(key, {
-        url: downloads.get(key)?.url ?? key,
-        key,
+      downloads.set(cacheKey, {
+        url: downloads.get(cacheKey)?.url ?? cacheKey,
+        cacheKey,
         status: "downloading",
         bytesReceived: 0,
         totalBytes: null,
@@ -181,7 +181,7 @@ function updateDownloads(
       break;
 
     case "downloadProgress": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       // `totalBytes` is propagated from the native side via the
       // event payload (added 2026-05-09). Older plugin builds that
       // don't send it leave the field `undefined`, in which case we
@@ -190,9 +190,9 @@ function updateDownloads(
         event.totalBytes !== undefined
           ? event.totalBytes
           : existing?.totalBytes ?? null;
-      downloads.set(key, {
-        url: existing?.url ?? key,
-        key,
+      downloads.set(cacheKey, {
+        url: existing?.url ?? cacheKey,
+        cacheKey,
         status: "downloading",
         bytesReceived: event.sizeBytes ?? existing?.bytesReceived ?? 0,
         totalBytes: nextTotal,
@@ -203,25 +203,25 @@ function updateDownloads(
     }
 
     case "downloadCompleted": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, { ...existing, status: "complete", percent: 1 });
+        downloads.set(cacheKey, { ...existing, status: "complete", percent: 1 });
       }
       break;
     }
 
     case "downloadFailed": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, { ...existing, status: "failed" });
+        downloads.set(cacheKey, { ...existing, status: "failed" });
       }
       break;
     }
 
     case "downloadCancelled": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, { ...existing, status: "cancelled" });
+        downloads.set(cacheKey, { ...existing, status: "cancelled" });
       }
       break;
     }
@@ -269,8 +269,8 @@ function shallowEqual(a: Record<string, unknown>, b: Record<string, unknown>): b
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
-  for (const key of keysA) {
-    if (a[key] !== b[key]) return false;
+  for (const cacheKey of keysA) {
+    if (a[cacheKey] !== b[cacheKey]) return false;
   }
   return true;
 }
@@ -304,7 +304,7 @@ const EMPTY_METRICS: CacheMetrics = {
  *    bridge round-trips, including on the per-event metrics refresh. This is
  *    the Tier 3 zero-copy sharing path (`rn-jsi-index-sharing-plan.md`).
  *  - **Bridge fallback** (default): an initial async `listAll()` hydrates the
- *    store, then `getEntry(key)` patches individual entries as events
+ *    store, then `getEntry(cacheKey)` patches individual entries as events
  *    arrive.
  *
  * Metrics come directly from the C++ MetricsCollector over the bridge in
@@ -337,7 +337,7 @@ export function createBackendCacheStore(
   const resolveIndex = (): BoundIndex | null => getBoundIndex(backend._nativeInstanceId, log);
 
   const listeners = new Set<() => void>();
-  // Per-key listener buckets - populated by `subscribeKey()`. Each event
+  // Per-key listener buckets - populated by `subscribeCacheKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
   // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -377,8 +377,8 @@ export function createBackendCacheStore(
     for (const listener of listeners) callListener(listener);
   }
 
-  function notifyKeyed(key: string): void {
-    const bucket = keyedListeners.get(key);
+  function notifyKeyed(cacheKey: string): void {
+    const bucket = keyedListeners.get(cacheKey);
     if (!bucket) return;
     for (const listener of bucket) callListener(listener);
   }
@@ -395,25 +395,25 @@ export function createBackendCacheStore(
     notifyAllKeyed();
   }
 
-  /** Globals + just the per-key bucket for `key`. */
-  function notifyForKey(key: string): void {
+  /** Globals + just the per-key bucket for `cacheKey`. */
+  function notifyForCacheKey(cacheKey: string): void {
     notifyGlobal();
-    notifyKeyed(key);
+    notifyKeyed(cacheKey);
   }
 
   /**
    * Globals + per-key listeners that match the event:
    *  - `cacheCleared` → every key bucket;
-   *  - keyed events → just the bucket for `event.key`;
+   *  - keyed events → just the bucket for `event.cacheKey`;
    *  - keyless events → globals only.
    */
-  function notifyForEvent(eventType: CacheEventType, eventKey: string | null): void {
+  function notifyForEvent(eventType: CacheEventType, eventCacheKey: string | null): void {
     notifyGlobal();
     if (eventType === "cacheCleared") {
       notifyAllKeyed();
       return;
     }
-    if (eventKey) notifyKeyed(eventKey);
+    if (eventCacheKey) notifyKeyed(eventCacheKey);
   }
 
   function freezeEntries(): void {
@@ -462,18 +462,18 @@ export function createBackendCacheStore(
     });
   }
 
-  async function refreshEntry(key: string): Promise<void> {
+  async function refreshEntry(cacheKey: string): Promise<void> {
     try {
       // JSI fast path: synchronous, zero-copy read straight from the
       // native index. No bridge round-trip, no await.
       const idx = resolveIndex();
-      const entry = idx ? idx.get(key) : await backend.getEntry(key);
+      const entry = idx ? idx.get(cacheKey) : await backend.getEntry(cacheKey);
       if (entry) {
         // A stored entry replaces a held result, whose `src` dies with it.
-        const current = heldResults.delete(key) ? { ...entriesMap[key], src: null } : entriesMap[key];
-        entriesMap[key] = backendEntryToStoreEntry(entry, current);
-      } else if (!heldResults.has(key)) {
-        delete entriesMap[key];
+        const current = heldResults.delete(cacheKey) ? { ...entriesMap[cacheKey], src: null } : entriesMap[cacheKey];
+        entriesMap[cacheKey] = backendEntryToStoreEntry(entry, current);
+      } else if (!heldResults.has(cacheKey)) {
+        delete entriesMap[cacheKey];
       }
       freezeEntries();
       snapshot = buildSnapshot(
@@ -481,13 +481,13 @@ export function createBackendCacheStore(
         { active: lastMetrics.activeDownloads, queued: lastMetrics.queuedDownloads, byPriority: EMPTY_BY_PRIORITY },
         downloads, frozenEntries, snapshot.lastEvent, snapshot,
       );
-      notifyForKey(key);
+      notifyForCacheKey(cacheKey);
     } catch (err) {
       // The row keeps whatever it had, so a cached entry can appear stale or
       // missing in the UI for as long as the bridge stays broken.
       log.warn("bridge.call_failed", {
         method: "getEntry",
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "entry-refresh",
         error: asError(err),
       });
@@ -503,7 +503,7 @@ export function createBackendCacheStore(
     const cacheEvent: CacheEvent = {
       type: cacheEventType,
       timestamp: Date.now(),
-      key: backendEvent.key,
+      cacheKey: backendEvent.cacheKey,
     };
 
     // Incremental entry updates based on event type
@@ -521,7 +521,7 @@ export function createBackendCacheStore(
         // and never corrects it, since `cacheStored` was previously
         // ignored here. Refreshing on both events makes the store robust
         // to native event ordering; the extra wake is idempotent.
-        if (backendEvent.key) refreshEntry(backendEvent.key);
+        if (backendEvent.cacheKey) refreshEntry(backendEvent.cacheKey);
         break;
 
       case "entryRevalidated":
@@ -529,8 +529,8 @@ export function createBackendCacheStore(
         // TTL (304). Either way, the on-disk entry has changed under us - pull
         // fresh metadata so consumers (e.g. useCachedEntry) re-render against
         // the new size / etag / expiresAt.
-        if (backendEvent.key) {
-          refreshEntry(backendEvent.key);
+        if (backendEvent.cacheKey) {
+          refreshEntry(backendEvent.cacheKey);
         }
         break;
 
@@ -544,15 +544,15 @@ export function createBackendCacheStore(
         // row. Keyless bulk invalidations surface separately as
         // `cacheCleared`, so a missing key here is a safe no-op. Invalidating
         // a network-only key forgets its result too, so a hook fetches again.
-        if (backendEvent.type === "cacheInvalidated" && backendEvent.key) {
-          heldResults.delete(backendEvent.key);
+        if (backendEvent.type === "cacheInvalidated" && backendEvent.cacheKey) {
+          heldResults.delete(backendEvent.cacheKey);
         }
-        if (backendEvent.key) refreshEntry(backendEvent.key);
+        if (backendEvent.cacheKey) refreshEntry(backendEvent.cacheKey);
         break;
 
       case "cacheEvicted":
-        if (backendEvent.key && entriesMap[backendEvent.key]) {
-          delete entriesMap[backendEvent.key];
+        if (backendEvent.cacheKey && entriesMap[backendEvent.cacheKey]) {
+          delete entriesMap[backendEvent.cacheKey];
           freezeEntries();
         }
         break;
@@ -566,8 +566,8 @@ export function createBackendCacheStore(
       case "cacheHit":
       case "cacheMiss":
         // Update lastAccessedAt - fetch fresh entry
-        if (backendEvent.key) {
-          refreshEntry(backendEvent.key);
+        if (backendEvent.cacheKey) {
+          refreshEntry(backendEvent.cacheKey);
         }
         break;
     }
@@ -581,9 +581,9 @@ export function createBackendCacheStore(
     snapshot = buildSnapshot(lastMetrics, queue, downloads, frozenEntries, cacheEvent, snapshot);
     // Synchronous fan-out for the immediate snapshot update. Event
     // types that schedule an async `refreshEntry()` above will fire a
-    // second `notifyForKey(key)` once fresh metadata lands - both
+    // second `notifyForCacheKey(cacheKey)` once fresh metadata lands - both
     // wakes are intentional.
-    notifyForEvent(cacheEventType, backendEvent.key ?? null);
+    notifyForEvent(cacheEventType, backendEvent.cacheKey ?? null);
 
     // Schedule async refresh for metrics
     scheduleMetricsRefresh();
@@ -632,7 +632,7 @@ export function createBackendCacheStore(
         ]);
 
         for (const e of allEntries) {
-          entriesMap[e.key] = backendEntryToStoreEntry(e, null);
+          entriesMap[e.cacheKey] = backendEntryToStoreEntry(e, null);
         }
         freezeEntries();
         lastMetrics = backendMetricsToCacheMetrics(freshMetrics);
@@ -668,9 +668,9 @@ export function createBackendCacheStore(
   const SIGNED_URL_BUFFER_MS = 30_000;
 
   /** Forget a network-only row nothing shows any more, freeing its body. */
-  function dropHeldResult(key: string): void {
-    if (!heldResults.delete(key)) return;
-    delete entriesMap[key];
+  function dropHeldResult(cacheKey: string): void {
+    if (!heldResults.delete(cacheKey)) return;
+    delete entriesMap[cacheKey];
     freezeEntries();
     rebuildSnapshotForResolveSideEffects();
     notifyGlobal();
@@ -692,16 +692,16 @@ export function createBackendCacheStore(
   }
 
   function resolve(
-    urlOrKey: string,
+    urlOrCacheKey: string,
     options?: ResolveOptions,
   ): ReturnType<MediaCache["get"]> | null {
-    const key = options?.cacheKey ?? urlOrKey;
+    const cacheKey = options?.cacheKey ?? urlOrCacheKey;
 
-    const existing = entriesMap[key];
-    const inflight = inFlightResolves.get(key);
+    const existing = entriesMap[cacheKey];
+    const inflight = inFlightResolves.get(cacheKey);
     if (inflight) return null;
     // A network-only row always goes back to the network.
-    if (existing?.complete && existing.src !== null && !heldResults.has(key)) {
+    if (existing?.complete && existing.src !== null && !heldResults.has(cacheKey)) {
       // Mirror the signed-URL refresh logic that lives in `backend.get` -
       // serve from cache without going to the network if still valid.
       if (
@@ -714,20 +714,20 @@ export function createBackendCacheStore(
 
     // Clear any stale error before starting a new attempt.
     if (existing?.error) {
-      entriesMap[key] = { ...existing, error: null };
+      entriesMap[cacheKey] = { ...existing, error: null };
       freezeEntries();
       rebuildSnapshotForResolveSideEffects();
-      notifyForKey(key);
+      notifyForCacheKey(cacheKey);
     }
 
     // Delegate to the backend - same code path the user would call directly
     // via `backend.get()` / `cache.get()`. The store passively observes the
     // stream of events that fall out (downloadStarted / downloadProgress /
-    // downloadCompleted / cacheStored / etc.) and updates `downloads[key]`
-    // and `entries[key]` accordingly. We only patch `entries[key].src` /
+    // downloadCompleted / cacheStored / etc.) and updates `downloads[cacheKey]`
+    // and `entries[cacheKey]` accordingly. We only patch `entries[cacheKey].src` /
     // `.error` here because the bridge result carries the concrete local
     // file URI for this key - the event stream alone doesn't.
-    const handle = backend.get(urlOrKey, {
+    const handle = backend.get(urlOrCacheKey, {
       strategy: options?.strategy,
       priority: options?.priority,
       ttl: options?.ttl,
@@ -738,50 +738,50 @@ export function createBackendCacheStore(
       headers: options?.headers,
       retry: options?.retry,
     });
-    inFlightResolves.set(key, handle);
+    inFlightResolves.set(cacheKey, handle);
 
     handle
       .then(async (result) => {
         const resolveIdx = resolveIndex();
         const freshEntry = resolveIdx
-          ? resolveIdx.get(result.key)
-          : await backend.getEntry(result.key);
-        const current = entriesMap[result.key] ?? entriesMap[key];
+          ? resolveIdx.get(result.cacheKey)
+          : await backend.getEntry(result.cacheKey);
+        const current = entriesMap[result.cacheKey] ?? entriesMap[cacheKey];
         // No index entry after a successful get: a network-only result.
-        if (freshEntry) heldResults.delete(result.key);
-        else heldResults.set(result.key, result);
+        if (freshEntry) heldResults.delete(result.cacheKey);
+        else heldResults.set(result.cacheKey, result);
         const merged = freshEntry
           ? backendEntryToStoreEntry(freshEntry, current)
-          : heldEntry(current ?? createPlaceholderEntry(result.key, urlOrKey), result);
-        entriesMap[result.key] = {
+          : heldEntry(current ?? createPlaceholderEntry(result.cacheKey, urlOrCacheKey), result);
+        entriesMap[result.cacheKey] = {
           ...merged,
           src: result.src,
           error: null,
         };
         freezeEntries();
         rebuildSnapshotForResolveSideEffects();
-        notifyForKey(result.key);
+        notifyForCacheKey(result.cacheKey);
         // If the cache promoted us under a different key (signed-URL
         // resolved path), wake listeners on the *original* key too.
-        if (result.key !== key) notifyKeyed(key);
+        if (result.cacheKey !== cacheKey) notifyKeyed(cacheKey);
         scheduleMetricsRefresh();
       })
       .catch((err: unknown) => {
-        const current = entriesMap[key];
+        const current = entriesMap[cacheKey];
         if (current) {
-          entriesMap[key] = {
+          entriesMap[cacheKey] = {
             ...current,
             error: err instanceof Error ? err.message : String(err),
           };
           freezeEntries();
           rebuildSnapshotForResolveSideEffects();
-          notifyForKey(key);
+          notifyForCacheKey(cacheKey);
         } else {
-          notifyKeyed(key);
+          notifyKeyed(cacheKey);
         }
       })
       .finally(() => {
-        inFlightResolves.delete(key);
+        inFlightResolves.delete(cacheKey);
       });
 
     return handle;
@@ -797,40 +797,40 @@ export function createBackendCacheStore(
       };
     },
 
-    subscribeKey(key: string, listener: () => void): () => void {
-      let bucket = keyedListeners.get(key);
+    subscribeCacheKey(cacheKey: string, listener: () => void): () => void {
+      let bucket = keyedListeners.get(cacheKey);
       if (!bucket) {
         bucket = new Set();
-        keyedListeners.set(key, bucket);
+        keyedListeners.set(cacheKey, bucket);
       }
       bucket.add(listener);
       syncLazyListeners();
       return () => {
-        const b = keyedListeners.get(key);
+        const b = keyedListeners.get(cacheKey);
         if (!b) return;
         b.delete(listener);
         if (b.size === 0) {
-          keyedListeners.delete(key);
+          keyedListeners.delete(cacheKey);
           // Deferred so a resubscribe in the same tick (StrictMode, a key
           // that only changed identity) keeps the body.
           queueMicrotask(() => {
-            if (!keyedListeners.has(key)) dropHeldResult(key);
+            if (!keyedListeners.has(cacheKey)) dropHeldResult(cacheKey);
           });
         }
         syncLazyListeners();
       };
     },
 
-    inMemoryBody(key: string): InMemoryBody | null {
-      return heldResults.get(key) ?? null;
+    inMemoryBody(cacheKey: string): InMemoryBody | null {
+      return heldResults.get(cacheKey) ?? null;
     },
 
     getSnapshot(): CacheSnapshot {
       return snapshot;
     },
 
-    getDownload(key: string): DownloadState | null {
-      return downloads.get(key) ?? null;
+    getDownload(cacheKey: string): DownloadState | null {
+      return downloads.get(cacheKey) ?? null;
     },
 
     getLastEventType(): CacheEventType | null {
@@ -864,9 +864,9 @@ function heldEntry(base: StoreEntry, result: BackendCachedMedia): StoreEntry {
   };
 }
 
-function createPlaceholderEntry(key: string, url: string): StoreEntry {
+function createPlaceholderEntry(cacheKey: string, url: string): StoreEntry {
   return {
-    key, url, filename: key, size: 0, contentType: null,
+    cacheKey, url, filename: cacheKey, size: 0, contentType: null,
     etag: null, lastModified: null, createdAt: Date.now(),
     lastAccessedAt: Date.now(), expiresAt: null, swrExpiresAt: null, ttl: null,
     strategy: "cache-first", tags: [], version: null,

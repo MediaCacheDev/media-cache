@@ -4,11 +4,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { IndexedDBIndexAdapter } from "../storage/indexeddb-index.js";
 import type { CacheEntry, ChunkMeta } from "../../types.js";
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: "application/octet-stream",
     etag: null,
@@ -67,7 +67,7 @@ describe("IndexedDBIndexAdapter", () => {
     await index.putEntry(e);
     const got = await index.getEntry("a");
     expect(got?.size).toBe(42);
-    expect(got?.key).toBe("a");
+    expect(got?.cacheKey).toBe("a");
   });
 
   it("putEntry overwrites in place (one row per key)", async () => {
@@ -76,7 +76,7 @@ describe("IndexedDBIndexAdapter", () => {
     expect((await index.getEntry("a"))?.size).toBe(2);
     const all: CacheEntry[] = [];
     for await (const e of index.iterate()) all.push(e);
-    expect(all.filter((e) => e.key === "a")).toHaveLength(1);
+    expect(all.filter((e) => e.cacheKey === "a")).toHaveLength(1);
   });
 
   it("deleteEntry removes the record", async () => {
@@ -90,7 +90,7 @@ describe("IndexedDBIndexAdapter", () => {
     await index.putEntry(makeEntry("b"));
     await index.putEntry(makeEntry("c"));
     const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.key);
+    for await (const e of index.iterate()) keys.push(e.cacheKey);
     expect(keys.sort()).toEqual(["a", "b", "c"]);
   });
 
@@ -110,7 +110,7 @@ describe("IndexedDBIndexAdapter", () => {
     const chunks = await index.getChunks("video");
     expect(Object.keys(chunks).sort()).toEqual(["0-10", "10-20"]);
     expect(chunks["0-10"].length).toBe(10);
-    expect((chunks as Record<string, unknown>)["parentKey"]).toBeUndefined();
+    expect((chunks as Record<string, unknown>)["parentCacheKey"]).toBeUndefined();
 
     await index.deleteChunk("video", "0-10");
     expect(Object.keys(await index.getChunks("video"))).toEqual(["10-20"]);

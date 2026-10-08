@@ -215,17 +215,17 @@ async function manifestMode(
   adapterId: AdapterId,
   store: string,
   cacheName: string,
-  key: string,
+  cacheKey: string,
 ): Promise<string | undefined> {
   return page.evaluate(
-    async ({ adapterId, store, cacheName, key, makeAdapterSrc }) => {
+    async ({ adapterId, store, cacheName, cacheKey, makeAdapterSrc }) => {
       const makeAdapter = eval(makeAdapterSrc);
       const adapter = makeAdapter(adapterId, store);
-      const buf: ArrayBuffer | null = await adapter.read(`${cacheName}::${key}:rangemap`);
+      const buf: ArrayBuffer | null = await adapter.read(`${cacheName}::${cacheKey}:rangemap`);
       if (!buf) return undefined;
       return JSON.parse(new TextDecoder().decode(buf)).mode;
     },
-    { adapterId, store, cacheName, key, makeAdapterSrc: MAKE_ADAPTER },
+    { adapterId, store, cacheName, cacheKey, makeAdapterSrc: MAKE_ADAPTER },
   );
 }
 

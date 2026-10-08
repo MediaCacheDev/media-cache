@@ -1,11 +1,11 @@
 import { createSignal, createEffect, onCleanup } from "solid-js";
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import type { CacheBindingOptions } from "../cache-registry.js";
 import { useCacheStoreContext } from "./context.js";
@@ -15,7 +15,7 @@ export interface CreateCachedEntryOptions
     CacheBindingOptions {}
 
 export interface CreateCacheDownloadOptions
-  extends SubscribeKeyOptions,
+  extends SubscribeCacheKeyOptions,
     CacheBindingOptions {}
 
 /**
@@ -49,7 +49,7 @@ export function createCacheState(
  * key.
  *
  * Returns null if the key has no active or completed download.
- * Wired via {@link CacheStore.subscribeKey} so the effect only
+ * Wired via {@link CacheStore.subscribeCacheKey} so the effect only
  * re-runs for events that touch this specific key.
  *
  * ```tsx
@@ -60,19 +60,19 @@ export function createCacheState(
  * ```
  */
 export function createCacheDownload(
-  key: () => string,
+  cacheKey: () => string,
   options?: () => CreateCacheDownloadOptions | undefined,
 ): () => DownloadState | null {
   const store = useCacheStoreContext(options?.());
   const [download, setDownload] = createSignal<DownloadState | null>(
-    store.getDownload(key()),
+    store.getDownload(cacheKey()),
   );
 
   createEffect(() => {
-    const k = key();
+    const k = cacheKey();
     setDownload(() => store.getDownload(k));
 
-    const unsub = subscribeKeyThrottled(
+    const unsub = subscribeCacheKeyThrottled(
       store,
       k,
       () => setDownload(() => store.getDownload(k)),
@@ -86,17 +86,17 @@ export function createCacheDownload(
 
 /**
  * Solid reactive primitive that reads a single {@link StoreEntry}
- * for `urlOrKey()` and auto-triggers `store.resolve()` if it isn't
+ * for `urlOrCacheKey()` and auto-triggers `store.resolve()` if it isn't
  * cached yet. Returns the *raw* store row - for render-ready
  * output use {@link createCachedMedia} instead.
  */
 export function createCachedEntry(
-  urlOrKey: () => string | null | undefined,
+  urlOrCacheKey: () => string | null | undefined,
   options?: () => CreateCachedEntryOptions | undefined,
 ): () => StoreEntry | null {
   const store = useCacheStoreContext(options?.());
 
-  const initialUrl = urlOrKey();
+  const initialUrl = urlOrCacheKey();
   const initialOpts = options?.();
   const initialKey = initialOpts?.cacheKey ?? initialUrl ?? null;
   const [entry, setEntry] = createSignal<StoreEntry | null>(
@@ -104,19 +104,19 @@ export function createCachedEntry(
   );
 
   createEffect(() => {
-    const url = urlOrKey();
+    const url = urlOrCacheKey();
     const opts = options?.();
-    const key = opts?.cacheKey ?? url ?? null;
+    const cacheKey = opts?.cacheKey ?? url ?? null;
 
-    if (!key) {
+    if (!cacheKey) {
       setEntry(null);
       return;
     }
 
-    setEntry(() => store.getSnapshot().entries[key] ?? null);
+    setEntry(() => store.getSnapshot().entries[cacheKey] ?? null);
 
-    const unsub = store.subscribeKey(key, () => {
-      setEntry(() => store.getSnapshot().entries[key] ?? null);
+    const unsub = store.subscribeCacheKey(cacheKey, () => {
+      setEntry(() => store.getSnapshot().entries[cacheKey] ?? null);
     });
     onCleanup(unsub);
   });
@@ -124,13 +124,13 @@ export function createCachedEntry(
   // Auto-fetch effect - kept separate so it re-evaluates whenever
   // the entry signal changes (e.g. flips to cached on completion).
   createEffect(() => {
-    const url = urlOrKey();
+    const url = urlOrCacheKey();
     if (!url) return;
     const opts = options?.();
-    const key = opts?.cacheKey ?? url;
+    const cacheKey = opts?.cacheKey ?? url;
     const e = entry();
     if (e?.complete && e.src !== null) return;
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
     store.resolve(url, opts);
   });

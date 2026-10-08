@@ -21,7 +21,7 @@ import { test, expect, type Page } from "@playwright/test";
  * the `/__test-request-log` namespaced log, so "retry happened" is asserted
  * on the wire, not just on the observable event.
  *
- * The origin uses the `/cdn/flaky/<key>?failUntil=N&status=S` endpoint
+ * The origin uses the `/cdn/flaky/<cacheKey>?failUntil=N&status=S` endpoint
  * declared in `test-server/cdn-routes.js`: the first N requests for a unique URL
  * return `status`, every subsequent request returns 200. `?always=1`
  * disables recovery. `?t=<timestamp>` in test URLs isolates per-test state.

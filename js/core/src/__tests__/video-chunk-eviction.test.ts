@@ -18,19 +18,19 @@ import type { CacheEntry } from "../types.js";
 
 const RANGE_PREFIX = ":range:";
 
-function makeChunkKey(parentKey: string, start: number, end: number): string {
-  return `${parentKey}${RANGE_PREFIX}${start}-${end}`;
+function makeChunkKey(parentCacheKey: string, start: number, end: number): string {
+  return `${parentCacheKey}${RANGE_PREFIX}${start}-${end}`;
 }
 
 function createParentEntry(
-  key: string,
+  cacheKey: string,
   totalSize: number | null
 ): CacheEntry {
   const now = Date.now();
   return {
-    key,
-    url: key,
-    filename: key,
+    cacheKey,
+    url: cacheKey,
+    filename: cacheKey,
     size: 0,
     contentType: null,
     etag: null,
@@ -87,8 +87,8 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
       undefined,
       undefined,
       undefined,
-      async (parentKey, chunkStart, chunkEnd) => {
-        await rangeStore.deleteRange(parentKey, chunkStart, chunkEnd);
+      async (parentCacheKey, chunkStart, chunkEnd) => {
+        await rangeStore.deleteRange(parentCacheKey, chunkStart, chunkEnd);
       },
     );
   });
@@ -125,7 +125,7 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
     expect(chunks).toHaveLength(4);
 
     for (let i = 0; i < 4; i++) {
-      expect(chunks[i].parentKey).toBe(VIDEO_KEY);
+      expect(chunks[i].parentCacheKey).toBe(VIDEO_KEY);
       expect(chunks[i].chunkStart).toBe(i * CHUNK_SIZE);
       expect(chunks[i].chunkEnd).toBe((i + 1) * CHUNK_SIZE);
       expect(chunks[i].size).toBe(CHUNK_SIZE);
@@ -138,8 +138,8 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
     await writeVideoChunks(2);
 
     const chunks = metadata.getChunks(VIDEO_KEY);
-    expect(chunks[0].key).toBe(`${VIDEO_KEY}:range:0-${CHUNK_SIZE}`);
-    expect(chunks[1].key).toBe(`${VIDEO_KEY}:range:${CHUNK_SIZE}-${2 * CHUNK_SIZE}`);
+    expect(chunks[0].cacheKey).toBe(`${VIDEO_KEY}:range:0-${CHUNK_SIZE}`);
+    expect(chunks[1].cacheKey).toBe(`${VIDEO_KEY}:range:${CHUNK_SIZE}-${2 * CHUNK_SIZE}`);
   });
 
   it("parent entry has videoEvictionMode=chunk", async () => {
@@ -155,11 +155,11 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
     await writeVideoChunks(4);
 
     const candidates = metadata.getEvictionCandidates(10);
-    const candidateKeys = candidates.map((c) => c.key);
+    const candidateKeys = candidates.map((c) => c.cacheKey);
     expect(candidateKeys).not.toContain(VIDEO_KEY);
     expect(candidates).toHaveLength(4);
     for (const c of candidates) {
-      expect(c.parentKey).toBe(VIDEO_KEY);
+      expect(c.parentCacheKey).toBe(VIDEO_KEY);
     }
   });
 
@@ -286,11 +286,11 @@ describe("Video chunk eviction - RangeStore ↔ MetadataStore bridge", () => {
 
     const chunks = md.getChunks("vid.mp4");
     expect(chunks).toHaveLength(2);
-    expect(chunks[0].key).toBe("vid.mp4:range:0-32768");
+    expect(chunks[0].cacheKey).toBe("vid.mp4:range:0-32768");
     expect(chunks[0].chunkStart).toBe(0);
     expect(chunks[0].chunkEnd).toBe(32768);
     expect(chunks[0].size).toBe(32768);
-    expect(chunks[1].key).toBe("vid.mp4:range:32768-65536");
+    expect(chunks[1].cacheKey).toBe("vid.mp4:range:32768-65536");
     expect(chunks[1].chunkIndex).toBe(1);
 
     await cache.destroy();

@@ -48,7 +48,7 @@ describe("downloadProgress stays gated behind an explicit subscription", () => {
    */
   function progressSubscriptions(): unknown[][] {
     const wide = (__mockNm.on as ReturnType<typeof vi.fn>).mock.calls;
-    const keyed = (__mockNm.onForKey as ReturnType<typeof vi.fn>).mock.calls;
+    const keyed = (__mockNm.onForCacheKey as ReturnType<typeof vi.fn>).mock.calls;
     return [...wide, ...keyed].filter((c) => c[1] === DOWNLOAD_PROGRESS);
   }
 
@@ -80,7 +80,7 @@ describe("downloadProgress stays gated behind an explicit subscription", () => {
     expect(seen).toContain("loading");
     expect(seen).toContain("cached");
     expect(__mockNm.on).not.toHaveBeenCalled();
-    expect(__mockNm.onForKey).not.toHaveBeenCalled();
+    expect(__mockNm.onForCacheKey).not.toHaveBeenCalled();
   });
 
   it("subscribes only when progress is asked for explicitly", () => {

@@ -140,7 +140,7 @@ export interface BackendCachedMedia {
    */
   src: string;
   fromCache: boolean;
-  key: string;
+  cacheKey: string;
   sizeBytes: number;
   /** Read the cached body as raw bytes (like `Response.arrayBuffer()`). */
   data(): Promise<ArrayBuffer>;
@@ -209,7 +209,7 @@ export type BackendEventType =
  */
 export interface BackendCacheEvent {
   type: BackendEventType;
-  key: string;
+  cacheKey: string;
   sizeBytes?: number;
   totalBytes?: number | null;
   percent?: number;
@@ -247,11 +247,11 @@ export interface BackendCompositeMemberInfo {
 /**
  * Backend-agnostic handle for the members of one composite entry ("one cache
  * entry per video"). Mirrors the web `cache.composite(parent).members()` and
- * the native `composite(parentKey)` facades. Binary read/write move bytes as
+ * the native `composite(parentCacheKey)` facades. Binary read/write move bytes as
  * `ArrayBuffer`s (zero-copy JSI fast path on native new arch; direct on web).
  */
 export interface BackendCompositeEntry {
-  readonly parentKey: string;
+  readonly parentCacheKey: string;
   /** Persist a member's bytes. `ttlSec` `-1`/omitted = inherit cache default. */
   write(memberId: string, data: ArrayBuffer | Uint8Array, ttlSec?: number): Promise<void>;
   /** Member bytes, or `null` if unknown / not fully present. */
@@ -291,7 +291,7 @@ export interface BackendVideoMemberStoreConfig {
  */
 export interface BackendVideoMemberStore {
   note(url: string, isManifest?: boolean): Promise<void>;
-  getParentKey(): Promise<string>;
+  getParentCacheKey(): Promise<string>;
   memberId(url: string, range?: BackendByteRange): Promise<string>;
   read(url: string, range?: BackendByteRange): Promise<ArrayBuffer | null>;
   write(url: string, data: ArrayBuffer | Uint8Array, kind?: BackendMemberKind, range?: BackendByteRange): Promise<void>;
@@ -327,7 +327,7 @@ export type BackendHandleStatus =
  */
 export interface BackendHandleControls {
   /** The resolved cache key. Available synchronously, before the fetch settles. */
-  readonly key: string;
+  readonly cacheKey: string;
   /** The URL this request was issued for. */
   readonly url: string;
   /** Live status. Reads through to the underlying handle rather than a snapshot. */
@@ -388,7 +388,7 @@ export interface BackendHandleControls {
  */
 export interface BackendHandleState {
   status: BackendHandleStatus;
-  key: string;
+  cacheKey: string;
   src: string | null;
   error: Error | null;
 }
@@ -462,7 +462,7 @@ export interface BackendStreamOptions extends BackendGetOptions {
  */
 export interface BackendStreamHandle {
   /** The resolved cache key. */
-  readonly key: string;
+  readonly cacheKey: string;
   getBufferedRanges(): Promise<BackendByteRange[]>;
   /** Total bytes: `-1` with no such entry, `0` when the size is not known yet. */
   getTotalSize(): Promise<number>;
@@ -542,19 +542,19 @@ export interface MediaCache {
   ): Promise<string>;
 
   /** Existence check - accepts a URL or an already-resolved cache key. */
-  has(urlOrKey: string): Promise<boolean>;
+  has(urlOrCacheKey: string): Promise<boolean>;
 
   /** Remove a cached entry and its bytes. */
-  invalidate(key: string): Promise<void>;
+  invalidate(cacheKey: string): Promise<void>;
 
   /**
-   * Free what backs `key`'s resolved `src` when it is not a stored file: the
+   * Free what backs `cacheKey`'s resolved `src` when it is not a stored file: the
    * body native holds for a network-only result (otherwise freed when JS
    * collects the result, where JSI is installed), or a `blob:` URL on the JS
    * engine. `data()` rejects and `src` stops loading afterwards. Safe to call
    * for any key.
    */
-  release(key: string): Promise<void>;
+  release(cacheKey: string): Promise<void>;
 
   /**
    * Remove several entries in one pass over the index. Resolves how many of
@@ -570,21 +570,21 @@ export interface MediaCache {
    * Protect an entry from size and policy eviction. Orthogonal to TTL: a
    * pinned entry still goes stale when its TTL runs out.
    */
-  pin(key: string): Promise<void>;
+  pin(cacheKey: string): Promise<void>;
 
   /** Make a pinned entry evictable again. */
-  unpin(key: string): Promise<void>;
+  unpin(cacheKey: string): Promise<void>;
 
   /** Clear the entire cache. */
   clear(): Promise<void>;
 
   /**
-   * Stop the download for `key`, whoever is waiting on it: the transfer is
+   * Stop the download for `cacheKey`, whoever is waiting on it: the transfer is
    * aborted, its partial bytes discarded, and every `get()` sharing it gets a
    * cancelled result. `handle.cancel()` is the form that withdraws only its own
    * caller and leaves the download to the others.
    */
-  cancelDownload(key: string): Promise<void>;
+  cancelDownload(cacheKey: string): Promise<void>;
 
   /** {@link MediaCache.cancelDownload} for every download running or queued. */
   cancelAllDownloads(): Promise<void>;
@@ -616,10 +616,10 @@ export interface MediaCache {
   listAll(): Promise<BackendCacheEntry[]>;
 
   /** The per-chunk detail entries of a chunked video entry. */
-  listChunks(key: string): Promise<BackendCacheEntry[]>;
+  listChunks(cacheKey: string): Promise<BackendCacheEntry[]>;
 
   /** Get a single cache entry by key. Returns null if not found. */
-  getEntry(key: string): Promise<BackendCacheEntry | null>;
+  getEntry(cacheKey: string): Promise<BackendCacheEntry | null>;
 
   /**
    * {@link getEntry}, answered synchronously - for a render path that cannot
@@ -629,7 +629,7 @@ export interface MediaCache {
    * where it is installed and otherwise makes a blocking native call, which
    * returns the same entry more slowly and holds the JS thread while it does.
    */
-  getEntrySync(key: string): BackendCacheEntry | null;
+  getEntrySync(cacheKey: string): BackendCacheEntry | null;
 
   /**
    * {@link getEntrySync} by URL: the URL is resolved to its key the way
@@ -643,10 +643,10 @@ export interface MediaCache {
    * Async on both backends, unlike the JS core's synchronous `getFailure` -
    * the native backend has to cross the bridge for it.
    */
-  getFailure(urlOrKey: string): Promise<FailureRecord | null>;
+  getFailure(urlOrCacheKey: string): Promise<FailureRecord | null>;
 
   /** Forget this asset's failures. Resolves `false` when there was no record. */
-  clearFailure(urlOrKey: string): Promise<boolean>;
+  clearFailure(urlOrCacheKey: string): Promise<boolean>;
 
   /** Forget every failure record. Resolves the number dropped. */
   clearFailures(): Promise<number>;
@@ -676,20 +676,20 @@ export interface MediaCache {
    * engine resolves it through the cache to a `file://` URI; the JS engine
    * returns the URL as given.
    */
-  createVideoSource(key: string, url: string): Promise<BackendVideoSource>;
+  createVideoSource(cacheKey: string, url: string): Promise<BackendVideoSource>;
 
   /** Get the cached byte ranges for a given cache key (video streaming). */
-  getBufferedRanges(key: string): Promise<BackendByteRange[]>;
+  getBufferedRanges(cacheKey: string): Promise<BackendByteRange[]>;
 
   /** Total bytes for a cache key: `-1` with no such entry, `0` when its size is not known yet. */
-  getTotalSize(key: string): Promise<number>;
+  getTotalSize(cacheKey: string): Promise<number>;
 
   /**
    * Change what eviction reclaims for an existing video entry. Resolves
    * `false` when the entry is missing, or when `"chunk"` is asked of an entry
    * stored whole - the storage shape is settled at the first write.
    */
-  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean>;
+  setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean>;
 
   /**
    * Read a byte range `[fromBytes, toBytes)` (`toBytes` EXCLUSIVE) from a cached entry,
@@ -697,10 +697,10 @@ export interface MediaCache {
    * to `get({ range })`. Returns `null` when the range isn't fully present (no
    * implicit network fetch).
    */
-  readRange(key: string, start: number, end: number): Promise<ArrayBuffer | null>;
+  readRange(cacheKey: string, start: number, end: number): Promise<ArrayBuffer | null>;
 
   /** Open a composite entry handle (members under one parent key). */
-  composite(parentKey: string): BackendCompositeEntry;
+  composite(parentCacheKey: string): BackendCompositeEntry;
 
   /**
    * Build a stateful per-video member store ("one cache entry per video"):

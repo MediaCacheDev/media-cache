@@ -55,12 +55,12 @@ export class RNFSStorageAdapter implements StorageAdapter {
     return this.initializing;
   }
 
-  private resolve(key: string): string {
-    return `${this.baseDir}/${sanitizeKey(key)}`;
+  private resolve(cacheKey: string): string {
+    return `${this.baseDir}/${sanitizeKey(cacheKey)}`;
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
-    const path = this.resolve(key);
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
+    const path = this.resolve(cacheKey);
     const exists = await this.fs.exists(path);
     if (!exists) return null;
 
@@ -68,9 +68,9 @@ export class RNFSStorageAdapter implements StorageAdapter {
     return base64ToArrayBuffer(base64);
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
     await this.ensureDir();
-    const path = this.resolve(key);
+    const path = this.resolve(cacheKey);
 
     const dir = path.substring(0, path.lastIndexOf("/"));
     const dirExists = await this.fs.exists(dir);
@@ -82,8 +82,8 @@ export class RNFSStorageAdapter implements StorageAdapter {
     await this.fs.writeFile(path, base64, "base64");
   }
 
-  async delete(key: string): Promise<void> {
-    const path = this.resolve(key);
+  async delete(cacheKey: string): Promise<void> {
+    const path = this.resolve(cacheKey);
     const exists = await this.fs.exists(path);
     if (exists) {
       await this.fs.unlink(path);
@@ -109,19 +109,19 @@ export class RNFSStorageAdapter implements StorageAdapter {
     await this.fs.moveFile(src, dest);
   }
 
-  async exists(key: string): Promise<boolean> {
-    return this.fs.exists(this.resolve(key));
+  async exists(cacheKey: string): Promise<boolean> {
+    return this.fs.exists(this.resolve(cacheKey));
   }
 
-  async getSize(key: string): Promise<number | null> {
-    const path = this.resolve(key);
+  async getSize(cacheKey: string): Promise<number | null> {
+    const path = this.resolve(cacheKey);
     try {
       const info = await this.fs.stat(path);
       return info.size;
     } catch (err) {
       this.log.warn("storage.read_failed", {
         reason: "stat-size",
-        cacheKey: key,
+        cacheKey: cacheKey,
         error: asError(err),
       });
       return null;
@@ -162,8 +162,8 @@ export class RNFSStorageAdapter implements StorageAdapter {
     return this.baseDir;
   }
 
-  getFilePath(key: string): string {
-    return this.resolve(key);
+  getFilePath(cacheKey: string): string {
+    return this.resolve(cacheKey);
   }
 
   /**
@@ -173,12 +173,12 @@ export class RNFSStorageAdapter implements StorageAdapter {
    * (the `downloadFile` result only carries `statusCode` + `bytesWritten`).
    */
   async downloadToStorage(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit
   ): Promise<DownloadToStorageResult> {
     await this.ensureDir();
-    const path = this.resolve(key);
+    const path = this.resolve(cacheKey);
 
     // Mirror layout: ensure the parent directory exists.
     const dir = path.substring(0, path.lastIndexOf("/"));
@@ -211,7 +211,7 @@ export class RNFSStorageAdapter implements StorageAdapter {
 
     try {
       const res = await promise;
-      const size = (await this.getSize(key)) ?? res.bytesWritten ?? 0;
+      const size = (await this.getSize(cacheKey)) ?? res.bytesWritten ?? 0;
       return { size, status: res.statusCode, headers };
     } finally {
       init.signal?.removeEventListener("abort", onAbort);
@@ -228,8 +228,8 @@ function normalizeHeaders(headers: Record<string, string>): Record<string, strin
 
 // An explicit `cacheKey` is any string and skips URL normalization, so a `.`
 // or `..` segment here would resolve outside `baseDir`.
-function sanitizeKey(key: string): string {
-  return key
+function sanitizeKey(cacheKey: string): string {
+  return cacheKey
     .replace(/^https?:\/\//, "")
     .replace(/[<>:"|?*\\]/g, "_")
     .replace(/\/{2,}/g, "/")

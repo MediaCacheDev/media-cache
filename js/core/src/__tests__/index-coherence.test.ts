@@ -33,16 +33,16 @@ class Tier1IndexAdapter implements IndexAdapter {
   async setBlob(k: string, v: string) { this.blobs.set(k, v); }
   async deleteBlob(k: string) { this.blobs.delete(k); }
   async getEntry(k: string) { return this.entries.get(k) ?? null; }
-  async putEntry(e: CacheEntry) { this.entries.set(e.key, structuredClone(e)); }
+  async putEntry(e: CacheEntry) { this.entries.set(e.cacheKey, structuredClone(e)); }
   async deleteEntry(k: string) { this.entries.delete(k); }
   async *iterate() { for (const e of this.entries.values()) yield structuredClone(e); }
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: null,
     etag: null,
@@ -90,8 +90,8 @@ describe("indexCoherence.readThrough - cross-realm visibility", () => {
 
     expect(realmB.get("song")).toBeNull(); // plain get is memory-only
     const coherent = await realmB.getCoherent("song");
-    expect(coherent?.key).toBe("song");
-    expect(realmB.get("song")?.key).toBe("song"); // adopted locally
+    expect(coherent?.cacheKey).toBe("song");
+    expect(realmB.get("song")?.cacheKey).toBe("song"); // adopted locally
   });
 
   it("sees another realm's update", async () => {

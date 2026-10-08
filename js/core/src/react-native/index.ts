@@ -86,7 +86,7 @@ export type {
   ResolveOptions,
   SignedUrlResult,
   SignedUrlResolver,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";
 
 // Hooks. `usePlayerAdapter` comes from its own module because it is the only

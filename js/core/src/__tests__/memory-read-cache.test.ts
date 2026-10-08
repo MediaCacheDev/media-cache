@@ -218,10 +218,10 @@ describe("MediaCache with memoryReadCache", () => {
 
     const url = "https://cdn.example.com/seg.m4s";
     const data = makeData(1000);
-    const key = await cache.put(url, data);
+    const cacheKey = await cache.put(url, data);
 
     // Verify the entry was stored in metadata
-    const entry = cache.getEntrySync(key);
+    const entry = cache.getEntrySync(cacheKey);
     expect(entry).not.toBeNull();
     expect(entry!.size).toBe(1000);
 

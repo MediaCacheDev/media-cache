@@ -131,7 +131,7 @@ describe("state-adapters", () => {
         payload: {} as CacheSnapshot,
       });
       const newMetrics = { ...initial.metrics, totalRequests: 5 };
-      const newDownloads = { "key1": { url: "x", key: "key1", status: "downloading" as const, bytesReceived: 50, totalBytes: 100, percent: 0.5, startedAt: 0 } };
+      const newDownloads = { "key1": { url: "x", cacheKey: "key1", status: "downloading" as const, bytesReceived: 50, totalBytes: 100, percent: 0.5, startedAt: 0 } };
 
       const next = mediaCacheReducer(initial, {
         type: REDUX_ACTION_TYPES.DOWNLOAD_PROGRESS,

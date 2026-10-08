@@ -24,10 +24,10 @@ import "../media-cache-player";
 const BODY = new Uint8Array(1024);
 const URL_MP4 = "https://cdn.test/clip.mp4";
 
-function fakeStreamHandle(key: string) {
+function fakeStreamHandle(cacheKey: string) {
   const listeners: Record<string, (evt: any) => void> = {};
   return {
-    key,
+    cacheKey,
     listeners,
     on: vi.fn((type: string, cb: (evt: any) => void) => {
       listeners[type] = cb;

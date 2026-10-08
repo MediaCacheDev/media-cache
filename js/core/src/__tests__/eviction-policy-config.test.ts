@@ -271,7 +271,7 @@ describe("Custom web EvictionPolicy (class-style)", () => {
 
   it("updates entry metadata on access", () => {
     const entry: CacheEntry = {
-      key: "test",
+      cacheKey: "test",
       url: "https://example.com/test",
       filename: "test",
       size: 1000,
@@ -303,10 +303,10 @@ describe("Custom web EvictionPolicy (class-style)", () => {
   });
 
   it("sorts by createdAt ascending (oldest first)", () => {
-    const mkEntry = (key: string, createdAt: number): CacheEntry => ({
-      key,
-      url: `https://example.com/${key}`,
-      filename: key,
+    const mkEntry = (cacheKey: string, createdAt: number): CacheEntry => ({
+      cacheKey,
+      url: `https://example.com/${cacheKey}`,
+      filename: cacheKey,
       size: 100,
       contentType: null,
       etag: null,
@@ -337,6 +337,6 @@ describe("Custom web EvictionPolicy (class-style)", () => {
       mkEntry("mid", 200),
     ];
     const sorted = policy.getEvictionCandidates(entries);
-    expect(sorted.map((e) => e.key)).toEqual(["old", "mid", "new"]);
+    expect(sorted.map((e) => e.cacheKey)).toEqual(["old", "mid", "new"]);
   });
 });

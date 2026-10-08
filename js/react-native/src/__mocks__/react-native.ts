@@ -3,7 +3,7 @@ import { vi } from "vitest";
 const mockNm: Record<string, any> = {
   create: vi.fn().mockResolvedValue(42),
   destroy: vi.fn(),
-  get: vi.fn().mockResolvedValue({ uri: "/cached/v.mp4", fromCache: true, sizeBytes: 2048, key: "v.mp4" }),
+  get: vi.fn().mockResolvedValue({ uri: "/cached/v.mp4", fromCache: true, sizeBytes: 2048, cacheKey: "v.mp4" }),
   has: vi.fn().mockResolvedValue(true),
   invalidate: vi.fn(),
   pin: vi.fn().mockResolvedValue(undefined),
@@ -22,10 +22,10 @@ const mockNm: Record<string, any> = {
   }),
   resetMetrics: vi.fn(),
   listAll: vi.fn().mockResolvedValue([
-    { key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0 },
+    { cacheKey: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0 },
   ]),
   getEntry: vi.fn().mockResolvedValue({
-    key: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
+    cacheKey: "k1", url: "https://cdn.test/1.mp4", totalSize: 1000, cachedBytes: 1000, complete: true, createdAt: 100, lastAccessedAt: 200, expiresAt: 0,
   }),
   getEntrySync: vi.fn(() => "null"),
   // Bridge fallback for `cache.put(url, bytes, opts)` - receives bytes
@@ -50,7 +50,7 @@ const mockNm: Record<string, any> = {
   cancelAllDownloads: vi.fn(),
   createVideoSource: vi.fn().mockResolvedValue({ uri: "file:///cached/v.mp4" }),
   on: vi.fn().mockResolvedValue(1),
-  onForKey: vi.fn().mockResolvedValue(1),
+  onForCacheKey: vi.fn().mockResolvedValue(1),
   removeListener: vi.fn(),
   createStreamingSession: vi.fn().mockResolvedValue(99),
   createStreamingSessionWithOptions: vi.fn().mockResolvedValue(99),
@@ -76,7 +76,7 @@ const mockNm: Record<string, any> = {
   createVideoMemberStore: vi.fn().mockResolvedValue(7),
   destroyVideoMemberStore: vi.fn().mockResolvedValue(undefined),
   videoMemberNote: vi.fn().mockResolvedValue(undefined),
-  videoMemberParentKey: vi.fn().mockResolvedValue("master.m3u8"),
+  videoMemberParentCacheKey: vi.fn().mockResolvedValue("master.m3u8"),
   videoMemberMemberId: vi.fn().mockResolvedValue("seg-1.ts"),
   videoMemberRead: vi.fn().mockResolvedValue(Buffer.from([0x01, 0x02]).toString("base64")),
   videoMemberWrite: vi.fn().mockResolvedValue(undefined),
@@ -124,7 +124,7 @@ export function __nativeListenerCount(name: string): number {
 
 /** Test helper: drop all registered listeners (call between tests for isolation). */
 export function __resetNativeEvents(): void {
-  for (const key of Object.keys(eventListeners)) delete eventListeners[key];
+  for (const cacheKey of Object.keys(eventListeners)) delete eventListeners[cacheKey];
 }
 
 // Minimal RN view surface so files that re-export CachedVideo (e.g.

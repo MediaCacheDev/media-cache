@@ -107,7 +107,7 @@
         strongSelf.setupScheduled = NO;
         if (!strongSelf.cacheInstanceIdSet || !strongSelf.pendingSource) return;
         NSDictionary *src = strongSelf.pendingSource;
-        NSString *cacheKey = src[@"key"];
+        NSString *cacheKey = src[@"cacheKey"];
         NSString *url = src[@"url"];
         NSString *strategy = src[@"downloadMode"] ?: @"progressive";
         NSString *cacheStrategy = src[@"cacheStrategy"] ?: @"cache-first";

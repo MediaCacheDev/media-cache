@@ -22,8 +22,8 @@ describe("FilesystemStorageAdapter - layout=mirror (default)", () => {
   afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
   it("preserves URL hierarchy as nested folders", async () => {
-    const key = "https://cdn.example.com/team1/img.png";
-    await storage.write(key, new TextEncoder().encode("payload").buffer as ArrayBuffer);
+    const cacheKey = "https://cdn.example.com/team1/img.png";
+    await storage.write(cacheKey, new TextEncoder().encode("payload").buffer as ArrayBuffer);
 
     const expected = join(dir, "cdn.example.com", "team1", "img.png");
     const s = await stat(expected);
@@ -46,12 +46,12 @@ describe("FilesystemStorageAdapter - layout=mirror (default)", () => {
   });
 
   it("read/write/delete round-trips for the same key", async () => {
-    const key = "https://cdn.com/x/y/z.bin";
+    const cacheKey = "https://cdn.com/x/y/z.bin";
     const payload = new TextEncoder().encode("hello").buffer as ArrayBuffer;
-    await storage.write(key, payload);
-    expect(new TextDecoder().decode((await storage.read(key))!)).toBe("hello");
-    await storage.delete(key);
-    expect(await storage.read(key)).toBeNull();
+    await storage.write(cacheKey, payload);
+    expect(new TextDecoder().decode((await storage.read(cacheKey))!)).toBe("hello");
+    await storage.delete(cacheKey);
+    expect(await storage.read(cacheKey)).toBeNull();
   });
 
   // Custom (non-URL) cacheKeys with slashes must produce real folders just
@@ -87,10 +87,10 @@ describe("FilesystemStorageAdapter - layout=flat", () => {
   });
 
   it("read/write round-trips for the same key", async () => {
-    const key = "https://cdn.com/team/x.bin";
+    const cacheKey = "https://cdn.com/team/x.bin";
     const payload = new TextEncoder().encode("flat").buffer as ArrayBuffer;
-    await storage.write(key, payload);
-    expect(new TextDecoder().decode((await storage.read(key))!)).toBe("flat");
+    await storage.write(cacheKey, payload);
+    expect(new TextDecoder().decode((await storage.read(cacheKey))!)).toBe("flat");
   });
 });
 

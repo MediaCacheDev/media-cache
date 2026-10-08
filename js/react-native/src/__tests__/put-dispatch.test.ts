@@ -84,9 +84,9 @@ describe("NativeMediaCache.put - wire-format dispatch", () => {
       );
       (globalThis as { __mc_writeBytes?: unknown }).__mc_writeBytes = writeBytes;
 
-      const key = await cache.put("https://cdn.test/jsi.bin", bytes);
+      const cacheKey = await cache.put("https://cdn.test/jsi.bin", bytes);
 
-      expect(key).toBe("https://cdn.test/jsi.bin");
+      expect(cacheKey).toBe("https://cdn.test/jsi.bin");
       expect(writeBytes).toHaveBeenCalledTimes(1);
       // Bridge `put` MUST NOT be reached when JSI is installed.
       expect((__mockNm as { put: ReturnType<typeof vi.fn> }).put).not.toHaveBeenCalled();
@@ -127,9 +127,9 @@ describe("NativeMediaCache.put - wire-format dispatch", () => {
       );
       (globalThis as { __mc_writeBytes?: unknown }).__mc_writeBytes = writeBytes;
 
-      const key = await cache.put("u", base64FromBytes(bytes));
+      const cacheKey = await cache.put("u", base64FromBytes(bytes));
 
-      expect(key).toBe("k-from-b64");
+      expect(cacheKey).toBe("k-from-b64");
       expect(writeBytes).toHaveBeenCalledTimes(1);
       expect((__mockNm as { put: ReturnType<typeof vi.fn> }).put).not.toHaveBeenCalled();
     });
@@ -212,9 +212,9 @@ describe("NativeMediaCache.put - wire-format dispatch", () => {
       const bytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
       const expected = base64FromBytes(bytes);
 
-      const key = await cache.put("https://cdn.test/bridge.bin", bytes);
+      const cacheKey = await cache.put("https://cdn.test/bridge.bin", bytes);
 
-      expect(key).toBe("https://cdn.test/put.bin"); // mock default
+      expect(cacheKey).toBe("https://cdn.test/put.bin"); // mock default
       const putMock = (__mockNm as { put: ReturnType<typeof vi.fn> }).put;
       expect(putMock).toHaveBeenCalledTimes(1);
       const callArgs = putMock.mock.calls[0];
@@ -275,8 +275,8 @@ describe("NativeMediaCache.put - wire-format dispatch", () => {
     it("URL-less put with cacheKey reaches the dispatch path", async () => {
       const writeBytes = vi.fn((..._args: unknown[]) => "explicit-key");
       (globalThis as { __mc_writeBytes?: unknown }).__mc_writeBytes = writeBytes;
-      const key = await cache.put(null, new Uint8Array([1]), { cacheKey: "explicit-key" });
-      expect(key).toBe("explicit-key");
+      const cacheKey = await cache.put(null, new Uint8Array([1]), { cacheKey: "explicit-key" });
+      expect(cacheKey).toBe("explicit-key");
       expect(writeBytes).toHaveBeenCalledTimes(1);
       expect(writeBytes.mock.calls[0][1]).toBeNull();
     });

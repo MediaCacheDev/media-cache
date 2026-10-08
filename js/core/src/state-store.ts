@@ -21,7 +21,7 @@ import type { MediaCache } from "./media-cache.js";
 /** Per-download state tracked by the store. */
 export interface DownloadState {
   url: string;
-  key: string;
+  cacheKey: string;
   status: "pending" | "downloading" | "complete" | "failed" | "cancelled";
   bytesReceived: number;
   totalBytes: number | null;
@@ -30,20 +30,20 @@ export interface DownloadState {
 }
 
 /**
- * Throttle / coalesce options for {@link subscribeKeyThrottled}.
+ * Throttle / coalesce options for {@link subscribeCacheKeyThrottled}.
  *
  * Mirrors the shape of {@link HandleSubscribeOptions} that controls
  * `handle.on('progress', cb, opts)` so consumers see a consistent
  * vocabulary across the per-handle and per-store subscription paths.
  *
  * Throttling is applied to *the listener call*, not to the underlying
- * cache event - `downloads[key]` always reflects the latest event;
+ * cache event - `downloads[cacheKey]` always reflects the latest event;
  * the listener is just woken at most once every `everyMs`. Terminal
  * status transitions (`complete` / `failed` / `cancelled`) bypass the
  * throttle by default so consumers don't miss the moment a download
  * settles.
  */
-export interface SubscribeKeyOptions {
+export interface SubscribeCacheKeyOptions {
   /**
    * Minimum gap (in ms) between listener invocations. `0` (default)
    * disables throttling. A trailing call is scheduled if events keep
@@ -73,13 +73,13 @@ export interface SubscribeKeyOptions {
 }
 
 /**
- * Wrap a {@link CacheStore.subscribeKey} subscription with
+ * Wrap a {@link CacheStore.subscribeCacheKey} subscription with
  * throttle / coalesce semantics. Use this from a hook layer when you
  * want to limit re-render rate without sacrificing the snapshot's
  * accuracy:
  *
  * ```ts
- * const unsub = subscribeKeyThrottled(store, key, () => {
+ * const unsub = subscribeCacheKeyThrottled(store, cacheKey, () => {
  *   const dl = store.getDownload(key);
  *   render(dl);
  * }, { everyMs: 100, deltaPercent: 5 });
@@ -88,11 +88,11 @@ export interface SubscribeKeyOptions {
  * Returns the wrapping unsubscribe function - calling it both
  * detaches from the store *and* clears any pending trailing call.
  */
-export function subscribeKeyThrottled(
+export function subscribeCacheKeyThrottled(
   store: CacheStore,
-  key: string,
+  cacheKey: string,
   listener: () => void,
-  opts?: SubscribeKeyOptions,
+  opts?: SubscribeCacheKeyOptions,
 ): () => void {
   const everyMs = opts?.everyMs ?? 0;
   const deltaBytes = opts?.deltaBytes ?? 0;
@@ -100,7 +100,7 @@ export function subscribeKeyThrottled(
   const passthroughTerminal = opts?.passthroughTerminal ?? true;
 
   if (everyMs <= 0 && deltaBytes <= 0 && deltaPercent <= 0) {
-    return store.subscribeKey(key, listener);
+    return store.subscribeCacheKey(cacheKey, listener);
   }
 
   let lastFireMs = 0;
@@ -113,7 +113,7 @@ export function subscribeKeyThrottled(
       clearTimeout(trailingTimer);
       trailingTimer = null;
     }
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
     lastFireMs = Date.now();
     lastBytes = dl?.bytesReceived ?? lastBytes;
     lastPercent = dl?.percent ?? lastPercent;
@@ -121,7 +121,7 @@ export function subscribeKeyThrottled(
   };
 
   const onEvent = (): void => {
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
 
     // Always pass through terminal transitions so the final UI state
     // is never lost behind a pending throttle window.
@@ -168,7 +168,7 @@ export function subscribeKeyThrottled(
     }
   };
 
-  const unsub = store.subscribeKey(key, onEvent);
+  const unsub = store.subscribeCacheKey(cacheKey, onEvent);
   return () => {
     if (trailingTimer) {
       clearTimeout(trailingTimer);
@@ -196,7 +196,7 @@ export function subscribeKeyThrottled(
  * is **not** carried here - those overlap with the per-request
  * {@link Handle} and the per-key entry in `downloads`. Read them off
  * the Handle returned by `cache.get()` / `store.resolve()`, or off
- * `snapshot.downloads[key]` if you only need progress.
+ * `snapshot.downloads[cacheKey]` if you only need progress.
  */
 export interface StoreEntry extends CacheEntry {
   src: string | null;
@@ -220,7 +220,7 @@ export interface SignedUrlResult {
 }
 
 /** Resolver function for signed URLs. */
-export type SignedUrlResolver = (key: string) => SignedUrlResult | Promise<SignedUrlResult>;
+export type SignedUrlResolver = (cacheKey: string) => SignedUrlResult | Promise<SignedUrlResult>;
 
 /**
  * Options for resolve().
@@ -260,21 +260,21 @@ export interface CacheStore {
    * Subscribe to *every* state change. Suitable for whole-snapshot
    * consumers (Redux / Zustand / MobX projections, `useCacheState`).
    * For hooks that only care about a single keyed row, prefer
-   * {@link CacheStore.subscribeKey} - it skips the global fan-out.
+   * {@link CacheStore.subscribeCacheKey} - it skips the global fan-out.
    */
   subscribe(listener: () => void): () => void;
   /**
    * Subscribe to changes that affect a single cache key.
    *
    * The listener fires when:
-   *  - any event with `event.key === key` is observed (download
+   *  - any event with `event.cacheKey === cacheKey` is observed (download
    *    started / progress / completed / failed / cancelled, cache
    *    hit / miss / stored / evicted / expired / invalidated /
    *    sync-orphaned / revalidated), or
    *  - `cacheCleared` is observed (every key listener fires because
    *    every keyed row is now gone), or
-   *  - `store.resolve(...)` patches `entries[key].src` /
-   *    `entries[key].error` directly.
+   *  - `store.resolve(...)` patches `entries[cacheKey].src` /
+   *    `entries[cacheKey].error` directly.
    *
    * Listeners are *not* invoked for events that affect unrelated
    * keys, nor for keyless events such as `cacheSyncCompleted`. This
@@ -287,15 +287,15 @@ export interface CacheStore {
    * to remove the listener; calling unsubscribe multiple times is a
    * no-op.
    */
-  subscribeKey(key: string, listener: () => void): () => void;
+  subscribeCacheKey(cacheKey: string, listener: () => void): () => void;
   getSnapshot(): CacheSnapshot;
-  getDownload(key: string): DownloadState | null;
+  getDownload(cacheKey: string): DownloadState | null;
   getLastEventType(): CacheEventType | null;
   /**
-   * Kick off a fetch for `urlOrKey` and return the underlying download
+   * Kick off a fetch for `urlOrCacheKey` and return the underlying download
    * handle (a {@link Handle} on the JS core; a backend-specific
    * cancellable promise on RN). The store passively observes cache events
-   * and keeps `entries[key]` / `downloads[key]` in sync - callers who only
+   * and keeps `entries[cacheKey]` / `downloads[cacheKey]` in sync - callers who only
    * care about the snapshot can ignore the return value.
    *
    * Returns `null` only when:
@@ -304,13 +304,13 @@ export interface CacheStore {
    *    handle is owned by the earlier caller and isn't safe to surface a
    *    second time).
    */
-  resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null;
+  resolve(urlOrCacheKey: string, options?: ResolveOptions): StoreResolveResult | null;
   /**
-   * The body of `key`'s network-only result, which no entry stores: the React
+   * The body of `cacheKey`'s network-only result, which no entry stores: the React
    * Native store keeps the result while a hook shows its row. `null` for a
    * stored entry; absent on stores whose rows are all stored.
    */
-  inMemoryBody?(key: string): InMemoryBody | null;
+  inMemoryBody?(cacheKey: string): InMemoryBody | null;
   destroy(): void;
 }
 
@@ -353,7 +353,7 @@ const ALWAYS_ON_EVENTS: CacheEventType[] = [
  * long as the store doesn't register a listener, the cache won't
  * allocate progress event objects or stream the response body in
  * chunks. The store attaches/detaches its listener as `subscribe()`
- * / `subscribeKey()` consumers come and go.
+ * / `subscribeCacheKey()` consumers come and go.
  */
 const LAZY_EVENTS: CacheEventType[] = ["downloadProgress"];
 
@@ -374,7 +374,7 @@ function entryToStoreEntry(
  * Creates a framework-agnostic observable store that tracks cache state.
  *
  * The store subscribes to all cache events and maintains an immutable
- * snapshot. Per-mutation updates are incremental (single `getEntrySync(key)`
+ * snapshot. Per-mutation updates are incremental (single `getEntrySync(cacheKey)`
  * lookup) - there's no full `cache.listAll()` rebuild on the hot path.
  *
  * Compatible with React's `useSyncExternalStore`, Redux, Zustand, and MobX.
@@ -383,7 +383,7 @@ function entryToStoreEntry(
 export function createCacheStore(cache: MediaCache): CacheStore {
   const log = logOf(cache).child({ plugin: "state-store" });
   const listeners = new Set<() => void>();
-  // Per-key listener buckets - populated by `subscribeKey()`. Each event
+  // Per-key listener buckets - populated by `subscribeCacheKey()`. Each event
   // touches only the bucket(s) for the keys it actually affects, so hooks
   // like `useCachedEntry(store, "foo")` aren't woken by events for "bar".
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -400,12 +400,12 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     frozenEntries = Object.freeze({ ...entriesMap });
   }
 
-  function refreshEntry(key: string): void {
-    const fresh = cache.getEntrySync(key);
+  function refreshEntry(cacheKey: string): void {
+    const fresh = cache.getEntrySync(cacheKey);
     if (fresh) {
-      entriesMap[key] = entryToStoreEntry(fresh, entriesMap[key]);
-    } else if (key in entriesMap) {
-      delete entriesMap[key];
+      entriesMap[cacheKey] = entryToStoreEntry(fresh, entriesMap[cacheKey]);
+    } else if (cacheKey in entriesMap) {
+      delete entriesMap[cacheKey];
     }
     freezeEntries();
   }
@@ -437,12 +437,12 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       case "cacheMiss":
       case "cacheSyncOrphaned":
       case "cacheSyncCompleted":
-        if (event.key) refreshEntry(event.key);
+        if (event.cacheKey) refreshEntry(event.cacheKey);
         break;
 
       case "cacheEvicted":
-        if (event.key && entriesMap[event.key]) {
-          delete entriesMap[event.key];
+        if (event.cacheKey && entriesMap[event.cacheKey]) {
+          delete entriesMap[event.cacheKey];
           freezeEntries();
         }
         break;
@@ -453,12 +453,12 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         break;
 
       case "downloadFailed": {
-        if (event.key) {
+        if (event.cacheKey) {
           const errMessage =
             (event as CacheEvent & { error?: string }).error ?? "download failed";
-          const existing = entriesMap[event.key];
+          const existing = entriesMap[event.cacheKey];
           if (existing) {
-            entriesMap[event.key] = { ...existing, error: errMessage };
+            entriesMap[event.cacheKey] = { ...existing, error: errMessage };
             freezeEntries();
           }
         }
@@ -508,11 +508,11 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   }
 
   // Lazy `downloadProgress` subscription. The cache emitter gates
-  // event emission on `hasListenersFor("downloadProgress", key)` -
+  // event emission on `hasListenersFor("downloadProgress", cacheKey)` -
   // if neither the store nor any handle is listening, the cache
   // skips chunked-body streaming and per-chunk allocation entirely.
   // We track our own lazy attachment so progress flows only while at
-  // least one consumer (`subscribe` / `subscribeKey`) is interested.
+  // least one consumer (`subscribe` / `subscribeCacheKey`) is interested.
   let lazyUnsubscribers: Array<() => void> = [];
   function attachLazyListeners(): void {
     if (lazyUnsubscribers.length > 0) return;
@@ -538,7 +538,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       const fresh = await cache.listAll();
       if (fresh.length === 0) return; // nothing to project
       const map: Record<string, StoreEntry> = {};
-      for (const m of fresh) map[m.key] = entryToStoreEntry(m);
+      for (const m of fresh) map[m.cacheKey] = entryToStoreEntry(m);
       entriesMap = map;
       freezeEntries();
       rebuildSnapshot(null);
@@ -566,19 +566,19 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     };
   }
 
-  function subscribeKey(key: string, listener: () => void): () => void {
-    let bucket = keyedListeners.get(key);
+  function subscribeCacheKey(cacheKey: string, listener: () => void): () => void {
+    let bucket = keyedListeners.get(cacheKey);
     if (!bucket) {
       bucket = new Set();
-      keyedListeners.set(key, bucket);
+      keyedListeners.set(cacheKey, bucket);
     }
     bucket.add(listener);
     syncLazyListeners();
     return () => {
-      const b = keyedListeners.get(key);
+      const b = keyedListeners.get(cacheKey);
       if (!b) return;
       b.delete(listener);
-      if (b.size === 0) keyedListeners.delete(key);
+      if (b.size === 0) keyedListeners.delete(cacheKey);
       syncLazyListeners();
     };
   }
@@ -587,8 +587,8 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     return snapshot;
   }
 
-  function getDownload(key: string): DownloadState | null {
-    return downloads.get(key) ?? null;
+  function getDownload(cacheKey: string): DownloadState | null {
+    return downloads.get(cacheKey) ?? null;
   }
 
   function destroy(): void {
@@ -618,8 +618,8 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   }
 
   /** Fire per-key listeners for a single key (no globals). */
-  function notifyKeyed(key: string): void {
-    const bucket = keyedListeners.get(key);
+  function notifyKeyed(cacheKey: string): void {
+    const bucket = keyedListeners.get(cacheKey);
     if (!bucket) return;
     for (const listener of bucket) callListener(listener);
   }
@@ -634,7 +634,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   /**
    * Fire global subscribers + every per-key listener. Used after
    * mutations that affect the whole snapshot (e.g. initial list()
-   * hydration) where we don't have a single `event.key` to dispatch on.
+   * hydration) where we don't have a single `event.cacheKey` to dispatch on.
    */
   function notifyAll(): void {
     notifyGlobal();
@@ -642,19 +642,19 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   }
 
   /**
-   * Fire global subscribers + the per-key listener bucket for `key`.
-   * Used by `resolve()` side effects that mutate `entries[key]` directly
+   * Fire global subscribers + the per-key listener bucket for `cacheKey`.
+   * Used by `resolve()` side effects that mutate `entries[cacheKey]` directly
    * outside the cache event stream.
    */
-  function notifyForKey(key: string): void {
+  function notifyForCacheKey(cacheKey: string): void {
     notifyGlobal();
-    notifyKeyed(key);
+    notifyKeyed(cacheKey);
   }
 
   /**
    * Fire global subscribers + per-key listeners that match the event:
    *  - `cacheCleared` → every key bucket (the snapshot is wiped);
-   *  - keyed events → just the bucket for `event.key`;
+   *  - keyed events → just the bucket for `event.cacheKey`;
    *  - keyless events (e.g. `cacheSyncCompleted`) → globals only.
    */
   function notifyForEvent(event: CacheEvent): void {
@@ -663,7 +663,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       notifyAllKeyed();
       return;
     }
-    if (event.key) notifyKeyed(event.key);
+    if (event.cacheKey) notifyKeyed(event.cacheKey);
   }
 
   // Track in-flight resolves so back-to-back `resolve()` calls for the same
@@ -671,12 +671,12 @@ export function createCacheStore(cache: MediaCache): CacheStore {
   // (its consumer owns its lifecycle) - null signals "in flight elsewhere".
   const inFlightResolves = new Map<string, Handle>();
 
-  function resolve(urlOrKey: string, options?: ResolveOptions): StoreResolveResult | null {
-    const key = options?.cacheKey ?? urlOrKey;
+  function resolve(urlOrCacheKey: string, options?: ResolveOptions): StoreResolveResult | null {
+    const cacheKey = options?.cacheKey ?? urlOrCacheKey;
 
     // If already cached AND not chasing an expired signed URL, no work to do.
-    const existing = entriesMap[key];
-    const inflight = inFlightResolves.get(key);
+    const existing = entriesMap[cacheKey];
+    const inflight = inFlightResolves.get(cacheKey);
     if (inflight) return null;
     // `src !== null`, not `src` - the two falsy values mean opposite things.
     // `null` is "never resolved", which is how startup hydration seeds every
@@ -697,16 +697,16 @@ export function createCacheStore(cache: MediaCache): CacheStore {
     // Clear stale error before kicking off a new attempt so consumers don't
     // see a phantom failed-state for a request that's about to start.
     if (existing?.error) {
-      entriesMap[key] = { ...existing, error: null };
+      entriesMap[cacheKey] = { ...existing, error: null };
       freezeEntries();
       rebuildSnapshot(null);
-      notifyForKey(key);
+      notifyForCacheKey(cacheKey);
     }
 
     // Delegate the actual fetch to `cache.get()` - same code path users
     // would invoke directly. The cache handles dedup, signed-URL refresh,
     // 403 retries, SWR, etc. The store just observes the events that fall
-    // out of it and keeps `entries[key].src` populated so the snapshot
+    // out of it and keeps `entries[cacheKey].src` populated so the snapshot
     // exposes a stable local file URL after resolution.
     const requestOpts: CacheRequestOptions = {
       strategy: options?.strategy,
@@ -717,15 +717,15 @@ export function createCacheStore(cache: MediaCache): CacheStore {
       cacheKey: options?.cacheKey,
       resolveSignedUrl: options?.resolveSignedUrl,
     };
-    const handle = cache.get(urlOrKey, requestOpts);
-    inFlightResolves.set(key, handle);
+    const handle = cache.get(urlOrCacheKey, requestOpts);
+    inFlightResolves.set(cacheKey, handle);
 
     handle
       .then((result: CachedMedia) => {
-        const resolvedKey = result.metadata.key;
-        const cur = entriesMap[resolvedKey] ?? entriesMap[key];
+        const resolvedCacheKey = result.metadata.cacheKey;
+        const cur = entriesMap[resolvedCacheKey] ?? entriesMap[cacheKey];
         const target = cur ?? entryToStoreEntry(result.metadata);
-        entriesMap[resolvedKey] = {
+        entriesMap[resolvedCacheKey] = {
           ...target,
           ...result.metadata,
           src: result.src,
@@ -733,31 +733,31 @@ export function createCacheStore(cache: MediaCache): CacheStore {
         };
         freezeEntries();
         rebuildSnapshot(null);
-        notifyForKey(resolvedKey);
+        notifyForCacheKey(resolvedCacheKey);
         // If the cache promoted us under a different key (e.g. signed
         // URL resolved to a different stable key), wake listeners on
         // the *original* key too - they're tracking the URL the caller
         // asked for, not the canonical key.
-        if (resolvedKey !== key) notifyKeyed(key);
+        if (resolvedCacheKey !== cacheKey) notifyKeyed(cacheKey);
       })
       .catch((err: unknown) => {
-        const cur = entriesMap[key];
+        const cur = entriesMap[cacheKey];
         if (cur) {
-          entriesMap[key] = {
+          entriesMap[cacheKey] = {
             ...cur,
             error: err instanceof Error ? err.message : String(err),
           };
           freezeEntries();
           rebuildSnapshot(null);
-          notifyForKey(key);
+          notifyForCacheKey(cacheKey);
         } else {
           // No entry to write to, but consumers tracking this key still
           // want to know the resolve attempt finished.
-          notifyKeyed(key);
+          notifyKeyed(cacheKey);
         }
       })
       .finally(() => {
-        inFlightResolves.delete(key);
+        inFlightResolves.delete(cacheKey);
       });
 
     return handle;
@@ -769,7 +769,7 @@ export function createCacheStore(cache: MediaCache): CacheStore {
 
   return {
     subscribe,
-    subscribeKey,
+    subscribeCacheKey,
     getSnapshot,
     getDownload,
     getLastEventType,
@@ -784,8 +784,8 @@ function shallowEqual<T extends object>(a: T, b: T): boolean {
   const keysA = Object.keys(a) as (keyof T)[];
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
-  for (const key of keysA) {
-    if (a[key] !== b[key]) return false;
+  for (const cacheKey of keysA) {
+    if (a[cacheKey] !== b[cacheKey]) return false;
   }
   return true;
 }
@@ -813,8 +813,8 @@ function buildSnapshot(
   const reusedEntries = prev && entries === prev.entries ? prev.entries : entries;
 
   const downloadsRecord: Record<string, DownloadState> = {};
-  for (const [key, state] of downloads) {
-    downloadsRecord[key] = state;
+  for (const [cacheKey, state] of downloads) {
+    downloadsRecord[cacheKey] = state;
   }
 
   return Object.freeze({
@@ -831,14 +831,14 @@ function updateDownloads(
   event: CacheEvent,
   downloads: Map<string, DownloadState>
 ): void {
-  const key = event.key;
-  if (!key) return;
+  const cacheKey = event.cacheKey;
+  if (!cacheKey) return;
 
   switch (event.type) {
     case "downloadStarted":
-      downloads.set(key, {
-        url: event.url ?? key,
-        key,
+      downloads.set(cacheKey, {
+        url: event.url ?? cacheKey,
+        cacheKey,
         status: "downloading",
         bytesReceived: 0,
         totalBytes: null,
@@ -848,11 +848,11 @@ function updateDownloads(
       break;
 
     case "downloadProgress": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       const progress = event as CacheDownloadProgressEvent;
-      downloads.set(key, {
-        url: existing?.url ?? event.url ?? key,
-        key,
+      downloads.set(cacheKey, {
+        url: existing?.url ?? event.url ?? cacheKey,
+        cacheKey,
         status: "downloading",
         bytesReceived: progress.bytesReceived,
         totalBytes: progress.totalBytes,
@@ -863,9 +863,9 @@ function updateDownloads(
     }
 
     case "downloadCompleted": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, {
+        downloads.set(cacheKey, {
           ...existing,
           status: "complete",
           percent: 1,
@@ -875,27 +875,27 @@ function updateDownloads(
     }
 
     case "downloadFailed": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, { ...existing, status: "failed" });
+        downloads.set(cacheKey, { ...existing, status: "failed" });
       }
       break;
     }
 
     case "downloadCancelled": {
-      const existing = downloads.get(key);
+      const existing = downloads.get(cacheKey);
       if (existing) {
-        downloads.set(key, { ...existing, status: "cancelled" });
+        downloads.set(cacheKey, { ...existing, status: "cancelled" });
       }
       break;
     }
 
     // mediaRequested initializes as pending before downloadStarted
     case "mediaRequested": {
-      if (!downloads.has(key)) {
-        downloads.set(key, {
-          url: event.url ?? key,
-          key,
+      if (!downloads.has(cacheKey)) {
+        downloads.set(cacheKey, {
+          url: event.url ?? cacheKey,
+          cacheKey,
           status: "pending",
           bytesReceived: 0,
           totalBytes: null,

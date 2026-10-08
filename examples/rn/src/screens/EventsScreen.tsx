@@ -145,8 +145,8 @@ export function EventsScreen() {
                   </Text>
                   <Text style={styles.eventTime}>{time}</Text>
                 </View>
-                <Text style={styles.eventKey} numberOfLines={1}>
-                  {entry.event.key || '\u2014'}
+                <Text style={styles.eventCacheKey} numberOfLines={1}>
+                  {entry.event.cacheKey || '\u2014'}
                 </Text>
                 {(entry.event.sizeBytes ?? 0) > 0 && (
                   <Text style={styles.eventDetail}>
@@ -229,6 +229,6 @@ const styles = StyleSheet.create({
   },
   eventType: { fontSize: 13, fontWeight: '600', fontFamily: 'monospace' },
   eventTime: { fontSize: 10, color: '#555', fontFamily: 'monospace' },
-  eventKey: { fontSize: 11, color: '#888', fontFamily: 'monospace', marginTop: 1 },
+  eventCacheKey: { fontSize: 11, color: '#888', fontFamily: 'monospace', marginTop: 1 },
   eventDetail: { fontSize: 11, color: '#666', marginTop: 1 },
 });

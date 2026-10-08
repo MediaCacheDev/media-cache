@@ -68,7 +68,7 @@ describe("cache sync events", () => {
     const completed = events.filter((e) => e.type === "cacheSyncCompleted");
     expect(orphaned).toHaveLength(0);
     expect(completed).toHaveLength(1);
-    expect(completed[0].key).toBe("*");
+    expect(completed[0].cacheKey).toBe("*");
   });
 
   // ─── Mirrors C++: OrphanedEntry_EmitsOrphanedAndCompleted ─────
@@ -78,8 +78,8 @@ describe("cache sync events", () => {
     await c.get("https://cdn.example.com/a.jpg");
 
     // Delete the blob but leave the metadata intact
-    const key = "https://cdn.example.com/a.jpg";
-    await storage.delete(NS + key);
+    const cacheKey = "https://cdn.example.com/a.jpg";
+    await storage.delete(NS + cacheKey);
 
     const events: CacheEvent[] = [];
     c.on("cacheSyncOrphaned", (e) => events.push(e));
@@ -87,12 +87,12 @@ describe("cache sync events", () => {
 
     const result = await c.sync();
 
-    expect(result.orphanedEntries).toContain(key);
+    expect(result.orphanedEntries).toContain(cacheKey);
     expect(result.orphanedEntries).toHaveLength(1);
 
     const orphaned = events.filter((e) => e.type === "cacheSyncOrphaned");
     expect(orphaned).toHaveLength(1);
-    expect(orphaned[0].key).toBe(key);
+    expect(orphaned[0].cacheKey).toBe(cacheKey);
 
     const completed = events.filter((e) => e.type === "cacheSyncCompleted");
     expect(completed).toHaveLength(1);
@@ -120,7 +120,7 @@ describe("cache sync events", () => {
     expect(result.orphanedEntries).toHaveLength(3);
     expect(orphanedEvents).toHaveLength(3);
 
-    const orphanedKeys = orphanedEvents.map((e) => e.key);
+    const orphanedKeys = orphanedEvents.map((e) => e.cacheKey);
     for (const url of urls) {
       expect(orphanedKeys).toContain(url);
     }
@@ -142,7 +142,7 @@ describe("cache sync events", () => {
 
     expect(result.orphanedEntries).toEqual(["https://cdn.example.com/orphan.jpg"]);
     expect(orphanedEvents).toHaveLength(1);
-    expect(orphanedEvents[0].key).toBe("https://cdn.example.com/orphan.jpg");
+    expect(orphanedEvents[0].cacheKey).toBe("https://cdn.example.com/orphan.jpg");
   });
 
   // ─── Mirrors C++: EmptyCache_EmitsCompletedWithZeroCounts ─────

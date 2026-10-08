@@ -86,9 +86,9 @@ async function playAdaptive(
       (video as any).playsInline = true;
       video.style.width = "320px";
       document.body.appendChild(video);
-      // `parentKey` is the composite identity: the explicit cacheKey when given,
+      // `parentCacheKey` is the composite identity: the explicit cacheKey when given,
       // otherwise the manifest URL (the store derives it from the URL).
-      w.__ad = { cache, handle, video, url, parentKey: cacheKey ?? url };
+      w.__ad = { cache, handle, video, url, parentCacheKey: cacheKey ?? url };
       await handle.attach(video);
       await handle.play();
     },
@@ -141,10 +141,10 @@ async function streamViaFacade(
       (video as any).playsInline = true;
       video.style.width = "320px";
       document.body.appendChild(video);
-      // `parentKey` is the composite identity the façade resolved for this
-      // stream (`handle.key` === resolveCacheKey(url) - the manifest URL when
+      // `parentCacheKey` is the composite identity the façade resolved for this
+      // stream (`handle.cacheKey` === resolveCacheKey(url) - the manifest URL when
       // no explicit cacheKey is given). `memberUrls()` reads it.
-      w.__ad = { cache, handle, video, url, parentKey: handle.key ?? url };
+      w.__ad = { cache, handle, video, url, parentCacheKey: handle.cacheKey ?? url };
       // Head warm (adaptive prefetch) completes before playback if requested.
       await handle.prefetched;
       if (attach) {
@@ -192,17 +192,17 @@ async function assertLiveness(page: Page) {
 async function memberUrls(page: Page): Promise<string[]> {
   const list = await page.evaluate(async () => {
     const w = window as any;
-    return w.__ad.cache.composite(w.__ad.parentKey).members().list();
+    return w.__ad.cache.composite(w.__ad.parentCacheKey).members().list();
   });
   return (list as Array<{ id: string }>).map((m) => m.id);
 }
 
 /** Member ids of the composite parent addressed by an explicit key. */
-async function memberUrlsForKey(page: Page, key: string): Promise<string[]> {
+async function memberUrlsForKey(page: Page, cacheKey: string): Promise<string[]> {
   const list = await page.evaluate(async (k) => {
     const w = window as any;
     return w.__ad.cache.composite(k).members().list();
-  }, key);
+  }, cacheKey);
   return (list as Array<{ id: string }>).map((m) => m.id);
 }
 
@@ -271,15 +271,15 @@ test.describe("V3 HLS adaptive playback", () => {
 
   test("V3.11 custom cacheKey: members land under the key, not the URL", async ({ page }) => {
     await setupPage(page);
-    const key = `logical-hls-${Date.now()}`;
+    const cacheKey = `logical-hls-${Date.now()}`;
     await playAdaptive(page, "/cdn/media/hls/master.m3u8", {
       dir: `ad-hlskey-${Date.now()}`,
-      cacheKey: key,
+      cacheKey: cacheKey,
     });
     await assertLiveness(page);
 
     // Composite members live under the explicit cacheKey…
-    const members = await memberUrlsForKey(page, key);
+    const members = await memberUrlsForKey(page, cacheKey);
     expect(members).toContain("manifest");
     expect(members.filter((u) => u.endsWith(".ts")).length).toBeGreaterThan(0);
     // …and NOT under the manifest URL (which would be the legacy identity).
@@ -294,17 +294,17 @@ test.describe("V3 HLS adaptive playback", () => {
     test.setTimeout(45_000);
     await setupPage(page);
     const dir = `ad-hlskeywarm-${Date.now()}`;
-    const key = `shared-hls-${Date.now()}`;
+    const cacheKey = `shared-hls-${Date.now()}`;
 
     // Cold play manifest URL A (a signed-style query variant).
-    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=a", { dir, cacheKey: key });
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=a", { dir, cacheKey: cacheKey });
     await waitForPlayback(page, 3);
     await teardownPlayer(page);
 
     // Warm play a DIFFERENT manifest URL B sharing the same cacheKey: relative
     // segments resolve to identical URLs, so the shared entry serves them.
     await resetLog(page);
-    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=b", { dir, cacheKey: key });
+    await playAdaptive(page, "/cdn/media/hls/master.m3u8?sig=b", { dir, cacheKey: cacheKey });
     await waitForPlayback(page, 2);
 
     const segmentHits = (await originHits(page, "/cdn/media/hls/")).filter((u) =>
@@ -380,8 +380,8 @@ test.describe("V3 HLS adaptive - variants, live, signed, invalidate", () => {
         (video as any).playsInline = true;
         document.body.appendChild(video);
         // No explicit cacheKey here, so the composite parent identity is the
-        // manifest URL (what `memberUrls()` reads via `parentKey`).
-        w.__ad = { cache, hls, video, url, parentKey: url };
+        // manifest URL (what `memberUrls()` reads via `parentCacheKey`).
+        w.__ad = { cache, hls, video, url, parentCacheKey: url };
         hls.loadSource(url);
         hls.attachMedia(video);
         await video.play().catch(() => {});
@@ -705,15 +705,15 @@ test.describe("V4 DASH adaptive playback", () => {
     test.setTimeout(45_000);
     await setupPage(page);
     const dir = `ad-dashkeywarm-${Date.now()}`;
-    const key = `shared-dash-${Date.now()}`;
+    const cacheKey = `shared-dash-${Date.now()}`;
 
     // Cold play manifest URL A; assert members land under the explicit key.
     await playAdaptive(page, "/cdn/media/dash/manifest.mpd?sig=a", {
       dir,
-      cacheKey: key,
+      cacheKey: cacheKey,
     });
     await waitForPlayback(page, 3);
-    const members = await memberUrlsForKey(page, key);
+    const members = await memberUrlsForKey(page, cacheKey);
     expect(members).toContain("manifest");
     expect(members.filter((u) => u.includes("seg_")).length).toBeGreaterThan(0);
     const byUrl = await page.evaluate(async () => {
@@ -727,7 +727,7 @@ test.describe("V4 DASH adaptive playback", () => {
     await resetLog(page);
     await playAdaptive(page, "/cdn/media/dash/manifest.mpd?sig=b", {
       dir,
-      cacheKey: key,
+      cacheKey: cacheKey,
     });
     await waitForPlayback(page, 2);
     const segmentHits = (await originHits(page, "/cdn/media/dash/")).filter(

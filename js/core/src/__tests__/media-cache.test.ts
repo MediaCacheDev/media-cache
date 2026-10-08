@@ -415,7 +415,7 @@ describe("MediaCache", () => {
       await cache.get("https://cdn.example.com/a.jpg");
       const [entry] = await cache.listAll();
 
-      expect(await cache.getTotalSize(entry.key)).toBe(entry.size);
+      expect(await cache.getTotalSize(entry.cacheKey)).toBe(entry.size);
     });
 
     it("reports -1 for a key it has never heard of", async () => {
@@ -474,7 +474,7 @@ describe("MediaCache", () => {
     it("runs cacheKeyWillResolve hook", async () => {
       const plugin = {
         type: "test-key-plugin",
-        cacheKeyWillResolve: vi.fn((_ctx, key: string) => `prefix:${key}`),
+        cacheKeyWillResolve: vi.fn((_ctx, cacheKey: string) => `prefix:${cacheKey}`),
       };
 
       const c = new MediaCache({
@@ -571,7 +571,7 @@ describe("MediaCache", () => {
         src: "fallback://a.jpg",
         status: "cached",
         metadata: {
-          key: "fallback",
+          cacheKey: "fallback",
           url: "fallback://a.jpg",
           filename: "a.jpg",
           size: 0,
@@ -945,8 +945,8 @@ describe("MediaCache", () => {
 
     it("get({ cacheKey }) uses the config-level resolver, no URL needed", async () => {
       const fetcher = vi.fn(async (_url: string) => okBody());
-      const resolver = vi.fn(async (key: string) => ({
-        url: `https://cdn.example.com/signed/${key}?token=1`,
+      const resolver = vi.fn(async (cacheKey: string) => ({
+        url: `https://cdn.example.com/signed/${cacheKey}?token=1`,
         expiresAt: Date.now() + 600_000,
       }));
       const c = new MediaCache({
@@ -973,8 +973,8 @@ describe("MediaCache", () => {
     it("warns when a URL is passed alongside cacheKey while a resolver is active (URL is dead)", async () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       const fetcher = vi.fn(async (_url: string) => okBody());
-      const resolver = vi.fn(async (key: string) => ({
-        url: `https://cdn.example.com/signed/${key}`,
+      const resolver = vi.fn(async (cacheKey: string) => ({
+        url: `https://cdn.example.com/signed/${cacheKey}`,
         expiresAt: Date.now() + 600_000,
       }));
       const c = new MediaCache({
@@ -1048,7 +1048,7 @@ describe("MediaCache", () => {
       await cache.get("https://cdn.example.com/sync-meta.jpg");
       const meta = cache.getMetadataSync("https://cdn.example.com/sync-meta.jpg");
       expect(meta).not.toBeNull();
-      expect(meta!.key).toBe("https://cdn.example.com/sync-meta.jpg");
+      expect(meta!.cacheKey).toBe("https://cdn.example.com/sync-meta.jpg");
     });
 
     it("getEntrySync returns entry by raw key", async () => {
@@ -1140,7 +1140,7 @@ describe("MediaCache", () => {
       await cache.sync();
 
       expect(events.length).toBe(1);
-      expect(events[0].key).toBe("https://cdn.example.com/sync-event.jpg");
+      expect(events[0].cacheKey).toBe("https://cdn.example.com/sync-event.jpg");
     });
 
     it("emits cacheSyncCompleted event", async () => {
@@ -1159,17 +1159,17 @@ describe("MediaCache", () => {
       cache.on("cacheStored", (e) => events.push(e));
 
       const data = new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer;
-      const key = await cache.put("https://cdn.example.com/segment.m4s", data, {
+      const cacheKey = await cache.put("https://cdn.example.com/segment.m4s", data, {
         tags: ["dash-segment"],
       });
 
-      expect(key).toBe("https://cdn.example.com/segment.m4s");
+      expect(cacheKey).toBe("https://cdn.example.com/segment.m4s");
 
-      const stored = await storage.read("__fixture__::" + key);
+      const stored = await storage.read("__fixture__::" + cacheKey);
       expect(stored).not.toBeNull();
       expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
 
-      const entry = cache.getEntrySync(key);
+      const entry = cache.getEntrySync(cacheKey);
       expect(entry).not.toBeNull();
       expect(entry!.size).toBe(5);
       expect(entry!.tags).toEqual(["dash-segment"]);
@@ -1180,11 +1180,11 @@ describe("MediaCache", () => {
 
     it("stores with explicit cacheKey", async () => {
       const data = new Uint8Array([10, 20]).buffer as ArrayBuffer;
-      const key = await cache.put("https://cdn.example.com/seg.m4s", data, {
+      const cacheKey = await cache.put("https://cdn.example.com/seg.m4s", data, {
         cacheKey: "custom:seg1",
       });
 
-      expect(key).toBe("custom:seg1");
+      expect(cacheKey).toBe("custom:seg1");
       const stored = await storage.read("__fixture__::custom:seg1");
       expect(stored).not.toBeNull();
     });
@@ -1264,8 +1264,8 @@ describe("MediaCache", () => {
 
     it("stores with null URL when cacheKey is provided", async () => {
       const data = new Uint8Array([7, 7, 7]).buffer as ArrayBuffer;
-      const key = await cache.put(null, data, { cacheKey: "https://urlless.test/k1" });
-      expect(key).toBe("https://urlless.test/k1");
+      const cacheKey = await cache.put(null, data, { cacheKey: "https://urlless.test/k1" });
+      expect(cacheKey).toBe("https://urlless.test/k1");
 
       const stored = await storage.read("__fixture__::https://urlless.test/k1");
       expect(new Uint8Array(stored!)).toEqual(new Uint8Array(data));
@@ -1278,12 +1278,12 @@ describe("MediaCache", () => {
 
     it("URL-less entry survives and serves on get(cacheKey) before expiry", async () => {
       const data = new Uint8Array([42]).buffer as ArrayBuffer;
-      const key = await cache.put(null, data, {
+      const cacheKey = await cache.put(null, data, {
         cacheKey: "https://urlless.test/k42",
         ttl: 60,
       });
 
-      const handle = await cache.get(key);
+      const handle = await cache.get(cacheKey);
       const buf = await handle.data();
       expect(new Uint8Array(buf)).toEqual(new Uint8Array(data));
     });
@@ -1297,7 +1297,7 @@ describe("MediaCache", () => {
       const localCache = new MediaCache({ storage, request: localFetcher });
 
       const data = new Uint8Array([99]).buffer as ArrayBuffer;
-      const key = await localCache.put(null, data, {
+      const cacheKey = await localCache.put(null, data, {
         cacheKey: "https://urlless.test/expires",
         ttl: 0,
         strategy: "cache-only",
@@ -1305,7 +1305,7 @@ describe("MediaCache", () => {
 
       await new Promise((r) => setTimeout(r, 5));
 
-      await expect(localCache.get(key)).rejects.toMatchObject({
+      await expect(localCache.get(cacheKey)).rejects.toMatchObject({
         code: "CACHE_ONLY_MISS",
       });
       expect(fetchCount).toBe(0);
@@ -1705,7 +1705,7 @@ describe("MediaCache", () => {
       const chunks = await cache.listChunks(VIDEO);
       expect(chunks).toHaveLength(3);
       expect(chunks.map((c) => c.chunkIndex)).toEqual([0, 1, 2]);
-      expect(chunks.every((c) => c.parentKey === VIDEO)).toBe(true);
+      expect(chunks.every((c) => c.parentCacheKey === VIDEO)).toBe(true);
       expect(chunks[0].chunkStart).toBe(0);
       expect(chunks[0].chunkEnd).toBe(64);
       expect(chunks[2].chunkEnd).toBe(192);
@@ -1731,8 +1731,8 @@ describe("MediaCache", () => {
       expect(before).not.toBeNull();
       // A plain get() leaves the storage shape unrecorded, so nothing
       // contradicts chunk eviction here and it applies.
-      await expect(cache.setVideoEvictionMode(before!.key, "chunk")).resolves.toBe(true);
-      expect(cache.getEntrySync(before!.key)?.videoEvictionMode).toBe("chunk");
+      await expect(cache.setVideoEvictionMode(before!.cacheKey, "chunk")).resolves.toBe(true);
+      expect(cache.getEntrySync(before!.cacheKey)?.videoEvictionMode).toBe("chunk");
     });
 
     it("reports failure when the key does not exist", async () => {
@@ -1746,21 +1746,21 @@ describe("MediaCache", () => {
       const URL = "https://cdn.example.com/another.mp4";
       await cache.get(URL);
       const meta = cache.getMetadataSync(URL)!;
-      await cache.setVideoEvictionMode(meta.key, "chunk");
-      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBe("chunk");
-      await cache.setVideoEvictionMode(meta.key, "whole");
-      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBe("whole");
+      await cache.setVideoEvictionMode(meta.cacheKey, "chunk");
+      expect(cache.getEntrySync(meta.cacheKey)?.videoEvictionMode).toBe("chunk");
+      await cache.setVideoEvictionMode(meta.cacheKey, "whole");
+      expect(cache.getEntrySync(meta.cacheKey)?.videoEvictionMode).toBe("whole");
     });
 
     it("refuses chunk eviction on an entry whose bytes are stored whole", async () => {
       const URL = "https://cdn.example.com/whole.mp4";
       await cache.get(URL);
       const meta = cache.getMetadataSync(URL)!;
-      const entry = cache.getEntrySync(meta.key)!;
+      const entry = cache.getEntrySync(meta.cacheKey)!;
       entry.videoStorageMode = "whole";
 
-      await expect(cache.setVideoEvictionMode(meta.key, "chunk")).resolves.toBe(false);
-      expect(cache.getEntrySync(meta.key)?.videoEvictionMode).toBeUndefined();
+      await expect(cache.setVideoEvictionMode(meta.cacheKey, "chunk")).resolves.toBe(false);
+      expect(cache.getEntrySync(meta.cacheKey)?.videoEvictionMode).toBeUndefined();
     });
   });
 

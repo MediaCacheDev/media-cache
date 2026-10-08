@@ -17,30 +17,30 @@ export class MemoryStorageAdapter implements StorageAdapter {
   private store = new Map<string, ArrayBuffer>();
   private index?: GranularMemoryIndexAdapter;
 
-  async read(key: string): Promise<ArrayBuffer | null> {
-    return this.store.get(key) ?? null;
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
+    return this.store.get(cacheKey) ?? null;
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
-    this.store.set(key, data);
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
+    this.store.set(cacheKey, data);
   }
 
-  async writeAt(key: string, offset: number, data: ArrayBuffer): Promise<void> {
+  async writeAt(cacheKey: string, offset: number, data: ArrayBuffer): Promise<void> {
     const incoming = new Uint8Array(data);
-    const existing = this.store.get(key);
+    const existing = this.store.get(cacheKey);
     const existingLen = existing ? existing.byteLength : 0;
     const out = new Uint8Array(Math.max(existingLen, offset + incoming.byteLength));
     if (existing) out.set(new Uint8Array(existing), 0);
     out.set(incoming, offset);
-    this.store.set(key, out.buffer);
+    this.store.set(cacheKey, out.buffer);
   }
 
   async readAt(
-    key: string,
+    cacheKey: string,
     offset: number,
     length: number
   ): Promise<ArrayBuffer | null> {
-    const existing = this.store.get(key);
+    const existing = this.store.get(cacheKey);
     if (!existing) return null;
     const view = new Uint8Array(existing);
     if (offset >= view.byteLength) return new ArrayBuffer(0);
@@ -48,16 +48,16 @@ export class MemoryStorageAdapter implements StorageAdapter {
     return view.slice(offset, end).buffer;
   }
 
-  async delete(key: string): Promise<void> {
-    this.store.delete(key);
+  async delete(cacheKey: string): Promise<void> {
+    this.store.delete(cacheKey);
   }
 
-  async exists(key: string): Promise<boolean> {
-    return this.store.has(key);
+  async exists(cacheKey: string): Promise<boolean> {
+    return this.store.has(cacheKey);
   }
 
-  async getSize(key: string): Promise<number | null> {
-    const data = this.store.get(key);
+  async getSize(cacheKey: string): Promise<number | null> {
+    const data = this.store.get(cacheKey);
     return data ? data.byteLength : null;
   }
 

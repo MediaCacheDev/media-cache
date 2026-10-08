@@ -30,11 +30,11 @@ export class EvictionManager {
   private idleCacheDecayConfig: Required<IdleCacheDecayConfig>;
   readonly lastActiveKey: string;
 
-  private onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>;
+  private onChunkEvict?: (parentCacheKey: string, chunkStart: number, chunkEnd: number) => Promise<void>;
 
   /** Keys that must not be evicted right now (in-flight download / actively
    *  streamed video). Deleting their bytes mid-write would corrupt the stream. */
-  private isProtected?: (key: string) => boolean;
+  private isProtected?: (cacheKey: string) => boolean;
 
   constructor(
     private storage: StorageAdapter,
@@ -47,7 +47,7 @@ export class EvictionManager {
     proactiveSweep?: ProactiveSweepConfig,
     idleCacheDecay?: IdleCacheDecayConfig,
     _name?: string,
-    onChunkEvict?: (parentKey: string, chunkStart: number, chunkEnd: number) => Promise<void>,
+    onChunkEvict?: (parentCacheKey: string, chunkStart: number, chunkEnd: number) => Promise<void>,
     private readonly log: Log = silentLog,
   ) {
     this.onChunkEvict = onChunkEvict;
@@ -74,7 +74,7 @@ export class EvictionManager {
    * (e.g. a resource with an in-flight download or an actively-streamed video).
    * Applied by every size-driven sweep so a stream is never deleted mid-write.
    */
-  setProtectedKeyPredicate(pred: (key: string) => boolean): void {
+  setProtectedKeyPredicate(pred: (cacheKey: string) => boolean): void {
     this.isProtected = pred;
   }
 
@@ -236,9 +236,9 @@ export class EvictionManager {
    * them instead of re-evicting (which would emit duplicate events).
    */
   private isCandidateAlive(entry: CacheEntry): boolean {
-    return entry.parentKey
-      ? this.metadata.getChunkRow(entry.key) != null
-      : this.metadata.has(entry.key);
+    return entry.parentCacheKey
+      ? this.metadata.getChunkRow(entry.cacheKey) != null
+      : this.metadata.has(entry.cacheKey);
   }
 
   /**
@@ -262,11 +262,11 @@ export class EvictionManager {
 
         const allowed = await this.plugins.runCacheWillEvict(
           entry.url,
-          entry.key,
+          entry.cacheKey,
           {}
         );
         if (!allowed) {
-          this.log.debug("eviction.vetoed", { cacheKey: entry.key, plugin: "cacheWillEvict" });
+          this.log.debug("eviction.vetoed", { cacheKey: entry.cacheKey, plugin: "cacheWillEvict" });
           vetoed = true;
           // Skip this candidate, not the pass. The hook vetoes *an* eviction,
           // and a cache with one protected entry near the front of the
@@ -307,83 +307,83 @@ export class EvictionManager {
    * parent's packed table (§9) so callers can still evict one chunk by key.
    */
   async evict(
-    key: string,
+    cacheKey: string,
     reason: string
   ): Promise<void> {
     const entry =
-      this.metadata.get(key) ?? this.metadata.getChunkRow(key) ?? { key };
+      this.metadata.get(cacheKey) ?? this.metadata.getChunkRow(cacheKey) ?? { cacheKey };
     await this.evictEntry(entry, reason);
   }
 
   /**
    * Evict a candidate row. Accepts real index entries AND ephemeral chunk rows
-   * from `getEvictionCandidates()` / `getExpired()` (which carry `parentKey` +
+   * from `getEvictionCandidates()` / `getExpired()` (which carry `parentCacheKey` +
    * `chunkStart`/`chunkEnd` but do not live in the index map).
    */
   private async evictEntry(
-    entry: Partial<CacheEntry> & { key: string },
+    entry: Partial<CacheEntry> & { cacheKey: string },
     reason: string,
   ): Promise<void> {
-    const key = entry.key;
+    const cacheKey = entry.cacheKey;
     const freedBytes = entry.size ?? 0;
     this.evictedBytes += freedBytes;
     this.evictedCount += 1;
 
-    if (entry.parentKey) {
+    if (entry.parentCacheKey) {
       // Evicting a chunk - delete only the chunk's bytes, then its packed-table
-      // record. `storage.delete(key)` reclaims the chunked-mode fragment blob
+      // record. `storage.delete(cacheKey)` reclaims the chunked-mode fragment blob
       // (same key string); `onChunkEvict` → RangeStore.deleteRange updates the
       // manifest and handles segmented/sparse shapes.
-      await this.storage.delete(key);
+      await this.storage.delete(cacheKey);
       if (this.onChunkEvict && entry.chunkStart != null && entry.chunkEnd != null) {
-        await this.onChunkEvict(entry.parentKey, entry.chunkStart, entry.chunkEnd);
+        await this.onChunkEvict(entry.parentCacheKey, entry.chunkStart, entry.chunkEnd);
       }
       if (entry.chunkStart != null && entry.chunkEnd != null) {
-        this.metadata.removeChunkMeta(entry.parentKey, entry.chunkStart, entry.chunkEnd);
+        this.metadata.removeChunkMeta(entry.parentCacheKey, entry.chunkStart, entry.chunkEnd);
       }
 
       // Update parent's cached size
-      const parent = this.metadata.get(entry.parentKey);
+      const parent = this.metadata.get(entry.parentCacheKey);
       if (parent) {
         parent.size = Math.max(0, parent.size - freedBytes);
         parent.bytesReceived = parent.size;
         if (parent.totalBytes && parent.totalBytes > 0) {
           parent.complete = parent.size >= parent.totalBytes;
         }
-        this.metadata.set(entry.parentKey, parent);
+        this.metadata.set(entry.parentCacheKey, parent);
       }
 
       // If no chunks remain, remove parent too
-      const remaining = this.metadata.getChunks(entry.parentKey);
+      const remaining = this.metadata.getChunks(entry.parentCacheKey);
       if (remaining.length === 0) {
-        const parentEntry = this.metadata.get(entry.parentKey);
+        const parentEntry = this.metadata.get(entry.parentCacheKey);
         const parentFreed = parentEntry?.size ?? 0;
-        await this.storage.delete(entry.parentKey);
-        this.metadata.delete(entry.parentKey);
+        await this.storage.delete(entry.parentCacheKey);
+        this.metadata.delete(entry.parentCacheKey);
         this.emitter.emit({
           type: "cacheEvicted",
           timestamp: Date.now(),
-          key: entry.parentKey,
+          cacheKey: entry.parentCacheKey,
           reason,
           freedBytes: parentFreed,
         });
       }
     } else if (entry.videoEvictionMode || (entry.chunks && Object.keys(entry.chunks).length > 0)) {
       // Evicting a video parent - also remove all its chunks (packed table)
-      const chunks = this.metadata.getChunks(key);
+      const chunks = this.metadata.getChunks(cacheKey);
       for (const chunk of chunks) {
-        await this.storage.delete(chunk.key);
+        await this.storage.delete(chunk.cacheKey);
         if (this.onChunkEvict && chunk.chunkStart != null && chunk.chunkEnd != null) {
-          await this.onChunkEvict(key, chunk.chunkStart, chunk.chunkEnd);
+          await this.onChunkEvict(cacheKey, chunk.chunkStart, chunk.chunkEnd);
         }
       }
-      this.metadata.removeChunks(key);
-      await this.storage.delete(key);
-      this.metadata.delete(key);
+      this.metadata.removeChunks(cacheKey);
+      await this.storage.delete(cacheKey);
+      this.metadata.delete(cacheKey);
     } else {
       // Regular non-video entry
-      await this.storage.delete(key);
-      this.metadata.delete(key);
+      await this.storage.delete(cacheKey);
+      this.metadata.delete(cacheKey);
     }
 
     await this.metadata.persist();
@@ -391,7 +391,7 @@ export class EvictionManager {
     this.emitter.emit({
       type: "cacheEvicted",
       timestamp: Date.now(),
-      key,
+      cacheKey,
       reason,
       freedBytes,
     });
@@ -542,14 +542,14 @@ export class EvictionManager {
    * can 304-revalidate cheaply on the next get().
    * Returns true if the entry is still valid (or revalidatable).
    */
-  isValid(key: string): boolean {
-    const entry = this.metadata.get(key);
+  isValid(cacheKey: string): boolean {
+    const entry = this.metadata.get(cacheKey);
     if (!entry) return false;
     if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
       if (entry.etag || entry.lastModified) {
         return false; // stale but revalidatable - don't evict
       }
-      void this.track(this.evict(key, "ttl"));
+      void this.track(this.evict(cacheKey, "ttl"));
       return false;
     }
     return !entry.stale;

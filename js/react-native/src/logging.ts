@@ -70,8 +70,8 @@ export function redactUrl(raw: string): string {
   }
 }
 
-function isUrlField(key: string): boolean {
-  return key.length >= 3 && key.slice(-3).toLowerCase() === 'url';
+function isUrlField(cacheKey: string): boolean {
+  return cacheKey.length >= 3 && cacheKey.slice(-3).toLowerCase() === 'url';
 }
 
 /**
@@ -80,19 +80,19 @@ function isUrlField(key: string): boolean {
  * the first signed request. An app-authored key like `video?id=7` has no scheme
  * and is left alone.
  */
-function needsRedaction(key: string, value: string): boolean {
+function needsRedaction(cacheKey: string, value: string): boolean {
   if (!value.includes('?') && !value.includes('@')) return false;
-  return isUrlField(key) || value.includes('://');
+  return isUrlField(cacheKey) || value.includes('://');
 }
 
 function redactContext(context: LogContext | undefined): LogContext | undefined {
   if (!context) return context;
   let copy: LogContext | undefined;
-  for (const key of Object.keys(context)) {
-    const value = context[key];
-    if (typeof value === 'string' && needsRedaction(key, value)) {
+  for (const cacheKey of Object.keys(context)) {
+    const value = context[cacheKey];
+    if (typeof value === 'string' && needsRedaction(cacheKey, value)) {
       const redacted = redactUrl(value);
-      if (redacted !== value) (copy ??= { ...context })[key] = redacted;
+      if (redacted !== value) (copy ??= { ...context })[cacheKey] = redacted;
     }
   }
   return copy ?? context;

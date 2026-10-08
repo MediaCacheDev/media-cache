@@ -16,7 +16,7 @@ const RANGEMAP_SUFFIX = ":rangemap";
 export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
 
 /**
- * Unified range manifest persisted at `${key}:rangemap`.
+ * Unified range manifest persisted at `${cacheKey}:rangemap`.
  *
  * One source of truth for a partially-cached resource - replaces the old
  * split between a ranges-only `:rangemap` array and the `.meta` sidecar:
@@ -26,10 +26,10 @@ export const DEFAULT_SEGMENT_SIZE = 4 * 1024 * 1024;
  *   The manifest is **self-describing**: a reader (including the off-thread
  *   Service Worker) dispatches on this, never on how it was configured.
  * - `fragments`   - `chunked` mode: the individually-stored fragment blobs
- *   (`${key}:range:${fromBytes}-${toBytes}`). Lets reads locate the backing blobs
+ *   (`${cacheKey}:range:${fromBytes}-${toBytes}`). Lets reads locate the backing blobs
  *   directly from the manifest instead of a per-read `listKeys()` scan.
  * - `segments`    - `segmented` mode: the segment indices that hold data
- *   (blobs live at `${key}:seg:${n}`). `segmentSize` records the unit.
+ *   (blobs live at `${cacheKey}:seg:${n}`). `segmentSize` records the unit.
  * - `totalSize` / `contentType` - folded in from the old `.meta` sidecar so
  *   an off-thread reader serves `206 Partial Content` from one manifest read.
  * - `signedUrl` / `signedUrlExpiresAt` - the last-resolved real fetch URL for a
@@ -87,7 +87,7 @@ export interface RangeStoreConfig {
  *
  * Maps logical byte-range reads/writes onto one of three physical shapes
  * (see {@link VideoStorageMode}) while exposing a single coverage view via
- * the {@link RangeMap}. The manifest at `${key}:rangemap` records the shape so
+ * the {@link RangeMap}. The manifest at `${cacheKey}:rangemap` records the shape so
  * any reader (main thread or Service Worker) can serve the bytes back.
  *
  * When an optional {@link TeeBuffer} is provided, recently-written data is
@@ -162,18 +162,18 @@ export class RangeStore {
    *
    * Locks are per key, so unrelated videos still write in parallel.
    */
-  private async withManifestLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const previous = this.manifestLocks.get(key);
+  private async withManifestLock<T>(cacheKey: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.manifestLocks.get(cacheKey);
     // Swallow the predecessor's rejection: it belongs to that caller, and a
     // failed write must not stop the ones queued behind it.
     const mine = (previous ? previous.catch(() => {}) : Promise.resolve()).then(fn);
-    this.manifestLocks.set(key, mine);
+    this.manifestLocks.set(cacheKey, mine);
     try {
       return await mine;
     } finally {
       // Whoever is last out clears the entry, so the map tracks live writes
       // rather than every key this store has ever touched.
-      if (this.manifestLocks.get(key) === mine) this.manifestLocks.delete(key);
+      if (this.manifestLocks.get(cacheKey) === mine) this.manifestLocks.delete(cacheKey);
     }
   }
 
@@ -182,27 +182,27 @@ export class RangeStore {
    * If a TeeBuffer is attached, the data is also kept in RAM for fast reads.
    */
   async writeRange(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     data: ArrayBuffer
   ): Promise<void> {
-    await this.withManifestLock(key, async () => {
+    await this.withManifestLock(cacheKey, async () => {
       // Loaded here rather than in each strategy so the dispatch below and the
       // bookkeeping afterwards agree on one manifest.
-      const manifest = await this.loadManifest(key);
+      const manifest = await this.loadManifest(cacheKey);
       switch (manifest.mode ?? this.mode) {
         case "sparse":
-          await this.writeSparse(key, fromBytes, data, manifest);
+          await this.writeSparse(cacheKey, fromBytes, data, manifest);
           break;
         case "segmented":
-          await this.writeSegmented(key, fromBytes, data, manifest);
+          await this.writeSegmented(cacheKey, fromBytes, data, manifest);
           break;
         default:
-          await this.writeChunked(key, fromBytes, data, manifest);
+          await this.writeChunked(cacheKey, fromBytes, data, manifest);
           break;
       }
     });
-    this.tee?.write(key, fromBytes, data);
+    this.tee?.write(cacheKey, fromBytes, data);
   }
 
   /**
@@ -211,41 +211,41 @@ export class RangeStore {
    * Returns null if the requested range is not fully cached.
    */
   async readRange(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     toBytes: number
   ): Promise<ArrayBuffer | null> {
     // Fast path: TeeBuffer hit (no async I/O)
-    const teeHit = this.tee?.read(key, fromBytes, toBytes);
+    const teeHit = this.tee?.read(cacheKey, fromBytes, toBytes);
     if (teeHit) return teeHit;
 
-    const manifest = await this.loadManifest(key);
+    const manifest = await this.loadManifest(cacheKey);
     const map = RangeMap.fromJSON(manifest.ranges);
     if (!map.contains(fromBytes, toBytes)) return null;
 
     switch (manifest.mode ?? "chunked") {
       case "sparse":
-        return this.readSparse(key, fromBytes, toBytes);
+        return this.readSparse(cacheKey, fromBytes, toBytes);
       case "segmented":
-        return this.readSegmented(key, manifest, fromBytes, toBytes);
+        return this.readSegmented(cacheKey, manifest, fromBytes, toBytes);
       default:
-        return this.readChunked(key, manifest, fromBytes, toBytes);
+        return this.readChunked(cacheKey, manifest, fromBytes, toBytes);
     }
   }
 
   /**
    * Get the RangeMap tracking which bytes are cached.
    */
-  async getRangeMap(key: string): Promise<RangeMap> {
-    const manifest = await this.loadManifest(key);
+  async getRangeMap(cacheKey: string): Promise<RangeMap> {
+    const manifest = await this.loadManifest(cacheKey);
     return RangeMap.fromJSON(manifest.ranges);
   }
 
   /**
    * Get the full range manifest (ranges + physical index + meta).
    */
-  async getManifest(key: string): Promise<RangeManifest> {
-    return this.loadManifest(key);
+  async getManifest(cacheKey: string): Promise<RangeManifest> {
+    return this.loadManifest(cacheKey);
   }
 
   /**
@@ -254,11 +254,11 @@ export class RangeStore {
    * (the SW) can serve `206 Partial Content` from a single manifest read.
    */
   async setMeta(
-    key: string,
+    cacheKey: string,
     meta: RangeManifestMeta
   ): Promise<void> {
-    await this.withManifestLock(key, async () => {
-      const manifest = await this.loadManifest(key);
+    await this.withManifestLock(cacheKey, async () => {
+      const manifest = await this.loadManifest(cacheKey);
       if (meta.totalSize != null) manifest.totalSize = meta.totalSize;
       if (meta.contentType != null) manifest.contentType = meta.contentType;
       if (meta.signedUrl != null) manifest.signedUrl = meta.signedUrl;
@@ -266,7 +266,7 @@ export class RangeStore {
         manifest.signedUrlExpiresAt = meta.signedUrlExpiresAt;
       }
       if (meta.resolverScope != null) manifest.resolverScope = meta.resolverScope;
-      await this.saveManifest(key, manifest);
+      await this.saveManifest(cacheKey, manifest);
     });
   }
 
@@ -274,8 +274,8 @@ export class RangeStore {
    * Read the stream metadata (`totalSize` / `contentType` / signed-URL state)
    * from the manifest.
    */
-  async getMeta(key: string): Promise<RangeManifestMeta> {
-    const manifest = await this.loadManifest(key);
+  async getMeta(cacheKey: string): Promise<RangeManifestMeta> {
+    const manifest = await this.loadManifest(cacheKey);
     return {
       totalSize: manifest.totalSize,
       contentType: manifest.contentType,
@@ -289,19 +289,19 @@ export class RangeStore {
    * Get which sub-ranges of [fromBytes, toBytes) are missing (need fetching).
    */
   async getMissing(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     toBytes: number
   ): Promise<ByteRange[]> {
-    const map = await this.getRangeMap(key);
+    const map = await this.getRangeMap(cacheKey);
     return map.getMissing(fromBytes, toBytes);
   }
 
   /**
    * Check if the full file is cached (given known total size).
    */
-  async isComplete(key: string, totalSize: number): Promise<boolean> {
-    const map = await this.getRangeMap(key);
+  async isComplete(cacheKey: string, totalSize: number): Promise<boolean> {
+    const map = await this.getRangeMap(cacheKey);
     return map.contains(0, totalSize);
   }
 
@@ -310,17 +310,17 @@ export class RangeStore {
    * Returns null if there are gaps (the file is incomplete).
    */
   async assembleFile(
-    key: string,
+    cacheKey: string,
     totalSize: number
   ): Promise<ArrayBuffer | null> {
-    return this.readRange(key, 0, totalSize);
+    return this.readRange(cacheKey, 0, totalSize);
   }
 
   /**
    * Get total cached bytes for a resource.
    */
-  async getCachedBytes(key: string): Promise<number> {
-    const map = await this.getRangeMap(key);
+  async getCachedBytes(cacheKey: string): Promise<number> {
+    const map = await this.getRangeMap(cacheKey);
     return map.getTotalBytes();
   }
 
@@ -334,13 +334,13 @@ export class RangeStore {
    *   dropped from the manifest only. Sparse eviction is whole-file via
    *   {@link deleteAll}.
    */
-  async deleteRange(key: string, fromBytes: number, toBytes: number): Promise<void> {
-    await this.withManifestLock(key, async () => {
-      const manifest = await this.loadManifest(key);
+  async deleteRange(cacheKey: string, fromBytes: number, toBytes: number): Promise<void> {
+    await this.withManifestLock(cacheKey, async () => {
+      const manifest = await this.loadManifest(cacheKey);
       const mode = manifest.mode ?? "chunked";
 
       if (mode === "chunked") {
-        await this.storage.delete(`${key}${RANGE_PREFIX}${fromBytes}-${toBytes}`);
+        await this.storage.delete(`${cacheKey}${RANGE_PREFIX}${fromBytes}-${toBytes}`);
         manifest.fragments = manifest.fragments.filter(
           (f) => !(f.fromBytes === fromBytes && f.toBytes === toBytes)
         );
@@ -351,7 +351,7 @@ export class RangeStore {
           const segStart = n * segSize;
           const segEnd = segStart + segSize;
           if (segStart >= fromBytes && segEnd <= toBytes) {
-            await this.storage.delete(`${key}${SEG_PREFIX}${n}`);
+            await this.storage.delete(`${cacheKey}${SEG_PREFIX}${n}`);
             remaining.delete(n);
           }
         }
@@ -362,29 +362,29 @@ export class RangeStore {
       const map = RangeMap.fromJSON(manifest.ranges);
       map.remove(fromBytes, toBytes);
       manifest.ranges = map.toJSON();
-      await this.saveManifest(key, manifest);
+      await this.saveManifest(cacheKey, manifest);
     });
   }
 
   /**
    * Delete all range data for a resource.
    */
-  async deleteAll(key: string): Promise<void> {
-    const manifest = await this.loadManifest(key);
+  async deleteAll(cacheKey: string): Promise<void> {
+    const manifest = await this.loadManifest(cacheKey);
     const mode = manifest.mode ?? "chunked";
 
     if (mode === "chunked") {
       for (const f of manifest.fragments) {
-        await this.storage.delete(`${key}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`);
+        await this.storage.delete(`${cacheKey}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`);
       }
     } else if (mode === "segmented") {
       for (const n of manifest.segments ?? []) {
-        await this.storage.delete(`${key}${SEG_PREFIX}${n}`);
+        await this.storage.delete(`${cacheKey}${SEG_PREFIX}${n}`);
       }
     } else {
-      await this.storage.delete(this.sparseKey(key));
+      await this.storage.delete(this.sparseKey(cacheKey));
     }
-    await this.storage.delete(`${key}${RANGEMAP_SUFFIX}`);
+    await this.storage.delete(`${cacheKey}${RANGEMAP_SUFFIX}`);
   }
 
   /**
@@ -392,15 +392,15 @@ export class RangeStore {
    * filtering in the TeeBuffer. Only data near this position will be kept
    * in memory; background downloads far from the cursor are ignored.
    */
-  setReadCursor(key: string, offset: number): void {
-    this.tee?.setReadCursor(key, offset);
+  setReadCursor(cacheKey: string, offset: number): void {
+    this.tee?.setReadCursor(cacheKey, offset);
   }
 
   /**
    * Reset (discard) the in-memory tee data for a key, e.g. after a seek.
    */
-  resetTee(key: string): void {
-    this.tee?.reset(key);
+  resetTee(cacheKey: string): void {
+    this.tee?.reset(cacheKey);
   }
 
   /**
@@ -414,13 +414,13 @@ export class RangeStore {
   // ─── Physical strategies: chunked ─────────────────────────
 
   private async writeChunked(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
   ): Promise<void> {
     const toBytes = fromBytes + data.byteLength;
-    await this.storage.write(`${key}${RANGE_PREFIX}${fromBytes}-${toBytes}`, data);
+    await this.storage.write(`${cacheKey}${RANGE_PREFIX}${fromBytes}-${toBytes}`, data);
 
     manifest.mode = "chunked";
     const map = RangeMap.fromJSON(manifest.ranges);
@@ -429,11 +429,11 @@ export class RangeStore {
     if (!manifest.fragments.some((f) => f.fromBytes === fromBytes && f.toBytes === toBytes)) {
       manifest.fragments.push({ fromBytes, toBytes });
     }
-    await this.saveManifest(key, manifest);
+    await this.saveManifest(cacheKey, manifest);
   }
 
   private async readChunked(
-    key: string,
+    cacheKey: string,
     manifest: RangeManifest,
     fromBytes: number,
     toBytes: number
@@ -446,7 +446,7 @@ export class RangeStore {
     const result = new Uint8Array(toBytes - fromBytes);
     for (const f of fragments) {
       const data = await this.storage.read(
-        `${key}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`
+        `${cacheKey}${RANGE_PREFIX}${f.fromBytes}-${f.toBytes}`
       );
       if (!data) return null;
       const srcView = new Uint8Array(data);
@@ -461,7 +461,7 @@ export class RangeStore {
   // ─── Physical strategies: segmented ───────────────────────
 
   private async writeSegmented(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
@@ -478,7 +478,7 @@ export class RangeStore {
       const wEnd = Math.min(toBytes, segEnd);
       const inSegOffset = wStart - segStart;
       const slice = toArrayBuffer(incoming.subarray(wStart - fromBytes, wEnd - fromBytes));
-      const segKey = `${key}${SEG_PREFIX}${n}`;
+      const segKey = `${cacheKey}${SEG_PREFIX}${n}`;
 
       if (this.storage.writeAt) {
         await this.storage.writeAt(segKey, inSegOffset, slice);
@@ -504,11 +504,11 @@ export class RangeStore {
     manifest.segments = Array.from(
       new Set([...(manifest.segments ?? []), ...touched])
     ).sort((a, b) => a - b);
-    await this.saveManifest(key, manifest);
+    await this.saveManifest(cacheKey, manifest);
   }
 
   private async readSegmented(
-    key: string,
+    cacheKey: string,
     manifest: RangeManifest,
     fromBytes: number,
     toBytes: number
@@ -523,7 +523,7 @@ export class RangeStore {
       const rEnd = Math.min(toBytes, segEnd);
       const inSegOffset = rStart - segStart;
       const len = rEnd - rStart;
-      const segKey = `${key}${SEG_PREFIX}${n}`;
+      const segKey = `${cacheKey}${SEG_PREFIX}${n}`;
 
       let slice: ArrayBuffer | null;
       if (this.storage.readAt) {
@@ -543,7 +543,7 @@ export class RangeStore {
   // ─── Physical strategies: sparse ──────────────────────────
 
   private async writeSparse(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     data: ArrayBuffer,
     manifest: RangeManifest
@@ -555,35 +555,35 @@ export class RangeStore {
       );
     }
     const toBytes = fromBytes + data.byteLength;
-    await this.storage.writeAt(this.sparseKey(key), fromBytes, data);
+    await this.storage.writeAt(this.sparseKey(cacheKey), fromBytes, data);
 
     manifest.mode = "sparse";
     const map = RangeMap.fromJSON(manifest.ranges);
     map.add(fromBytes, toBytes);
     manifest.ranges = map.toJSON();
-    await this.saveManifest(key, manifest);
+    await this.saveManifest(cacheKey, manifest);
   }
 
   private async readSparse(
-    key: string,
+    cacheKey: string,
     fromBytes: number,
     toBytes: number
   ): Promise<ArrayBuffer | null> {
     if (!this.storage.readAt) return null;
-    const data = await this.storage.readAt(this.sparseKey(key), fromBytes, toBytes - fromBytes);
+    const data = await this.storage.readAt(this.sparseKey(cacheKey), fromBytes, toBytes - fromBytes);
     if (!data || data.byteLength < toBytes - fromBytes) return null;
     return data;
   }
 
-  /** Physical file key for sparse mode - the single data file at `key`. */
-  private sparseKey(key: string): string {
-    return key;
+  /** Physical file key for sparse mode - the single data file at `cacheKey`. */
+  private sparseKey(cacheKey: string): string {
+    return cacheKey;
   }
 
   // ─── Internal ─────────────────────────────────────────
 
-  private async loadManifest(key: string): Promise<RangeManifest> {
-    const data = await this.storage.read(`${key}${RANGEMAP_SUFFIX}`);
+  private async loadManifest(cacheKey: string): Promise<RangeManifest> {
+    const data = await this.storage.read(`${cacheKey}${RANGEMAP_SUFFIX}`);
     if (!data) return { ranges: [], fragments: [] };
 
     try {
@@ -605,7 +605,7 @@ export class RangeStore {
       // Recovered, but not harmless: the coverage we had recorded is gone, so
       // already-downloaded bytes will be fetched again.
       this.log.warn("storage.corrupt", {
-        cacheKey: key,
+        cacheKey: cacheKey,
         reason: "range-manifest-unreadable",
         error: asError(err),
         message: "starting with empty coverage; cached ranges for this key will be re-downloaded",
@@ -614,10 +614,10 @@ export class RangeStore {
     }
   }
 
-  private async saveManifest(key: string, manifest: RangeManifest): Promise<void> {
+  private async saveManifest(cacheKey: string, manifest: RangeManifest): Promise<void> {
     const json = JSON.stringify(manifest);
     const data = new TextEncoder().encode(json).buffer as ArrayBuffer;
-    await this.storage.write(`${key}${RANGEMAP_SUFFIX}`, data);
+    await this.storage.write(`${cacheKey}${RANGEMAP_SUFFIX}`, data);
   }
 }
 

@@ -74,11 +74,11 @@ afterEach(() => {
   }
 });
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: null,
     etag: null,
@@ -142,7 +142,7 @@ describe("CacheApiIndexAdapter", () => {
     });
 
     const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.key);
+    for await (const e of index.iterate()) keys.push(e.cacheKey);
     expect(keys.sort()).toEqual(["x", "y"]);
   });
 
@@ -168,10 +168,10 @@ describe("CacheApiIndexAdapter", () => {
   it("keys with URLs / colons / slashes / unicode round-trip losslessly", async () => {
     const nasty = "mediacache::https://cdn.example.com/α/β.m3u8?tok=a:b/c";
     await index.putEntry(makeEntry(nasty));
-    expect((await index.getEntry(nasty))?.key).toBe(nasty);
+    expect((await index.getEntry(nasty))?.cacheKey).toBe(nasty);
 
     const keys: string[] = [];
-    for await (const e of index.iterate()) keys.push(e.key);
+    for await (const e of index.iterate()) keys.push(e.cacheKey);
     expect(keys).toEqual([nasty]);
 
     const meta = { offset: 0, length: 4, lastAccessedAt: 1, accessCount: 0, createdAt: 1 };

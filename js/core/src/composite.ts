@@ -72,7 +72,7 @@ function isMemberExpired(rec: MemberRecord): boolean {
 }
 
 /**
- * Per-parent member map, persisted at `${parentKey}:members`.
+ * Per-parent member map, persisted at `${parentCacheKey}:members`.
  * `nextOffset` is the atomic append cursor (reload-safe).
  */
 interface MemberMap {
@@ -92,25 +92,25 @@ export interface CompositeManagerDeps {
    * pinned / eviction rules as a `get()` entry. Optional - omitted in isolation
    * unit tests that exercise only the storage primitive.
    */
-  onParent?(parentKey: string, options: CompositeOptions): void;
+  onParent?(parentCacheKey: string, options: CompositeOptions): void;
   /**
    * Register a written chunk as a child entry so eviction can drop it
    * individually. `ttlSec` is the per-member TTL when the write came through a
    * member (Layer 2).
    */
   onChunkWritten?(
-    parentKey: string,
+    parentCacheKey: string,
     fromBytes: number,
     toBytes: number,
     ttlSec?: number,
   ): void;
   /** Drop a child chunk entry when it is explicitly evicted. */
-  onChunkEvicted?(parentKey: string, fromBytes: number, toBytes: number): void;
+  onChunkEvicted?(parentCacheKey: string, fromBytes: number, toBytes: number): void;
 }
 
 /** The composite factory surface exposed on the cache. */
 export interface CompositeManager {
-  composite(parentKey: string, options?: CompositeOptions): CompositeEntry;
+  composite(parentCacheKey: string, options?: CompositeOptions): CompositeEntry;
 }
 
 /**
@@ -157,22 +157,22 @@ export function createCompositeManager(
   const locks = new Map<string, Promise<unknown>>();
 
   /** Serialise async work per key (a minimal promise-chain mutex). */
-  function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = locks.get(key) ?? Promise.resolve();
+  function withLock<T>(cacheKey: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(cacheKey) ?? Promise.resolve();
     const run = prev.then(() => fn());
     const tail = run.then(
       () => {},
       () => {},
     );
-    locks.set(key, tail);
+    locks.set(cacheKey, tail);
     void tail.then(() => {
-      if (locks.get(key) === tail) locks.delete(key);
+      if (locks.get(cacheKey) === tail) locks.delete(cacheKey);
     });
     return run;
   }
 
-  async function loadMemberMap(parentKey: string): Promise<MemberMap> {
-    const data = await deps.storage.read(`${parentKey}${MEMBERS_SUFFIX}`);
+  async function loadMemberMap(parentCacheKey: string): Promise<MemberMap> {
+    const data = await deps.storage.read(`${parentCacheKey}${MEMBERS_SUFFIX}`);
     if (!data) return { nextOffset: 0, members: {} };
     try {
       const parsed = JSON.parse(new TextDecoder().decode(data));
@@ -184,7 +184,7 @@ export function createCompositeManager(
       // The parent still has its bytes on disk, but the map naming its members
       // is gone - so members will be re-appended rather than reused.
       log.warn("storage.corrupt", {
-        cacheKey: parentKey,
+        cacheKey: parentCacheKey,
         reason: "member-map-unreadable",
         error: asError(err),
         message: "starting with an empty member map; members of this composite will be re-downloaded",
@@ -194,16 +194,16 @@ export function createCompositeManager(
   }
 
   async function saveMemberMap(
-    parentKey: string,
+    parentCacheKey: string,
     map: MemberMap,
   ): Promise<void> {
     const data = new TextEncoder().encode(JSON.stringify(map))
       .buffer as ArrayBuffer;
-    await deps.storage.write(`${parentKey}${MEMBERS_SUFFIX}`, data);
+    await deps.storage.write(`${parentCacheKey}${MEMBERS_SUFFIX}`, data);
   }
 
   function composite(
-    parentKey: string,
+    parentCacheKey: string,
     options: CompositeOptions = {},
   ): CompositeEntry {
     const shape = resolveCompositeShape(options, deps.videoShapeDefaults);
@@ -228,7 +228,7 @@ export function createCompositeManager(
     function ensureParent(): void {
       if (parentRegistered) return;
       parentRegistered = true;
-      deps.onParent?.(parentKey, options);
+      deps.onParent?.(parentCacheKey, options);
     }
 
     const members: CompositeMembers = {
@@ -243,8 +243,8 @@ export function createCompositeManager(
         // the member-map cursor and the RangeStore manifest are both
         // read-modify-write, so concurrent/seeked member writes to the same
         // parent must serialise to avoid a lost update on either.
-        const rec = await withLock(parentKey, async () => {
-          const map = await loadMemberMap(parentKey);
+        const rec = await withLock(parentCacheKey, async () => {
+          const map = await loadMemberMap(parentCacheKey);
           let r = map.members[memberId];
           // First write (or a size change) allocates a fresh appended slot.
           if (!r || r.len !== len) {
@@ -254,31 +254,31 @@ export function createCompositeManager(
           }
           if (opts?.ttl !== undefined) r.ttl = opts.ttl;
           r.writtenAt = Date.now();
-          await saveMemberMap(parentKey, map);
-          await rangeStore.writeRange(parentKey, r.offset, data);
+          await saveMemberMap(parentCacheKey, map);
+          await rangeStore.writeRange(parentCacheKey, r.offset, data);
           return r;
         });
-        deps.onChunkWritten?.(parentKey, rec.offset, rec.offset + len, rec.ttl);
+        deps.onChunkWritten?.(parentCacheKey, rec.offset, rec.offset + len, rec.ttl);
       },
 
       async read(memberId: string): Promise<ArrayBuffer | null> {
-        const map = await loadMemberMap(parentKey);
+        const map = await loadMemberMap(parentCacheKey);
         const rec = map.members[memberId];
         if (!rec || isMemberExpired(rec)) return null;
-        return rangeStore.readRange(parentKey, rec.offset, rec.offset + rec.len);
+        return rangeStore.readRange(parentCacheKey, rec.offset, rec.offset + rec.len);
       },
 
       async has(memberId: string): Promise<boolean> {
-        const map = await loadMemberMap(parentKey);
+        const map = await loadMemberMap(parentCacheKey);
         const rec = map.members[memberId];
         if (!rec || isMemberExpired(rec)) return false;
-        const coverage = await rangeStore.getRangeMap(parentKey);
+        const coverage = await rangeStore.getRangeMap(parentCacheKey);
         return coverage.contains(rec.offset, rec.offset + rec.len);
       },
 
       async list(): Promise<CompositeMemberInfo[]> {
-        const map = await loadMemberMap(parentKey);
-        const coverage = await rangeStore.getRangeMap(parentKey);
+        const map = await loadMemberMap(parentCacheKey);
+        const coverage = await rangeStore.getRangeMap(parentCacheKey);
         return Object.entries(map.members).map(([id, rec]) => ({
           id,
           size: rec.len,
@@ -291,15 +291,15 @@ export function createCompositeManager(
         // becomes `present:false` (mirrors the native C++ `evictMember` and
         // the web "presence is derived from Layer-1 coverage" model). A
         // no-op when the member was never recorded.
-        const rec = await withLock(parentKey, async () => {
-          const map = await loadMemberMap(parentKey);
+        const rec = await withLock(parentCacheKey, async () => {
+          const map = await loadMemberMap(parentCacheKey);
           const r = map.members[memberId];
           if (!r) return null;
-          await rangeStore.deleteRange(parentKey, r.offset, r.offset + r.len);
+          await rangeStore.deleteRange(parentCacheKey, r.offset, r.offset + r.len);
           return r;
         });
         if (rec) {
-          deps.onChunkEvicted?.(parentKey, rec.offset, rec.offset + rec.len);
+          deps.onChunkEvicted?.(parentCacheKey, rec.offset, rec.offset + rec.len);
         }
       },
     };
@@ -308,29 +308,29 @@ export function createCompositeManager(
       async writeChunk(offset: number, data: ArrayBuffer): Promise<void> {
         ensureParent();
         // Serialise the manifest read-modify-write per parent (see members.write).
-        await withLock(parentKey, () =>
-          rangeStore.writeRange(parentKey, offset, data),
+        await withLock(parentCacheKey, () =>
+          rangeStore.writeRange(parentCacheKey, offset, data),
         );
-        deps.onChunkWritten?.(parentKey, offset, offset + data.byteLength);
+        deps.onChunkWritten?.(parentCacheKey, offset, offset + data.byteLength);
       },
 
       async readChunk(
         offset: number,
         length: number,
       ): Promise<ArrayBuffer | null> {
-        return rangeStore.readRange(parentKey, offset, offset + length);
+        return rangeStore.readRange(parentCacheKey, offset, offset + length);
       },
 
       async ranges(): Promise<ByteRange[]> {
-        const coverage = await rangeStore.getRangeMap(parentKey);
+        const coverage = await rangeStore.getRangeMap(parentCacheKey);
         return coverage.toJSON();
       },
 
       async evictChunk(offset: number, length: number): Promise<void> {
-        await withLock(parentKey, () =>
-          rangeStore.deleteRange(parentKey, offset, offset + length),
+        await withLock(parentCacheKey, () =>
+          rangeStore.deleteRange(parentCacheKey, offset, offset + length),
         );
-        deps.onChunkEvicted?.(parentKey, offset, offset + length);
+        deps.onChunkEvicted?.(parentCacheKey, offset, offset + length);
       },
 
       members(): CompositeMembers {

@@ -13,7 +13,7 @@ import { test, expect, type Page } from "@playwright/test";
  * SW (serve-and-fill) path - resolvers run in the worker / via the page bridge:
  *   - custom cache key routed through the SW (`__mck`)
  *   - URL-less signed stream served from the page-persisted manifest URL
- *   - Tier 1: SW per-key static map (`resolveSignedUrlByKey`)
+ *   - Tier 1: SW per-key static map (`resolveSignedUrlByCacheKey`)
  *   - Tier 3a: SW cache-level resolver, dynamic key (`resolveSignedUrl`)
  *   - Tier 2: client round-trip (postMessage), item-scoped page resolver
  *   - Tier 3b: client round-trip (postMessage), cache-level page resolver
@@ -176,9 +176,9 @@ test.describe("Streaming signed URLs - MSE path", () => {
       const cache = new w.MediaCache({
         name: cacheName,
         storage,
-        resolveSignedUrl: async (key: string) => {
+        resolveSignedUrl: async (cacheKey: string) => {
           calls++;
-          const name = key.split(":").pop();
+          const name = cacheKey.split(":").pop();
           return {
             url: `${location.origin}/cdn/svideo/${name}.mp4?size=${size}&token=valid-msecfg`,
             expiresAt: Date.now() + 3_600_000,
@@ -221,7 +221,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
       const manifest = buf ? JSON.parse(new TextDecoder().decode(buf)) : null;
       const head = await handle.session.readRange(0, 4);
       const out = {
-        key: handle.key,
+        cacheKey: handle.cacheKey,
         src: handle.src,
         totalSize: manifest?.totalSize as number | undefined,
         head: head ? Array.from(new Uint8Array(head as ArrayBuffer)) : null,
@@ -230,7 +230,7 @@ test.describe("Streaming signed URLs - MSE path", () => {
       return out;
     }, VIDEO_SIZE);
 
-    expect(res.key).toBe("vid:mse-custom");
+    expect(res.cacheKey).toBe("vid:mse-custom");
     expect(res.src).toContain("/cdn/video/mse-custom.mp4");
     expect(res.src).toContain("__mck=vid%3Amse-custom");
     expect(res.totalSize).toBe(VIDEO_SIZE);
@@ -439,9 +439,9 @@ test.describe("Streaming signed URLs - SW resolver tiers", () => {
       const cache = new w.MediaCache({
         name: "e2e-ss-pm-cache",
         storage: new w.OPFSStorageAdapter({ directoryName: "e2e-ss-pm" }),
-        resolveSignedUrl: async (key: string) => {
+        resolveSignedUrl: async (cacheKey: string) => {
           w.__pmCalls++;
-          const name = key.split(":").pop();
+          const name = cacheKey.split(":").pop();
           return {
             url: `${location.origin}/cdn/svideo/${name}.mp4?size=${size}&token=valid-pagecache`,
             expiresAt: Date.now() + 3_600_000,

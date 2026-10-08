@@ -99,7 +99,7 @@ describe("downloadProgress streaming producer", () => {
     expect(events[2].percent).toBeCloseTo(1, 5);
     for (const e of events) {
       expect(e.totalBytes).toBe(total);
-      expect(e.key).toBeTruthy();
+      expect(e.cacheKey).toBeTruthy();
     }
   });
 

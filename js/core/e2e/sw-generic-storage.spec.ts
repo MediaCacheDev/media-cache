@@ -17,15 +17,15 @@ async function registerGenericStorageSW(page: Page) {
 
 /**
  * Write directly to the same IndexedDB store the generic-storage SW uses,
- * so that `storage.read(key)` finds it from the SW context.
+ * so that `storage.read(cacheKey)` finds it from the SW context.
  */
 async function writeToGenericStore(
   page: Page,
-  key: string,
+  cacheKey: string,
   data: string,
 ): Promise<void> {
   await page.evaluate(
-    async ({ key, data }) => {
+    async ({ cacheKey, data }) => {
       const DB_NAME = "e2e-generic-sw-store";
       const STORE_NAME = "blobs";
       const db: IDBDatabase = await new Promise((resolve, reject) => {
@@ -37,12 +37,12 @@ async function writeToGenericStore(
       const buf = new TextEncoder().encode(data).buffer;
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readwrite");
-        const req = tx.objectStore(STORE_NAME).put(buf, key);
+        const req = tx.objectStore(STORE_NAME).put(buf, cacheKey);
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
       });
     },
-    { key, data },
+    { cacheKey, data },
   );
 }
 

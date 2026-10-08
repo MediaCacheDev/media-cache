@@ -22,7 +22,7 @@ export interface DownloadToStorageInit {
 
 /** Result of a {@link StorageAdapter.downloadToStorage} call. */
 export interface DownloadToStorageResult {
-  /** Bytes persisted to disk under `key`. */
+  /** Bytes persisted to disk under `cacheKey`. */
   size: number;
   /** HTTP status code (drives non-2xx cleanup / retry). */
   status: number;
@@ -38,11 +38,11 @@ export interface StorageAdapter {
    * @internal
    */
   _attachLog?(log: import("./logging/index.js").Log): void;
-  read(key: string): Promise<ArrayBuffer | null>;
-  write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
+  read(cacheKey: string): Promise<ArrayBuffer | null>;
+  write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void>;
   /**
    * Optional random-access write: write `data` at absolute byte `offset`
-   * within the single file stored at `key`, growing the file (sparsely) as
+   * within the single file stored at `cacheKey`, growing the file (sparsely) as
    * needed and preserving existing bytes outside the written window.
    *
    * Adapters backed by a real seekable file implement this (OPFS via
@@ -52,14 +52,14 @@ export interface StorageAdapter {
    * Adapters that omit it fall back to RMW for segments and cannot serve
    * `"sparse"`.
    */
-  writeAt?(key: string, offset: number, data: ArrayBuffer): Promise<void>;
+  writeAt?(cacheKey: string, offset: number, data: ArrayBuffer): Promise<void>;
   /**
    * Optional random-access read: read up to `length` bytes starting at
-   * absolute byte `offset` from the single file at `key`. Returns `null` when
+   * absolute byte `offset` from the single file at `cacheKey`. Returns `null` when
    * the file is missing and may return fewer bytes than requested when the
    * file is shorter than `offset + length`.
    */
-  readAt?(key: string, offset: number, length: number): Promise<ArrayBuffer | null>;
+  readAt?(cacheKey: string, offset: number, length: number): Promise<ArrayBuffer | null>;
   /**
    * Optional zero-copy installer for an existing on-disk file. Storage
    * adapters that can directly `rename(2)` / `copyFile` should implement
@@ -68,13 +68,13 @@ export interface StorageAdapter {
    * backend leaves it unimplemented.
    *
    * `move = true` deletes the source on success; `move = false` leaves it
-   * in place. Returns the byte size that ended up persisted under `key`.
+   * in place. Returns the byte size that ended up persisted under `cacheKey`.
    *
    * Implementations MUST reject sources that live inside the storage tree
    * (would otherwise corrupt the index).
    */
   writeFromPath?(
-    key: string,
+    cacheKey: string,
     srcPath: string,
     options?: StorageWriteOptions & { move?: boolean }
   ): Promise<number>;
@@ -92,19 +92,19 @@ export interface StorageAdapter {
    * path. See {@link DownloadToStorageResult} for the metadata the engine
    * needs to drive TTL / ETag / Last-Modified without the body.
    *
-   * Implementations download straight to the destination for `key` (creating
+   * Implementations download straight to the destination for `cacheKey` (creating
    * parent directories as needed) and must surface the response status +
    * headers so the engine can detect non-2xx and clean up.
    */
   downloadToStorage?(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit
   ): Promise<DownloadToStorageResult>;
   /**
    * Optional in-storage move/rename of one key's payload onto another key,
    * replacing any existing destination. Used by the native download path to
-   * commit a staged download (`<key>.part`) onto its final key only after the
+   * commit a staged download (`<cacheKey>.part`) onto its final key only after the
    * response is verified 2xx - so a 403/4xx/5xx never clobbers the live file.
    *
    * Implementations should prefer an atomic `rename(2)` (both keys live in the
@@ -113,7 +113,7 @@ export interface StorageAdapter {
    * the bytes through the JS heap).
    */
   /**
-   * Optional absolute path of the file backing `key`.
+   * Optional absolute path of the file backing `cacheKey`.
    *
    * Implemented by adapters whose bytes are real files (Node's
    * `FilesystemStorageAdapter`, the React Native ones). This is what lets
@@ -124,7 +124,7 @@ export interface StorageAdapter {
    * `src` falls back per the runtime (see `src-resolution.ts`). May be sync or
    * async; callers always `await`.
    */
-  getFilePath?(key: string): string | null | Promise<string | null>;
+  getFilePath?(cacheKey: string): string | null | Promise<string | null>;
   /**
    * Optional content type recorded alongside the bytes.
    *
@@ -133,11 +133,11 @@ export interface StorageAdapter {
    * set `Content-Type` on a served response; without it the response falls
    * back to `application/octet-stream`, which browsers will refuse to play.
    */
-  readContentType?(key: string): Promise<string | null>;
+  readContentType?(cacheKey: string): Promise<string | null>;
   move?(srcKey: string, destKey: string): Promise<void>;
-  delete(key: string): Promise<void>;
-  exists(key: string): Promise<boolean>;
-  getSize(key: string): Promise<number | null>;
+  delete(cacheKey: string): Promise<void>;
+  exists(cacheKey: string): Promise<boolean>;
+  getSize(cacheKey: string): Promise<number | null>;
   listKeys(prefix?: string): Promise<string[]>;
   getTotalSize(): Promise<number>;
   /**
@@ -239,7 +239,7 @@ export type NamingStrategy = "original" | "uuid";
  *   `naming: "uuid"` (or auto hash-suffix on collision) to avoid clashes
  *   between two distinct keys whose URLs end with the same basename.
  *
- * - `"hashed"` - one opaque `<fnv1a64-hex(key)>` directory per entry,
+ * - `"hashed"` - one opaque `<fnv1a64-hex(cacheKey)>` directory per entry,
  *   with the chosen filename inside. Useful when keys contain PII or
  *   are very long. This is what the libmediacache C++ engine shipped
  *   pre-`layout`.
@@ -315,7 +315,7 @@ export type Fetcher = (
  * This is the memory's memory - what it knows about what it holds.
  */
 export interface CacheEntry {
-  key: string;
+  cacheKey: string;
   url: string;
   filename: string;
   size: number;
@@ -346,7 +346,7 @@ export interface CacheEntry {
   /** If true, this entry survives eviction policies and sweeps. Only TTL expiry removes it. */
   pinned: boolean;
   /** Non-empty for chunk entries - references the parent video key. */
-  parentKey?: string;
+  parentCacheKey?: string;
   /** Chunk index within the parent video (-1 or undefined = not a chunk). */
   chunkIndex?: number;
   /** Byte offset start in parent file (progressive only). */
@@ -541,7 +541,7 @@ export interface SignedUrlResult {
  * SignedUrlResult`). The plain-string overload was removed in 2026-04-29
  * (Bucket B4) - wrap a bare URL with `{ url }`.
  */
-export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
+export type SignedUrlResolver = (cacheKey: string) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /** Cache synchronisation configuration. */
 export interface SyncConfig {
@@ -1205,7 +1205,7 @@ export interface CompositeRequestOptions {
 }
 
 /**
- * Flat option bag accepted by `cache.composite(parentKey, opts?)` - base request
+ * Flat option bag accepted by `cache.composite(parentCacheKey, opts?)` - base request
  * options plus the composite knobs merged (no nesting, because the composite
  * context is inherently streaming), plus an optional `totalSize` construction
  * hint for the parent range map.
@@ -1536,11 +1536,11 @@ export interface WarmVideoSectionOptions extends CacheRequestOptions {
  * manifest/playlist/init/segment/key members that are now present;
  * `membersFailed` counts members whose fetch errored (the warm is tolerant -
  * one bad segment does not sink the section). Same shape as the native SDKs'
- * `WarmSectionResult`, plus `parentKey`/`format`.
+ * `WarmSectionResult`, plus `parentCacheKey`/`format`.
  */
 export interface WarmVideoSectionResult {
   /** The composite parent cache key the members were warmed under. */
-  parentKey: string;
+  parentCacheKey: string;
   /** The detected/forced adaptive container. */
   format: "hls" | "dash";
   membersWarmed: number;
@@ -1653,7 +1653,7 @@ export interface HandleState {
    * Change-detecting version stamp derived from the resolved entry's metadata
    * (`etag` → `version` → `size:lastAccessedAt`). Flips on every meaningful
    * mutation - including SWR 304 refreshes that bump `lastAccessedAt` without
-   * changing bytes - so consumers can use it as a `key` to force a remount,
+   * changing bytes - so consumers can use it as a `cacheKey` to force a remount,
    * a `deps` entry to re-run an effect, or to compose their own `#v=<stamp>`
    * URL fragments. `null` until the first resolution completes.
    *
@@ -1795,12 +1795,12 @@ export interface Handle extends Promise<CachedMedia> {
   readonly entry: CachedMedia | null;
 
   /**
-   * Cache key for this resource. The same key reported by `entry.key` once
+   * Cache key for this resource. The same key reported by `entry.cacheKey` once
    * resolved, available synchronously from the moment the handle is
    * created. Use it to filter cache-level events, key React lists, or
-   * register additional listeners on `cache.events.onForKey(...)`.
+   * register additional listeners on `cache.events.onForCacheKey(...)`.
    */
-  readonly key: string;
+  readonly cacheKey: string;
 
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onChange(listener: HandleChangeListener): () => void;
@@ -1882,14 +1882,14 @@ export interface Handle extends Promise<CachedMedia> {
  */
 export interface StreamHandle {
   /** Cache key for this resource. */
-  readonly key: string;
+  readonly cacheKey: string;
   /**
    * URL to bind to a plain `<video src>` on the SW pull path; the controlling
    * Service Worker intercepts and serves it. Usually the stream URL, but:
-   * - with a custom `cacheKey`, the URL plus a `?__mck=<key>` tag so the SW
+   * - with a custom `cacheKey`, the URL plus a `?__mck=<cacheKey>` tag so the SW
    *   routes by cache key rather than by URL;
    * - for a URL-less (signed) stream, a synthetic same-origin
-   *   `/__mc-stream?__mck=<key>` - the real (volatile) signed URL never appears
+   *   `/__mc-stream?__mck=<cacheKey>` - the real (volatile) signed URL never appears
    *   in the DOM.
    */
   readonly src: string;
@@ -2182,7 +2182,7 @@ export interface MediaCachePlugin {
   requestWillStart?(context: PluginContext): Promise<void> | void;
   cacheKeyWillResolve?(
     context: PluginContext,
-    key: string
+    cacheKey: string
   ): Promise<string> | string;
   cacheWillRead?(
     context: PluginContext,
@@ -2194,7 +2194,7 @@ export interface MediaCachePlugin {
   ): Promise<ArrayBuffer> | ArrayBuffer;
   cacheWillEvict?(
     context: PluginContext,
-    key: string
+    cacheKey: string
   ): Promise<boolean> | boolean;
   handlerDidError?(
     context: PluginContext,
@@ -2205,7 +2205,7 @@ export interface MediaCachePlugin {
 /** Context object provided to plugin hooks. */
 export interface PluginContext {
   url: string;
-  key: string;
+  cacheKey: string;
   options: CacheRequestOptions;
   metadata: CacheEntry | null;
 }
@@ -2255,7 +2255,7 @@ export type CacheEventType =
 export interface CacheEvent {
   type: CacheEventType;
   timestamp: number;
-  key: string;
+  cacheKey: string;
   url?: string;
 }
 

@@ -30,7 +30,7 @@ function clearOverride(): void {
  * This suite runs in the Node environment, which has no `localStorage`, so the
  * browser fallback path is exercised with a stub rather than jsdom.
  */
-function stubLocalStorage(getItem: (key: string) => string | null): void {
+function stubLocalStorage(getItem: (cacheKey: string) => string | null): void {
   vi.stubGlobal("localStorage", { getItem, setItem: () => {}, removeItem: () => {} });
 }
 

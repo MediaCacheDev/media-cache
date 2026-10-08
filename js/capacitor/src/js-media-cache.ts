@@ -78,7 +78,7 @@ export type JsMediaCacheConfig = MediaCacheConfig;
 /** The core's progress-cadence registry. Not public API, hence the narrow type. */
 type CadenceEngine = CoreMediaCache & {
   _emitter?: {
-    registerProgressCadence?: (type: string, key: string | null, intervalMs: number) => () => void;
+    registerProgressCadence?: (type: string, cacheKey: string | null, intervalMs: number) => () => void;
   };
 };
 
@@ -115,7 +115,7 @@ function toCacheEvent(type: EventType, e: CoreCacheEvent): CacheEvent {
   const ev = e as unknown as Record<string, unknown>;
   const event: CacheEvent = {
     type,
-    key: typeof ev.key === 'string' ? ev.key : '',
+    cacheKey: typeof ev.cacheKey === 'string' ? ev.cacheKey : '',
     sizeBytes: num(ev.sizeBytes) ?? num(ev.size) ?? 0,
     percent: num(ev.percent) ?? 0,
     bytesReceived: num(ev.bytesReceived) ?? 0,
@@ -237,11 +237,11 @@ export class JsMediaCache implements MediaCache, PlayerHost {
         throw error;
       },
     );
-    const key = core.key;
+    const cacheKey = core.cacheKey;
 
     const handle = new Handle({
       url,
-      key,
+      cacheKey,
       promise,
       log: this._log,
       cancelFetch: async () => core.cancel(),
@@ -250,15 +250,15 @@ export class JsMediaCache implements MediaCache, PlayerHost {
         const off = this._cache.on(eventType as CacheEventType, (e) => cb(toCacheEvent(eventType, e)));
         return { remove: async () => off() };
       },
-      registerCadence: (eventType, everyMs) => this._registerCadence(eventType, key, everyMs),
+      registerCadence: (eventType, everyMs) => this._registerCadence(eventType, cacheKey, everyMs),
     });
 
-    let live = this._liveHandles.get(key);
-    if (!live) this._liveHandles.set(key, (live = new Set()));
+    let live = this._liveHandles.get(cacheKey);
+    if (!live) this._liveHandles.set(cacheKey, (live = new Set()));
     live.add(handle);
     const forget = () => {
       live.delete(handle);
-      if (live.size === 0 && this._liveHandles.get(key) === live) this._liveHandles.delete(key);
+      if (live.size === 0 && this._liveHandles.get(cacheKey) === live) this._liveHandles.delete(cacheKey);
     };
     promise.then(forget, forget);
     return handle;
@@ -298,12 +298,12 @@ export class JsMediaCache implements MediaCache, PlayerHost {
 
   // ── Lookup ─────────────────────────────────────────────────────────────
 
-  has(urlOrKey: string): Promise<boolean> {
-    return this._cache.has(urlOrKey);
+  has(urlOrCacheKey: string): Promise<boolean> {
+    return this._cache.has(urlOrCacheKey);
   }
 
-  async getEntry(key: string): Promise<CacheEntry | null> {
-    const entry = await this._cache.getEntry(key);
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    const entry = await this._cache.getEntry(cacheKey);
     return entry ? (toFacadeEntry(entry) as CacheEntry) : null;
   }
 
@@ -311,8 +311,8 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     return (await this._cache.listAll()).map((e) => toFacadeEntry(e) as CacheEntry);
   }
 
-  async listChunks(key: string): Promise<CacheEntry[]> {
-    return (await this._cache.listChunks(key)).map((e) => toFacadeEntry(e) as CacheEntry);
+  async listChunks(cacheKey: string): Promise<CacheEntry[]> {
+    return (await this._cache.listChunks(cacheKey)).map((e) => toFacadeEntry(e) as CacheEntry);
   }
 
   async resolveCacheKey(
@@ -322,29 +322,29 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     return resolveCacheKey(url, options, this._config);
   }
 
-  getTotalSize(key: string): Promise<number> {
-    return this._cache.getTotalSize(key);
+  getTotalSize(cacheKey: string): Promise<number> {
+    return this._cache.getTotalSize(cacheKey);
   }
 
-  getBufferedRanges(key: string): Promise<ByteRange[]> {
-    return this._cache.getBufferedRanges(key);
+  getBufferedRanges(cacheKey: string): Promise<ByteRange[]> {
+    return this._cache.getBufferedRanges(cacheKey);
   }
 
-  async readRange(key: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
+  async readRange(cacheKey: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
     if (fromBytes < 0 || !(toBytes > fromBytes)) {
       throw new Error(`readRange: invalid range [${fromBytes}, ${toBytes}) - need 0 <= fromBytes < toBytes`);
     }
-    return this._cache.composite(key).readChunk(fromBytes, toBytes - fromBytes);
+    return this._cache.composite(cacheKey).readChunk(fromBytes, toBytes - fromBytes);
   }
 
   // ── Negative cache ─────────────────────────────────────────────────────
 
-  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
-    return (await this._cache.getFailure(urlOrKey)) as FailureRecord | null;
+  async getFailure(urlOrCacheKey: string): Promise<FailureRecord | null> {
+    return (await this._cache.getFailure(urlOrCacheKey)) as FailureRecord | null;
   }
 
-  async clearFailure(urlOrKey: string): Promise<boolean> {
-    return this._cache.clearFailure(urlOrKey);
+  async clearFailure(urlOrCacheKey: string): Promise<boolean> {
+    return this._cache.clearFailure(urlOrCacheKey);
   }
 
   async clearFailures(): Promise<number> {
@@ -353,8 +353,8 @@ export class JsMediaCache implements MediaCache, PlayerHost {
 
   // ── Invalidation / pinning ─────────────────────────────────────────────
 
-  invalidate(key: string): Promise<void> {
-    return this._cache.invalidate(key);
+  invalidate(cacheKey: string): Promise<void> {
+    return this._cache.invalidate(cacheKey);
   }
 
   invalidateMany(keys: string[]): Promise<number> {
@@ -365,12 +365,12 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     return this._cache.invalidateByTag(tag);
   }
 
-  pin(key: string): Promise<void> {
-    return this._cache.pin(key);
+  pin(cacheKey: string): Promise<void> {
+    return this._cache.pin(cacheKey);
   }
 
-  unpin(key: string): Promise<void> {
-    return this._cache.unpin(key);
+  unpin(cacheKey: string): Promise<void> {
+    return this._cache.unpin(cacheKey);
   }
 
   clear(): Promise<void> {
@@ -378,29 +378,29 @@ export class JsMediaCache implements MediaCache, PlayerHost {
   }
 
   /**
-   * Revoke the `blob:` URLs minted for `key`'s resolved `src`. With a service
+   * Revoke the `blob:` URLs minted for `cacheKey`'s resolved `src`. With a service
    * worker `src` is the request URL and there is nothing to revoke.
    *
    * Per key, not per consumer: two live consumers of one key both lose the
    * URL. An already-loaded `<img>` keeps displaying; new loads need a fresh
    * `get()`.
    */
-  async release(key: string): Promise<void> {
-    const urls = this._blobSrcs.get(key);
+  async release(cacheKey: string): Promise<void> {
+    const urls = this._blobSrcs.get(cacheKey);
     if (!urls) return;
     for (const url of urls) revoke(url);
-    this._blobSrcs.delete(key);
+    this._blobSrcs.delete(cacheKey);
   }
 
-  setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
-    return this._cache.setVideoEvictionMode(key, mode);
+  setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean> {
+    return this._cache.setVideoEvictionMode(cacheKey, mode);
   }
 
   // ── Downloads ──────────────────────────────────────────────────────────
 
-  async cancelDownload(key: string): Promise<void> {
-    for (const handle of [...(this._liveHandles.get(key) ?? [])]) handle._markCancelled();
-    await this._cache.cancelDownload(key);
+  async cancelDownload(cacheKey: string): Promise<void> {
+    for (const handle of [...(this._liveHandles.get(cacheKey) ?? [])]) handle._markCancelled();
+    await this._cache.cancelDownload(cacheKey);
   }
 
   async cancelAllDownloads(): Promise<void> {
@@ -466,11 +466,11 @@ export class JsMediaCache implements MediaCache, PlayerHost {
 
   // ── Composite / video members ──────────────────────────────────────────
 
-  composite(parentKey: string): CompositeEntry {
-    const entry = this._cache.composite(parentKey);
+  composite(parentCacheKey: string): CompositeEntry {
+    const entry = this._cache.composite(parentCacheKey);
     const members = entry.members();
     return {
-      parentKey,
+      parentCacheKey,
       async write(memberId, data, ttlSec) {
         // `-1` is the cross-binding "inherit" sentinel, like omitting it.
         await members.write(memberId, toArrayBuffer(data), ttlSec != null && ttlSec >= 0 ? { ttl: ttlSec } : undefined);
@@ -518,7 +518,7 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     });
     return {
       note: async (url, isManifest = false) => store.note(url, isManifest),
-      getParentKey: async () => store.parentKey ?? '',
+      getParentCacheKey: async () => store.parentCacheKey ?? '',
       memberId: async (url, range) => store.memberId(url, range),
       read: (url, range) => store.read(url, range),
       write: async (url, data, kind = 'segment', range) => {
@@ -600,7 +600,7 @@ export class JsMediaCache implements MediaCache, PlayerHost {
 
     let cacheKey: string;
     if (handle) {
-      cacheKey = handle.key;
+      cacheKey = handle.cacheKey;
       const onPlayback = (evt: { currentTime?: number; duration?: number; isPlaying?: boolean }) =>
         request.onPlayback({
           playerId,
@@ -632,7 +632,7 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     } else {
       const media = await this.get(request.url, downloadGetOptions(request));
       if (!media?.src) throw new Error('Download produced no local file');
-      cacheKey = media.key;
+      cacheKey = media.cacheKey;
       const emit = () =>
         request.onPlayback({
           playerId,
@@ -700,12 +700,12 @@ export class JsMediaCache implements MediaCache, PlayerHost {
   // ── Internals ──────────────────────────────────────────────────────────
 
   private async _openStream(request: PlayerRequest): Promise<AwaitableStreamHandle> {
-    const explicitKey = request.options.cacheKey;
+    const explicitCacheKey = request.options.cacheKey;
     const format = request.options.format ?? (await adaptiveFormatOf(request.url));
     // An adaptive source is a composite whose parent the member store derives
     // from the manifest URL unless a key is named; progressive video keys on
     // the URL when nothing is named.
-    const cacheKey = format ? explicitKey : explicitKey || request.url;
+    const cacheKey = format ? explicitCacheKey : explicitCacheKey || request.url;
     const libs = getAdaptiveLibs();
     return this._cache.stream(request.url, {
       ...toCoreStream(request.options),
@@ -725,17 +725,17 @@ export class JsMediaCache implements MediaCache, PlayerHost {
     // handle's, unstamped, and remember it for `release()`.
     const handleSrc = core.src;
     const blobSrc = typeof handleSrc === 'string' && handleSrc.startsWith('blob:') ? handleSrc.split('#')[0] : null;
-    const key = result.metadata?.key ?? core.key;
+    const cacheKey = result.metadata?.cacheKey ?? core.cacheKey;
     if (blobSrc) {
-      let urls = this._blobSrcs.get(key);
-      if (!urls) this._blobSrcs.set(key, (urls = new Set()));
+      let urls = this._blobSrcs.get(cacheKey);
+      if (!urls) this._blobSrcs.set(cacheKey, (urls = new Set()));
       urls.add(blobSrc);
     }
     return {
       src: blobSrc ?? result.src ?? '',
       fromCache: result.fromCache ?? false,
       sizeBytes: entryCachedBytes(result.metadata),
-      key,
+      cacheKey,
       data: () => result.data(),
       text: () => result.text(),
       json: <T = unknown>() => result.json<T>(),
@@ -746,12 +746,12 @@ export class JsMediaCache implements MediaCache, PlayerHost {
    * Push a subscriber's `everyMs` onto the core's download producer, so it
    * emits that often rather than merely being filtered to it.
    */
-  private _registerCadence(eventType: EventType, key: string | null, everyMs: number | undefined): () => void {
+  private _registerCadence(eventType: EventType, cacheKey: string | null, everyMs: number | undefined): () => void {
     if (eventType !== 'downloadProgress' || !(everyMs && everyMs > 0)) return () => {};
     const emitter = (this._cache as CadenceEngine)._emitter;
     if (typeof emitter?.registerProgressCadence !== 'function') return () => {};
     try {
-      return emitter.registerProgressCadence(eventType, key, everyMs);
+      return emitter.registerProgressCadence(eventType, cacheKey, everyMs);
     } catch (error) {
       this._log.debug(LogEvent.configOptionDowngraded, { field: 'everyMs', error: asError(error) });
       return () => {};

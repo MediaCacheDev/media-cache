@@ -222,14 +222,14 @@ describe("Download Queue", () => {
       const fetcher = createHangingFetcher();
       const cache = new MediaCache({ storage: new MemoryStorageAdapter(), request: fetcher });
       const cancelled: string[] = [];
-      cache.on("downloadCancelled", (e) => cancelled.push(e.key!));
+      cache.on("downloadCancelled", (e) => cancelled.push(e.cacheKey!));
 
       const handles = [1, 2, 3].map(() => cache.get("https://cdn.example.com/hero.jpg"));
       await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-      await cache.cancelDownload(handles[0].key);
+      await cache.cancelDownload(handles[0].cacheKey);
 
       for (const h of handles) await expect(h).rejects.toMatchObject({ name: "AbortError" });
-      expect(cancelled).toEqual([handles[0].key]);
+      expect(cancelled).toEqual([handles[0].cacheKey]);
       expect(cache.getQueueState()).toMatchObject({ active: 0, queued: 0 });
     });
 
@@ -244,7 +244,7 @@ describe("Download Queue", () => {
       const running = cache.get("https://cdn.example.com/a.jpg");
       const queued = cache.get("https://cdn.example.com/b.jpg");
       await vi.waitFor(() => expect(cache.getQueueState().queued).toBe(1));
-      await cache.cancelDownload(queued.key);
+      await cache.cancelDownload(queued.cacheKey);
 
       await expect(queued).rejects.toMatchObject({ name: "AbortError" });
       expect(fetcher).toHaveBeenCalledTimes(1);
@@ -260,7 +260,7 @@ describe("Download Queue", () => {
         maxConcurrentDownloads: 1,
       });
       const cancelled: string[] = [];
-      cache.on("downloadCancelled", (e) => cancelled.push(e.key!));
+      cache.on("downloadCancelled", (e) => cancelled.push(e.cacheKey!));
 
       const handles = ["a", "b", "c"].map((n) => cache.get(`https://cdn.example.com/${n}.jpg`));
       await vi.waitFor(() => expect(cache.getQueueState().queued).toBe(2));
@@ -268,7 +268,7 @@ describe("Download Queue", () => {
 
       for (const h of handles) await expect(h).rejects.toMatchObject({ name: "AbortError" });
       expect(fetcher).toHaveBeenCalledTimes(1);
-      expect(cancelled.sort()).toEqual(handles.map((h) => h.key).sort());
+      expect(cancelled.sort()).toEqual(handles.map((h) => h.cacheKey).sort());
     });
 
     it("is a no-op for a key with nothing in flight", async () => {
@@ -292,7 +292,7 @@ describe("Download Queue", () => {
 
       const first = cache.get("https://cdn.example.com/hero.jpg");
       await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-      await cache.cancelDownload(first.key);
+      await cache.cancelDownload(first.cacheKey);
       await expect(first).rejects.toMatchObject({ name: "AbortError" });
 
       const second = cache.get("https://cdn.example.com/hero.jpg");

@@ -196,7 +196,7 @@ async function createTestCache(
  * native fetch-to-disk capability, plus counters so the Detox ops can prove
  * which transport the JS-core engine chose:
  *   - `downloadCount`         - times the native fetch-to-disk path ran
- *   - `writeCountFor(key)`    - times the payload crossed `write()` (JS path)
+ *   - `writeCountFor(cacheKey)`    - times the payload crossed `write()` (JS path)
  *
  * `downloadToStorage` runs in the real on-device Hermes runtime against the
  * real test server, so this exercises the engine's eligibility gate + native
@@ -211,18 +211,18 @@ function makeInstrumentedStorage() {
   let progressSeen = 0;
 
   const adapter: StorageAdapter = {
-    async read(key) {
-      return store.get(key) ?? null;
+    async read(cacheKey) {
+      return store.get(cacheKey) ?? null;
     },
-    async write(key, data) {
-      writeKeys.push(key);
-      store.set(key, data);
+    async write(cacheKey, data) {
+      writeKeys.push(cacheKey);
+      store.set(cacheKey, data);
     },
-    async delete(key) {
-      store.delete(key);
+    async delete(cacheKey) {
+      store.delete(cacheKey);
     },
     // Atomic staging commit: the engine's native-download path streams to
-    // `<key>.part` then commits via `move()` (rename) - NOT `write()` - so the
+    // `<cacheKey>.part` then commits via `move()` (rename) - NOT `write()` - so the
     // payload never transits the JS heap. Without this method `commitStaging`
     // falls back to read+write, which would record a spurious payload write.
     async move(srcKey, destKey) {
@@ -230,11 +230,11 @@ function makeInstrumentedStorage() {
       if (v !== undefined) store.set(destKey, v);
       store.delete(srcKey);
     },
-    async exists(key) {
-      return store.has(key);
+    async exists(cacheKey) {
+      return store.has(cacheKey);
     },
-    async getSize(key) {
-      const v = store.get(key);
+    async getSize(cacheKey) {
+      const v = store.get(cacheKey);
       return v ? v.byteLength : null;
     },
     async listKeys() {
@@ -246,7 +246,7 @@ function makeInstrumentedStorage() {
       return t;
     },
     async downloadToStorage(
-      key: string,
+      cacheKey: string,
       url: string,
       init: DownloadToStorageInit,
     ): Promise<DownloadToStorageResult> {
@@ -255,7 +255,7 @@ function makeInstrumentedStorage() {
       const buf = await resp.arrayBuffer();
       // Emulate the native downloader persisting whatever the server returned
       // (including non-2xx error bodies) straight to the destination.
-      store.set(key, buf);
+      store.set(cacheKey, buf);
       const headers: Record<string, string> = {};
       resp.headers.forEach((value: string, name: string) => {
         headers[name.toLowerCase()] = value;
@@ -271,7 +271,7 @@ function makeInstrumentedStorage() {
   return {
     adapter,
     store,
-    writeCountFor: (key: string) => writeKeys.filter((k) => k === key).length,
+    writeCountFor: (cacheKey: string) => writeKeys.filter((k) => k === cacheKey).length,
     get downloadCount() {
       return downloadCalls.length;
     },
@@ -281,11 +281,11 @@ function makeInstrumentedStorage() {
   };
 }
 
-// Every cache transparently namespaces storage keys as `${name}::${key}` before
+// Every cache transparently namespaces storage keys as `${name}::${cacheKey}` before
 // they reach the adapter (see `createNamespacedStorageAdapter`). Raw-adapter
 // assertions (`store.get`, `getFilePath`, `writeCountFor`, `read`) must target
-// the namespaced key, not the logical `media.key` the engine hands back.
-const nsKey = (name: string, key: string) => `${name}::${key}`;
+// the namespaced key, not the logical `media.cacheKey` the engine hands back.
+const nsKey = (name: string, cacheKey: string) => `${name}::${cacheKey}`;
 
 // Wraps the native module that fronts both `tester-plugins/demo_plugins.cpp`
 // and `tester-plugins/demo_eviction_policies.cpp`. Available on both
@@ -529,12 +529,12 @@ async function ctlUrlsContaining(needle: string, limit = 15): Promise<string[]> 
   }
 }
 
-/** The composite (per-video) members cached under `parentKey` - the JS-visible
- * equivalent of the native `cache.composite(parentKey).list()`. Used by the
+/** The composite (per-video) members cached under `parentCacheKey` - the JS-visible
+ * equivalent of the native `cache.composite(parentCacheKey).list()`. Used by the
  * HLS/DASH ops to prove segments/playlists land as members of ONE entry. */
 async function compositeList(
   backend: unknown,
-  parentKey: string,
+  parentCacheKey: string,
 ): Promise<Array<{ id: string; size: number; present: boolean }>> {
   try {
     const be = backend as {
@@ -542,7 +542,7 @@ async function compositeList(
         list: () => Promise<Array<{ id: string; size: number; present: boolean }>>;
       };
     };
-    return (await be.composite?.(parentKey)?.list()) ?? [];
+    return (await be.composite?.(parentCacheKey)?.list()) ?? [];
   } catch {
     return [];
   }
@@ -584,14 +584,14 @@ async function assertRequestsSettled(prefix: string, ms = 1500): Promise<boolean
  */
 async function waitCachedBytes(
   mc: MediaCache,
-  key: string,
+  cacheKey: string,
   min: number,
   timeoutMs = 30000,
 ): Promise<number> {
   const start = Date.now();
   let cached = 0;
   while (Date.now() - start < timeoutMs) {
-    const e = await mc.getEntry(key);
+    const e = await mc.getEntry(cacheKey);
     cached = e?.cachedBytes ?? 0;
     if (cached >= min) return cached;
     await sleep(100);
@@ -796,9 +796,9 @@ export function TestRunnerScreen() {
   // Fully cache an asset by streaming it in `full` mode until the whole file has
   // landed (or the stream ends). Used to prime warm/offline replay ops.
   const primeFullyCached = useCallback(
-    async (id: VideoAssetId, key: string): Promise<VideoEvents> => {
+    async (id: VideoAssetId, cacheKey: string): Promise<VideoEvents> => {
       const source: StreamingVideoSource = {
-        key,
+        cacheKey,
         url: assetUrl(id),
         mimeType: VIDEO_ASSETS[id].mimeType,
         downloadMode: 'full',
@@ -835,7 +835,7 @@ export function TestRunnerScreen() {
       await backend.clear();
       await ctlReset();
       const source: StreamingVideoSource = {
-        key: spec.url,
+        cacheKey: spec.url,
         url: spec.url,
         format: spec.format,
         options: { bitrate: spec.bitrate },
@@ -1104,12 +1104,12 @@ export function TestRunnerScreen() {
         try {
           const url = `${TEST_SERVER}/text/sample?sync-reads=${Date.now()}`;
           const media = await mc.get(url);
-          const key = media.key;
-          const fromBridge = await mc.getEntry(key);
-          const missingKey = `${key}#no-such-entry`;
+          const cacheKey = media.cacheKey;
+          const fromBridge = await mc.getEntry(cacheKey);
+          const missingKey = `${cacheKey}#no-such-entry`;
 
           const indexInstalled = typeof savedIndex === 'object' && savedIndex !== null;
-          const fast = mc.getEntrySync(key);
+          const fast = mc.getEntrySync(cacheKey);
           const byUrl = mc.getMetadataSync(url);
           const fastMissing = mc.getEntrySync(missingKey);
 
@@ -1117,7 +1117,7 @@ export function TestRunnerScreen() {
           let slow: typeof fast = null;
           let slowMissing: typeof fast = null;
           try {
-            slow = mc.getEntrySync(key);
+            slow = mc.getEntrySync(cacheKey);
             slowMissing = mc.getEntrySync(missingKey);
           } finally {
             g.__mc_index = savedIndex;
@@ -1126,13 +1126,13 @@ export function TestRunnerScreen() {
           const sameAsBridge = (e: typeof fast): boolean =>
             !!e &&
             !!fromBridge &&
-            e.key === fromBridge.key &&
+            e.cacheKey === fromBridge.cacheKey &&
             e.url === fromBridge.url &&
             e.cachedBytes === fromBridge.cachedBytes &&
             e.totalSize === fromBridge.totalSize &&
             e.complete === fromBridge.complete;
           const summary = (e: typeof fast) =>
-            e ? { key: e.key, cachedBytes: e.cachedBytes, complete: e.complete } : null;
+            e ? { cacheKey: e.cacheKey, cachedBytes: e.cachedBytes, complete: e.complete } : null;
 
           return {
             ok:
@@ -1171,9 +1171,9 @@ export function TestRunnerScreen() {
         const urlA = `${TEST_SERVER}/text/sample?surface=a-${stamp}`;
         const urlB = `${TEST_SERVER}/text/sample?surface=b-${stamp}`;
         const urlC = `${TEST_SERVER}/text/sample?surface=c-${stamp}`;
-        const keyA = (await backend.get(urlA, { tags: ['surface-tag'] })).key;
-        const keyB = (await backend.get(urlB, { tags: ['surface-tag'] })).key;
-        const keyC = (await backend.get(urlC)).key;
+        const keyA = (await backend.get(urlA, { tags: ['surface-tag'] })).cacheKey;
+        const keyB = (await backend.get(urlB, { tags: ['surface-tag'] })).cacheKey;
+        const keyC = (await backend.get(urlC)).cacheKey;
 
         const asyncEntry = await backend.getEntry(keyC);
         const syncEntry = backend.getEntrySync(keyC);
@@ -1201,9 +1201,9 @@ export function TestRunnerScreen() {
 
         const syncMatches =
           !!asyncEntry &&
-          syncEntry?.key === asyncEntry.key &&
+          syncEntry?.cacheKey === asyncEntry.cacheKey &&
           syncEntry.cachedBytes === asyncEntry.cachedBytes &&
-          syncByUrl?.key === asyncEntry.key;
+          syncByUrl?.cacheKey === asyncEntry.cacheKey;
         const syncCounts = ['orphanedEntries', 'orphanedFiles', 'removedFiles', 'repairedEntries']
           .every(k => typeof (synced as unknown as Record<string, unknown>)[k] === 'number');
 
@@ -1319,7 +1319,7 @@ export function TestRunnerScreen() {
           const idx = (globalThis as { __mc_index?: {
             size(id: number): number;
             keys(id: number): string[];
-            get(id: number, key: string): { key: string; cachedBytes: number; complete: boolean } | null;
+            get(id: number, cacheKey: string): { cacheKey: string; cachedBytes: number; complete: boolean } | null;
             entries(id: number): Array<[string, unknown]>;
             stats(id: number): { entryCount: number; activeDownloads: number; queuedDownloads: number } | null;
             metrics(id: number): { totalRequests: number; cacheHits: number } | null;
@@ -1349,17 +1349,17 @@ export function TestRunnerScreen() {
 
           await backend.clear();
           const media = await backend.get(TEST_URL_A);
-          const key = media.key;
+          const cacheKey = media.cacheKey;
 
-          const fromIndex = idx!.get(instanceId!, key);
-          const fromBridge = await backend.getEntry(key);
+          const fromIndex = idx!.get(instanceId!, cacheKey);
+          const fromBridge = await backend.getEntry(cacheKey);
           const keys = idx!.keys(instanceId!);
           const size = idx!.size(instanceId!);
 
           const matches =
             !!fromIndex &&
             !!fromBridge &&
-            fromIndex.key === fromBridge.key &&
+            fromIndex.cacheKey === fromBridge.cacheKey &&
             fromIndex.cachedBytes === fromBridge.cachedBytes &&
             fromIndex.complete === fromBridge.complete;
 
@@ -1379,14 +1379,14 @@ export function TestRunnerScreen() {
 
           return {
             ok:
-              installed && matches && keys.includes(key) && size >= 1 &&
+              installed && matches && keys.includes(cacheKey) && size >= 1 &&
               statsMatch && metricsMatch,
             data: {
               installed: true,
               runtime: jsRuntime(),
-              key,
+              cacheKey,
               size,
-              keyPresent: keys.includes(key),
+              keyPresent: keys.includes(cacheKey),
               indexBytes: fromIndex?.cachedBytes,
               bridgeBytes: fromBridge?.cachedBytes,
               statsMatch,
@@ -1425,7 +1425,7 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const stored = inst.store.get(sk);
           const ok =
             inst.downloadCount === 1 &&
@@ -1471,7 +1471,7 @@ export function TestRunnerScreen() {
         });
         try {
           const media = await cache.get(TEST_URL_A);
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const ok =
             inst.downloadCount === 0 &&
             fetcherCalls >= 1 &&
@@ -1513,7 +1513,7 @@ export function TestRunnerScreen() {
         });
         try {
           const media = await cache.get(TEST_URL_A);
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const ok =
             inst.downloadCount === 0 &&
             transformCalls >= 1 &&
@@ -1594,7 +1594,7 @@ export function TestRunnerScreen() {
         });
         try {
           const media = await cache.get(TEST_URL_A);
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const filePath = adapter.getFilePath(sk);
           const info = await ExpoFileSystem.getInfoAsync(filePath);
           // Read the bytes back through the adapter to confirm correctness.
@@ -1651,7 +1651,7 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const filePath = adapter.getFilePath(sk);
           const exists = await ReactNativeBlobUtil.fs.exists(filePath);
           const stat = exists ? await ReactNativeBlobUtil.fs.stat(filePath) : null;
@@ -1707,7 +1707,7 @@ export function TestRunnerScreen() {
               progressEvents++;
             },
           });
-          const sk = nsKey(cacheName, media.key);
+          const sk = nsKey(cacheName, media.cacheKey);
           const filePath = adapter.getFilePath(sk);
           const exists = await RNFS.exists(filePath);
           const stat = exists ? await RNFS.stat(filePath) : null;
@@ -1760,7 +1760,7 @@ export function TestRunnerScreen() {
         const list = await backend.listAll();
         return {
           ok: list.length === 2,
-          data: { count: list.length, keys: list.map((e) => e.key) },
+          data: { count: list.length, keys: list.map((e) => e.cacheKey) },
         };
       },
     },
@@ -1773,8 +1773,8 @@ export function TestRunnerScreen() {
         const entry = await backend.getEntry(TEST_URL_A);
         const missing = await backend.getEntry('https://example.com/no-such-thing.bin');
         return {
-          ok: entry != null && entry.key === TEST_URL_A && entry.totalSize > 0 && entry.complete && missing == null,
-          data: { key: entry?.key, totalSize: entry?.totalSize, complete: entry?.complete, missing },
+          ok: entry != null && entry.cacheKey === TEST_URL_A && entry.totalSize > 0 && entry.complete && missing == null,
+          data: { cacheKey: entry?.cacheKey, totalSize: entry?.totalSize, complete: entry?.complete, missing },
         };
       },
     },
@@ -1798,7 +1798,7 @@ export function TestRunnerScreen() {
         const bytes = (await r.data()).byteLength;
         const stored = await backend.has(TEST_URL_A);
         const scheme = r.src === '' ? '' : r.src.split(':')[0];
-        await backend.release(r.key);
+        await backend.release(r.cacheKey);
         const readAfterRelease = await r.data().then(
           () => 'ok',
           () => 'rejected',
@@ -1976,13 +1976,13 @@ export function TestRunnerScreen() {
       fn: async () => {
         await backend.clear();
         const getResult = await backend.get(TEST_URL_A);
-        const key = getResult?.key ?? TEST_URL_A;
-        const exists = await backend.has(key);
+        const cacheKey = getResult?.cacheKey ?? TEST_URL_A;
+        const exists = await backend.has(cacheKey);
         if (!exists) return { ok: false, error: 'entry not found after get' };
-        await backend.pin(key);
-        const entryPinned = await backend.getEntry(key);
-        await backend.unpin(key);
-        const entryUnpinned = await backend.getEntry(key);
+        await backend.pin(cacheKey);
+        const entryPinned = await backend.getEntry(cacheKey);
+        await backend.unpin(cacheKey);
+        const entryUnpinned = await backend.getEntry(cacheKey);
         const pinOk = entryPinned?.pinned === true;
         const unpinOk = entryUnpinned?.pinned === false;
         return {
@@ -1990,7 +1990,7 @@ export function TestRunnerScreen() {
           data: {
             pinned: entryPinned?.pinned,
             unpinned: entryUnpinned?.pinned,
-            key,
+            cacheKey,
           },
         };
       },
@@ -2002,10 +2002,10 @@ export function TestRunnerScreen() {
         // Two different URLs sharing the same logical cacheKey should
         // resolve to the same entry (second get is a hit).
         await backend.clear();
-        const key = 'custom-logical-key-1';
-        const r1 = await backend.get(TEST_URL_A, { cacheKey: key });
-        const r2 = await backend.get(TEST_URL_B, { cacheKey: key });
-        const hasByKey = await backend.has(key);
+        const cacheKey = 'custom-logical-key-1';
+        const r1 = await backend.get(TEST_URL_A, { cacheKey: cacheKey });
+        const r2 = await backend.get(TEST_URL_B, { cacheKey: cacheKey });
+        const hasByKey = await backend.has(cacheKey);
         const hasByUrlA = await backend.has(TEST_URL_A);
         const list = await backend.listAll();
         return {
@@ -2148,13 +2148,13 @@ export function TestRunnerScreen() {
         //      in sync with the stream).
         await backend.clear();
         const N = 20;
-        const events: Array<{ type: string; key: string; at: number }> = [];
-        const push = (type: string, key: string) =>
-          events.push({ type, key, at: events.length });
+        const events: Array<{ type: string; cacheKey: string; at: number }> = [];
+        const push = (type: string, cacheKey: string) =>
+          events.push({ type, cacheKey, at: events.length });
         const unsubs = [
-          backend.on('downloadStarted', (e) => push('downloadStarted', e.key)),
-          backend.on('downloadCompleted', (e) => push('downloadCompleted', e.key)),
-          backend.on('cacheMiss', (e) => push('cacheMiss', e.key)),
+          backend.on('downloadStarted', (e) => push('downloadStarted', e.cacheKey)),
+          backend.on('downloadCompleted', (e) => push('downloadCompleted', e.cacheKey)),
+          backend.on('cacheMiss', (e) => push('cacheMiss', e.cacheKey)),
         ];
         try {
           const urls = Array.from(
@@ -2175,10 +2175,10 @@ export function TestRunnerScreen() {
           const violations: string[] = [];
           for (const url of urls) {
             const startIdx = events.findIndex(
-              (e) => e.type === 'downloadStarted' && e.key === url,
+              (e) => e.type === 'downloadStarted' && e.cacheKey === url,
             );
             const compIdx = events.findIndex(
-              (e) => e.type === 'downloadCompleted' && e.key === url,
+              (e) => e.type === 'downloadCompleted' && e.cacheKey === url,
             );
             if (startIdx >= 0 && compIdx >= 0 && startIdx >= compIdx) {
               violations.push(url);
@@ -2220,16 +2220,16 @@ export function TestRunnerScreen() {
         const N = 30; // distinct keys
         const K = 4;  // gets per key (1 download + K-1 cache hits)
 
-        const events: Array<{ type: string; key: string }> = [];
+        const events: Array<{ type: string; cacheKey: string }> = [];
         const unsubs = [
           backend.on('downloadStarted', (e) =>
-            events.push({ type: 'downloadStarted', key: e.key }),
+            events.push({ type: 'downloadStarted', cacheKey: e.cacheKey }),
           ),
           backend.on('downloadCompleted', (e) =>
-            events.push({ type: 'downloadCompleted', key: e.key }),
+            events.push({ type: 'downloadCompleted', cacheKey: e.cacheKey }),
           ),
           backend.on('cacheHit', (e) =>
-            events.push({ type: 'cacheHit', key: e.key }),
+            events.push({ type: 'cacheHit', cacheKey: e.cacheKey }),
           ),
         ];
 
@@ -2293,13 +2293,13 @@ export function TestRunnerScreen() {
           // installed. If that ever regresses, these checks catch drops
           // while the stricter count asserts catch duplicates.
           const startedKeys = new Set(
-            events.filter((e) => e.type === 'downloadStarted').map((e) => e.key),
+            events.filter((e) => e.type === 'downloadStarted').map((e) => e.cacheKey),
           );
           const completedKeys = new Set(
-            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.key),
+            events.filter((e) => e.type === 'downloadCompleted').map((e) => e.cacheKey),
           );
           const hitKeys = new Set(
-            events.filter((e) => e.type === 'cacheHit').map((e) => e.key),
+            events.filter((e) => e.type === 'cacheHit').map((e) => e.cacheKey),
           );
           const missingStarted = urls.filter((u) => !startedKeys.has(u));
           const missingCompleted = urls.filter((u) => !completedKeys.has(u));
@@ -2308,13 +2308,13 @@ export function TestRunnerScreen() {
           const orderingViolations: string[] = [];
           for (const url of urls) {
             const startIdx = events.findIndex(
-              (e) => e.type === 'downloadStarted' && e.key === url,
+              (e) => e.type === 'downloadStarted' && e.cacheKey === url,
             );
             const compIdx = events.findIndex(
-              (e) => e.type === 'downloadCompleted' && e.key === url,
+              (e) => e.type === 'downloadCompleted' && e.cacheKey === url,
             );
             const firstHitIdx = events.findIndex(
-              (e) => e.type === 'cacheHit' && e.key === url,
+              (e) => e.type === 'cacheHit' && e.cacheKey === url,
             );
             if (startIdx < 0 || compIdx < 0) {
               orderingViolations.push(`${url}: missing start/complete`);
@@ -2337,7 +2337,7 @@ export function TestRunnerScreen() {
           const entriesMatch = jsEntryCount === nativeEntryCount;
           const metricsMatch = jsTotalRequests === nativeTotalRequests;
           const allJsKeysInNative = urls.every((u) =>
-            nativeList.some((e) => e.key === u),
+            nativeList.some((e) => e.cacheKey === u),
           );
           const allNativeKeysInJs = urls.every((u) => !!lastSnap.entries[u]);
 
@@ -2470,10 +2470,10 @@ export function TestRunnerScreen() {
           const httpJson = (await httpResp.json()) as { count: number };
           const httpRequests = httpJson.count;
 
-          const resolvedKey = results[0]?.key;
+          const resolvedCacheKey = results[0]?.cacheKey;
           const list = await backend.listAll();
-          const entry = resolvedKey
-            ? list.find((e) => e.key === resolvedKey)
+          const entry = resolvedCacheKey
+            ? list.find((e) => e.cacheKey === resolvedCacheKey)
             : undefined;
 
           return {
@@ -2495,7 +2495,7 @@ export function TestRunnerScreen() {
               resultsReturned: results.length,
               allSameSize,
               entryExists: !!entry,
-              resolvedKey,
+              resolvedCacheKey,
               listCount: list.length,
             },
           };
@@ -3197,12 +3197,12 @@ export function TestRunnerScreen() {
 
           const snap = store.getSnapshot();
           const entries: StoreEntry[] = Object.values(snap.entries);
-          const found = entries.find((e: StoreEntry) => e.key === TEST_URL_A);
+          const found = entries.find((e: StoreEntry) => e.cacheKey === TEST_URL_A);
           return {
             ok: !!found && found.size > 0 && found.complete,
             data: {
               entryCount: entries.length,
-              firstKey: found?.key,
+              firstKey: found?.cacheKey,
               firstSize: found?.size,
               complete: found?.complete,
             },
@@ -3309,10 +3309,10 @@ export function TestRunnerScreen() {
       fn: async () => {
         const mcCache = await createTestCache({ name: 'bind_parity_test' });
         const url = `${TEST_SERVER}/swr/changed`;
-        const events: Array<{ key: string; sizeBytes?: number }> = [];
+        const events: Array<{ cacheKey: string; sizeBytes?: number }> = [];
 
         const unsubscribe = mcCache.on('entryRevalidated', (e) => {
-          events.push({ key: e.key, sizeBytes: e.sizeBytes });
+          events.push({ cacheKey: e.cacheKey, sizeBytes: e.sizeBytes });
         });
 
         try {
@@ -3353,7 +3353,7 @@ export function TestRunnerScreen() {
           await new Promise((r) => setTimeout(r, 2500));
 
           const matched = events.filter(
-            (e) => e.key === url || e.key === r1.key,
+            (e) => e.cacheKey === url || e.cacheKey === r1.cacheKey,
           );
           if (matched.length === 0) {
             return {
@@ -3401,7 +3401,7 @@ export function TestRunnerScreen() {
               eventCount: matched.length,
               v1Size,
               v2Size: r3.sizeBytes,
-              key: r1.key,
+              cacheKey: r1.cacheKey,
             },
           };
         } finally {
@@ -3421,7 +3421,7 @@ export function TestRunnerScreen() {
     //
     // Pre-fix behaviour: store ignored `entryRevalidated`, so the snapshot
     // entry kept showing v1's size/etag forever even though the cache held v2.
-    // Post-fix behaviour: store calls `refreshEntry(key)` on the event, and
+    // Post-fix behaviour: store calls `refreshEntry(cacheKey)` on the event, and
     // the next snapshot reflects v2.
     {
       id: 'swr-store-revalidation',
@@ -3460,9 +3460,9 @@ export function TestRunnerScreen() {
           const v1Size = r1.sizeBytes;
           // Wait for the store to catch up via cacheStored / downloadCompleted
           // (rather than guessing a fixed delay).
-          await waitFor(() => store.getSnapshot().entries[r1.key] != null, 5000);
+          await waitFor(() => store.getSnapshot().entries[r1.cacheKey] != null, 5000);
           const beforeRevalidate =
-            store.getSnapshot().entries[r1.key] ?? null;
+            store.getSnapshot().entries[r1.cacheKey] ?? null;
           const beforeNotify = notifyCount;
 
           // 2. Stale-in-window SWR get → returns v1, schedules background
@@ -3481,12 +3481,12 @@ export function TestRunnerScreen() {
           // 3. Wait for the conditional GET + entryRevalidated event to flow
           //    through to the store (size bumps to v2 and subscribers re-notify).
           await waitFor(() => {
-            const e = store.getSnapshot().entries[r1.key];
+            const e = store.getSnapshot().entries[r1.cacheKey];
             return !!e && e.size !== v1Size && notifyCount > beforeNotify;
           }, 8000);
 
           const afterSnap = store.getSnapshot();
-          const afterEntry = afterSnap.entries[r1.key] ?? null;
+          const afterEntry = afterSnap.entries[r1.cacheKey] ?? null;
           const afterNotify = notifyCount;
 
           if (!beforeRevalidate || !afterEntry) {
@@ -3564,9 +3564,9 @@ export function TestRunnerScreen() {
         // Mirror of `deriveVersion` + `stampUri` from `use-cached-media.ts`.
         // Kept inline so this op is self-contained; the hook's own unit tests
         // lock down the derivation rules.
-        function snapshotDerived(key: string) {
+        function snapshotDerived(cacheKey: string) {
           const entry: StoreEntry | undefined =
-            store.getSnapshot().entries[key];
+            store.getSnapshot().entries[cacheKey];
           if (!entry || !entry.src) return { src: null, version: null };
           let version: string | null = null;
           if (entry.etag) version = entry.etag;
@@ -3592,34 +3592,34 @@ export function TestRunnerScreen() {
         // would prevent any URI stamping - so this op must use the same
         // `store.resolve` API the hook uses.
         async function waitForResolveCached(
-          key: string,
+          cacheKey: string,
           timeoutMs: number,
         ): Promise<StoreEntry | null> {
           const deadline = Date.now() + timeoutMs;
           while (Date.now() < deadline) {
-            const e = store.getSnapshot().entries[key];
+            const e = store.getSnapshot().entries[cacheKey];
             if (e?.src && !e.error) return e;
             await new Promise((r) => setTimeout(r, 50));
           }
-          return store.getSnapshot().entries[key] ?? null;
+          return store.getSnapshot().entries[cacheKey] ?? null;
         }
 
         // No `cacheKey` override → key === url; same convention as
         // `backend-store.ts#resolve`.
-        const key = url;
+        const cacheKey = url;
 
         try {
           // 1. Cold SWR resolve → primes cache with v1 + ETag "swr-v1" and
           //    populates `entry.src` via the resolve path.
           store.resolve(url, { strategy: 'stale-while-revalidate' });
-          const e1 = await waitForResolveCached(key, 5000);
+          const e1 = await waitForResolveCached(cacheKey, 5000);
           if (!e1) {
             return {
               ok: false,
               error: 'cold resolve did not reach resolveStatus=cached within 5s',
             };
           }
-          const v1 = snapshotDerived(key);
+          const v1 = snapshotDerived(cacheKey);
 
           if (!v1.src || !v1.version) {
             return {
@@ -3641,10 +3641,10 @@ export function TestRunnerScreen() {
           await backend.get(url, { strategy: 'stale-while-revalidate' });
           const revalDeadline = Date.now() + 8000;
           while (Date.now() < revalDeadline) {
-            if (snapshotDerived(key).src !== v1.src) break;
+            if (snapshotDerived(cacheKey).src !== v1.src) break;
             await new Promise((r) => setTimeout(r, 50));
           }
-          const v2 = snapshotDerived(key);
+          const v2 = snapshotDerived(cacheKey);
 
           if (!v2.src || !v2.version) {
             return {
@@ -3703,20 +3703,20 @@ export function TestRunnerScreen() {
           logLevel: 'debug',
         });
 
-        const eventsA: Array<{ type: string; key: string }> = [];
-        const eventsB: Array<{ type: string; key: string }> = [];
+        const eventsA: Array<{ type: string; cacheKey: string }> = [];
+        const eventsB: Array<{ type: string; cacheKey: string }> = [];
         const unsubs: Array<() => void> = [
           backendA.on('downloadCompleted', (e) =>
-            eventsA.push({ type: 'downloadCompleted', key: e.key }),
+            eventsA.push({ type: 'downloadCompleted', cacheKey: e.cacheKey }),
           ),
           backendA.on('cacheStored', (e) =>
-            eventsA.push({ type: 'cacheStored', key: e.key }),
+            eventsA.push({ type: 'cacheStored', cacheKey: e.cacheKey }),
           ),
           backendB.on('downloadCompleted', (e) =>
-            eventsB.push({ type: 'downloadCompleted', key: e.key }),
+            eventsB.push({ type: 'downloadCompleted', cacheKey: e.cacheKey }),
           ),
           backendB.on('cacheStored', (e) =>
-            eventsB.push({ type: 'cacheStored', key: e.key }),
+            eventsB.push({ type: 'cacheStored', cacheKey: e.cacheKey }),
           ),
         ];
 
@@ -3766,15 +3766,15 @@ export function TestRunnerScreen() {
           // Events carry the cache key, not the URL (the two differ once the
           // URL has unsorted params, a default port, upper-case host...), so
           // match on the key the get reports.
-          const keyB = (await backendB.get(URL_FOR_B)).key;
+          const keyB = (await backendB.get(URL_FOR_B)).cacheKey;
           await new Promise((r) => setTimeout(r, 250));
 
           const newA = eventsA.slice(aBaseline);
           const newB = eventsB.slice(bBaseline);
 
-          const aSawBKey = newA.some((e) => e.key === keyB);
+          const aSawBKey = newA.some((e) => e.cacheKey === keyB);
           const bSawBKey = newB.some(
-            (e) => e.type === 'downloadCompleted' && e.key === keyB,
+            (e) => e.type === 'downloadCompleted' && e.cacheKey === keyB,
           );
           if (aSawBKey || !bSawBKey) {
             return {
@@ -3909,10 +3909,10 @@ export function TestRunnerScreen() {
           const url = `${TEST_SERVER}/image/a?plugin-prefix=${Date.now()}`;
           const r = await mc.get(url);
           const keyResolves = await DemoPluginCounters.getCounter('cacheKeyWillResolve');
-          const hasByResolvedKey = r?.key ? await mc.has(r.key) : false;
+          const hasByResolvedKey = r?.cacheKey ? await mc.has(r.cacheKey) : false;
           return {
-            ok: !!r && r.key.startsWith('demo/') && keyResolves >= 1 && hasByResolvedKey,
-            data: { key: r?.key, keyResolves, hasByResolvedKey },
+            ok: !!r && r.cacheKey.startsWith('demo/') && keyResolves >= 1 && hasByResolvedKey,
+            data: { cacheKey: r?.cacheKey, keyResolves, hasByResolvedKey },
           };
         } finally {
           await mc.destroy();
@@ -4898,7 +4898,7 @@ export function TestRunnerScreen() {
           try {
             // 4. Three body methods, three fresh `mc.get()` calls. Each
             //    routes through `attachBodyMethods` → `readCachedBytes`
-            //    → `bridgeReader` (which is `nm.readBytes(instanceId, key)`
+            //    → `bridgeReader` (which is `nm.readBytes(instanceId, cacheKey)`
             //    bound at MediaCache construction time).
             const rData = await mc.get(`${TEST_SERVER}/image/a`);
             if (!rData) throw new Error('image get returned null');
@@ -5051,12 +5051,12 @@ export function TestRunnerScreen() {
         // through the base64 bridge picked up the right payload size.
         const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
         const url = `${TEST_SERVER}/put/a`;
-        const key = await backend.put(url, data);
-        const entry = await backend.getEntry(key);
+        const cacheKey = await backend.put(url, data);
+        const entry = await backend.getEntry(cacheKey);
         return {
           ok: entry != null && entry.complete && entry.totalSize === 8,
           data: {
-            key,
+            cacheKey,
             totalSize: entry?.totalSize,
             complete: entry?.complete,
             url: entry?.url,
@@ -5070,8 +5070,8 @@ export function TestRunnerScreen() {
       fn: async () => {
         await backend.clear();
         const data = new Uint8Array([10, 20, 30, 40]);
-        const key = await backend.put(null, data, { cacheKey: 'put-keyless' });
-        const entry = await backend.getEntry(key);
+        const cacheKey = await backend.put(null, data, { cacheKey: 'put-keyless' });
+        const entry = await backend.getEntry(cacheKey);
         return {
           // URL must be empty for keyless puts so the strategy engine
           // skips refetch on expiry. `refetchable` is the JS-side flag
@@ -5083,7 +5083,7 @@ export function TestRunnerScreen() {
             entry.requestDefaults.refetchable === false &&
             (!entry.url || entry.url === ''),
           data: {
-            key,
+            cacheKey,
             url: entry?.url,
             refetchable: entry?.requestDefaults.refetchable,
           },
@@ -5110,14 +5110,14 @@ export function TestRunnerScreen() {
         await backend.clear();
         const data = new Uint8Array([1, 2, 3]);
         const url = `${TEST_SERVER}/put/with-defaults`;
-        const key = await backend.put(url, data, {
+        const cacheKey = await backend.put(url, data, {
           strategy: 'stale-while-revalidate',
           priority: 'high',
           ignoreServerHeaders: true,
           headers: { 'X-Test': 'put' },
           credentials: 'include',
         });
-        const entry = await backend.getEntry(key);
+        const entry = await backend.getEntry(cacheKey);
         const rd = entry?.requestDefaults;
         return {
           ok:
@@ -5137,7 +5137,7 @@ export function TestRunnerScreen() {
       fn: async () => {
         await backend.clear();
         const data = new Uint8Array([99, 98, 97, 96, 95]);
-        const key = await backend.put(null, data, {
+        const cacheKey = await backend.put(null, data, {
           cacheKey: 'put-then-get',
         });
         const r = await backend.get('put-then-get', {
@@ -5149,8 +5149,8 @@ export function TestRunnerScreen() {
             r != null &&
             r.fromCache === true &&
             r.sizeBytes === 5 &&
-            r.key === key,
-          data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, key: r?.key },
+            r.cacheKey === cacheKey,
+          data: { fromCache: r?.fromCache, sizeBytes: r?.sizeBytes, cacheKey: r?.cacheKey },
         };
       },
     },
@@ -5169,21 +5169,21 @@ export function TestRunnerScreen() {
         });
 
         const url = `${TEST_SERVER}/put-file/copy.bin`;
-        const key = await backend.put(url, { path: srcPath, move: false }, {});
+        const cacheKey = await backend.put(url, { path: srcPath, move: false }, {});
 
         const srcInfo = await FileSystem.getInfoAsync(srcPath);
-        const entry = await backend.getEntry(key);
+        const entry = await backend.getEntry(cacheKey);
         // Cleanup source no matter what the assertions said.
         if (srcInfo.exists) {
           try { await FileSystem.deleteAsync(srcPath, { idempotent: true }); } catch {}
         }
         return {
           ok:
-            key === url &&
+            cacheKey === url &&
             srcInfo.exists === true &&
             entry?.totalSize === 15 &&
             entry?.requestDefaults.refetchable === true,
-          data: { key, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
+          data: { cacheKey, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
         };
       },
     },
@@ -5200,16 +5200,16 @@ export function TestRunnerScreen() {
         });
 
         const url = `${TEST_SERVER}/put-file/move.bin`;
-        const key = await backend.put(url, { path: srcPath, move: true }, {});
+        const cacheKey = await backend.put(url, { path: srcPath, move: true }, {});
 
         const srcInfo = await FileSystem.getInfoAsync(srcPath);
-        const entry = await backend.getEntry(key);
+        const entry = await backend.getEntry(cacheKey);
         return {
           ok:
-            key === url &&
+            cacheKey === url &&
             srcInfo.exists === false &&
             entry?.totalSize === 7,
-          data: { key, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
+          data: { cacheKey, srcExists: srcInfo.exists, totalSize: entry?.totalSize },
         };
       },
     },
@@ -5226,17 +5226,17 @@ export function TestRunnerScreen() {
         });
 
         const ck = 'put-from-file:asset/1';
-        const key = await backend.put(null, { path: srcPath, move: true }, {
+        const cacheKey = await backend.put(null, { path: srcPath, move: true }, {
           cacheKey: ck,
         });
         const r = await backend.get(ck, { strategy: 'cache-only', cacheKey: ck });
         return {
           ok:
-            key === ck &&
+            cacheKey === ck &&
             r != null &&
             r.fromCache === true &&
             r.sizeBytes === 11,
-          data: { key, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
+          data: { cacheKey, fromCache: r?.fromCache, sizeBytes: r?.sizeBytes },
         };
       },
     },
@@ -5278,7 +5278,7 @@ export function TestRunnerScreen() {
           for (let i = 0; i < sizeBytes; i++) bytes[i] = i & 0xff;
 
           const url = `${TEST_SERVER}/put-binary-jsi/${Date.now()}.bin`;
-          const key = await mc.put(url, bytes);
+          const cacheKey = await mc.put(url, bytes);
 
           // Snapshot the install state AFTER the first put so any
           // platform-specific eager install in `getTurboModule:`
@@ -5308,13 +5308,13 @@ export function TestRunnerScreen() {
           }
 
           return {
-            ok: writeBytesInstalled && bytesMatch && key === url,
+            ok: writeBytesInstalled && bytesMatch && cacheKey === url,
             data: {
               writeBytesInstalled,
               readBytesInstalled,
               sizeBytes: got?.length,
               bytesMatch,
-              key,
+              cacheKey,
             },
           };
         } finally {
@@ -5338,16 +5338,16 @@ export function TestRunnerScreen() {
         try {
           const handle = mc.get(TEST_URL_A);
           // Awaitable: same shape as the old Promise-returning API.
-          // Synchronous `.key` is available the moment the handle is
+          // Synchronous `.cacheKey` is available the moment the handle is
           // created - used for per-key event filtering on bindings
           // that don't have an O(1) native index yet.
-          const keyAtCreate = handle.key;
+          const keyAtCreate = handle.cacheKey;
           const result = await handle;
           return {
-            ok: !!result && result.key === keyAtCreate,
+            ok: !!result && result.cacheKey === keyAtCreate,
             data: {
               keyAtCreate,
-              resolvedKey: result?.key,
+              resolvedCacheKey: result?.cacheKey,
               fromCache: result?.fromCache,
               hasSrc: typeof result?.src === 'string' && result.src.length > 0,
               status: handle.status,
@@ -5385,7 +5385,7 @@ export function TestRunnerScreen() {
               // The contract carries bytes received as `sizeBytes` on progress.
               bytesReceived: e.sizeBytes ?? 0,
               totalBytes: e.totalBytes ?? 0,
-              keyMatches: e.key === handle.key,
+              keyMatches: e.cacheKey === handle.cacheKey,
             });
           });
           const result = await handle;
@@ -5429,10 +5429,10 @@ export function TestRunnerScreen() {
             oncePromise,
           ]);
           return {
-            ok: !!entry && completedEvent.key === handle.key,
+            ok: !!entry && completedEvent.cacheKey === handle.cacheKey,
             data: {
-              entryKey: entry?.key,
-              completedKey: completedEvent.key,
+              entryKey: entry?.cacheKey,
+              completedKey: completedEvent.cacheKey,
               completedType: completedEvent.type,
             },
           };
@@ -5515,7 +5515,7 @@ export function TestRunnerScreen() {
           );
           const elapsedMs = Date.now() - started;
           const sizes = results.map((r) => r?.sizeBytes ?? 0);
-          const keys = new Set(results.map((r) => r?.key ?? ''));
+          const keys = new Set(results.map((r) => r?.cacheKey ?? ''));
           return {
             ok:
               results.length === N &&
@@ -5614,11 +5614,11 @@ export function TestRunnerScreen() {
         }
       },
     },
-    // The imperative counterpart to the case above: `cache.cancelDownload(key)`
+    // The imperative counterpart to the case above: `cache.cancelDownload(cacheKey)`
     // is a statement about the download, so every caller sharing it loses it.
     {
       id: 'cache-cancel-download-stops-sharers',
-      label: 'cancelDownload(key) stops a download for every caller sharing it',
+      label: 'cancelDownload(cacheKey) stops a download for every caller sharing it',
       fn: async (): Promise<Result> => {
         const mc = await createTestCache({ name: `mctest-cache-cancel-${Date.now()}` });
         try {
@@ -5628,7 +5628,7 @@ export function TestRunnerScreen() {
           const startedAt = Date.now();
           const handles = Array.from({ length: K }, () => mc.get(url));
           await new Promise((r) => setTimeout(r, 250));
-          await mc.cancelDownload(handles[0]!.key);
+          await mc.cancelDownload(handles[0]!.cacheKey);
           const outcomes = await Promise.all(
             handles.map(async (h) => {
               try {
@@ -5641,7 +5641,7 @@ export function TestRunnerScreen() {
           );
           const elapsedMs = Date.now() - startedAt;
           const statuses = handles.map((h) => h.status);
-          const cached = await mc.has(handles[0]!.key);
+          const cached = await mc.has(handles[0]!.cacheKey);
           return {
             ok:
               outcomes.every((o) => o === 'AbortError') &&
@@ -5755,7 +5755,7 @@ export function TestRunnerScreen() {
           handle.setPriority('low');
           handle.setPriority('background');
           const entry = await handle;
-          return { ok: !!entry, data: { resolvedKey: entry?.key } };
+          return { ok: !!entry, data: { resolvedCacheKey: entry?.cacheKey } };
         } finally {
           await mc.destroy();
         }
@@ -5913,7 +5913,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         const id: VideoAssetId = 'faststart';
         const source: StreamingVideoSource = {
-          key: 'v-cold',
+          cacheKey: 'v-cold',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -5957,7 +5957,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         const id: VideoAssetId = 'faststart';
         const source: StreamingVideoSource = {
-          key: 'v-progress-parity',
+          cacheKey: 'v-progress-parity',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6010,7 +6010,7 @@ export function TestRunnerScreen() {
         await primeFullyCached(id, 'v-warm');
         await ctlReset();
         const source: StreamingVideoSource = {
-          key: 'v-warm',
+          cacheKey: 'v-warm',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6036,7 +6036,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         await ctlBlackhole(true);
         const source: StreamingVideoSource = {
-          key: 'v-offline',
+          cacheKey: 'v-offline',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6065,7 +6065,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         const id: VideoAssetId = 'slowstart';
         const source: StreamingVideoSource = {
-          key: 'v-slow',
+          cacheKey: 'v-slow',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
         };
@@ -6086,7 +6086,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         const id: VideoAssetId = 'webm';
         const source: StreamingVideoSource = {
-          key: 'v-webm',
+          cacheKey: 'v-webm',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
         };
@@ -6114,7 +6114,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         const id: VideoAssetId = 'long';
         const source: StreamingVideoSource = {
-          key: 'v-seek',
+          cacheKey: 'v-seek',
           url: assetUrl(id, 600),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6151,7 +6151,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         const id: VideoAssetId = 'faststart';
         const source: StreamingVideoSource = {
-          key: 'v-dl',
+          cacheKey: 'v-dl',
           url: assetUrl(id),
           mimeType: VIDEO_ASSETS[id].mimeType,
         };
@@ -6195,13 +6195,13 @@ export function TestRunnerScreen() {
         const bytesA = await assetBytes(idA);
         const bytesB = await assetBytes(idB);
         const a: StreamingVideoSource = {
-          key: 'v-multi-a',
+          cacheKey: 'v-multi-a',
           url: assetUrl(idA),
           mimeType: VIDEO_ASSETS[idA].mimeType,
           downloadMode: 'progressive',
         };
         const b: StreamingVideoSource = {
-          key: 'v-multi-b',
+          cacheKey: 'v-multi-b',
           url: assetUrl(idB),
           mimeType: VIDEO_ASSETS[idB].mimeType,
           downloadMode: 'progressive',
@@ -6274,7 +6274,7 @@ export function TestRunnerScreen() {
         // idle-wait short), yet the fetch-ahead window is still filling at the
         // ~1 s unmount, so the teardown is genuinely mid-download.
         const source: StreamingVideoSource = {
-          key: 'v-teardown',
+          cacheKey: 'v-teardown',
           url: assetUrl(id, 2500),
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6335,14 +6335,14 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
-        const key = 'v5-1';
+        const cacheKey = 'v5-1';
         const url = assetUrl(id);
         const fileBytes = await assetBytes(id);
         const TARGET = 256 * 1024;
-        await backend.prefetchStream(url, { cacheKey: key, prefetchBytes: TARGET });
-        const cached = await waitCachedBytes(backend, key, TARGET);
+        await backend.prefetchStream(url, { cacheKey: cacheKey, prefetchBytes: TARGET });
+        const cached = await waitCachedBytes(backend, cacheKey, TARGET);
         const settled = await assertRequestsSettled(mediaPath(id));
-        const ranges = await backend.getBufferedRanges(key);
+        const ranges = await backend.getBufferedRanges(cacheKey);
         const rangesOk = ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
@@ -6374,17 +6374,17 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
-        const key = 'v5-2';
+        const cacheKey = 'v5-2';
         const url = assetUrl(id);
         const fileBytes = await assetBytes(id);
         const durationSec = VIDEO_ASSETS[id].approxDurationSec;
         const SECONDS = 5;
         // Lower bound: a quarter of the naive proportional estimate (native formula).
         const minExpected = Math.floor((fileBytes * SECONDS) / durationSec / 4);
-        await backend.prefetchStream(url, { cacheKey: key, prefetchSeconds: SECONDS });
-        const cached = await waitCachedBytes(backend, key, minExpected);
+        await backend.prefetchStream(url, { cacheKey: cacheKey, prefetchSeconds: SECONDS });
+        const cached = await waitCachedBytes(backend, cacheKey, minExpected);
         const settled = await assertRequestsSettled(mediaPath(id));
-        const ranges = await backend.getBufferedRanges(key);
+        const ranges = await backend.getBufferedRanges(cacheKey);
         const rangesOk = ranges[0]?.fromBytes === 0;
         const ok =
           rangesOk &&
@@ -6421,15 +6421,15 @@ export function TestRunnerScreen() {
         try {
           await ctlReset();
           const id: VideoAssetId = 'long';
-          const key = 'v5-3';
+          const cacheKey = 'v5-3';
           const url = assetUrl(id);
           const fileBytes = await assetBytes(id);
           // No per-call prefetch opts → the session inherits the cache-level
           // default. Only the cacheKey is supplied (it's not a prefetch opt, so
           // prefetchBytes still falls back to config_.videoPrefetch).
-          await cache.prefetchStream(url, { cacheKey: key });
-          const cached = await waitCachedBytes(cache, key, TARGET);
-          const ranges = await cache.getBufferedRanges(key);
+          await cache.prefetchStream(url, { cacheKey: cacheKey });
+          const cached = await waitCachedBytes(cache, cacheKey, TARGET);
+          const ranges = await cache.getBufferedRanges(cacheKey);
           const settled = await assertRequestsSettled(mediaPath(id));
           const ok =
             ranges[0]?.fromBytes === 0 &&
@@ -6464,15 +6464,15 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const id: VideoAssetId = 'long';
-        const key = 'v5-6';
+        const cacheKey = 'v5-6';
         const url = assetUrl(id);
         const HEAD = 512 * 1024;
-        await backend.prefetchStream(url, { cacheKey: key, prefetchBytes: HEAD });
-        const warmed = await waitCachedBytes(backend, key, HEAD);
+        await backend.prefetchStream(url, { cacheKey: cacheKey, prefetchBytes: HEAD });
+        const warmed = await waitCachedBytes(backend, cacheKey, HEAD);
         await sleep(500);
         await ctlReset(); // count only requests issued DURING play
         const source: StreamingVideoSource = {
-          key,
+          cacheKey,
           url,
           mimeType: VIDEO_ASSETS[id].mimeType,
           downloadMode: 'progressive',
@@ -6526,7 +6526,7 @@ export function TestRunnerScreen() {
         await ctlReset();
         const id: VideoAssetId = 'hls';
         const url = assetUrl(id);
-        const source: StreamingVideoSource = { key: url, url, format: 'hls' };
+        const source: StreamingVideoSource = { cacheKey: url, url, format: 'hls' };
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
           const live = await waitFor(
             () => events.loaded && events.maxTime >= 1,
@@ -6569,7 +6569,7 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const url = assetUrl('hls' as VideoAssetId);
-        const source: StreamingVideoSource = { key: url, url, format: 'hls' };
+        const source: StreamingVideoSource = { cacheKey: url, url, format: 'hls' };
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
           // Two pushes, not one: the manifest is itself a cached member, so a
           // single push proves only that the hook fired on it. The second is
@@ -6614,7 +6614,7 @@ export function TestRunnerScreen() {
         const id: VideoAssetId = 'hls';
         const url = assetUrl(id);
         const source: StreamingVideoSource = {
-          key: url,
+          cacheKey: url,
           url,
           format: 'hls',
           options: { bitrate: 'highest' },
@@ -6652,7 +6652,7 @@ export function TestRunnerScreen() {
       },
     },
     {
-      // V3.11 - custom cacheKey: an HLS `source.key` that differs from the URL
+      // V3.11 - custom cacheKey: an HLS `source.cacheKey` that differs from the URL
       // becomes the composite parent identity. Members land under the key, NOT
       // under the manifest URL. Mirrors web adaptive-playback.spec V3.11.
       id: 'video-hls-custom-cachekey',
@@ -6661,14 +6661,14 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const url = assetUrl('hls');
-        const key = `logical-hls-${Date.now()}`;
-        const source: StreamingVideoSource = { key, url, format: 'hls' };
+        const cacheKey = `logical-hls-${Date.now()}`;
+        const source: StreamingVideoSource = { cacheKey, url, format: 'hls' };
         return withVideo({ kind: 'stream', source }, async ({ events, waitFor }) => {
           const live = await waitFor(
             () => events.loaded && events.maxTime >= 1,
             45000,
           );
-          const underKey = (await compositeList(backend, key)).map((m) => m.id);
+          const underKey = (await compositeList(backend, cacheKey)).map((m) => m.id);
           const underUrl = await compositeList(backend, url);
           const hasPlaylist = underKey.some((i) => i.includes('.m3u8') || i === 'manifest');
           const hasSegment = underKey.some((i) => i.includes('.ts'));
@@ -6688,7 +6688,7 @@ export function TestRunnerScreen() {
     },
     {
       // V3.12 - custom cacheKey shares distinct manifest URLs: two plays with the
-      // SAME `source.key` but DIFFERENT manifest URLs (query variants) resolve to
+      // SAME `source.cacheKey` but DIFFERENT manifest URLs (query variants) resolve to
       // one composite entry, so the warm replay re-fetches ZERO .ts segments -
       // proving URL ≠ identity end-to-end. Mirrors web V3.12.
       id: 'video-hls-custom-cachekey-shared',
@@ -6697,15 +6697,15 @@ export function TestRunnerScreen() {
         await backend.clear();
         await ctlReset();
         const url = assetUrl('hls');
-        const key = `shared-hls-${Date.now()}`;
+        const cacheKey = `shared-hls-${Date.now()}`;
         const sourceA: StreamingVideoSource = {
-          key,
+          cacheKey,
           url: `${url}?sig=a`,
           format: 'hls',
           options: { bitrate: 'highest' },
         };
         const sourceB: StreamingVideoSource = {
-          key,
+          cacheKey,
           url: `${url}?sig=b`,
           format: 'hls',
           options: { bitrate: 'highest' },
@@ -6717,7 +6717,7 @@ export function TestRunnerScreen() {
             let segs = 0;
             const start = Date.now();
             while (Date.now() - start < 45000) {
-              const members = await compositeList(backend, key);
+              const members = await compositeList(backend, cacheKey);
               segs = members.filter((m) => m.id.includes('.ts') && m.present).length;
               if (segs >= 5) break;
               await sleep(500);
@@ -6769,7 +6769,7 @@ export function TestRunnerScreen() {
         const id: VideoAssetId = 'dash';
         const url = assetUrl(id);
         const source: StreamingVideoSource = {
-          key: url,
+          cacheKey: url,
           url,
           format: 'dash',
           options: { bitrate: 'lowest' },

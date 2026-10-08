@@ -6,7 +6,7 @@ const DEFAULT_DB_NAME = `${DEFAULT_CACHE_NAME}-index`;
 const BLOBS_STORE = "blobs";
 const ENTRIES_STORE = "entries";
 const CHUNKS_STORE = "chunks";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export interface IndexedDBIndexConfig {
   /** IDB database name for the index (kept separate from the data DB). */
@@ -26,7 +26,7 @@ export interface IndexedDBIndexConfig {
  *  - `blobs`   - tier-0 string KV (sidecars, the legacy index blob key).
  *  - `entries` - tier-1, one `CacheEntry` per key, indexed on `lastAccessedAt`
  *                (for future query/eviction pushdown, design §9.4 tier 3).
- *  - `chunks`  - tier-2, keyed `[parentKey, chunkId]`, indexed on `parentKey`.
+ *  - `chunks`  - tier-2, keyed `[parentCacheKey, chunkId]`, indexed on `parentCacheKey`.
  */
 export class IndexedDBIndexAdapter implements IndexAdapter {
   readonly capabilities: IndexCapabilities = {
@@ -48,20 +48,27 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
     if (!this.dbPromise) {
       this.dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(this.dbName, DB_VERSION);
-        request.onupgradeneeded = () => {
+        request.onupgradeneeded = (event) => {
           const db = request.result;
+          // v1 keyed entries on `key` / chunks on `parentKey`; those stores
+          // cannot be re-keyed in place, so they are dropped and start empty.
+          if (event.oldVersion < 2) {
+            for (const name of [ENTRIES_STORE, CHUNKS_STORE]) {
+              if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+            }
+          }
           if (!db.objectStoreNames.contains(BLOBS_STORE)) {
             db.createObjectStore(BLOBS_STORE);
           }
           if (!db.objectStoreNames.contains(ENTRIES_STORE)) {
-            const entries = db.createObjectStore(ENTRIES_STORE, { keyPath: "key" });
+            const entries = db.createObjectStore(ENTRIES_STORE, { keyPath: "cacheKey" });
             entries.createIndex("lastAccessedAt", "lastAccessedAt", { unique: false });
           }
           if (!db.objectStoreNames.contains(CHUNKS_STORE)) {
             const chunks = db.createObjectStore(CHUNKS_STORE, {
-              keyPath: ["parentKey", "chunkId"],
+              keyPath: ["parentCacheKey", "chunkId"],
             });
-            chunks.createIndex("parentKey", "parentKey", { unique: false });
+            chunks.createIndex("parentCacheKey", "parentCacheKey", { unique: false });
           }
         };
         request.onsuccess = () => resolve(request.result);
@@ -84,38 +91,38 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 0 - blob KV (sidecars, legacy index key) ──
-  async getBlob(key: string): Promise<string | null> {
+  async getBlob(cacheKey: string): Promise<string | null> {
     const store = await this.store(BLOBS_STORE, "readonly");
-    const value = await this.wrap(store.get(key));
+    const value = await this.wrap(store.get(cacheKey));
     return typeof value === "string" ? value : null;
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
+  async setBlob(cacheKey: string, value: string): Promise<void> {
     const store = await this.store(BLOBS_STORE, "readwrite");
-    await this.wrap(store.put(value, key));
+    await this.wrap(store.put(value, cacheKey));
   }
 
-  async deleteBlob(key: string): Promise<void> {
+  async deleteBlob(cacheKey: string): Promise<void> {
     const store = await this.store(BLOBS_STORE, "readwrite");
-    await this.wrap(store.delete(key));
+    await this.wrap(store.delete(cacheKey));
   }
 
   // ── Tier 1 - per-entry records ──
-  async getEntry(key: string): Promise<CacheEntry | null> {
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
     const store = await this.store(ENTRIES_STORE, "readonly");
-    const value = await this.wrap(store.get(key));
+    const value = await this.wrap(store.get(cacheKey));
     return (value as CacheEntry | undefined) ?? null;
   }
 
   async putEntry(entry: CacheEntry): Promise<void> {
     const store = await this.store(ENTRIES_STORE, "readwrite");
-    // keyPath is `key`; clone to a plain object so structured-clone succeeds.
+    // keyPath is `cacheKey`; clone to a plain object so structured-clone succeeds.
     await this.wrap(store.put({ ...entry }));
   }
 
-  async deleteEntry(key: string): Promise<void> {
+  async deleteEntry(cacheKey: string): Promise<void> {
     const store = await this.store(ENTRIES_STORE, "readwrite");
-    await this.wrap(store.delete(key));
+    await this.wrap(store.delete(cacheKey));
   }
 
   async *iterate(): AsyncIterable<CacheEntry> {
@@ -127,23 +134,23 @@ export class IndexedDBIndexAdapter implements IndexAdapter {
   }
 
   // ── Tier 2 - per-chunk records ──
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
     const store = await this.store(CHUNKS_STORE, "readwrite");
-    await this.wrap(store.put({ parentKey, chunkId, ...meta }));
+    await this.wrap(store.put({ parentCacheKey, chunkId, ...meta }));
   }
 
-  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
+  async deleteChunk(parentCacheKey: string, chunkId: string): Promise<void> {
     const store = await this.store(CHUNKS_STORE, "readwrite");
-    await this.wrap(store.delete([parentKey, chunkId]));
+    await this.wrap(store.delete([parentCacheKey, chunkId]));
   }
 
-  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
+  async getChunks(parentCacheKey: string): Promise<Record<string, ChunkMeta>> {
     const store = await this.store(CHUNKS_STORE, "readonly");
-    const index = store.index("parentKey");
-    const rows = await this.wrap(index.getAll(IDBKeyRange.only(parentKey)));
+    const index = store.index("parentCacheKey");
+    const rows = await this.wrap(index.getAll(IDBKeyRange.only(parentCacheKey)));
     const out: Record<string, ChunkMeta> = {};
-    for (const row of rows as Array<ChunkMeta & { parentKey: string; chunkId: string }>) {
-      const { parentKey: _p, chunkId, ...meta } = row;
+    for (const row of rows as Array<ChunkMeta & { parentCacheKey: string; chunkId: string }>) {
+      const { parentCacheKey: _p, chunkId, ...meta } = row;
       out[chunkId] = meta;
     }
     return out;

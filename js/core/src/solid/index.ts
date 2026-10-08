@@ -52,5 +52,5 @@ export type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";

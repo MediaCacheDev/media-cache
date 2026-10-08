@@ -95,8 +95,8 @@ function isForbiddenError(err: unknown): boolean {
   return /\b403\b|forbidden/i.test(msg);
 }
 
-async function callResolver(resolver: SignedUrlResolver, key: string): Promise<{ url?: string } | null> {
-  const raw = await resolver(key);
+async function callResolver(resolver: SignedUrlResolver, cacheKey: string): Promise<{ url?: string } | null> {
+  const raw = await resolver(cacheKey);
   if (!raw) return null;
   if (typeof raw === 'string') return { url: raw };
   return raw;
@@ -231,7 +231,7 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     // still happens natively at fetch time, so a mismatch only affects per-key
     // event filtering for `includeQueryString: false`; pass a `cacheKey` for
     // precise filtering there.
-    const key = options.cacheKey ?? url;
+    const cacheKey = options.cacheKey ?? url;
     // Identity for this one fetch, so `handle.cancel()` withdraws *this* caller:
     // several handles on the same key share one download natively, and without
     // an id the first cancel would abort it for all of them.
@@ -241,25 +241,25 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
 
     const handle = new Handle({
       url,
-      key,
+      cacheKey,
       promise,
       log: this._log,
       cancelFetch: () => {
         withdrawn = true;
-        return this._plugin.cancelDownload({ cacheId: this._cacheId, key, requestId });
+        return this._plugin.cancelDownload({ cacheId: this._cacheId, cacheKey, requestId });
       },
       setPriority: (priority) =>
-        this._plugin.setPriority({ cacheId: this._cacheId, key, priority: PRIORITY_MAP[priority] ?? 1 }),
+        this._plugin.setPriority({ cacheId: this._cacheId, cacheKey, priority: PRIORITY_MAP[priority] ?? 1 }),
       subscribe: (eventType, cb) => this._subscribe(eventType, cb),
-      registerCadence: (eventType, everyMs) => this._registerCadence(eventType, key, everyMs),
+      registerCadence: (eventType, everyMs) => this._registerCadence(eventType, cacheKey, everyMs),
     });
 
-    let live = this._liveHandles.get(key);
-    if (!live) this._liveHandles.set(key, (live = new Set()));
+    let live = this._liveHandles.get(cacheKey);
+    if (!live) this._liveHandles.set(cacheKey, (live = new Set()));
     live.add(handle);
     const forget = () => {
       live.delete(handle);
-      if (live.size === 0 && this._liveHandles.get(key) === live) this._liveHandles.delete(key);
+      if (live.size === 0 && this._liveHandles.get(cacheKey) === live) this._liveHandles.delete(cacheKey);
     };
     promise.then(forget, forget);
     return handle;
@@ -301,7 +301,7 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
         move: file.move === true,
         options: wireOptions,
       });
-      return res.key;
+      return res.cacheKey;
     }
 
     const bytes = data as ArrayBuffer | Uint8Array | string;
@@ -311,55 +311,55 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
       data: typeof bytes === 'string' ? bytes : toBase64(bytes),
       options: wireOptions,
     });
-    return res.key;
+    return res.cacheKey;
   }
 
   // ── Lookup ─────────────────────────────────────────────────────────────
 
-  async has(urlOrKey: string): Promise<boolean> {
-    return (await this._plugin.has({ cacheId: this._cacheId, key: urlOrKey })).value;
+  async has(urlOrCacheKey: string): Promise<boolean> {
+    return (await this._plugin.has({ cacheId: this._cacheId, cacheKey: urlOrCacheKey })).value;
   }
 
-  getEntry(key: string): Promise<CacheEntry | null> {
-    return this._plugin.getEntry({ cacheId: this._cacheId, key });
+  getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    return this._plugin.getEntry({ cacheId: this._cacheId, cacheKey });
   }
 
   async listAll(): Promise<CacheEntry[]> {
     return (await this._plugin.listAll({ cacheId: this._cacheId })).entries;
   }
 
-  async listChunks(key: string): Promise<CacheEntry[]> {
-    return (await this._plugin.listChunks({ cacheId: this._cacheId, key })).entries;
+  async listChunks(cacheKey: string): Promise<CacheEntry[]> {
+    return (await this._plugin.listChunks({ cacheId: this._cacheId, cacheKey })).entries;
   }
 
   async resolveCacheKey(
     url: string,
     options: { cacheKey?: string; includeQueryString?: boolean } = {},
   ): Promise<string> {
-    return (await this._plugin.resolveCacheKey({ cacheId: this._cacheId, url, ...options })).key;
+    return (await this._plugin.resolveCacheKey({ cacheId: this._cacheId, url, ...options })).cacheKey;
   }
 
-  async getTotalSize(key: string): Promise<number> {
-    return (await this._plugin.getTotalSize({ cacheId: this._cacheId, key })).size;
+  async getTotalSize(cacheKey: string): Promise<number> {
+    return (await this._plugin.getTotalSize({ cacheId: this._cacheId, cacheKey })).size;
   }
 
-  async getBufferedRanges(key: string): Promise<ByteRange[]> {
-    return (await this._plugin.getBufferedRanges({ cacheId: this._cacheId, key })).ranges;
+  async getBufferedRanges(cacheKey: string): Promise<ByteRange[]> {
+    return (await this._plugin.getBufferedRanges({ cacheId: this._cacheId, cacheKey })).ranges;
   }
 
-  async readRange(key: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
-    const { data } = await this._plugin.readRange({ cacheId: this._cacheId, key, fromBytes, toBytes });
+  async readRange(cacheKey: string, fromBytes: number, toBytes: number): Promise<ArrayBuffer | null> {
+    const { data } = await this._plugin.readRange({ cacheId: this._cacheId, cacheKey, fromBytes, toBytes });
     return data == null ? null : base64ToArrayBuffer(data);
   }
 
   // ── Negative cache ─────────────────────────────────────────────────────
 
-  async getFailure(urlOrKey: string): Promise<FailureRecord | null> {
-    return (await this._plugin.getFailure({ cacheId: this._cacheId, urlOrKey })).record;
+  async getFailure(urlOrCacheKey: string): Promise<FailureRecord | null> {
+    return (await this._plugin.getFailure({ cacheId: this._cacheId, urlOrCacheKey })).record;
   }
 
-  async clearFailure(urlOrKey: string): Promise<boolean> {
-    return (await this._plugin.clearFailure({ cacheId: this._cacheId, urlOrKey })).cleared;
+  async clearFailure(urlOrCacheKey: string): Promise<boolean> {
+    return (await this._plugin.clearFailure({ cacheId: this._cacheId, urlOrCacheKey })).cleared;
   }
 
   async clearFailures(): Promise<number> {
@@ -368,8 +368,8 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
 
   // ── Invalidation / pinning ─────────────────────────────────────────────
 
-  invalidate(key: string): Promise<void> {
-    return this._plugin.invalidate({ cacheId: this._cacheId, key });
+  invalidate(cacheKey: string): Promise<void> {
+    return this._plugin.invalidate({ cacheId: this._cacheId, cacheKey });
   }
 
   async invalidateMany(keys: string[]): Promise<number> {
@@ -381,12 +381,12 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     return (await this._plugin.invalidateByTag({ cacheId: this._cacheId, tag })).count;
   }
 
-  pin(key: string): Promise<void> {
-    return this._plugin.pin({ cacheId: this._cacheId, key });
+  pin(cacheKey: string): Promise<void> {
+    return this._plugin.pin({ cacheId: this._cacheId, cacheKey });
   }
 
-  unpin(key: string): Promise<void> {
-    return this._plugin.unpin({ cacheId: this._cacheId, key });
+  unpin(cacheKey: string): Promise<void> {
+    return this._plugin.unpin({ cacheId: this._cacheId, cacheKey });
   }
 
   clear(): Promise<void> {
@@ -394,25 +394,25 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
   }
 
   /**
-   * Revoke the `blob:` URLs minted for `key`'s network-only results. A stored
+   * Revoke the `blob:` URLs minted for `cacheKey`'s network-only results. A stored
    * result's `src` is a file, so there is nothing else to free.
    */
-  async release(key: string): Promise<void> {
-    const urls = this._blobSrcs.get(key);
+  async release(cacheKey: string): Promise<void> {
+    const urls = this._blobSrcs.get(cacheKey);
     if (!urls) return;
     for (const url of urls) URL.revokeObjectURL(url);
-    this._blobSrcs.delete(key);
+    this._blobSrcs.delete(cacheKey);
   }
 
-  async setVideoEvictionMode(key: string, mode: VideoShape): Promise<boolean> {
-    return (await this._plugin.setVideoEvictionMode({ cacheId: this._cacheId, key, mode })).value;
+  async setVideoEvictionMode(cacheKey: string, mode: VideoShape): Promise<boolean> {
+    return (await this._plugin.setVideoEvictionMode({ cacheId: this._cacheId, cacheKey, mode })).value;
   }
 
   // ── Downloads ──────────────────────────────────────────────────────────
 
-  async cancelDownload(key: string): Promise<void> {
-    for (const handle of [...(this._liveHandles.get(key) ?? [])]) handle._markCancelled();
-    await this._plugin.cancelDownload({ cacheId: this._cacheId, key });
+  async cancelDownload(cacheKey: string): Promise<void> {
+    for (const handle of [...(this._liveHandles.get(cacheKey) ?? [])]) handle._markCancelled();
+    await this._plugin.cancelDownload({ cacheId: this._cacheId, cacheKey });
   }
 
   async cancelAllDownloads(): Promise<void> {
@@ -423,15 +423,15 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
   }
 
   /**
-   * Queue a download for `key` without waiting on it - optionally just the
+   * Queue a download for `cacheKey` without waiting on it - optionally just the
    * byte window `[fromBytes, toBytes)`.
    */
   enqueueDownload(
-    key: string,
+    cacheKey: string,
     url: string,
     options: { fromBytes?: number; toBytes?: number; priority?: DownloadPriority } = {},
   ): Promise<void> {
-    return this._plugin.enqueueDownload({ cacheId: this._cacheId, key, url, ...options });
+    return this._plugin.enqueueDownload({ cacheId: this._cacheId, cacheKey, url, ...options });
   }
 
   // ── Stats / maintenance ────────────────────────────────────────────────
@@ -548,45 +548,45 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
 
   // ── Composite / video members ──────────────────────────────────────────
 
-  composite(parentKey: string): CompositeEntry {
+  composite(parentCacheKey: string): CompositeEntry {
     const cacheId = this._cacheId;
     const plugin = this._plugin;
     return {
-      parentKey,
+      parentCacheKey,
       async write(memberId, data, ttlSec) {
         await plugin.compositeWriteMember({
           cacheId,
-          parentKey,
+          parentCacheKey,
           memberId,
           data: toBase64(data),
           ...(ttlSec != null ? { ttlSec } : {}),
         });
       },
       async read(memberId) {
-        const { data } = await plugin.compositeReadMember({ cacheId, parentKey, memberId });
+        const { data } = await plugin.compositeReadMember({ cacheId, parentCacheKey, memberId });
         return data == null ? null : base64ToArrayBuffer(data);
       },
       async has(memberId) {
-        return (await plugin.compositeHasMember({ cacheId, parentKey, memberId })).value;
+        return (await plugin.compositeHasMember({ cacheId, parentCacheKey, memberId })).value;
       },
       async list(): Promise<CompositeMemberInfo[]> {
-        return (await plugin.compositeListMembers({ cacheId, parentKey })).members;
+        return (await plugin.compositeListMembers({ cacheId, parentCacheKey })).members;
       },
       evict(memberId) {
-        return plugin.compositeEvictMember({ cacheId, parentKey, memberId });
+        return plugin.compositeEvictMember({ cacheId, parentCacheKey, memberId });
       },
       writeChunk(offset, data) {
-        return plugin.compositeWriteChunk({ cacheId, key: parentKey, offset, data: toBase64(data) });
+        return plugin.compositeWriteChunk({ cacheId, cacheKey: parentCacheKey, offset, data: toBase64(data) });
       },
       async readChunk(offset, length) {
-        const { data } = await plugin.compositeReadChunk({ cacheId, key: parentKey, offset, length });
+        const { data } = await plugin.compositeReadChunk({ cacheId, cacheKey: parentCacheKey, offset, length });
         return data == null ? null : base64ToArrayBuffer(data);
       },
       async ranges() {
-        return (await plugin.compositeGetRanges({ cacheId, key: parentKey })).ranges;
+        return (await plugin.compositeGetRanges({ cacheId, cacheKey: parentCacheKey })).ranges;
       },
       evictChunk(offset, length) {
-        return plugin.compositeEvictChunk({ cacheId, key: parentKey, offset, length });
+        return plugin.compositeEvictChunk({ cacheId, cacheKey: parentCacheKey, offset, length });
       },
     };
   }
@@ -602,7 +602,7 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
     const range = (r?: ByteRange) => (r ? { fromBytes: r.fromBytes, toBytes: r.toBytes } : {});
     return {
       note: (url, isManifest) => plugin.videoMemberNote({ cacheId, storeId, url, isManifest }),
-      getParentKey: async () => (await plugin.videoMemberParentKey({ cacheId, storeId })).parentKey,
+      getParentCacheKey: async () => (await plugin.videoMemberParentCacheKey({ cacheId, storeId })).parentCacheKey,
       memberId: async (url, r) => (await plugin.videoMemberId({ cacheId, storeId, url, ...range(r) })).memberId,
       read: async (url, r) => {
         const { data } = await plugin.videoMemberRead({ cacheId, storeId, url, ...range(r) });
@@ -628,22 +628,22 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
    * first-class cache entry, fetched progressively as the session asks for it.
    */
   async stream(url: string, options: StreamingSessionOptions = {}): Promise<NativeStreamHandle> {
-    const key = options.cacheKey ?? url;
+    const cacheKey = options.cacheKey ?? url;
     const resolved = await this._forBridge(url, options);
     const cacheId = this._cacheId;
     const plugin = this._plugin;
     const { sessionId } = await plugin.createStreamingSession({
       cacheId,
-      key,
+      cacheKey,
       url: resolved.url,
       options: resolved.options,
     });
     let destroyed = false;
     return {
-      key,
+      cacheKey,
       sessionId,
-      getBufferedRanges: () => this.getBufferedRanges(key),
-      getTotalSize: () => this.getTotalSize(key),
+      getBufferedRanges: () => this.getBufferedRanges(cacheKey),
+      getTotalSize: () => this.getTotalSize(cacheKey),
       requestRange: (fromBytes, toBytes) => plugin.requestRange({ cacheId, sessionId, fromBytes, toBytes }),
       playerIdle: () => plugin.sessionPlayerIdle({ cacheId, sessionId }),
       destroy: async () => {
@@ -877,13 +877,13 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
       });
       // The plugins resolve an empty placeholder when the SDK's `get()`
       // returned null (e.g. network/403); normalising it lets the retry run.
-      if (!raw || !raw.key) return null;
+      if (!raw || !raw.cacheKey) return null;
       const { body, ...wire } = raw as CachedMediaWire & { body?: string };
       if (body === undefined) return attachBodyMethods(wire);
       const media = attachInMemoryBody(wire, base64ToArrayBuffer(body));
-      const owned = this._blobSrcs.get(media.key) ?? new Set<string>();
+      const owned = this._blobSrcs.get(media.cacheKey) ?? new Set<string>();
       owned.add(media.src);
-      this._blobSrcs.set(media.key, owned);
+      this._blobSrcs.set(media.cacheKey, owned);
       return media;
     } catch (e) {
       if (resolver && isForbiddenError(e)) return null;
@@ -935,10 +935,10 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
 
   /**
    * Register a subscriber's requested producer cadence for `eventType` on
-   * `key` (`null` = a global floor). No-op for non-progress types or a
+   * `cacheKey` (`null` = a global floor). No-op for non-progress types or a
    * non-positive `everyMs`.
    */
-  private _registerCadence(eventType: EventType, key: string | null, everyMs: number | undefined): () => void {
+  private _registerCadence(eventType: EventType, cacheKey: string | null, everyMs: number | undefined): () => void {
     const kind = EVENT_TO_PROGRESS_KIND[eventType];
     if (kind === undefined) return () => {};
     if (!this._cadence) {
@@ -950,18 +950,18 @@ export class NativeMediaCache implements MediaCache, PlayerHost {
           // swallow so the per-subscriber JS throttle still applies.
           const fn = plugin.setProgressCadence;
           if (typeof fn === 'function') {
-            void fn.call(plugin, { cacheId, kind: k, key: evKey, intervalMs, minBytes: -1 }).catch(() => {});
+            void fn.call(plugin, { cacheId, kind: k, cacheKey: evKey, intervalMs, minBytes: -1 }).catch(() => {});
           }
         },
         (k, evKey) => {
           const fn = plugin.clearProgressCadence;
           if (typeof fn === 'function') {
-            void fn.call(plugin, { cacheId, kind: k, key: evKey }).catch(() => {});
+            void fn.call(plugin, { cacheId, kind: k, cacheKey: evKey }).catch(() => {});
           }
         },
       );
     }
-    return this._cadence.register(kind, key, everyMs);
+    return this._cadence.register(kind, cacheKey, everyMs);
   }
 
   /**

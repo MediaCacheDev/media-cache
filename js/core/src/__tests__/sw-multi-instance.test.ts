@@ -26,7 +26,7 @@ vi.stubGlobal("fetch", networkFetch);
 
 // Import after mocking globals
 const { createMediaCacheSWHandler } = await import("../sw/handler.js");
-const { keyToUrl } = await import("../sw/key-to-url.js");
+const { cacheKeyToUrl } = await import("../sw/key-to-url.js");
 
 function makeFetchEvent(
   url: string,
@@ -61,7 +61,7 @@ describe("SW multi-instance routing", () => {
     });
 
     const cacheKey = "https://cdn.example.com/img.jpg";
-    cacheStore.set(keyToUrl(cacheKey), new Response("cached-data"));
+    cacheStore.set(cacheKeyToUrl(cacheKey), new Response("cached-data"));
 
     const fe = makeFetchEvent(cacheKey);
     handler(fe.event as any);
@@ -76,7 +76,7 @@ describe("SW multi-instance routing", () => {
     const handler = createMediaCacheSWHandler();
 
     const cacheKey = "https://cdn.example.com/img.jpg";
-    cacheStore.set(keyToUrl(cacheKey), new Response("cached-data"));
+    cacheStore.set(cacheKeyToUrl(cacheKey), new Response("cached-data"));
 
     const fe = makeFetchEvent(cacheKey);
     handler(fe.event as any);
@@ -95,7 +95,7 @@ describe("SW multi-instance routing", () => {
     });
 
     const cacheKey = "https://cdn.example.com/file.bin";
-    cacheStore.set(keyToUrl(cacheKey), new Response("default-cache"));
+    cacheStore.set(cacheKeyToUrl(cacheKey), new Response("default-cache"));
 
     const fe = makeFetchEvent(cacheKey);
     handler(fe.event as any);
@@ -115,7 +115,7 @@ describe("SW multi-instance routing", () => {
     });
 
     const cacheKey = "https://cdn.example.com/photo.jpg";
-    cacheStore.set(keyToUrl(cacheKey), new Response("image-data"));
+    cacheStore.set(cacheKeyToUrl(cacheKey), new Response("image-data"));
 
     const fe = makeFetchEvent(`${cacheKey}?__mc=images`);
     handler(fe.event as any);
@@ -128,8 +128,8 @@ describe("SW multi-instance routing", () => {
 
   it("request with __mc=video routes to instances.video storage", async () => {
     const videoStorage = {
-      read: vi.fn(async (key: string) =>
-        key === "https://cdn.example.com/clip.mp4"
+      read: vi.fn(async (cacheKey: string) =>
+        cacheKey === "https://cdn.example.com/clip.mp4"
           ? new Uint8Array([1, 2, 3]).buffer
           : null,
       ),
@@ -211,7 +211,7 @@ describe("SW multi-instance routing", () => {
     });
 
     const cacheKey = "https://other-cdn.example.com/photo.jpg";
-    cacheStore.set(keyToUrl(cacheKey), new Response("from-images"));
+    cacheStore.set(cacheKeyToUrl(cacheKey), new Response("from-images"));
 
     const fe = makeFetchEvent(`${cacheKey}?__mc=images`);
     handler(fe.event as any);

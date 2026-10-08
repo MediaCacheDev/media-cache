@@ -128,9 +128,9 @@ describe("ExpoStorageAdapter key paths", () => {
     "https://cdn.test/a/../../../../docs/x",
     "./..",
     "..",
-  ])("keeps %j inside the cache directory", (key) => {
+  ])("keeps %j inside the cache directory", (cacheKey) => {
     const { fs } = makeFakeExpoFS();
-    const uri = new ExpoStorageAdapter({ fs }).getFilePath(key);
+    const uri = new ExpoStorageAdapter({ fs }).getFilePath(cacheKey);
     expect(uri.startsWith(`${BASE}/`)).toBe(true);
     const segments = uri.slice(BASE.length + 1).split("/");
     expect(segments).not.toContain("..");

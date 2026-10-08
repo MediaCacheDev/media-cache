@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /**
  * Phase 1.7 - the Service Worker serves `206 Partial Content` directly from
  * bytes written by the composite primitive (the same RangeStore that
- * `cache.get(url, { range })` and `cache.composite(key).writeChunk()` populate).
+ * `cache.get(url, { range })` and `cache.composite(cacheKey).writeChunk()` populate).
  * A range fully covered by cached bytes is served with no network round-trip.
  */
 

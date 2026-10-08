@@ -1,10 +1,10 @@
 import {
-  subscribeKeyThrottled,
+  subscribeCacheKeyThrottled,
   type CacheSnapshot,
   type DownloadState,
   type StoreEntry,
   type ResolveOptions,
-  type SubscribeKeyOptions,
+  type SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import { getOrCreateDefaultStore } from "../cache-registry.js";
 import type { PreactHooks } from "./types.js";
@@ -45,30 +45,30 @@ export function useCacheState(
 /**
  * Preact hook that tracks a single download by cache key.
  *
- * Subscribes via {@link CacheStore.subscribeKey} so the listener
+ * Subscribes via {@link CacheStore.subscribeCacheKey} so the listener
  * only fires for events that touch this specific key. Pass `opts`
- * to coalesce re-renders ({@link SubscribeKeyOptions}); terminal
+ * to coalesce re-renders ({@link SubscribeCacheKeyOptions}); terminal
  * state transitions are passed through by default.
  */
 export function useCacheDownload(
   cache: MediaCache,
-  key: string,
-  opts?: SubscribeKeyOptions,
+  cacheKey: string,
+  opts?: SubscribeCacheKeyOptions,
   hooks?: PreactHooks,
 ): DownloadState | null {
   const store = getOrCreateDefaultStore(cache);
-  if (!hooks) return store.getDownload(key);
+  if (!hooks) return store.getDownload(cacheKey);
 
   const { useState, useEffect, useRef } = hooks;
-  const [state, setState] = useState<DownloadState | null>(store.getDownload(key));
+  const [state, setState] = useState<DownloadState | null>(store.getDownload(cacheKey));
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
   useEffect(() => {
-    return subscribeKeyThrottled(store, key, () => {
-      setState(store.getDownload(key));
+    return subscribeCacheKeyThrottled(store, cacheKey, () => {
+      setState(store.getDownload(cacheKey));
     }, optsRef.current);
-  }, [store, key]);
+  }, [store, cacheKey]);
 
   return state;
 }
@@ -80,48 +80,48 @@ export function useCacheDownload(
  *
  * Auto-triggers `store.resolve()` on mount if the entry isn't
  * cached and no download is in flight. Subscribes via
- * {@link CacheStore.subscribeKey} so other keys' events are
+ * {@link CacheStore.subscribeCacheKey} so other keys' events are
  * skipped.
  */
 export function useCachedEntry(
   cache: MediaCache,
-  urlOrKey: string | null | undefined,
+  urlOrCacheKey: string | null | undefined,
   options?: ResolveOptions,
   hooks?: PreactHooks,
 ): StoreEntry | null {
   const store = getOrCreateDefaultStore(cache);
-  const explicitKey = options?.cacheKey ?? urlOrKey ?? null;
+  const explicitCacheKey = options?.cacheKey ?? urlOrCacheKey ?? null;
 
   if (!hooks) {
-    return explicitKey ? store.getSnapshot().entries[explicitKey] ?? null : null;
+    return explicitCacheKey ? store.getSnapshot().entries[explicitCacheKey] ?? null : null;
   }
 
   const { useState, useEffect, useRef } = hooks;
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const initial = explicitKey ? store.getSnapshot().entries[explicitKey] ?? null : null;
+  const initial = explicitCacheKey ? store.getSnapshot().entries[explicitCacheKey] ?? null : null;
   const [entry, setEntry] = useState<StoreEntry | null>(initial);
 
   useEffect(() => {
-    if (!explicitKey) {
+    if (!explicitCacheKey) {
       setEntry(null);
       return;
     }
-    setEntry(store.getSnapshot().entries[explicitKey] ?? null);
-    return store.subscribeKey(explicitKey, () => {
-      setEntry(store.getSnapshot().entries[explicitKey] ?? null);
+    setEntry(store.getSnapshot().entries[explicitCacheKey] ?? null);
+    return store.subscribeCacheKey(explicitCacheKey, () => {
+      setEntry(store.getSnapshot().entries[explicitCacheKey] ?? null);
     });
-  }, [store, explicitKey]);
+  }, [store, explicitCacheKey]);
 
   useEffect(() => {
-    if (!urlOrKey) return;
-    const key = optionsRef.current?.cacheKey ?? urlOrKey;
+    if (!urlOrCacheKey) return;
+    const cacheKey = optionsRef.current?.cacheKey ?? urlOrCacheKey;
     if (entry?.complete && entry.src !== null) return;
-    const dl = store.getDownload(key);
+    const dl = store.getDownload(cacheKey);
     if (dl?.status === "downloading" || dl?.status === "pending") return;
-    store.resolve(urlOrKey, optionsRef.current);
-  }, [store, urlOrKey, entry?.complete, entry?.src]);
+    store.resolve(urlOrCacheKey, optionsRef.current);
+  }, [store, urlOrCacheKey, entry?.complete, entry?.src]);
 
   return entry;
 }

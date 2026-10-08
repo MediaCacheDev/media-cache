@@ -37,7 +37,7 @@ import type { VideoPlaybackProps } from './video-playback';
 import { CacheBackendContext } from './backend-context';
 
 export interface StreamingVideoSource {
-  key: string;
+  cacheKey: string;
   url: string;
   downloadMode?: DownloadMode;
   cacheStrategy?: CacheStrategy;
@@ -110,7 +110,7 @@ export interface StreamingVideoProps extends VideoPlaybackProps {
 
 interface NativeProps {
   source: {
-    key: string;
+    cacheKey: string;
     url: string;
     downloadMode: string;
     cacheStrategy: string;
@@ -205,7 +205,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
         );
         const evictionMode = videoEvictionMode ?? source.videoEvictionMode;
         return {
-          key: source.key,
+          cacheKey: source.cacheKey,
           url: source.url,
           downloadMode: source.downloadMode ?? 'progressive',
           cacheStrategy,
@@ -223,7 +223,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       try {
         const ts = await mediaCacheModule.getTotalSize(
           cacheInstanceId,
-          source.key,
+          source.cacheKey,
         );
         if (typeof ts === 'number' && ts > 0) {
           totalSizeRef.current = ts;
@@ -231,7 +231,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
       } catch {
         // leave the last known value in place
       }
-    }, [cacheInstanceId, source.key]);
+    }, [cacheInstanceId, source.cacheKey]);
 
     useImperativeHandle(
       ref,
@@ -246,7 +246,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
           try {
             const ranges = (await mediaCacheModule.getBufferedRanges(
               cacheInstanceId,
-              source.key,
+              source.cacheKey,
             )) as ByteRange[];
             // Opportunistically learn the resource size while we're here so the
             // synchronous `totalSize` getter has a value once playback starts.
@@ -262,7 +262,7 @@ export const StreamingVideo = forwardRef<StreamingVideoHandle, StreamingVideoPro
           return totalSizeRef.current;
         },
       }),
-      [cacheInstanceId, source.key, refreshTotalSize],
+      [cacheInstanceId, source.cacheKey, refreshTotalSize],
     );
 
     const handleLoad = useCallback(

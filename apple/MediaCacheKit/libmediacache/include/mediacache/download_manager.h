@@ -222,7 +222,7 @@ public:
      * gated on `emitter->hasListenersFor(DownloadProgress, key)` - when
      * nobody is subscribed (cache-level or per-key), the per-chunk
      * `CacheEvent` allocation is skipped entirely. SDK facades can hook
-     * `emitter.onForKey(DownloadProgress, key, fn)` to build per-handle
+     * `emitter.onForCacheKey(DownloadProgress, cacheKey, fn)` to build per-handle
      * progress without paying any cost when there are no observers.
      *
      * Pass `nullptr` to detach. Caller must outlive the DownloadManager.

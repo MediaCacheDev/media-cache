@@ -101,7 +101,7 @@ export interface AdaptiveEventMap {
 }
 
 export interface AdaptiveStreamHandle {
-  readonly key: string;
+  readonly cacheKey: string;
   readonly format: AdaptiveFormat;
   readonly totalSize: number;
   readonly playing: boolean;
@@ -238,10 +238,10 @@ export function createAdaptiveStream(
         `Pass an explicit \`format\` of "hls" or "dash".`,
     );
   }
-  const key = config.cacheKey ?? config.url;
+  const cacheKey = config.cacheKey ?? config.url;
   const pref = parseBitrate(config.bitrate);
   // Thread an explicit cacheKey into the loader/interceptor so the composite
-  // parent identity is `key` (distinct manifest URLs can share one video entry);
+  // parent identity is `cacheKey` (distinct manifest URLs can share one video entry);
   // the URL is still used for fetches. Omit when no custom key was given so the
   // store keeps deriving the parent from the manifest URL (legacy).
   const cacheOptions = config.cacheKey
@@ -464,7 +464,7 @@ export function createAdaptiveStream(
   }
 
   return {
-    key,
+    cacheKey,
     format,
     get player() {
       return hls ?? dashPlayer;

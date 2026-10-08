@@ -32,34 +32,34 @@ export class MemoryReadCache {
     this.maxSize = config.maxBytes ?? DEFAULT_MAX_BYTES;
   }
 
-  read(key: string): ArrayBuffer | null {
-    const data = this.cache.get(key);
+  read(cacheKey: string): ArrayBuffer | null {
+    const data = this.cache.get(cacheKey);
     if (!data) return null;
 
     // LRU touch: delete + re-insert to move to end
-    this.cache.delete(key);
-    this.cache.set(key, data);
+    this.cache.delete(cacheKey);
+    this.cache.set(cacheKey, data);
     return data;
   }
 
-  write(key: string, data: ArrayBuffer): void {
-    const existing = this.cache.get(key);
+  write(cacheKey: string, data: ArrayBuffer): void {
+    const existing = this.cache.get(cacheKey);
     if (existing) {
       this.currentSize -= existing.byteLength;
-      this.cache.delete(key);
+      this.cache.delete(cacheKey);
     }
 
     this.evictUntilFits(data.byteLength);
 
-    this.cache.set(key, data);
+    this.cache.set(cacheKey, data);
     this.currentSize += data.byteLength;
   }
 
-  delete(key: string): void {
-    const data = this.cache.get(key);
+  delete(cacheKey: string): void {
+    const data = this.cache.get(cacheKey);
     if (data) {
       this.currentSize -= data.byteLength;
-      this.cache.delete(key);
+      this.cache.delete(cacheKey);
     }
   }
 
@@ -105,37 +105,37 @@ export function createMemoryReadCacheAdapter(
   inner: StorageAdapter,
   memCache: MemoryReadCache,
 ): StorageAdapter {
-  function isRangeKey(key: string): boolean {
-    return RANGE_KEY_PATTERN.test(key);
+  function isRangeKey(cacheKey: string): boolean {
+    return RANGE_KEY_PATTERN.test(cacheKey);
   }
 
   const adapter: StorageAdapter = {
-    async read(key: string): Promise<ArrayBuffer | null> {
-      if (!isRangeKey(key)) {
-        const cached = memCache.read(key);
+    async read(cacheKey: string): Promise<ArrayBuffer | null> {
+      if (!isRangeKey(cacheKey)) {
+        const cached = memCache.read(cacheKey);
         if (cached) return cached;
       }
-      return inner.read(key);
+      return inner.read(cacheKey);
     },
 
-    async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
-      await inner.write(key, data, options);
-      if (!isRangeKey(key)) {
-        memCache.write(key, data);
+    async write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+      await inner.write(cacheKey, data, options);
+      if (!isRangeKey(cacheKey)) {
+        memCache.write(cacheKey, data);
       }
     },
 
-    async delete(key: string): Promise<void> {
-      await inner.delete(key);
-      memCache.delete(key);
+    async delete(cacheKey: string): Promise<void> {
+      await inner.delete(cacheKey);
+      memCache.delete(cacheKey);
     },
 
-    exists(key: string): Promise<boolean> {
-      return inner.exists(key);
+    exists(cacheKey: string): Promise<boolean> {
+      return inner.exists(cacheKey);
     },
 
-    getSize(key: string): Promise<number | null> {
-      return inner.getSize(key);
+    getSize(cacheKey: string): Promise<number | null> {
+      return inner.getSize(cacheKey);
     },
 
     listKeys(prefix?: string): Promise<string[]> {

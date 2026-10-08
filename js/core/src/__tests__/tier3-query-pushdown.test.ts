@@ -59,7 +59,7 @@ class QueryIndexAdapter implements IndexAdapter {
   async setBlob(k: string, v: string) { this.blobs.set(k, v); }
   async deleteBlob(k: string) { this.blobs.delete(k); }
   async getEntry(k: string) { return this.entries.get(k) ?? null; }
-  async putEntry(e: CacheEntry) { this.entries.set(e.key, structuredClone(e)); }
+  async putEntry(e: CacheEntry) { this.entries.set(e.cacheKey, structuredClone(e)); }
   async deleteEntry(k: string) { this.entries.delete(k); }
   async *iterate() { for (const e of this.entries.values()) yield structuredClone(e); }
 
@@ -87,21 +87,21 @@ class QueryIndexAdapter implements IndexAdapter {
     rows.sort((a, b) =>
       descriptor.direction === "asc" ? rank(a) - rank(b) : rank(b) - rank(a),
     );
-    return [...this.injectKeys, ...rows.map((r) => r.key)].slice(0, count);
+    return [...this.injectKeys, ...rows.map((r) => r.cacheKey)].slice(0, count);
   }
 }
 
 function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
   const store = new Map<string, ArrayBuffer>();
-  for (const [key, size] of Object.entries(sizes)) {
-    store.set(key, new ArrayBuffer(size));
+  for (const [cacheKey, size] of Object.entries(sizes)) {
+    store.set(cacheKey, new ArrayBuffer(size));
   }
   return {
-    async read(key) { return store.get(key) ?? null; },
-    async write(key, data) { store.set(key, data); },
-    async delete(key) { store.delete(key); },
-    async exists(key) { return store.has(key); },
-    async getSize(key) { return store.get(key)?.byteLength ?? null; },
+    async read(cacheKey) { return store.get(cacheKey) ?? null; },
+    async write(cacheKey, data) { store.set(cacheKey, data); },
+    async delete(cacheKey) { store.delete(cacheKey); },
+    async exists(cacheKey) { return store.has(cacheKey); },
+    async getSize(cacheKey) { return store.get(cacheKey)?.byteLength ?? null; },
     async listKeys() { return Array.from(store.keys()); },
     async getTotalSize() {
       let total = 0;
@@ -111,11 +111,11 @@ function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
   };
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: null,
     etag: null,
@@ -149,7 +149,7 @@ function setup(
     adapter?: QueryIndexAdapter;
     policy?: EvictionPolicy;
     maxSizeBytes?: number;
-    entryOverrides?: (key: string, i: number) => Partial<CacheEntry>;
+    entryOverrides?: (cacheKey: string, i: number) => Partial<CacheEntry>;
   } = {},
 ) {
   const adapter = opts.adapter ?? new QueryIndexAdapter();
@@ -207,7 +207,7 @@ describe("tier-3 pushdown - happy path", () => {
     const adapter = new QueryIndexAdapter();
     const order: string[] = [];
     const origPut = adapter.putEntry.bind(adapter);
-    adapter.putEntry = async (e) => { order.push(`put:${e.key}`); await origPut(e); };
+    adapter.putEntry = async (e) => { order.push(`put:${e.cacheKey}`); await origPut(e); };
     const origQuery = adapter.evictionCandidates.bind(adapter);
     adapter.evictionCandidates = async (...args) => {
       order.push("query");
@@ -218,7 +218,7 @@ describe("tier-3 pushdown - happy path", () => {
     // Entries were set() (dirty) and never flushed - the query must see them.
     const result = await metadata.getEvictionCandidatesViaQuery(2);
 
-    expect(result?.map((e) => e.key)).toEqual(["a", "b"]);
+    expect(result?.map((e) => e.cacheKey)).toEqual(["a", "b"]);
     const queryIdx = order.indexOf("query");
     expect(order.slice(0, queryIdx)).toEqual(
       expect.arrayContaining(["put:a", "put:b"]),
@@ -247,7 +247,7 @@ describe("tier-3 pushdown - host-side re-checks", () => {
     const { metadata } = setup(["a", "b"], { adapter, maxSizeBytes: 1000 });
 
     const result = await metadata.getEvictionCandidatesViaQuery(2);
-    expect(result?.map((e) => e.key)).toEqual(["a", "b"]);
+    expect(result?.map((e) => e.cacheKey)).toEqual(["a", "b"]);
   });
 
   it("re-checks pinned even when the backend fails to filter it (raced pin)", async () => {
@@ -260,7 +260,7 @@ describe("tier-3 pushdown - host-side re-checks", () => {
     });
 
     const result = await metadata.getEvictionCandidatesViaQuery(3);
-    expect(result?.map((e) => e.key)).toEqual(["b", "c"]);
+    expect(result?.map((e) => e.cacheKey)).toEqual(["b", "c"]);
   });
 
   it("filters isProtected keys; a fully-protected page falls back for the round", async () => {
@@ -389,7 +389,7 @@ describe("decayRank ≡ effectiveScore ordering", () => {
 
     const inMemoryOrder = policy
       .getEvictionCandidates(entries)
-      .map((e) => e.key);
+      .map((e) => e.cacheKey);
 
     const rankOrder = entries
       .slice()
@@ -400,12 +400,12 @@ describe("decayRank ≡ effectiveScore ordering", () => {
             : Math.log(e.score) + lambda * e.lastAccessedAt;
         return rank(a) - rank(b);
       })
-      .map((e) => e.key);
+      .map((e) => e.cacheKey);
 
     // Zero-score entries are mutually tied in both orderings; compare the
     // rank sequences as sets per position group instead of raw arrays.
     const zeroKeys = new Set(
-      entries.filter((e) => e.score <= 0).map((e) => e.key),
+      entries.filter((e) => e.score <= 0).map((e) => e.cacheKey),
     );
     const nonZeroInMemory = inMemoryOrder.filter((k) => !zeroKeys.has(k));
     const nonZeroRank = rankOrder.filter((k) => !zeroKeys.has(k));

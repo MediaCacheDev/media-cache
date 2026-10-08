@@ -25,7 +25,7 @@ export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
     const res = await fetch(src);
     if (!res.ok) {
       throw new Error(
-        `[media-cache-capacitor] Failed to read cached body for key "${wire.key}" (src=${src}, status=${res.status})`,
+        `[media-cache-capacitor] Failed to read cached body for key "${wire.cacheKey}" (src=${src}, status=${res.status})`,
       );
     }
     return res;
@@ -34,7 +34,7 @@ export function attachBodyMethods(wire: CachedMediaWire): CachedMedia {
     src,
     fromCache: wire.fromCache,
     sizeBytes: wire.sizeBytes,
-    key: wire.key,
+    cacheKey: wire.cacheKey,
     async data(): Promise<ArrayBuffer> {
       return (await readResponse()).arrayBuffer();
     },
@@ -59,7 +59,7 @@ export function attachInMemoryBody(wire: CachedMediaWire, bytes: ArrayBuffer): C
     src: URL.createObjectURL(new Blob([bytes])),
     fromCache: wire.fromCache,
     sizeBytes: wire.sizeBytes,
-    key: wire.key,
+    cacheKey: wire.cacheKey,
     async data(): Promise<ArrayBuffer> {
       return bytes;
     },

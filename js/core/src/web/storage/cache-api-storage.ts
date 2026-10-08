@@ -2,7 +2,7 @@ import type { StorageAdapter, StorageLayout, StorageWriteOptions } from "../../t
 import type { IndexAdapter } from "../../index-storage.js";
 import { asError } from "../../errors.js";
 import { silentLog, type Log } from "../../logging/index.js";
-import { keyToUrl } from "../../sw/key-to-url.js";
+import { cacheKeyToUrl } from "../../sw/key-to-url.js";
 import { DEFAULT_CACHE_NAME } from "../../namespaced-storage.js";
 import { CacheApiIndexAdapter } from "./cache-api-index.js";
 
@@ -15,7 +15,7 @@ export interface CacheApiStorageConfig {
    * (`<origin>/example.com/team/img.png`). The Cache API itself is a flat
    * KV at the storage layer - the URL hierarchy is a developer-experience
    * affordance (DevTools cache view groups by path) and lets the Service
-   * Worker fetch handler reuse the same `keyToUrl` helper for lookup.
+   * Worker fetch handler reuse the same `cacheKeyToUrl` helper for lookup.
    */
   layout?: StorageLayout;
   /**
@@ -31,7 +31,7 @@ export interface CacheApiStorageConfig {
  * Well-suited for HTTP response caching and available in browsers + service workers.
  *
  * When used with a Service Worker, the SW fetch handler imports the same
- * `keyToUrl` function to look up responses in this exact bucket - zero
+ * `cacheKeyToUrl` function to look up responses in this exact bucket - zero
  * duplication, single source of truth.
  */
 export class CacheApiStorageAdapter implements StorageAdapter {
@@ -61,26 +61,26 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     return this.cachePromise;
   }
 
-  private url(key: string): string {
-    return keyToUrl(key, this.layout);
+  private url(cacheKey: string): string {
+    return cacheKeyToUrl(cacheKey, this.layout);
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
     const cache = await this.getCache();
-    const response = await cache.match(this.url(key));
+    const response = await cache.match(this.url(cacheKey));
     if (!response) return null;
     return response.arrayBuffer();
   }
 
-  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+  async write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
     const cache = await this.getCache();
-    const url = this.url(key);
+    const url = this.url(cacheKey);
     const ct = options?.contentType ?? "application/octet-stream";
     const response = new Response(data, {
       headers: {
         "Content-Length": String(data.byteLength),
         "Content-Type": ct,
-        "X-MediaCache-Key": key,
+        "X-MediaCache-Key": cacheKey,
       },
     });
 
@@ -96,7 +96,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
         // either way the app deserves to know it is at its storage ceiling.
         this.log.warn("storage.pressure", {
           reason: "quota-exceeded",
-          cacheKey: key,
+          cacheKey: cacheKey,
           bytes: data.byteLength,
           message: "evicting to make room and retrying the write once",
         });
@@ -105,7 +105,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
           headers: {
             "Content-Length": String(data.byteLength),
             "Content-Type": ct,
-            "X-MediaCache-Key": key,
+            "X-MediaCache-Key": cacheKey,
           },
         });
         await cache.put(url, retryResponse);
@@ -115,20 +115,20 @@ export class CacheApiStorageAdapter implements StorageAdapter {
     }
   }
 
-  async delete(key: string): Promise<void> {
+  async delete(cacheKey: string): Promise<void> {
     const cache = await this.getCache();
-    await cache.delete(this.url(key));
+    await cache.delete(this.url(cacheKey));
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(cacheKey: string): Promise<boolean> {
     const cache = await this.getCache();
-    const response = await cache.match(this.url(key));
+    const response = await cache.match(this.url(cacheKey));
     return response !== undefined;
   }
 
-  async getSize(key: string): Promise<number | null> {
+  async getSize(cacheKey: string): Promise<number | null> {
     const cache = await this.getCache();
-    const response = await cache.match(this.url(key));
+    const response = await cache.match(this.url(cacheKey));
     if (!response) return null;
     const lengthHeader = response.headers.get("Content-Length");
     if (lengthHeader) return parseInt(lengthHeader, 10);
@@ -144,15 +144,15 @@ export class CacheApiStorageAdapter implements StorageAdapter {
       const response = await cache.match(request);
       if (!response) continue;
       // Exact round-trip via the X-MediaCache-Key header stamped by write().
-      // The synthetic URL alone can't be reversed: keyToUrl drops the scheme
+      // The synthetic URL alone can't be reversed: cacheKeyToUrl drops the scheme
       // and sanitizes characters like `:` and `?` to `_`, so a path-derived
       // key would no longer match what read()/getSize()/delete() expect -
       // which silently breaks everything built on listKeys round-trips
       // (namespaced getTotalSize → the eviction size budget, clear(), ...).
       const exact = response.headers.get("X-MediaCache-Key");
-      const key = exact ?? this.keyFromUrl(request.url);
-      if (prefix !== undefined && !key.startsWith(prefix)) continue;
-      keys.push(key);
+      const cacheKey = exact ?? this.cacheKeyFromUrl(request.url);
+      if (prefix !== undefined && !cacheKey.startsWith(prefix)) continue;
+      keys.push(cacheKey);
     }
     return keys;
   }
@@ -162,7 +162,7 @@ export class CacheApiStorageAdapter implements StorageAdapter {
    * existed: reconstruct an approximate key from the synthetic URL's path
    * (scheme dropped, sanitized characters not restored).
    */
-  private keyFromUrl(requestUrl: string): string {
+  private cacheKeyFromUrl(requestUrl: string): string {
     const url = new URL(requestUrl);
     const pathname = url.pathname.slice(1);
     return pathname.split("/").map(decodeURIComponent).join("/");

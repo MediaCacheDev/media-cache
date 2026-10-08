@@ -17,7 +17,7 @@ export function fakeHandle(
   overrides: Partial<BackendHandleControls> = {},
 ): BackendHandle {
   const controls: BackendHandleControls = {
-    key: "test-key",
+    cacheKey: "test-key",
     url: "https://example.test/asset",
     status: "loading",
     on: () => () => {},

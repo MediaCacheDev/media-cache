@@ -275,7 +275,7 @@ class CachedVideoView(context: Context) : FrameLayout(context) {
                         request = streamOptions?.request,
                         strategy = cacheStrategy,
                         format = adaptiveFormat,
-                        // An explicit cacheKey (a `source.key` that differs from
+                        // An explicit cacheKey (a `source.cacheKey` that differs from
                         // the URL) becomes the composite parent identity so
                         // distinct manifest URLs share one video entry; a key
                         // equal to the URL keeps the legacy normalizeUrl parent.

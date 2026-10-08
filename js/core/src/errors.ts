@@ -41,15 +41,15 @@ export class HttpError extends NetworkError {
  * Signed URL has expired - a 403 that triggers re-resolution.
  */
 export class SignedUrlExpiredError extends NetworkError {
-  readonly key: string;
+  readonly cacheKey: string;
 
-  constructor(key: string) {
-    super(`HTTP 403 (signed URL expired) for "${key}" - re-resolving`, {
+  constructor(cacheKey: string) {
+    super(`HTTP 403 (signed URL expired) for "${cacheKey}" - re-resolving`, {
       status: 403,
       code: "SIGNED_URL_EXPIRED",
     });
     this.name = "SignedUrlExpiredError";
-    this.key = key;
+    this.cacheKey = cacheKey;
   }
 }
 
@@ -99,12 +99,12 @@ export class OfflineError extends NetworkError {
  * without throwing.
  */
 export class CacheOnlyMissError extends MediaCacheError {
-  readonly key: string;
+  readonly cacheKey: string;
 
-  constructor(key: string) {
-    super("CACHE_ONLY_MISS", `cache-only: "${key}" is not cached`);
+  constructor(cacheKey: string) {
+    super("CACHE_ONLY_MISS", `cache-only: "${cacheKey}" is not cached`);
     this.name = "CacheOnlyMissError";
-    this.key = key;
+    this.cacheKey = cacheKey;
   }
 }
 
@@ -114,18 +114,18 @@ export class CacheOnlyMissError extends MediaCacheError {
  * so this is not remembered as a failure.
  */
 export class BodyTooLargeError extends MediaCacheError {
-  readonly key: string;
+  readonly cacheKey: string;
   readonly maxBytes: number;
 
-  constructor(key: string, maxBytes: number) {
+  constructor(cacheKey: string, maxBytes: number) {
     super(
       "BODY_TOO_LARGE",
-      `network-only: the response for "${key}" is larger than maxInMemoryBodyBytes ` +
+      `network-only: the response for "${cacheKey}" is larger than maxInMemoryBodyBytes ` +
         `(${maxBytes} bytes). Network-only bodies are held in memory; raise ` +
         `maxInMemoryBodyBytes, use stream() for video, or network-first to store large files`
     );
     this.name = "BodyTooLargeError";
-    this.key = key;
+    this.cacheKey = cacheKey;
     this.maxBytes = maxBytes;
   }
 }
@@ -140,7 +140,7 @@ export class BodyTooLargeError extends MediaCacheError {
  * UI - it turns a dead icon into "unavailable, retrying in 2 min".
  */
 export class SuppressedRequestError extends MediaCacheError {
-  readonly key: string;
+  readonly cacheKey: string;
   /** The remembered HTTP status, or `0` if the failure was a transport one. */
   readonly status: number;
   /** Terminal failures recorded in a row. */
@@ -150,7 +150,7 @@ export class SuppressedRequestError extends MediaCacheError {
   readonly firstFailedAt: number;
 
   constructor(
-    key: string,
+    cacheKey: string,
     record: {
       status: number;
       consecutive: number;
@@ -161,11 +161,11 @@ export class SuppressedRequestError extends MediaCacheError {
   ) {
     super(
       "REQUEST_SUPPRESSED",
-      `"${key}" is suppressed after ${record.consecutive} failure(s) ` +
+      `"${cacheKey}" is suppressed after ${record.consecutive} failure(s) ` +
         `(${record.reason}); no request was made`
     );
     this.name = "SuppressedRequestError";
-    this.key = key;
+    this.cacheKey = cacheKey;
     this.status = record.status;
     this.consecutive = record.consecutive;
     this.retryAt = record.suppressUntil;

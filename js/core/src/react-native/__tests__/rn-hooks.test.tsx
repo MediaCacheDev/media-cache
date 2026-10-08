@@ -22,7 +22,7 @@ function createMockBackend(
   const listeners = new Map<BackendEventType, Set<EventCb>>();
 
   const result: BackendCachedMedia = {
-    ...cachedMedia({ src: "/cached/video.mp4", fromCache: true, key: "video.mp4", sizeBytes: 1024 }),
+    ...cachedMedia({ src: "/cached/video.mp4", fromCache: true, cacheKey: "video.mp4", sizeBytes: 1024 }),
     ...getResult,
   } as BackendCachedMedia;
 
@@ -204,12 +204,12 @@ describe("useBackendEvents", () => {
     renderHook(() => useBackendEvents(backend, "cacheHit", callback));
 
     act(() => {
-      emit({ type: "cacheHit", key: "test-key" });
+      emit({ type: "cacheHit", cacheKey: "test-key" });
     });
 
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "cacheHit", key: "test-key" }),
+      expect.objectContaining({ type: "cacheHit", cacheKey: "test-key" }),
     );
   });
 
@@ -220,7 +220,7 @@ describe("useBackendEvents", () => {
     renderHook(() => useBackendEvents(backend, "cacheHit", callback));
 
     act(() => {
-      emit({ type: "cacheMiss", key: "test-key" });
+      emit({ type: "cacheMiss", cacheKey: "test-key" });
     });
 
     expect(callback).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe("useBackendEvents", () => {
     unmount();
 
     act(() => {
-      emit({ type: "cacheHit", key: "test-key" });
+      emit({ type: "cacheHit", cacheKey: "test-key" });
     });
 
     expect(callback).not.toHaveBeenCalled();
@@ -255,7 +255,7 @@ describe("useBackendEvents", () => {
     rerender({ cb: secondCb });
 
     act(() => {
-      emit({ type: "downloadCompleted", key: "k" });
+      emit({ type: "downloadCompleted", cacheKey: "k" });
     });
 
     expect(firstCb).not.toHaveBeenCalled();

@@ -66,11 +66,11 @@ describe("createLog gating", () => {
 describe("createLog context", () => {
   it("merges child defaults under the call's own fields", () => {
     const { sink, records } = recordingSink();
-    const log = createLog({ sink, level: "info" }).child({ cacheId: "c1", key: "from-default" });
+    const log = createLog({ sink, level: "info" }).child({ cacheId: "c1", cacheKey: "from-default" });
 
-    log.info(LogEvent.lifecycleCreated, { key: "from-call" });
+    log.info(LogEvent.lifecycleCreated, { cacheKey: "from-call" });
 
-    expect(records[0][2]).toEqual({ cacheId: "c1", key: "from-call" });
+    expect(records[0][2]).toEqual({ cacheId: "c1", cacheKey: "from-call" });
   });
 
   it("omits context entirely when a call passes none and there are no defaults", () => {

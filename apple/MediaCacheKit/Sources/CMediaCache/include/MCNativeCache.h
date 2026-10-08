@@ -208,7 +208,7 @@ typedef MCSignedUrlResult* _Nonnull (^MCSignedUrlResolverBlock)(NSString * _Nonn
 /// When set (toBytes > fromBytes >= 0) the get routes into the composite offset
 /// path: serve the slice from cached bytes, gap-fill missing sub-ranges over a
 /// ranged HTTP request, persist them under the same key. End is EXCLUSIVE. Read
-/// the bytes back with `readBlockingKey:fromBytes:toBytes:` (spans segments). The result
+/// the bytes back with `readBlockingCacheKey:fromBytes:toBytes:` (spans segments). The result
 /// `uri` is populated only for SPARSE storage; for SEGMENTED keys it is empty.
 @property (nonatomic) int64_t fromBytes;
 @property (nonatomic) int64_t toBytes;
@@ -639,7 +639,7 @@ NS_SWIFT_NAME(clearProgressCadence(_:cacheKey:));
 /// `attach()`): registers `cacheKey` as a first-class cache entry and warms just its
 /// head - `bytes` (preferred) or `seconds` of the start, also resolvable from
 /// `options.prefetchBytes`/`prefetchSeconds` - then forgets it. No session is
-/// returned; a later `createSessionWithKey:` for the same key resumes from the
+/// returned; a later `createSessionWithCacheKey:` for the same key resumes from the
 /// cached head. `options` applies as in the session variant.
 - (void)prefetchStreamWithCacheKey:(NSString *)cacheKey
                           url:(NSString *)url

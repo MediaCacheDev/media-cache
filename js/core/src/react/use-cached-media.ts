@@ -38,7 +38,7 @@ export interface UseCachedMediaResult {
   /**
    * Change-detecting version stamp derived from the resolved entry metadata
    * (`etag` → `version` → `size:lastAccessedAt`). Flips on every meaningful
-   * mutation, including SWR 304 refreshes. Use as a `key` to force a remount
+   * mutation, including SWR 304 refreshes. Use as a `cacheKey` to force a remount
    * or as an effect dep when you need to react to bytes-changed:
    *
    * ```tsx

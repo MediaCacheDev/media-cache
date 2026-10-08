@@ -1728,7 +1728,7 @@ Java_dev_mediacache_NativeBridge_removeEvent(JNIEnv*, jobject, jlong, jint liste
 
 // ─── Per-key event subscription ───────────────────────────────────────────
 //
-// Mirrors the iOS shim's `onForKey:` method. Backed by the C++
+// Mirrors the iOS shim's `onForCacheKey:` method. Backed by the C++
 // `EventEmitter::onForCacheKey` indexed map so emit fan-out is O(1) by key.
 // The returned listener id reuses the same `g_unsubscribers` table as
 // `onEvent`, so `removeEvent` works for both subscription kinds.
@@ -1801,7 +1801,7 @@ Java_dev_mediacache_NativeBridge_onEventForCacheKey(
 // receives the merged cached byte `ranges` (flattened long[] of start,end
 // pairs). `wantsRanges` is threaded to the C++ `EventEmitter::onForCacheKey` so the
 // core only materialises ranges for opted-in keys; when false the array is
-// always empty. Mirrors the iOS `onForKey:wantsRanges:` path.
+// always empty. Mirrors the iOS `onForCacheKey:wantsRanges:` path.
 JNIEXPORT jint JNICALL
 Java_dev_mediacache_NativeBridge_onEventForCacheKeyRanges(
         JNIEnv* env, jobject, jlong ptr,

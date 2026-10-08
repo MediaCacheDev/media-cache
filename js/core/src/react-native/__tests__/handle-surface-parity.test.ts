@@ -42,7 +42,7 @@ describe("the JS backend returns a real handle", () => {
     expect(typeof handle.cancel).toBe("function");
     expect(typeof handle.setPriority).toBe("function");
     expect(handle.url).toBe("https://cdn.test/hero.jpg");
-    expect(typeof handle.key).toBe("string");
+    expect(typeof handle.cacheKey).toBe("string");
     void handle.catch(() => {});
   });
 
@@ -50,7 +50,7 @@ describe("the JS backend returns a real handle", () => {
     const handle = backend.get("https://cdn.test/hero.jpg");
     expect(typeof handle.catch).toBe("function");
     expect(typeof handle.finally).toBe("function");
-    await expect(handle).resolves.toMatchObject({ key: expect.any(String) });
+    await expect(handle).resolves.toMatchObject({ cacheKey: expect.any(String) });
   });
 
   it("reports a status drawn from the same five words as native", async () => {
@@ -76,7 +76,7 @@ describe("the JS backend returns a real handle", () => {
       expect(s).not.toHaveProperty("bytesReceived");
       expect(s).not.toHaveProperty("totalBytes");
       expect(s).toHaveProperty("status");
-      expect(s).toHaveProperty("key");
+      expect(s).toHaveProperty("cacheKey");
     }
     expect(states.at(-1)).toMatchObject({ status: "cached" });
   });

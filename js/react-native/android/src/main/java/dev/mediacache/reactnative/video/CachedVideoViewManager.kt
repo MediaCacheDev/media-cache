@@ -30,7 +30,7 @@ class CachedVideoViewManager : SimpleViewManager<CachedVideoView>() {
     @ReactProp(name = "source")
     fun setSource(view: CachedVideoView, source: ReadableMap?) {
         source ?: return
-        val cacheKey = source.getString("key") ?: return
+        val cacheKey = source.getString("cacheKey") ?: return
         val url = source.getString("url") ?: return
         val strategy = source.getString("downloadMode") ?: "progressive"
         val cacheStrategy = source.getString("cacheStrategy") ?: "cache-first"

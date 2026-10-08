@@ -92,8 +92,8 @@ async function withGlobalsAsync(
     value: (globalThis as any)[global],
   }));
 
-  for (const [key, global] of keys) {
-    if (key in overrides) (globalThis as any)[global] = (overrides as any)[key];
+  for (const [cacheKey, global] of keys) {
+    if (cacheKey in overrides) (globalThis as any)[global] = (overrides as any)[cacheKey];
     else delete (globalThis as any)[global];
   }
 

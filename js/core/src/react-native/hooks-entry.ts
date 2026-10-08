@@ -125,7 +125,7 @@ export type {
   ResolveOptions,
   SignedUrlResult,
   SignedUrlResolver,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";
 export type {
   CacheRegistry,

@@ -54,7 +54,7 @@ import type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 } from "../state-store.js";
 import {
   type CacheBindingOptions,
@@ -297,7 +297,7 @@ export function withCachedSrc<P extends object>(
 
 /** Injects `cachedEntry: StoreEntry | null` for the resolved key. */
 export function withCachedEntry<P extends object>(
-  urlOrKey: ValueOrSelector<P, string | null | undefined>,
+  urlOrCacheKey: ValueOrSelector<P, string | null | undefined>,
   options?: ValueOrSelector<P, ResolveOptions | undefined>,
 ) {
   return function wrap(
@@ -305,9 +305,9 @@ export function withCachedEntry<P extends object>(
   ): FunctionComponent<P> {
     const C: FunctionComponent<P> = (props) => {
       const cache = useMediaCacheContext();
-      const key = resolve(urlOrKey, props);
+      const cacheKey = resolve(urlOrCacheKey, props);
       const opts = options !== undefined ? resolve(options, props) : undefined;
-      const cachedEntry = useCachedEntry(cache, key, opts, HOOKS);
+      const cachedEntry = useCachedEntry(cache, cacheKey, opts, HOOKS);
       return hInject(Wrapped, props, { cachedEntry });
     };
     C.displayName = `withCachedEntry(${displayNameOf(Wrapped)})`;
@@ -319,19 +319,19 @@ export function withCachedEntry<P extends object>(
 
 /**
  * Injects `cacheDownload: DownloadState | null`. Accepts the same
- * {@link SubscribeKeyOptions} as {@link useCacheDownload} for
+ * {@link SubscribeCacheKeyOptions} as {@link useCacheDownload} for
  * re-render coalescing.
  */
 export function withCacheDownload<P extends object>(
-  key: ValueOrSelector<P, string>,
-  opts?: ValueOrSelector<P, SubscribeKeyOptions | undefined>,
+  cacheKey: ValueOrSelector<P, string>,
+  opts?: ValueOrSelector<P, SubscribeCacheKeyOptions | undefined>,
 ) {
   return function wrap(
     Wrapped: ComponentType<P & { cacheDownload: DownloadState | null }>,
   ): FunctionComponent<P> {
     const C: FunctionComponent<P> = (props) => {
       const cache = useMediaCacheContext();
-      const k = resolve(key, props);
+      const k = resolve(cacheKey, props);
       const o = opts !== undefined ? resolve(opts, props) : undefined;
       const cacheDownload = useCacheDownload(cache, k, o, HOOKS);
       return hInject(Wrapped, props, { cacheDownload });
@@ -351,5 +351,5 @@ export type {
   DownloadState,
   StoreEntry,
   ResolveOptions,
-  SubscribeKeyOptions,
+  SubscribeCacheKeyOptions,
 };

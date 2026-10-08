@@ -1568,7 +1568,7 @@ public struct CacheEvent: Sendable {
     /// encoding or a server that omitted Content-Length.
     public let totalBytes: Int64
     /// Merged cached byte ranges at emit time. Populated only on `.cacheProgress`
-    /// events whose subscription opted in (see `onForKey(wantsRanges:)` /
+    /// events whose subscription opted in (see `onForCacheKey(wantsRanges:)` /
     /// `onCacheProgress`); empty otherwise. Lets a buffer bar render straight
     /// from the payload without a `bufferedRanges(for:)` round-trip.
     public let ranges: [MediaCache.ByteRange]

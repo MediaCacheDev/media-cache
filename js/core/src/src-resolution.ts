@@ -120,14 +120,14 @@ export function mintedObjectUrlFor(owner: object): Promise<string> | undefined {
   return mintedObjectUrls.get(owner);
 }
 
-/** The absolute path backing `key`, or null when the adapter has no files. */
+/** The absolute path backing `cacheKey`, or null when the adapter has no files. */
 export async function filePathFor(
   storage: Pick<StorageAdapter, "getFilePath">,
-  key: string,
+  cacheKey: string,
 ): Promise<string | null> {
   if (typeof storage.getFilePath !== "function") return null;
   try {
-    return (await storage.getFilePath(key)) ?? null;
+    return (await storage.getFilePath(cacheKey)) ?? null;
   } catch {
     // An adapter that cannot name the file just isn't file-backed for our
     // purposes; the caller falls through to the next branch.
@@ -145,11 +145,11 @@ export async function filePathFor(
  */
 export async function resolveWholeEntrySrc(opts: {
   storage: Pick<StorageAdapter, "getFilePath">;
-  key: string;
+  cacheKey: string;
   webFallback: string;
   log: Log;
 }): Promise<string> {
-  const path = await filePathFor(opts.storage, opts.key);
+  const path = await filePathFor(opts.storage, opts.cacheKey);
   if (path) return toFileUri(path);
 
   if (isWebRuntime()) return opts.webFallback;
@@ -166,7 +166,7 @@ export async function resolveWholeEntrySrc(opts: {
   if (!warnedAdapters.has(opts.storage)) {
     warnedAdapters.add(opts.storage);
     opts.log.warn("storage.src_unavailable", {
-      cacheKey: opts.key,
+      cacheKey: opts.cacheKey,
       message:
         "no `src` for cached entries: storage is not file-backed and this runtime " +
         "is not the web, so there is no URL that points at the bytes. Read them " +

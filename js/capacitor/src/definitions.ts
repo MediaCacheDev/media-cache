@@ -266,7 +266,7 @@ export interface SignedUrlResult {
   expiresAt: number;
 }
 
-export type SignedUrlResolver = (key: string) => Promise<SignedUrlResult> | SignedUrlResult;
+export type SignedUrlResolver = (cacheKey: string) => Promise<SignedUrlResult> | SignedUrlResult;
 
 /**
  * A custom C++ eviction policy by type plus scalar params, written as an
@@ -567,7 +567,7 @@ export interface NativeMediaCacheConfig {
    * - `'mirror'` (default): cacheKey path segments preserved as folders
    *    (e.g. `<dir>/cdn.example.com/team/img.png`).
    * - `'flat'`: every entry shares one directory (collisions resolved
-   *    with an `-<8-hex(key)>` suffix on the basename).
+   *    with an `-<8-hex(cacheKey)>` suffix on the basename).
    * - `'hashed'`: legacy opaque shape (`<dir>/<fnv1a64-hex>/<basename>`).
    */
   layout?: 'mirror' | 'flat' | 'hashed';
@@ -1001,7 +1001,7 @@ export interface CachedMediaWire {
   src: string;
   fromCache: boolean;
   sizeBytes: number;
-  key: string;
+  cacheKey: string;
 }
 
 export interface CachedMedia extends CachedMediaWire {
@@ -1016,7 +1016,7 @@ export interface CachedMedia extends CachedMediaWire {
   src: string;
   fromCache: boolean;
   sizeBytes: number;
-  key: string;
+  cacheKey: string;
 
   /**
    * Read the cached body as raw bytes (like `Response.arrayBuffer()`).
@@ -1082,7 +1082,7 @@ export interface CacheMetrics {
  * Surfaces from `listAll`, `getEntry`, and SWR revalidation events.
  */
 export interface CacheEntry {
-  key: string;
+  cacheKey: string;
   url: string;
   totalSize: number;
   cachedBytes: number;
@@ -1229,7 +1229,7 @@ export interface StreamingSessionResult {
 
 export interface CacheEvent {
   type: string;
-  key: string;
+  cacheKey: string;
   sizeBytes: number;
   percent: number;
   /**
@@ -1334,13 +1334,13 @@ export interface MediaCachePlugin {
     requestId?: number;
   }): Promise<CachedMediaWire | null>;
   /**
-   * Is there an entry for this URL or cache key? `key` accepts either - it is
+   * Is there an entry for this URL or cache key? `cacheKey` accepts either - it is
    * tried as a key first, then resolved as a URL.
    *
    * Existence only: an expired entry answers `true`, and so does a video with
    * a single byte range cached.
    */
-  has(options: { cacheId: string; key: string }): Promise<{ value: boolean }>;
+  has(options: { cacheId: string; cacheKey: string }): Promise<{ value: boolean }>;
 
   /**
    * Insert or replace a cache entry from caller-provided bytes. Mirrors
@@ -1359,7 +1359,7 @@ export interface MediaCachePlugin {
     /** Base64-encoded payload bytes. */
     data: string;
     options?: PutOptions;
-  }): Promise<{ key: string }>;
+  }): Promise<{ cacheKey: string }>;
 
   /**
    * File-install variant of [put]. Adopts an existing on-disk file at
@@ -1380,32 +1380,32 @@ export interface MediaCachePlugin {
     srcPath: string;
     move: boolean;
     options?: PutOptions;
-  }): Promise<{ key: string }>;
+  }): Promise<{ cacheKey: string }>;
 
   // Entry lookup
-  getEntry(options: { cacheId: string; key: string }): Promise<CacheEntry | null>;
+  getEntry(options: { cacheId: string; cacheKey: string }): Promise<CacheEntry | null>;
 
   // Negative cache
   /**
    * What is known about this asset's failures. Resolves `{ record: null }` when
    * nothing is - a plain `null` cannot cross the Capacitor bridge as a result.
    */
-  getFailure(options: { cacheId: string; urlOrKey: string }): Promise<{ record: FailureRecord | null }>;
+  getFailure(options: { cacheId: string; urlOrCacheKey: string }): Promise<{ record: FailureRecord | null }>;
   /** Forget this asset's failures. `cleared` is `false` when there was no record. */
-  clearFailure(options: { cacheId: string; urlOrKey: string }): Promise<{ cleared: boolean }>;
+  clearFailure(options: { cacheId: string; urlOrCacheKey: string }): Promise<{ cleared: boolean }>;
   /** Forget every failure record. `count` is how many were dropped. */
   clearFailures(options: { cacheId: string }): Promise<{ count: number }>;
 
   // Invalidation
-  invalidate(options: { cacheId: string; key: string }): Promise<void>;
+  invalidate(options: { cacheId: string; cacheKey: string }): Promise<void>;
   /** Invalidate known keys in one call. `count` is how many of them had an entry. */
   invalidateMany(options: { cacheId: string; keys: string[] }): Promise<{ count: number }>;
   invalidateByTag(options: { cacheId: string; tag: string }): Promise<{ count: number }>;
   clear(options: { cacheId: string }): Promise<void>;
 
   // Pin / Unpin
-  pin(options: { cacheId: string; key: string }): Promise<void>;
-  unpin(options: { cacheId: string; key: string }): Promise<void>;
+  pin(options: { cacheId: string; cacheKey: string }): Promise<void>;
+  unpin(options: { cacheId: string; cacheKey: string }): Promise<void>;
 
   // Stats / Metrics
   stats(options: { cacheId: string }): Promise<CacheStats>;
@@ -1414,7 +1414,7 @@ export interface MediaCachePlugin {
 
   // List / Sync / Chunks
   listAll(options: { cacheId: string }): Promise<{ entries: CacheEntry[] }>;
-  listChunks(options: { cacheId: string; key: string }): Promise<{ entries: CacheEntry[] }>;
+  listChunks(options: { cacheId: string; cacheKey: string }): Promise<{ entries: CacheEntry[] }>;
   /**
    * Change what eviction reclaims for an existing video. Resolves `false` when
    * the entry is missing or already stored whole - the bytes are laid out at
@@ -1423,16 +1423,16 @@ export interface MediaCachePlugin {
    */
   setVideoEvictionMode(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     mode: VideoShape;
   }): Promise<{ value: boolean }>;
   sync(options: { cacheId: string; removeOrphans?: boolean }): Promise<SyncResult>;
-  getTotalSize(options: { cacheId: string; key: string }): Promise<{ size: number }>;
+  getTotalSize(options: { cacheId: string; cacheKey: string }): Promise<{ size: number }>;
 
   // Downloads
   enqueueDownload(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     url: string;
     fromBytes?: number;
     toBytes?: number;
@@ -1446,7 +1446,7 @@ export interface MediaCachePlugin {
    */
   cancelDownload(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     requestId?: number;
   }): Promise<void>;
   cancelAllDownloads(options: { cacheId: string }): Promise<void>;
@@ -1457,7 +1457,7 @@ export interface MediaCachePlugin {
    * the cross-platform bindings. No-op when the key has no in-flight
    * download (engine guard). Used by the JS `Handle.setPriority(...)`.
    */
-  setPriority(options: { cacheId: string; key: string; priority: number }): Promise<void>;
+  setPriority(options: { cacheId: string; cacheKey: string; priority: number }): Promise<void>;
 
   /**
    * Subscription-driven producer cadence (design §10). Retunes how often a
@@ -1465,7 +1465,7 @@ export interface MediaCachePlugin {
    * across live subscribers. Called by the JS aggregator (`NativeProgressCadence`)
    * on subscribe/unsubscribe - app code never calls it directly.
    *
-   * `kind`: `0` = downloadProgress, `1` = cacheProgress. `key`: cache key or
+   * `kind`: `0` = downloadProgress, `1` = cacheProgress. `cacheKey`: cache key or
    * `"*"` for a global floor across all keys. `intervalMs` / `minBytes`: the
    * resolved values the aggregator computed (`-1` inherits the configured
    * default). Optional so older native builds degrade gracefully - the JS
@@ -1475,7 +1475,7 @@ export interface MediaCachePlugin {
   setProgressCadence?(options: {
     cacheId: string;
     kind: number;
-    key: string;
+    cacheKey: string;
     intervalMs: number;
     minBytes: number;
   }): Promise<void>;
@@ -1483,7 +1483,7 @@ export interface MediaCachePlugin {
   clearProgressCadence?(options: {
     cacheId: string;
     kind: number;
-    key: string;
+    cacheKey: string;
   }): Promise<void>;
 
   /**
@@ -1496,7 +1496,7 @@ export interface MediaCachePlugin {
     url: string;
     cacheKey?: string;
     includeQueryString?: boolean;
-  }): Promise<{ key: string }>;
+  }): Promise<{ cacheKey: string }>;
 
   // Sweep / Activity
   markActive(options: { cacheId: string }): Promise<void>;
@@ -1549,7 +1549,7 @@ export interface MediaCachePlugin {
   // ── Composite members (control-plane + opt-in Layer-2 bytes) ──────────
   //
   // "One cache entry, many parts": id-addressed members under a single
-  // `parentKey`. Control-plane verbs (`has`/`list`/`evict`, and warming via
+  // `parentCacheKey`. Control-plane verbs (`has`/`list`/`evict`, and warming via
   // `get({ range })`) keep bytes native-side; bytes only cross the bridge on
   // explicit `compositeWriteMember` / `compositeReadMember` (base64, like
   // `put`). Layer-1 offset chunks (`compositeWriteChunk`/`compositeReadChunk`/
@@ -1558,7 +1558,7 @@ export interface MediaCachePlugin {
   // member write).
   compositeWriteMember(options: {
     cacheId: string;
-    parentKey: string;
+    parentCacheKey: string;
     memberId: string;
     /** Base64-encoded member bytes. */
     data: string;
@@ -1566,21 +1566,21 @@ export interface MediaCachePlugin {
   }): Promise<void>;
   compositeReadMember(options: {
     cacheId: string;
-    parentKey: string;
+    parentCacheKey: string;
     memberId: string;
   }): Promise<{ data: string | null }>;
   compositeHasMember(options: {
     cacheId: string;
-    parentKey: string;
+    parentCacheKey: string;
     memberId: string;
   }): Promise<{ value: boolean }>;
   compositeListMembers(options: {
     cacheId: string;
-    parentKey: string;
+    parentCacheKey: string;
   }): Promise<{ members: CompositeMemberInfo[] }>;
   compositeEvictMember(options: {
     cacheId: string;
-    parentKey: string;
+    parentCacheKey: string;
     memberId: string;
   }): Promise<void>;
 
@@ -1591,24 +1591,24 @@ export interface MediaCachePlugin {
   // members / VideoMemberStore control-plane so bytes stay native-side.
   compositeWriteChunk(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     offset: number;
     /** Base64-encoded bytes. */
     data: string;
   }): Promise<void>;
   compositeReadChunk(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     offset: number;
     length: number;
   }): Promise<{ data: string | null }>;
   compositeGetRanges(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
   }): Promise<{ ranges: ByteRange[] }>;
   compositeEvictChunk(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     offset: number;
     length: number;
   }): Promise<void>;
@@ -1630,10 +1630,10 @@ export interface MediaCachePlugin {
     url: string;
     isManifest?: boolean;
   }): Promise<void>;
-  videoMemberParentKey(options: {
+  videoMemberParentCacheKey(options: {
     cacheId: string;
     storeId: string;
-  }): Promise<{ parentKey: string }>;
+  }): Promise<{ parentCacheKey: string }>;
   videoMemberId(options: {
     cacheId: string;
     storeId: string;
@@ -1713,7 +1713,7 @@ export interface MediaCachePlugin {
   // Streaming
   createStreamingSession(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     url: string;
     /**
      * Full streaming option bundle ([StreamingSessionOptions]) - the same
@@ -1728,7 +1728,7 @@ export interface MediaCachePlugin {
   }): Promise<StreamingSessionResult>;
   /**
    * Feed-style stream prefetch - the native analogue of web `cache.stream()`
-   * called without attaching a player. Registers `key` as a first-class cache
+   * called without attaching a player. Registers `cacheKey` as a first-class cache
    * entry (so the warmed bytes obey TTL/tags/eviction and the manifest is
    * written) and warms just its head - `options.prefetchBytes` (preferred) or
    * `options.prefetchSeconds` - then forgets it. No session is created/kept; a
@@ -1744,7 +1744,7 @@ export interface MediaCachePlugin {
   destroyStreamingSession(options: { cacheId: string; sessionId: string }): Promise<void>;
   requestRange(options: { cacheId: string; sessionId: string; fromBytes: number; toBytes: number }): Promise<void>;
   sessionPlayerIdle(options: { cacheId: string; sessionId: string }): Promise<void>;
-  getBufferedRanges(options: { cacheId: string; key: string }): Promise<{ ranges: ByteRange[] }>;
+  getBufferedRanges(options: { cacheId: string; cacheKey: string }): Promise<{ ranges: ByteRange[] }>;
   /**
    * `[fromBytes, toBytes)` of an entry's bytes (base64), across chunk
    * boundaries. Waits up to 10 s for bytes a download is still writing;
@@ -1752,7 +1752,7 @@ export interface MediaCachePlugin {
    */
   readRange(options: {
     cacheId: string;
-    key: string;
+    cacheKey: string;
     fromBytes: number;
     toBytes: number;
   }): Promise<{ data: string | null }>;
@@ -1922,7 +1922,7 @@ export interface MediaCacheLogEventPayload {
 export interface MediaCacheEventPayload {
   cacheId: string;
   type: EventType;
-  key: string;
+  cacheKey: string;
   sizeBytes: number;
   percent: number;
   /**

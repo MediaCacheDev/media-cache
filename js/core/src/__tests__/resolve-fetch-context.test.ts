@@ -29,7 +29,7 @@ const dummyStorage: StorageAdapter = {
 
 function makeEntry(overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key: "k",
+    cacheKey: "k",
     url: "https://example.com/a.bin",
     filename: "a.bin",
     size: 0,

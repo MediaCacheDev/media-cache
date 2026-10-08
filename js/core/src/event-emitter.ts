@@ -8,10 +8,10 @@ import type { CacheEvent, CacheEventListener, CacheEventType } from "./types.js"
  * Two listener tiers, indexed differently:
  *
  *   • Cache-level   `on(type, fn)`         → `Map<type, Set<fn>>`
- *   • Per-key       `onForKey(type, key, fn)` → `Map<type, Map<key, Set<fn>>>`
+ *   • Per-key       `onForCacheKey(type, cacheKey, fn)` → `Map<type, Map<cacheKey, Set<fn>>>`
  *
  * On `emit()` we look up both tiers by hash - no key comparison or filter
- * predicate runs anywhere on the hot path. `hasListenersFor(type, key)`
+ * predicate runs anywhere on the hot path. `hasListenersFor(type, cacheKey)`
  * is the gate producers use to skip event-object allocation when nobody
  * is listening (the common case for high-frequency progress emits).
  *
@@ -50,13 +50,13 @@ export class CacheEventEmitter {
   constructor(private readonly log: Log = silentLog) {}
 
   private cacheLevel = new Map<CacheEventType, Set<CacheEventListener>>();
-  private perKey = new Map<CacheEventType, Map<string, Set<CacheEventListener>>>();
+  private perCacheKey = new Map<CacheEventType, Map<string, Set<CacheEventListener>>>();
 
   /**
    * Subscription-driven producer cadence (design §10). For each progress
    * event type we track the positive `everyMs` requested by live subscribers,
    * split into a global bucket (keyless `cache.on`) and per-key buckets
-   * (`handle.on` / per-key `cache.on`). `minProgressInterval(type, key)`
+   * (`handle.on` / per-key `cache.on`). `minProgressInterval(type, cacheKey)`
    * returns the finest (min) request across both, letting the producer emit
    * at exactly the fastest rate anyone is watching - and relax as observers
    * leave. Each subscriber still filters its own view via `makeThrottled`;
@@ -66,7 +66,7 @@ export class CacheEventEmitter {
    */
   private cadence = new Map<
     CacheEventType,
-    { global: number[]; perKey: Map<string, number[]> }
+    { global: number[]; perCacheKey: Map<string, number[]> }
   >();
 
   /**
@@ -93,34 +93,34 @@ export class CacheEventEmitter {
 
   /**
    * Subscribe to events of the given type **scoped to a specific cache key**.
-   * Backed by an indexed `Map<type, Map<key, Set<fn>>>` - emit fan-out is
+   * Backed by an indexed `Map<type, Map<cacheKey, Set<fn>>>` - emit fan-out is
    * O(1) by key, with no key comparison. Used by `Handle.on()`.
    */
-  onForKey<T extends CacheEvent = CacheEvent>(
+  onForCacheKey<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
-    key: string,
+    cacheKey: string,
     listener: CacheEventListener<T>,
   ): () => void {
-    let byKey = this.perKey.get(type);
-    if (!byKey) {
-      byKey = new Map();
-      this.perKey.set(type, byKey);
+    let byCacheKey = this.perCacheKey.get(type);
+    if (!byCacheKey) {
+      byCacheKey = new Map();
+      this.perCacheKey.set(type, byCacheKey);
     }
-    let set = byKey.get(key);
+    let set = byCacheKey.get(cacheKey);
     if (!set) {
       set = new Set();
-      byKey.set(key, set);
+      byCacheKey.set(cacheKey, set);
     }
     set.add(listener as CacheEventListener);
     return () => {
-      const m = this.perKey.get(type);
+      const m = this.perCacheKey.get(type);
       if (!m) return;
-      const s = m.get(key);
+      const s = m.get(cacheKey);
       if (!s) return;
       s.delete(listener as CacheEventListener);
       if (s.size === 0) {
-        m.delete(key);
-        if (m.size === 0) this.perKey.delete(type);
+        m.delete(cacheKey);
+        if (m.size === 0) this.perCacheKey.delete(type);
       }
     };
   }
@@ -128,12 +128,12 @@ export class CacheEventEmitter {
   /**
    * Promise-based companion to `on()`. Resolves with the next event of the
    * given type, or rejects if the provided `AbortSignal` aborts or the
-   * timeout elapses. When `key` is supplied, only events matching that key
+   * timeout elapses. When `cacheKey` is supplied, only events matching that key
    * resolve (uses the per-key index - no filtering).
    */
   once<T extends CacheEvent = CacheEvent>(
     type: CacheEventType,
-    options?: { timeoutMs?: number; signal?: AbortSignal; key?: string },
+    options?: { timeoutMs?: number; signal?: AbortSignal; cacheKey?: string },
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,8 +159,8 @@ export class CacheEventEmitter {
         resolve(event as T);
       };
 
-      const unsub = options?.key !== undefined
-        ? this.onForKey<T>(type, options.key, handler)
+      const unsub = options?.cacheKey !== undefined
+        ? this.onForCacheKey<T>(type, options.cacheKey, handler)
         : this.on<T>(type, handler);
 
       if (options?.timeoutMs && options.timeoutMs > 0) {
@@ -176,14 +176,14 @@ export class CacheEventEmitter {
 
   /**
    * Fan an event out to both tiers - cache-level subscribers for the type
-   * and per-key subscribers for `(type, event.key)`. No filtering; both
+   * and per-key subscribers for `(type, event.cacheKey)`. No filtering; both
    * sets are direct hash lookups. Listener exceptions are logged and
    * swallowed so one bad listener can't poison the rest.
    */
   emit<T extends CacheEvent>(event: T): void {
     const cacheSet = this.cacheLevel.get(event.type);
     if (cacheSet) this.dispatch(cacheSet, event);
-    const keySet = this.perKey.get(event.type)?.get(event.key);
+    const keySet = this.perCacheKey.get(event.type)?.get(event.cacheKey);
     if (keySet) this.dispatch(keySet, event);
   }
 
@@ -209,24 +209,24 @@ export class CacheEventEmitter {
 
   /**
    * Producer-side fast gate. Returns `true` if at least one listener is
-   * registered for `type` - either cache-level or, when `key` is supplied,
-   * for `(type, key)` specifically. Lets producers skip building event
+   * registered for `type` - either cache-level or, when `cacheKey` is supplied,
+   * for `(type, cacheKey)` specifically. Lets producers skip building event
    * payloads for types nobody is observing.
    *
    *     if (events.hasListenersFor("downloadProgress", key)) {
    *       events.emit({ type: "downloadProgress", key, ... });
    *     }
    */
-  hasListenersFor(type: CacheEventType, key?: string): boolean {
+  hasListenersFor(type: CacheEventType, cacheKey?: string): boolean {
     const cacheSize = this.cacheLevel.get(type)?.size ?? 0;
     if (cacheSize > 0) return true;
-    if (key === undefined) return (this.perKey.get(type)?.size ?? 0) > 0;
-    return (this.perKey.get(type)?.get(key)?.size ?? 0) > 0;
+    if (cacheKey === undefined) return (this.perCacheKey.get(type)?.size ?? 0) > 0;
+    return (this.perCacheKey.get(type)?.get(cacheKey)?.size ?? 0) > 0;
   }
 
   /**
    * Register a subscriber's requested producer cadence for a progress event.
-   * `key === null` registers a global (cross-key) floor from a keyless
+   * `cacheKey === null` registers a global (cross-key) floor from a keyless
    * `cache.on`; a string registers a per-key request. No-ops (returns an inert
    * disposer) for non-progress types or a non-positive `everyMs` - i.e. a
    * subscriber that didn't ask for a specific rate leaves the producer at its
@@ -235,21 +235,21 @@ export class CacheEventEmitter {
    */
   registerProgressCadence(
     type: CacheEventType,
-    key: string | null,
+    cacheKey: string | null,
     everyMs: number | undefined,
   ): () => void {
     if (!CADENCE_TYPES.has(type) || !everyMs || everyMs <= 0) return () => {};
     let bucket = this.cadence.get(type);
     if (!bucket) {
-      bucket = { global: [], perKey: new Map() };
+      bucket = { global: [], perCacheKey: new Map() };
       this.cadence.set(type, bucket);
     }
     let arr: number[];
-    if (key === null) {
+    if (cacheKey === null) {
       arr = bucket.global;
     } else {
-      arr = bucket.perKey.get(key) ?? [];
-      if (arr.length === 0) bucket.perKey.set(key, arr);
+      arr = bucket.perCacheKey.get(cacheKey) ?? [];
+      if (arr.length === 0) bucket.perCacheKey.set(cacheKey, arr);
     }
     arr.push(everyMs);
     let disposed = false;
@@ -258,30 +258,30 @@ export class CacheEventEmitter {
       disposed = true;
       const i = arr.indexOf(everyMs);
       if (i >= 0) arr.splice(i, 1);
-      if (key !== null && arr.length === 0) {
+      if (cacheKey !== null && arr.length === 0) {
         const b = this.cadence.get(type);
-        b?.perKey.delete(key);
-        if (b && b.global.length === 0 && b.perKey.size === 0) this.cadence.delete(type);
-      } else if (key === null && arr.length === 0) {
+        b?.perCacheKey.delete(cacheKey);
+        if (b && b.global.length === 0 && b.perCacheKey.size === 0) this.cadence.delete(type);
+      } else if (cacheKey === null && arr.length === 0) {
         const b = this.cadence.get(type);
-        if (b && b.global.length === 0 && b.perKey.size === 0) this.cadence.delete(type);
+        if (b && b.global.length === 0 && b.perCacheKey.size === 0) this.cadence.delete(type);
       }
     };
   }
 
   /**
-   * Finest (minimum) subscriber-requested `everyMs` for `(type, key)`,
+   * Finest (minimum) subscriber-requested `everyMs` for `(type, cacheKey)`,
    * combining the per-key requests with the global (keyless) floor. Returns
    * `null` when no subscriber has requested a specific rate - the producer
    * then falls back to its configured default. The producer resolves its
    * effective interval as `min(configDefault, minProgressInterval ?? ∞)`.
    */
-  minProgressInterval(type: CacheEventType, key: string): number | null {
+  minProgressInterval(type: CacheEventType, cacheKey: string): number | null {
     const bucket = this.cadence.get(type);
     if (!bucket) return null;
     let min = Infinity;
     for (const v of bucket.global) if (v < min) min = v;
-    const arr = bucket.perKey.get(key);
+    const arr = bucket.perCacheKey.get(cacheKey);
     if (arr) for (const v of arr) if (v < min) min = v;
     return min === Infinity ? null : min;
   }
@@ -289,11 +289,11 @@ export class CacheEventEmitter {
   removeAllListeners(type?: CacheEventType): void {
     if (type) {
       this.cacheLevel.delete(type);
-      this.perKey.delete(type);
+      this.perCacheKey.delete(type);
       this.cadence.delete(type);
     } else {
       this.cacheLevel.clear();
-      this.perKey.clear();
+      this.perCacheKey.clear();
       this.cadence.clear();
     }
   }
@@ -302,14 +302,14 @@ export class CacheEventEmitter {
    * Total listener count for `type` across both tiers, optionally narrowed
    * to a specific key (in which case only the per-key bucket counts).
    */
-  listenerCount(type: CacheEventType, key?: string): number {
-    if (key !== undefined) {
-      return this.perKey.get(type)?.get(key)?.size ?? 0;
+  listenerCount(type: CacheEventType, cacheKey?: string): number {
+    if (cacheKey !== undefined) {
+      return this.perCacheKey.get(type)?.get(cacheKey)?.size ?? 0;
     }
     let total = this.cacheLevel.get(type)?.size ?? 0;
-    const byKey = this.perKey.get(type);
-    if (byKey) {
-      for (const set of byKey.values()) total += set.size;
+    const byCacheKey = this.perCacheKey.get(type);
+    if (byCacheKey) {
+      for (const set of byCacheKey.values()) total += set.size;
     }
     return total;
   }

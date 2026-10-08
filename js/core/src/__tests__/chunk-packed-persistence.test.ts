@@ -39,7 +39,7 @@ class Tier2IndexAdapter implements IndexAdapter {
   async setBlob(k: string, v: string) { this.blobs.set(k, v); }
   async deleteBlob(k: string) { this.blobs.delete(k); }
   async getEntry(k: string) { return this.entries.get(k) ?? null; }
-  async putEntry(e: CacheEntry) { this.entries.set(e.key, structuredClone(e)); }
+  async putEntry(e: CacheEntry) { this.entries.set(e.cacheKey, structuredClone(e)); }
   async deleteEntry(k: string) { this.entries.delete(k); }
   async *iterate() { for (const e of this.entries.values()) yield structuredClone(e); }
   async putChunk(p: string, id: string, meta: ChunkMeta) { this.chunks.set(`${p}\u0000${id}`, { ...meta }); }
@@ -70,16 +70,16 @@ class Tier1IndexAdapter implements IndexAdapter {
   async setBlob(k: string, v: string) { this.blobs.set(k, v); }
   async deleteBlob(k: string) { this.blobs.delete(k); }
   async getEntry(k: string) { return this.entries.get(k) ?? null; }
-  async putEntry(e: CacheEntry) { this.entries.set(e.key, structuredClone(e)); }
+  async putEntry(e: CacheEntry) { this.entries.set(e.cacheKey, structuredClone(e)); }
   async deleteEntry(k: string) { this.entries.delete(k); }
   async *iterate() { for (const e of this.entries.values()) yield structuredClone(e); }
 }
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key,
-    url: `https://cdn.test/${key}`,
-    filename: key,
+    cacheKey,
+    url: `https://cdn.test/${cacheKey}`,
+    filename: cacheKey,
     size: 100,
     contentType: null,
     etag: null,
@@ -187,7 +187,7 @@ describe("packed chunks - tier-2 (granularChunks)", () => {
     expect(table["0-100"].ttl).toBe(60);
     expect(table["100-300"].length).toBe(200);
     // Synthesized eviction rows come back too.
-    expect(s2.getChunks("video").map((c) => c.key)).toEqual([
+    expect(s2.getChunks("video").map((c) => c.cacheKey)).toEqual([
       "video:range:0-100",
       "video:range:100-300",
     ]);
@@ -291,8 +291,8 @@ describe("packed chunks - eviction integration", () => {
       undefined,
       undefined,
       undefined,
-      async (parentKey, start, end) => {
-        await rangeStore.deleteRange(parentKey, start, end);
+      async (parentCacheKey, start, end) => {
+        await rangeStore.deleteRange(parentCacheKey, start, end);
       },
     );
     return { eviction, rangeStore };
@@ -355,13 +355,13 @@ describe("packed chunks - eviction integration", () => {
 
     // The candidate is the parent itself - never synthesized chunk rows.
     const candidates = metadata.getEvictionCandidates(10);
-    expect(candidates.map((c) => c.key)).toEqual(["video"]);
-    expect(candidates[0].parentKey).toBeUndefined();
+    expect(candidates.map((c) => c.cacheKey)).toEqual(["video"]);
+    expect(candidates[0].parentCacheKey).toBeUndefined();
 
     // TTL sweep also treats the video as a unit: per-chunk TTLs are not
     // surfaced for video-granularity parents.
     metadata.upsertChunkMeta("video", 0, 100, Date.now() - 11_000, 1);
-    expect(metadata.getExpired().map((e) => e.key)).toEqual([]);
+    expect(metadata.getExpired().map((e) => e.cacheKey)).toEqual([]);
 
     // Evicting the parent removes bytes + table + entry in one operation.
     await eviction.evict("video", "test");
@@ -417,7 +417,7 @@ describe("packed chunks - media-cache round-trip on a tier-2 adapter", () => {
     await cache.has(KEY); // ensure initialized
     const entry = cache.getEntrySync(KEY)!;
     expect(Object.keys(entry.chunks ?? {}).sort()).toEqual(["0-4", "4-10"]);
-    expect((await cache.listChunks(KEY)).map((c) => c.key)).toEqual([
+    expect((await cache.listChunks(KEY)).map((c) => c.cacheKey)).toEqual([
       `${KEY}:range:0-4`,
       `${KEY}:range:4-10`,
     ]);

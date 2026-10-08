@@ -21,11 +21,11 @@ function makeMetrics(): BackendCacheMetrics {
   };
 }
 
-function makeEntry(key: string, size = 1024): BackendCacheEntry {
+function makeEntry(cacheKey: string, size = 1024): BackendCacheEntry {
   const now = Date.now();
   return {
-    key,
-    url: `https://cdn.example.com/${key}`,
+    cacheKey,
+    url: `https://cdn.example.com/${cacheKey}`,
     totalSize: size,
     cachedBytes: size,
     complete: true,
@@ -63,7 +63,7 @@ describe("jsi-index helper", () => {
     setIndex({
       size: (id: number) => (id === 5 ? 1 : 0),
       keys: (id: number) => (id === 5 ? ["a.jpg"] : []),
-      get: (id: number, key: string) => (id === 5 && key === "a.jpg" ? a : null),
+      get: (id: number, cacheKey: string) => (id === 5 && cacheKey === "a.jpg" ? a : null),
       entries: (id: number) => (id === 5 ? [["a.jpg", a]] : []),
     });
 

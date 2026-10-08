@@ -191,10 +191,10 @@ test.describe("resolveSignedUrl - config-level", () => {
       let callCount = 0;
       const cache = new (window as any).MediaCache({
         name: `signed-cfg-${Date.now()}`,
-        resolveSignedUrl: async (key: string) => {
+        resolveSignedUrl: async (cacheKey: string) => {
           callCount++;
           return {
-            url: `${location.origin}/cdn/signed/${key}?token=config-token-${callCount}`,
+            url: `${location.origin}/cdn/signed/${cacheKey}?token=config-token-${callCount}`,
             expiresAt: Date.now() + 600_000,
           };
         },
@@ -227,10 +227,10 @@ test.describe("resolveSignedUrl - config-level", () => {
 
       const cache = new (window as any).MediaCache({
         name: `signed-override-${Date.now()}`,
-        resolveSignedUrl: async (key: string) => {
+        resolveSignedUrl: async (cacheKey: string) => {
           configCalls++;
           return {
-            url: `${location.origin}/cdn/signed/${key}?token=config`,
+            url: `${location.origin}/cdn/signed/${cacheKey}?token=config`,
             expiresAt: Date.now() + 600_000,
           };
         },
@@ -274,10 +274,10 @@ test.describe("resolveSignedUrl - config-level", () => {
       let callCount = 0;
       const cache = new (window as any).MediaCache({
         name: `signed-cfg-403-${stem}`,
-        resolveSignedUrl: async (key: string) => {
+        resolveSignedUrl: async (cacheKey: string) => {
           callCount++;
           return {
-            url: `${location.origin}/cdn/signed/${key}?token=${stem}-${callCount}`,
+            url: `${location.origin}/cdn/signed/${cacheKey}?token=${stem}-${callCount}`,
             expiresAt: Date.now() + 600_000,
           };
         },
@@ -315,8 +315,8 @@ test.describe("resolveSignedUrl - config-level", () => {
     const result = await page.evaluate(async () => {
       const cache = new (window as any).MediaCache({
         name: `signed-text-${Date.now()}`,
-        resolveSignedUrl: async (key: string) => ({
-          url: `${location.origin}/cdn/signed/${key}?token=read-test`,
+        resolveSignedUrl: async (cacheKey: string) => ({
+          url: `${location.origin}/cdn/signed/${cacheKey}?token=read-test`,
           expiresAt: Date.now() + 600_000,
         }),
       });

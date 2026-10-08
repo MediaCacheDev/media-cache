@@ -134,7 +134,7 @@ export function VideoStreamingScreen() {
       else if (prefetch === 'seconds') options.prefetchSeconds = PREFETCH_SECONDS;
     }
     return {
-      key: cacheKey,
+      cacheKey: cacheKey,
       url,
       mimeType: asset.mimeType,
       downloadMode: hls ? undefined : downloadMode,
@@ -144,7 +144,7 @@ export function VideoStreamingScreen() {
   }, [cacheKey, url, asset.mimeType, asset.format, hls, bitrate, prefetch, downloadMode]);
 
   const downloadSource: CachedVideoSource = useMemo(
-    () => ({ key: cacheKey, url, mimeType: asset.mimeType }),
+    () => ({ cacheKey: cacheKey, url, mimeType: asset.mimeType }),
     [cacheKey, url, asset.mimeType],
   );
 

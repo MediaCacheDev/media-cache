@@ -32,7 +32,7 @@ struct HeldBodyHooks {
  * - `globalThis.__mc_holdBody(token): object` - a keeper the JS side stores on
  *   the `CachedMedia`. When the garbage collector reclaims the keeper (that is,
  *   the `CachedMedia`), its destructor releases the body. This is how React
- *   Native frees a body nobody passed to `cache.release(key)`.
+ *   Native frees a body nobody passed to `cache.release(cacheKey)`.
  *
  * Idempotent: repeat calls replace the globals.
  */

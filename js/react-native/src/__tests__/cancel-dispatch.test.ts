@@ -65,7 +65,7 @@ describe("handle.cancel() - request-scoped cancellation dispatch", () => {
       "https://cdn.test/hero.jpg",
       sentId,
     );
-    // The unconditional form is `cache.cancelDownload(key)`, and a handle must
+    // The unconditional form is `cache.cancelDownload(cacheKey)`, and a handle must
     // not reach for it - that would stop the download for everyone.
     expect(__mockNm.cancelDownload).not.toHaveBeenCalled();
     expect(handle.state.status).toBe("cancelled");

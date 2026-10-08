@@ -95,10 +95,10 @@ describe("JsMediaCache - config and request options", () => {
       const c = await create({ includeQueryString: false });
       await c.get(URL_Q);
 
-      const key = await c.resolveCacheKey(URL_Q);
-      expect(key).not.toContain("token=abc");
-      expect(await c.has(key)).toBe(true);
-      expect((await c.listAll()).map((e) => e.key)).toContain(key);
+      const cacheKey = await c.resolveCacheKey(URL_Q);
+      expect(cacheKey).not.toContain("token=abc");
+      expect(await c.has(cacheKey)).toBe(true);
+      expect((await c.listAll()).map((e) => e.cacheKey)).toContain(cacheKey);
     });
 
     it("false → two URLs differing only in query share one entry", async () => {
@@ -245,9 +245,9 @@ describe("JsMediaCache - config and request options", () => {
         plugin: {
           type: "hook-counter",
           requestWillStart: () => bump("requestWillStart"),
-          cacheKeyWillResolve: (_c: unknown, key: string) => {
+          cacheKeyWillResolve: (_c: unknown, cacheKey: string) => {
             bump("cacheKeyWillResolve");
-            return key;
+            return cacheKey;
           },
           cacheWillRead: (_c: unknown, data: ArrayBuffer) => {
             bump("cacheWillRead");
@@ -288,8 +288,8 @@ describe("JsMediaCache - config and request options", () => {
 
       const media = await c.get(URL_PLAIN);
 
-      // `${cache name}::${key}` is how the adapter namespaces an entry's bytes.
-      const stored = new Uint8Array((await storage.read(`cfg-cache::${media!.key}`))!);
+      // `${cache name}::${cacheKey}` is how the adapter namespaces an entry's bytes.
+      const stored = new Uint8Array((await storage.read(`cfg-cache::${media!.cacheKey}`))!);
       expect(stored.length).toBe(ASSET.length);
       expect(Array.from(stored.slice(0, 8))).toEqual(Array.from(ASSET.slice(0, 8)).map((b) => b ^ 0x42));
       // A cache hit reads back as plaintext.
@@ -299,12 +299,12 @@ describe("JsMediaCache - config and request options", () => {
 
     it("a key rewriter changes the key the adapter reports back", async () => {
       const c = await create({
-        plugins: [{ type: "key-prefix", cacheKeyWillResolve: (_c, key: string) => `demo/${key}` }],
+        plugins: [{ type: "key-prefix", cacheKeyWillResolve: (_c, cacheKey: string) => `demo/${cacheKey}` }],
       });
 
       const media = await c.get(URL_PLAIN);
-      expect(media?.key.startsWith("demo/")).toBe(true);
-      expect(await c.has(media!.key)).toBe(true);
+      expect(media?.cacheKey.startsWith("demo/")).toBe(true);
+      expect(await c.has(media!.cacheKey)).toBe(true);
     });
   });
 });

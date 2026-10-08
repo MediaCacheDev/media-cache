@@ -22,12 +22,12 @@ const NK = "mediacache::" + URL_A;
 class MockNativeStorage implements StorageAdapter {
   store = new Map<string, ArrayBuffer>();
   writeKeys: string[] = [];
-  downloadCalls: Array<{ key: string; url: string; headers?: Record<string, string> }> = [];
+  downloadCalls: Array<{ cacheKey: string; url: string; headers?: Record<string, string> }> = [];
   progressTicks: Array<{ received: number; total: number | null }> = [];
 
   /** Count of payload writes for a specific key (excludes index persistence). */
-  writeCountFor(key: string): number {
-    return this.writeKeys.filter((k) => k === key).length;
+  writeCountFor(cacheKey: string): number {
+    return this.writeKeys.filter((k) => k === cacheKey).length;
   }
 
   // Scriptable "server" response for the native download.
@@ -35,15 +35,15 @@ class MockNativeStorage implements StorageAdapter {
   serverStatus = 200;
   serverHeaders: Record<string, string> = {};
 
-  async read(key: string): Promise<ArrayBuffer | null> {
-    return this.store.get(key) ?? null;
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
+    return this.store.get(cacheKey) ?? null;
   }
-  async write(key: string, data: ArrayBuffer): Promise<void> {
-    this.writeKeys.push(key);
-    this.store.set(key, data);
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
+    this.writeKeys.push(cacheKey);
+    this.store.set(cacheKey, data);
   }
-  async delete(key: string): Promise<void> {
-    this.store.delete(key);
+  async delete(cacheKey: string): Promise<void> {
+    this.store.delete(cacheKey);
   }
   async move(srcKey: string, destKey: string): Promise<void> {
     const buf = this.store.get(srcKey);
@@ -52,11 +52,11 @@ class MockNativeStorage implements StorageAdapter {
       this.store.delete(srcKey);
     }
   }
-  async exists(key: string): Promise<boolean> {
-    return this.store.has(key);
+  async exists(cacheKey: string): Promise<boolean> {
+    return this.store.has(cacheKey);
   }
-  async getSize(key: string): Promise<number | null> {
-    const v = this.store.get(key);
+  async getSize(cacheKey: string): Promise<number | null> {
+    const v = this.store.get(cacheKey);
     return v ? v.byteLength : null;
   }
   async listKeys(): Promise<string[]> {
@@ -69,11 +69,11 @@ class MockNativeStorage implements StorageAdapter {
   }
 
   async downloadToStorage(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit,
   ): Promise<DownloadToStorageResult> {
-    this.downloadCalls.push({ key, url, headers: init.headers });
+    this.downloadCalls.push({ cacheKey, url, headers: init.headers });
     if (init.onProgress) {
       init.onProgress(this.serverBody.byteLength, this.serverBody.byteLength);
       this.progressTicks.push({
@@ -83,7 +83,7 @@ class MockNativeStorage implements StorageAdapter {
     }
     // Emulate the native downloader writing WHATEVER the server returned
     // straight to disk (including error bodies on non-2xx).
-    this.store.set(key, this.serverBody.slice().buffer);
+    this.store.set(cacheKey, this.serverBody.slice().buffer);
     return {
       size: this.serverBody.byteLength,
       status: this.serverStatus,
@@ -189,8 +189,8 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
     // The native downloader writes what it got, then the transfer is aborted.
     // Only the status and length paths used to clean up after themselves, so a
     // cancel left a `.part` no metadata row points at and no sweep removes.
-    storage.downloadToStorage = async (key: string) => {
-      storage.store.set(key, BODY.slice().buffer);
+    storage.downloadToStorage = async (cacheKey: string) => {
+      storage.store.set(cacheKey, BODY.slice().buffer);
       throw Object.assign(new Error("Aborted"), { name: "AbortError" });
     };
     const cache = new MediaCache({ storage });
@@ -204,8 +204,8 @@ describe("Native direct-to-disk download (downloadToStorage)", () => {
 
   it("transport failure mid-download: discards the staging file", async () => {
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("should not fetch"); }));
-    storage.downloadToStorage = async (key: string) => {
-      storage.store.set(key, BODY.slice(0, 4).buffer);
+    storage.downloadToStorage = async (cacheKey: string) => {
+      storage.store.set(cacheKey, BODY.slice(0, 4).buffer);
       throw new Error("Connection reset by peer");
     };
     const cache = new MediaCache({ storage, retry: { transport: { enabled: false } } });

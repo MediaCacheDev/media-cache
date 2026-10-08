@@ -98,46 +98,46 @@ describe("resolveCacheKey", () => {
   });
 
   it("strips query string with per-request includeQueryString: false", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
+    const cacheKey = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
       includeQueryString: false,
     });
-    expect(key).toBe("https://cdn.example.com/img.jpg");
+    expect(cacheKey).toBe("https://cdn.example.com/img.jpg");
   });
 
   it("strips query string with global includeQueryString: false", () => {
     const config = stubConfig({
       includeQueryString: false,
     });
-    const key = resolveCacheKey(
+    const cacheKey = resolveCacheKey(
       "https://cdn.example.com/img.jpg?token=abc",
       {},
       config
     );
-    expect(key).toBe("https://cdn.example.com/img.jpg");
+    expect(cacheKey).toBe("https://cdn.example.com/img.jpg");
   });
 
   it("per-request includeQueryString overrides global config", () => {
     const config = stubConfig({
       includeQueryString: false,
     });
-    const key = resolveCacheKey(
+    const cacheKey = resolveCacheKey(
       "https://cdn.example.com/img.jpg?page=2",
       { includeQueryString: true },
       config
     );
-    expect(key).toBe("https://cdn.example.com/img.jpg?page=2");
+    expect(cacheKey).toBe("https://cdn.example.com/img.jpg?page=2");
   });
 
   it("per-request false overrides global true", () => {
     const config = stubConfig({
       includeQueryString: true,
     });
-    const key = resolveCacheKey(
+    const cacheKey = resolveCacheKey(
       "https://cdn.example.com/img.jpg?page=2",
       { includeQueryString: false },
       config
     );
-    expect(key).toBe("https://cdn.example.com/img.jpg");
+    expect(cacheKey).toBe("https://cdn.example.com/img.jpg");
   });
 
   it("different query strings produce different keys by default", () => {
@@ -153,11 +153,11 @@ describe("resolveCacheKey", () => {
   });
 
   it("explicit cacheKey overrides includeQueryString", () => {
-    const key = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
+    const cacheKey = resolveCacheKey("https://cdn.example.com/img.jpg?token=abc", {
       cacheKey: "products-hero",
       includeQueryString: true,
     });
-    expect(key).toBe("products-hero");
+    expect(cacheKey).toBe("products-hero");
   });
 
   it("signed URL tokens are stripped when includeQueryString is false", () => {

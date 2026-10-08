@@ -1057,8 +1057,8 @@ describe("MediaCache Integration", () => {
     const r = await tapAndWaitForResult("plugin-key-prefix");
     assert.strictEqual(r.ok, true, `key-prefix plugin failed: ${JSON.stringify(r)}`);
     assert.ok(
-      typeof r.data?.key === 'string' && r.data.key.startsWith('demo/'),
-      `expected rewritten key to start with 'demo/', got: ${r.data?.key}`,
+      typeof r.data?.cacheKey === 'string' && r.data.cacheKey.startsWith('demo/'),
+      `expected rewritten key to start with 'demo/', got: ${r.data?.cacheKey}`,
     );
     assert.strictEqual(r.data?.hasByResolvedKey, true, "cache should report has() for rewritten key");
   });
@@ -1533,7 +1533,7 @@ describe("MediaCache Integration", () => {
     const r = await tapAndWaitForResult("handle-await");
     assert.strictEqual(r.ok, true, `expected ok, got: ${JSON.stringify(r)}`);
     assert.strictEqual(typeof (r.data as any)?.keyAtCreate, "string");
-    assert.strictEqual((r.data as any)?.resolvedKey, (r.data as any)?.keyAtCreate);
+    assert.strictEqual((r.data as any)?.resolvedCacheKey, (r.data as any)?.keyAtCreate);
     assert.strictEqual((r.data as any)?.hasSrc, true);
     assert.strictEqual((r.data as any)?.status, "cached");
   });

@@ -100,7 +100,7 @@ describe("streamed video is visible to cache events", () => {
     await handle.prefetched;
 
     expect(events.of("mediaRequested")).toHaveLength(1);
-    expect(events.of("mediaRequested")[0].key).toBe(handle.key);
+    expect(events.of("mediaRequested")[0].cacheKey).toBe(handle.cacheKey);
     // Cold key, so: a miss, and never both.
     expect(events.of("cacheMiss")).toHaveLength(1);
     expect(events.of("cacheHit")).toHaveLength(0);
@@ -227,7 +227,7 @@ describe("streamed video is visible to cache events", () => {
     await handle.ready;
     await handle.session.requestRange(0, FILE_SIZE);
 
-    const listed = (await cache.listAll()).find((e) => e.key === handle.key);
+    const listed = (await cache.listAll()).find((e) => e.cacheKey === handle.cacheKey);
     // Bytes live in the packed chunk table, not on the row - reporting the row
     // raw listed a fully cached video as 0 B.
     expect(listed).toBeDefined();

@@ -79,7 +79,7 @@ export function createStream(
     return awaitable(createAdaptiveStreamHandle(cache, url, adaptiveFormat, options));
   }
 
-  const key = resolveCacheKey(url ?? "", options, cache._config);
+  const cacheKey = resolveCacheKey(url ?? "", options, cache._config);
 
   // Signed-URL resolver: per-call (`item` scope) wins over the cache-level
   // default (`cache` scope). Persisted scope lets a controlling SW route a
@@ -94,14 +94,14 @@ export function createStream(
   // Register a per-call (item-scoped) resolver so a controlling SW can refresh
   // it via the client round-trip bridge when it can't mint the URL itself.
   if (options.resolveSignedUrl) {
-    cache._registerSignedUrlResolver(key, options.resolveSignedUrl);
+    cache._registerSignedUrlResolver(cacheKey, options.resolveSignedUrl);
   }
 
   // `handle.src` is the value bound to a plain `<video src>` on the SW path.
   // - regular video, URL-keyed → the URL itself (unchanged);
-  // - regular video, custom cacheKey → URL + `?__mck=<key>` so the SW routes by
+  // - regular video, custom cacheKey → URL + `?__mck=<cacheKey>` so the SW routes by
   //   key, not by URL;
-  // - URL-less signed video → a synthetic same-origin `/__mc-stream?__mck=<key>`.
+  // - URL-less signed video → a synthetic same-origin `/__mc-stream?__mck=<cacheKey>`.
   // The real (volatile) signed URL never enters the DOM.
   const tagKey = options.cacheKey != null;
   const fetcher = options.fetcher ?? cache._fetcher;
@@ -110,7 +110,7 @@ export function createStream(
   // the warm session and the attached MSE session, no entry is registered, and
   // a controlling SW is told to pass the element's requests to the network.
   const inMemory = streamsIntoMemory(strategy);
-  const keyedSrc = buildStreamSrc(url, key, tagKey);
+  const keyedSrc = buildStreamSrc(url, cacheKey, tagKey);
   const handleSrc =
     inMemory && cache.isServiceWorkerControlled ? tagNetworkOnly(keyedSrc, resolverScope) : keyedSrc;
   // Logical URL used for metadata/registration and the non-SW native fallback.
@@ -121,7 +121,7 @@ export function createStream(
   // whole life rather than one request.
   const cacheLog = logOf(cache);
   const log = (options.logLevel === undefined ? cacheLog : cacheLog.at(options.logLevel)).child({
-    cacheKey: key,
+    cacheKey: cacheKey,
   });
   const shape = resolveVideoShape(cache._config, options);
   warnIfEvictionDowngraded(shape, log);
@@ -135,7 +135,7 @@ export function createStream(
   // Register the streamed resource as a first-class parent cache entry so it
   // obeys the same TTL / tags / pinned / eviction rules as a get() entry.
   if (!inMemory) {
-    cache._registerStream(key, logicalUrl, {
+    cache._registerStream(cacheKey, logicalUrl, {
       ...options,
       videoEvictionMode: shape.eviction,
       videoStorageMode: shape.storage,
@@ -264,7 +264,7 @@ export function createStream(
   const emitter =
     (cache as { _emitter?: CacheEventEmitter })._emitter ?? new CacheEventEmitter();
   let chunkCounter = 0;
-  const session = createStreamingSession(key, logicalUrl, rangeStore, fetcher, emitter, {
+  const session = createStreamingSession(cacheKey, logicalUrl, rangeStore, fetcher, emitter, {
     log,
     probeSize: options.probeSize,
     prefetchWindowMs:
@@ -280,9 +280,9 @@ export function createStream(
     resolverScope,
     retryOptions,
     signal: options.signal,
-    onRangeWritten(parentKey, start, end) {
+    onRangeWritten(parentCacheKey, start, end) {
       cache._registerVideoChunk(
-        parentKey, logicalUrl, start, end, chunkCounter++, session.totalSize,
+        parentCacheKey, logicalUrl, start, end, chunkCounter++, session.totalSize,
       );
       void emitProgress();
     },
@@ -425,7 +425,7 @@ export function createStream(
       cache,
       fetcher: options.fetcher,
       mimeType: options.mimeType,
-      cacheKey: key,
+      cacheKey: cacheKey,
       strategy,
       headers: options.headers,
       credentials: options.credentials,
@@ -511,7 +511,7 @@ export function createStream(
   }
 
   return awaitable({
-    key,
+    cacheKey,
     src: handleSrc,
     serviceWorker: cache.isServiceWorkerControlled,
     videoStorageMode: mode === "sparse" ? "whole" : "chunk",

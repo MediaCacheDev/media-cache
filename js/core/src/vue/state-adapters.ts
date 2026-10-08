@@ -48,9 +48,9 @@ export function createVuexPlugin(cache: MediaCache) {
         },
         [VUEX_MUTATION_TYPES.DOWNLOAD_PROGRESS](
           state: any,
-          { key, download }: { key: string; download: DownloadState }
+          { cacheKey, download }: { cacheKey: string; download: DownloadState }
         ) {
-          state.downloads = { ...state.downloads, [key]: download };
+          state.downloads = { ...state.downloads, [cacheKey]: download };
         },
         [VUEX_MUTATION_TYPES.METRICS_UPDATED](
           state: any,
@@ -72,7 +72,7 @@ export function createVuexPlugin(cache: MediaCache) {
         );
         if (changedKey) {
           store.commit(`mediaCache/${VUEX_MUTATION_TYPES.DOWNLOAD_PROGRESS}`, {
-            key: changedKey,
+            cacheKey: changedKey,
             download: snap.downloads[changedKey],
           });
           prevSnapshot = snap;

@@ -43,15 +43,15 @@ export const DEFAULT_CACHE_NAME = "mediacache";
  */
 export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string): StorageAdapter {
   const prefix = `${ns}${NAMESPACE_SEPARATOR}`;
-  const p = (key: string) => prefix + key;
-  const strip = (key: string) => (key.startsWith(prefix) ? key.slice(prefix.length) : key);
+  const p = (cacheKey: string) => prefix + cacheKey;
+  const strip = (cacheKey: string) => (cacheKey.startsWith(prefix) ? cacheKey.slice(prefix.length) : cacheKey);
 
   const adapter: StorageAdapter = {
-    read: (key) => inner.read(p(key)),
-    write: (key, data, options) => inner.write(p(key), data, options),
-    delete: (key) => inner.delete(p(key)),
-    exists: (key) => inner.exists(p(key)),
-    getSize: (key) => inner.getSize(p(key)),
+    read: (cacheKey) => inner.read(p(cacheKey)),
+    write: (cacheKey, data, options) => inner.write(p(cacheKey), data, options),
+    delete: (cacheKey) => inner.delete(p(cacheKey)),
+    exists: (cacheKey) => inner.exists(p(cacheKey)),
+    getSize: (cacheKey) => inner.getSize(p(cacheKey)),
 
     async listKeys(filter?: string): Promise<string[]> {
       const keys = await inner.listKeys(prefix + (filter ?? ""));
@@ -74,26 +74,26 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
   };
 
   if (inner.writeAt) {
-    adapter.writeAt = (key, offset, data) => inner.writeAt!(p(key), offset, data);
+    adapter.writeAt = (cacheKey, offset, data) => inner.writeAt!(p(cacheKey), offset, data);
   }
   if (inner.readAt) {
-    adapter.readAt = (key, offset, length) => inner.readAt!(p(key), offset, length);
+    adapter.readAt = (cacheKey, offset, length) => inner.readAt!(p(cacheKey), offset, length);
   }
   if (inner.writeFromPath) {
-    adapter.writeFromPath = (key, srcPath, options) => inner.writeFromPath!(p(key), srcPath, options);
+    adapter.writeFromPath = (cacheKey, srcPath, options) => inner.writeFromPath!(p(cacheKey), srcPath, options);
   }
   if (inner.downloadToStorage) {
-    adapter.downloadToStorage = (key: string, url: string, init: DownloadToStorageInit): Promise<DownloadToStorageResult> =>
-      inner.downloadToStorage!(p(key), url, init);
+    adapter.downloadToStorage = (cacheKey: string, url: string, init: DownloadToStorageInit): Promise<DownloadToStorageResult> =>
+      inner.downloadToStorage!(p(cacheKey), url, init);
   }
   if (inner.move) {
     adapter.move = (srcKey, destKey) => inner.move!(p(srcKey), p(destKey));
   }
   if (inner.getFilePath) {
-    adapter.getFilePath = (key) => inner.getFilePath!(p(key));
+    adapter.getFilePath = (cacheKey) => inner.getFilePath!(p(cacheKey));
   }
   if (inner.readContentType) {
-    adapter.readContentType = (key) => inner.readContentType!(p(key));
+    adapter.readContentType = (cacheKey) => inner.readContentType!(p(cacheKey));
   }
 
   return adapter;
@@ -101,36 +101,36 @@ export function createNamespacedStorageAdapter(inner: StorageAdapter, ns: string
 
 /**
  * Wrap an {@link IndexAdapter} with the same `${ns}::` prefix. Tier-0 blob keys
- * and the namespace-sensitive entry fields (`key`, `parentKey`) are prefixed
+ * and the namespace-sensitive entry fields (`cacheKey`, `parentCacheKey`) are prefixed
  * going in and stripped coming out, so the core always works in logical keys.
  * Optional granular tiers are forwarded only when the inner adapter implements
  * them (capability detection still works through the wrapper).
  */
 export function createNamespacedIndexAdapter(inner: IndexAdapter, ns: string): IndexAdapter {
   const prefix = `${ns}${NAMESPACE_SEPARATOR}`;
-  const p = (key: string) => prefix + key;
-  const strip = (key: string) => (key.startsWith(prefix) ? key.slice(prefix.length) : key);
+  const p = (cacheKey: string) => prefix + cacheKey;
+  const strip = (cacheKey: string) => (cacheKey.startsWith(prefix) ? cacheKey.slice(prefix.length) : cacheKey);
   const prefixEntry = (e: CacheEntry): CacheEntry => ({
     ...e,
-    key: p(e.key),
-    parentKey: e.parentKey != null ? p(e.parentKey) : e.parentKey,
+    cacheKey: p(e.cacheKey),
+    parentCacheKey: e.parentCacheKey != null ? p(e.parentCacheKey) : e.parentCacheKey,
   });
   const stripEntry = (e: CacheEntry): CacheEntry => ({
     ...e,
-    key: strip(e.key),
-    parentKey: e.parentKey != null ? strip(e.parentKey) : e.parentKey,
+    cacheKey: strip(e.cacheKey),
+    parentCacheKey: e.parentCacheKey != null ? strip(e.parentCacheKey) : e.parentCacheKey,
   });
 
   const adapter: IndexAdapter = {
     capabilities: inner.capabilities,
-    getBlob: (key) => inner.getBlob(p(key)),
-    setBlob: (key, value) => inner.setBlob(p(key), value),
-    deleteBlob: (key) => inner.deleteBlob(p(key)),
+    getBlob: (cacheKey) => inner.getBlob(p(cacheKey)),
+    setBlob: (cacheKey, value) => inner.setBlob(p(cacheKey), value),
+    deleteBlob: (cacheKey) => inner.deleteBlob(p(cacheKey)),
   };
 
   if (inner.getEntry) {
-    adapter.getEntry = async (key) => {
-      const e = await inner.getEntry!(p(key));
+    adapter.getEntry = async (cacheKey) => {
+      const e = await inner.getEntry!(p(cacheKey));
       return e ? stripEntry(e) : null;
     };
   }
@@ -138,24 +138,24 @@ export function createNamespacedIndexAdapter(inner: IndexAdapter, ns: string): I
     adapter.putEntry = (entry) => inner.putEntry!(prefixEntry(entry));
   }
   if (inner.deleteEntry) {
-    adapter.deleteEntry = (key) => inner.deleteEntry!(p(key));
+    adapter.deleteEntry = (cacheKey) => inner.deleteEntry!(p(cacheKey));
   }
   if (inner.iterate) {
     adapter.iterate = async function* () {
       for await (const e of inner.iterate!()) {
-        if (!e.key.startsWith(prefix)) continue; // skip other namespaces
+        if (!e.cacheKey.startsWith(prefix)) continue; // skip other namespaces
         yield stripEntry(e);
       }
     };
   }
   if (inner.putChunk) {
-    adapter.putChunk = (parentKey, chunkId, meta) => inner.putChunk!(p(parentKey), chunkId, meta);
+    adapter.putChunk = (parentCacheKey, chunkId, meta) => inner.putChunk!(p(parentCacheKey), chunkId, meta);
   }
   if (inner.deleteChunk) {
-    adapter.deleteChunk = (parentKey, chunkId) => inner.deleteChunk!(p(parentKey), chunkId);
+    adapter.deleteChunk = (parentCacheKey, chunkId) => inner.deleteChunk!(p(parentCacheKey), chunkId);
   }
   if (inner.getChunks) {
-    adapter.getChunks = (parentKey) => inner.getChunks!(p(parentKey));
+    adapter.getChunks = (parentCacheKey) => inner.getChunks!(p(parentCacheKey));
   }
   if (inner.evictionCandidates) {
     adapter.evictionCandidates = async (policy, descriptor, count, filters) => {

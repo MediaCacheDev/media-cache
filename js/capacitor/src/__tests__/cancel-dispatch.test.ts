@@ -50,7 +50,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
   beforeEach(async () => {
     for (const fn of Object.values(mockNative)) fn.mockReset();
     mockNative.create.mockResolvedValue({ cacheId: 'cancel-dispatch' });
-    mockNative.get.mockResolvedValue({ src: 'file:///hero.jpg', key: URL, sizeBytes: 3 });
+    mockNative.get.mockResolvedValue({ src: 'file:///hero.jpg', cacheKey: URL, sizeBytes: 3 });
     mockNative.cancelDownload.mockResolvedValue(undefined);
     mockNative.cancelAllDownloads.mockResolvedValue(undefined);
     mockNative.on.mockResolvedValue({ listenerId: 1 });
@@ -81,7 +81,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
 
     expect(mockNative.cancelDownload).toHaveBeenCalledWith({
       cacheId: 'cancel-dispatch',
-      key: URL,
+      cacheKey: URL,
       requestId: id,
     });
     expect(handle.state.status).toBe('cancelled');
@@ -92,7 +92,7 @@ describe('handle.cancel() - request-scoped cancellation dispatch', () => {
     await cache.cancelDownload(URL);
     expect(mockNative.cancelDownload).toHaveBeenCalledWith({
       cacheId: 'cancel-dispatch',
-      key: URL,
+      cacheKey: URL,
     });
   });
 

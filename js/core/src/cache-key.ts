@@ -355,8 +355,8 @@ export function sanitizeKeySegment(seg: string): string {
  *     `hero.png` lands at `<base>/cdn.com/team/hero.png`. This avoids
  *     file-vs-folder collisions when a key is later renamed.
  */
-export function mirrorPath(key: string, filename: string): string {
-  const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+export function mirrorPath(cacheKey: string, filename: string): string {
+  const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
   const segments = stripped
     .split("/")
     .filter(Boolean)
@@ -380,7 +380,7 @@ export function mirrorPath(key: string, filename: string): string {
  * get a deterministic hash-suffixed variant. The plain `flatPath` is the raw
  * lookup the storage adapter performs first.
  */
-export function flatPath(_key: string, filename: string): string {
+export function flatPath(_cacheKey: string, filename: string): string {
   return sanitizeKeySegment(filename || "data.bin");
 }
 
@@ -391,20 +391,20 @@ export function flatPath(_key: string, filename: string): string {
  * Pure helper - adapters call it after observing that the plain `flatPath`
  * would overwrite an entry stored under a different key.
  */
-export function flatPathSafe(key: string, filename: string): string {
+export function flatPathSafe(cacheKey: string, filename: string): string {
   const base = sanitizeKeySegment(filename || "data.bin");
   const dot = base.lastIndexOf(".");
   const stem = dot > 0 ? base.slice(0, dot) : base;
   const ext = dot > 0 ? base.slice(dot) : "";
-  return `${stem}-${shortHash(key)}${ext}`;
+  return `${stem}-${shortHash(cacheKey)}${ext}`;
 }
 
 /**
- * `"hashed"` layout - `<fnv1a64-hex(key)>/<filename>`. Mirrors the original
+ * `"hashed"` layout - `<fnv1a64-hex(cacheKey)>/<filename>`. Mirrors the original
  * libmediacache C++ on-disk layout, ported to JS so all bindings agree.
  */
-export function hashedPath(key: string, filename: string): string {
-  return `${fnv1a64Hex(key)}/${sanitizeKeySegment(filename || "data.bin")}`;
+export function hashedPath(cacheKey: string, filename: string): string {
+  return `${fnv1a64Hex(cacheKey)}/${sanitizeKeySegment(filename || "data.bin")}`;
 }
 
 /**
@@ -413,17 +413,17 @@ export function hashedPath(key: string, filename: string): string {
  */
 export function resolvePhysicalPath(
   layout: StorageLayout,
-  key: string,
+  cacheKey: string,
   filename: string
 ): string {
   switch (layout) {
     case "flat":
-      return flatPath(key, filename);
+      return flatPath(cacheKey, filename);
     case "hashed":
-      return hashedPath(key, filename);
+      return hashedPath(cacheKey, filename);
     case "mirror":
     default:
-      return mirrorPath(key, filename);
+      return mirrorPath(cacheKey, filename);
   }
 }
 

@@ -43,7 +43,7 @@ import type { VideoPlaybackProps } from './video-playback';
 import { CacheBackendContext } from './backend-context';
 
 export interface CachedVideoSource {
-  key: string;
+  cacheKey: string;
   url: string;
   /** Retained for API symmetry with `<StreamingVideo>`; ignored here - the
    * simple tier always downloads the full file before playback. */
@@ -100,7 +100,7 @@ export interface CachedVideoProps extends VideoPlaybackProps {
 
 interface NativeProps {
   source: {
-    key: string;
+    cacheKey: string;
     url: string;
     downloadMode: string;
     cacheStrategy: string;
@@ -183,7 +183,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       try {
         const ts = await mediaCacheModule.getTotalSize(
           cacheInstanceId,
-          source.key,
+          source.cacheKey,
         );
         if (typeof ts === 'number' && ts > 0) {
           totalSizeRef.current = ts;
@@ -191,7 +191,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       } catch {
         // keep the last known value
       }
-    }, [cacheInstanceId, source.key]);
+    }, [cacheInstanceId, source.cacheKey]);
 
     useImperativeHandle(
       ref,
@@ -206,7 +206,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
           try {
             const ranges = (await mediaCacheModule.getBufferedRanges(
               cacheInstanceId,
-              source.key,
+              source.cacheKey,
             )) as ByteRange[];
             if (totalSizeRef.current <= 0) {
               void refreshTotalSize();
@@ -220,7 +220,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
           return totalSizeRef.current;
         },
       }),
-      [cacheInstanceId, source.key, refreshTotalSize],
+      [cacheInstanceId, source.cacheKey, refreshTotalSize],
     );
 
     // Download-then-play: fully cache the file on the JS side, then feed the
@@ -240,7 +240,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       }
 
       const handle = backend.get(source.url, {
-        cacheKey: source.key,
+        cacheKey: source.cacheKey,
         strategy: source.cacheStrategy,
         ...options,
       });
@@ -264,7 +264,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
         cancelGet?.();
         cancelGet = null;
       };
-    }, [source.key, source.url, source.cacheStrategy, options, provider]);
+    }, [source.cacheKey, source.url, source.cacheStrategy, options, provider]);
 
     // Cache (download) progress: the simple tier caches on the JS side via
     // `backend.get()`, so there's no native cache-write stream to listen to -
@@ -275,7 +275,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       const backend = resolveBackend(provider);
       if (!backend || typeof backend.on !== 'function') return;
       const unsub = backend.on('downloadProgress', (e: any) => {
-        if (e?.key !== source.key) return;
+        if (e?.cacheKey !== source.cacheKey) return;
         const totalSize =
           totalSizeRef.current > 0
             ? totalSizeRef.current
@@ -299,7 +299,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
           /* ignore */
         }
       };
-    }, [onCacheProgress, provider, source.key]);
+    }, [onCacheProgress, provider, source.cacheKey]);
 
     const handleLoad = useCallback(
       (e: NativeSyntheticEvent<{ duration: number }>) => {
@@ -344,7 +344,7 @@ export const CachedVideo = forwardRef<CachedVideoHandle, CachedVideoProps>(
       <NativeCachedVideoView
         ref={nativeRef}
         source={{
-          key: source.key,
+          cacheKey: source.cacheKey,
           url: localSrc,
           downloadMode: 'full',
           cacheStrategy: source.cacheStrategy ?? 'cache-first',

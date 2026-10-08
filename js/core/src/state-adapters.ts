@@ -90,7 +90,7 @@ export function createReduxBinding(store: CacheStore) {
  * Redux reducer for the MediaCache state slice.
  *
  * Handles granular action types and updates only the changed portion.
- * Progress events only update `downloads[key]`, not the entire slice.
+ * Progress events only update `downloads[cacheKey]`, not the entire slice.
  *
  * Usage:
  * ```ts

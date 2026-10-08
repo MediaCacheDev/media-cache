@@ -70,10 +70,10 @@ function createMockBackend(overrides?: Partial<{
         Promise.resolve({
           src: `/cache/${url.split("/").pop()}`,
           fromCache: false,
-          key: url.split("/").pop() ?? url,
+          cacheKey: url.split("/").pop() ?? url,
           sizeBytes: 100,
         } as BackendCachedMedia),
-        { key: url.split("/").pop() ?? url, url },
+        { cacheKey: url.split("/").pop() ?? url, url },
       ),
     ),
     put: vi.fn(async (_url, _data, options) => options?.cacheKey ?? "key"),
@@ -83,8 +83,8 @@ function createMockBackend(overrides?: Partial<{
     stats: vi.fn(async () => ({ ...mockStats })),
     metrics: vi.fn(async () => ({ ...mockMetrics })),
     listAll: vi.fn(async () => [...mockEntries]),
-    getEntry: vi.fn(async (key: string) => {
-      return mockEntries.find(e => e.key === key) ?? null;
+    getEntry: vi.fn(async (cacheKey: string) => {
+      return mockEntries.find(e => e.cacheKey === cacheKey) ?? null;
     }),
     getFailure: vi.fn(async () => null),
     clearFailure: vi.fn(async () => false),
@@ -115,11 +115,11 @@ function createMockBackend(overrides?: Partial<{
   return backend;
 }
 
-function makeEntry(key: string, size = 1024): BackendCacheEntry {
+function makeEntry(cacheKey: string, size = 1024): BackendCacheEntry {
   const now = Date.now();
   return {
-    key,
-    url: `https://cdn.example.com/${key}`,
+    cacheKey,
+    url: `https://cdn.example.com/${cacheKey}`,
     totalSize: size,
     cachedBytes: size,
     complete: true,
@@ -181,7 +181,7 @@ describe("createBackendCacheStore", () => {
   it("subscribes to always-on backend event types eagerly", () => {
     // `downloadProgress` is intentionally absent here - it's lazily
     // attached only while at least one consumer (`subscribe()` /
-    // `subscribeKey()`) is interested. See the "Lazy
+    // `subscribeCacheKey()`) is interested. See the "Lazy
     // downloadProgress subscription" suite below for that contract.
     const expectedEvents: BackendEventType[] = [
       "mediaRequested",
@@ -204,7 +204,7 @@ describe("createBackendCacheStore", () => {
     const listener = vi.fn();
     store.subscribe(listener);
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
 
     expect(listener).toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe("createBackendCacheStore", () => {
     const unsub = store.subscribe(listener);
     unsub();
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -224,7 +224,7 @@ describe("createBackendCacheStore", () => {
     store.subscribe(a);
     store.subscribe(b);
 
-    backend._emit({ type: "cacheHit", key: "x" });
+    backend._emit({ type: "cacheHit", cacheKey: "x" });
 
     expect(a).toHaveBeenCalled();
     expect(b).toHaveBeenCalled();
@@ -235,10 +235,10 @@ describe("createBackendCacheStore", () => {
   it("subscribeKey only fires for events whose key matches", () => {
     const aListener = vi.fn();
     const bListener = vi.fn();
-    store.subscribeKey("a", aListener);
-    store.subscribeKey("b", bListener);
+    store.subscribeCacheKey("a", aListener);
+    store.subscribeCacheKey("b", bListener);
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
 
     expect(aListener).toHaveBeenCalled();
     expect(bListener).not.toHaveBeenCalled();
@@ -246,20 +246,20 @@ describe("createBackendCacheStore", () => {
 
   it("subscribeKey unsubscribe stops further notifications", () => {
     const listener = vi.fn();
-    const unsub = store.subscribeKey("a", listener);
+    const unsub = store.subscribeCacheKey("a", listener);
     unsub();
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
     expect(listener).not.toHaveBeenCalled();
   });
 
   it("subscribeKey supports multiple listeners on the same key", () => {
     const a = vi.fn();
     const b = vi.fn();
-    store.subscribeKey("k", a);
-    store.subscribeKey("k", b);
+    store.subscribeCacheKey("k", a);
+    store.subscribeCacheKey("k", b);
 
-    backend._emit({ type: "cacheHit", key: "k" });
+    backend._emit({ type: "cacheHit", cacheKey: "k" });
 
     expect(a).toHaveBeenCalled();
     expect(b).toHaveBeenCalled();
@@ -268,10 +268,10 @@ describe("createBackendCacheStore", () => {
   it("cacheCleared wakes every per-key listener", () => {
     const aListener = vi.fn();
     const bListener = vi.fn();
-    store.subscribeKey("a", aListener);
-    store.subscribeKey("b", bListener);
+    store.subscribeCacheKey("a", aListener);
+    store.subscribeCacheKey("b", bListener);
 
-    backend._emit({ type: "cacheCleared", key: "" });
+    backend._emit({ type: "cacheCleared", cacheKey: "" });
 
     expect(aListener).toHaveBeenCalled();
     expect(bListener).toHaveBeenCalled();
@@ -281,9 +281,9 @@ describe("createBackendCacheStore", () => {
     const global = vi.fn();
     const keyed = vi.fn();
     store.subscribe(global);
-    store.subscribeKey("a", keyed);
+    store.subscribeCacheKey("a", keyed);
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
 
     expect(global).toHaveBeenCalled();
     expect(keyed).toHaveBeenCalled();
@@ -292,7 +292,7 @@ describe("createBackendCacheStore", () => {
   // ─── Download tracking ────────────────────────────────
 
   it("tracks downloadStarted → downloading state", () => {
-    backend._emit({ type: "downloadStarted", key: "file.mp4" });
+    backend._emit({ type: "downloadStarted", cacheKey: "file.mp4" });
 
     const dl = store.getDownload("file.mp4");
     expect(dl).not.toBeNull();
@@ -304,8 +304,8 @@ describe("createBackendCacheStore", () => {
     // Lazy progress: subscribe first so the store actually attaches its
     // `downloadProgress` listener on the backend.
     store.subscribe(() => {});
-    backend._emit({ type: "downloadStarted", key: "file.mp4" });
-    backend._emit({ type: "downloadProgress", key: "file.mp4", sizeBytes: 500, percent: 0.5 });
+    backend._emit({ type: "downloadStarted", cacheKey: "file.mp4" });
+    backend._emit({ type: "downloadProgress", cacheKey: "file.mp4", sizeBytes: 500, percent: 0.5 });
 
     const dl = store.getDownload("file.mp4");
     expect(dl!.bytesReceived).toBe(500);
@@ -313,8 +313,8 @@ describe("createBackendCacheStore", () => {
   });
 
   it("tracks downloadCompleted → complete state with percent = 1", () => {
-    backend._emit({ type: "downloadStarted", key: "file.mp4" });
-    backend._emit({ type: "downloadCompleted", key: "file.mp4" });
+    backend._emit({ type: "downloadStarted", cacheKey: "file.mp4" });
+    backend._emit({ type: "downloadCompleted", cacheKey: "file.mp4" });
 
     const dl = store.getDownload("file.mp4");
     expect(dl!.status).toBe("complete");
@@ -322,15 +322,15 @@ describe("createBackendCacheStore", () => {
   });
 
   it("tracks downloadFailed → failed state", () => {
-    backend._emit({ type: "downloadStarted", key: "file.mp4" });
-    backend._emit({ type: "downloadFailed", key: "file.mp4", error: "network error" });
+    backend._emit({ type: "downloadStarted", cacheKey: "file.mp4" });
+    backend._emit({ type: "downloadFailed", cacheKey: "file.mp4", error: "network error" });
 
     const dl = store.getDownload("file.mp4");
     expect(dl!.status).toBe("failed");
   });
 
   it("ignores events with no key for download tracking", () => {
-    backend._emit({ type: "cacheCleared", key: "" });
+    backend._emit({ type: "cacheCleared", cacheKey: "" });
     expect(store.getDownload("")).toBeNull();
   });
 
@@ -343,21 +343,21 @@ describe("createBackendCacheStore", () => {
   it("getLastEventType returns the most recent event type", () => {
     expect(store.getLastEventType()).toBeNull();
 
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
     expect(store.getLastEventType()).toBe("cacheHit");
 
-    backend._emit({ type: "cacheMiss", key: "b" });
+    backend._emit({ type: "cacheMiss", cacheKey: "b" });
     expect(store.getLastEventType()).toBe("cacheMiss");
   });
 
   // ─── Event type mapping ───────────────────────────────
 
   it("maps backend event types to CacheStore event types", () => {
-    backend._emit({ type: "downloadCompleted", key: "k" });
+    backend._emit({ type: "downloadCompleted", cacheKey: "k" });
     const snap = store.getSnapshot();
     expect(snap.lastEvent).not.toBeNull();
     expect(snap.lastEvent!.type).toBe("downloadCompleted");
-    expect(snap.lastEvent!.key).toBe("k");
+    expect(snap.lastEvent!.cacheKey).toBe("k");
   });
 
   // ─── Metrics refresh from backend ─────────────────────
@@ -372,7 +372,7 @@ describe("createBackendCacheStore", () => {
       completedDownloads: 10,
     });
 
-    backend._emit({ type: "cacheHit", key: "m" });
+    backend._emit({ type: "cacheHit", cacheKey: "m" });
     await flush();
 
     const snap = store.getSnapshot();
@@ -385,7 +385,7 @@ describe("createBackendCacheStore", () => {
   it("pulls stats from backend.stats() for queue state", async () => {
     backend._setStats({ activeDownloads: 3, queuedDownloads: 7 });
 
-    backend._emit({ type: "downloadStarted", key: "q" });
+    backend._emit({ type: "downloadStarted", cacheKey: "q" });
     await flush();
 
     const snap = store.getSnapshot();
@@ -400,7 +400,7 @@ describe("createBackendCacheStore", () => {
     backend._setEntries([makeEntry("vid.mp4", 2048)]);
     vi.mocked(backend.listAll).mockClear();
 
-    backend._emit({ type: "downloadCompleted", key: "vid.mp4" });
+    backend._emit({ type: "downloadCompleted", cacheKey: "vid.mp4" });
     await flush();
 
     const snap = store.getSnapshot();
@@ -419,14 +419,14 @@ describe("createBackendCacheStore", () => {
       { ...makeEntry("late.mp4", 4096), cachedBytes: 0, complete: false },
     ]);
 
-    backend._emit({ type: "downloadCompleted", key: "late.mp4" });
+    backend._emit({ type: "downloadCompleted", cacheKey: "late.mp4" });
     await flush();
     // Partial view captured from the early downloadCompleted refresh.
     expect(store.getSnapshot().entries["late.mp4"]?.complete).toBe(false);
 
     // Index is now finalized; cacheStored fires.
     backend._setEntries([makeEntry("late.mp4", 4096)]);
-    backend._emit({ type: "cacheStored", key: "late.mp4", sizeBytes: 4096 });
+    backend._emit({ type: "cacheStored", cacheKey: "late.mp4", sizeBytes: 4096 });
     await flush();
 
     const entry = store.getSnapshot().entries["late.mp4"];
@@ -440,7 +440,7 @@ describe("createBackendCacheStore", () => {
     await flush();
     expect(entryCount(store.getSnapshot())).toBe(2);
 
-    backend._emit({ type: "cacheEvicted", key: "a" });
+    backend._emit({ type: "cacheEvicted", cacheKey: "a" });
     await flush();
     expect(store.getSnapshot().entries["a"]).toBeUndefined();
     expect(store.getSnapshot().entries["b"]).toBeDefined();
@@ -455,7 +455,7 @@ describe("createBackendCacheStore", () => {
     // Native invalidation: the entry is gone from the index and the event
     // fires. Parity with state-store - the store must re-read and drop it.
     backend._setEntries([]);
-    backend._emit({ type: "cacheInvalidated", key: "inv.jpg" });
+    backend._emit({ type: "cacheInvalidated", cacheKey: "inv.jpg" });
     await flush();
     expect(store.getSnapshot().entries["inv.jpg"]).toBeUndefined();
   });
@@ -472,7 +472,7 @@ describe("createBackendCacheStore", () => {
     // stale row - mirror that with a fresh lastAccessedAt.
     const bumped = { ...makeEntry("exp.jpg", 1024), lastAccessedAt: Date.now() + 5_000 };
     backend._setEntries([bumped]);
-    backend._emit({ type: "cacheExpired", key: "exp.jpg" });
+    backend._emit({ type: "cacheExpired", cacheKey: "exp.jpg" });
     await flush();
 
     expect(backend.getEntry).toHaveBeenCalledWith("exp.jpg");
@@ -485,7 +485,7 @@ describe("createBackendCacheStore", () => {
     await flush();
     expect(entryCount(store.getSnapshot())).toBe(1);
 
-    backend._emit({ type: "cacheCleared", key: "" });
+    backend._emit({ type: "cacheCleared", cacheKey: "" });
     await flush();
     expect(entryCount(store.getSnapshot())).toBe(0);
   });
@@ -508,8 +508,8 @@ describe("createBackendCacheStore", () => {
     const entries = store.getSnapshot().entries;
     expect(entries["alpha"]).toBeDefined();
     expect(entries["beta"]).toBeDefined();
-    expect(entries["alpha"].key).toBe("alpha");
-    expect(entries["beta"].key).toBe("beta");
+    expect(entries["alpha"].cacheKey).toBe("alpha");
+    expect(entries["beta"].cacheKey).toBe("beta");
   });
 
   it("entries have StoreEntry shape with src + error decoration", async () => {
@@ -519,7 +519,7 @@ describe("createBackendCacheStore", () => {
 
     const entry = store.getSnapshot().entries["shaped.mp4"];
     // CacheEntry fields flow through unchanged
-    expect(entry.key).toBe("shaped.mp4");
+    expect(entry.cacheKey).toBe("shaped.mp4");
     expect(entry.complete).toBe(true);
     // Store-only decoration: src is set once `store.resolve()` lands a
     // BackendCachedMedia. Pre-resolve it stays null.
@@ -534,7 +534,7 @@ describe("createBackendCacheStore", () => {
 
   it("produces a new snapshot reference on each event", () => {
     const before = store.getSnapshot();
-    backend._emit({ type: "cacheHit", key: "ref" });
+    backend._emit({ type: "cacheHit", cacheKey: "ref" });
     const after = store.getSnapshot();
 
     expect(before).not.toBe(after);
@@ -547,11 +547,11 @@ describe("createBackendCacheStore", () => {
   });
 
   it("reuses metrics object when values are unchanged", async () => {
-    backend._emit({ type: "cacheHit", key: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
     await flush();
     const snap1 = store.getSnapshot();
 
-    backend._emit({ type: "cacheHit", key: "b" });
+    backend._emit({ type: "cacheHit", cacheKey: "b" });
     await flush();
     const snap2 = store.getSnapshot();
 
@@ -563,9 +563,9 @@ describe("createBackendCacheStore", () => {
   it("debounces multiple events into a single refresh", async () => {
     vi.mocked(backend.metrics).mockClear();
 
-    backend._emit({ type: "cacheHit", key: "a" });
-    backend._emit({ type: "cacheHit", key: "b" });
-    backend._emit({ type: "cacheMiss", key: "c" });
+    backend._emit({ type: "cacheHit", cacheKey: "a" });
+    backend._emit({ type: "cacheHit", cacheKey: "b" });
+    backend._emit({ type: "cacheMiss", cacheKey: "c" });
 
     await flush();
 
@@ -598,12 +598,12 @@ describe("createBackendCacheStore", () => {
     store.subscribe(listener);
     store.destroy();
 
-    backend._emit({ type: "cacheHit", key: "post-destroy" });
+    backend._emit({ type: "cacheHit", cacheKey: "post-destroy" });
     expect(listener).not.toHaveBeenCalled();
   });
 
   it("destroy clears downloads", () => {
-    backend._emit({ type: "downloadStarted", key: "d" });
+    backend._emit({ type: "downloadStarted", cacheKey: "d" });
     expect(store.getDownload("d")).not.toBeNull();
 
     store.destroy();
@@ -617,14 +617,14 @@ describe("createBackendCacheStore", () => {
     const good = vi.fn();
     store.subscribe(good);
 
-    backend._emit({ type: "cacheHit", key: "safe" });
+    backend._emit({ type: "cacheHit", cacheKey: "safe" });
     expect(good).toHaveBeenCalled();
   });
 
   it("does not break if backend.metrics() rejects", async () => {
     vi.mocked(backend.metrics).mockRejectedValueOnce(new Error("bridge down"));
 
-    backend._emit({ type: "cacheHit", key: "err" });
+    backend._emit({ type: "cacheHit", cacheKey: "err" });
     await flush();
 
     const snap = store.getSnapshot();
@@ -634,7 +634,7 @@ describe("createBackendCacheStore", () => {
   it("does not break if backend.getEntry() rejects", async () => {
     vi.mocked(backend.getEntry).mockRejectedValueOnce(new Error("bridge down"));
 
-    backend._emit({ type: "downloadCompleted", key: "err" });
+    backend._emit({ type: "downloadCompleted", cacheKey: "err" });
     await flush();
 
     expect(store.getSnapshot().lastEvent!.type).toBe("downloadCompleted");
@@ -643,7 +643,7 @@ describe("createBackendCacheStore", () => {
   it("does not break if backend.stats() rejects", async () => {
     vi.mocked(backend.stats).mockRejectedValueOnce(new Error("bridge down"));
 
-    backend._emit({ type: "cacheHit", key: "s" });
+    backend._emit({ type: "cacheHit", cacheKey: "s" });
     await flush();
 
     expect(store.getSnapshot().lastEvent!.type).toBe("cacheHit");
@@ -674,7 +674,7 @@ describe("createBackendCacheStore", () => {
     };
 
     backend._setMetrics(full);
-    backend._emit({ type: "cacheHit", key: "parity" });
+    backend._emit({ type: "cacheHit", cacheKey: "parity" });
     await flush();
 
     const m = store.getSnapshot().metrics;
@@ -703,7 +703,7 @@ describe("createBackendCacheStore", () => {
   it("maps BackendCacheEntry fields to StoreEntry", async () => {
     const now = Date.now();
     backend._setEntries([{
-      key: "test.mp4",
+      cacheKey: "test.mp4",
       url: "https://cdn.example.com/test.mp4",
       totalSize: 5000,
       cachedBytes: 3000,
@@ -720,7 +720,7 @@ describe("createBackendCacheStore", () => {
     await flush();
 
     const entry = store.getSnapshot().entries["test.mp4"];
-    expect(entry.key).toBe("test.mp4");
+    expect(entry.cacheKey).toBe("test.mp4");
     expect(entry.url).toBe("https://cdn.example.com/test.mp4");
     expect(entry.size).toBe(3000);
     expect(entry.totalBytes).toBe(5000);
@@ -739,7 +739,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/photo.jpg",
       fromCache: true,
-      key: "photo.jpg",
+      cacheKey: "photo.jpg",
       sizeBytes: 50000,
     }));
     backend._setEntries([makeEntry("photo.jpg", 50000)]);
@@ -767,7 +767,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/authed.jpg",
       fromCache: false,
-      key: "authed.jpg",
+      cacheKey: "authed.jpg",
       sizeBytes: 10,
     }));
 
@@ -804,7 +804,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/nf.jpg",
       fromCache: false,
-      key: "nf.jpg",
+      cacheKey: "nf.jpg",
       sizeBytes: 10,
     }));
 
@@ -820,7 +820,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValue(cachedMedia({
       src: "/cache/dup.jpg",
       fromCache: false,
-      key: "dup.jpg",
+      cacheKey: "dup.jpg",
       sizeBytes: 100,
     }));
 
@@ -835,7 +835,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/already.jpg",
       fromCache: true,
-      key: "already.jpg",
+      cacheKey: "already.jpg",
       sizeBytes: 100,
     }));
     backend._setEntries([makeEntry("already.jpg")]);
@@ -879,7 +879,7 @@ describe("createBackendCacheStore", () => {
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/signed.jpg",
       fromCache: false,
-      key: "signed.jpg",
+      cacheKey: "signed.jpg",
       sizeBytes: 200,
     }));
     backend._setEntries([makeEntry("signed.jpg")]);
@@ -905,12 +905,12 @@ describe("createBackendCacheStore", () => {
   it("resolve() returns a thenable handle that observers can await", async () => {
     // After Tier 2 the store no longer paints a "resolving" placeholder
     // on the entry. Transient resolve state lives on the returned handle
-    // and on `downloads[key]`. The store still surfaces metadata once
+    // and on `downloads[cacheKey]`. The store still surfaces metadata once
     // the backend lands an entry.
     vi.mocked(backend.get).mockResolvedValueOnce(cachedMedia({
       src: "/cache/pending.jpg",
       fromCache: false,
-      key: "pending.jpg",
+      cacheKey: "pending.jpg",
       sizeBytes: 1,
     }));
     backend._setEntries([makeEntry("pending.jpg", 1)]);
@@ -935,7 +935,7 @@ describe("createBackendCacheStore", () => {
       return {
         src,
         fromCache: false,
-        key: KEY,
+        cacheKey: KEY,
         sizeBytes: 4,
         data: async () => new TextEncoder().encode("live").buffer as ArrayBuffer,
         text: async () => "live",
@@ -964,7 +964,7 @@ describe("createBackendCacheStore", () => {
 
     it("survives the index refresh a cacheMiss triggers", async () => {
       await resolveHeld();
-      backend._emit({ type: "cacheMiss", key: KEY });
+      backend._emit({ type: "cacheMiss", cacheKey: KEY });
       await flush();
       expect(store.getSnapshot().entries[KEY]?.complete).toBe(true);
       expect(store.inMemoryBody?.(KEY)).not.toBeNull();
@@ -979,7 +979,7 @@ describe("createBackendCacheStore", () => {
     });
 
     it("drops the row once its last key subscriber leaves", async () => {
-      const unsub = store.subscribeKey(KEY, () => {});
+      const unsub = store.subscribeCacheKey(KEY, () => {});
       await resolveHeld();
       unsub();
       await flush();
@@ -988,17 +988,17 @@ describe("createBackendCacheStore", () => {
     });
 
     it("keeps the row across a same-tick resubscribe", async () => {
-      const unsub = store.subscribeKey(KEY, () => {});
+      const unsub = store.subscribeCacheKey(KEY, () => {});
       await resolveHeld();
       unsub();
-      store.subscribeKey(KEY, () => {});
+      store.subscribeCacheKey(KEY, () => {});
       await flush();
       expect(store.inMemoryBody?.(KEY)).not.toBeNull();
     });
 
     it("forgets the result when the key is invalidated", async () => {
       await resolveHeld();
-      backend._emit({ type: "cacheInvalidated", key: KEY });
+      backend._emit({ type: "cacheInvalidated", cacheKey: KEY });
       await flush();
       expect(store.getSnapshot().entries[KEY]).toBeUndefined();
       expect(store.inMemoryBody?.(KEY)).toBeNull();
@@ -1006,14 +1006,14 @@ describe("createBackendCacheStore", () => {
 
     it("forgets every result when the cache is cleared", async () => {
       await resolveHeld();
-      backend._emit({ type: "cacheCleared", key: "" });
+      backend._emit({ type: "cacheCleared", cacheKey: "" });
       expect(store.inMemoryBody?.(KEY)).toBeNull();
     });
 
     it("a stored entry replaces the result and clears its src", async () => {
       await resolveHeld();
       backend._setEntries([makeEntry(KEY, 4)]);
-      backend._emit({ type: "cacheStored", key: KEY });
+      backend._emit({ type: "cacheStored", cacheKey: KEY });
       await flush();
       expect(store.inMemoryBody?.(KEY)).toBeNull();
       expect(store.getSnapshot().entries[KEY]?.src).toBeNull();
@@ -1025,10 +1025,10 @@ describe("createBackendCacheStore", () => {
   describe("Lazy downloadProgress subscription", () => {
     /**
      * Behavioural probe: emit a `downloadProgress` event and check
-     * whether the store reacted (by mutating `downloads[key]`). If the
+     * whether the store reacted (by mutating `downloads[cacheKey]`). If the
      * store hasn't subscribed to `downloadProgress` on the backend
      * yet, the mock backend's `_emit` won't reach `handleEvent` and
-     * `getDownload(key)` stays `null`.
+     * `getDownload(cacheKey)` stays `null`.
      */
     function storeObservesProgress(
       b: ReturnType<typeof createMockBackend>,
@@ -1039,9 +1039,9 @@ describe("createBackendCacheStore", () => {
       // `downloadProgress` branch in updateDownloads has something to
       // mutate; otherwise the branch would still observe the event
       // but produce a defaulted entry.
-      b._emit({ type: "downloadStarted", key: probeKey });
+      b._emit({ type: "downloadStarted", cacheKey: probeKey });
       const before = s.getDownload(probeKey);
-      b._emit({ type: "downloadProgress", key: probeKey, sizeBytes: 42 });
+      b._emit({ type: "downloadProgress", cacheKey: probeKey, sizeBytes: 42 });
       const after = s.getDownload(probeKey);
       return (
         !!after &&
@@ -1080,7 +1080,7 @@ describe("createBackendCacheStore", () => {
 
       expect(storeObservesProgress(backend2, store2)).toBe(false);
 
-      const off = store2.subscribeKey("photo.jpg", () => {});
+      const off = store2.subscribeCacheKey("photo.jpg", () => {});
       expect(storeObservesProgress(backend2, store2)).toBe(true);
 
       off();
@@ -1100,7 +1100,7 @@ describe("createBackendCacheStore", () => {
 
       // After destroy, future emits don't blow up and listeners are gone.
       const probeKey = "post-destroy";
-      backend2._emit({ type: "downloadProgress", key: probeKey, sizeBytes: 1 });
+      backend2._emit({ type: "downloadProgress", cacheKey: probeKey, sizeBytes: 1 });
       expect(store2.getDownload(probeKey)).toBeNull();
     });
   });
@@ -1121,11 +1121,11 @@ function installMockIndex(
   const prev = (globalThis as { __mc_index?: unknown }).__mc_index;
   (globalThis as { __mc_index?: unknown }).__mc_index = {
     size: (id: number) => (byInstance.get(id) ?? []).length,
-    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.key),
-    get: (id: number, key: string) =>
-      (byInstance.get(id) ?? []).find((e) => e.key === key) ?? null,
+    keys: (id: number) => (byInstance.get(id) ?? []).map((e) => e.cacheKey),
+    get: (id: number, cacheKey: string) =>
+      (byInstance.get(id) ?? []).find((e) => e.cacheKey === cacheKey) ?? null,
     entries: (id: number) =>
-      (byInstance.get(id) ?? []).map((e) => [e.key, e] as [string, BackendCacheEntry]),
+      (byInstance.get(id) ?? []).map((e) => [e.cacheKey, e] as [string, BackendCacheEntry]),
     // Only present when the test opts in - mirrors older natives that ship
     // the index binding without stats/metrics.
     ...(aggregates?.stats ? { stats: () => aggregates.stats! } : {}),
@@ -1183,7 +1183,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     // Simulate native completing a download: the entry now exists in the
     // (mock) native index, and the bridge emits downloadCompleted.
     byInstance.set(id, [makeEntry("new.jpg", 2048)]);
-    backend._emit({ type: "downloadCompleted", key: "new.jpg", sizeBytes: 2048 });
+    backend._emit({ type: "downloadCompleted", cacheKey: "new.jpg", sizeBytes: 2048 });
     await flush();
 
     const snap = store.getSnapshot();
@@ -1280,7 +1280,7 @@ describe("createBackendCacheStore - JSI index fast path", () => {
     metrics.totalRequests = 5;
     metrics.cacheHits = 4;
     stats.activeDownloads = 1;
-    backend._emit({ type: "cacheHit", key: "a.jpg" });
+    backend._emit({ type: "cacheHit", cacheKey: "a.jpg" });
     await flush();
 
     const snap = store.getSnapshot();

@@ -11,7 +11,7 @@ function createEntry(
   overrides: Partial<CacheEntry> = {}
 ): CacheEntry {
   return {
-    key: "test",
+    cacheKey: "test",
     url: "https://example.com/test",
     filename: "test",
     size: 1000,
@@ -82,21 +82,21 @@ describe("LRUEvictionPolicy", () => {
 
   it("sorts by lastAccessedAt ascending (least recent first)", () => {
     const entries = [
-      createEntry({ key: "new", lastAccessedAt: 300 }),
-      createEntry({ key: "old", lastAccessedAt: 100 }),
-      createEntry({ key: "mid", lastAccessedAt: 200 }),
+      createEntry({ cacheKey: "new", lastAccessedAt: 300 }),
+      createEntry({ cacheKey: "old", lastAccessedAt: 100 }),
+      createEntry({ cacheKey: "mid", lastAccessedAt: 200 }),
     ];
     const sorted = policy.getEvictionCandidates(entries);
-    expect(sorted.map((e) => e.key)).toEqual(["old", "mid", "new"]);
+    expect(sorted.map((e) => e.cacheKey)).toEqual(["old", "mid", "new"]);
   });
 
   it("does not mutate original array", () => {
     const entries = [
-      createEntry({ key: "b", lastAccessedAt: 200 }),
-      createEntry({ key: "a", lastAccessedAt: 100 }),
+      createEntry({ cacheKey: "b", lastAccessedAt: 200 }),
+      createEntry({ cacheKey: "a", lastAccessedAt: 100 }),
     ];
     policy.getEvictionCandidates(entries);
-    expect(entries[0].key).toBe("b");
+    expect(entries[0].cacheKey).toBe("b");
   });
 });
 
@@ -119,12 +119,12 @@ describe("LFUEvictionPolicy", () => {
 
   it("sorts by accessCount ascending (least accessed first)", () => {
     const entries = [
-      createEntry({ key: "popular", accessCount: 100 }),
-      createEntry({ key: "rare", accessCount: 1 }),
-      createEntry({ key: "moderate", accessCount: 10 }),
+      createEntry({ cacheKey: "popular", accessCount: 100 }),
+      createEntry({ cacheKey: "rare", accessCount: 1 }),
+      createEntry({ cacheKey: "moderate", accessCount: 10 }),
     ];
     const sorted = policy.getEvictionCandidates(entries);
-    expect(sorted.map((e) => e.key)).toEqual(["rare", "moderate", "popular"]);
+    expect(sorted.map((e) => e.cacheKey)).toEqual(["rare", "moderate", "popular"]);
   });
 });
 
@@ -152,20 +152,20 @@ describe("DecayEvictionPolicy", () => {
     const now = Date.now();
     const policy = new DecayEvictionPolicy({ decayHalfLifeMs: 60_000 });
     const recent = createEntry({
-      key: "recent",
+      cacheKey: "recent",
       score: 5.0,
       lastAccessedAt: now - 1_000,
       createdAt: now - 100_000,
     });
     const old = createEntry({
-      key: "old",
+      cacheKey: "old",
       score: 5.0,
       lastAccessedAt: now - 600_000,
       createdAt: now - 600_000,
     });
 
     const candidates = policy.getEvictionCandidates([recent, old]);
-    expect(candidates[0].key).toBe("old");
+    expect(candidates[0].cacheKey).toBe("old");
   });
 
   it("sizeWeight penalizes large files when negative", () => {
@@ -174,14 +174,14 @@ describe("DecayEvictionPolicy", () => {
       sizeWeight: -0.01,
     });
     const small = createEntry({
-      key: "small",
+      cacheKey: "small",
       score: 5.0,
       size: 1_000_000,
       lastAccessedAt: Date.now(),
       createdAt: Date.now(),
     });
     const large = createEntry({
-      key: "large",
+      cacheKey: "large",
       score: 5.0,
       size: 100_000_000,
       lastAccessedAt: Date.now(),
@@ -190,7 +190,7 @@ describe("DecayEvictionPolicy", () => {
 
     const candidates = policy.getEvictionCandidates([small, large]);
     // Large file should be evicted first (lower effective score)
-    expect(candidates[0].key).toBe("large");
+    expect(candidates[0].cacheKey).toBe("large");
   });
 
   it("ageWeight penalizes old items when negative", () => {
@@ -200,20 +200,20 @@ describe("DecayEvictionPolicy", () => {
       ageWeight: -0.1,
     });
     const fresh = createEntry({
-      key: "fresh",
+      cacheKey: "fresh",
       score: 5.0,
       createdAt: now - 1_000,
       lastAccessedAt: now,
     });
     const stale = createEntry({
-      key: "stale",
+      cacheKey: "stale",
       score: 5.0,
       createdAt: now - 90 * 86_400_000,
       lastAccessedAt: now,
     });
 
     const candidates = policy.getEvictionCandidates([fresh, stale]);
-    expect(candidates[0].key).toBe("stale");
+    expect(candidates[0].cacheKey).toBe("stale");
   });
 
   it("neutral weights (0) have no effect", () => {
@@ -223,14 +223,14 @@ describe("DecayEvictionPolicy", () => {
     });
     const now = Date.now();
     const a = createEntry({
-      key: "a",
+      cacheKey: "a",
       score: 3.0,
       size: 100_000_000,
       createdAt: now - 365 * 86_400_000,
       lastAccessedAt: now,
     });
     const b = createEntry({
-      key: "b",
+      cacheKey: "b",
       score: 5.0,
       size: 1_000,
       createdAt: now,
@@ -239,7 +239,7 @@ describe("DecayEvictionPolicy", () => {
 
     const candidates = policy.getEvictionCandidates([a, b]);
     // a has lower score, should be evicted first
-    expect(candidates[0].key).toBe("a");
+    expect(candidates[0].cacheKey).toBe("a");
   });
 
   it("accumulates score over multiple accesses", () => {
@@ -279,12 +279,12 @@ describe("Custom EvictionPolicy", () => {
     expect(entry.lastAccessedAt).toBe(5000);
 
     const entries = [
-      createEntry({ key: "new", createdAt: 300 }),
-      createEntry({ key: "old", createdAt: 100 }),
-      createEntry({ key: "mid", createdAt: 200 }),
+      createEntry({ cacheKey: "new", createdAt: 300 }),
+      createEntry({ cacheKey: "old", createdAt: 100 }),
+      createEntry({ cacheKey: "mid", createdAt: 200 }),
     ];
     const sorted = fifo.getEvictionCandidates(entries);
-    expect(sorted.map((e) => e.key)).toEqual(["old", "mid", "new"]);
+    expect(sorted.map((e) => e.cacheKey)).toEqual(["old", "mid", "new"]);
   });
 
   it("custom policy object can be used in MediaCacheConfig shape", () => {
@@ -300,8 +300,8 @@ describe("Custom EvictionPolicy", () => {
 
     expect(randomPolicy.type).toBe("random");
     const entries = [
-      createEntry({ key: "a" }),
-      createEntry({ key: "b" }),
+      createEntry({ cacheKey: "a" }),
+      createEntry({ cacheKey: "b" }),
     ];
     const candidates = randomPolicy.getEvictionCandidates(entries);
     expect(candidates.length).toBe(2);
@@ -338,24 +338,24 @@ import { PluginRunner } from "../plugin-runner.js";
 
 function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
   const store = new Map<string, ArrayBuffer>();
-  for (const [key, size] of Object.entries(sizes)) {
-    store.set(key, new ArrayBuffer(size));
+  for (const [cacheKey, size] of Object.entries(sizes)) {
+    store.set(cacheKey, new ArrayBuffer(size));
   }
   return {
-    async read(key) {
-      return store.get(key) ?? null;
+    async read(cacheKey) {
+      return store.get(cacheKey) ?? null;
     },
-    async write(key, data) {
-      store.set(key, data);
+    async write(cacheKey, data) {
+      store.set(cacheKey, data);
     },
-    async delete(key) {
-      store.delete(key);
+    async delete(cacheKey) {
+      store.delete(cacheKey);
     },
-    async exists(key) {
-      return store.has(key);
+    async exists(cacheKey) {
+      return store.has(cacheKey);
     },
-    async getSize(key) {
-      const d = store.get(key);
+    async getSize(cacheKey) {
+      const d = store.get(cacheKey);
       return d ? d.byteLength : null;
     },
     async listKeys() {
@@ -371,7 +371,7 @@ function createMockStorage(sizes: Record<string, number> = {}): StorageAdapter {
 
 function setupEvictionEnv(
   entries: Array<{
-    key: string;
+    cacheKey: string;
     size: number;
     lastAccessedAt?: number;
     accessCount?: number;
@@ -380,7 +380,7 @@ function setupEvictionEnv(
   maxSizeBytes: number,
 ) {
   const sizes: Record<string, number> = {};
-  for (const e of entries) sizes[e.key] = e.size;
+  for (const e of entries) sizes[e.cacheKey] = e.size;
   const storage = createMockStorage(sizes);
   const metadata = new MetadataStore(storage);
   metadata.setEvictionPolicy(new LRUEvictionPolicy());
@@ -389,8 +389,8 @@ function setupEvictionEnv(
   const now = Date.now();
 
   for (const e of entries) {
-    metadata.set(e.key, createEntry({
-      key: e.key,
+    metadata.set(e.cacheKey, createEntry({
+      cacheKey: e.cacheKey,
       size: e.size,
       lastAccessedAt: e.lastAccessedAt ?? now,
       accessCount: e.accessCount ?? 0,
@@ -466,9 +466,9 @@ describe("EvictionManager.runProactiveSweep", () => {
   it("evicts entries to reach target percentage", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "a", size: 3000, lastAccessedAt: 100 },
-        { key: "b", size: 4000, lastAccessedAt: 200 },
-        { key: "c", size: 3000, lastAccessedAt: 300 },
+        { cacheKey: "a", size: 3000, lastAccessedAt: 100 },
+        { cacheKey: "b", size: 4000, lastAccessedAt: 200 },
+        { cacheKey: "c", size: 3000, lastAccessedAt: 300 },
       ],
       20000,
     );
@@ -488,7 +488,7 @@ describe("EvictionManager.runProactiveSweep", () => {
     // `enabled: false` gates only the automatic timer; a manual
     // runProactiveSweep() must still reclaim down to targetPercent.
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "a", size: 8000 }],
+      [{ cacheKey: "a", size: 8000 }],
       10000,
     );
 
@@ -506,7 +506,7 @@ describe("EvictionManager.runProactiveSweep", () => {
   it("runBackgroundSweep skips proactive when disabled", async () => {
     // The automatic aggregate path stays gated.
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "a", size: 8000 }],
+      [{ cacheKey: "a", size: 8000 }],
       10000,
     );
 
@@ -523,7 +523,7 @@ describe("EvictionManager.runProactiveSweep", () => {
 
   it("no-ops when already under target", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "a", size: 2000 }],
+      [{ cacheKey: "a", size: 2000 }],
       10000,
     );
 
@@ -544,8 +544,8 @@ describe("EvictionManager protected-key predicate", () => {
     // download), so eviction must reclaim "other" instead.
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "active", size: 6000, lastAccessedAt: 100 },
-        { key: "other", size: 6000, lastAccessedAt: 200 },
+        { cacheKey: "active", size: 6000, lastAccessedAt: 100 },
+        { cacheKey: "other", size: 6000, lastAccessedAt: 200 },
       ],
       8000,
     );
@@ -565,8 +565,8 @@ describe("EvictionManager protected-key predicate", () => {
   it("evicts the key once it is no longer protected", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "active", size: 6000, lastAccessedAt: 100 },
-        { key: "other", size: 6000, lastAccessedAt: 200 },
+        { cacheKey: "active", size: 6000, lastAccessedAt: 100 },
+        { cacheKey: "other", size: 6000, lastAccessedAt: 200 },
       ],
       8000,
     );
@@ -587,9 +587,9 @@ describe("EvictionManager.runIdleSweep", () => {
   it("evicts to reduced budget when idle", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "a", size: 3000, lastAccessedAt: 100 },
-        { key: "b", size: 4000, lastAccessedAt: 200 },
-        { key: "c", size: 3000, lastAccessedAt: 300 },
+        { cacheKey: "a", size: 3000, lastAccessedAt: 100 },
+        { cacheKey: "b", size: 4000, lastAccessedAt: 200 },
+        { cacheKey: "c", size: 3000, lastAccessedAt: 300 },
       ],
       20000,
     );
@@ -611,7 +611,7 @@ describe("EvictionManager.runIdleSweep", () => {
 
   it("no-ops when disabled", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "a", size: 8000 }],
+      [{ cacheKey: "a", size: 8000 }],
       10000,
     );
 
@@ -630,9 +630,9 @@ describe("EvictionManager.runBackgroundSweep", () => {
   it("runs both proactive and idle sweeps", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "a", size: 3000, lastAccessedAt: 100 },
-        { key: "b", size: 4000, lastAccessedAt: 200 },
-        { key: "c", size: 3000, lastAccessedAt: 300 },
+        { cacheKey: "a", size: 3000, lastAccessedAt: 100 },
+        { cacheKey: "b", size: 4000, lastAccessedAt: 200 },
+        { cacheKey: "c", size: 3000, lastAccessedAt: 300 },
       ],
       20000,
     );
@@ -656,8 +656,8 @@ describe("Pinned entries", () => {
   it("pinned entry survives size-based eviction", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "pinned_item", size: 5000, lastAccessedAt: 100 },
-        { key: "normal_item", size: 5000, lastAccessedAt: 200 },
+        { cacheKey: "pinned_item", size: 5000, lastAccessedAt: 100 },
+        { cacheKey: "normal_item", size: 5000, lastAccessedAt: 200 },
       ],
       6000,
     );
@@ -677,8 +677,8 @@ describe("Pinned entries", () => {
   it("pinned entry survives proactive sweep", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "pinned_item", size: 5000, lastAccessedAt: 100 },
-        { key: "normal_item", size: 5000, lastAccessedAt: 200 },
+        { cacheKey: "pinned_item", size: 5000, lastAccessedAt: 100 },
+        { cacheKey: "normal_item", size: 5000, lastAccessedAt: 200 },
       ],
       20000,
     );
@@ -699,7 +699,7 @@ describe("Pinned entries", () => {
   it("pinned entry still removed by TTL expiry", async () => {
     const now = Date.now();
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "pinned_expired", size: 1000, lastAccessedAt: 100 }],
+      [{ cacheKey: "pinned_expired", size: 1000, lastAccessedAt: 100 }],
       100000,
     );
 
@@ -721,8 +721,8 @@ describe("Pinned entries", () => {
   it("unpin allows subsequent eviction", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "was_pinned", size: 5000, lastAccessedAt: 100 },
-        { key: "normal", size: 5000, lastAccessedAt: 200 },
+        { cacheKey: "was_pinned", size: 5000, lastAccessedAt: 100 },
+        { cacheKey: "normal", size: 5000, lastAccessedAt: 200 },
       ],
       6000,
     );
@@ -741,7 +741,7 @@ describe("Pinned entries", () => {
     const e2 = metadata.get("was_pinned");
     if (e2) { e2.pinned = false; metadata.set("was_pinned", e2); }
     await storage.write("new_item", new ArrayBuffer(5000));
-    metadata.set("new_item", createEntry({ key: "new_item", size: 5000, lastAccessedAt: 300 }));
+    metadata.set("new_item", createEntry({ cacheKey: "new_item", size: 5000, lastAccessedAt: 300 }));
 
     await mgr.runCleanup();
     expect(metadata.has("was_pinned")).toBe(false);
@@ -751,8 +751,8 @@ describe("Pinned entries", () => {
   it("all-pinned prevents eviction even when over budget", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "a", size: 5000, lastAccessedAt: 100 },
-        { key: "b", size: 5000, lastAccessedAt: 200 },
+        { cacheKey: "a", size: 5000, lastAccessedAt: 100 },
+        { cacheKey: "b", size: 5000, lastAccessedAt: 200 },
       ],
       4000,
     );
@@ -778,7 +778,7 @@ describe("ETag-aware eviction", () => {
   it("removeExpired preserves expired entries with ETag", async () => {
     const now = Date.now();
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "etag_item", size: 1000, lastAccessedAt: 100 }],
+      [{ cacheKey: "etag_item", size: 1000, lastAccessedAt: 100 }],
       100000,
     );
 
@@ -800,7 +800,7 @@ describe("ETag-aware eviction", () => {
   it("removeExpired preserves expired entries with lastModified", async () => {
     const now = Date.now();
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "lm_item", size: 1000, lastAccessedAt: 100 }],
+      [{ cacheKey: "lm_item", size: 1000, lastAccessedAt: 100 }],
       100000,
     );
 
@@ -822,7 +822,7 @@ describe("ETag-aware eviction", () => {
   it("removeExpired still deletes expired entries without revalidation tokens", async () => {
     const now = Date.now();
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
-      [{ key: "no_etag", size: 1000, lastAccessedAt: 100 }],
+      [{ cacheKey: "no_etag", size: 1000, lastAccessedAt: 100 }],
       100000,
     );
 
@@ -843,7 +843,7 @@ describe("ETag-aware eviction", () => {
   it("enforceSizeLimit evicts entries with ETags when over budget", async () => {
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "etag_big", size: 8000, lastAccessedAt: 100 },
+        { cacheKey: "etag_big", size: 8000, lastAccessedAt: 100 },
       ],
       5000,
     );
@@ -872,7 +872,7 @@ describe("ETag-aware eviction", () => {
     const plugins = new PluginRunner([]);
 
     metadata.set("revalidatable", createEntry({
-      key: "revalidatable",
+      cacheKey: "revalidatable",
       expiresAt: now - 1000,
       etag: '"keep-me"',
     }));
@@ -897,7 +897,7 @@ describe("ETag-aware eviction", () => {
     const plugins = new PluginRunner([]);
 
     metadata.set("plain_expired", createEntry({
-      key: "plain_expired",
+      cacheKey: "plain_expired",
       expiresAt: now - 1000,
     }));
 
@@ -916,7 +916,7 @@ describe("ETag-aware eviction", () => {
     const now = Date.now();
     const { storage, metadata, emitter, plugins } = setupEvictionEnv(
       [
-        { key: "etag_expired", size: 8000, lastAccessedAt: 100 },
+        { cacheKey: "etag_expired", size: 8000, lastAccessedAt: 100 },
       ],
       5000,
     );
@@ -956,7 +956,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const store = new MetadataStore(stubStorage());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       chunkType: "progressive",
       size: 0,
@@ -976,14 +976,14 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const store = new MetadataStore(stubStorage());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       chunkType: "progressive",
     }));
     for (let i = 0; i < 5; i++) {
       store.upsertChunkMeta("video.mp4", i * 200_000, (i + 1) * 200_000);
     }
-    store.set("image.jpg", createEntry({ key: "image.jpg", size: 50_000 }));
+    store.set("image.jpg", createEntry({ cacheKey: "image.jpg", size: 50_000 }));
 
     const topLevel = store.getAllTopLevel();
     expect(topLevel.length).toBe(2);  // video.mp4 + image.jpg
@@ -995,7 +995,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const store = new MetadataStore(stubStorage());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
     }));
     // Add in reverse order
@@ -1007,7 +1007,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     expect(chunks.length).toBe(5);
     for (let i = 0; i < 5; i++) {
       expect(chunks[i].chunkStart).toBe(i * 100);
-      expect(chunks[i].parentKey).toBe("video.mp4");
+      expect(chunks[i].parentCacheKey).toBe("video.mp4");
     }
   });
 
@@ -1017,7 +1017,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     store.setEvictionPolicy(new LRUEvictionPolicy());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       size: 0,
       lastAccessedAt: 5000,
@@ -1030,10 +1030,10 @@ describe("Chunk-level eviction (packed table, §9)", () => {
 
     const candidates = store.getEvictionCandidates(10);
     // Should only contain chunks, not the parent
-    expect(candidates.every(c => c.parentKey === "video.mp4")).toBe(true);
+    expect(candidates.every(c => c.parentCacheKey === "video.mp4")).toBe(true);
     expect(candidates.length).toBe(3);
     // Oldest chunk first (LRU order)
-    expect(candidates[0].key).toBe("video.mp4:range:0-200000");
+    expect(candidates[0].cacheKey).toBe("video.mp4:range:0-200000");
   });
 
   it("pinned parent protects chunks from eviction", async () => {
@@ -1042,7 +1042,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     store.setEvictionPolicy(new LRUEvictionPolicy());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       pinned: true,
       size: 0,
@@ -1062,7 +1062,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     store.setEvictionPolicy(new LRUEvictionPolicy());
 
     store.set("video.mp4", createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       lastAccessedAt: 1000,
     }));
@@ -1078,7 +1078,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const store = new MetadataStore(stubStorage());
 
     const parent = createEntry({
-      key: "video.mp4",
+      cacheKey: "video.mp4",
       videoEvictionMode: "chunk",
       totalBytes: 10 * 1024 * 1024,
       size: 0,
@@ -1109,7 +1109,7 @@ describe("Chunk-level eviction (packed table, §9)", () => {
     const { MetadataStore } = await import("../metadata-store.js");
     const store = new MetadataStore(stubStorage());
 
-    store.set("video.mp4", createEntry({ key: "video.mp4", videoEvictionMode: "chunk" }));
+    store.set("video.mp4", createEntry({ cacheKey: "video.mp4", videoEvictionMode: "chunk" }));
     for (let i = 0; i < 5; i++) {
       store.upsertChunkMeta("video.mp4", i * 100, (i + 1) * 100);
     }
@@ -1129,10 +1129,10 @@ describe("MetadataStore: namespace isolation", () => {
     const data = new Map<string, ArrayBuffer>();
     return {
       _data: data,
-      async read(key: string) { return data.get(key) ?? null; },
-      async write(key: string, d: ArrayBuffer) { data.set(key, d); },
-      async delete(key: string) { data.delete(key); },
-      async exists(key: string) { return data.has(key); },
+      async read(cacheKey: string) { return data.get(cacheKey) ?? null; },
+      async write(cacheKey: string, d: ArrayBuffer) { data.set(cacheKey, d); },
+      async delete(cacheKey: string) { data.delete(cacheKey); },
+      async exists(cacheKey: string) { return data.has(cacheKey); },
       async getSize() { return null; },
       async listKeys() { return [...data.keys()]; },
       async getTotalSize() { return 0; },
@@ -1147,10 +1147,10 @@ describe("MetadataStore: namespace isolation", () => {
     const storeA = new MetadataStore(createNamespacedStorageAdapter(storage, "images"));
     const storeB = new MetadataStore(createNamespacedStorageAdapter(storage, "videos"));
 
-    storeA.set("img.jpg", createEntry({ key: "img.jpg" }));
+    storeA.set("img.jpg", createEntry({ cacheKey: "img.jpg" }));
     await storeA.persist();
 
-    storeB.set("vid.mp4", createEntry({ key: "vid.mp4" }));
+    storeB.set("vid.mp4", createEntry({ cacheKey: "vid.mp4" }));
     await storeB.persist();
 
     expect(storeA.indexKey).toBe("__meta_index__");
@@ -1177,7 +1177,7 @@ describe("MetadataStore: namespace isolation", () => {
     const store = new MetadataStore(storage);
     expect(store.indexKey).toBe("__meta_index__");
 
-    store.set("file.txt", createEntry({ key: "file.txt" }));
+    store.set("file.txt", createEntry({ cacheKey: "file.txt" }));
     await store.persist();
 
     // The unprefixed key should exist in storage

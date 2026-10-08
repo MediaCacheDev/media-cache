@@ -6,7 +6,7 @@ function setup(level: "silent" | "trace" | "debug" | "warn") {
   const emitter = new CacheEventEmitter();
   const logger = createRecordingLogger();
   const log = createLog({ sink: logger, level });
-  const busLog = logBusEvents(emitter, log, { sizeOf: (key) => (key === "sized" ? 1234 : undefined) });
+  const busLog = logBusEvents(emitter, log, { sizeOf: (cacheKey) => (cacheKey === "sized" ? 1234 : undefined) });
   return { emitter, logger, busLog, detach: () => busLog.detach() };
 }
 
@@ -14,8 +14,8 @@ describe("bus → log translation", () => {
   it("logs the hit/miss pair with the fields the events already carry", () => {
     const { emitter, logger } = setup("debug");
 
-    emitter.emit({ type: "cacheHit", timestamp: 0, key: "k1", size: 900, latencyMs: 3 });
-    emitter.emit({ type: "cacheMiss", timestamp: 0, key: "k2" });
+    emitter.emit({ type: "cacheHit", timestamp: 0, cacheKey: "k1", size: 900, latencyMs: 3 });
+    emitter.emit({ type: "cacheMiss", timestamp: 0, cacheKey: "k2" });
 
     expect(logger.records.map((r) => r.event)).toEqual(["cache.hit", "cache.miss"]);
     expect(logger.records[0]).toMatchObject({
@@ -30,7 +30,7 @@ describe("bus → log translation", () => {
     // record is emitted by the catch that surfaces the error instead.
     const { emitter, logger } = setup("debug");
 
-    emitter.emit({ type: "downloadFailed", timestamp: 0, key: "k", url: "https://e.test/a.mp4" });
+    emitter.emit({ type: "downloadFailed", timestamp: 0, cacheKey: "k", url: "https://e.test/a.mp4" });
 
     expect(logger.records).toEqual([]);
     expect(emitter.hasListenersFor("downloadFailed")).toBe(false);
@@ -39,10 +39,10 @@ describe("bus → log translation", () => {
   it("keeps quiet about lifecycle detail at the default level", () => {
     const { emitter, logger } = setup("warn");
 
-    emitter.emit({ type: "downloadStarted", timestamp: 0, key: "k", url: "https://e.test/a.mp4" });
-    emitter.emit({ type: "cacheHit", timestamp: 0, key: "k", size: 1, latencyMs: 1 });
-    emitter.emit({ type: "cacheEvicted", timestamp: 0, key: "k", reason: "lru", freedBytes: 1 });
-    emitter.emit({ type: "cacheStored", timestamp: 0, key: "sized" });
+    emitter.emit({ type: "downloadStarted", timestamp: 0, cacheKey: "k", url: "https://e.test/a.mp4" });
+    emitter.emit({ type: "cacheHit", timestamp: 0, cacheKey: "k", size: 1, latencyMs: 1 });
+    emitter.emit({ type: "cacheEvicted", timestamp: 0, cacheKey: "k", reason: "lru", freedBytes: 1 });
+    emitter.emit({ type: "cacheStored", timestamp: 0, cacheKey: "sized" });
 
     expect(logger.records).toEqual([]);
   });
@@ -64,7 +64,7 @@ describe("bus → log translation", () => {
     emitter.emit({
       type: "downloadProgress",
       timestamp: 0,
-      key: "k",
+      cacheKey: "k",
       bytesReceived: 10,
       totalBytes: 100,
       percent: 10,
@@ -82,15 +82,15 @@ describe("bus → log translation", () => {
     for (const type of ["cacheHit", "cacheStored", "cacheEvicted"] as const) {
       expect(emitter.hasListenersFor(type)).toBe(false);
     }
-    emitter.emit({ type: "cacheHit", timestamp: 0, key: "k", size: 1, latencyMs: 1 });
+    emitter.emit({ type: "cacheHit", timestamp: 0, cacheKey: "k", size: 1, latencyMs: 1 });
     expect(logger.records).toEqual([]);
   });
 
   it("takes the stored size from the resolver, since the event omits it", () => {
     const { emitter, logger } = setup("debug");
 
-    emitter.emit({ type: "cacheStored", timestamp: 0, key: "sized" });
-    emitter.emit({ type: "cacheStored", timestamp: 0, key: "unknown" });
+    emitter.emit({ type: "cacheStored", timestamp: 0, cacheKey: "sized" });
+    emitter.emit({ type: "cacheStored", timestamp: 0, cacheKey: "unknown" });
 
     expect(logger.records[0].context).toMatchObject({ cacheKey: "sized", bytes: 1234 });
     expect(logger.records[1].context).not.toHaveProperty("bytes");
@@ -99,7 +99,7 @@ describe("bus → log translation", () => {
   it("describes an invalidation by its mode", () => {
     const { emitter, logger } = setup("debug");
 
-    emitter.emit({ type: "cacheInvalidated", timestamp: 0, key: "*", mode: "tag", tags: ["hero", "v2"] });
+    emitter.emit({ type: "cacheInvalidated", timestamp: 0, cacheKey: "*", mode: "tag", tags: ["hero", "v2"] });
 
     expect(logger.records[0].context).toMatchObject({ mode: "tag", tag: "hero,v2" });
     expect(logger.records[0].context).not.toHaveProperty("cacheKey");
@@ -109,7 +109,7 @@ describe("bus → log translation", () => {
     const { emitter, logger, detach } = setup("debug");
 
     detach();
-    emitter.emit({ type: "cacheHit", timestamp: 0, key: "k", size: 1, latencyMs: 1 });
+    emitter.emit({ type: "cacheHit", timestamp: 0, cacheKey: "k", size: 1, latencyMs: 1 });
 
     expect(logger.records).toEqual([]);
     expect(emitter.listenerCount("cacheHit")).toBe(0);

@@ -55,15 +55,15 @@ interface HandleInit {
    * emit hot path. Optional only because internal tests construct handles
    * without a backing cache; `MediaCache` always supplies it.
    */
-  key?: string;
+  cacheKey?: string;
   /**
    * The owning cache's log. Optional only because internal tests construct
    * handles without a backing cache.
    */
   log?: Log;
   /**
-   * Shared cache emitter; per-handle listeners register through `onForKey`.
-   * Optional for the same reason as `key` - when absent, `handle.on(...)`
+   * Shared cache emitter; per-handle listeners register through `onForCacheKey`.
+   * Optional for the same reason as `cacheKey` - when absent, `handle.on(...)`
    * is a no-op that returns an inert unsubscribe.
    */
   emitter?: CacheEventEmitter;
@@ -75,7 +75,7 @@ interface HandleInit {
 // registered through `handle.on(...)` are torn down after these fire so the
 // per-key bucket on the emitter never accumulates dead subscribers from
 // short-lived handles. Long-lived observation (e.g. waiting for a future
-// `cacheEvicted`) belongs on `cache.on()` / `cache.events.onForKey()`.
+// `cacheEvicted`) belongs on `cache.on()` / `cache.events.onForCacheKey()`.
 const TERMINAL_EVENTS: ReadonlySet<CacheEventType> = new Set<CacheEventType>([
   "downloadCompleted",
   "downloadFailed",
@@ -170,7 +170,7 @@ export function makeThrottled<T extends CacheEvent>(
  * **Without SW**: `src` starts null, then is set to a blob URL once cached.
  */
 export function createHandle(init: HandleInit): Handle {
-  const log = (init.log ?? silentLog).child(init.key ? { cacheKey: init.key } : {});
+  const log = (init.log ?? silentLog).child(init.cacheKey ? { cacheKey: init.cacheKey } : {});
   const listeners = new Set<HandleChangeListener>();
   // Active per-handle event subscriptions - torn down on settle so we don't
   // accumulate dead listeners on the emitter's per-key index.
@@ -273,7 +273,7 @@ export function createHandle(init: HandleInit): Handle {
   async function resolveSrc(result: CachedMedia): Promise<string> {
     let resolvedSrc = state.src ?? result.src;
     if (!init.immediateSrc && init.storage) {
-      const path = await filePathFor(init.storage, result.metadata.key);
+      const path = await filePathFor(init.storage, result.metadata.cacheKey);
       if (path) {
         // Already a file - a blob here would copy the whole asset into the heap
         // and pin it until `release()`.
@@ -283,14 +283,14 @@ export function createHandle(init: HandleInit): Handle {
         return adoptIfBlob(
           await resolveWholeEntrySrc({
             storage: init.storage,
-            key: result.metadata.key,
+            cacheKey: result.metadata.cacheKey,
             webFallback: resolvedSrc,
             log,
           }),
         );
       }
       try {
-        const data = await init.storage.read(result.metadata.key);
+        const data = await init.storage.read(result.metadata.cacheKey);
         if (data) {
           const contentType = result.metadata.contentType ?? "application/octet-stream";
           const blob = new Blob([data], { type: contentType });
@@ -302,7 +302,7 @@ export function createHandle(init: HandleInit): Handle {
           // worth hearing about either way.
           log.warn("storage.read_failed", {
             reason: "blob-src",
-            cacheKey: result.metadata.key,
+            cacheKey: result.metadata.cacheKey,
             message:
               "storage returned no bytes for a cached entry; falling back to " +
               "the cache key as `src`, which may not be loadable",
@@ -313,7 +313,7 @@ export function createHandle(init: HandleInit): Handle {
         // the caller gets a handle that looks successful and plays nothing.
         log.warn("storage.read_failed", {
           reason: "blob-src",
-          cacheKey: result.metadata.key,
+          cacheKey: result.metadata.cacheKey,
           error: asError(err),
           message: "falling back to the cache key as `src`, which may not be loadable",
         });
@@ -380,13 +380,13 @@ export function createHandle(init: HandleInit): Handle {
       let newSrc: string = freshResult.src;
       const freshPath =
         !init.immediateSrc && init.storage
-          ? await filePathFor(init.storage, freshResult.metadata.key)
+          ? await filePathFor(init.storage, freshResult.metadata.cacheKey)
           : null;
       if (freshPath) {
         newSrc = toFileUri(freshPath);
       } else if (!init.immediateSrc && init.storage && isWebRuntime()) {
         try {
-          const data = await init.storage.read(freshResult.metadata.key);
+          const data = await init.storage.read(freshResult.metadata.cacheKey);
           if (data) {
             const contentType = freshResult.metadata.contentType ?? "application/octet-stream";
             const blob = new Blob([data], { type: contentType });
@@ -395,7 +395,7 @@ export function createHandle(init: HandleInit): Handle {
         } catch (err) {
           log.warn("storage.read_failed", {
             reason: "blob-src-revalidated",
-            cacheKey: freshResult.metadata.key,
+            cacheKey: freshResult.metadata.cacheKey,
             error: asError(err),
           });
         }
@@ -545,7 +545,7 @@ export function createHandle(init: HandleInit): Handle {
     },
     release: { value: release, writable: false, configurable: true },
     setPriority: { value: init.setPriority, writable: false, configurable: true },
-    key: { value: init.key ?? "", writable: false, configurable: true, enumerable: true },
+    cacheKey: { value: init.cacheKey ?? "", writable: false, configurable: true, enumerable: true },
     onChange: {
       value(listener: HandleChangeListener): () => void {
         listeners.add(listener);
@@ -564,17 +564,17 @@ export function createHandle(init: HandleInit): Handle {
         // Late subscriptions on a settled handle are no-ops - emit no
         // longer reaches us, and we'd be leaving a permanent listener on
         // the emitter otherwise.
-        if (disposed || !init.emitter || init.key === undefined) {
+        if (disposed || !init.emitter || init.cacheKey === undefined) {
           return () => {};
         }
 
         const wrapped = makeThrottled<T>(listener, opts) as CacheEventListener;
-        const off = init.emitter.onForKey(type, init.key, wrapped);
+        const off = init.emitter.onForCacheKey(type, init.cacheKey, wrapped);
         // Retune the per-key native/source producer cadence to this
         // subscriber's requested rate (progress events only; no-op otherwise).
         // The source emits at the finest rate any live observer wants and
         // relaxes when they leave; `wrapped` still filters this view. See §10.
-        const offCadence = init.emitter.registerProgressCadence(type, init.key, opts?.everyMs);
+        const offCadence = init.emitter.registerProgressCadence(type, init.cacheKey, opts?.everyMs);
         const cleanup = () => {
           off();
           offCadence();
@@ -591,10 +591,10 @@ export function createHandle(init: HandleInit): Handle {
         type: CacheEventType,
         opts?: { timeoutMs?: number; signal?: AbortSignal },
       ): Promise<T> {
-        if (!init.emitter || init.key === undefined) {
+        if (!init.emitter || init.cacheKey === undefined) {
           return Promise.reject(new Error("handle.once() requires a cache-backed handle"));
         }
-        return init.emitter.once<T>(type, { ...opts, key: init.key });
+        return init.emitter.once<T>(type, { ...opts, cacheKey: init.cacheKey });
       },
       writable: false,
       configurable: true,

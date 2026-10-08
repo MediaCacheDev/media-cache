@@ -31,13 +31,13 @@ import { FilesystemIndexAdapter } from "./filesystem-index.js";
 const META_SUFFIX = ".meta";
 
 /**
- * What the sidecar carries. `key` is the load-bearing field: every layout is
+ * What the sidecar carries. `cacheKey` is the load-bearing field: every layout is
  * lossy (scheme stripped, `:` → `_`, hierarchy flattened), so a path cannot be
  * turned back into the key that produced it, and `listKeys` has to report exact
  * keys or the namespaced wrapper's `${ns}::` filter drops everything.
  */
 interface EntryMeta {
-  key: string;
+  cacheKey: string;
   contentType?: string;
 }
 
@@ -64,14 +64,14 @@ export interface FilesystemStorageOptions {
  * Filesystem-backed storage adapter for Node.js.
  * Writes each cache entry as a file on disk, keyed by a sanitized path.
  *
- * The mapping `key -> on-disk path` is decided by the configured
+ * The mapping `cacheKey -> on-disk path` is decided by the configured
  * {@link StorageLayout} (default `"mirror"`):
  *
  *  - `"mirror"`: `<dir>/<sanitised(key-as-path)>` - URL hierarchy preserved
  *    so sibling entries cluster naturally on disk. Matches libmediacache's
  *    `Mirror` layout exactly.
  *  - `"flat"`:   `<dir>/<basename>` (with `-<8-hex>` suffix on collision).
- *  - `"hashed"`: `<dir>/<fnv1a64-hex(key)>/<basename>` - opaque per-entry
+ *  - `"hashed"`: `<dir>/<fnv1a64-hex(cacheKey)>/<basename>` - opaque per-entry
  *    folder, matches libmediacache's `Hashed` layout (legacy default).
  *
  * Each entry is accompanied by a `<file>.meta` JSON sidecar holding the exact
@@ -114,20 +114,20 @@ export class FilesystemStorageAdapter implements StorageAdapter {
   }
 
   /** The layout's basename for a key - its last path segment. */
-  private basename(key: string): string {
-    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+  private basename(cacheKey: string): string {
+    const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
     const segments = stripped.split("/").filter(Boolean);
     return segments.length > 0 ? segments[segments.length - 1] : "";
   }
 
   /** The unsuffixed path the layout maps this key to. */
-  private plainPath(key: string): string {
-    return join(this.dir, resolvePhysicalPath(this.layout, key, this.basename(key)));
+  private plainPath(cacheKey: string): string {
+    return join(this.dir, resolvePhysicalPath(this.layout, cacheKey, this.basename(cacheKey)));
   }
 
   /** The collision-resolved path, used only when `flat` puts two keys together. */
-  private safePath(key: string): string {
-    return join(this.dir, flatPathSafe(key, this.basename(key) || "data.bin"));
+  private safePath(cacheKey: string): string {
+    return join(this.dir, flatPathSafe(cacheKey, this.basename(cacheKey) || "data.bin"));
   }
 
   /**
@@ -139,30 +139,30 @@ export class FilesystemStorageAdapter implements StorageAdapter {
    * deterministic `-<8-hex>` variant - matching libmediacache, which also uses
    * the plain path until a real collision forces the suffix.
    */
-  private async resolveKeyPath(key: string): Promise<string> {
-    const plain = this.plainPath(key);
+  private async resolveKeyPath(cacheKey: string): Promise<string> {
+    const plain = this.plainPath(cacheKey);
     if (this.layout !== "flat") return plain;
 
     const owner = await this.readMeta(plain);
-    if (owner?.key === key) return plain;
-    if (owner) return this.safePath(key); // someone else holds the plain path
+    if (owner?.cacheKey === cacheKey) return plain;
+    if (owner) return this.safePath(cacheKey); // someone else holds the plain path
 
     // Unstamped: either free, or written by a version that predates sidecars.
     // A pre-sidecar file can only ever be at the plain path, so claiming it is
     // right in both cases - unless we already spilled to the safe path.
     if (await pathExists(plain)) return plain;
-    if (await pathExists(this.safePath(key))) return this.safePath(key);
+    if (await pathExists(this.safePath(cacheKey))) return this.safePath(cacheKey);
     return plain;
   }
 
   /**
-   * Absolute path of the file backing `key`, whether or not it exists.
+   * Absolute path of the file backing `cacheKey`, whether or not it exists.
    * Not part of {@link StorageAdapter} - this is what lets a Node caller hand
    * the cached bytes to `fs.createReadStream`, a subprocess, or a static file
    * server without copying them through the heap.
    */
-  async getFilePath(key: string): Promise<string> {
-    return this.resolveKeyPath(key);
+  async getFilePath(cacheKey: string): Promise<string> {
+    return this.resolveKeyPath(cacheKey);
   }
 
   /** Base directory this adapter was constructed with. */
@@ -198,16 +198,16 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       // The bytes are already safely on disk; only the key stamp is missing.
       this.log.warn("storage.write_failed", {
         reason: "meta-sidecar",
-        cacheKey: meta.key,
+        cacheKey: meta.cacheKey,
         error: asError(err),
         message: "listKeys will fall back to the path-derived key for this entry",
       });
     }
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
     try {
-      const buffer = await readFile(await this.resolveKeyPath(key));
+      const buffer = await readFile(await this.resolveKeyPath(cacheKey));
       return buffer.buffer.slice(
         buffer.byteOffset,
         buffer.byteOffset + buffer.byteLength
@@ -218,12 +218,12 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     }
   }
 
-  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+  async write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
     await this.ensureDir();
-    const path = await this.resolveKeyPath(key);
+    const path = await this.resolveKeyPath(cacheKey);
     await mkdir(dirname(path), { recursive: true });
     await writeAtomic(path, Buffer.from(data));
-    await this.writeMeta(path, { key, contentType: options?.contentType });
+    await this.writeMeta(path, { cacheKey, contentType: options?.contentType });
   }
 
   /**
@@ -232,9 +232,9 @@ export class FilesystemStorageAdapter implements StorageAdapter {
    * (`videoStorageMode: "whole"`) instead of a pile of chunk blobs, and lets
    * partial segments be filled without a read-modify-write cycle.
    */
-  async writeAt(key: string, offset: number, data: ArrayBuffer): Promise<void> {
+  async writeAt(cacheKey: string, offset: number, data: ArrayBuffer): Promise<void> {
     await this.ensureDir();
-    const path = await this.resolveKeyPath(key);
+    const path = await this.resolveKeyPath(cacheKey);
     await mkdir(dirname(path), { recursive: true });
     // `r+` requires an existing file; `a+` cannot position writes. Open `r+`
     // and fall back to creating an empty file first.
@@ -251,13 +251,13 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       await handle.close();
     }
     if (!(await pathExists(path + META_SUFFIX))) {
-      await this.writeMeta(path, { key });
+      await this.writeMeta(path, { cacheKey });
     }
   }
 
   /** Random-access read - returns what is there, short reads included. */
-  async readAt(key: string, offset: number, length: number): Promise<ArrayBuffer | null> {
-    const path = await this.resolveKeyPath(key);
+  async readAt(cacheKey: string, offset: number, length: number): Promise<ArrayBuffer | null> {
+    const path = await this.resolveKeyPath(cacheKey);
     let handle;
     try {
       handle = await open(path, "r");
@@ -275,19 +275,19 @@ export class FilesystemStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * Adopt an existing on-disk file as the cache payload for `key`. Uses
+   * Adopt an existing on-disk file as the cache payload for `cacheKey`. Uses
    * `rename(2)` (atomic when the source and the cache directory live on
    * the same filesystem; falls back to `copyFile` + `unlink` across
    * filesystems when rename fails with `EXDEV`). Rejects sources inside
    * the cache tree to avoid corrupting the index.
    */
   async writeFromPath(
-    key: string,
+    cacheKey: string,
     srcPath: string,
     options?: StorageWriteOptions & { move?: boolean },
   ): Promise<number> {
     await this.ensureDir();
-    const dest = await this.resolveKeyPath(key);
+    const dest = await this.resolveKeyPath(cacheKey);
 
     const absSrc = resolve(srcPath);
     const absBase = resolve(this.dir);
@@ -320,13 +320,13 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       await copyFile(absSrc, dest);
     }
 
-    await this.writeMeta(dest, { key, contentType: options?.contentType });
+    await this.writeMeta(dest, { cacheKey, contentType: options?.contentType });
     return s.size;
   }
 
   /**
    * Rename one key's payload onto another. The engine commits a staged
-   * download (`<key>.part`) this way, so it must be atomic: a crash here must
+   * download (`<cacheKey>.part`) this way, so it must be atomic: a crash here must
    * not leave the live entry half-overwritten by a response that never
    * finished verifying.
    */
@@ -346,7 +346,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       await unlink(src);
     }
     // The sidecar names its owner, so it cannot simply travel with the bytes.
-    await this.writeMeta(dest, { key: destKey, contentType: meta?.contentType });
+    await this.writeMeta(dest, { cacheKey: destKey, contentType: meta?.contentType });
     try { await unlink(src + META_SUFFIX); } catch { /* may not exist */ }
   }
 
@@ -356,12 +356,12 @@ export class FilesystemStorageAdapter implements StorageAdapter {
    * `--max-old-space-size`.
    */
   async downloadToStorage(
-    key: string,
+    cacheKey: string,
     url: string,
     init: DownloadToStorageInit,
   ): Promise<DownloadToStorageResult> {
     await this.ensureDir();
-    const dest = await this.resolveKeyPath(key);
+    const dest = await this.resolveKeyPath(cacheKey);
     await mkdir(dirname(dest), { recursive: true });
 
     const response = await withTransportTimeouts(fetch, init.timeouts)(url, {
@@ -400,7 +400,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       throw err;
     }
 
-    await this.writeMeta(dest, { key, contentType: headers["content-type"] });
+    await this.writeMeta(dest, { cacheKey, contentType: headers["content-type"] });
     return {
       size: (await stat(dest)).size,
       status: response.status,
@@ -408,8 +408,8 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     };
   }
 
-  async delete(key: string): Promise<void> {
-    const path = await this.resolveKeyPath(key);
+  async delete(cacheKey: string): Promise<void> {
+    const path = await this.resolveKeyPath(cacheKey);
     try {
       await unlink(path);
     } catch (err: unknown) {
@@ -421,16 +421,16 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       if (!isNotFound(err)) {
         this.log.warn("storage.delete_failed", {
           reason: "meta-sidecar",
-          cacheKey: key,
+          cacheKey: cacheKey,
           error: asError(err),
         });
       }
     }
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(cacheKey: string): Promise<boolean> {
     try {
-      await stat(await this.resolveKeyPath(key));
+      await stat(await this.resolveKeyPath(cacheKey));
       return true;
     } catch (err) {
       // "Not there" is the answer to the question. Anything else - a permission
@@ -439,7 +439,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
       if (!isNotFound(err)) {
         this.log.warn("storage.read_failed", {
           reason: "stat",
-          cacheKey: key,
+          cacheKey: cacheKey,
           error: asError(err),
         });
       }
@@ -447,15 +447,15 @@ export class FilesystemStorageAdapter implements StorageAdapter {
     }
   }
 
-  async getSize(key: string): Promise<number | null> {
+  async getSize(cacheKey: string): Promise<number | null> {
     try {
-      const s = await stat(await this.resolveKeyPath(key));
+      const s = await stat(await this.resolveKeyPath(cacheKey));
       return s.size;
     } catch (err) {
       if (!isNotFound(err)) {
         this.log.warn("storage.read_failed", {
           reason: "stat-size",
-          cacheKey: key,
+          cacheKey: cacheKey,
           error: asError(err),
         });
       }
@@ -464,8 +464,8 @@ export class FilesystemStorageAdapter implements StorageAdapter {
   }
 
   /** The stored `Content-Type`, for the Service Worker / range handler. */
-  async readContentType(key: string): Promise<string | null> {
-    const meta = await this.readMeta(await this.resolveKeyPath(key));
+  async readContentType(cacheKey: string): Promise<string | null> {
+    const meta = await this.readMeta(await this.resolveKeyPath(cacheKey));
     return meta?.contentType ?? null;
   }
 
@@ -476,7 +476,7 @@ export class FilesystemStorageAdapter implements StorageAdapter {
         files.map(async (file) => {
           // Prefer the stamped key: the path alone cannot be reversed into it.
           const meta = await this.readMeta(file);
-          return meta?.key ?? file.slice(this.dir.length + 1);
+          return meta?.cacheKey ?? file.slice(this.dir.length + 1);
         }),
       );
       if (!prefix) return keys;

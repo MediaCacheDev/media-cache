@@ -61,9 +61,9 @@ describe('createLog', () => {
 
   it('merges child defaults under the call’s own fields', () => {
     const { sink, records } = recordingSink();
-    const log = createLog({ sink, level: 'info' }).child({ cacheId: 'c1', key: 'default' });
-    log.info(LogEvent.lifecycleCreated, { key: 'call' });
-    expect(records[0][2]).toEqual({ cacheId: 'c1', key: 'call' });
+    const log = createLog({ sink, level: 'info' }).child({ cacheId: 'c1', cacheKey: 'default' });
+    log.info(LogEvent.lifecycleCreated, { cacheKey: 'call' });
+    expect(records[0][2]).toEqual({ cacheId: 'c1', cacheKey: 'call' });
   });
 
   it('does not let a throwing sink reach the caller', () => {
@@ -159,10 +159,10 @@ describe('native record forwarding', () => {
       cacheId: 'cache-forward',
       level: 'info',
       event: 'download.completed',
-      context: { key: 'k1', bytes: 10 },
+      context: { cacheKey: 'k1', bytes: 10 },
     });
 
-    expect(records).toEqual([['info', 'download.completed', { cacheId: 'cache-forward', key: 'k1', bytes: 10 }]]);
+    expect(records).toEqual([['info', 'download.completed', { cacheId: 'cache-forward', cacheKey: 'k1', bytes: 10 }]]);
   });
 
   it('ignores records belonging to another cache', async () => {

@@ -1274,7 +1274,7 @@ MCCancellable wrapUnsubscribe(std::function<void()> unsub) {
 
 // Build a C++ listener that boxes each `CacheEvent` into an `MCCacheEvent`
 // and forwards to the user's Obj-C handler. Used for both `on:` and
-// `onForKey:`.
+// `onForCacheKey:`.
 std::function<void(const mediacache::CacheEvent&)>
 toNativeListener(MCEventHandler handler) {
     return [handler](const mediacache::CacheEvent& event) {

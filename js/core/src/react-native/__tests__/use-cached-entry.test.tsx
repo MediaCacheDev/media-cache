@@ -10,7 +10,7 @@ import type { CacheStore, CacheSnapshot, StoreEntry, DownloadState } from "../..
 
 function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
   return {
-    key: "", url: "", filename: "", size: 0, contentType: null,
+    cacheKey: "", url: "", filename: "", size: 0, contentType: null,
     etag: null, lastModified: null, createdAt: 0, lastAccessedAt: 0,
     expiresAt: null, ttl: null, strategy: "cache-first", tags: [],
     version: null, storedHash: null, headers: {},
@@ -23,9 +23,9 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
 
 function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore & {
   _setEntries(e: Record<string, StoreEntry>): void;
-  _setDownload(key: string, dl: DownloadState | null): void;
+  _setDownload(cacheKey: string, dl: DownloadState | null): void;
   _notify(): void;
-  _notifyKey(key: string): void;
+  _notifyKey(cacheKey: string): void;
 } {
   const listeners = new Set<() => void>();
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -54,22 +54,22 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     }),
-    subscribeKey: vi.fn((key: string, listener: () => void) => {
-      let bucket = keyedListeners.get(key);
+    subscribeCacheKey: vi.fn((cacheKey: string, listener: () => void) => {
+      let bucket = keyedListeners.get(cacheKey);
       if (!bucket) {
         bucket = new Set();
-        keyedListeners.set(key, bucket);
+        keyedListeners.set(cacheKey, bucket);
       }
       bucket.add(listener);
       return () => {
-        const b = keyedListeners.get(key);
+        const b = keyedListeners.get(cacheKey);
         if (!b) return;
         b.delete(listener);
-        if (b.size === 0) keyedListeners.delete(key);
+        if (b.size === 0) keyedListeners.delete(cacheKey);
       };
     }),
     getSnapshot: vi.fn(snapshot),
-    getDownload: vi.fn((key: string) => downloadsByKey.get(key) ?? null),
+    getDownload: vi.fn((cacheKey: string) => downloadsByKey.get(cacheKey) ?? null),
     getLastEventType: vi.fn(() => null),
     resolve: vi.fn(),
     destroy: vi.fn(),
@@ -77,9 +77,9 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
     _setEntries(e: Record<string, StoreEntry>) {
       currentEntries = e;
     },
-    _setDownload(key: string, dl: DownloadState | null) {
-      if (dl) downloadsByKey.set(key, dl);
-      else downloadsByKey.delete(key);
+    _setDownload(cacheKey: string, dl: DownloadState | null) {
+      if (dl) downloadsByKey.set(cacheKey, dl);
+      else downloadsByKey.delete(cacheKey);
     },
     _notify() {
       for (const l of listeners) l();
@@ -88,9 +88,9 @@ function createMockStore(entries: Record<string, StoreEntry> = {}): CacheStore &
         for (const l of bucket) l();
       }
     },
-    _notifyKey(key: string) {
+    _notifyKey(cacheKey: string) {
       for (const l of listeners) l();
-      const bucket = keyedListeners.get(key);
+      const bucket = keyedListeners.get(cacheKey);
       if (bucket) for (const l of bucket) l();
     },
   };
@@ -134,7 +134,7 @@ describe("useCachedEntry", () => {
   it("does NOT re-trigger resolve when entry is already cached (complete + src)", () => {
     store._setEntries({
       "photo.jpg": makeStoreEntry({
-        key: "photo.jpg",
+        cacheKey: "photo.jpg",
         url: "https://cdn/photo.jpg",
         src: "/cache/photo.jpg",
         complete: true,
@@ -149,7 +149,7 @@ describe("useCachedEntry", () => {
   it("does NOT re-trigger resolve when a download is in flight", () => {
     store._setDownload("https://cdn/resolving.jpg", {
       url: "https://cdn/resolving.jpg",
-      key: "https://cdn/resolving.jpg",
+      cacheKey: "https://cdn/resolving.jpg",
       status: "downloading",
       bytesReceived: 0,
       totalBytes: null,
@@ -170,7 +170,7 @@ describe("useCachedEntry", () => {
     act(() => {
       store._setEntries({
         "https://cdn/update.jpg": makeStoreEntry({
-          key: "https://cdn/update.jpg",
+          cacheKey: "https://cdn/update.jpg",
           url: "https://cdn/update.jpg",
           src: "/cache/update.jpg",
           complete: true,

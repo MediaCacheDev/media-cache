@@ -4,7 +4,7 @@
 // (`js/react-native/src/native-media-cache.ts`) and the Swift / Kotlin
 // `ProgressCadence` aggregators, so all bindings behave identically. It
 // collapses many `handle.on(…, { everyMs })` / keyless `cache.on(…, { everyMs })`
-// subscriptions into a single resolved interval per `(kind, key)` - the finest
+// subscriptions into a single resolved interval per `(kind, cacheKey)` - the finest
 // (min) across that key's subscribers combined with the global floor - and
 // pushes only the *diffs* to native, so a burst of subscribe/unsubscribe churns
 // at most one native call per key whose resolved value actually moved. The
@@ -27,25 +27,25 @@ export class NativeProgressCadence {
   // kind → global everyMs multiset
   private global = new Map<number, number[]>();
   // kind → key → everyMs multiset
-  private perKey = new Map<number, Map<string, number[]>>();
+  private perCacheKey = new Map<number, Map<string, number[]>>();
   // kind → (key|"*") → last value pushed to native (diff suppression)
   private lastPushed = new Map<number, Map<string, number>>();
 
   constructor(
-    private readonly push: (kind: number, key: string, intervalMs: number) => void,
-    private readonly clear: (kind: number, key: string) => void,
+    private readonly push: (kind: number, cacheKey: string, intervalMs: number) => void,
+    private readonly clear: (kind: number, cacheKey: string) => void,
   ) {}
 
   /**
-   * Register a subscriber's requested `everyMs` for `(kind, key)`. `key === null`
+   * Register a subscriber's requested `everyMs` for `(kind, cacheKey)`. `cacheKey === null`
    * registers a global (keyless) floor. No-op (inert disposer) for a non-positive
    * `everyMs`. The returned disposer removes exactly this request and relaxes the
    * producer if it was the finest.
    */
-  register(kind: number, key: string | null, everyMs: number | undefined): () => void {
+  register(kind: number, cacheKey: string | null, everyMs: number | undefined): () => void {
     if (!everyMs || everyMs <= 0) return () => {};
     const arr =
-      key === null ? this._globalBucket(kind) : this._perKeyBucket(kind, key);
+      cacheKey === null ? this._globalBucket(kind) : this._perCacheKeyBucket(kind, cacheKey);
     arr.push(everyMs);
     this._recompute(kind);
     let disposed = false;
@@ -54,7 +54,7 @@ export class NativeProgressCadence {
       disposed = true;
       const i = arr.indexOf(everyMs);
       if (i >= 0) arr.splice(i, 1);
-      if (key !== null && arr.length === 0) this.perKey.get(kind)?.delete(key);
+      if (cacheKey !== null && arr.length === 0) this.perCacheKey.get(kind)?.delete(cacheKey);
       this._recompute(kind);
     };
   }
@@ -68,16 +68,16 @@ export class NativeProgressCadence {
     return a;
   }
 
-  private _perKeyBucket(kind: number, key: string): number[] {
-    let byKey = this.perKey.get(kind);
-    if (!byKey) {
-      byKey = new Map();
-      this.perKey.set(kind, byKey);
+  private _perCacheKeyBucket(kind: number, cacheKey: string): number[] {
+    let byCacheKey = this.perCacheKey.get(kind);
+    if (!byCacheKey) {
+      byCacheKey = new Map();
+      this.perCacheKey.set(kind, byCacheKey);
     }
-    let a = byKey.get(key);
+    let a = byCacheKey.get(cacheKey);
     if (!a) {
       a = [];
-      byKey.set(key, a);
+      byCacheKey.set(cacheKey, a);
     }
     return a;
   }
@@ -92,11 +92,11 @@ export class NativeProgressCadence {
     const globalMin = minOf(this.global.get(kind) ?? []);
     const desired = new Map<string, number>();
     if (Number.isFinite(globalMin)) desired.set('*', globalMin);
-    const byKey = this.perKey.get(kind);
-    if (byKey) {
-      for (const [key, arr] of byKey) {
+    const byCacheKey = this.perCacheKey.get(kind);
+    if (byCacheKey) {
+      for (const [cacheKey, arr] of byCacheKey) {
         const m = Math.min(globalMin, minOf(arr));
-        if (Number.isFinite(m)) desired.set(key, m);
+        if (Number.isFinite(m)) desired.set(cacheKey, m);
       }
     }
     let last = this.lastPushed.get(kind);
@@ -104,16 +104,16 @@ export class NativeProgressCadence {
       last = new Map();
       this.lastPushed.set(kind, last);
     }
-    for (const [key, val] of desired) {
-      if (last.get(key) !== val) {
-        this.push(kind, key, val);
-        last.set(key, val);
+    for (const [cacheKey, val] of desired) {
+      if (last.get(cacheKey) !== val) {
+        this.push(kind, cacheKey, val);
+        last.set(cacheKey, val);
       }
     }
-    for (const key of [...last.keys()]) {
-      if (!desired.has(key)) {
-        this.clear(kind, key);
-        last.delete(key);
+    for (const cacheKey of [...last.keys()]) {
+      if (!desired.has(cacheKey)) {
+        this.clear(kind, cacheKey);
+        last.delete(cacheKey);
       }
     }
   }

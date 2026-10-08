@@ -96,8 +96,8 @@ describe("get({ range }) - byte-range path", () => {
   it("the returned entry agrees with list() and getEntry()", async () => {
     const result = await cache.get(URL_, { range: { fromBytes: 0, toBytes: 64 } });
 
-    const listed = (await cache.listAll()).find((e) => e.key === result!.metadata.key);
-    const fetched = await cache.getEntry(result!.metadata.key);
+    const listed = (await cache.listAll()).find((e) => e.cacheKey === result!.metadata.cacheKey);
+    const fetched = await cache.getEntry(result!.metadata.cacheKey);
     // All three read paths aggregate now. They disagreed before, which is the
     // failure mode the aggregation in `list()` was originally added to fix.
     expect(result!.metadata.size).toBe(listed!.size);

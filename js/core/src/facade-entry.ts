@@ -26,7 +26,7 @@ import type { CacheEntry, RequestDefaults, RetryConfig, VideoShape } from "./typ
  * here because the core does not depend on its own bindings.
  */
 export interface FacadeCacheEntry {
-  key: string;
+  cacheKey: string;
   url: string;
   totalSize: number;
   cachedBytes: number;
@@ -101,7 +101,7 @@ export function toRequestDefaults(e: CacheEntry): RequestDefaults {
 /** Translate a core entry into the shape the facades hand to callers. */
 export function toFacadeEntry(e: CacheEntry): FacadeCacheEntry {
   return {
-    key: e.key ?? "",
+    cacheKey: e.cacheKey ?? "",
     url: e.url ?? "",
     totalSize: e.totalBytes ?? e.size ?? 0,
     cachedBytes: entryCachedBytes(e),

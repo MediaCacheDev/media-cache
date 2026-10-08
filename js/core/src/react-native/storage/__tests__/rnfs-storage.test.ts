@@ -172,9 +172,9 @@ describe("RNFSStorageAdapter key paths", () => {
     "https://cdn.test/a/../../../../docs/x",
     "./..",
     "..",
-  ])("keeps %j inside the cache directory", (key) => {
+  ])("keeps %j inside the cache directory", (cacheKey) => {
     const { fs } = makeFakeRNFS();
-    const path = new RNFSStorageAdapter({ fs }).getFilePath(key);
+    const path = new RNFSStorageAdapter({ fs }).getFilePath(cacheKey);
     expect(path.startsWith(`${BASE}/`)).toBe(true);
     const segments = path.slice(BASE.length + 1).split("/");
     expect(segments).not.toContain("..");

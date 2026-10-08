@@ -179,14 +179,14 @@ test.describe("OPFSStorageAdapter - real browser", () => {
         "range:0-65536",
       ];
 
-      for (const key of keys) {
-        await adapter.write(key, new TextEncoder().encode(key).buffer);
+      for (const cacheKey of keys) {
+        await adapter.write(cacheKey, new TextEncoder().encode(cacheKey).buffer);
       }
 
       const roundTripped: Record<string, string> = {};
-      for (const key of keys) {
-        const data = await adapter.read(key);
-        roundTripped[key] = new TextDecoder().decode(data);
+      for (const cacheKey of keys) {
+        const data = await adapter.read(cacheKey);
+        roundTripped[cacheKey] = new TextDecoder().decode(data);
       }
 
       const allKeys = await adapter.listKeys();
@@ -194,8 +194,8 @@ test.describe("OPFSStorageAdapter - real browser", () => {
     });
 
     expect(results.keyCount).toBe(results.expectedCount);
-    for (const [key, val] of Object.entries(results.roundTripped)) {
-      expect(val).toBe(key);
+    for (const [cacheKey, val] of Object.entries(results.roundTripped)) {
+      expect(val).toBe(cacheKey);
     }
   });
 

@@ -2,12 +2,12 @@
  * Handle-scoped subscriptions must register against the core's *per-key*
  * listener index, not the cache-wide one.
  *
- * The C++ core asks `hasListenersFor(type, key)` before it computes a
+ * The C++ core asks `hasListenersFor(type, cacheKey)` before it computes a
  * high-frequency event at all. A cache-wide registration answers that question
  * "yes" for every key, so a single `handle.on('downloadProgress', …)` used to
  * make every concurrent download produce and ship progress - all of it thrown
  * away by the key filter on this side. Swift and Kotlin have always used
- * `onForKey`; this bridge had no keyed method until now.
+ * `onForCacheKey`; this bridge had no keyed method until now.
  *
  * Payloads are still key-filtered in JS, because `MediaCacheEvent` is a single
  * shared emitter - a keyed registration does not get a private channel. These
@@ -51,10 +51,10 @@ describe("keyed native subscription", () => {
     const handle = cache.get("https://cdn.test/hero.jpg");
     handle.on("downloadProgress", () => {});
 
-    expect(__mockNm.onForKey).toHaveBeenCalledWith(
+    expect(__mockNm.onForCacheKey).toHaveBeenCalledWith(
       expect.any(Number),
       DOWNLOAD_PROGRESS,
-      handle.key,
+      handle.cacheKey,
     );
     // Not the cache-wide method - that is what opened the gate for every key.
     expect(__mockNm.on).not.toHaveBeenCalled();
@@ -63,37 +63,37 @@ describe("keyed native subscription", () => {
   it("keeps cache-level subscriptions cache-wide", () => {
     cache.on("downloadProgress", () => {});
     expect(__mockNm.on).toHaveBeenCalledWith(expect.any(Number), DOWNLOAD_PROGRESS);
-    expect(__mockNm.onForKey).not.toHaveBeenCalled();
+    expect(__mockNm.onForCacheKey).not.toHaveBeenCalled();
   });
 
   it("falls back to the cache-wide method on a native build without onForKey", () => {
-    const nm = __mockNm as unknown as { onForKey?: unknown };
-    const saved = nm.onForKey;
-    delete nm.onForKey;
+    const nm = __mockNm as unknown as { onForCacheKey?: unknown };
+    const saved = nm.onForCacheKey;
+    delete nm.onForCacheKey;
     try {
       const handle = cache.get("https://cdn.test/hero.jpg");
       handle.on("downloadProgress", () => {});
       expect(__mockNm.on).toHaveBeenCalledWith(expect.any(Number), DOWNLOAD_PROGRESS);
     } finally {
-      nm.onForKey = saved;
+      nm.onForCacheKey = saved;
     }
   });
 
   it("delivers only this key's events, keyed registration notwithstanding", async () => {
     const handle = cache.get("https://cdn.test/hero.jpg");
     const seen: string[] = [];
-    handle.on("downloadProgress", (e) => seen.push(e.key));
+    handle.on("downloadProgress", (e) => seen.push(e.cacheKey));
 
     // One shared emitter: push this handle's key and a stranger's down it.
     // `NativeMediaCache.create` resolves instance id 42 in the mock.
     __emitNativeEvent("MediaCacheEvent", {
-      instanceId: 42, type: DOWNLOAD_PROGRESS, key: handle.key, bytesReceived: 1,
+      instanceId: 42, type: DOWNLOAD_PROGRESS, cacheKey: handle.cacheKey, bytesReceived: 1,
     });
     __emitNativeEvent("MediaCacheEvent", {
-      instanceId: 42, type: DOWNLOAD_PROGRESS, key: "someone/else", bytesReceived: 2,
+      instanceId: 42, type: DOWNLOAD_PROGRESS, cacheKey: "someone/else", bytesReceived: 2,
     });
 
-    expect(seen).toEqual([handle.key]);
+    expect(seen).toEqual([handle.cacheKey]);
   });
 
   it("removes the keyed listener on unsubscribe", async () => {

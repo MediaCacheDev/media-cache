@@ -16,7 +16,7 @@ export interface IndexedDBStorageConfig {
    * key mirrors the cacheKey's URL path (`example.com/team/img.png`) and
    * `IDBKeyRange.bound(prefix, prefix + "\uffff")` queries can list every
    * entry under a given URL prefix. `"flat"` collapses to the basename;
-   * `"hashed"` opaquefies via `<fnv1a64-hex(key)>/<basename>`.
+   * `"hashed"` opaquefies via `<fnv1a64-hex(cacheKey)>/<basename>`.
    *
    * IDB itself is a flat KV at the storage layer - these layout values
    * change the *shape* of the key string, not the storage hierarchy.
@@ -52,15 +52,15 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     this.layout = config.layout ?? "mirror";
   }
 
-  private storageKey(key: string): string {
-    const stripped = key.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
+  private storageKey(cacheKey: string): string {
+    const stripped = cacheKey.replace(/^https?:\/\//i, "").replace(/^\/+/, "");
     const segments = stripped.split("/").filter(Boolean);
     const basename = segments.length > 0 ? segments[segments.length - 1] : "data.bin";
     switch (this.layout) {
-      case "flat":   return flatPath(key, basename);
-      case "hashed": return hashedPath(key, basename);
+      case "flat":   return flatPath(cacheKey, basename);
+      case "hashed": return hashedPath(cacheKey, basename);
       case "mirror":
-      default:       return mirrorPath(key, basename);
+      default:       return mirrorPath(cacheKey, basename);
     }
   }
 
@@ -98,9 +98,9 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     });
   }
 
-  async read(key: string): Promise<ArrayBuffer | null> {
+  async read(cacheKey: string): Promise<ArrayBuffer | null> {
     const store = await this.tx("readonly");
-    const data = await this.wrap(store.get(this.storageKey(key)));
+    const data = await this.wrap(store.get(this.storageKey(cacheKey)));
     if (data == null) return null;
     if (data instanceof ArrayBuffer) return data;
     if (ArrayBuffer.isView(data)) {
@@ -118,39 +118,39 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
     return null;
   }
 
-  async write(key: string, data: ArrayBuffer): Promise<void> {
-    const physKey = this.storageKey(key);
+  async write(cacheKey: string, data: ArrayBuffer): Promise<void> {
+    const physKey = this.storageKey(cacheKey);
     const store = await this.tx("readwrite");
     await this.wrap(store.put(data, physKey));
-    if (!this.keyStamped.has(key)) {
+    if (!this.keyStamped.has(cacheKey)) {
       const stampStore = await this.tx("readwrite");
       await this.wrap(
         stampStore.put(
-          new TextEncoder().encode(key).buffer,
+          new TextEncoder().encode(cacheKey).buffer,
           physKey + KEY_STAMP_SUFFIX,
         ),
       );
-      this.keyStamped.add(key);
+      this.keyStamped.add(cacheKey);
     }
   }
 
-  async delete(key: string): Promise<void> {
-    const physKey = this.storageKey(key);
+  async delete(cacheKey: string): Promise<void> {
+    const physKey = this.storageKey(cacheKey);
     const store = await this.tx("readwrite");
     await this.wrap(store.delete(physKey));
     const stampStore = await this.tx("readwrite");
     await this.wrap(stampStore.delete(physKey + KEY_STAMP_SUFFIX));
-    this.keyStamped.delete(key);
+    this.keyStamped.delete(cacheKey);
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(cacheKey: string): Promise<boolean> {
     const store = await this.tx("readonly");
-    const count = await this.wrap(store.count(this.storageKey(key)));
+    const count = await this.wrap(store.count(this.storageKey(cacheKey)));
     return count > 0;
   }
 
-  async getSize(key: string): Promise<number | null> {
-    const data = await this.read(key);
+  async getSize(cacheKey: string): Promise<number | null> {
+    const data = await this.read(cacheKey);
     return data ? data.byteLength : null;
   }
 
@@ -185,8 +185,8 @@ export class IndexedDBStorageAdapter implements StorageAdapter {
   async getTotalSize(): Promise<number> {
     const keys = await this.listKeys();
     let total = 0;
-    for (const key of keys) {
-      const size = await this.getSize(key);
+    for (const cacheKey of keys) {
+      const size = await this.getSize(cacheKey);
       if (size != null) total += size;
     }
     return total;

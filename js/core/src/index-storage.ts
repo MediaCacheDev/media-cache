@@ -21,7 +21,7 @@ import type { EvictionPolicy } from "./eviction-policy.js";
 export interface IndexCapabilities {
   /** Tier 1: per-entry get/put/delete + iterate (one record per cache key). */
   granularEntries: boolean;
-  /** Tier 2: per-chunk put/delete keyed by `[parentKey, chunkId]`. */
+  /** Tier 2: per-chunk put/delete keyed by `[parentCacheKey, chunkId]`. */
   granularChunks: boolean;
   /** Tier 3: eviction candidates computed by the backend (query pushdown). */
   query: boolean;
@@ -79,20 +79,20 @@ export interface IndexAdapter {
   readonly capabilities: IndexCapabilities;
 
   // ── Tier 0 - MANDATORY (blob). LCD: Cache API / any KV satisfies it. ──
-  getBlob(key: string): Promise<string | null>;
-  setBlob(key: string, value: string): Promise<void>;
-  deleteBlob(key: string): Promise<void>;
+  getBlob(cacheKey: string): Promise<string | null>;
+  setBlob(cacheKey: string, value: string): Promise<void>;
+  deleteBlob(cacheKey: string): Promise<void>;
 
   // ── Tier 1 - iff capabilities.granularEntries ──
-  getEntry?(key: string): Promise<CacheEntry | null>;
+  getEntry?(cacheKey: string): Promise<CacheEntry | null>;
   putEntry?(entry: CacheEntry): Promise<void>;
-  deleteEntry?(key: string): Promise<void>;
+  deleteEntry?(cacheKey: string): Promise<void>;
   iterate?(): AsyncIterable<CacheEntry>;
 
   // ── Tier 2 - iff capabilities.granularChunks ──
-  putChunk?(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void>;
-  deleteChunk?(parentKey: string, chunkId: string): Promise<void>;
-  getChunks?(parentKey: string): Promise<Record<string, ChunkMeta>>;
+  putChunk?(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void>;
+  deleteChunk?(parentCacheKey: string, chunkId: string): Promise<void>;
+  getChunks?(parentCacheKey: string): Promise<Record<string, ChunkMeta>>;
 
   // ── Tier 3 - iff capabilities.query ──
   evictionCandidates?(
@@ -111,16 +111,16 @@ export class MemoryIndexAdapter implements IndexAdapter {
   readonly capabilities = BLOB_ONLY_CAPABILITIES;
   private store = new Map<string, string>();
 
-  async getBlob(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null;
+  async getBlob(cacheKey: string): Promise<string | null> {
+    return this.store.get(cacheKey) ?? null;
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
-    this.store.set(key, value);
+  async setBlob(cacheKey: string, value: string): Promise<void> {
+    this.store.set(cacheKey, value);
   }
 
-  async deleteBlob(key: string): Promise<void> {
-    this.store.delete(key);
+  async deleteBlob(cacheKey: string): Promise<void> {
+    this.store.delete(cacheKey);
   }
 }
 
@@ -150,55 +150,55 @@ export class GranularMemoryIndexAdapter implements IndexAdapter {
   private entries = new Map<string, CacheEntry>();
   private chunks = new Map<string, Map<string, ChunkMeta>>();
 
-  async getBlob(key: string): Promise<string | null> {
-    return this.blobs.get(key) ?? null;
+  async getBlob(cacheKey: string): Promise<string | null> {
+    return this.blobs.get(cacheKey) ?? null;
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
-    this.blobs.set(key, value);
+  async setBlob(cacheKey: string, value: string): Promise<void> {
+    this.blobs.set(cacheKey, value);
   }
 
-  async deleteBlob(key: string): Promise<void> {
-    this.blobs.delete(key);
+  async deleteBlob(cacheKey: string): Promise<void> {
+    this.blobs.delete(cacheKey);
   }
 
-  async getEntry(key: string): Promise<CacheEntry | null> {
-    const entry = this.entries.get(key);
+  async getEntry(cacheKey: string): Promise<CacheEntry | null> {
+    const entry = this.entries.get(cacheKey);
     // Copy on the way out: the core mutates entries in place, and a shared
     // reference would let it edit "persisted" state without a write.
     return entry ? { ...entry } : null;
   }
 
   async putEntry(entry: CacheEntry): Promise<void> {
-    this.entries.set(entry.key, { ...entry });
+    this.entries.set(entry.cacheKey, { ...entry });
   }
 
-  async deleteEntry(key: string): Promise<void> {
-    this.entries.delete(key);
+  async deleteEntry(cacheKey: string): Promise<void> {
+    this.entries.delete(cacheKey);
   }
 
   async *iterate(): AsyncIterable<CacheEntry> {
     for (const entry of [...this.entries.values()]) yield { ...entry };
   }
 
-  async putChunk(parentKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
-    let table = this.chunks.get(parentKey);
+  async putChunk(parentCacheKey: string, chunkId: string, meta: ChunkMeta): Promise<void> {
+    let table = this.chunks.get(parentCacheKey);
     if (!table) {
       table = new Map();
-      this.chunks.set(parentKey, table);
+      this.chunks.set(parentCacheKey, table);
     }
     table.set(chunkId, { ...meta });
   }
 
-  async deleteChunk(parentKey: string, chunkId: string): Promise<void> {
-    const table = this.chunks.get(parentKey);
+  async deleteChunk(parentCacheKey: string, chunkId: string): Promise<void> {
+    const table = this.chunks.get(parentCacheKey);
     if (!table) return;
     table.delete(chunkId);
-    if (table.size === 0) this.chunks.delete(parentKey);
+    if (table.size === 0) this.chunks.delete(parentCacheKey);
   }
 
-  async getChunks(parentKey: string): Promise<Record<string, ChunkMeta>> {
-    const table = this.chunks.get(parentKey);
+  async getChunks(parentCacheKey: string): Promise<Record<string, ChunkMeta>> {
+    const table = this.chunks.get(parentCacheKey);
     if (!table) return {};
     return Object.fromEntries([...table].map(([id, meta]) => [id, { ...meta }]));
   }
@@ -206,9 +206,9 @@ export class GranularMemoryIndexAdapter implements IndexAdapter {
 
 /** Minimal binary surface the blob-tier wrapper needs from a StorageAdapter. */
 interface BlobBackingStore {
-  read(key: string): Promise<ArrayBuffer | null>;
-  write(key: string, data: ArrayBuffer): Promise<void>;
-  delete(key: string): Promise<void>;
+  read(cacheKey: string): Promise<ArrayBuffer | null>;
+  write(cacheKey: string, data: ArrayBuffer): Promise<void>;
+  delete(cacheKey: string): Promise<void>;
 }
 
 /**
@@ -221,18 +221,18 @@ export class StorageBackedIndexAdapter implements IndexAdapter {
 
   constructor(private storage: BlobBackingStore) {}
 
-  async getBlob(key: string): Promise<string | null> {
-    const data = await this.storage.read(key);
+  async getBlob(cacheKey: string): Promise<string | null> {
+    const data = await this.storage.read(cacheKey);
     if (!data) return null;
     return new TextDecoder().decode(data);
   }
 
-  async setBlob(key: string, value: string): Promise<void> {
+  async setBlob(cacheKey: string, value: string): Promise<void> {
     const data = new TextEncoder().encode(value).buffer as ArrayBuffer;
-    await this.storage.write(key, data);
+    await this.storage.write(cacheKey, data);
   }
 
-  async deleteBlob(key: string): Promise<void> {
-    await this.storage.delete(key);
+  async deleteBlob(cacheKey: string): Promise<void> {
+    await this.storage.delete(cacheKey);
   }
 }

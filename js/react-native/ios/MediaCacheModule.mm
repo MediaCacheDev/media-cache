@@ -225,7 +225,7 @@ static NSArray<NSString *>* tagsArray(const mediacache::CacheEntry& e) {
 
 static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key": [NSString stringWithUTF8String:e.cacheKey.c_str()],
+        @"cacheKey": [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url": [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize": @(e.totalSize),
         @"cachedBytes": @(e.cachedBytes),
@@ -247,7 +247,7 @@ static NSDictionary* entryToDict(const mediacache::CacheEntry& e) {
 
 static NSDictionary* entryToDictWithChunks(mediacache::MediaCache* cache, const mediacache::CacheEntry& e) {
     NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"key": [NSString stringWithUTF8String:e.cacheKey.c_str()],
+        @"cacheKey": [NSString stringWithUTF8String:e.cacheKey.c_str()],
         @"url": [NSString stringWithUTF8String:e.url.c_str()],
         @"totalSize": @(e.totalSize),
         @"cachedBytes": @(e.cachedBytes),
@@ -497,11 +497,11 @@ static std::unordered_map<int, std::unordered_map<std::string, SharedEventSub>> 
 // listenerId -> (instanceId, subKey) so removeListener can find its shared sub
 static std::unordered_map<int, std::pair<int, std::string>> g_listenerToSub;
 
-// `key == nil` means "every key". The separator is a unit separator so it
+// `cacheKey == nil` means "every key". The separator is a unit separator so it
 // cannot collide with a cache key's own characters.
-static std::string subKeyFor(int eventType, NSString *key) {
-    if (key == nil) return std::to_string(eventType);
-    return std::to_string(eventType) + "\x1f" + std::string(key.UTF8String);
+static std::string subKeyFor(int eventType, NSString *cacheKey) {
+    if (cacheKey == nil) return std::to_string(eventType);
+    return std::to_string(eventType) + "\x1f" + std::string(cacheKey.UTF8String);
 }
 
 // ── Per-video member stores (stateful native handles) ──
@@ -551,7 +551,7 @@ static NSMutableDictionary<NSNumber*, MCKitCache*> *sSharedInstances = nil;
 namespace {
 struct MCHeldBody {
     int instanceId;
-    std::string key;
+    std::string cacheKey;
     std::shared_ptr<const std::vector<uint8_t>> bytes;
     NSString *blobId;
     __weak id<MCBlobStore> blobStore;
@@ -576,13 +576,13 @@ static void MCReleaseHeldBody(const std::string& token) {
     MCDropBlob(held);
 }
 
-// Every body `instanceId` handed out for `key`, or for any key when `key` is null.
-static void MCReleaseHeldBodies(int instanceId, const std::string* key) {
+// Every body `instanceId` handed out for `cacheKey`, or for any key when `cacheKey` is null.
+static void MCReleaseHeldBodies(int instanceId, const std::string* cacheKey) {
     std::vector<MCHeldBody> released;
     {
         std::lock_guard<std::mutex> lock(g_heldBodiesMutex);
         for (auto it = g_heldBodies.begin(); it != g_heldBodies.end();) {
-            if (it->second.instanceId == instanceId && (!key || it->second.key == *key)) {
+            if (it->second.instanceId == instanceId && (!cacheKey || it->second.cacheKey == *cacheKey)) {
                 released.push_back(std::move(it->second));
                 it = g_heldBodies.erase(it);
             } else {
@@ -902,7 +902,7 @@ RCT_EXPORT_METHOD(destroy:(double)instanceId
 // --- Core API ---
 
 RCT_EXPORT_METHOD(has:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -912,7 +912,7 @@ RCT_EXPORT_METHOD(has:(double)instanceId
                 resolve(@(NO));
                 return;
             }
-            resolve(@(cache->has(std::string(key.UTF8String))));
+            resolve(@(cache->has(std::string(cacheKey.UTF8String))));
         } @catch (NSException *exception) {
             reject(@"HAS_ERROR", exception.reason, nil);
         }
@@ -960,7 +960,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
                     @"src": [NSString stringWithUTF8String:r.uri.c_str()],
                     @"fromCache": @(r.fromCache),
                     @"sizeBytes": @(r.sizeBytes),
-                    @"key": [NSString stringWithUTF8String:r.cacheKey.c_str()],
+                    @"cacheKey": [NSString stringWithUTF8String:r.cacheKey.c_str()],
                 });
             }
         } @catch (NSException *exception) {
@@ -995,7 +995,7 @@ RCT_EXPORT_METHOD(get:(double)instanceId
         @"src": src,
         @"fromCache": @(r.fromCache),
         @"sizeBytes": @(r.sizeBytes),
-        @"key": [NSString stringWithUTF8String:r.cacheKey.c_str()],
+        @"cacheKey": [NSString stringWithUTF8String:r.cacheKey.c_str()],
         @"heldBody": token,
     };
 }
@@ -1022,8 +1022,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(releaseHeldBody:(NSString *)token) {
     return @YES;
 }
 
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(releaseHeldBodies:(double)instanceId key:(NSString *)key) {
-    std::string k(key.UTF8String);
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(releaseHeldBodies:(double)instanceId cacheKey:(NSString *)cacheKey) {
+    std::string k(cacheKey.UTF8String);
     MCReleaseHeldBodies((int)instanceId, &k);
     return @YES;
 }
@@ -1067,16 +1067,16 @@ RCT_EXPORT_METHOD(put:(double)instanceId
 
             mediacache::GetOptions opts = optsFromDict(options, cache);
             std::string urlStr = hasUrl ? std::string(url.UTF8String) : std::string();
-            std::string key = cache->put(
+            std::string resolvedCacheKey = cache->put(
                 urlStr,
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
                 opts);
-            if (key.empty()) {
+            if (resolvedCacheKey.empty()) {
                 reject(@"PUT_FAILED", @"put() returned empty key", nil);
                 return;
             }
-            resolve([NSString stringWithUTF8String:key.c_str()]);
+            resolve([NSString stringWithUTF8String:resolvedCacheKey.c_str()]);
         } @catch (NSException *exception) {
             reject(@"PUT_ERROR", exception.reason, nil);
         }
@@ -1115,14 +1115,14 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
             mediacache::GetOptions opts = optsFromDict(options, cache);
             std::string urlStr = hasUrl ? std::string(url.UTF8String) : std::string();
             std::string srcStr(srcPath.UTF8String);
-            std::string key = cache->putFromPath(urlStr, srcStr, opts, move ? true : false);
-            if (key.empty()) {
+            std::string resolvedCacheKey = cache->putFromPath(urlStr, srcStr, opts, move ? true : false);
+            if (resolvedCacheKey.empty()) {
                 reject(@"PUT_FAILED",
                        @"putFromPath() failed (source missing/unreadable, "
                         "inside cache tree, or write error)", nil);
                 return;
             }
-            resolve([NSString stringWithUTF8String:key.c_str()]);
+            resolve([NSString stringWithUTF8String:resolvedCacheKey.c_str()]);
         } @catch (NSException *exception) {
             reject(@"PUT_ERROR", exception.reason, nil);
         }
@@ -1130,13 +1130,13 @@ RCT_EXPORT_METHOD(putFromPath:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(invalidate:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
-            if (cache) cache->invalidate(std::string(key.UTF8String));
+            if (cache) cache->invalidate(std::string(cacheKey.UTF8String));
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"INVALIDATE_ERROR", exception.reason, nil);
@@ -1145,7 +1145,7 @@ RCT_EXPORT_METHOD(invalidate:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(pin:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
 {
@@ -1156,7 +1156,7 @@ RCT_EXPORT_METHOD(pin:(double)instanceId
                 reject(@"NOT_FOUND", @"Cache not found", nil);
                 return;
             }
-            cache->pin(std::string(key.UTF8String));
+            cache->pin(std::string(cacheKey.UTF8String));
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"PIN_ERROR", exception.reason, nil);
@@ -1165,7 +1165,7 @@ RCT_EXPORT_METHOD(pin:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(unpin:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
 {
@@ -1176,7 +1176,7 @@ RCT_EXPORT_METHOD(unpin:(double)instanceId
                 reject(@"NOT_FOUND", @"Cache not found", nil);
                 return;
             }
-            cache->unpin(std::string(key.UTF8String));
+            cache->unpin(std::string(cacheKey.UTF8String));
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"UNPIN_ERROR", exception.reason, nil);
@@ -1228,7 +1228,7 @@ RCT_EXPORT_METHOD(checkStoragePressure:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(setVideoEvictionMode:(double)instanceId
-                  key:(NSString *)key
+              cacheKey:(NSString *)cacheKey
                   mode:(NSString *)mode
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -1245,7 +1245,7 @@ RCT_EXPORT_METHOD(setVideoEvictionMode:(double)instanceId
                        [NSString stringWithFormat:@"unknown video eviction mode \"%@\"", mode], nil);
                 return;
             }
-            resolve(@(cache->setVideoEvictionMode(std::string(key.UTF8String), *shape)));
+            resolve(@(cache->setVideoEvictionMode(std::string(cacheKey.UTF8String), *shape)));
         } @catch (NSException *exception) {
             reject(@"ERR_SET_VIDEO_EVICTION_MODE", exception.reason, nil);
         }
@@ -1253,7 +1253,7 @@ RCT_EXPORT_METHOD(setVideoEvictionMode:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(listChunks:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1263,11 +1263,11 @@ RCT_EXPORT_METHOD(listChunks:(double)instanceId
                 reject(@"ERR_NOT_FOUND", @"Instance not found", nil);
                 return;
             }
-            auto chunks = cache->listChunks(std::string(key.UTF8String));
+            auto chunks = cache->listChunks(std::string(cacheKey.UTF8String));
             NSMutableArray *arr = [NSMutableArray arrayWithCapacity:chunks.size()];
             for (const auto& e : chunks) {
                 NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-                dict[@"key"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
+                dict[@"cacheKey"] = [NSString stringWithUTF8String:e.cacheKey.c_str()];
                 dict[@"url"] = [NSString stringWithUTF8String:e.url.c_str()];
                 dict[@"totalSize"] = @(e.totalSize);
                 dict[@"cachedBytes"] = @(e.cachedBytes);
@@ -1300,8 +1300,8 @@ RCT_EXPORT_METHOD(invalidateMany:(double)instanceId
             }
             std::vector<std::string> list;
             list.reserve(keys.count);
-            for (id key in keys) {
-                if ([key isKindOfClass:[NSString class]]) list.emplace_back([key UTF8String]);
+            for (id cacheKey in keys) {
+                if ([cacheKey isKindOfClass:[NSString class]]) list.emplace_back([cacheKey UTF8String]);
             }
             resolve(@(cache->invalidateMany(list)));
         } @catch (NSException *exception) {
@@ -1417,7 +1417,7 @@ RCT_EXPORT_METHOD(listAll:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(readBytes:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     // Bridge fallback for `CachedMedia.data()/.text()/.json()` when the JSI
@@ -1434,7 +1434,7 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
                 reject(@"READ_BYTES_ERROR", @"Invalid instance", nil);
                 return;
             }
-            std::string k(key.UTF8String);
+            std::string k(cacheKey.UTF8String);
             auto mapped = cache->mapFile(k);
             if (!mapped.has_value() || !mapped->valid()) {
                 // No file: an adapter that keeps none stores the body anyway,
@@ -1450,7 +1450,7 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
                     return;
                 }
                 reject(@"READ_BYTES_NOT_FOUND",
-                       [NSString stringWithFormat:@"No complete cached entry for key '%@'", key],
+                       [NSString stringWithFormat:@"No complete cached entry for key '%@'", cacheKey],
                        nil);
                 return;
             }
@@ -1475,7 +1475,7 @@ RCT_EXPORT_METHOD(readBytes:(double)instanceId
 // falls through to these when the host fns aren't present.
 
 RCT_EXPORT_METHOD(readRange:(double)instanceId
-                  key:(NSString *)key
+               cacheKey:(NSString *)cacheKey
                   start:(double)start
                   end:(double)end
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1490,7 +1490,7 @@ RCT_EXPORT_METHOD(readRange:(double)instanceId
             // Canonical cross-mode read (spans segments in Segmented storage).
             // Resolves to "" when the slice isn't fully present - JS maps that
             // to `null` (no implicit network fetch; gap-fill via get({range})).
-            auto buf = cache->readBlocking(std::string(key.UTF8String),
+            auto buf = cache->readBlocking(std::string(cacheKey.UTF8String),
                                            (int64_t)start, (int64_t)end);
             if (!buf.has_value() || buf->empty()) {
                 resolve(@"");
@@ -1507,7 +1507,7 @@ RCT_EXPORT_METHOD(readRange:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeWriteMember:(double)instanceId
-                  parentKey:(NSString *)parentKey
+            parentCacheKey:(NSString *)parentCacheKey
                   memberId:(NSString *)memberId
                   dataBase64:(NSString *)dataBase64
                   ttlSec:(double)ttlSec
@@ -1527,7 +1527,7 @@ RCT_EXPORT_METHOD(compositeWriteMember:(double)instanceId
                 return;
             }
             cache->compositeStore().writeMember(
-                std::string(parentKey.UTF8String),
+                std::string(parentCacheKey.UTF8String),
                 std::string(memberId.UTF8String),
                 static_cast<const uint8_t*>(bytes.bytes),
                 static_cast<size_t>(bytes.length),
@@ -1540,7 +1540,7 @@ RCT_EXPORT_METHOD(compositeWriteMember:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeReadMember:(double)instanceId
-                  parentKey:(NSString *)parentKey
+            parentCacheKey:(NSString *)parentCacheKey
                   memberId:(NSString *)memberId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -1552,7 +1552,7 @@ RCT_EXPORT_METHOD(compositeReadMember:(double)instanceId
                 return;
             }
             auto buf = cache->compositeStore().readMember(
-                std::string(parentKey.UTF8String),
+                std::string(parentCacheKey.UTF8String),
                 std::string(memberId.UTF8String));
             if (!buf.has_value() || buf->empty()) {
                 resolve(@"");
@@ -1569,7 +1569,7 @@ RCT_EXPORT_METHOD(compositeReadMember:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeHasMember:(double)instanceId
-                  parentKey:(NSString *)parentKey
+            parentCacheKey:(NSString *)parentCacheKey
                   memberId:(NSString *)memberId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -1581,7 +1581,7 @@ RCT_EXPORT_METHOD(compositeHasMember:(double)instanceId
                 return;
             }
             bool has = cache->compositeStore().hasMember(
-                std::string(parentKey.UTF8String),
+                std::string(parentCacheKey.UTF8String),
                 std::string(memberId.UTF8String));
             resolve(@(has));
         } @catch (NSException *exception) {
@@ -1591,7 +1591,7 @@ RCT_EXPORT_METHOD(compositeHasMember:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeListMembers:(double)instanceId
-                  parentKey:(NSString *)parentKey
+           parentCacheKey:(NSString *)parentCacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -1602,7 +1602,7 @@ RCT_EXPORT_METHOD(compositeListMembers:(double)instanceId
                 return;
             }
             auto members = cache->compositeStore().listMembers(
-                std::string(parentKey.UTF8String));
+                std::string(parentCacheKey.UTF8String));
             NSMutableArray *out = [NSMutableArray arrayWithCapacity:members.size()];
             for (const auto& m : members) {
                 [out addObject:@{
@@ -1620,7 +1620,7 @@ RCT_EXPORT_METHOD(compositeListMembers:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
-                  parentKey:(NSString *)parentKey
+            parentCacheKey:(NSString *)parentCacheKey
                   memberId:(NSString *)memberId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -1632,7 +1632,7 @@ RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
                 return;
             }
             cache->compositeStore().evictMember(
-                std::string(parentKey.UTF8String),
+                std::string(parentCacheKey.UTF8String),
                 std::string(memberId.UTF8String));
             resolve([NSNull null]);
         } @catch (NSException *exception) {
@@ -1646,7 +1646,7 @@ RCT_EXPORT_METHOD(compositeEvictMember:(double)instanceId
 // evictChunk - operate directly on the parent key's RangeStore coverage.
 
 RCT_EXPORT_METHOD(compositeWriteChunk:(double)instanceId
-                  key:(NSString *)key
+                cacheKey:(NSString *)cacheKey
                   offset:(double)offset
                   dataBase64:(NSString *)dataBase64
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1661,7 +1661,7 @@ RCT_EXPORT_METHOD(compositeWriteChunk:(double)instanceId
                 reject(@"COMPOSITE_INVALID", @"data base64 decoding failed / bad offset", nil);
                 return;
             }
-            std::string k(key.UTF8String);
+            std::string k(cacheKey.UTF8String);
             auto& store = cache->rangeStore();
             store.writeRange(k, (int64_t)offset,
                              static_cast<const uint8_t*>(bytes.bytes), bytes.length);
@@ -1674,7 +1674,7 @@ RCT_EXPORT_METHOD(compositeWriteChunk:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeReadChunk:(double)instanceId
-                  key:(NSString *)key
+                cacheKey:(NSString *)cacheKey
                   offset:(double)offset
                   length:(double)length
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1683,7 +1683,7 @@ RCT_EXPORT_METHOD(compositeReadChunk:(double)instanceId
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache || offset < 0 || length <= 0) { resolve(@""); return; }
-            auto buf = cache->rangeStore().readRange(std::string(key.UTF8String),
+            auto buf = cache->rangeStore().readRange(std::string(cacheKey.UTF8String),
                                                      (int64_t)offset, (int64_t)offset + (int64_t)length);
             if (!buf.has_value() || buf->empty()) { resolve(@""); return; }
             NSData *bytes = [[NSData alloc] initWithBytesNoCopy:(void *)buf->data()
@@ -1697,14 +1697,14 @@ RCT_EXPORT_METHOD(compositeReadChunk:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeGetRanges:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache) { resolve(@[]); return; }
-            auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+            auto ranges = cache->getBufferedRanges(std::string(cacheKey.UTF8String));
             NSMutableArray *out = [NSMutableArray arrayWithCapacity:ranges.size() * 2];
             for (const auto& r : ranges) {
                 [out addObject:@(r.fromBytes)];
@@ -1718,7 +1718,7 @@ RCT_EXPORT_METHOD(compositeGetRanges:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(compositeEvictChunk:(double)instanceId
-                  key:(NSString *)key
+                cacheKey:(NSString *)cacheKey
                   offset:(double)offset
                   length:(double)length
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -1727,7 +1727,7 @@ RCT_EXPORT_METHOD(compositeEvictChunk:(double)instanceId
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (!cache || offset < 0 || length <= 0) { resolve([NSNull null]); return; }
-            std::string k(key.UTF8String);
+            std::string k(cacheKey.UTF8String);
             auto& store = cache->rangeStore();
             store.deleteRange(k, (int64_t)offset, (int64_t)offset + (int64_t)length);
             store.persistIndex(k);
@@ -1854,7 +1854,7 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                 __weak MediaCacheModule *weakSelf = self;
                 int capturedInstanceId = instId;
                 cfg.resolveSignedUrl =
-                    [weakSelf, capturedInstanceId, storeId](const std::string& key)
+                    [weakSelf, capturedInstanceId, storeId](const std::string& cacheKey)
                         -> mediacache::SignedUrlResult {
                     auto pending = std::make_shared<PendingSignedUrl>();
                     int requestId;
@@ -1867,13 +1867,13 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                     if (!strongSelf || !strongSelf->_hasListeners) {
                         std::lock_guard<std::mutex> lock(g_signedUrlMutex);
                         g_pendingSignedUrls.erase(requestId);
-                        return mediacache::SignedUrlResult{key, 0};  // degrade: unsigned
+                        return mediacache::SignedUrlResult{cacheKey, 0};  // degrade: unsigned
                     }
                     [strongSelf sendEventWithName:@"MediaCacheSignedUrlRequest" body:@{
                         @"instanceId": @(capturedInstanceId),
                         @"storeId": @(storeId),
                         @"requestId": @(requestId),
-                        @"key": [NSString stringWithUTF8String:key.c_str()],
+                        @"cacheKey": [NSString stringWithUTF8String:cacheKey.c_str()],
                     }];
                     // Park the (concurrent-queue) fetch thread until JS replies.
                     // Bounded so a missing reply can't hang the fetch forever.
@@ -1883,7 +1883,7 @@ RCT_EXPORT_METHOD(createVideoMemberStore:(double)instanceId
                         got = pending->cv.wait_for(lk, std::chrono::seconds(30),
                                                    [&] { return pending->done; });
                     }
-                    mediacache::SignedUrlResult result{key, 0};
+                    mediacache::SignedUrlResult result{cacheKey, 0};
                     if (got && !pending->failed) {
                         result.url = pending->url;
                         result.expiresAt = pending->expiresAt;
@@ -1939,7 +1939,7 @@ RCT_EXPORT_METHOD(videoMemberNote:(double)instanceId
     });
 }
 
-RCT_EXPORT_METHOD(videoMemberParentKey:(double)instanceId
+RCT_EXPORT_METHOD(videoMemberParentCacheKey:(double)instanceId
                   storeId:(double)storeId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -2188,7 +2188,7 @@ RCT_EXPORT_METHOD(resolveSignedUrlReplyError:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(getFailure:(double)instanceId
-                  urlOrKey:(NSString *)urlOrKey
+            urlOrCacheKey:(NSString *)urlOrCacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -2198,7 +2198,7 @@ RCT_EXPORT_METHOD(getFailure:(double)instanceId
                 resolve([NSNull null]);
                 return;
             }
-            auto rec = cache->getFailure(std::string(urlOrKey.UTF8String));
+            auto rec = cache->getFailure(std::string(urlOrCacheKey.UTF8String));
             if (!rec.has_value()) {
                 resolve([NSNull null]);
                 return;
@@ -2220,13 +2220,13 @@ RCT_EXPORT_METHOD(getFailure:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(clearFailure:(double)instanceId
-                  urlOrKey:(NSString *)urlOrKey
+            urlOrCacheKey:(NSString *)urlOrCacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
-            resolve(@(cache ? cache->clearFailure(std::string(urlOrKey.UTF8String)) : NO));
+            resolve(@(cache ? cache->clearFailure(std::string(urlOrCacheKey.UTF8String)) : NO));
         } @catch (NSException *exception) {
             reject(@"CLEAR_FAILURE_ERROR", exception.reason, nil);
         }
@@ -2247,7 +2247,7 @@ RCT_EXPORT_METHOD(clearFailures:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(getEntry:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -2257,7 +2257,7 @@ RCT_EXPORT_METHOD(getEntry:(double)instanceId
                 resolve([NSNull null]);
                 return;
             }
-            auto opt = cache->getMetadata(std::string(key.UTF8String));
+            auto opt = cache->getMetadata(std::string(cacheKey.UTF8String));
             if (!opt.has_value()) {
                 resolve([NSNull null]);
                 return;
@@ -2276,17 +2276,17 @@ RCT_EXPORT_METHOD(getEntry:(double)instanceId
 // from `InstanceRegistry`, as it does for the JSI index, because `_instances`
 // is written on the background queue.
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getEntrySync:(double)instanceId
-                                       key:(NSString *)key) {
+                                       cacheKey:(NSString *)cacheKey) {
     auto* cache = mediacache::rn::InstanceRegistry::lookup((int)instanceId);
     if (!cache) return @"null";
-    auto opt = cache->getMetadata(std::string(key.UTF8String));
+    auto opt = cache->getMetadata(std::string(cacheKey.UTF8String));
     if (!opt.has_value()) return @"null";
     NSError *error = nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:entryToDictWithChunks(cache, *opt)
                                                    options:0
                                                      error:&error];
     if (json == nil) {
-        RCTLogError(@"getEntrySync: entry for %@ is not serialisable: %@", key, error);
+        RCTLogError(@"getEntrySync: entry for %@ is not serialisable: %@", cacheKey, error);
         return @"null";
     }
     return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
@@ -2322,13 +2322,13 @@ RCT_EXPORT_METHOD(sync:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(cancelDownload:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
-            if (cache) cache->cancelDownload(std::string(key.UTF8String));
+            if (cache) cache->cancelDownload(std::string(cacheKey.UTF8String));
             resolve(nil);
         } @catch (NSException *exception) {
             reject(@"CANCEL_DOWNLOAD_ERROR", exception.reason, nil);
@@ -2338,9 +2338,9 @@ RCT_EXPORT_METHOD(cancelDownload:(double)instanceId
 
 // Withdraw one caller's interest, stopping the download only if nobody else is
 // waiting on it. Backs `handle.cancel()`; `cancelDownload` above is the
-// unconditional form used by `cache.cancelDownload(key)`.
+// unconditional form used by `cache.cancelDownload(cacheKey)`.
 RCT_EXPORT_METHOD(cancelDownloadRequest:(double)instanceId
-                  key:(NSString *)key
+                   cacheKey:(NSString *)cacheKey
                   requestId:(double)requestId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -2348,7 +2348,7 @@ RCT_EXPORT_METHOD(cancelDownloadRequest:(double)instanceId
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (cache) {
-                cache->cancelDownload(std::string(key.UTF8String),
+                cache->cancelDownload(std::string(cacheKey.UTF8String),
                                       static_cast<uint64_t>(requestId));
             }
             resolve(nil);
@@ -2364,7 +2364,7 @@ RCT_EXPORT_METHOD(cancelDownloadRequest:(double)instanceId
 // `Handle.setPriority(...)` from the JS side; no-op when the key
 // has no in-flight download.
 RCT_EXPORT_METHOD(setPriority:(double)instanceId
-                  key:(NSString *)key
+                  cacheKey:(NSString *)cacheKey
                   priority:(double)priority
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -2372,7 +2372,7 @@ RCT_EXPORT_METHOD(setPriority:(double)instanceId
         @try {
             auto* cache = [self cacheForInstance:(int)instanceId];
             if (cache) {
-                cache->setPriority(std::string(key.UTF8String),
+                cache->setPriority(std::string(cacheKey.UTF8String),
                                    static_cast<mediacache::DownloadPriority>((int)priority));
             }
             resolve(nil);
@@ -2429,7 +2429,7 @@ RCT_EXPORT_METHOD(cancelAllDownloads:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(createVideoSource:(double)instanceId
-                  key:(NSString *)key
+             cacheKey:(NSString *)cacheKey
                   url:(NSString *)url
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
@@ -2465,40 +2465,40 @@ RCT_EXPORT_METHOD(on:(double)instanceId
                   reject:(RCTPromiseRejectBlock)reject) {
     [self subscribeInstance:(int)instanceId
                   eventType:(int)eventType
-                        key:nil
+                   cacheKey:nil
                     resolve:resolve
                      reject:reject];
 }
 
 // Per-key sibling of `on`. Registers against the C++ core's per-key listener
-// index (`EventEmitter::onForKey`) instead of the cache-wide one, which is
+// index (`EventEmitter::onForCacheKey`) instead of the cache-wide one, which is
 // what Swift and Kotlin have always done.
 //
-// The gain is in the core, not on the wire: `hasListenersFor(type, key)`
+// The gain is in the core, not on the wire: `hasListenersFor(type, cacheKey)`
 // decides whether an event is computed at all, and a cache-wide registration
 // answers yes for *every* key. One `downloadProgress` subscriber therefore made
 // every concurrent download produce and ship progress, all of it discarded by
 // the key filter in JS. Scoped to a key, the others do no work.
-RCT_EXPORT_METHOD(onForKey:(double)instanceId
+RCT_EXPORT_METHOD(onForCacheKey:(double)instanceId
                   eventType:(double)eventType
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    if (key == nil) {
-        reject(@"ON_ERROR", @"onForKey requires a key", nil);
+    if (cacheKey == nil) {
+        reject(@"ON_ERROR", @"onForCacheKey requires a cacheKey", nil);
         return;
     }
     [self subscribeInstance:(int)instanceId
                   eventType:(int)eventType
-                        key:key
+                   cacheKey:cacheKey
                     resolve:resolve
                      reject:reject];
 }
 
-// Shared body of `on` / `onForKey`. `key == nil` subscribes cache-wide.
+// Shared body of `on` / `onForCacheKey`. `cacheKey == nil` subscribes cache-wide.
 - (void)subscribeInstance:(int)instanceId
                 eventType:(int)eventType
-                      key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
     // IMPORTANT: listener registration runs SYNCHRONOUSLY on the RN method
@@ -2527,7 +2527,7 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
         // `sendEventWithName:@"MediaCacheEvent"` regardless of how many
         // JS listeners are attached - the JS-side `NativeEventEmitter`
         // filter fans back out to each subscriber exactly once.
-        const std::string subKey = subKeyFor(typeInt, key);
+        const std::string subKey = subKeyFor(typeInt, cacheKey);
         int listenerId;
         bool needsRegister = false;
         {
@@ -2551,11 +2551,11 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                 [weakSelf, capturedInstanceId, cache](const mediacache::CacheEvent& event) {
                     MediaCacheModule *strongSelf = weakSelf;
                     if (!strongSelf || !strongSelf->_hasListeners) return;
-                    NSString *key = [NSString stringWithUTF8String:event.cacheKey.c_str()];
+                    NSString *eventCacheKey = [NSString stringWithUTF8String:event.cacheKey.c_str()];
                     NSMutableDictionary *body = [@{
                         @"instanceId": @(capturedInstanceId),
                         @"type": @(static_cast<int>(event.type)),
-                        @"key": key,
+                        @"cacheKey": eventCacheKey,
                         @"sizeBytes": @((double)event.sizeBytes),
                         @"percent": @(event.percent),
                         // `bytesReceived` and `totalBytes` are populated for
@@ -2605,11 +2605,11 @@ RCT_EXPORT_METHOD(onForKey:(double)instanceId
                     [strongSelf sendEventWithName:@"MediaCacheEvent" body:body];
                 };
 
-            auto unsub = (key == nil)
+            auto unsub = (cacheKey == nil)
                 ? cache->on(static_cast<mediacache::EventType>(typeInt), listener)
                 : cache->eventEmitter().onForCacheKey(
                       static_cast<mediacache::EventType>(typeInt),
-                      std::string(key.UTF8String), listener);
+                      std::string(cacheKey.UTF8String), listener);
 
             std::function<void()> losingRaceUnsub;
             {
@@ -2677,7 +2677,7 @@ RCT_EXPORT_METHOD(removeListener:(double)instanceId id:(double)listenerId) {
 // --- Streaming sessions ---
 
 RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
-                  key:(NSString *)key
+             cacheKey:(NSString *)cacheKey
                   url:(NSString *)url
                   downloadMode:(double)downloadMode
                   cacheStrategy:(NSString *)cacheStrategy
@@ -2698,7 +2698,7 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
             if ([cacheStrategy isKindOfClass:[NSString class]]) sc.cacheStrategy = cacheStrategy.UTF8String;
 
             auto session = cache->createStreamingSession(
-                std::string(key.UTF8String), std::string(url.UTF8String), sc);
+                std::string(cacheKey.UTF8String), std::string(url.UTF8String), sc);
 
             int sessionId = self->_nextSessionId++;
             self->_sessions[@(instId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
@@ -2715,7 +2715,7 @@ RCT_EXPORT_METHOD(createStreamingSession:(double)instanceId
 // first-class cache entry. Signed-URL resolution runs in JS (the resolved URL
 // is passed as `url`), matching the `get()` path.
 RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
-                  key:(NSString *)key
+             cacheKey:(NSString *)cacheKey
                   url:(NSString *)url
                   downloadMode:(double)downloadMode
                   options:(NSDictionary *)options
@@ -2751,7 +2751,7 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
                 sc.prefetchWindowMs = fas.longLongValue * 1000;
 
             auto session = cache->createStreamingSession(
-                std::string(key.UTF8String), std::string(url.UTF8String), sc);
+                std::string(cacheKey.UTF8String), std::string(url.UTF8String), sc);
 
             int sessionId = self->_nextSessionId++;
             self->_sessions[@(instId)][@(sessionId)] = [NSValue valueWithPointer:new std::shared_ptr<mediacache::StreamingSession>(session)];
@@ -2763,7 +2763,7 @@ RCT_EXPORT_METHOD(createStreamingSessionWithOptions:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
-                  key:(NSString *)key
+             cacheKey:(NSString *)cacheKey
                   url:(NSString *)url
                   bytes:(double)bytes
                   seconds:(double)seconds
@@ -2819,7 +2819,7 @@ RCT_EXPORT_METHOD(prefetchStream:(double)instanceId
                 }
             }
 
-            cache->prefetchStream(std::string(key.UTF8String), std::string(url.UTF8String),
+            cache->prefetchStream(std::string(cacheKey.UTF8String), std::string(url.UTF8String),
                                   (int64_t)bytes, (int64_t)seconds, sc,
                                   variantPreference, maxBitrate);
             resolve(nil);
@@ -2849,7 +2849,7 @@ RCT_EXPORT_METHOD(destroyStreamingSession:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -2859,7 +2859,7 @@ RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId
                 resolve(@[]);
                 return;
             }
-            auto ranges = cache->getBufferedRanges(std::string(key.UTF8String));
+            auto ranges = cache->getBufferedRanges(std::string(cacheKey.UTF8String));
             NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
             for (const auto& r : ranges) {
                 [result addObject:@{
@@ -2875,7 +2875,7 @@ RCT_EXPORT_METHOD(getBufferedRanges:(double)instanceId
 }
 
 RCT_EXPORT_METHOD(getTotalSize:(double)instanceId
-                  key:(NSString *)key
+                 cacheKey:(NSString *)cacheKey
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     dispatch_async(MCBackgroundQueue(), ^{
@@ -2885,7 +2885,7 @@ RCT_EXPORT_METHOD(getTotalSize:(double)instanceId
                 resolve(@(-1));
                 return;
             }
-            resolve(@((double)cache->getTotalSize(std::string(key.UTF8String))));
+            resolve(@((double)cache->getTotalSize(std::string(cacheKey.UTF8String))));
         } @catch (NSException *exception) {
             reject(@"TOTAL_SIZE_ERROR", exception.reason, nil);
         }
@@ -2909,30 +2909,30 @@ RCT_EXPORT_METHOD(sessionPlayerIdle:(double)instanceId sessionId:(double)session
 }
 
 // Subscription-driven producer cadence (design §10). `kind` 0=download,
-// 1=cache; `key` is the cache key or "*" for a global floor; -1 fields inherit
+// 1=cache; `cacheKey` is the cache key or "*" for a global floor; -1 fields inherit
 // the configured default. Fire-and-forget - the JS layer already computed the
 // resolved min across live subscribers.
 RCT_EXPORT_METHOD(setProgressCadence:(double)instanceId
                   kind:(double)kind
-                  key:(NSString *)key
+                    cacheKey:(NSString *)cacheKey
                   intervalMs:(double)intervalMs
                   minBytes:(double)minBytes) {
     auto* cache = [self cacheForInstance:(int)instanceId];
     if (!cache) return;
     auto k = ((int)kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                               : mediacache::MediaCache::ProgressKind::Download;
-    cache->setProgressCadence(k, std::string(key.UTF8String),
+    cache->setProgressCadence(k, std::string(cacheKey.UTF8String),
                               (int)intervalMs, (int64_t)minBytes);
 }
 
 RCT_EXPORT_METHOD(clearProgressCadence:(double)instanceId
                   kind:(double)kind
-                  key:(NSString *)key) {
+              cacheKey:(NSString *)cacheKey) {
     auto* cache = [self cacheForInstance:(int)instanceId];
     if (!cache) return;
     auto k = ((int)kind == 1) ? mediacache::MediaCache::ProgressKind::Cache
                               : mediacache::MediaCache::ProgressKind::Download;
-    cache->clearProgressCadence(k, std::string(key.UTF8String));
+    cache->clearProgressCadence(k, std::string(cacheKey.UTF8String));
 }
 
 #ifdef RCT_NEW_ARCH_ENABLED

@@ -6,9 +6,9 @@ import { FilesystemIndexAdapter } from "../filesystem-index.js";
 import { FilesystemStorageAdapter } from "../filesystem-storage.js";
 import type { CacheEntry, ChunkMeta, StorageLayout } from "../../types.js";
 
-function makeEntry(key: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
+function makeEntry(cacheKey: string, overrides: Partial<CacheEntry> = {}): CacheEntry {
   return {
-    key, url: `https://cdn.test/${key}`, filename: key, size: 100,
+    cacheKey, url: `https://cdn.test/${cacheKey}`, filename: cacheKey, size: 100,
     contentType: "application/octet-stream", etag: null, lastModified: null,
     createdAt: Date.now(), lastAccessedAt: Date.now(), expiresAt: null, ttl: null,
     strategy: "cache-first", tags: [], version: null, storedHash: null, headers: {},
@@ -75,11 +75,11 @@ describe("FilesystemIndexAdapter", () => {
     });
 
     it("overwrites in place rather than accumulating files", async () => {
-      const key = "https://cdn.test/a.jpg";
-      await index.putEntry(makeEntry(key, { accessCount: 1 }));
-      await index.putEntry(makeEntry(key, { accessCount: 2 }));
+      const cacheKey = "https://cdn.test/a.jpg";
+      await index.putEntry(makeEntry(cacheKey, { accessCount: 1 }));
+      await index.putEntry(makeEntry(cacheKey, { accessCount: 2 }));
 
-      expect((await index.getEntry(key))!.accessCount).toBe(2);
+      expect((await index.getEntry(cacheKey))!.accessCount).toBe(2);
       expect(await readdir(join(dir, "entries"))).toHaveLength(1);
     });
 
@@ -98,7 +98,7 @@ describe("FilesystemIndexAdapter", () => {
       await index.putEntry(makeEntry("https://cdn.test/c.jpg"));
 
       const seen: string[] = [];
-      for await (const e of index.iterate()) seen.push(e.key);
+      for await (const e of index.iterate()) seen.push(e.cacheKey);
 
       expect(seen.sort()).toEqual([
         "https://cdn.test/a.jpg",
@@ -119,7 +119,7 @@ describe("FilesystemIndexAdapter", () => {
       await index.putEntry(makeEntry("real"));
 
       const seen: string[] = [];
-      for await (const e of index.iterate()) seen.push(e.key);
+      for await (const e of index.iterate()) seen.push(e.cacheKey);
       expect(seen).toEqual(["real"]);
     });
 
@@ -129,7 +129,7 @@ describe("FilesystemIndexAdapter", () => {
       await writeFile(join(dir, "entries", "corrupt-record"), "{ not json");
 
       const seen: string[] = [];
-      for await (const e of index.iterate()) seen.push(e.key);
+      for await (const e of index.iterate()) seen.push(e.cacheKey);
       expect(seen).toEqual(["good"]);
     });
   });
@@ -187,20 +187,20 @@ describe("FilesystemIndexAdapter", () => {
 
     it("survives a key longer than the filename limit", async () => {
       const scoped = new FilesystemIndexAdapter({ directory: join(dir, "long"), layout: "mirror" });
-      const key = `https://cdn.test/${"x".repeat(400)}.jpg`;
-      await scoped.putEntry(makeEntry(key, { size: 9 }));
-      expect((await scoped.getEntry(key))!.size).toBe(9);
+      const cacheKey = `https://cdn.test/${"x".repeat(400)}.jpg`;
+      await scoped.putEntry(makeEntry(cacheKey, { size: 9 }));
+      expect((await scoped.getEntry(cacheKey))!.size).toBe(9);
     });
   });
 
   describe("concurrency", () => {
     it("serialises concurrent writes to one key", async () => {
-      const key = "https://cdn.test/hot.jpg";
+      const cacheKey = "https://cdn.test/hot.jpg";
       await Promise.all(
-        Array.from({ length: 20 }, (_, i) => index.putEntry(makeEntry(key, { accessCount: i }))),
+        Array.from({ length: 20 }, (_, i) => index.putEntry(makeEntry(cacheKey, { accessCount: i }))),
       );
       // Whichever won, the record must be readable rather than half-written.
-      expect(await index.getEntry(key)).not.toBeNull();
+      expect(await index.getEntry(cacheKey)).not.toBeNull();
       expect(await readdir(join(dir, "entries"))).toHaveLength(1);
     });
 
@@ -209,7 +209,7 @@ describe("FilesystemIndexAdapter", () => {
         Array.from({ length: 20 }, (_, i) => index.putEntry(makeEntry(`key-${i}`))),
       );
       const seen: string[] = [];
-      for await (const e of index.iterate()) seen.push(e.key);
+      for await (const e of index.iterate()) seen.push(e.cacheKey);
       expect(seen).toHaveLength(20);
     });
   });

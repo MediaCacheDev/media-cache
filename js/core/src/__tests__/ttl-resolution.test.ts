@@ -351,7 +351,7 @@ describe("TTL Resolution - Cache-Control directives", () => {
     expect(result.fromCache).toBe(false);
     expect(await storage.exists("mediacache::" + URL_A)).toBe(true);
     const entries = await cache.listAll();
-    expect(entries.some((e) => e.key === URL_A)).toBe(true);
+    expect(entries.some((e) => e.cacheKey === URL_A)).toBe(true);
   });
 
   it("no-store → stats count the cached entry", async () => {

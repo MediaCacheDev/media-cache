@@ -27,7 +27,7 @@ import { unmockedMediaCache } from "./mock-media-cache.js";
 
 function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
   return {
-    key: "", url: "", filename: "", size: 0, contentType: null,
+    cacheKey: "", url: "", filename: "", size: 0, contentType: null,
     etag: null, lastModified: null, createdAt: 0, lastAccessedAt: 0,
     expiresAt: null, swrExpiresAt: null, ttl: null, strategy: "cache-first", tags: [],
     version: null, storedHash: null, headers: {},
@@ -41,7 +41,7 @@ function makeStoreEntry(overrides: Partial<StoreEntry> = {}): StoreEntry {
 function makeDownload(overrides: Partial<DownloadState> = {}): DownloadState {
   return {
     url: "",
-    key: "",
+    cacheKey: "",
     status: "downloading",
     bytesReceived: 0,
     totalBytes: null,
@@ -53,9 +53,9 @@ function makeDownload(overrides: Partial<DownloadState> = {}): DownloadState {
 
 function createMockStore(): CacheStore & {
   _setEntries(e: Record<string, StoreEntry>): void;
-  _setDownload(key: string, dl: DownloadState | null): void;
+  _setDownload(cacheKey: string, dl: DownloadState | null): void;
   _notify(): void;
-  _notifyKey(key: string): void;
+  _notifyKey(cacheKey: string): void;
 } {
   const listeners = new Set<() => void>();
   const keyedListeners = new Map<string, Set<() => void>>();
@@ -94,22 +94,22 @@ function createMockStore(): CacheStore & {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     }),
-    subscribeKey: vi.fn((key: string, listener: () => void) => {
-      let bucket = keyedListeners.get(key);
+    subscribeCacheKey: vi.fn((cacheKey: string, listener: () => void) => {
+      let bucket = keyedListeners.get(cacheKey);
       if (!bucket) {
         bucket = new Set();
-        keyedListeners.set(key, bucket);
+        keyedListeners.set(cacheKey, bucket);
       }
       bucket.add(listener);
       return () => {
-        const b = keyedListeners.get(key);
+        const b = keyedListeners.get(cacheKey);
         if (!b) return;
         b.delete(listener);
-        if (b.size === 0) keyedListeners.delete(key);
+        if (b.size === 0) keyedListeners.delete(cacheKey);
       };
     }),
     getSnapshot: vi.fn(snapshot),
-    getDownload: vi.fn((key: string) => downloadsByKey.get(key) ?? null),
+    getDownload: vi.fn((cacheKey: string) => downloadsByKey.get(cacheKey) ?? null),
     getLastEventType: vi.fn(() => null),
     resolve: vi.fn(),
     destroy: vi.fn(),
@@ -118,9 +118,9 @@ function createMockStore(): CacheStore & {
       currentEntries = e;
       invalidate();
     },
-    _setDownload(key: string, dl: DownloadState | null) {
-      if (dl) downloadsByKey.set(key, dl);
-      else downloadsByKey.delete(key);
+    _setDownload(cacheKey: string, dl: DownloadState | null) {
+      if (dl) downloadsByKey.set(cacheKey, dl);
+      else downloadsByKey.delete(cacheKey);
       invalidate();
     },
     _notify() {
@@ -129,9 +129,9 @@ function createMockStore(): CacheStore & {
         for (const l of bucket) l();
       }
     },
-    _notifyKey(key: string) {
+    _notifyKey(cacheKey: string) {
       for (const l of listeners) l();
-      const b = keyedListeners.get(key);
+      const b = keyedListeners.get(cacheKey);
       if (b) for (const l of b) l();
     },
   };
@@ -270,7 +270,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
 
     const before = renders.length;
     act(() => {
-      store._setEntries({ "k1": makeStoreEntry({ key: "k1", url: "https://cdn/a.jpg" }) });
+      store._setEntries({ "k1": makeStoreEntry({ cacheKey: "k1", url: "https://cdn/a.jpg" }) });
       store._notify();
     });
     expect(renders.length).toBeGreaterThan(before);
@@ -316,7 +316,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
     const url = "https://cdn/photo.jpg";
     store._setEntries({
       [url]: makeStoreEntry({
-        key: url,
+        cacheKey: url,
         url,
         src: "/cache/photo.jpg",
         complete: true,
@@ -357,7 +357,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
     act(() => {
       store._setEntries({
         [url]: makeStoreEntry({
-          key: url,
+          cacheKey: url,
           url,
           complete: true,
           src: "/cache/photo.jpg",
@@ -395,7 +395,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
 
     act(() => {
       store._setDownload(url, makeDownload({
-        url, key: url, status: "complete", bytesReceived: 100, percent: 1,
+        url, cacheKey: url, status: "complete", bytesReceived: 100, percent: 1,
       }));
       store._notifyKey(url);
     });
@@ -428,7 +428,7 @@ describe("React Native HOCs (class-component wrappers)", () => {
       </Providers>,
     );
 
-    expect(store.subscribeKey).toHaveBeenCalledWith(
+    expect(store.subscribeCacheKey).toHaveBeenCalledWith(
       "https://cdn/photo.jpg",
       expect.any(Function),
     );

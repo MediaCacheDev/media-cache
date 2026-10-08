@@ -72,7 +72,7 @@ class WifiOnlyDownloads extends Strategy {
   async handle(h: StrategyHandler): Promise<CachedMedia> {
     const hit = await h.cacheMatch({ acceptStale: !this.onWifi() });
     if (hit) return hit;
-    if (!this.onWifi()) throw new CacheOnlyMissError(h.key);
+    if (!this.onWifi()) throw new CacheOnlyMissError(h.cacheKey);
     return h.fetchAndCachePut();
   }
   get streaming(): StreamingBehaviour {

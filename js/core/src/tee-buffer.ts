@@ -78,7 +78,7 @@ export class TeeBuffer {
    * Change the capacity for a specific key.
    * Existing buffered data is preserved up to the new capacity.
    */
-  resize(key: string, newCapacity: number): void {
+  resize(cacheKey: string, newCapacity: number): void {
     const clamped = Math.max(MIN_CAPACITY, Math.min(MAX_CAPACITY, newCapacity));
     // A window size outside the supported range is quietly replaced, which looks
     // like the setting having no effect - so say which bound was applied.
@@ -86,12 +86,12 @@ export class TeeBuffer {
       this.log.warn("config.option_downgraded", {
         field: "teeBuffer.capacity",
         reason: clamped > newCapacity ? "below-minimum" : "above-maximum",
-        message: `requested ${newCapacity} bytes for "${key}"; using ${clamped}.`,
+        message: `requested ${newCapacity} bytes for "${cacheKey}"; using ${clamped}.`,
       });
     }
-    const kb = this.buffers.get(key);
+    const kb = this.buffers.get(cacheKey);
     if (!kb) {
-      this.buffers.set(key, {
+      this.buffers.set(cacheKey, {
         data: new Uint8Array(clamped),
         capacity: clamped,
         bufStart: 0,
@@ -99,7 +99,7 @@ export class TeeBuffer {
         hotStart: 0,
         hotZoneActive: false,
       });
-      this.log.debug("video.tee_resized", { cacheKey: key, bytes: clamped, reason: "created" });
+      this.log.debug("video.tee_resized", { cacheKey: cacheKey, bytes: clamped, reason: "created" });
       return;
     }
 
@@ -115,7 +115,7 @@ export class TeeBuffer {
     }
     kb.data = newBuf;
     kb.capacity = clamped;
-    this.log.debug("video.tee_resized", { cacheKey: key, bytes: clamped, reason: "resized" });
+    this.log.debug("video.tee_resized", { cacheKey: cacheKey, bytes: clamped, reason: "resized" });
   }
 
   /**
@@ -125,8 +125,8 @@ export class TeeBuffer {
    *
    * Mirrors C++ `TeeBuffer::setReadCursor`.
    */
-  setReadCursor(key: string, offset: number): void {
-    let kb = this.buffers.get(key);
+  setReadCursor(cacheKey: string, offset: number): void {
+    let kb = this.buffers.get(cacheKey);
     if (!kb) {
       const cap = this.defaultCapacity;
       kb = {
@@ -137,7 +137,7 @@ export class TeeBuffer {
         hotStart: offset,
         hotZoneActive: true,
       };
-      this.buffers.set(key, kb);
+      this.buffers.set(cacheKey, kb);
       return;
     }
 
@@ -169,7 +169,7 @@ export class TeeBuffer {
   }
 
   /**
-   * Write data at `offset` into the tee for `key`.
+   * Write data at `offset` into the tee for `cacheKey`.
    *
    * When hot-zone filtering is active (after `setReadCursor`), only data
    * overlapping `[hotStart, hotStart + capacity)` is buffered. Data outside
@@ -180,11 +180,11 @@ export class TeeBuffer {
    *
    * Returns `true` if data was buffered, `false` otherwise.
    */
-  write(key: string, offset: number, data: ArrayBuffer): boolean {
+  write(cacheKey: string, offset: number, data: ArrayBuffer): boolean {
     const src = new Uint8Array(data);
     if (src.length === 0) return false;
 
-    let kb = this.buffers.get(key);
+    let kb = this.buffers.get(cacheKey);
     if (!kb) {
       const cap = this.defaultCapacity;
       kb = {
@@ -195,7 +195,7 @@ export class TeeBuffer {
         hotStart: 0,
         hotZoneActive: false,
       };
-      this.buffers.set(key, kb);
+      this.buffers.set(cacheKey, kb);
     }
 
     if (kb.hotZoneActive) {
@@ -306,11 +306,11 @@ export class TeeBuffer {
   }
 
   /**
-   * Read bytes [fromBytes, toBytes) from the tee for `key`.
+   * Read bytes [fromBytes, toBytes) from the tee for `cacheKey`.
    * Returns the data if the full range is buffered, otherwise null.
    */
-  read(key: string, fromBytes: number, toBytes: number): ArrayBuffer | null {
-    const kb = this.buffers.get(key);
+  read(cacheKey: string, fromBytes: number, toBytes: number): ArrayBuffer | null {
+    const kb = this.buffers.get(cacheKey);
     if (!kb || kb.bufLen === 0) return null;
     const bufEnd = kb.bufStart + kb.bufLen;
     if (fromBytes < kb.bufStart || toBytes > bufEnd) return null;
@@ -319,11 +319,11 @@ export class TeeBuffer {
   }
 
   /**
-   * Reset (discard) the buffer for `key`, e.g. after a seek.
+   * Reset (discard) the buffer for `cacheKey`, e.g. after a seek.
    * Clears hot-zone filtering so the key reverts to legacy mode.
    */
-  reset(key: string): void {
-    const kb = this.buffers.get(key);
+  reset(cacheKey: string): void {
+    const kb = this.buffers.get(cacheKey);
     if (kb) {
       kb.bufStart = 0;
       kb.bufLen = 0;
@@ -332,24 +332,24 @@ export class TeeBuffer {
   }
 
   /**
-   * Remove the buffer for `key` entirely, freeing memory.
+   * Remove the buffer for `cacheKey` entirely, freeing memory.
    */
-  clear(key: string): void {
-    this.buffers.delete(key);
+  clear(cacheKey: string): void {
+    this.buffers.delete(cacheKey);
   }
 
   /**
    * Get current capacity for a key (or default if key not yet seen).
    */
-  getCapacity(key: string): number {
-    return this.buffers.get(key)?.capacity ?? this.defaultCapacity;
+  getCapacity(cacheKey: string): number {
+    return this.buffers.get(cacheKey)?.capacity ?? this.defaultCapacity;
   }
 
   /**
    * Get the buffered byte window for a key, or null if nothing is buffered.
    */
-  getBufferedWindow(key: string): ByteRange | null {
-    const kb = this.buffers.get(key);
+  getBufferedWindow(cacheKey: string): ByteRange | null {
+    const kb = this.buffers.get(cacheKey);
     if (!kb || kb.bufLen === 0) return null;
     return { fromBytes: kb.bufStart, toBytes: kb.bufStart + kb.bufLen };
   }

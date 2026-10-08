@@ -105,17 +105,17 @@ async function streamInPage(
             return new w.OPFSStorageAdapter({ directoryName: name });
         }
       };
-      const key = new URL(url).pathname; // must match the SW's resolveKey
+      const cacheKey = new URL(url).pathname; // must match the SW's resolveKey
       const adapter = makeAdapter(adapterId, scope);
       const cacheName = `e2e-${scope}-${adapterId}-page`;
       const cache = new w.MediaCache({ name: cacheName, storage: adapter });
-      const streamOpts: Record<string, unknown> = { cacheKey: key, prefetchBytes };
+      const streamOpts: Record<string, unknown> = { cacheKey: cacheKey, prefetchBytes };
       if (videoStorageMode) streamOpts.videoStorageMode = videoStorageMode;
       if (chunkSizeBytes) streamOpts.chunkSizeBytes = chunkSizeBytes;
       const handle = cache.stream(url, streamOpts);
       await handle.ready;
       await handle.prefetched;
-      w.__vid = { cache, handle, key, adapter, cacheName };
+      w.__vid = { cache, handle, cacheKey, adapter, cacheName };
       return {
         serviceWorker: handle.serviceWorker,
         totalSize: handle.totalSize,
@@ -139,7 +139,7 @@ async function manifestMode(page: Page): Promise<string | undefined> {
     const w = window as any;
     // Range writes are namespaced with the cache name (`${ns}::`).
     const buf: ArrayBuffer | null = await w.__vid.adapter.read(
-      `${w.__vid.cacheName}::${w.__vid.key}:rangemap`,
+      `${w.__vid.cacheName}::${w.__vid.cacheKey}:rangemap`,
     );
     if (!buf) return undefined;
     return JSON.parse(new TextDecoder().decode(buf)).mode;

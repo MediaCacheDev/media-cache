@@ -52,7 +52,7 @@ describe("Generic data caching", () => {
       expect(result.status).toBe("downloaded");
       expect(result.metadata.contentType).toBe("application/json; charset=utf-8");
 
-      const raw = await storage.read("mediacache::" + result.metadata.key);
+      const raw = await storage.read("mediacache::" + result.metadata.cacheKey);
       expect(raw).not.toBeNull();
       const parsed = JSON.parse(decoder.decode(raw!));
       expect(parsed).toEqual(payload);
@@ -91,7 +91,7 @@ describe("Generic data caching", () => {
       const result = await cache.get("https://cdn.example.com/greeting.txt");
       expect(result.metadata.contentType).toBe("text/plain; charset=utf-8");
 
-      const raw = await storage.read("mediacache::" + result.metadata.key);
+      const raw = await storage.read("mediacache::" + result.metadata.cacheKey);
       expect(decoder.decode(raw!)).toBe("Hello, world!");
     });
 
@@ -111,10 +111,10 @@ describe("Generic data caching", () => {
       const cache = new MediaCache({ storage, request: fetcher });
 
       const data = encoder.encode('{"manual":true}');
-      const key = await cache.put("manual://data", data.buffer as ArrayBuffer);
-      expect(key).toBeTruthy();
+      const cacheKey = await cache.put("manual://data", data.buffer as ArrayBuffer);
+      expect(cacheKey).toBeTruthy();
 
-      const raw = await storage.read("mediacache::" + key);
+      const raw = await storage.read("mediacache::" + cacheKey);
       expect(raw).not.toBeNull();
       expect(JSON.parse(decoder.decode(raw!))).toEqual({ manual: true });
     });

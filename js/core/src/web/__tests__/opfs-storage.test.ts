@@ -138,7 +138,7 @@ function createOPFSMock() {
     }
 
     async *keys() {
-      for (const key of this.children.keys()) yield key;
+      for (const cacheKey of this.children.keys()) yield cacheKey;
     }
 
     async *entries() {
@@ -290,14 +290,14 @@ describe("OPFSStorageAdapter", () => {
       ["range:0-65536", "range_0-65536"],
     ];
 
-    for (const [key] of specialKeys) {
-      await storage.write(key, new TextEncoder().encode(key).buffer as ArrayBuffer);
+    for (const [cacheKey] of specialKeys) {
+      await storage.write(cacheKey, new TextEncoder().encode(cacheKey).buffer as ArrayBuffer);
     }
 
-    for (const [key] of specialKeys) {
-      const result = await storage.read(key);
+    for (const [cacheKey] of specialKeys) {
+      const result = await storage.read(cacheKey);
       expect(result).not.toBeNull();
-      expect(new TextDecoder().decode(result!)).toBe(key);
+      expect(new TextDecoder().decode(result!)).toBe(cacheKey);
     }
 
     const allKeys = await storage.listKeys();

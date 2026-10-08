@@ -21,15 +21,15 @@ function createTypedFetcher(body: ArrayBuffer, contentType: string) {
 // ─── Storage spy that records write options ──────────────────────────
 
 class SpyStorageAdapter extends MemoryStorageAdapter {
-  public writeCalls: { key: string; size: number; options?: StorageWriteOptions }[] = [];
+  public writeCalls: { cacheKey: string; size: number; options?: StorageWriteOptions }[] = [];
 
-  async write(key: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
-    this.writeCalls.push({ key, size: data.byteLength, options });
-    return super.write(key, data);
+  async write(cacheKey: string, data: ArrayBuffer, options?: StorageWriteOptions): Promise<void> {
+    this.writeCalls.push({ cacheKey, size: data.byteLength, options });
+    return super.write(cacheKey, data);
   }
 
   writeCallFor(keySubstring: string) {
-    return this.writeCalls.find((c) => c.key.includes(keySubstring));
+    return this.writeCalls.find((c) => c.cacheKey.includes(keySubstring));
   }
 }
 
@@ -131,8 +131,8 @@ describe("Content-Type preservation", () => {
   describe("SW serveFromGenericStorage equivalent", () => {
     it("uses readContentType when the adapter supports it", async () => {
       const adapter = {
-        read: vi.fn(async (_key: string) => PNG_BODY),
-        readContentType: vi.fn(async (_key: string) => "image/png"),
+        read: vi.fn(async (_cacheKey: string) => PNG_BODY),
+        readContentType: vi.fn(async (_cacheKey: string) => "image/png"),
       };
 
       const data = await adapter.read("key");
@@ -150,7 +150,7 @@ describe("Content-Type preservation", () => {
 
     it("falls back to application/octet-stream without readContentType", async () => {
       const adapter = {
-        read: vi.fn(async (_key: string) => PNG_BODY),
+        read: vi.fn(async (_cacheKey: string) => PNG_BODY),
       };
 
       const data = await adapter.read("key");

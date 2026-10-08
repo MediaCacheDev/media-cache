@@ -25,9 +25,9 @@ describe("logging coverage for silent paths", () => {
   it("flags a body-carrying request whose key can only see the URL", () => {
     const { logger, log } = recording("warn");
 
-    const key = resolveCacheKey("https://e.test/api", { method: "POST" }, undefined, log);
+    const cacheKey = resolveCacheKey("https://e.test/api", { method: "POST" }, undefined, log);
 
-    expect(key).toBeTruthy();
+    expect(cacheKey).toBeTruthy();
     expect(logger.records).toHaveLength(1);
     expect(logger.records[0]).toMatchObject({
       level: "warn",

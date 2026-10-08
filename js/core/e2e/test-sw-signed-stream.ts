@@ -9,7 +9,7 @@ declare const self: ServiceWorkerGlobalScope;
  * serve-and-fill path. One routed instance per tier (`?__mc=<id>`), each with
  * its own OPFS directory the page seeds a manifest into:
  *
- *  - `bykey`   - Tier 1: SW per-key static map (`resolveSignedUrlByKey`).
+ *  - `bykey`   - Tier 1: SW per-key static map (`resolveSignedUrlByCacheKey`).
  *  - `swcfg`   - Tier 3a: SW cache-level `resolveSignedUrl` (dynamic key).
  *  - `pm`      - Tiers 2 / 3b: client round-trip (`clientResolveFallback`),
  *                no SW-side resolver - the page answers via the message bridge.
@@ -28,7 +28,7 @@ const resolveKey = (url: string) => new URL(url).pathname;
 function svideo(name: string, token: string): string {
   return `${ORIGIN}/cdn/svideo/${name}.mp4?size=${VIDEO_SIZE}&token=${token}`;
 }
-const nameFromKey = (key: string) => key.split(":").pop() ?? key;
+const nameFromKey = (cacheKey: string) => cacheKey.split(":").pop() ?? cacheKey;
 const inOneHour = () => Date.now() + 3_600_000;
 
 const handler = createMediaCacheSWHandler({
@@ -42,7 +42,7 @@ const handler = createMediaCacheSWHandler({
         adapter: () => new OPFSStorageAdapter({ directoryName: "e2e-ss-bykey" }),
         urlPatterns: VIDEO_PATTERNS,
         resolveKey,
-        resolveSignedUrlByKey: {
+        resolveSignedUrlByCacheKey: {
           "vid:bykey": async () => ({
             url: svideo("bykey", "valid-bykey"),
             expiresAt: inOneHour(),
@@ -57,8 +57,8 @@ const handler = createMediaCacheSWHandler({
         adapter: () => new OPFSStorageAdapter({ directoryName: "e2e-ss-swcfg" }),
         urlPatterns: VIDEO_PATTERNS,
         resolveKey,
-        resolveSignedUrl: async (key) => ({
-          url: svideo(nameFromKey(key), "valid-swcfg"),
+        resolveSignedUrl: async (cacheKey) => ({
+          url: svideo(nameFromKey(cacheKey), "valid-swcfg"),
           expiresAt: inOneHour(),
         }),
       },
