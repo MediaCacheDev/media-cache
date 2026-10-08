@@ -52,7 +52,7 @@ class MediaCache {
   Future<void> pin(String cacheKey) async => throw UnsupportedError(_kUnsupported);
   Future<void> unpin(String cacheKey) async =>
       throw UnsupportedError(_kUnsupported);
-  Future<int> invalidateMany(List<String> keys) async =>
+  Future<int> invalidateMany(List<String> cacheKeys) async =>
       throw UnsupportedError(_kUnsupported);
   Future<int> invalidateByTag(String tag) async =>
       throw UnsupportedError(_kUnsupported);

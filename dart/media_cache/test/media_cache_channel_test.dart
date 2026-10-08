@@ -552,7 +552,7 @@ void main() {
       final count = await cache.invalidateMany(['key1', 'key2']);
       expect(count, 2);
       expect(log[0].method, 'invalidateMany');
-      expect(log[0].arguments['keys'], ['key1', 'key2']);
+      expect(log[0].arguments['cacheKeys'], ['key1', 'key2']);
     });
 
     test('invalidateMany with no keys never reaches native', () async {

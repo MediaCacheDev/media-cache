@@ -716,12 +716,12 @@ class MediaCacheChannel {
         0;
   }
 
-  Future<int> invalidateMany(List<String> keys) async {
+  Future<int> invalidateMany(List<String> cacheKeys) async {
     _checkDisposed();
-    if (keys.isEmpty) return 0;
+    if (cacheKeys.isEmpty) return 0;
     return await _channel.invokeMethod<int>('invalidateMany', {
       'cachePtr': _cachePtr,
-      'keys': keys,
+      'cacheKeys': cacheKeys,
     }) ?? 0;
   }
 

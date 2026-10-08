@@ -1331,19 +1331,19 @@ class MediaCache {
   /// Invalidate a known set of keys in one call, returning how many of them
   /// had an entry. The bytes go one file at a time, but the index rows drop
   /// together, so a reader never sees half a batch.
-  Future<int> invalidateMany(List<String> keys) async {
+  Future<int> invalidateMany(List<String> cacheKeys) async {
     _checkDisposed();
-    if (keys.isEmpty) return 0;
-    if (_useChannel) return _channel!.invalidateMany(keys);
+    if (cacheKeys.isEmpty) return 0;
+    if (_useChannel) return _channel!.invalidateMany(cacheKeys);
     final cacheKeyPtrs = <Pointer<Utf8>>[];
-    final array = calloc<Pointer<Utf8>>(keys.length);
+    final array = calloc<Pointer<Utf8>>(cacheKeys.length);
     try {
-      for (int i = 0; i < keys.length; i++) {
-        final p = keys[i].toNativeUtf8();
+      for (int i = 0; i < cacheKeys.length; i++) {
+        final p = cacheKeys[i].toNativeUtf8();
         cacheKeyPtrs.add(p);
         array[i] = p;
       }
-      return _bindings!.invalidateMany(_native, array, keys.length);
+      return _bindings!.invalidateMany(_native, array, cacheKeys.length);
     } finally {
       for (final p in cacheKeyPtrs) {
         calloc.free(p);

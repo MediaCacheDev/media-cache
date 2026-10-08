@@ -341,7 +341,7 @@ class FlutterMediaCachePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(
                         NativeBridge.invalidateMany(
                             call.long("cachePtr"),
-                            call.strings("keys").toTypedArray(),
+                            call.strings("cacheKeys").toTypedArray(),
                         )
                     )
                 }

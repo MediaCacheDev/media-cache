@@ -400,9 +400,9 @@ typedef McInvalidateDart = void Function(
     Pointer<Void> cache, Pointer<Utf8> cacheKey);
 
 typedef McInvalidateManyNative = Int32 Function(
-    Pointer<Void> cache, Pointer<Pointer<Utf8>> keys, Int32 count);
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, Int32 count);
 typedef McInvalidateManyDart = int Function(
-    Pointer<Void> cache, Pointer<Pointer<Utf8>> keys, int count);
+    Pointer<Void> cache, Pointer<Pointer<Utf8>> cacheKeys, int count);
 
 typedef McInvalidateByTagNative = Int32 Function(
     Pointer<Void> cache, Pointer<Utf8> tag);
